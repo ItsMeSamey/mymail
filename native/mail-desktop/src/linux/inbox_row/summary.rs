@@ -40,7 +40,7 @@ unsafe extern "C" fn primary_ink(title: Widget, summary: Widget) {
 }
 
 pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentation<'_>) {
-    let (sender, excerpt) = (row.sender, row.excerpt);
+    let (sender, excerpt) = (row.sender.as_ref(), row.excerpt);
     let starred = row.plan & sdk::FILLED_STAR != 0;
     let has_text = !sender.is_empty() || !excerpt.is_empty();
     if !starred && !has_text { return; }
@@ -108,8 +108,10 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
         gtk_list_box_insert(list, super::new(&star_only, false, &dates), -1);
+        let excerpt_only = MessageRow(4, "Plans".into(), RowMeta { preview: excerpt.into(), ..Default::default() });
+        gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates), -1);
         gtk_widget_show_all(root);
-        for i in 0..4 {
+        for i in 0..5 {
             let row = gtk_list_box_get_row_at_index(list, i);
             let bands = children(gtk_bin_get_child(row));
             assert_eq!(bands.len(), 2);
@@ -124,6 +126,13 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             if i == 3 { continue; }
             let summary = items[0];
             assert!(!summary.is_null() && gtk_widget_get_mapped(summary) != 0);
+            if i == 4 {
+                assert_eq!(CStr::from_ptr(gtk_label_get_text(summary)), c"<5 & ready");
+                let description = atk_object_get_description(gtk_widget_get_accessible(row));
+                assert!(!description.is_null());
+                assert_eq!(CStr::from_ptr(description), c"<5 & ready");
+                continue;
+            }
             assert_eq!(CStr::from_ptr(gtk_label_get_text(summary)), c"Zoë 文 – <5 & ready");
             assert_eq!(gtk_label_get_lines(summary), 2);
             let attrs = gtk_label_get_attributes(summary);

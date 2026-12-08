@@ -1,7 +1,7 @@
 //! Presentation fields from the account database. Dates stay in epoch
 //! milliseconds; each host formats them in its own locale and time zone.
 use super::{list_title, MessageRow};
-use smallthingz_native_ui::mail::inbox_row as sdk;
+use smallthingz_native_ui::mail::{desktop_details::compact_sender, inbox_row as sdk};
 use std::borrow::Cow;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -16,7 +16,7 @@ pub struct RowMeta {
 
 pub(crate) struct InboxPresentation<'a> {
     pub(crate) subject: Cow<'a, str>,
-    pub(crate) sender: &'a str,
+    pub(crate) sender: Cow<'a, str>,
     pub(crate) separator: &'static str,
     pub(crate) excerpt: &'a str,
     pub(crate) plan: u32,
@@ -25,9 +25,10 @@ pub(crate) struct InboxPresentation<'a> {
 
 impl<'a> InboxPresentation<'a> {
     /// A single accessible item name need only announce each complete field once.
-    pub(crate) fn spoken_summary(&self) -> (&'a str, &'a str) {
-        let sender = if self.sender == self.subject { "" } else { self.sender };
-        let excerpt = if self.excerpt == self.subject || self.excerpt == self.sender { "" } else { self.excerpt };
+    pub(crate) fn spoken_summary(&self) -> (&str, &str) {
+        let sender = self.sender.as_ref();
+        let excerpt = if self.excerpt == self.subject.as_ref() || self.excerpt == sender { "" } else { self.excerpt };
+        let sender = if sender == self.subject.as_ref() { "" } else { sender };
         (sender, excerpt)
     }
 }
@@ -59,8 +60,13 @@ impl MessageRow {
 
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, selected: bool) -> InboxPresentation<'a> {
         let meta = &self.2;
-        let sender = meta.sender.trim();
-        let sender = if sender.is_empty() { meta.address.trim() } else { sender };
+        // The Inbox has one correspondent field. Use the reader's visible representation
+        // for that field before either host joins it to the preview or the spoken name.
+        let sender = if meta.sender.trim().is_empty() {
+            compact_sender("", &meta.address)
+        } else {
+            compact_sender(&meta.sender, "")
+        };
         let excerpt = meta.preview.trim();
         let mut flags = 0;
         if meta.read != Some(false) { flags |= sdk::READ; }
@@ -74,8 +80,8 @@ impl MessageRow {
         let append = plan & sdk::APPEND_EXCERPT != 0;
         InboxPresentation {
             subject: if plan & sdk::NO_SUBJECT != 0 { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) },
+            separator: if append && !sender.is_empty() { " – " } else { "" },
             sender,
-            separator: if append { " – " } else { "" },
             excerpt: if append { excerpt } else { "" },
             plan,
             lines: (projection >> 32) as i32,
@@ -174,7 +180,7 @@ mod tests {
                 ..RowMeta::default()
             });
             let view = row.inbox_presentation("No subject", true);
-            assert_eq!((view.sender, view.separator, view.excerpt), (sender, " – ", excerpt));
+            assert_eq!((view.sender.as_ref(), view.separator, view.excerpt), (sender, " – ", excerpt));
             assert_eq!(view.spoken_summary(), spoken);
             let expected = sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR | sdk::APPEND_EXCERPT;
             assert_eq!(view.plan & expected, expected);
@@ -183,10 +189,30 @@ mod tests {
     }
 
     #[test]
+    fn inbox_correspondent_matches_reader_text_before_visual_and_spoken_composition() {
+        for (name, address, title, preview, expected, spoken, borrowed) in [
+            ("ريم", "r@example.org", "Update", "שלום", "ريم", ("ريم", "שלום"), true),
+            (" ", "r@example.org", "Update", "Next", "r@example.org", ("r@example.org", "Next"), true),
+            ("A\u{202e}B", "r@example.org", "Update", "Next", r"A\u{202E}B", (r"A\u{202E}B", "Next"), false),
+            ("A\u{2069}B", "", r"A\u{2069}B", "Next", r"A\u{2069}B", ("", "Next"), false),
+            ("אב\u{200f}", "", "Update", r"אב\u{200F}", r"אב\u{200F}", (r"אב\u{200F}", ""), false),
+        ] {
+            let row = MessageRow(1, title.into(), RowMeta {
+                sender: name.into(), address: address.into(), preview: preview.into(), ..Default::default()
+            });
+            let view = row.inbox_presentation("No subject", false);
+            assert_eq!((view.subject.as_ref(), view.sender.as_ref(), view.separator, view.excerpt),
+                (title, expected, " – ", preview));
+            assert_eq!(view.spoken_summary(), spoken);
+            assert_eq!(matches!(view.sender, Cow::Borrowed(_)), borrowed);
+        }
+    }
+
+    #[test]
     fn inbox_summary_handles_missing_and_whitespace_only_fields() {
         for (address, preview, expected) in [
             (" a@example.org ", "   ", ("a@example.org", "", "")),
-            ("", " excerpt ", ("", " – ", "excerpt")),
+            ("", " excerpt ", ("", "", "excerpt")),
             ("", "", ("", "", "")),
         ] {
             let row = MessageRow(1, String::new(), RowMeta {
@@ -194,8 +220,39 @@ mod tests {
             });
             let view = row.inbox_presentation("Aucun objet", false);
             assert_eq!(view.subject, "Aucun objet");
-            assert_eq!((view.sender, view.separator, view.excerpt), expected);
+            assert_eq!((view.sender.as_ref(), view.separator, view.excerpt), expected);
             assert_eq!(view.plan & (sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR), 0);
+        }
+    }
+
+    #[test]
+    fn stored_inbox_rows_join_only_nonempty_summary_fields() {
+        use crate::{store::{PageRequest, Store}, tests::Fixture};
+
+        let fixture = Fixture::new();
+        fixture.populate();
+        fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list;
+            ALTER TABLE messages ADD COLUMN preview;
+            ALTER TABLE messages ADD COLUMN preview_type;
+            INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list,preview,preview_type) VALUES
+            (21,1,'Topic',0,0,'a@example.org;'||char(1)||'Author','Excerpt','text'),
+            (22,1,'Topic',0,0,NULL,'Standalone','text'),
+            (23,1,'Topic',0,0,'a@example.org',NULL,'none'),
+            (24,1,'Topic',0,0,NULL,'Stale','encrypted'),
+            (25,1,NULL,0,0,NULL,'No subject','text')");
+        let rows = Store::open(&fixture.path()).unwrap().message_page(1, PageRequest::Newest).unwrap().rows;
+        for (id, title, summary, spoken) in [
+            (21, "Topic", "Author – Excerpt", ("Author", "Excerpt")),
+            (22, "Topic", "Standalone", ("", "Standalone")),
+            (23, "Topic", "a@example.org", ("a@example.org", "")),
+            (24, "Topic", "", ("", "")),
+            (25, "No subject", "No subject", ("", "")),
+        ] {
+            let row = rows.iter().find(|row| row.0 == id).unwrap();
+            let view = row.inbox_presentation("No subject", false);
+            assert_eq!(view.subject, title);
+            assert_eq!([view.sender.as_ref(), view.separator, view.excerpt].concat(), summary);
+            assert_eq!(view.spoken_summary(), spoken);
         }
     }
 

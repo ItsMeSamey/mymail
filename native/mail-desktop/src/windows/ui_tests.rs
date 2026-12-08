@@ -618,7 +618,7 @@ fn inbox_summary_feeds_the_native_painter_name_and_row_hit_target() {
             assert_eq!(name(0), format!("Fixture subject, R&D 📨, {excerpt}, {date}, Unread, Starred"));
             let second = cache.paint_row(1);
             assert_eq!(String::from_utf16(second.subject).unwrap(), "Report");
-            assert_eq!(String::from_utf16(second.summary).unwrap(), " – Report");
+            assert_eq!(String::from_utf16(second.summary).unwrap(), "Report");
             assert_eq!(name(1), "Report");
             assert!(cache.paint_row(2).summary.is_empty());
             assert_eq!(name(2), "Private");

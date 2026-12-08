@@ -178,7 +178,7 @@ impl Rows {
                     self.text.extend(presentation.subject.encode_utf16());
                 }
                 let subject_end = mark(&self.text)?;
-                append_inline(&mut self.text, presentation.sender);
+                append_inline(&mut self.text, &presentation.sender);
                 let sender_end = mark(&self.text)?;
                 self.text.extend(presentation.separator.encode_utf16());
                 append_inline(&mut self.text, presentation.excerpt);
