@@ -61,13 +61,6 @@
     </item>
 
     <item
-        android:id="@+id/compose"
-        android:icon="@drawable/ic_edit"
-        android:title="@string/compose_action"
-        app:showAsAction="ifRoom"
-        />
-
-    <item
         android:id="@+id/select_all"
         android:icon="@drawable/ic_select_all"
         android:title="@string/batch_select_all"

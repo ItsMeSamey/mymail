@@ -2,7 +2,7 @@ package app.smallthings.email.core.preference
 
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
 import app.smallthings.email.core.preference.display.coreSettings.writeFixedDisplayCoreValues
-import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
+import app.smallthings.email.core.preference.display.inboxSettings.fixedInboxKeys
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
@@ -30,12 +30,6 @@ object FixedSettingsPolicy {
         isUseMessageViewFixedWidthFont = false,
         bodyContentType = BodyContentType.TEXT_HTML,
         messageListSettings = normalize(settings.messageListSettings),
-    )
-
-    fun normalize(settings: DisplayInboxSettings): DisplayInboxSettings = settings.copy(
-        isShowComposeButtonOnMessageList = true,
-        isShowStarredCount = true,
-        isShowMessageListStars = true,
     )
 
     fun normalize(settings: DisplayMessageListSettings): DisplayMessageListSettings =
@@ -67,9 +61,7 @@ object FixedSettingsPolicy {
         put("messageListDensity", UiDensity.Compact.name)
         put("showUnifiedInbox", "true")
         put(DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value, "true")
-        put("showComposeButtonOnMessageList", "true")
-        put("showStarredCount", "true")
-        put("messageListStars", "true")
+        fixedInboxKeys.forEach { key -> put(key, "true") }
         put("colorizeMissingContactPictures", "true")
         readerShortcutValues.forEach { (key, value) -> put(key, value.toString()) }
         put("messageViewFixedWidthFont", "false")

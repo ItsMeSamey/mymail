@@ -44,12 +44,9 @@ import androidx.coordinatorlayout.widget.CoordinatorLayout
 import androidx.core.view.MenuHost
 import androidx.core.view.MenuProvider
 import androidx.core.view.ViewCompat
-import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.doOnPreDraw
-import androidx.core.view.isGone
 import androidx.core.view.isVisible
-import androidx.core.view.setPadding
 import androidx.core.view.updateLayoutParams
 import androidx.core.view.updatePadding
 import androidx.fragment.app.Fragment
@@ -247,7 +244,6 @@ open class LegacyMessageListFragment :
     private var sortDateAscending = false
     private var actionMode: ActionMode? = null
     private var hasConnectivity: Boolean? = null
-    private var isShowFloatingActionButton: Boolean = true
 
     /**
      * Relevant messages for the current context when we have to remember the chosen messages
@@ -605,21 +601,10 @@ open class LegacyMessageListFragment :
     }
 
     private fun initializeFloatingActionButton(view: View) {
-        isShowFloatingActionButton = generalSettingsManager.getConfig()
-            .display
-            .inboxSettings
-            .isShowComposeButtonOnMessageList
-        if (isShowFloatingActionButton) {
-            enableFloatingActionButton(view)
-        } else {
-            disableFloatingActionButton(view)
-        }
-
-        initializeFloatingActionButtonInsets(view)
-    }
-
-    private fun initializeFloatingActionButtonInsets(view: View) {
         val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
+        floatingActionButton.setOnClickListener { onCompose() }
+        this.floatingActionButton = floatingActionButton
+        updateComposeFabVisibility()
 
         ViewCompat.setOnApplyWindowInsetsListener(floatingActionButton) { v, windowInsets ->
             val insets = windowInsets.getInsets(systemBars())
@@ -636,41 +621,8 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private fun enableFloatingActionButton(view: View) {
-        val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
-
-        ViewCompat.setOnApplyWindowInsetsListener(floatingActionButton) { view, windowInsets ->
-            val insets = windowInsets.getInsets(systemBars())
-            val margin = resources.getDimensionPixelSize(R.dimen.floatingActionButtonMargin)
-
-            view.updateLayoutParams<ViewGroup.MarginLayoutParams> {
-                leftMargin = margin + insets.left
-                bottomMargin = margin + insets.bottom
-                rightMargin = margin + insets.right
-            }
-
-            WindowInsetsCompat.CONSUMED
-        }
-
-        floatingActionButton.setOnClickListener {
-            onCompose()
-        }
-
-        this.floatingActionButton = floatingActionButton
-        updateComposeFabVisibility()
-    }
-
-    private fun disableFloatingActionButton(view: View) {
-        val floatingActionButton = view.findViewById<NativeComposeButton>(R.id.floating_action_button)
-        floatingActionButton.isGone = true
-    }
-
     private fun initializeRecyclerView(view: View) {
         val recyclerView = view.findViewById<RecyclerView>(R.id.message_list)
-
-        if (!isShowFloatingActionButton) {
-            recyclerView.setPadding(0)
-        }
 
         recyclerView.layoutManager = MessageListLayoutManager()
         recyclerView.itemAnimator = MessageListItemAnimator()
@@ -1384,12 +1336,7 @@ open class LegacyMessageListFragment :
         this.searchView = searchView
     }
 
-    private fun prepareComposeMenu(menu: Menu) {
-        menu.findItem(R.id.compose).isVisible = !isShowFloatingActionButton
-    }
-
     private fun prepareMenu(menu: Menu) {
-        prepareComposeMenu(menu)
         prepareSortMenu(menu)
         menu.findItem(R.id.select_all).isVisible = true
         menu.findItem(R.id.mark_all_as_read).isVisible = isMarkAllAsReadSupported
@@ -1444,9 +1391,6 @@ open class LegacyMessageListFragment :
         when (item.itemId) {
             R.id.search_remote -> onRemoteSearch()
             R.id.home_settings -> SettingsActivity.launch(requireActivity())
-            R.id.compose -> {
-                onCompose()
-            }
             R.id.set_sort_date -> changeSort(SortType.SORT_DATE)
             R.id.set_sort_arrival -> changeSort(SortType.SORT_ARRIVAL)
             R.id.set_sort_subject -> changeSort(SortType.SORT_SUBJECT)

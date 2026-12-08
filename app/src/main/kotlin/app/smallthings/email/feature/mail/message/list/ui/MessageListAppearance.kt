@@ -40,7 +40,7 @@ internal class MessageListRowSettings(private val fonts: FontSizes, private val 
         val next = MessageListAppearance(
             fontSizes = fonts,
             previewLines = settings.previewLines,
-            stars = display.inboxSettings.isShowMessageListStars,
+            stars = true,
             senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
             showContactPicture = settings.isShowContactPicture,
             showingThreadedList = false,

@@ -8,13 +8,11 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 
 data class MessageListActivityConfig(
     val appTheme: AppTheme,
-    val isShowMessageListStars: Boolean,
     val isShowCorrespondentNames: Boolean,
     val isMessageListSenderAboveSubject: Boolean,
     val isShowContactName: Boolean,
     val isChangeContactNameColor: Boolean,
     val isShowContactPicture: Boolean,
-    val isShowComposeButton: Boolean,
     val contactNameColor: Int,
     val messageListPreviewLines: Int,
     val messageListDensity: UiDensity,
@@ -41,13 +39,11 @@ data class MessageListActivityConfig(
             val messageListPreferences = settings.display.visualSettings.messageListSettings
             return MessageListActivityConfig(
                 appTheme = settings.display.coreSettings.appTheme,
-                isShowMessageListStars = settings.display.inboxSettings.isShowMessageListStars,
                 isShowCorrespondentNames = messageListPreferences.isShowCorrespondentNames,
                 isMessageListSenderAboveSubject = settings.display.inboxSettings.isMessageListSenderAboveSubject,
                 isShowContactName = messageListPreferences.isShowContactName,
                 isChangeContactNameColor = messageListPreferences.isChangeContactNameColor,
                 isShowContactPicture = messageListPreferences.isShowContactPicture,
-                isShowComposeButton = settings.display.inboxSettings.isShowComposeButtonOnMessageList,
                 contactNameColor = settings.display.visualSettings.messageListSettings.contactNameColor,
                 messageListPreviewLines = messageListPreferences.previewLines,
                 messageListDensity = messageListPreferences.uiDensity,

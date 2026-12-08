@@ -2,9 +2,7 @@ package app.smallthings.email.legacy.activity
 
 import android.app.Activity
 import android.content.Intent
-import android.view.Menu
 import android.view.View
-import android.widget.PopupMenu
 import app.smallthings.email.android.R
 import app.smallthings.email.app.common.feature.account.usecase.DefaultGetDefaultAccountId
 import app.smallthings.email.app.common.startup.DefaultStartupRouter
@@ -25,17 +23,16 @@ import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.fab.NativeComposeButton
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
-import app.smallthings.email.legacy.ui.messageview.MessageViewContainerFragment
+import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentListener
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
-import org.mockito.kotlin.whenever
+import org.mockito.kotlin.verify
 import org.robolectric.Robolectric
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
@@ -90,29 +87,25 @@ class UnifiedInboxLaunchTest : LegacyUiRobolectricTest() {
         loadKoinModules(module { single<AppLanguageManager> { mock() } })
         val home = Robolectric.buildActivity(MessageHomeActivity::class.java).get()
         val list = LegacyMessageListFragment()
-        val reader = mock<MessageViewContainerFragment>()
         val account = UiFakeLegacyAccount.create()
-        val different = AccountIdFactory.create()
-        val fab = NativeComposeButton(home)
+        val listener = mock<MessageListFragmentListener>()
+        val fab = NativeComposeButton(home).apply { id = R.id.floating_action_button }
         ReflectionHelpers.setField(home, "messageListFragment", list)
-        ReflectionHelpers.setField(home, "messageViewContainerFragment", reader)
         ReflectionHelpers.setField(home, "displayMode", MessageHomeActivity.DisplayMode.SPLIT_VIEW)
         ReflectionHelpers.setField(list, "account", account)
-        ReflectionHelpers.setField(list, "isSingleAccountMode", true)
-        ReflectionHelpers.setField(list, "floatingActionButton", fab)
-
-        val menu = PopupMenu(home, View(home)).menu
-        val compose = menu.add(Menu.NONE, R.id.compose, Menu.NONE, R.string.compose_action)
-        fun hasMenuCompose(): Boolean {
-            ReflectionHelpers.setField(list, "isShowFloatingActionButton", false)
-            ReflectionHelpers.callInstanceMethod<Unit>(list, "prepareComposeMenu", ClassParameter.from(Menu::class.java, menu))
-            return compose.isVisible
-        }
+        ReflectionHelpers.setField(list, "fragmentListener", listener)
+        ReflectionHelpers.callInstanceMethod<Unit>(list, "initializeFloatingActionButton",
+            ClassParameter.from(View::class.java, fab))
 
         for (single in listOf(true, false)) {
             ReflectionHelpers.setField(list, "isSingleAccountMode", single)
-            ReflectionHelpers.callInstanceMethod<Unit>(list, "updateComposeFabVisibility")
-            assertThat(hasMenuCompose()).isTrue()
+            ReflectionHelpers.callInstanceMethod<Unit>(list, "maybeHideFloatingActionButton")
+            assertThat(fab.visibility).isEqualTo(View.GONE)
+            list.onFullyActive(restoreKeyboardFocus = false)
+            assertThat(fab.visibility).isEqualTo(View.VISIBLE)
+            assertThat(fab.getChildAt(0).contentDescription.toString()).isEqualTo(home.getString(R.string.compose_action))
+            assertThat(fab.performClick()).isTrue()
+            verify(listener).onCompose(if (single) account.id else null)
         }
     }
 }

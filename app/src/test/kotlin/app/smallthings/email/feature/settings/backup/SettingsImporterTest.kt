@@ -173,6 +173,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
             <k9settings format="1" version="${Settings.VERSION}">
               <global>
                 <value key="showComposeButtonOnMessageList">false</value>
+                <value key="messageListSenderAboveSubject">true</value>
                 <value key="showStarredCount">false</value>
                 <value key="messageListStars">false</value>
                 <value key="colorizeMissingContactPictures">false</value>
@@ -200,7 +201,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         assertThat(values["changeRegisteredNameColor"]).isEqualTo("false")
         assertThat(values["registeredNameColor"]).isEqualTo("-65536")
         assertThat(values["confirmDelete"]).isEqualTo("true")
-        assertThat(get<DisplayInboxSettingsPreferenceManager>().getConfig().isShowComposeButtonOnMessageList).isTrue()
+        assertThat(get<DisplayInboxSettingsPreferenceManager>().getConfig().isMessageListSenderAboveSubject).isTrue()
         assertThat(get<MessageListPreferencesManager>().getConfig().isChangeContactNameColor).isFalse()
     }
 

@@ -48,20 +48,25 @@ class FixedSettingsPolicyTest {
         )
         assertEquals(DisplayInboxSettings(), manager.getConfig())
 
-        manager.save(DisplayInboxSettings(
-            isShowComposeButtonOnMessageList = false,
-            isShowStarredCount = false,
-            isShowMessageListStars = false,
-            isThreadedViewEnabled = false,
-        ))
+        val expected = DisplayInboxSettings(isMessageListSenderAboveSubject = true, isThreadedViewEnabled = false)
+        manager.save(expected)
+        assertEquals(expected, manager.getConfig())
+        assertEquals(disabled, provider.values)
         testScheduler.runCurrent()
         disabled.keys.forEach { assertEquals("true", provider.values[it]) }
-        val expected = DisplayInboxSettings(isThreadedViewEnabled = false)
+        assertEquals("true", provider.values["messageListSenderAboveSubject"])
+        assertEquals("false", provider.values["isThreadedViewEnabled"])
         assertEquals(expected, manager.getConfig())
 
         provider.values.putAll(disabled)
         manager.receive(PreferenceScope.DISPLAY_INBOX)
         assertEquals(expected, manager.getConfig())
+
+        // Saving unchanged supported choices must still repair an old snapshot through the journal.
+        manager.saveChanges(expected, expected)
+        assertEquals("false", provider.values["showStarredCount"])
+        testScheduler.runCurrent()
+        disabled.keys.forEach { assertEquals("true", provider.values[it]) }
     }
 
     @Test
