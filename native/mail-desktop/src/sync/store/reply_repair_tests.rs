@@ -163,7 +163,7 @@ fn reply_backfill_uses_four_exact_sources_and_never_promotes_opaque_or_oversized
     assert_eq!(q.integer(0),0);
     let (store, folder) = inbox(&f.profile);
     assert_eq!(store.messages(folder).unwrap().len(), 7); // Publish this exact folder version.
-    assert_eq!(store.direct_reply(folder,1,true).unwrap().map(|value| value.0),
+    assert_eq!(store.direct_reply(folder,1,true).unwrap().map(|value| value.recipient),
         Some("desk@example.invalid".to_owned()));
     assert!(store.direct_reply(folder,2,true).unwrap().is_none());
 }
@@ -242,7 +242,7 @@ fn v6_negative_routes_are_reconsidered_once_on_explicit_bounded_sync() {
     assert!(cursors(&db).is_empty());
     let (store, folder) = inbox(&f.profile);
     assert_eq!(store.messages(folder).unwrap().len(),11);
-    assert_eq!(store.direct_reply(folder,1,true).unwrap().unwrap().0,"author@example.invalid");
+    assert_eq!(store.direct_reply(folder,1,true).unwrap().unwrap().recipient,"author@example.invalid");
     assert!(store.direct_reply(folder,7,true).unwrap().is_none());
     let after = fs::read(&f.profile).unwrap();
     assert_eq!(f.sync(),(0,0,0));

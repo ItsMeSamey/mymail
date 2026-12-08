@@ -35,7 +35,7 @@ Maildir refresh reads local mail; it doesn't sign in to a provider, send message
 
 For an IMAP server that already admits this desktop client with a verified TLS PREAUTH greeting, register one mailbox using `--imap HOST PORT LABEL MAILBOX` with a **new** desktop profile and run `--sync`. Each request does bounded work and reports if another pass is needed. It checks remote flags and expunges for previously mirrored UIDs without writing to the server. Ordinary password/OAuth sign-in and sending aren't implemented by this adapter.
 
-Drafts composed here are unsent and stored separately from the viewed mailbox.
+Drafts composed here are unsent and stored separately from the viewed mailbox. A direct reply from an offline account or a complete cached IMAP message keeps its original Message-ID as the draft’s reply target. As on Android, the first Message-ID field takes precedence; a missing or malformed identifier leaves the reply unthreaded. Maildir mirrors that retain only a reply address do not invent one.
 
 ## Linux application menu
 

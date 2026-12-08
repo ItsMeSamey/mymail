@@ -1,6 +1,41 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
 use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
+use mail_backend::draft::ReplyId;
+use std::ops::Range;
+
+#[derive(Default)]
+struct FieldSpan {
+    bytes: Option<Range<usize>>,
+    repeated: bool,
+}
+
+impl FieldSpan {
+    fn begin(&mut self, bytes: Range<usize>) {
+        // Android MimeMessage.getMessageId() reads the first field. Keep that
+        // span; List-Post also needs to know whether another one was present.
+        if self.bytes.is_none() { self.bytes = Some(bytes); } else { self.repeated = true; }
+    }
+
+    fn extend(&mut self, start: usize, end: usize) {
+        if let Some(range) = self.bytes.as_mut().filter(|r| r.end == start) { range.end = end; }
+    }
+
+    fn message_id(self, header: &[u8]) -> Option<ReplyId> {
+        let value = std::str::from_utf8(&header[self.bytes?]).ok()?.strip_suffix('\n')?;
+        let value = value.strip_suffix('\r').unwrap_or(value);
+        // The scanner admitted only physical continuations of this very field.
+        // Unfold LF-only source too, keeping the actual leading WSP on each line.
+        if value.contains('\n') {
+            ReplyId::from_message_id(&value.lines().collect::<String>())
+        } else {
+            ReplyId::from_message_id(value)
+        }
+    }
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Purpose { Address, Announcement, Draft }
 
 /// A list that explicitly disallows posting has no list reply target.
 /// Field and continuation lines have already passed header syntax checks.
@@ -25,17 +60,21 @@ fn posting_disabled(value: &[u8]) -> bool {
 }
 
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
-    select_reply(header, whole_message, false)
+    select_reply(header, whole_message, Purpose::Address).map(|(address, _)| address)
 }
 
 pub(in crate::sync) fn announcement_reply(header: &[u8]) -> Option<String> {
-    select_reply(header, true, true)
+    select_reply(header, true, Purpose::Announcement).map(|(address, _)| address)
 }
 
-fn select_reply(header: &[u8], whole_message: bool, announcement_only: bool) -> Option<String> {
+pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String, Option<ReplyId>)> {
+    select_reply(header, whole_message, Purpose::Draft)
+}
+
+fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyId>)> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
-    let mut list_post: Option<std::ops::Range<usize>> = None;
-    let mut repeated_list_post = false;
+    let mut list_post = FieldSpan::default();
+    let mut message_id = FieldSpan::default();
     let mut offset = 0;
     let mut slot = None;
     let mut seen = false;
@@ -52,9 +91,8 @@ fn select_reply(header: &[u8], whole_message: bool, announcement_only: bool) -> 
         if line.iter().any(|&b| (b < 32 && b != b'\t') || b == 127) { return None; }
         let value = if line.starts_with(b" ") || line.starts_with(b"\t") {
             if !seen { return None }
-            if let Some(range) = list_post.as_mut().filter(|r| r.end == start) {
-                range.end = offset;
-            }
+            list_post.extend(start, offset);
+            if purpose == Purpose::Draft { message_id.extend(start, offset); }
             line
         } else {
             seen = true;
@@ -66,7 +104,9 @@ fn select_reply(header: &[u8], whole_message: bool, announcement_only: bool) -> 
                 if fields[i].replace(String::new()).is_some() { return None }
             }
             if name.eq_ignore_ascii_case(b"List-Post") {
-                repeated_list_post |= list_post.replace(start + colon + 1..offset).is_some();
+                list_post.begin(start + colon + 1..offset);
+            } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Message-ID") {
+                message_id.begin(start + colon + 1..offset);
             }
             &line[colon+1..]
         };
@@ -81,15 +121,18 @@ fn select_reply(header: &[u8], whole_message: bool, announcement_only: bool) -> 
     if !terminated && (whole_message || header.len() > MAX_HEADERS) { return None }
     let mut from = authors(fields[0].as_deref()?)?;
     // A verified Reply-To is unambiguous even for multiple authors.
-    if let Some(raw) = &fields[1] {
-        if announcement_only { return None; }
+    let address = if let Some(raw) = &fields[1] {
+        if purpose == Purpose::Announcement { return None; }
         let mut people = authors(raw)?;
-        return (people.len() == 1).then(|| people.pop().unwrap().address);
-    }
-    if (announcement_only && list_post.is_none()) || repeated_list_post || list_post.is_some_and(|range| !posting_disabled(&header[range])) {
-        return None;
-    }
-    (from.len() == 1).then(|| from.pop().unwrap().address)
+        (people.len() == 1).then(|| people.pop().unwrap().address)?
+    } else {
+        if (purpose == Purpose::Announcement && list_post.bytes.is_none()) || list_post.repeated
+            || list_post.bytes.is_some_and(|range| !posting_disabled(&header[range])) {
+            return None;
+        }
+        (from.len() == 1).then(|| from.pop().unwrap().address)?
+    };
+    Some((address, message_id.message_id(header)))
 }
 
 /// A stored route is one already-selected addr-spec, not another header or
@@ -126,6 +169,30 @@ mod tests {
             assert_eq!(direct_reply(full.as_bytes(), true).as_deref(), Some("desk@example.invalid"));
         }
         assert!(direct_reply(b"List-Post: NO\r\nFrom: a@a.invalid,b@a.invalid\r\n", false).is_none());
+    }
+
+    #[test]
+    fn draft_parent_uses_only_one_valid_root_field_and_never_guesses_from_the_body() {
+        for (lines, want) in [
+            ("", None), ("Message-ID: <root@id>\r\n", Some("<root@id>")),
+            ("mEsSaGe-ID: (ignore <wrong@id>)\n\t<a.b.c@[mail]> (end)\n", Some("<a.b.c@[mail]>")),
+            ("Message-ID: <a@b> <c@d>\r\n", None),
+            ("Message-ID: <a@b>\r\nMessage-Id: <second@id>\r\n comment\r\n", Some("<a@b>")),
+            ("Message-ID: not-an-id\r\nMessage-Id: <later@id>\r\n", None),
+            ("Message-ID: <a@b>\r\n more\r\n", None),
+            ("References: <ancestor@id>\r\nIn-Reply-To: <other@id>\r\n", None),
+        ] {
+            let fields = format!("From: me@example.invalid\r\n{lines}Reply-To: desk@example.invalid\r\n");
+            let raw = format!("{fields}\r\nMessage-ID: <body@id>\r\n");
+            for (bytes, whole) in [(fields.as_bytes(), false), (raw.as_bytes(), true)] {
+                let (to, parent) = draft_reply(bytes, whole).unwrap();
+                assert_eq!(to, "desk@example.invalid");
+                assert_eq!(parent.as_ref().map(ReplyId::as_str), want);
+            }
+            assert!(draft_reply(fields.as_bytes(), true).is_none());
+        }
+        let (_, id) = draft_reply(b"From: a@b.example\r\nMessage-ID: \xff\r\n\r\n", true).unwrap();
+        assert!(id.is_none());
     }
 
     #[test]

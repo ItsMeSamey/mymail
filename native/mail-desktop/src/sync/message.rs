@@ -241,7 +241,7 @@ mod message_envelope;
 pub(crate) use message_envelope::{disclose_envelope, HeaderBlock};
 #[path = "message_reply.rs"]
 mod message_reply;
-pub(crate) use message_reply::{cached_reply, direct_reply};
+pub(crate) use message_reply::{cached_reply, direct_reply, draft_reply};
 pub(super) use message_reply::announcement_reply;
 
 #[path = "message_framing.rs"]

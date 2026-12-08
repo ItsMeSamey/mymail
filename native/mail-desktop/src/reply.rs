@@ -1,18 +1,24 @@
 //! A direct reply is a new, unsent, profile-local draft. No identity is
 //! inferred from the IMAP login, account label, or the incoming recipient list.
 use crate::{draft::{self, DraftFields, DraftSession}, reader_load::ReadRequest, App};
-use mail_backend::compose_quote::{prefix_quote, LineRules};
+use mail_backend::{compose_quote::{prefix_quote, LineRules}, draft::ReplyId};
+
+#[derive(PartialEq, Eq)]
+pub(crate) struct Source {
+    pub recipient: String,
+    pub subject: String,
+    pub parent: Option<ReplyId>,
+}
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Offer {
     key: ReadRequest,
-    recipient: String,
-    subject: String,
+    source: Source,
 }
 
 impl Offer {
-    pub(crate) fn new(key: ReadRequest, (recipient, subject): (String,String)) -> Self {
-        Self { key, recipient, subject }
+    pub(crate) fn new(key: ReadRequest, source: Source) -> Self {
+        Self { key, source }
     }
 }
 impl App {
@@ -26,14 +32,14 @@ impl App {
             || !draft::still_at(self.source_file.as_ref()?, &self.profile).ok()? {
             return None;
         }
-        let (recipient, subject) = self.store.as_ref()?.direct_reply(key.folder, key.id, true).ok()??;
-        Some(Offer { key, recipient, subject })
+        let source = self.store.as_ref()?.direct_reply(key.folder, key.id, true).ok()??;
+        Some(Offer::new(key, source))
     }
 
     pub(crate) fn reply_draft(&self, drawn: &Offer) -> Option<DraftSession> {
         let now = self.reply_offer(drawn.key)?;
         if now != *drawn { return None; }
-        let subject = now.subject.trim_start();
+        let subject = now.source.subject.trim_start();
         // Consume one German reply marker, including its delimiter before trimming.
         let subject = if subject.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("aw")) {
             subject[2..].strip_prefix(|c: char| c == ':' || c.is_whitespace()).unwrap_or(subject)
@@ -41,7 +47,7 @@ impl App {
         let subject = if subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) {
             subject.to_owned()
         } else if subject.is_empty() { "Re:".into() } else { format!("Re: {subject}") };
-        let mut fields = DraftFields { to: now.recipient, subject, ..DraftFields::default() };
+        let mut fields = DraftFields { to: now.source.recipient, subject, in_reply_to: now.source.parent, ..DraftFields::default() };
         // Quote only already displayed text from the current, unencrypted reader.
         // Never insert the MIME envelope, private header fields, or raw HTML.
         let text = self.body_text();
@@ -178,7 +184,8 @@ mod tests {
         f.populate();
         f.exec(c"UPDATE message_parts SET header=CAST('From: Source <source@example.invalid>'||char(13,10)||
             'Reply-To: replies@example.invalid'||char(13,10)||'Cc: never@example.invalid'||char(13,10)||
-            'Bcc: blind@example.invalid'||char(13,10) AS BLOB)");
+            'Bcc: blind@example.invalid'||char(13,10)||'Message-ID: (ignored <not@parent>)'||char(13,10)||
+            ' <orig@offline>'||char(13,10) AS BLOB)");
         let mut app = App::open(&f.path());
         app.select_message(10);
         let key = app.reader_header_key().unwrap();
@@ -186,6 +193,7 @@ mod tests {
         let reply = app.reply_draft(&drawn).unwrap();
         let fields = reply.fields();
         assert_eq!(fields.to, "replies@example.invalid");
+        assert_eq!(fields.in_reply_to.as_ref().unwrap().as_str(), "<orig@offline>");
         assert!(fields.cc.is_empty() && fields.bcc.is_empty() && reply.key().is_none() && !reply.is_dirty());
         assert_eq!(fields.subject, "Re: Fixture subject");
         assert_eq!(fields.body, "\n\n> Fixture body.");

@@ -159,6 +159,8 @@ fn maildir_reply_revalidates_after_same_key_replacement_and_removal() {
     let current = app.reply_offer(key).unwrap();
     let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
     assert_eq!(draft.fields().to, "replacement@example.invalid");
+    // Address-only mirrors must not fabricate a parent when a local row is reused.
+    assert!(draft.fields().in_reply_to.is_none());
     assert_eq!(draft.fields().body, "\n\n> New publication.");
     assert!(draft.key().is_none() && !draft.is_dirty());
     assert_eq!(fs::read(&source).unwrap(), new.as_bytes());

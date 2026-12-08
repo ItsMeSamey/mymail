@@ -108,7 +108,7 @@ fn owned_v1_upgrades_once_and_preserves_the_readable_body_and_ids() {
     assert_eq!(reader.read_scene(folder, id).unwrap().text, "Offline text.");
     let db = Db::open(&f.profile).unwrap();
     assert_eq!(rich_root(&db, folder, id), Some(part));
-    assert_eq!(reader.direct_reply(folder, id, false).unwrap(), None);
+    assert!(reader.direct_reply(folder, id, false).unwrap().is_none());
     assert_eq!(
         sender(&db, id),
         None,
@@ -295,7 +295,7 @@ INSERT INTO maildir_bodies(id,body) VALUES(17,CAST('Retained text.' AS BLOB))").
         Some(b"Help <decoy@example.invalid> <actual@example.invalid>".as_slice()));
     assert_eq!(sender(&db, 42).as_deref(), Some(b"Only a label".as_slice()));
     for id in [17, 42] {
-        assert_eq!(reader.direct_reply(folder, id, false).unwrap(), None);
+        assert!(reader.direct_reply(folder, id, false).unwrap().is_none());
     }
     assert_passive_v2(&db);
 }

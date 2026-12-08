@@ -1,5 +1,6 @@
 //! Look up the selected inbound row only on command disclosure or activation.
 use super::{Result, Store};
+use crate::reply::Source;
 
 impl Store {
     /// Only quote the text the user actually saw. A retained worker can outlive
@@ -10,7 +11,7 @@ impl Store {
             && self.check_page_version().is_ok()
     }
 
-    pub(crate) fn direct_reply(&self, folder: i64, id: i64, published: bool) -> Result<Option<(String, String)>> {
+    pub(crate) fn direct_reply(&self, folder: i64, id: i64, published: bool) -> Result<Option<Source>> {
         let (_schema, mut row) = self.prepare_folder_query(
             "SELECT m.subject FROM main.messages m JOIN classified f
             ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2 AND f.role='inbox'
@@ -39,14 +40,16 @@ impl Store {
         let mut source = self.prepare(sql, &[id])?;
         if !source.next()? { return Ok(None); }
         let bytes = source.bytes(0)?;
-        let to = match source_kind {
-            Some(MirrorReply::IngestedMaildir) => crate::sync::cached_reply(bytes),
-            Some(MirrorReply::OriginalImap) => crate::sync::direct_reply(bytes, true),
-            None => crate::sync::direct_reply(bytes, false),
+        let target = match source_kind {
+            // This mirror stores a validated address, not the original headers. Never
+            // fabricate a parent from the sender or reopen a source file on Reply.
+            Some(MirrorReply::IngestedMaildir) => crate::sync::cached_reply(bytes).map(|to| (to, None)),
+            Some(MirrorReply::OriginalImap) => crate::sync::draft_reply(bytes, true),
+            None => crate::sync::draft_reply(bytes, false),
         };
-        let Some(to) = to else { return Ok(None); };
+        let Some((recipient, parent)) = target else { return Ok(None); };
         let subject = row.string(0)?;
         if subject.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}')) { return Ok(None); }
-        Ok(Some((to, subject)))
+        Ok(Some(Source { recipient, subject, parent }))
     }
 }
