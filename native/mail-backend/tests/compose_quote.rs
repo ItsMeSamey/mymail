@@ -1,4 +1,4 @@
-use mail_backend::compose_quote::{html_insertion, prefix_quote, HtmlWrapper, LineRules};
+use mail_backend::compose_quote::{html_insertion, plain_reply_text, prefix_quote, HtmlWrapper, LineRules};
 
 fn units(text: &str) -> Vec<u16> {
     text.encode_utf16().collect()
@@ -29,5 +29,21 @@ fn html_keeps_utf16_offsets_and_original_tag_precedence() {
         ("<body\u{2003}>!", false, (HtmlWrapper::Fragment, 0, 8)),
     ] {
         assert_eq!(html_insertion(&units(html), unicode), expected, "{html}");
+    }
+}
+
+#[test]
+fn strips_only_a_complete_unquoted_separator_line() {
+    for (input, quote) in [
+        ("✓📨\n\n-- \n署名\n-- \nlater", "✓📨\n\n"),
+        ("\n-- \n", "\n"),
+        ("-- \nfirst", "-- \nfirst"),
+        ("body\n-- ", "body\n-- "),
+        ("body\n--\nfooter", "body\n--\nfooter"),
+        ("body\n> -- \nquoted", "body\n> -- \nquoted"),
+        ("body\n--\u{a0}\nfooter", "body\n--\u{a0}\nfooter"),
+        ("body\n -- \nfooter", "body\n -- \nfooter"),
+    ] {
+        assert_eq!(plain_reply_text(input), quote);
     }
 }

@@ -4,6 +4,13 @@ use core::{ffi::c_void, slice};
 
 const CRLF: &[u16] = &[13, 10];
 
+/// Apply Mail's plain-text reply signature rule to the reader's LF-normalized
+/// text. Like TextSignatureRemover, require a preceding *and* following line
+/// break; keep the preceding break. Forwarded or rendered HTML is not input.
+pub fn plain_reply_text(displayed: &str) -> &str {
+    displayed.find("\n-- \n").map_or(displayed, |at| &displayed[..at + 1])
+}
+
 /// The original multiline caret differs between Java Pattern and Android ICU.
 #[derive(Clone, Copy)]
 pub struct LineRules {

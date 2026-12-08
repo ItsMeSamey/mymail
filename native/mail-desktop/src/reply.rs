@@ -45,7 +45,7 @@ impl App {
         // Never insert the MIME envelope, private header fields, or raw HTML.
         let text = self.body_text();
         if !text.is_empty() && text.len() <= 64 * 1024 && !text.contains('\0') {
-            if !self.store.as_ref()?.confirms_quote(drawn.key.folder, drawn.key.id, text) { return None; }
+            let text = self.store.as_ref()?.confirmed_reply_text(drawn.key.folder, drawn.key.id, text)?;
             let text: Vec<_> = text.encode_utf16().collect();
             let mut quoted = prefix_quote(&[], &text, &[62,32], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
             // The shared prefix formatter emits CRLF between attribution and body.
@@ -121,7 +121,8 @@ mod tests {
             // A second deflow would remove the remaining space before "indented".
             assert_eq!(app.body_text(), "softwrap\n indented\n> older\n-- \nend");
             let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
-            assert_eq!(draft.fields().body, "\n\n> softwrap\n>  indented\n> > older\n> -- \n> end");
+            assert_eq!(draft.fields().body, "\n\n> softwrap\n>  indented\n> > older\n");
+            assert!(app.body_text().ends_with("-- \nend"));
             assert_eq!(draft.fields().to, "source@example.invalid");
             assert!(draft.key().is_none() && !draft.is_dirty());
         }
@@ -144,6 +145,25 @@ mod tests {
         crate::sync::run_pending(&imported.path()).unwrap();
         open_reply(&imported.path());
         assert_eq!(fs::read(message).unwrap(), raw.as_bytes());
+    }
+
+    #[test]
+    fn replacing_only_the_stripped_signature_still_retires_the_original_reply() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET header=CAST('From: source@example.invalid'||char(13,10) AS BLOB),
+            data=CAST('正文'||char(13,10)||'-- '||char(13,10)||'original' AS BLOB) WHERE id=20");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let drawn = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+        assert_eq!(app.body_text(), "正文\n-- \noriginal");
+        assert_eq!(app.reply_draft(&drawn).unwrap().fields().body, "\n\n> 正文\n");
+        f.exec(c"UPDATE message_parts SET data=CAST(replace(CAST(data AS TEXT),'original','replaced') AS BLOB) WHERE id=20");
+        assert!(app.reply_draft(&drawn).is_none());
+        app.reload();
+        app.select_message(10);
+        assert_eq!(app.body_text(), "正文\n-- \nreplaced");
+        assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().body, "\n\n> 正文\n");
     }
 
     #[test]

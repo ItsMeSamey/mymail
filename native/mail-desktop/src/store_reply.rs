@@ -5,10 +5,20 @@ use crate::reply::Source;
 impl Store {
     /// Only quote the text the user actually saw. A retained worker can outlive
     /// a replaced profile path with a matching row id, sender, and subject.
-    pub(crate) fn confirms_quote(&self, folder: i64, id: i64, displayed: &str) -> bool {
-        self.check_page_version().is_ok()
-            && self.read_scene(folder, id).is_ok_and(|doc| doc.text == displayed)
-            && self.check_page_version().is_ok()
+    pub(crate) fn confirmed_reply_text<'a>(&self, folder: i64, id: i64, displayed: &'a str) -> Option<&'a str> {
+        use crate::store::ReaderKind;
+        self.check_page_version().ok()?;
+        let kind = self.read_body(folder, id, |part| {
+            let kind = part.kind;
+            Ok((crate::reader::project(part)?.text == displayed).then_some(kind))
+        }).ok()??;
+        // Validate the complete projection, including any signature that won't
+        // appear in the draft. A changed suffix must not authorize a stale row.
+        self.check_page_version().ok()?;
+        Some(match kind {
+            ReaderKind::Plain | ReaderKind::Flowed { .. } => mail_backend::compose_quote::plain_reply_text(displayed),
+            ReaderKind::Html => displayed,
+        })
     }
 
     pub(crate) fn direct_reply(&self, folder: i64, id: i64, published: bool) -> Result<Option<Source>> {
