@@ -22,6 +22,7 @@ import org.koin.dsl.module
 import org.mockito.Answers
 import org.mockito.kotlin.*
 import org.robolectric.Robolectric
+import org.robolectric.annotation.Config
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.util.ReflectionHelpers
 
@@ -80,6 +81,24 @@ class ReaderSpamConfirmationTest : LegacyUiRobolectricTest() {
     private fun Host.pager() = supportFragmentManager.findFragmentByTag("pager") as MessageViewContainerFragment
     private fun Host.reader() = pager().childFragmentManager.findFragmentByTag("reader") as MessageViewFragment
     private fun Host.dialog() = pager().childFragmentManager.fragments.filterIsInstance<ConfirmationDialogFragment>().single()
+
+    private fun assertLocalizedConfirmation() {
+        restoreWithConfirmation().use { controller ->
+            val host = controller.get()
+            val expected = host.resources.getQuantityString(R.plurals.dialog_confirm_spam_message, 1, 1)
+            assertEquals(expected, host.dialog().requireArguments().getString("message"))
+            verify(mail, never()).moveMessage(any(), any(), any(), any())
+        }
+    }
+
+    @Test @Config(qualifiers = "en")
+    fun singularConfirmationAllowsAnUnnumberedEnglishMessage() = assertLocalizedConfirmation()
+
+    @Test @Config(qualifiers = "fr")
+    fun singularConfirmationInsertsTheFrenchMessageCount() = assertLocalizedConfirmation()
+
+    @Test @Config(qualifiers = "ja")
+    fun singularConfirmationInsertsTheJapaneseMessageCount() = assertLocalizedConfirmation()
 
     @Test fun confirmedRestoredDialogMovesOriginalMessageOnce() {
         restoreWithConfirmation().use { controller ->

@@ -2492,7 +2492,7 @@ class MessageViewFragment :
 
             R.id.dialog_confirm_spam -> {
                 val title = getString(R.string.dialog_confirm_spam_title)
-                val message = resources.getQuantityString(R.plurals.dialog_confirm_spam_message, 1)
+                val message = resources.getQuantityString(R.plurals.dialog_confirm_spam_message, 1, 1)
                 val confirmText = getString(R.string.dialog_confirm_spam_confirm_button)
                 val cancelText = getString(R.string.dialog_confirm_spam_cancel_button)
                 ConfirmationDialogFragment.newInstance(
