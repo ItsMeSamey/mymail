@@ -1,5 +1,5 @@
 //! Reader shortcuts run only on their native input owners.
-use crate::reader_navigation::Step;
+use crate::reader_navigation::{ReaderShortcut, Step};
 use super::{back_clicked, gtk::*, SinglePane, Window};
 
 unsafe extern "C" {
@@ -11,13 +11,14 @@ unsafe extern "C" {
     fn gtk_label_get_selection_bounds(label: Widget, start: *mut i32, end: *mut i32) -> i32;
     fn gtk_accelerator_get_default_mod_mask() -> u32;
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
+    fn gdk_keyval_to_unicode(keyval: u32) -> u32;
     fn gdk_event_get_state(event: Widget, state: *mut u32) -> i32;
 }
 
 pub(super) unsafe fn connect(root: Widget, data: Widget) {
     let window = &*data.cast::<Window>();
     for widget in [window.back, window.reader] {
-        super::gtk::connect(widget, c"key-press-event", adjacent as *const (), data);
+        super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
     g_signal_connect_data(
         root, c"key-press-event".as_ptr(),
@@ -34,14 +35,14 @@ unsafe fn plain_key(event: Widget) -> Option<u32> {
         && gtk_grab_get_current().is_null()).then_some(key)
 }
 
-unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i32 {
+unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
     let Some(key) = plain_key(event) else { return 0 };
     let window = &*data.cast::<Window>();
     let arrow = matches!(key, 0xff51 | 0xff53);
-    let step = match key {
-        0xff51 => Step::Previous,
-        0xff53 => Step::Next,
-        _ => match Step::letter(key) { Some(step) => step, None => return 0 },
+    let shortcut = match key {
+        0xff51 => ReaderShortcut::Move(Step::Previous),
+        0xff53 => ReaderShortcut::Move(Step::Next),
+        _ => match ReaderShortcut::letter(gdk_keyval_to_unicode(key)) { Some(action) => action, None => return 0 },
     };
     let wide_body = widget == window.reader && window.viewport.get().is_some_and(|v| v.uses_split());
     let compact = window.single.get() == SinglePane::Reader && gtk_widget_get_mapped(window.back) != 0;
@@ -54,6 +55,9 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
     }
     let (mut start, mut end) = (0, 0);
     if gtk_label_get_selection_bounds(window.title, &mut start, &mut end) != 0 { return 0; }
+    let ReaderShortcut::Move(step) = shortcut else {
+        return i32::from(window.details.reply_from_keyboard(window));
+    };
     let row = window.app.borrow().adjacent_row(step);
     if let Some(index) = row {
         let mounted = gtk_list_box_get_row_at_index(window.feed, index as i32);
@@ -101,13 +105,12 @@ unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i
 }
 
 #[cfg(test)]
-fn private_child(name: &str, fixture: &crate::tests::Fixture) -> bool {
+pub(super) fn private_child(name: &str, fixture: &crate::tests::Fixture) -> bool {
     use std::{env, process::Command};
     const CHILD: &str = "MAIL_GTK_READER_BACK_TEST_CHILD";
     if env::var_os(CHILD).is_some() { return true; }
-    let module = module_path!().split_once("::").unwrap().1;
-    let test = format!("{module}::{name}");
-    assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
+    let test = name.split_once("::").unwrap().1;
+    assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", test])
         .env(CHILD, "1").env("XDG_CONFIG_HOME", fixture.path().with_file_name("config"))
         .env("XDG_DATA_HOME", fixture.path().with_file_name("data"))
         .env("XDG_CACHE_HOME", fixture.path().with_file_name("cache"))
@@ -124,7 +127,7 @@ fn compact_escape_returns_to_the_open_message() {
     use crate::{tests::Fixture, App};
     use std::ptr;
     let fixture = Fixture::new();
-    if !private_child("compact_escape_returns_to_the_open_message", &fixture) { return; }
+    if !private_child(concat!(module_path!(), "::compact_escape_returns_to_the_open_message"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second row',0,0,1000,NULL,NULL);");
     unsafe {
@@ -223,7 +226,7 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         fn g_signal_emit_by_name(object: Widget, name: *const c_char, ...);
     }
     let fixture = Fixture::new();
-    if !private_child("split_reader_keys_follow_the_open_message_only_while_the_body_owns_input", &fixture) { return; }
+    if !private_child(concat!(module_path!(), "::split_reader_keys_follow_the_open_message_only_while_the_body_owns_input"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"INSERT INTO messages VALUES(12,1,'Middle',0,0,1000,NULL,NULL),(13,1,'Last',0,0,900,NULL,NULL);");
     unsafe {
@@ -307,7 +310,7 @@ fn activating_the_current_rail_folder_returns_to_its_newest_page() {
         fn g_signal_emit_by_name(object: Widget, name: *const std::ffi::c_char, ...);
     }
     let fixture = Fixture::new();
-    if !private_child("activating_the_current_rail_folder_returns_to_its_newest_page", &fixture) { return; }
+    if !private_child(concat!(module_path!(), "::activating_the_current_rail_folder_returns_to_its_newest_page"), &fixture) { return; }
     let app = fixture.older_inbox();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);

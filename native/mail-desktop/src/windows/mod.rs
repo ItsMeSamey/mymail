@@ -145,7 +145,7 @@ pub fn run(app: App) -> Result<(), String> {
                         if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
                             continue;
                         }
-                        if dispatch_back(&slot, window, &msg) || dispatch_adjacent(&slot, &msg) {
+                        if dispatch_back(&slot, window, &msg) || dispatch_reader_key(&slot, &msg) {
                             continue;
                         }
                         if IsDialogMessageW(window, &mut msg) == 0 {
@@ -168,20 +168,32 @@ unsafe fn modified_key() -> bool {
     [0x10, 0x11, 0x12, 0x5b, 0x5c].iter().any(|&key| GetKeyState(key) < 0)
 }
 
-unsafe fn dispatch_adjacent(slot: &Slot, msg: &Msg) -> bool {
-    use crate::reader_navigation::Step;
+unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
+    use crate::reader_navigation::{ReaderShortcut, Step};
     // WM_CHAR contains the character produced by the current keyboard layout.
-    let step = match (msg.message, msg.w_param) {
-        (WM_KEYDOWN, 0x25) => Step::Previous,
-        (WM_KEYDOWN, 0x27) => Step::Next,
-        (0x0102, value) => match u32::try_from(value).ok().and_then(Step::letter) {
-            Some(step) => step, None => return false,
+    let shortcut = match (msg.message, msg.w_param) {
+        (WM_KEYDOWN, 0x25) => ReaderShortcut::Move(Step::Previous),
+        (WM_KEYDOWN, 0x27) => ReaderShortcut::Move(Step::Next),
+        (0x0102, value) => match u32::try_from(value).ok().and_then(ReaderShortcut::letter) {
+            Some(action) => action, None => return false,
         },
         _ => return false,
     };
     if modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
-    slot.view.borrow_mut().as_mut().is_some_and(|view|
-        view.adjacent(msg.hwnd, step, msg.message == WM_KEYDOWN))
+    let target = {
+        let mut borrowed = slot.view.borrow_mut();
+        let Some(view) = borrowed.as_mut() else { return false };
+        if !view.reader_key_owner(msg.hwnd, msg.message == WM_KEYDOWN) { return false; }
+        match shortcut {
+            ReaderShortcut::Move(step) => return view.adjacent(step),
+            ReaderShortcut::Reply if msg.l_param & (1 << 30) == 0 => view.reply_shortcut_target(),
+            ReaderShortcut::Reply => return false,
+        }
+    };
+    let Some((root, reply)) = target else { return false };
+    // The normal button command opens a modal dialog and must run outside the view borrow.
+    SendMessageW(root, WM_COMMAND, usize::from(view::REPLY), reply);
+    true
 }
 
 unsafe fn dispatch_back(slot: &Slot, window: Hwnd, msg: &Msg) -> bool {

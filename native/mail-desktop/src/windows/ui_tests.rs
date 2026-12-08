@@ -14,6 +14,7 @@ extern "system" {
     fn GetDlgItem(root: Hwnd, id: i32) -> Hwnd;
     fn GetClassNameW(window: Hwnd, output: *mut u16, size: i32) -> i32;
     fn GetPropW(window: Hwnd, key: *const u16) -> Hwnd;
+    fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
     fn MsgWaitForMultipleObjects(
         count: u32,
         handles: *const isize,
@@ -996,7 +997,9 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         ALTER TABLE messages ADD COLUMN to_list TEXT;
         ALTER TABLE messages ADD COLUMN cc_list TEXT;
         UPDATE messages SET sender_list='sender@example.invalid', to_list='to@example.invalid',
-        cc_list='copy@example.invalid' WHERE id=10;",
+        cc_list='copy@example.invalid' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            VALUES(12,1,'Browsed only',0,0,1000);",
     );
     let mut app = App::open(&fixture.path());
     app.select_folder(1);
@@ -1020,6 +1023,32 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let edit = drafts.resume(rows[0].key.id).unwrap();
         assert_eq!(edit.fields().body, "\n\n> Fixture body.");
         assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
+        let width = (1600 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+        assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        ShowWindow(window.hwnd, SW_SHOW);
+        let body = window.item(READER);
+        let key = |hwnd, message, w_param, l_param| super::dispatch_reader_key(&window.slot,
+            &Msg { hwnd, message, w_param, l_param, ..Default::default() });
+        let r = b'r' as usize;
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        assert!(!key(feed, 0x0102, r, 1));
+        SetFocus(body);
+        assert!(!key(body, WM_KEYDOWN, b'R' as usize, 1)); // Physical key cannot activate Reply.
+        assert!(!key(body, 0x0102, b'R' as usize, 1));
+        assert!(!key(body, 0x0102, r, 1 << 30)); // Held key.
+        SendMessageW(body, 0x00b1, 0, 3);
+        assert!(!key(body, 0x0102, r, 1));
+        SendMessageW(body, 0x00b1, 0, 0);
+        EnableWindow(window.item(reply), 0);
+        assert!(!key(body, 0x0102, r, 1));
+        EnableWindow(window.item(reply), 1);
+        OBSERVE_REPLY.set(window.hwnd);
+        assert!(key(body, 0x0102, r, 1));
+        assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
+            ["reply@example.invalid","","","Re: Fixture subject","\r\n\r\n> Fixture body."]);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        assert_eq!(drafts.list().unwrap().len(), 2);
         DETAILS_KEY.set(DetailsKey::Tab);
         OBSERVE_DETAILS.set(window.hwnd);
         SendMessageW(window.item(SENDER), 0x00f5, 0, 0);
@@ -1127,7 +1156,7 @@ fn compact_reader_moves_inside_the_page_without_stealing_text_selection() {
         let feed = window.item(FEED);
         let body = window.item(READER);
         let back = window.item(BACK);
-        let send = |hwnd, message, w_param| super::dispatch_adjacent(&window.slot,
+        let send = |hwnd, message, w_param| super::dispatch_reader_key(&window.slot,
             &Msg { hwnd, message, w_param, ..Default::default() });
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
@@ -1169,7 +1198,7 @@ fn wide_reader_shortcuts_keep_focus_and_follow_the_open_message() {
         ShowWindow(window.hwnd, SW_SHOW);
         let feed = window.item(FEED);
         let body = window.item(READER);
-        let send = |hwnd, message, w_param| super::dispatch_adjacent(&window.slot,
+        let send = |hwnd, message, w_param| super::dispatch_reader_key(&window.slot,
             &Msg { hwnd, message, w_param, ..Default::default() });
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
@@ -1228,7 +1257,7 @@ fn adjacent_reader_page_rebinds_the_list_and_retires_queued_activations() {
         let old_generation = GetWindowLongPtrW(feed, GWLP_USERDATA);
         assert_eq!(active().id, 101);
         SetFocus(body);
-        let send = |letter: u8| super::dispatch_adjacent(&window.slot,
+        let send = |letter: u8| super::dispatch_reader_key(&window.slot,
             &Msg { hwnd: body, message: 0x0102, w_param: letter.into(), ..Default::default() });
         assert!(send(b'n'));
         let last = active();

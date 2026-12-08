@@ -755,7 +755,7 @@ impl View {
         }
         self.layout();
     }
-    pub(super) unsafe fn adjacent(&mut self, focus: Hwnd, step: crate::reader_navigation::Step, arrow: bool) -> bool {
+    pub(super) unsafe fn reader_key_owner(&self, focus: Hwnd, arrow: bool) -> bool {
         let body = self.reader.hwnd();
         // Horizontal arrows in an EDIT/RichEdit belong to its native text caret.
         let compact = !self.split && self.single == SinglePane::Reader;
@@ -763,7 +763,19 @@ impl View {
         if !owner { return false; }
         let (mut start, mut end) = (0u32, 0u32);
         SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
-        if start != end { return false; }
+        start == end
+    }
+    pub(super) unsafe fn reply_shortcut_target(&mut self) -> Option<(Hwnd, Hwnd)> {
+        const WS_DISABLED: u32 = 0x0800_0000;
+        let key = self.header_key()?;
+        let style = GetWindowLongPtrW(self.reply, -16) as u32;
+        if style & (WS_VISIBLE | WS_DISABLED) != WS_VISIBLE || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0
+            || self.painted_header != Some(Some(key))
+            || self.app.drawn_reply().is_none() { return None; }
+        self.reply_press = Some(key);
+        Some((self.root, self.reply))
+    }
+    pub(super) unsafe fn adjacent(&mut self, step: crate::reader_navigation::Step) -> bool {
         if usize::try_from(SendMessageW(self.feed, LB_GETCOUNT, 0, 0)) != Ok(self.app.messages.len()) { return false; }
         if let Some(index) = self.app.adjacent_row(step) {
             if !self.app.admit_reader_row(index, |req| self.bodies.request(req).is_ok()) { return false; }

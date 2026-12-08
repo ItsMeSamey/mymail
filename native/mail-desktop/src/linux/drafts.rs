@@ -1033,6 +1033,90 @@ fn check_resumed_body_caret() {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
+fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
+    use super::{async_reader::AsyncReader, reader_back, Window};
+    use crate::{tests::Fixture, App};
+    use std::time::{Duration, Instant};
+    unsafe extern "C" {
+        fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+        fn g_signal_emit_by_name(widget: Widget, name: *const c_char, ...);
+    }
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft"), &fixture) { return; }
+    fixture.populate();
+    fixture.exec(c"UPDATE message_parts SET header=CAST('From: Source <source@example.invalid>' || char(13,10) ||
+        'Reply-To: reply@example.invalid' || char(13,10) AS BLOB);
+        INSERT INTO messages VALUES(12,1,'Browsed only',0,0,1000,NULL,NULL);");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1200, 640);
+        let profile = fixture.path();
+        let mut window = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        reader_back::connect(root, data);
+        window.async_reader.connect(data).unwrap();
+        super::gtk::connect(window.column, c"size-allocate", super::allocated as *const (), data);
+        window.present(root);
+        assert!(window.open_row(0));
+        let reply = || reader_back::emit_key(root, u32::from(b'r'), 0);
+        gtk_widget_grab_focus(window.reader);
+        reply();
+        assert!(window.drafts.editor.borrow().is_none()); // No delivered reply offer yet.
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while window.app.borrow().drawn_reply().is_none() {
+            assert!(Instant::now() < deadline, "reader did not publish Reply");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+        let browsed = gtk_list_box_get_row_at_index(window.feed, 1);
+        gtk_widget_grab_focus(browsed);
+        gtk_list_box_select_row(window.feed, browsed);
+        reply();
+        assert!(window.drafts.editor.borrow().is_none());
+        gtk_widget_grab_focus(window.reader);
+        reader_back::emit_key(root, u32::from(b'r'), 4);
+        reader_back::emit_key(root, u32::from(b'R'), 0);
+        g_signal_emit_by_name(window.reader, c"select-all".as_ptr(), 1i32);
+        reply();
+        assert!(window.drafts.editor.borrow().is_none());
+        g_signal_emit_by_name(window.reader, c"select-all".as_ptr(), 0i32);
+        reply();
+        {
+            let editors = window.drafts.editor.borrow();
+            let editor = editors.as_ref().unwrap();
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"reply@example.invalid");
+            let session = editor.session.borrow();
+            let session = session.as_ref().unwrap();
+            assert!(session.key().is_none());
+            assert_eq!(session.fields().subject, "Re: Fixture subject");
+            assert_eq!(session.fields().body, "\n\n> Fixture body.");
+        }
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
+        window.drafts.close();
+        let wide = window.viewport.get().unwrap();
+        window.viewport.set(Some(super::Viewport { width: 320, ..wide }));
+        window.layout();
+        gtk_widget_grab_focus(window.back);
+        reply();
+        assert!(window.drafts.editor.borrow().is_some());
+        window.drafts.close();
+        gtk_widget_grab_focus(window.back);
+        assert_eq!(gtk_window_get_focus(root), window.back);
+        fixture.exec(c"UPDATE messages SET subject='New header' WHERE id=10");
+        reply();
+        assert!(window.drafts.editor.borrow().is_none());
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { super::g_source_remove(pending); }
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
 fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     use super::reader_back::emit_key;
     use crate::tests::Fixture;

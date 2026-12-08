@@ -9,6 +9,7 @@ use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
 
 unsafe extern "C" {
     fn gtk_widget_get_visible(w: Widget) -> i32;
+    fn gtk_widget_is_sensitive(w: Widget) -> i32;
     fn gtk_box_reorder_child(parent: Widget, child: Widget, position: i32);
     fn gtk_label_get_layout(label: Widget) -> Widget;
     fn gtk_label_get_text(label: Widget) -> *const c_char;
@@ -78,6 +79,11 @@ impl Controls {
         self.disclosure.dismiss();
     }
 
+    pub(super) unsafe fn reply_from_keyboard(&self, window: &Window) -> bool {
+        gtk_widget_get_mapped(self.reply) != 0 && gtk_widget_is_sensitive(self.reply) != 0
+            && open_reply(window)
+    }
+
     pub(super) unsafe fn update(&self, app: &App) {
         gtk_widget_set_visible(self.reply, i32::from(app.drawn_reply().is_some()));
         let key = app.reader_header_key();
@@ -141,15 +147,21 @@ unsafe extern "C" fn press_reply(_: Widget, state: Widget) {
 unsafe extern "C" fn activate_reply(_: Widget, state: Widget) {
     let w = &*state.cast::<Window>();
     if w.details.press.take().is_some_and(|old| Some(old) != w.details.selection.get()) { return; }
+    open_reply(w);
+}
+
+unsafe fn open_reply(w: &Window) -> bool {
     let session = {
-        let Ok(app) = w.app.try_borrow() else { return; };
+        let Ok(app) = w.app.try_borrow() else { return false; };
         app.drawn_reply().filter(|_| app.reader_header_key() == w.details.selection.get())
             .and_then(|drawn| app.reply_draft(drawn))
     };
     if let Some(session) = session {
         super::drafts::open_editor(&w.drafts, Some(session));
+        true
     } else {
         gtk_widget_set_visible(w.details.reply, 0);
+        false
     }
 }
 

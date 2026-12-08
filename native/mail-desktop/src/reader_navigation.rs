@@ -4,11 +4,14 @@ use crate::{App, reader_load::ReadRequest, store::{MessageRow, PageRequest}};
 #[derive(Clone, Copy)]
 pub(crate) enum Step { Previous, Next }
 
-impl Step {
+pub(crate) enum ReaderShortcut { Move(Step), Reply }
+
+impl ReaderShortcut {
     pub(crate) fn letter(value: u32) -> Option<Self> {
         match char::from_u32(value)? {
-            'j' | 'p' => Some(Self::Previous),
-            'n' | 'k' => Some(Self::Next),
+            'j' | 'p' => Some(Self::Move(Step::Previous)),
+            'n' | 'k' => Some(Self::Move(Step::Next)),
+            'r' => Some(Self::Reply),
             _ => None,
         }
     }
