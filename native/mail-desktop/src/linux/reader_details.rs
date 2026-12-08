@@ -1,4 +1,6 @@
 //! GTK disclosure for the selected reader. No envelope query or detail content on first paint.
+mod sender_menu;
+use sender_menu::SenderMenu;
 use super::{captions::caption, gtk::*, inbox_row, margins, Window};
 use crate::{reader_envelope::inline_date, reader_load::ReadRequest, App};
 use smallthingz_native_ui::mail::{
@@ -21,6 +23,7 @@ pub(super) struct Controls {
     pub(super) root: Widget,
     sender: Widget,
     address: Widget,
+    sender_menu: SenderMenu,
     date: Widget,
     disclosure: DetailsPopover,
     reply: Widget,
@@ -43,13 +46,11 @@ impl Controls {
         // GTK already exposes the complete label as its accessible name.
         // Keep the visible tooltip from repeating it as the description.
         for label in [sender, address] { accessible_description(label, c""); }
-        let author = gtk_box_new(1, 0);
-        gtk_box_pack_start(author, sender, 0, 0, 0);
-        gtk_box_pack_start(author, address, 0, 0, 0);
+        let sender_menu = SenderMenu::new(sender, address);
         let date = gtk_label_new(ptr::null());
         gtk_style_context_add_class(gtk_widget_get_style_context(date), c"mail-secondary".as_ptr());
         let disclosure = DetailsPopover::new(caption(DetailsTitle));
-        gtk_box_pack_start(root, author, 1, 1, 0);
+        gtk_box_pack_start(root, sender_menu.slot, 1, 1, 0);
         gtk_box_pack_end(root, disclosure.button(), 0, 0, 0);
         gtk_box_pack_end(root, date, 0, 0, 0);
         let reply = super::reply_button::new();
@@ -65,10 +66,11 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, sender, address, date, disclosure, reply, selection: Cell::new(None), press: Cell::new(None) }
+        Self { root, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None), press: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
+        self.sender_menu.connect(state);
         connect(self.reply, c"pressed", press_reply as *const (), state);
         connect(self.reply, c"clicked", activate_reply as *const (), state);
         connect(self.root, c"size-allocate", allocate as *const (), state);
@@ -76,6 +78,7 @@ impl Controls {
     }
 
     pub(super) unsafe fn dismiss(&self) {
+        self.sender_menu.dismiss();
         self.disclosure.dismiss();
     }
 
@@ -91,17 +94,22 @@ impl Controls {
         self.dismiss();
         let row = key.and_then(|k| app.messages.iter().find(|r| r.0 == k.id));
         let (name, mailbox) = row.map(|r| r.2.reader_sender(label_text(PaneLabel::DetailsFrom))).unwrap_or_default();
+        let offered = key.and_then(|k| app.sender_address(k).map(|address| (k, address)));
         for (widget, text) in [(self.sender, name.as_ref()), (self.address, mailbox.as_ref())] {
             let caption = cstring(text);
             gtk_label_set_text(widget, caption.as_ptr());
             gtk_widget_set_tooltip_text(widget, if text.is_empty() { ptr::null() } else { caption.as_ptr() });
         }
         gtk_widget_set_visible(self.address, i32::from(!mailbox.is_empty()));
+        self.sender_menu.bind(offered, &name);
         let date = row.and_then(|r| r.2.timestamp_ms).and_then(|ms| inbox_row::local_date(ms));
         gtk_label_set_text(self.date, date.as_deref().unwrap_or(c"").as_ptr());
         self.place_date(gtk_widget_get_allocated_width(self.root));
         gtk_widget_set_visible(self.root, i32::from(row.is_some()));
     }
+
+    #[cfg(test)]
+    pub(super) fn sender_button(&self) -> Widget { self.sender_menu.button }
 
     unsafe fn place_date(&self, width: i32) {
         let present = !CStr::from_ptr(gtk_label_get_text(self.date)).to_bytes().is_empty();
@@ -197,6 +205,11 @@ fn selected_sender_mailbox_binds_and_clears_its_native_label() {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(details.sender)), name);
             assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), mailbox);
             assert_eq!(gtk_widget_get_mapped(details.address) != 0, !mailbox.to_bytes().is_empty());
+            let actionable = !mailbox.to_bytes().is_empty();
+            assert_eq!(gtk_widget_get_mapped(details.sender_button()) != 0, actionable);
+            for label in [details.sender, details.address] {
+                assert_eq!(gtk_widget_is_ancestor(label, details.sender_button()) != 0, actionable);
+            }
             if !mailbox.to_bytes().is_empty() {
                 for (label, expected) in [(details.sender, name), (details.address, mailbox)] {
                     let object = gtk_widget_get_accessible(label);

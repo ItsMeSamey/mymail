@@ -119,6 +119,9 @@ fn mnemonic(key: L, shortcut: char, more: bool) -> CString {
     cstring(&marked)
 }
 
+pub(super) const COMPOSE_ICON: &CStr = c"mail-message-new-symbolic";
+pub(super) fn compose_caption() -> &'static CStr { label(L::Compose) }
+
 pub(super) struct Controls {
     root: Widget,
     compose: Widget,
@@ -128,9 +131,9 @@ pub(super) struct Controls {
 
 impl Controls {
     pub(super) unsafe fn new(root: Widget, bar: Widget, profile: &Path) -> Self {
-        let compose = gtk_button_new_from_icon_name(c"mail-message-new-symbolic".as_ptr(), 1);
-        accessible_name(compose, label(L::Compose));
-        gtk_widget_set_tooltip_text(compose, label(L::Compose).as_ptr());
+        let compose = gtk_button_new_from_icon_name(COMPOSE_ICON.as_ptr(), 1);
+        accessible_name(compose, compose_caption());
+        gtk_widget_set_tooltip_text(compose, compose_caption().as_ptr());
         gtk_box_pack_end(bar, compose, 0, 0, 0);
         let accelerators = gtk_accel_group_new();
         gtk_window_add_accel_group(root, accelerators);
@@ -1420,6 +1423,93 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
         }
         window.drafts.close();
         window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
+    use super::{async_reader::AsyncReader, reader_back, Window};
+    use crate::{draft::DraftFields, tests::Fixture, App};
+    unsafe extern "C" {
+        fn gtk_menu_button_get_popup(button: Widget) -> Widget;
+        fn gtk_menu_shell_select_first(menu: Widget, sensitive: i32);
+        fn gtk_menu_shell_get_selected_item(menu: Widget) -> Widget;
+        fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, hide: i32);
+        fn gtk_menu_item_activate(item: Widget);
+        fn gtk_image_menu_item_get_image(item: Widget) -> Widget;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+        fn g_object_ref(object: Widget) -> Widget;
+        fn g_signal_emit_by_name(widget: Widget, signal: *const c_char, ...);
+    }
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items"), &fixture) { return; }
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET sender_list='first@example.invalid;'||char(1)||'First' WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: First <first@example.invalid>'||char(13,10)||
+            'Reply-To: other@example.invalid'||char(13,10)||'Message-ID: <thread@example.invalid>'||char(13,10) AS BLOB);
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES(12,1,'Next',0,0,1000,'next@example.invalid')");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = fixture.path();
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1200, 640);
+        let mut window = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        window.details.connect(data);
+        window.present(root);
+        assert!(window.open_row(0));
+        let button = window.details.sender_button();
+        gtk_widget_grab_focus(button);
+        assert_eq!(gtk_window_get_focus(root), button);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(button))), c"First, first@example.invalid");
+        let menu = gtk_menu_button_get_popup(button);
+        let open = |context_key: bool| {
+            if context_key {
+                let mut handled = 0i32;
+                g_signal_emit_by_name(button, c"popup-menu".as_ptr(), &mut handled);
+                assert_ne!(handled, 0); // Menu key / Shift+F10 signal.
+            } else {
+                gtk_button_clicked(button);
+            }
+            assert_ne!(gtk_widget_get_mapped(menu), 0);
+            gtk_menu_shell_select_first(menu, 1);
+            let item = gtk_menu_shell_get_selected_item(menu);
+            assert!(!item.is_null());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(item))), compose_caption());
+            assert_ne!(gtk_widget_get_mapped(gtk_image_menu_item_get_image(item)), 0);
+            item
+        };
+        // GTK uses the same native menu-shell activation for Return.
+        let first = open(true);
+        gtk_menu_shell_activate_item(menu, first, 1);
+        {
+            let editors = window.drafts.editor.borrow();
+            let editor = editors.as_ref().unwrap();
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"first@example.invalid");
+            let session = editor.session.borrow();
+            let session = session.as_ref().unwrap();
+            assert!(session.key().is_none() && !session.is_dirty());
+            assert_eq!(session.fields(), &DraftFields { to: "first@example.invalid".into(), ..Default::default() });
+        }
+        window.drafts.close();
+        let retired = g_object_ref(open(false));
+        assert!(window.open_row(1));
+        assert_eq!(gtk_widget_get_mapped(menu), 0);
+        gtk_menu_item_activate(retired);
+        g_object_unref(retired);
+        assert!(window.drafts.editor.borrow().is_none());
+        assert!(window.open_row(0));
+        let stale = open(true);
+        fixture.exec(c"UPDATE messages SET subject='Changed' WHERE id=10");
+        gtk_menu_shell_activate_item(menu, stale, 1);
+        assert!(window.drafts.editor.borrow().is_none());
+        window.async_reader.close();
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { super::g_source_remove(pending); }
         gtk_widget_destroy(root);
     }
 }
