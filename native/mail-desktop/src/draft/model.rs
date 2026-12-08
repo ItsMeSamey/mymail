@@ -1,5 +1,6 @@
 //! Editing state for a local unsent draft. Only its raw fields and key are persisted.
 use super::recipients::complete_recipient_field;
+use mail_backend::draft::{DraftFields, Field};
 use smallthingz_native_ui::composer::{self, EditorField, RecipientEvent, RecipientFields};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -11,50 +12,6 @@ pub struct Revision(pub i64);
 pub struct DraftKey {
     pub id: DraftId,
     pub revision: Revision,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field { To, Cc, Bcc, Subject, Body }
-
-#[derive(Default, Clone, PartialEq, Eq)]
-pub struct DraftFields {
-    pub to: String,
-    pub cc: String,
-    pub bcc: String,
-    pub subject: String,
-    pub body: String,
-}
-
-impl std::fmt::Debug for DraftFields {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DraftFields").finish_non_exhaustive()
-    }
-}
-
-impl DraftFields {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty() && self.body.is_empty()
-    }
-
-    pub fn get(&self, field: Field) -> &str {
-        match field {
-            Field::To => &self.to,
-            Field::Cc => &self.cc,
-            Field::Bcc => &self.bcc,
-            Field::Subject => &self.subject,
-            Field::Body => &self.body,
-        }
-    }
-
-    fn get_mut(&mut self, field: Field) -> &mut String {
-        match field {
-            Field::To => &mut self.to,
-            Field::Cc => &mut self.cc,
-            Field::Bcc => &mut self.bcc,
-            Field::Subject => &mut self.subject,
-            Field::Body => &mut self.body,
-        }
-    }
 }
 
 // Detached receipts can outlive the editor that issued them, including an unsaved
