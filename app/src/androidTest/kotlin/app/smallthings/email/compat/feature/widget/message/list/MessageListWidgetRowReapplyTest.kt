@@ -62,6 +62,15 @@ class MessageListWidgetRowReapplyTest {
             assertTitle(R.id.mail_subject, single.displayName, false, colors.onSurfaceVariant)
             assertEquals(View.GONE, badge.visibility)
             assertEquals(View.GONE, attachment.visibility)
+
+            val missing = thread.copy(subject = "")
+            missing.toWidgetRemoteViews(context, colors, senderAboveSubject = true).reapply(context, view)
+            assertTitle(R.id.mail_subject, context.getString(R.string.general_no_subject), true, colors.onSurface)
+            missing.toWidgetRemoteViews(context, colors, senderAboveSubject = false).reapply(context, view)
+            assertTitle(R.id.sender, context.getString(R.string.general_no_subject), true, colors.onSurface)
+            val literal = single.copy(subject = " (no subject) ")
+            literal.toWidgetRemoteViews(context, colors, senderAboveSubject = false).reapply(context, view)
+            assertTitle(R.id.sender, literal.subject, false, colors.onSurfaceVariant)
         }
     }
 }

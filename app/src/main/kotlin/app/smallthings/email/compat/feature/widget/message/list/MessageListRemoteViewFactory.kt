@@ -90,9 +90,10 @@ internal fun MessageListItem.toWidgetRemoteViews(
     colors: NativeSemanticPalette,
     senderAboveSubject: Boolean,
 ): RemoteViews {
-    val row = WidgetRowPresentation.project(senderAboveSubject, isRead, hasAttachments, threadCount)
+    val row = WidgetRowPresentation.project(senderAboveSubject, isRead, hasAttachments, threadCount, subject.isNotEmpty())
     val senderText = if (row.bold) bold(displayName) else displayName
-    val subjectText = if (row.bold) bold(subject) else subject
+    val displaySubject = if (row.noSubject) context.getString(R.string.general_no_subject) else subject
+    val subjectText = if (row.bold) bold(displaySubject) else displaySubject
 
     return RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
         setTextViewText(R.id.sender, if (row.senderFirst) senderText else subjectText)

@@ -23,7 +23,7 @@ class MessageListWidgetPaletteTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
     private fun presentation(isRead: Boolean) = WidgetRowPresentation.project(
-        senderAboveSubject = false, isRead = isRead, hasAttachments = false, threadCount = 1,
+        senderAboveSubject = false, isRead = isRead, hasAttachments = false, threadCount = 1, hasSubject = true,
     )
 
     @Test
