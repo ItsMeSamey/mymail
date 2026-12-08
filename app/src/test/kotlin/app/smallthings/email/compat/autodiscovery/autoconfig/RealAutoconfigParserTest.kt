@@ -121,6 +121,36 @@ class RealAutoconfigParserTest {
     }
 
     @Test
+    fun `padded server hostnames are trimmed after expansion and usernames retain whitespace`() {
+        val inputStream = minimalConfig
+            .replace("imap.domain.example", "\n  imap.%EMAILDOMAIN% \t")
+            .replace("smtp.domain.example", " smtp.%EMAILDOMAIN% ")
+            .replace("<username>%EMAILADDRESS%</username>", "<username> %EMAILADDRESS% </username>")
+            .byteInputStream()
+
+        val result = parser.parseSettings(inputStream, "user@domain.example".toUserEmailAddress()) as Settings
+
+        val incoming = result.incomingServerSettings.single() as ImapServerSettings
+        val outgoing = result.outgoingServerSettings.single() as SmtpServerSettings
+        assertThat(incoming.hostname.value).isEqualTo("imap.domain.example")
+        assertThat(outgoing.hostname.value).isEqualTo("smtp.domain.example")
+        assertThat(incoming.username).isEqualTo(" user@domain.example ")
+        assertThat(outgoing.username).isEqualTo(" user@domain.example ")
+    }
+
+    @Test
+    fun `blank and invalid padded server hostnames return parser errors`() {
+        for (hostname in listOf("", "   ", " invalid..host ")) {
+            val inputStream = minimalConfig.replace("smtp.domain.example", hostname).byteInputStream()
+
+            val result = parser.parseSettings(inputStream, irrelevantEmailAddress)
+
+            assertThat(result).isInstanceOf<ParserError>()
+                .prop(ParserError::error).hasMessage("Invalid 'hostname' value: '$hostname'")
+        }
+    }
+
+    @Test
     fun `real-world data`() {
         val inputStream = javaClass.getResourceAsStream("/2022-11-19-googlemail.com.xml")!!
 

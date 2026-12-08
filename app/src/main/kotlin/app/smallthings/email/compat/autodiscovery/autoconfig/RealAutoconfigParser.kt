@@ -171,7 +171,7 @@ private class ClientConfigParser(
             return null
         }
 
-        var hostname: String? = null
+        var hostname: Hostname? = null
         var port: Int? = null
         var userName: String? = null
         val authenticationTypes = mutableListOf<AuthenticationType>()
@@ -200,7 +200,7 @@ private class ClientConfigParser(
         val finalConnectionSecurity = connectionSecurity ?: parserError("Missing 'socketType' element")
 
         return createServerSettings(
-            finalHostname.toHostname(),
+            finalHostname,
             finalPort.toPort(),
             finalConnectionSecurity,
             finalAuthenticationTypes,
@@ -208,11 +208,14 @@ private class ClientConfigParser(
         )
     }
 
-    private fun readHostname(): String {
+    private fun readHostname(): Hostname {
         val hostNameText = readText()
-        val hostName = hostNameText.replaceVariables()
-        return hostName.takeIf { it.isValidHostname() }
-            ?: parserError("Invalid 'hostname' value: '$hostNameText'")
+        val hostName = HostNameUtils.cleanUpHostName(hostNameText.replaceVariables())
+        return try {
+            hostName.toHostname()
+        } catch (_: IllegalArgumentException) {
+            parserError("Invalid 'hostname' value: '$hostNameText'")
+        }
     }
 
     private fun readPort(): Int {
