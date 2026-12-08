@@ -1,6 +1,5 @@
 package app.smallthings.email.compat.feature.launcher.navigation
 
-import android.content.Context
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute.ClientIdentity
@@ -25,7 +24,6 @@ import org.koin.core.context.GlobalContext
 
 fun FeatureLauncherNavHost(
     activity: FragmentActivity,
-    context: Context,
     restoredState: Bundle? = null,
 ): NativeNavigationHost? {
     val koin = GlobalContext.get()
@@ -86,7 +84,7 @@ fun FeatureLauncherNavHost(
     if (!areLauncherRoutesAvailable(routes, startRoute, restoredState)) return null
 
     host = NativeNavigationHost(
-        context = context,
+        context = activity,
         registry = routes,
         parentLifecycleOwner = activity,
         startRoute = startRoute,

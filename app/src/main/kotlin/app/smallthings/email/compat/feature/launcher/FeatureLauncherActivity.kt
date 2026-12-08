@@ -4,7 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.os.Bundle
 import androidx.activity.result.ActivityResultLauncher
-import app.smallthings.email.compat.feature.launcher.ui.FeatureLauncherApp
+import app.smallthings.email.compat.feature.launcher.navigation.FeatureLauncherNavHost
 import app.smallthings.email.compat.feature.launcher.ui.installLauncherInsets
 import app.smallthings.email.legacy.ui.base.BaseActivity
 
@@ -14,7 +14,7 @@ class FeatureLauncherActivity : BaseActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        val host = FeatureLauncherApp(this, savedInstanceState?.getBundle("email.navigation"))
+        val host = FeatureLauncherNavHost(this, savedInstanceState?.getBundle("email.navigation"))
         if (host == null) {
             finish()
             return

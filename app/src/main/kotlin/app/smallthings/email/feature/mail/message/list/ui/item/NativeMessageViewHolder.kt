@@ -15,7 +15,6 @@ import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.sameActionIdentity
-import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 
 /** RecyclerView bridge for the native message row. */
 @Suppress("LongParameterList")
@@ -119,10 +118,9 @@ class NativeMessageViewHolder(
     }
 
     companion object {
-        @Suppress("LongParameterList", "UNUSED_PARAMETER")
+        @Suppress("LongParameterList")
         fun create(
             context: Context,
-            themeProvider: FeatureThemeProvider,
             contactsPictureLoader: ContactPictureLoader,
             onClick: (MessageListItem) -> Unit,
             onLongClick: (MessageListItem) -> Unit,

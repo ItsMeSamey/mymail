@@ -329,7 +329,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 density = UiDensity.Compact, dateTimeFormat = MessageListDateTimeFormat.Contextual,
             )
             val adapter = MessageListAdapter(LayoutInflater.from(window), fragment, { appearance },
-                mock(), mock()) { "12:34" }
+                mock()) { "12:34" }
             runBlocking {
                 adapter.submitMessages((listOfNotNull(row, other) + idleSiblings).map { MessageListViewItem.Message(it) }, Dispatchers.Unconfined, false)
             }

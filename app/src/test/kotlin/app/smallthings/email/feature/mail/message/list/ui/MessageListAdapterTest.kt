@@ -104,7 +104,6 @@ import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
-import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
@@ -1429,7 +1428,6 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image) === image).isTrue()
     }
 
-
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun tappingAvatarAndStarFromTheRowNeverPreparesTheMessage() {
@@ -1538,7 +1536,6 @@ class MessageListAdapterTest : RobolectricTest() {
             assertThat(retired).isEqualTo(1)
         }
     }
-
 
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
@@ -2206,7 +2203,6 @@ class MessageListAdapterTest : RobolectricTest() {
             layoutInflater = LayoutInflater.from(context),
             listItemListener = listItemListener,
             appearance = { appearance },
-            themeProvider = FakeThemeProvider(),
             contactsPictureLoader = contactsPictureLoader,
             formatDate = formatDate,
         )
@@ -2360,7 +2356,4 @@ class MessageListAdapterTest : RobolectricTest() {
     private val TextView.textString: String
         get() = text.toString()
 
-    private class FakeThemeProvider : FeatureThemeProvider {
-        override fun themedContext(context: Context): Context = context
-    }
 }

@@ -123,7 +123,6 @@ import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
@@ -170,7 +169,6 @@ open class LegacyMessageListFragment :
     val legacyViewModel: MessageListViewModel by viewModel()
 
     private val generalSettingsManager: GeneralSettingsManager by inject()
-    private val featureThemeProvider: FeatureThemeProvider by inject()
     private val sortTypeToastProvider: SortTypeToastProvider by inject()
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(requireContext()) }
     private val messagingController: MessagingControllerWrapper by inject()
@@ -452,7 +450,6 @@ open class LegacyMessageListFragment :
             contactsPictureLoader = ContactPicture.getContactPictureLoader(),
             listItemListener = this,
             appearance = { rowSettings.forGrouping(showingThreadedList) },
-            themeProvider = featureThemeProvider,
             formatDate = { timestamp ->
                 relativeDateTimeFormatter.formatDate(timestamp, rowSettings.dateTimeFormat)
             },

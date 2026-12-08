@@ -21,7 +21,6 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.ui.messagelist.item.BannerInlineListInAppNotificationViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.FooterViewHolder
-import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
 
@@ -39,7 +38,6 @@ class MessageListAdapter internal constructor(
     private val layoutInflater: LayoutInflater,
     private val listItemListener: MessageListItemActionListener,
     private val appearance: () -> MessageListAppearance,
-    private val themeProvider: FeatureThemeProvider,
     private val contactsPictureLoader: ContactPictureLoader,
     private val formatDate: (Long) -> String,
 ) : RecyclerView.Adapter<ViewHolder>() {
@@ -302,7 +300,6 @@ class MessageListAdapter internal constructor(
     private fun createNativeMessageViewHolder(parent: ViewGroup): NativeMessageViewHolder =
         NativeMessageViewHolder.create(
             context = parent.context,
-            themeProvider = themeProvider,
             contactsPictureLoader = contactsPictureLoader,
             onClick = { listItemListener.onMessageClicked(it) },
             onLongClick = { listItemListener.onToggleMessageSelection(it) },
