@@ -2,7 +2,7 @@ package app.smallthings.email.app.common.feature.mail.message.mapper
 
 import android.net.Uri
 import com.eygraber.uri.toKmpUri
-import app.smallthings.email.legacy.helper.Utility
+import app.smallthings.email.backend.ThreadHeaderBackend
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
@@ -117,14 +117,8 @@ internal class LegacyToDomainMessageMapper(
         val inReplyToHeader = getHeader(MessageHeaders.IN_REPLY_TO_HEADER_NAME)
         return MessageHeaders(
             messageId = MessageHeaderId(messageId.orEmpty()),
-            references = references.firstOrNull()
-                ?.let(Utility::extractMessageIds)
-                ?.map(::MessageHeaderId)
-                ?: emptyList(),
-            inReplyTo = inReplyToHeader.firstOrNull()
-                ?.let(Utility::extractMessageIds)
-                ?.map(::MessageHeaderId)
-                ?: emptyList(),
+            references = ThreadHeaderBackend.messageIds(references.firstOrNull()).map(::MessageHeaderId),
+            inReplyTo = ThreadHeaderBackend.messageIds(inReplyToHeader.firstOrNull()).map(::MessageHeaderId),
             extra = headers
                 .filterNot { it.name.lowercase() in DefaultMessageDataMapper.KnownHeadersCaseInvariant }
                 .associate { it.name to it.value },

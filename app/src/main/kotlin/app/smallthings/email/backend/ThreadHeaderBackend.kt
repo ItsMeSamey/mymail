@@ -1,7 +1,8 @@
 package app.smallthings.email.backend
 
 internal object ThreadHeaderBackend {
-    fun messageIds(references: String?, inReplyTo: String?): List<String> {
+    /** Scan all IDs in the first input. For store threading, append the first reply ID if not already present. */
+    fun messageIds(references: String?, inReplyTo: String? = null): List<String> {
         if (references.isNullOrEmpty() && inReplyTo.isNullOrEmpty()) return emptyList()
         MailNativeLibrary.load()
         val ranges = spans(references, inReplyTo)

@@ -106,6 +106,21 @@ class DefaultMessageDataMapperTest : RobolectricTest() {
     }
 
     @Test
+    fun `toDomain keeps all matching IDs independently in the first field of each kind`() = runTest {
+        val dto = buildLegacyMessage()
+        dto.setHeader("References", "<root@a> ignored <bad..id@a> <root@a>")
+        dto.addHeader("References", "<ignored@a>")
+        dto.setHeader("In-Reply-To", "<root@a> <\"two words\"@[literal]> <root@a>")
+        dto.addHeader("In-Reply-To", "<ignored@b>")
+
+        val headers = testSubject.toDomain(dto).headers
+
+        assertThat(headers.references?.map { it.value }).isEqualTo(listOf("<root@a>", "<root@a>"))
+        assertThat(headers.inReplyTo.map { it.value })
+            .isEqualTo(listOf("<root@a>", "<\"two words\"@[literal]>", "<root@a>"))
+    }
+
+    @Test
     fun `toDto followed by toDomain should round trip a message preserving mappable fields`() = runTest {
         // Arrange
         val domain = buildDomainMessage(downloadState = MessageDownloadState.FULL)
