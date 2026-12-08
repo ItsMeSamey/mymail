@@ -5,6 +5,5 @@ data class AccountOptions(
     val displayName: String,
     val emailSignature: String?,
     val checkFrequencyInMinutes: Int,
-    val messageDisplayCount: Int,
     val showNotification: Boolean,
 )

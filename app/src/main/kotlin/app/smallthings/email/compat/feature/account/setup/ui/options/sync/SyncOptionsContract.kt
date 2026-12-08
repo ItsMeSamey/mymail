@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.feature.account.setup.ui.options.sync
 
 import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailDisplayCount
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 
 interface SyncOptionsContract {
@@ -10,13 +9,11 @@ interface SyncOptionsContract {
 
     data class State(
         val checkFrequency: EmailCheckFrequency = EmailCheckFrequency.DEFAULT,
-        val messageDisplayCount: EmailDisplayCount = EmailDisplayCount.DEFAULT,
         val showNotification: Boolean = true,
     )
 
     sealed interface Event {
         data class OnCheckFrequencyChanged(val checkFrequency: EmailCheckFrequency) : Event
-        data class OnMessageDisplayCountChanged(val messageDisplayCount: EmailDisplayCount) : Event
         data class OnShowNotificationChanged(val showNotification: Boolean) : Event
 
         data object LoadAccountState : Event

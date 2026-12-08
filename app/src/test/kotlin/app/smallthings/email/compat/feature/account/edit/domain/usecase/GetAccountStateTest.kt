@@ -76,7 +76,6 @@ class GetAccountStateTest {
             displayName = "displayName",
             emailSignature = null,
             checkFrequencyInMinutes = 15,
-            messageDisplayCount = 25,
             showNotification = true,
         )
 
@@ -88,7 +87,6 @@ class GetAccountStateTest {
 
         val SYNC_OPTIONS = AccountSyncOptions(
             checkFrequencyInMinutes = 15,
-            messageDisplayCount = 25,
             showNotification = true,
         )
 

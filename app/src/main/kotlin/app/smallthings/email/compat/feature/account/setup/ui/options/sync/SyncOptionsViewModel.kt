@@ -26,12 +26,6 @@ internal class SyncOptionsViewModel(
                 )
             }
 
-            is Event.OnMessageDisplayCountChanged -> updateState { state ->
-                state.copy(
-                    messageDisplayCount = event.messageDisplayCount,
-                )
-            }
-
             is Event.OnShowNotificationChanged -> updateState { state ->
                 state.copy(
                     showNotification = event.showNotification,

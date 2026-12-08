@@ -111,7 +111,6 @@ class CreateAccountTest {
             displayName = "displayName",
             emailSignature = null,
             checkFrequencyInMinutes = 15,
-            messageDisplayCount = 25,
             showNotification = true,
         )
 
@@ -123,7 +122,6 @@ class CreateAccountTest {
 
         val SYNC_OPTIONS = AccountSyncOptions(
             checkFrequencyInMinutes = 15,
-            messageDisplayCount = 25,
             showNotification = true,
         )
     }

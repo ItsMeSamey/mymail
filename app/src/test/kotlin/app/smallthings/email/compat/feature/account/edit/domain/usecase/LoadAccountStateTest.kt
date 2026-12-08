@@ -82,7 +82,6 @@ class LoadAccountStateTest {
 
         val SYNC_OPTIONS = AccountSyncOptions(
             checkFrequencyInMinutes = 15,
-            messageDisplayCount = 25,
             showNotification = true,
         )
 

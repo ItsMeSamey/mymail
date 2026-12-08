@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.account.setup.ui.options.sync
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountSyncOptions
 import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailDisplayCount
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import org.junit.Test
@@ -13,7 +12,6 @@ class SyncOptionsStateMapperKtTest {
     fun `should map state to account options`() {
         val state = SyncOptionsContract.State(
             checkFrequency = EmailCheckFrequency.EVERY_2_HOURS,
-            messageDisplayCount = EmailDisplayCount.MESSAGES_100,
             showNotification = true,
         )
 
@@ -22,7 +20,6 @@ class SyncOptionsStateMapperKtTest {
         assertThat(result).isEqualTo(
             AccountSyncOptions(
                 checkFrequencyInMinutes = 120,
-                messageDisplayCount = 100,
                 showNotification = true,
             ),
         )

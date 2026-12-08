@@ -4,7 +4,6 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountSyncOptions
 import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailDisplayCount
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.Effect
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.State
@@ -51,16 +50,6 @@ class SyncOptionsViewModelTest {
     }
 
     @Test
-    fun `should change state when OnMessageDisplayCountChanged event is received`() = runMviTest {
-        eventStateTest(
-            viewModel = testSubject,
-            initialState = State(),
-            event = Event.OnMessageDisplayCountChanged(EmailDisplayCount.MESSAGES_1000),
-            expectedState = State(messageDisplayCount = EmailDisplayCount.MESSAGES_1000),
-        )
-    }
-
-    @Test
     fun `should change state when OnShowNotificationChanged event is received`() = runMviTest {
         eventStateTest(
             viewModel = testSubject,
@@ -76,7 +65,6 @@ class SyncOptionsViewModelTest {
             val accountStateRepository = InMemoryAccountStateRepository()
             val initialState = State(
                 checkFrequency = EmailCheckFrequency.EVERY_HOUR,
-                messageDisplayCount = EmailDisplayCount.MESSAGES_1000,
                 showNotification = true,
             )
             val viewModel = SyncOptionsViewModel(
@@ -98,7 +86,6 @@ class SyncOptionsViewModelTest {
                 AccountState(
                     syncOptions = AccountSyncOptions(
                         checkFrequencyInMinutes = 60,
-                        messageDisplayCount = 1000,
                         showNotification = true,
                     ),
                 ),

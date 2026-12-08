@@ -252,7 +252,6 @@ class CreateAccountViewModelTest {
 
         val ACCOUNT_SYNC_OPTIONS = AccountSyncOptions(
             checkFrequencyInMinutes = 0,
-            messageDisplayCount = 50,
             showNotification = false,
         )
 

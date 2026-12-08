@@ -3,13 +3,6 @@ package app.smallthings.email.compat.feature.account.setup.ui.options.sync
 import android.content.res.Resources
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailDisplayCount
-
-internal fun EmailDisplayCount.toResourceString(resources: Resources) = resources.getQuantityString(
-    R.plurals.account_setup_options_email_display_count_messages,
-    count,
-    count,
-)
 
 @Suppress("MagicNumber")
 internal fun EmailCheckFrequency.toResourceString(resources: Resources): String {

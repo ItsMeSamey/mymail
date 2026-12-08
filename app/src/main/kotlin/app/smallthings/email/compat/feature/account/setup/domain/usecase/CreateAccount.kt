@@ -49,7 +49,6 @@ class CreateAccount(
             displayName = displayOptions.displayName,
             emailSignature = displayOptions.emailSignature,
             checkFrequencyInMinutes = syncOptions.checkFrequencyInMinutes,
-            messageDisplayCount = syncOptions.messageDisplayCount,
             showNotification = syncOptions.showNotification,
         )
     }

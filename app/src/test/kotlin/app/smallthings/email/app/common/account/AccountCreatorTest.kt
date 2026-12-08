@@ -94,7 +94,6 @@ class AccountCreatorTest {
                 displayName = "User",
                 emailSignature = "Signature",
                 checkFrequencyInMinutes = 30,
-                messageDisplayCount = 50,
                 showNotification = false,
             ),
         )
@@ -143,7 +142,6 @@ class AccountCreatorTest {
                 displayName = "User",
                 emailSignature = null,
                 checkFrequencyInMinutes = 30,
-                messageDisplayCount = 50,
                 showNotification = true,
             ),
         )
@@ -174,7 +172,6 @@ class AccountCreatorTest {
                     displayName = "User",
                     emailSignature = null,
                     checkFrequencyInMinutes = 30,
-                    messageDisplayCount = 50,
                     showNotification = true,
                 ),
             ),
@@ -247,7 +244,6 @@ class AccountCreatorTest {
             displayName = "Fixture",
             emailSignature = null,
             checkFrequencyInMinutes = 30,
-            messageDisplayCount = 50,
             showNotification = false,
         ),
     )

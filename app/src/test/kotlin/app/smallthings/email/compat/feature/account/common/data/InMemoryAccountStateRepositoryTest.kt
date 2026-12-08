@@ -59,7 +59,6 @@ class InMemoryAccountStateRepositoryTest {
             ),
             syncOptions = SYNC_OPTIONS.copy(
                 checkFrequencyInMinutes = 50,
-                messageDisplayCount = 60,
                 showNotification = false,
             ),
         )
@@ -187,7 +186,6 @@ class InMemoryAccountStateRepositoryTest {
 
         val SYNC_OPTIONS = AccountSyncOptions(
             checkFrequencyInMinutes = 10,
-            messageDisplayCount = 20,
             showNotification = true,
         )
     }
