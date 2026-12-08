@@ -65,6 +65,7 @@ pub(super) struct View {
     reader: ReaderControl,
     back_btn: Hwnd,
     open_mailbox: Hwnd,
+    retry_first_scan: bool,
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
@@ -317,6 +318,7 @@ impl View {
             reader,
             back_btn,
             open_mailbox,
+            retry_first_scan: false,
             subject,
             sender,
             sender_address,
@@ -384,6 +386,7 @@ impl View {
             return;
         }
         self.labels = labels;
+        self.label_source_button();
         self.painted_header = None;
         let label = |key| self.labels.pane(key);
         use PaneLabel::*;
@@ -499,9 +502,13 @@ impl View {
         SetWindowTextW(self.notice, wide(note.unwrap_or("")).as_ptr());
         self.publish_status();
     }
+    unsafe fn label_source_button(&self) {
+        let label = if self.retry_first_scan { self.labels.pane(PaneLabel::Retry) } else { OPEN_MAILBOX };
+        SetWindowTextW(self.open_mailbox, wide(label).as_ptr());
+    }
     unsafe fn publish_status(&self) {
         let mut text = self.app.status.as_str();
-        if self.app.profile_missing {
+        if self.app.profile_missing || self.retry_first_scan {
             let busy = self.actions.busy();
             if busy {
                 text = "Refreshing mail…";
@@ -531,6 +538,10 @@ impl View {
         if viewport.width <= 0 || viewport.height <= 0 {
             return;
         }
+        let bar_height = ((32. * self.scale_text * viewport.scale).ceil() as i32).max(28);
+        let retry_height = if self.retry_first_scan { bar_height.min(viewport.height / 3) } else { 0 };
+        viewport.height -= retry_height;
+        let retry_row = Area { x: 0, y: viewport.height, width: viewport.width, height: retry_height };
         let notice_h = if self.show_notice {
             ((54. * viewport.scale * self.scale_text).ceil() as i32).min(viewport.height / 3)
         } else {
@@ -572,8 +583,7 @@ impl View {
             }
         }
         let zero = Area::default();
-        let bar =
-            (((32. * self.scale_text * viewport.scale).ceil() as i32).max(28)).min(viewport.height);
+        let bar = bar_height.min(viewport.height);
         let top = Area {
             x: 0,
             y: 0,
@@ -597,7 +607,7 @@ impl View {
             if !split && in_feed && !self.app.profile_missing { top } else { zero },
             true,
         );
-        place(self.open_mailbox, if self.app.profile_missing { top } else { zero }, false);
+        place(self.open_mailbox, if self.app.profile_missing { top } else { retry_row }, false);
         place(
             self.back_btn,
             if !split && !in_feed { top } else { zero },
@@ -887,21 +897,32 @@ impl View {
     }
     unsafe fn source_started(&mut self, result: Result<bool, String>) {
         match result {
-            Ok(true) if self.app.profile_missing => self.publish_status(),
+            Ok(true) if self.app.profile_missing || self.retry_first_scan => self.publish_status(),
             Err(e) => self.error = Some(e),
             _ => {}
         }
     }
     unsafe fn complete(&mut self, token: usize) {
         if let Some(result) = self.actions.finish(token) {
-            let restore_focus = self.app.profile_missing && GetFocus() == self.root;
+            let restore_focus = (self.app.profile_missing || self.retry_first_scan) && GetFocus() == self.root;
+            let registered_failure = result.as_ref().err()
+                .filter(|e| self.app.profile_missing && e.maildir_registered)
+                .map(|e| e.message.clone());
             self.notice_text = match result {
                 Ok(note) => note,
-                Err(e) => {
-                    // Registration may have succeeded before the first scan failed.
-                    if !self.app.profile_missing {
-                        let dates = self.refresh_dates();
-                        self.error = Some(match dates { Ok(()) => e, Err(labels) => format!("{e} {labels}") });
+                Err(failure) => {
+                    let e = failure.message;
+                    if !self.app.profile_missing || !failure.maildir_registered {
+                        let error = match self.refresh_dates() { Ok(()) => e, Err(labels) => format!("{e} {labels}") };
+                        if self.retry_first_scan {
+                            self.app.set_notice(error.clone());
+                            self.refresh_notice();
+                            self.layout();
+                        } else {
+                            self.publish_status();
+                        }
+                        self.error = Some(error);
+                        if restore_focus { SetFocus(self.open_mailbox); }
                         return;
                     }
                     self.error = Some(e);
@@ -911,6 +932,12 @@ impl View {
             self.bodies.cancel();
             self.loading = false;
             let same_rows = self.app.reload_comparing_rows(true);
+            let retry = registered_failure.is_some() && !self.app.profile_missing;
+            if let Some(error) = registered_failure.filter(|_| retry) { self.app.set_notice(error); }
+            if retry != self.retry_first_scan {
+                self.retry_first_scan = retry;
+                self.label_source_button();
+            }
             if let Some(id) = self.app.message_id {
                 self.request_reader(id);
             }
@@ -930,7 +957,9 @@ impl View {
                 self.error.get_or_insert(e);
             }
             self.layout();
-            if restore_focus { self.focus(); }
+            if restore_focus {
+                if self.retry_first_scan { SetFocus(self.open_mailbox); } else { self.focus(); }
+            }
         }
     }
     pub(super) fn retire(&self) {
@@ -1064,7 +1093,8 @@ impl View {
                     && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
                     self.modal = Some(Modal::Pick)
                 }
-                (REFRESH, 0, 0) if !self.actions.busy() => {
+                (REFRESH, 0, 0) | (CHOOSE, 0, _) if !self.actions.busy()
+                    && (l == 0 || (self.retry_first_scan && l == self.open_mailbox)) => {
                     let result = self.actions.refresh(&self.app.profile);
                     self.source_started(result);
                 }

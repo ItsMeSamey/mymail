@@ -1,9 +1,11 @@
 use super::*;
-use crate::{sync, tests::Fixture};
+use crate::tests::Fixture;
 use std::{env, fs, process::Command, time::{Duration, Instant}};
 
 unsafe extern "C" {
     fn gtk_window_resize(window: Widget, width: i32, height: i32);
+    fn gtk_button_clicked(button: Widget);
+    fn atk_object_get_name(object: Widget) -> *const std::ffi::c_char;
     fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
     fn atk_object_ref_relation_set(object: Widget) -> Widget;
     fn atk_relation_set_contains_target(set: Widget, relation: i32, target: Widget) -> i32;
@@ -42,6 +44,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             .env(CHILD, "1").env("XDG_CONFIG_HOME", profile.with_file_name("config"))
             .env("XDG_DATA_HOME", profile.with_file_name("data"))
             .env("XDG_CACHE_HOME", profile.with_file_name("cache"))
+            .env_remove("XDG_RUNTIME_DIR")
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
             .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
         return;
@@ -53,6 +56,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
         connect(window.column, c"size-allocate", allocated as *const (), data);
+        window.account.connect(data);
         window.panes.borrow_mut().restore_widths(91., 299.);
         window.present(root);
         let mapped = |w| gtk_widget_get_mapped(w) != 0;
@@ -74,17 +78,51 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         resize(root, &window, 1100);
         setup();
         let maildir = profile.with_file_name("maildir");
+        let finish = || {
+            let end = Instant::now() + Duration::from_secs(8);
+            while window.app.borrow().status == "Refreshing mail…" {
+                assert!(Instant::now() < end, "foreground scan did not finish");
+                if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
+            }
+        };
+        let refresh_label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
+        fs::create_dir(&maildir).unwrap();
+        fixture.populate(); // Another profile appeared while the picker was open.
+        account::start(&window, Some(maildir.clone()));
+        finish();
+        assert!(window.app.borrow().profile_missing && !mapped(window.shell.root()));
+        assert_eq!(window.app.borrow().status, "Choose a Maildir containing cur, new and tmp directories.");
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(App::open(&profile).messages[0].1, "Fixture subject");
+        fs::rename(&profile, profile.with_extension("unrelated")).unwrap();
         for part in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(part)).unwrap(); }
-        sync::configure_maildir(&profile, &maildir).unwrap();
-        sync::run_pending(&profile).unwrap();
-        window.refresh_loaded();
+        for part in ["new/duplicate", "cur/duplicate!2,S"] {
+            fs::write(maildir.join(part), b"Subject: Synthetic\r\n\r\nBody").unwrap();
+        }
+        account::start(&window, Some(maildir.clone()));
+        finish();
+        let failed_scan = "Could not read the complete Maildir snapshot.";
+        assert_eq!(window.app.borrow().status, failed_scan);
+        assert_eq!(refresh_label(), caption(PaneLabel::Retry));
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert!(!window.app.borrow().profile_missing && mapped(window.shell.root()));
+        gtk_button_clicked(window.account.refresh);
+        finish();
+        assert_eq!(window.app.borrow().status, failed_scan);
+        assert_eq!(refresh_label(), caption(PaneLabel::Retry));
+        for part in ["new/duplicate", "cur/duplicate!2,S"] { fs::remove_file(maildir.join(part)).unwrap(); }
+        gtk_button_clicked(window.account.refresh);
+        finish();
+        assert_eq!(refresh_label(), caption(PaneLabel::SyncNow));
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
         assert!(!choose_described_by_status(&window));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         gtk_widget_grab_focus(window.reader);
         assert_eq!(gtk_window_get_focus(root), window.reader);
         gtk_widget_grab_focus(window.account.choose);

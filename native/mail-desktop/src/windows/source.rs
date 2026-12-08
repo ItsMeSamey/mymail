@@ -13,7 +13,7 @@ unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)-
 
 pub(super) fn pick(root:isize) -> Result<Option<PathBuf>,String> { picker::choose(root) }
 
-type Reply = Result<Option<String>,String>;
+type Reply = Result<Option<String>,sync::RefreshError>;
 pub(super) struct Actions(job::Job<Reply>);
 impl Actions {
     pub(super) fn new(root:isize) -> Self { Self(job::Job::new(root)) }
@@ -47,14 +47,14 @@ impl Actions {
     }
 }
 fn refresh(profile:&Path, source:Option<&Path>) -> Reply {
-    if let Some(source) = source { sync::configure_maildir(profile, source)?; }
-    let result = sync::run_pending(profile);
-    // Rebind an already enabled watcher after registration even if the initial
-    // scan failed. Never start or register a worker as a side effect.
-    let wake_failed = source.is_some() && service::wake(profile).is_err();
-    let outcome = result?;
-    if matches!(outcome, Outcome::NotConfigured) { return Err("Choose a mail source first.".into()); }
-    if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
-    if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
-    else { Ok(Some("More messages are available. Refresh to continue.".into())) }
+    sync::refresh_selected(profile, source, || {
+        let result = sync::run_pending(profile);
+        // Rebind an already enabled watcher after registration even if the initial scan failed.
+        let wake_failed = source.is_some() && service::wake(profile).is_err();
+        let outcome = result?;
+        if matches!(outcome, Outcome::NotConfigured) { return Err("Choose a mail source first.".into()); }
+        if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
+        if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
+        else { Ok(Some("More messages are available. Refresh to continue.".into())) }
+    })
 }

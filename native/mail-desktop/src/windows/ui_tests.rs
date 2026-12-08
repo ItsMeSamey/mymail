@@ -329,34 +329,72 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
             assert!(!fixture.path().exists());
         }
 
-        // Duplicate message keys fail the first scan after registration has committed.
+        let finish = || {
+            let completed = super::source::COMPLETED;
+            let mut msg = Msg::default();
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while PeekMessageW(&mut msg, window.hwnd, completed, completed, 1) == 0 {
+                let left = deadline.saturating_duration_since(Instant::now());
+                assert!(!left.is_zero(), "Maildir configuration did not finish");
+                let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
+                assert_ne!(wait, u32::MAX);
+            }
+            let mut view = window.slot.view.borrow_mut();
+            let view = view.as_mut().unwrap();
+            assert_eq!(view.message(completed, msg.w_param, msg.l_param, window.slot.palette.get()), Some(0));
+            view.take_error() // Inspect the error before the native modal opens.
+        };
+        let pick = |path| window.slot.view.borrow_mut().as_mut().unwrap().picked(Ok(Some(path)));
         let source = fixture.path().with_file_name("Maildir");
-        for dir in ["new", "cur", "tmp"] {
-            std::fs::create_dir_all(source.join(dir)).unwrap();
-        }
+        std::fs::create_dir(&source).unwrap();
+        // A different profile appeared while the folder picker was open.
+        fixture.populate();
+        pick(source.clone());
+        assert_eq!(finish().as_deref(), Some("Choose a Maildir containing cur, new and tmp directories."));
+        assert!(window.visible(CHOOSE) && !window.visible(FEED));
+        assert_eq!(GetFocus(), open);
+        assert_eq!(App::open(&fixture.path()).messages[0].1, "Fixture subject");
+        std::fs::rename(fixture.path(), fixture.path().with_extension("unrelated")).unwrap();
+
+        for dir in ["new", "cur", "tmp"] { std::fs::create_dir(source.join(dir)).unwrap(); }
         for entry in ["new/duplicate", "cur/duplicate!2,S"] {
             std::fs::write(source.join(entry), b"Subject: Synthetic\r\n\r\n").unwrap();
         }
-        window.slot.view.borrow_mut().as_mut().unwrap().picked(Ok(Some(source)));
+        pick(source.clone());
         assert_eq!(window.text(STATUS), "Refreshing mail…");
         assert_ne!(GetWindowLongPtrW(open, -16) as u32 & 0x0800_0000, 0); // WS_DISABLED
-        let completed = super::source::COMPLETED;
-        let mut msg = Msg::default();
-        let deadline = Instant::now() + Duration::from_secs(8);
-        while PeekMessageW(&mut msg, window.hwnd, completed, completed, 1) == 0 {
-            let left = deadline.saturating_duration_since(Instant::now());
-            assert!(!left.is_zero(), "Maildir configuration did not finish");
-            let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
-            assert_ne!(wait, u32::MAX);
+        let failed_scan = "Could not read the complete Maildir snapshot.";
+        assert_eq!(finish().as_deref(), Some(failed_scan));
+        let retry = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry);
+        assert!(window.visible(CHOOSE) && window.visible(RAIL) && window.visible(STATUS) && !window.visible(FEED));
+        assert_eq!(window.text(STATUS), failed_scan);
+        assert_eq!(window.text(CHOOSE), retry);
+        assert_eq!(GetFocus(), open);
+        // The Mail menu still offers a separate picker. Cancellation preserves Retry.
+        {
+            let mut view = window.slot.view.borrow_mut();
+            let view = view.as_mut().unwrap();
+            view.message(WM_COMMAND, CHOOSE as usize, 0, window.slot.palette.get());
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+            view.picked(Ok(None));
         }
-        // Consume the normal completion, inspecting its error before the modal message box.
-        let mut view = window.slot.view.borrow_mut();
-        let view = view.as_mut().unwrap();
-        assert_eq!(view.message(completed, msg.w_param, msg.l_param, window.slot.palette.get()), Some(0));
-        assert_eq!(view.take_error().as_deref(), Some("Could not read the complete Maildir snapshot."));
-        assert_eq!(window.text(STATUS), "This folder is empty.");
+        let other = source.with_file_name("other-maildir");
+        for dir in ["new", "cur", "tmp"] { std::fs::create_dir_all(other.join(dir)).unwrap(); }
+        pick(other);
+        assert_eq!(finish().as_deref(), Some("A different application owns this profile."));
+        assert_eq!(crate::sync::source_path(&fixture.path()).unwrap(), Some(source.canonicalize().unwrap()));
+        assert_eq!(window.text(CHOOSE), retry);
+        SendMessageW(open, 0x00f5, 0, 0); // BM_CLICK retries the already registered source.
+        assert_eq!(finish().as_deref(), Some(failed_scan));
+        assert_eq!(window.text(STATUS), failed_scan);
+        assert_eq!(window.text(CHOOSE), retry);
+        assert_eq!(GetFocus(), open);
+        std::fs::remove_file(source.join("cur/duplicate!2,S")).unwrap();
+        SendMessageW(open, 0x00f5, 0, 0);
+        assert!(finish().is_none());
         assert!(!window.visible(CHOOSE));
-        assert_eq!(GetFocus(), window.item(RAIL));
+        assert_eq!(GetFocus(), window.item(FEED));
+        assert_eq!(SendMessageW(window.item(FEED), 0x018b, 0, 0), 1);
     }
 }
 

@@ -42,6 +42,22 @@ pub enum Outcome {
     },
 }
 
+pub(crate) struct RefreshError {
+    pub message: String,
+    pub maildir_registered: bool,
+}
+
+/// A rejected picker result cannot authorize reopening whatever database now
+/// occupies the profile path. Retain the registration result across the scan.
+pub(crate) fn refresh_selected<T>(profile: &Path, source: Option<&Path>, scan: impl FnOnce() -> Result<T, String>)
+    -> Result<T, RefreshError>
+{
+    if let Some(source) = source {
+        configure_maildir(profile, source).map_err(|message| RefreshError { message, maildir_registered: false })?;
+    }
+    scan().map_err(|message| RefreshError { message, maildir_registered: source.is_some() })
+}
+
 /// Register the source only after the user selects a Maildir and destination.
 /// The mirror database must live outside that directory so it cannot index itself.
 pub fn configure_maildir(profile: &Path, source: &Path) -> Result<(), String> {

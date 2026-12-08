@@ -34,9 +34,10 @@ unsafe extern "C" {
 pub(super) struct Controls {
     root: Widget,
     pub(super) choose: Widget,
-    refresh: Widget,
+    pub(super) refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
+    retry_first_scan: Cell<bool>,
     pending_disable: Cell<u32>,
     initiating_focus: Cell<Widget>,
     alive: Arc<AtomicBool>,
@@ -62,6 +63,7 @@ impl Controls {
             refresh: action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow)),
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
+            retry_first_scan: Cell::new(false),
             pending_disable: Cell::new(0),
             initiating_focus: Cell::new(ptr::null_mut()),
             alive: Arc::new(AtomicBool::new(true)),
@@ -87,6 +89,12 @@ impl Controls {
         for b in [self.choose, self.refresh] {
             gtk_widget_set_sensitive(b, i32::from(enabled));
         }
+    }
+
+    unsafe fn label_refresh(&self, action: PaneLabel) {
+        let label = caption(action);
+        accessible_name(self.refresh, label);
+        gtk_widget_set_tooltip_text(self.refresh, label.as_ptr());
     }
 
     unsafe fn cancel_pending_disable(&self) {
@@ -185,14 +193,13 @@ unsafe extern "C" fn refresh(_: Widget, data: *mut c_void) {
     start(&*data.cast::<Window>(), None);
 }
 
-fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, String> {
-    if let Some(source) = source {
-        sync::configure_maildir(&db, &source)?;
-    }
-    match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
-        Some(outcome) => Ok(outcome),
-        None => sync::run_pending(&db),
-    }
+fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, sync::RefreshError> {
+    sync::refresh_selected(&db, source.as_deref(), || {
+        match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
+            Some(outcome) => Ok(outcome),
+            None => sync::run_pending(&db),
+        }
+    })
 }
 
 unsafe fn status(s: &Window, message: &str) {
@@ -206,7 +213,7 @@ unsafe fn status(s: &Window, message: &str) {
 struct Done {
     window: usize,
     alive: Arc<AtomicBool>,
-    result: Result<sync::Outcome, String>,
+    result: Result<sync::Outcome, sync::RefreshError>,
 }
 
 unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
@@ -219,13 +226,13 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
         match &done.result {
             Ok(outcome) => {
                 let more = matches!(outcome, sync::Outcome::MoreAvailable { .. });
-                let label = caption(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
-                accessible_name(s.account.refresh, label);
-                gtk_widget_set_tooltip_text(s.account.refresh, label.as_ptr());
                 if matches!(outcome, sync::Outcome::NotConfigured) {
+                    if !s.account.retry_first_scan.get() { s.account.label_refresh(PaneLabel::SyncNow); }
                     s.refresh_dates();
                     status(s, "Choose a local Maildir folder before refreshing.");
                 } else {
+                    s.account.retry_first_scan.set(false);
+                    s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
                     s.refresh_loaded();
                     if let Some(focus) = focus {
                         focus.restore(s, s.account.refresh);
@@ -235,10 +242,20 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                     }
                 }
             }
-            Err(e) => {
-                // Registration may already have created the profile before the scan failed.
-                if s.app.borrow().profile_missing { s.refresh_loaded(); } else { s.refresh_dates(); }
-                status(s, e);
+            Err(failure) => {
+                if failure.maildir_registered && s.app.borrow().profile_missing {
+                    s.refresh_loaded();
+                    if !s.app.borrow().profile_missing {
+                        s.account.retry_first_scan.set(true);
+                        s.account.label_refresh(PaneLabel::Retry);
+                        if gtk_window_get_focus(s.account.root) == s.account.choose {
+                            gtk_widget_grab_focus(s.account.refresh);
+                        }
+                    }
+                } else {
+                    s.refresh_dates();
+                }
+                status(s, &failure.message);
             }
         }
     }
@@ -248,7 +265,7 @@ unsafe extern "C" fn release(data: *mut c_void) {
     drop(Box::from_raw(data.cast::<Done>()));
 }
 
-unsafe fn start(s: &Window, source: Option<PathBuf>) {
+pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
     if s.account.busy.get() || !s.account.alive.load(Ordering::Acquire) {
         return;
     }
