@@ -23,7 +23,6 @@ package app.smallthings.email.legacy.mail.filter
  */
 object Hex {
     private val LOWER_CASE = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'a', 'b', 'c', 'd', 'e', 'f')
-    private val UPPER_CASE = charArrayOf('0', '1', '2', '3', '4', '5', '6', '7', '8', '9', 'A', 'B', 'C', 'D', 'E', 'F')
 
     /**
      * Converts an array of bytes into an array of characters representing the hexadecimal values of each byte in order.
@@ -48,11 +47,5 @@ object Hex {
         }
 
         return String(out)
-    }
-
-    fun StringBuilder.appendHex(value: Byte, lowerCase: Boolean = true) {
-        val digits = if (lowerCase) LOWER_CASE else UPPER_CASE
-        append(digits[value.toInt() shr 4 and 0x0F])
-        append(digits[value.toInt() and 0x0F])
     }
 }

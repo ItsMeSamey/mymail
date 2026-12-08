@@ -13,7 +13,6 @@ import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.annotation.WorkerThread;
 
-import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.logging.Log;
 
 import app.smallthings.email.legacy.mail.Body;
@@ -40,20 +39,9 @@ public class AttachmentResolver {
         this.contentIdToAttachmentUriMap = contentIdToAttachmentUriMap;
     }
 
-    public boolean hasContentIds() {
-        return !contentIdToAttachmentUriMap.isEmpty();
-    }
-
     @Nullable
     public Uri getAttachmentUriForContentId(String cid) {
         return contentIdToAttachmentUriMap.get(cid);
-    }
-
-    @WorkerThread
-    public static AttachmentResolver createFromPart(Part part) {
-        AttachmentInfoExtractor attachmentInfoExtractor = DI.get(AttachmentInfoExtractor.class);
-        Map<String, Uri> contentIdToAttachmentUriMap = buildCidToAttachmentUriMap(attachmentInfoExtractor, part);
-        return new AttachmentResolver(contentIdToAttachmentUriMap);
     }
 
     @WorkerThread

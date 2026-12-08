@@ -22,10 +22,6 @@ internal const val CRLF = "\r\n"
 internal const val CR = '\r'
 internal const val LF = '\n'
 internal const val DQUOTE = '"'
-internal const val SEMICOLON = ';'
-internal const val EQUALS_SIGN = '='
-internal const val ASTERISK = '*'
-internal const val SINGLE_QUOTE = '\''
 internal const val BACKSLASH = '\\'
 
 internal fun Char.isTSpecial() = this in TSPECIALS
