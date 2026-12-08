@@ -8,6 +8,7 @@ import app.smallthings.email.compat.feature.account.setup.ui.options.display.Dis
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract.State
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract.Validator
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract.ViewModel
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
@@ -24,6 +25,8 @@ internal class DisplayOptionsViewModel(
 ),
     ViewModel {
 
+    private var maySuggestName = true
+
     override fun event(event: Event) {
         when (event) {
             Event.LoadAccountState -> handleOneTimeEvent(event, ::loadAccountState)
@@ -34,10 +37,9 @@ internal class DisplayOptionsViewModel(
                 )
             }
 
-            is Event.OnDisplayNameChanged -> updateState {
-                it.copy(
-                    displayName = it.displayName.updateValue(event.displayName),
-                )
+            is Event.OnDisplayNameChanged -> {
+                maySuggestName = false
+                updateState { it.copy(displayName = it.displayName.updateValue(event.displayName)) }
             }
 
             is Event.OnEmailSignatureChanged -> updateState {
@@ -53,17 +55,20 @@ internal class DisplayOptionsViewModel(
     }
 
     private fun loadAccountState() {
+        val field = state.value.displayName
+        if (!maySuggestName || field.value.isNotEmpty() || field.error != null || field.isValid) return
         viewModelScope.launch {
-            val ownerName = accountOwnerNameProvider.getOwnerName().orEmpty()
-
-            updateState {
-                val displayOptionsState = accountStateRepository.getState().toDisplayOptionsState()
-                if (displayOptionsState.displayName.value.isEmpty()) {
-                    displayOptionsState.copy(
-                        displayName = StringInputField(value = ownerName),
-                    )
-                } else {
-                    displayOptionsState
+            val ownerName = try {
+                accountOwnerNameProvider.getOwnerName()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // The default account is optional. Manual entry must stay usable.
+                return@launch
+            }
+            if (!ownerName.isNullOrBlank() && maySuggestName) {
+                updateState {
+                    if (it.displayName === field) it.copy(displayName = field.updateValue(ownerName)) else it
                 }
             }
         }
@@ -90,11 +95,13 @@ internal class DisplayOptionsViewModel(
 
         if (!hasError) {
             accountStateRepository.setDisplayOptions(state.value.toAccountDisplayOptions())
-            navigateNext()
+            maySuggestName = false
+            emitEffect(Effect.NavigateNext)
         }
     }
 
-    private fun navigateBack() = emitEffect(Effect.NavigateBack)
-
-    private fun navigateNext() = emitEffect(Effect.NavigateNext)
+    private fun navigateBack() {
+        maySuggestName = false
+        emitEffect(Effect.NavigateBack)
+    }
 }

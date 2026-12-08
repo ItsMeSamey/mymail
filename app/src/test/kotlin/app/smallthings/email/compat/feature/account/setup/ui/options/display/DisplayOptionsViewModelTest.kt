@@ -9,6 +9,7 @@ import assertk.assertions.isEqualTo
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest
 import kotlin.test.Test
+import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.thunderbird.components.core.outcome.Outcome
@@ -134,6 +135,64 @@ class DisplayOptionsViewModelTest {
         assertThat(turbines.stateTurbine.awaitItem()).isEqualTo(
             State(displayName = StringInputField("Alice Example")),
         )
+    }
+
+    @Test
+    fun `late owner suggestion changes only the untouched name not other live editors`() = runMviTest {
+        val name = CompletableDeferred<String?>()
+        val vm = DisplayOptionsViewModel(DisplayOptionsValidator(), InMemoryAccountStateRepository(), { name.await() })
+        vm.event(Event.LoadAccountState)
+        vm.event(Event.OnAccountNameChanged("Work"))
+        vm.event(Event.OnEmailSignatureChanged("Typed signature"))
+        val edited = vm.state.value
+        name.complete("Suggested owner")
+        kotlin.test.assertSame(edited.accountName, vm.state.value.accountName)
+        kotlin.test.assertSame(edited.emailSignature, vm.state.value.emailSignature)
+        assertThat(vm.state.value.displayName.value).isEqualTo("Suggested owner")
+    }
+
+    @Test
+    fun `explicitly cleared name is not repopulated by a late suggestion`() = runMviTest {
+        val name = CompletableDeferred<String?>()
+        val vm = DisplayOptionsViewModel(DisplayOptionsValidator(), InMemoryAccountStateRepository(), { name.await() })
+        vm.event(Event.LoadAccountState)
+        vm.event(Event.OnDisplayNameChanged("Hand typed"))
+        vm.event(Event.OnDisplayNameChanged(""))
+        vm.event(Event.OnNextClicked)
+        val edited = vm.state.value
+        name.complete("Suggested owner")
+        kotlin.test.assertSame(edited, vm.state.value)
+        assertThat(vm.state.value.displayName.value).isEqualTo("")
+    }
+
+    @Test
+    fun `leaving display options retires the outstanding suggestion`() = runMviTest {
+        val name = CompletableDeferred<String?>()
+        val vm = DisplayOptionsViewModel(DisplayOptionsValidator(), InMemoryAccountStateRepository(), { name.await() })
+        vm.event(Event.LoadAccountState)
+        vm.event(Event.OnBackClicked)
+        name.complete("Suggested owner")
+        assertThat(vm.state.value.displayName.value).isEqualTo("")
+    }
+
+    @Test
+    fun `unavailable default owner does not prevent manual entry`() = runMviTest {
+        val vm = DisplayOptionsViewModel(DisplayOptionsValidator(), InMemoryAccountStateRepository(), {
+            throw IllegalStateException("No default owner available")
+        })
+        vm.event(Event.LoadAccountState)
+        vm.event(Event.OnDisplayNameChanged("Typed name"))
+        assertThat(vm.state.value.displayName.value).isEqualTo("Typed name")
+    }
+
+    @Test
+    fun `existing display name skips suggestion lookup`() = runMviTest {
+        val original = State(displayName = StringInputField("Restored"))
+        val vm = DisplayOptionsViewModel(DisplayOptionsValidator(), InMemoryAccountStateRepository(), {
+            throw AssertionError("Already has a name")
+        }, original)
+        vm.event(Event.LoadAccountState)
+        kotlin.test.assertSame(original, vm.state.value)
     }
 
     private object TestError : ValidationError
