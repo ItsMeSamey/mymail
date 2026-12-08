@@ -9,6 +9,7 @@ mod reader_navigation;
 mod reply;
 mod reader_envelope;
 mod catalog;
+mod calendar;
 mod data_home;
 mod draft;
 mod profile_path;

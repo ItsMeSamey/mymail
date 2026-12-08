@@ -52,19 +52,7 @@ fn epoch_ms(
     zone: i64,
     weekday: Option<usize>,
 ) -> Option<i64> {
-    let leap = year % 4 == 0 && (year % 100 != 0 || year % 400 == 0);
-    const START: [i64; 13] = [0, 31, 59, 90, 120, 151, 181, 212, 243, 273, 304, 334, 365];
-    let month_len = START[month + 1] - START[month] + i64::from(month == 1 && leap);
-    if year == 0 || !(1..=month_len).contains(&day) {
-        return None;
-    }
-    let y = year - 1;
-    // In the proleptic Gregorian calendar 719162 days precede 1970-01-01.
-    let days = y * 365 + y / 4 - y / 100 + y / 400 - 719_162
-        + START[month]
-        + i64::from(month > 1 && leap)
-        + day
-        - 1;
+    let days = crate::calendar::Day::new(year, month + 1, day)?.serial;
     if weekday.is_some_and(|w| w as i64 != (days + 4).rem_euclid(7)) {
         return None;
     }

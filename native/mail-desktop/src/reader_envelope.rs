@@ -1,10 +1,26 @@
 //! The selected envelope belongs to Mail. Native UI borrows its groups only on disclosure.
-use smallthingz_native_ui::{mail::desktop_details::{ParticipantText, Participants}, reader_header};
+use smallthingz_native_ui::{mail::desktop_details::{compact_sender, ParticipantText, Participants}, reader_header};
+use std::borrow::Cow;
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Participant {
     pub name: String,
     pub address: String,
+}
+
+impl crate::store::RowMeta {
+    /// The page already carries the first From tuple. A legacy display-only
+    /// author has no separate mailbox, even if its text resembles an address.
+    pub(crate) fn reader_sender<'a>(&'a self, from: &'a str) -> (Cow<'a, str>, Cow<'a, str>) {
+        let name = self.sender.trim();
+        let mailbox = self.address.trim();
+        // Packed From uses its exact mailbox when no display name survives;
+        // typed authors leave the name empty in that case.
+        let name = if !mailbox.is_empty() && (name.is_empty() || name == mailbox) {
+            from
+        } else { name };
+        (compact_sender(name, ""), compact_sender("", mailbox))
+    }
 }
 
 /// From, Sender, Reply-To, To, Cc, Bcc, in the shared details component's ABI order.

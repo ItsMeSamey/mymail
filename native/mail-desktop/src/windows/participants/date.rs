@@ -27,6 +27,7 @@ unsafe extern "system" {
 
 pub(in crate::windows) struct Areas {
     pub sender: Area,
+    pub address: Area,
     pub date: Area,
     pub body: Area,
 }
@@ -117,7 +118,7 @@ impl Date {
         &mut self,
         area: Area,
         row: i32,
-        sender: bool,
+        sender_lines: u8,
         scale: f32,
         rtl: bool,
     ) -> Areas {
@@ -146,7 +147,7 @@ impl Date {
             self.wrap = Some((area.width, h));
             h
         };
-        let inline = sender
+        let inline = sender_lines > 0
             && self.size.width > 0
             && crate::reader_envelope::inline_date(
                 area.width,
@@ -157,7 +158,7 @@ impl Date {
         arrange(
             area,
             row,
-            sender,
+            sender_lines,
             self.size,
             wrapped,
             inline,
@@ -172,7 +173,7 @@ impl Date {
 fn arrange(
     area: Area,
     row: i32,
-    sender: bool,
+    sender_lines: u8,
     size: Size,
     wrapped: i32,
     inline: bool,
@@ -181,17 +182,23 @@ fn arrange(
 ) -> Areas {
     let mut a = Areas {
         sender: Area::default(),
+        address: Area::default(),
         date: Area::default(),
         body: area,
     };
     if area.width <= 0 || area.height <= 0 {
         return a;
     }
-    let height = if sender { row.clamp(0, area.height) } else { 0 };
-    if sender {
+    let height = if sender_lines > 0 { row.clamp(0, area.height) } else { 0 };
+    if sender_lines > 0 {
         a.sender = Area { height, ..area };
     }
     let mut used = height;
+    if sender_lines == 2 {
+        let height = row.clamp(0, area.height - used);
+        a.address = Area { y: area.y + used, height, ..area };
+        used += height;
+    }
     if size.width > 0 && size.height > 0 {
         if inline && size.height <= height && size.width.saturating_add(gap) < area.width {
             let offset = size.width + gap;
@@ -211,10 +218,10 @@ fn arrange(
             if rtl {
                 a.sender.x += offset;
             }
-        } else if wrapped > 0 && wrapped <= area.height - height {
-            let line = wrapped.max(row).min(area.height - height);
+        } else if wrapped > 0 && wrapped <= area.height - used {
+            let line = wrapped.max(row).min(area.height - used);
             a.date = Area {
-                y: area.y + height + (line - wrapped) / 2,
+                y: area.y + used + (line - wrapped) / 2,
                 height: wrapped,
                 ..area
             };
@@ -243,7 +250,7 @@ mod tests {
             let d = arrange(
                 area(340, 160),
                 32,
-                true,
+                1,
                 Size {
                     width: 83,
                     height: 19,
@@ -277,7 +284,7 @@ mod tests {
             height: 16,
         };
         for sender in [false, true] {
-            let d = arrange(area(94, 160), 26, sender, size, 64, false, 8, false);
+            let d = arrange(area(94, 160), 26, u8::from(sender), size, 64, false, 8, false);
             assert_eq!(
                 d.date,
                 Area {
@@ -290,16 +297,22 @@ mod tests {
             assert_eq!(d.date.y + 64, d.body.y);
             assert_eq!(d.body.y + d.body.height, 167);
         }
-        let d = arrange(area(94, 45), 26, true, size, 64, false, 8, false);
+        let d = arrange(area(94, 45), 26, 1, size, 64, false, 8, false);
         assert_eq!(d.date, Area::default()); // Don't mount a cut-off date.
         assert_eq!(d.body.height, 19);
+        for rtl in [false, true] {
+            let d = arrange(area(94, 160), 26, 2, size, 64, false, 8, rtl);
+            assert_eq!(d.address, Area { x: 5, y: 33, width: 94, height: 26 });
+            assert_eq!(d.date.y, d.address.y + d.address.height);
+            assert_eq!(d.body.y, d.date.y + d.date.height);
+        }
     }
     #[test]
     fn missing_date_takes_no_vertical_space() {
         let d = arrange(
             area(260, 100),
             30,
-            false,
+            0,
             Size::default(),
             0,
             false,

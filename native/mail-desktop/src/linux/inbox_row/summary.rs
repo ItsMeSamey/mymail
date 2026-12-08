@@ -98,15 +98,16 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         let root = gtk_window_new(0);
         let list = gtk_list_box_new();
         gtk_container_add(root, list);
+        let dates = super::Dates::now();
         for (i, read) in [Some(false), Some(true), None].into_iter().enumerate() {
             let row = MessageRow(i as i64, "Plans".into(), RowMeta {
                 sender: sender.into(), preview: excerpt.into(), read, timestamp_ms: Some(0),
                 starred: Some(i == 0), ..Default::default()
             });
-            gtk_list_box_insert(list, super::new(&row, false), -1);
+            gtk_list_box_insert(list, super::new(&row, false, &dates), -1);
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
-        gtk_list_box_insert(list, super::new(&star_only, false), -1);
+        gtk_list_box_insert(list, super::new(&star_only, false, &dates), -1);
         gtk_widget_show_all(root);
         for i in 0..4 {
             let row = gtk_list_box_get_row_at_index(list, i);

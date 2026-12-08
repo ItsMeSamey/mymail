@@ -1,10 +1,11 @@
 //! Native LISTBOX supplies scrolling, accessible names and selection. Visible
 //! items are drawn according to the shared inbox presentation.
 mod date;
+pub(super) use date::{local as full_date, Dates};
 mod draw;
 
 use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
-use crate::store::MessageRow;
+use crate::store::{InboxPresentation, MessageRow};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use std::ptr;
 
@@ -31,10 +32,11 @@ struct MeasureItem {
     height: u32,
     data: usize,
 }
-// All page text shares one allocation; a row starts where the previous one ends.
+// Keep mutable calendar labels separate from the immutable subject and summary strings.
 #[derive(Default)]
 pub(super) struct Rows {
     text: Vec<u16>,
+    dates: Vec<u16>,
     rows: Vec<Row>,
     painter: draw::Painter,
     labels: StateLabels,
@@ -157,6 +159,7 @@ impl Rows {
             SendMessageW(list, LB_RESETCONTENT, 0, 0);
         }
         self.text.clear();
+        self.dates.clear();
         self.rows.clear();
         self.rows.reserve(messages.len());
         if !messages.is_empty() {
@@ -164,14 +167,13 @@ impl Rows {
                 SendMessageW(list, 0x1a8, messages.len(), 0);
             }
         } // LB_INITSTORAGE
+        let dates = date::Dates::now();
         let mut max_lines = 1;
         let result = (|| {
             let mut name = Vec::new();
             for (i, m) in messages.iter().enumerate() {
                 let meta = &m.2;
                 let presentation = m.inbox_presentation(self.no_subject_label, false);
-                let (spoken_sender, spoken_excerpt) = presentation.spoken_summary();
-                let start = self.text.len();
                 if presentation.plan & sdk::NO_SUBJECT == 0 {
                     self.text.extend(presentation.subject.encode_utf16());
                 }
@@ -179,30 +181,13 @@ impl Rows {
                 append_inline(&mut self.text, presentation.sender);
                 let sender_end = mark(&self.text)?;
                 self.text.extend(presentation.separator.encode_utf16());
-                let excerpt_start = self.text.len();
                 append_inline(&mut self.text, presentation.excerpt);
                 let summary_end = mark(&self.text)?;
                 if summary_end > subject_end { max_lines = max_lines.max(presentation.lines); }
                 if let Some(ms) = meta.timestamp_ms {
-                    self.text.extend(date::local(ms));
+                    self.dates.extend(dates.format(ms));
                 }
-                let date_end = mark(&self.text)?;
-                let title = &self.text[start..subject_end as usize];
-                accessible(
-                    &mut name,
-                    [self.display_subject(title),
-                     if spoken_sender.is_empty() { &[] } else { &self.text[subject_end as usize..sender_end as usize] },
-                     if spoken_excerpt.is_empty() { &[] } else { &self.text[excerpt_start..summary_end as usize] },
-                     &self.text[summary_end as usize..]],
-                    meta.read,
-                    meta.starred,
-                    &self.labels,
-                );
-                if unsafe { SendMessageW(list, LB_ADDSTRING, 0, name.as_ptr() as isize) }
-                    != i as isize
-                {
-                    return Err("Unable to display all messages.".into());
-                }
+                let date_end = mark(&self.dates)?;
                 self.rows.push(Row {
                     subject_end,
                     sender_end,
@@ -211,6 +196,12 @@ impl Rows {
                     plan: presentation.plan,
                     lines: presentation.lines,
                 });
+                self.name(&mut name, i, m, &presentation, self.date_text(i));
+                if unsafe { SendMessageW(list, LB_ADDSTRING, 0, name.as_ptr() as isize) }
+                    != i as isize
+                {
+                    return Err("Unable to display all messages.".into());
+                }
                 if selected == Some(m.0) {
                     unsafe {
                         SendMessageW(list, LB_SETCURSEL, i, 0);
@@ -223,6 +214,7 @@ impl Rows {
         if result.is_err() {
             max_lines = 1;
             self.text.clear();
+            self.dates.clear();
             self.rows.clear();
             unsafe {
                 SendMessageW(list, LB_RESETCONTENT, 0, 0);
@@ -239,13 +231,82 @@ impl Rows {
         }
         result
     }
-    pub(super) fn date_text(&self, index: usize) -> &[u16] {
-        self.rows.get(index).map_or(&[], |r| &self.text[r.summary_end as usize..r.date_end as usize])
+    fn date_text(&self, index: usize) -> &[u16] {
+        let start = index.checked_sub(1).map_or(0, |n| self.rows[n].date_end as usize);
+        &self.dates[start..self.rows[index].date_end as usize]
+    }
+
+    fn name(&self, out: &mut Vec<u16>, index: usize, message: &MessageRow,
+        presentation: &InboxPresentation<'_>, date: &[u16]) {
+        let paint = self.paint_row(index);
+        let (sender, excerpt) = presentation.spoken_summary();
+        let excerpt_start = paint.sender_units + presentation.separator.encode_utf16().count();
+        accessible(out, [
+            paint.subject,
+            if sender.is_empty() { &[] } else { &paint.summary[..paint.sender_units] },
+            if excerpt.is_empty() { &[] } else { &paint.summary[excerpt_start..] },
+            date,
+        ], message.2.read, message.2.starred, &self.labels);
+    }
+
+    pub(super) unsafe fn refresh_dates(&mut self, list: Hwnd, messages: &[MessageRow], dates: &Dates) -> Result<(), String> {
+        if self.rows.len() != messages.len() { return Ok(()); }
+        let mut replacements = Vec::new();
+        for (index, message) in messages.iter().enumerate() {
+            let Some(ms) = message.2.timestamp_ms else { continue };
+            let date = dates.format(ms);
+            if self.date_text(index) != date.as_slice() { replacements.push((index, date)); }
+        }
+        if replacements.is_empty() { return Ok(()); }
+        let capacity = replacements.iter().try_fold(self.dates.len(), |n, (i, d)|
+            n.checked_add(d.len().saturating_sub(self.date_text(*i).len())));
+        let capacity = capacity.filter(|&n| u32::try_from(n).is_ok())
+            .ok_or_else(|| "Unable to display all message dates.".to_owned())?;
+        let selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
+        let top = SendMessageW(list, 0x018e, 0, 0); // LB_GETTOPINDEX
+        let visible = GetWindowLongPtrW(list, -16) as u32 & WS_VISIBLE != 0;
+        if visible { SendMessageW(list, WM_SETREDRAW, 0, 0); }
+        let mut name = Vec::new();
+        let mut updated = 0;
+        for (index, date) in &replacements {
+            let msg = &messages[*index];
+            self.name(&mut name, *index, msg, &msg.inbox_presentation(self.no_subject_label, false), date);
+            // LISTBOX has no replace-string operation. Insert first so an allocation
+            // failure leaves the original accessible text and painting intact.
+            let inserted = SendMessageW(list, 0x0181, *index, name.as_ptr() as isize); // LB_INSERTSTRING
+            if inserted < 0 { break; }
+            if inserted as usize != *index || SendMessageW(list, 0x0182, *index + 1, 0) < 0 {
+                SendMessageW(list, 0x0182, inserted as usize, 0); // LB_DELETESTRING
+                break;
+            }
+            updated += 1;
+        }
+        let complete = updated == replacements.len();
+        if updated != 0 {
+            let mut packed = Vec::with_capacity(capacity);
+            let mut start = 0;
+            let mut changed = replacements.into_iter().take(updated).peekable();
+            for (index, row) in self.rows.iter_mut().enumerate() {
+                let end = row.date_end as usize;
+                if let Some((_, text)) = changed.next_if(|(i, _)| *i == index) {
+                    packed.extend(text);
+                } else {
+                    packed.extend_from_slice(&self.dates[start..end]);
+                }
+                row.date_end = packed.len() as u32;
+                start = end;
+            }
+            self.dates = packed;
+        }
+        SendMessageW(list, LB_SETCURSEL, selected as usize, 0);
+        if top >= 0 { SendMessageW(list, 0x0197, top as usize, 0); }
+        if visible { SendMessageW(list, WM_SETREDRAW, 1, 0); InvalidateRect(list, ptr::null(), 1); }
+        if complete { Ok(()) } else { Err("Unable to update all message dates.".into()) }
     }
 
     pub(super) fn paint_row(&self, index: usize) -> PaintRow<'_> {
         let Some(row) = self.rows.get(index) else { return PaintRow::default() };
-        let start = index.checked_sub(1).map_or(0, |prev| self.rows[prev].date_end as usize);
+        let start = index.checked_sub(1).map_or(0, |prev| self.rows[prev].summary_end as usize);
         PaintRow {
             subject: self.display_subject(&self.text[start..row.subject_end as usize]),
             summary: &self.text[row.subject_end as usize..row.summary_end as usize],

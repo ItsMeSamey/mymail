@@ -226,6 +226,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 accessible_name(s.account.refresh, label);
                 gtk_widget_set_tooltip_text(s.account.refresh, label.as_ptr());
                 if matches!(outcome, sync::Outcome::NotConfigured) {
+                    s.refresh_dates();
                     status(s, "Choose a local Maildir folder before refreshing.");
                 } else {
                     s.refresh_loaded();
@@ -239,7 +240,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
             }
             Err(e) => {
                 // Registration may already have created the profile before the scan failed.
-                if s.app.borrow().profile_missing { s.refresh_loaded(); }
+                if s.app.borrow().profile_missing { s.refresh_loaded(); } else { s.refresh_dates(); }
                 status(s, e);
             }
         }

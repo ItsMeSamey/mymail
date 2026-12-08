@@ -20,6 +20,7 @@ pub(super) const SENDER: u16 = 107;
 pub(super) const REPLY_PRESS: u32 = 0x8068;
 pub(super) const REPLY: u16 = 0x7311;
 const HEADER_DATE: u16 = 0x7310;
+const SENDER_ADDRESS: u16 = 0x7312;
 const NOTICE: u16 = 108;
 const SERVICE: u16 = 110;
 const SERVICE_STATUS: u16 = 111;
@@ -37,7 +38,7 @@ const STORAGE:u16=231;
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
         u16::try_from(id),
-        Ok(RAIL | FEED | STATUS | SUBJECT | SENDER | NOTICE | HEADER_DATE)
+        Ok(RAIL | FEED | STATUS | SUBJECT | SENDER | SENDER_ADDRESS | NOTICE | HEADER_DATE)
     )
 }
 
@@ -65,6 +66,7 @@ pub(super) struct View {
     open_mailbox: Hwnd,
     subject: Hwnd,
     sender: Hwnd,
+    sender_address: Hwnd,
     reply: Hwnd,
     reply_press: Option<crate::reader_load::ReadRequest>,
     date: participants::date::Date,
@@ -72,6 +74,7 @@ pub(super) struct View {
     show_notice: bool,
     notice_text: Option<String>,
     show_sender: bool,
+    show_address: bool,
     show_title: bool,
     painted_header: Option<Option<crate::reader_load::ReadRequest>>,
     status: Hwnd,
@@ -286,6 +289,7 @@ impl View {
         let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
+        let sender_address = control(root, "STATIC", "", SENDER_ADDRESS, 0x80 | 0x4000 | 0x200)?;
         let reply = participants::activation::create(root, REPLY)?;
         SetWindowTextW(reply, wide(labels.reply).as_ptr());
         let date = participants::date::Date::new(root, HEADER_DATE)?;
@@ -312,6 +316,7 @@ impl View {
             open_mailbox,
             subject,
             sender,
+            sender_address,
             reply,
             reply_press: None,
             date,
@@ -319,6 +324,7 @@ impl View {
             show_notice: false,
             notice_text: None,
             show_sender: false,
+            show_address: false,
             show_title: false,
             painted_header: None,
             status,
@@ -351,6 +357,7 @@ impl View {
             self.back_btn,
             self.subject,
             self.sender,
+            self.sender_address,
             self.date.hwnd(),
             self.notice,
             self.status,
@@ -358,10 +365,10 @@ impl View {
             0,
         ];
         let count = if let Some(edit) = self.reader.fallback_font_target() {
-            targets[9] = edit;
-            10
+            targets[10] = edit;
+            11
         } else {
-            9
+            10
         };
         self.font.refresh(dpi, &targets[..count]);
         self.date.remeasure();
@@ -410,6 +417,9 @@ impl View {
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id)))
     }
+    unsafe fn refresh_dates(&self) -> Result<(), String> {
+        self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &rows::Dates::now())
+    }
     unsafe fn refresh_feed(&mut self) -> Result<(), String> {
         self.painted_header = None;
         self.rows
@@ -430,23 +440,22 @@ impl View {
             let row = selected.map(|index| &self.app.messages[index]);
             let heading = row.map(|r| r.display_subject(self.labels.no_subject));
             let subject = heading.as_deref().unwrap_or("");
-            let sender =
-                row.map(|r| smallthingz_native_ui::mail::desktop_details::compact_sender(&r.2.sender, &r.2.address));
-            let sender = sender.as_deref().unwrap_or("");
+            let (sender, mailbox) = current.and(row).map(|r| r.2.reader_sender(self.labels.pane(PaneLabel::DetailsFrom)))
+                .unwrap_or_default();
             self.show_sender = !sender.is_empty();
+            self.show_address = !mailbox.is_empty();
             self.show_title = row.is_some();
             // A single real button opens details from the sender, or from the
             // subject when no sender was stored. Never repeat the visible title.
-            let button = if self.show_sender { sender } else { subject };
+            let button = if self.show_sender { sender.as_ref() } else { subject };
             SetWindowTextW(
                 self.subject,
                 wide(if self.show_sender { subject } else { "" }).as_ptr(),
             );
             SetWindowTextW(self.sender, wide(button).as_ptr());
-            let cache = self.rows.borrow();
-            self.date
-                .set(selected.map_or(&[], |index| cache.date_text(index)));
-            drop(cache);
+            SetWindowTextW(self.sender_address, wide(&mailbox).as_ptr());
+            let date = row.and_then(|r| r.2.timestamp_ms).map(rows::full_date).unwrap_or_default();
+            self.date.set(&date);
             self.painted_header = Some(current);
         }
     }
@@ -620,7 +629,8 @@ impl View {
         place(self.reply, Area { x: if self.rtl { rest.x + rest.width - slot } else { rest.x },
             y: rest.y, width: slot, height: slot }, false);
         let header = Area { x: rest.x + if self.rtl { 0 } else { slot }, width: rest.width - slot, ..rest };
-        let parts = self.date.layout(header, bar, self.show_sender || slot > 0, viewport.scale, self.rtl);
+        let lines = u8::from(self.show_sender || slot > 0) + u8::from(self.show_address);
+        let parts = self.date.layout(header, bar, lines, viewport.scale, self.rtl);
         place(
             self.subject,
             if self.show_sender { title } else { zero },
@@ -636,6 +646,7 @@ impl View {
             false,
         );
         place(self.date.hwnd(), parts.date, false);
+        place(self.sender_address, parts.address, false);
         place(self.reader.hwnd(), Area { x: rest.x, width: rest.width, ..parts.body }, false);
         if was_split != split && previous_focus != 0 {
             let hidden = if split {
@@ -817,23 +828,35 @@ impl View {
             self.notice_text = match result {
                 Ok(note) => note,
                 Err(e) => {
-                    self.error = Some(e);
                     // Registration may have succeeded before the first scan failed.
-                    if !self.app.profile_missing { return; }
+                    if !self.app.profile_missing {
+                        let dates = self.refresh_dates();
+                        self.error = Some(match dates { Ok(()) => e, Err(labels) => format!("{e} {labels}") });
+                        return;
+                    }
+                    self.error = Some(e);
                     None
                 }
             };
             self.bodies.cancel();
             self.loading = false;
-            self.app.reload();
+            let same_rows = self.app.reload_comparing_rows(true);
             if let Some(id) = self.app.message_id {
                 self.request_reader(id);
             }
             if self.app.message_id.is_none() {
                 self.single = SinglePane::Feed;
             }
-            // Rebind the feed to the reloaded model even if folder controls failed.
-            if let Err(e) = self.refresh_folders().and(self.refresh_feed()) {
+            let refresh = if same_rows && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
+                // Existing native selection can differ from the open message. Keep it,
+                // the top row, and the list's activation binding on an unchanged page.
+                if self.app.message_id.is_none() { self.refresh_reader(); }
+                self.refresh_dates()
+            } else {
+                // Rebind the feed even if folder controls failed.
+                self.refresh_folders().and(self.refresh_feed())
+            };
+            if let Err(e) = refresh {
                 self.error.get_or_insert(e);
             }
             self.layout();

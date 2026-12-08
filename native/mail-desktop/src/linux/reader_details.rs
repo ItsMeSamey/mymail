@@ -2,7 +2,7 @@
 use super::{captions::caption, gtk::*, inbox_row, margins, Window};
 use crate::{reader_envelope::inline_date, reader_load::ReadRequest, App};
 use smallthingz_native_ui::mail::{
-    desktop_details::{compact_sender, details_text, Disclosure},
+    desktop_details::{details_text, Disclosure},
     linux::reader_details::DetailsPopover, pane_labels::PaneLabel,
 };
 use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
@@ -19,6 +19,7 @@ unsafe extern "C" {
 pub(super) struct Controls {
     pub(super) root: Widget,
     sender: Widget,
+    address: Widget,
     date: Widget,
     disclosure: DetailsPopover,
     reply: Widget,
@@ -34,10 +35,20 @@ impl Controls {
         let sender = gtk_label_new(ptr::null());
         gtk_label_set_xalign(sender, 0.);
         gtk_label_set_ellipsize(sender, 3);
+        let address = gtk_label_new(ptr::null());
+        gtk_label_set_xalign(address, 0.);
+        gtk_label_set_ellipsize(address, 2); // PANGO_ELLIPSIZE_MIDDLE keeps both mailbox ends.
+        gtk_style_context_add_class(gtk_widget_get_style_context(address), c"mail-secondary".as_ptr());
+        // GTK already exposes the complete label as its accessible name.
+        // Keep the visible tooltip from repeating it as the description.
+        for label in [sender, address] { accessible_description(label, c""); }
+        let author = gtk_box_new(1, 0);
+        gtk_box_pack_start(author, sender, 0, 0, 0);
+        gtk_box_pack_start(author, address, 0, 0, 0);
         let date = gtk_label_new(ptr::null());
         gtk_style_context_add_class(gtk_widget_get_style_context(date), c"mail-secondary".as_ptr());
         let disclosure = DetailsPopover::new(caption(DetailsTitle));
-        gtk_box_pack_start(root, sender, 1, 1, 0);
+        gtk_box_pack_start(root, author, 1, 1, 0);
         gtk_box_pack_end(root, disclosure.button(), 0, 0, 0);
         gtk_box_pack_end(root, date, 0, 0, 0);
         let reply = super::reply_button::new();
@@ -47,11 +58,13 @@ impl Controls {
         gtk_box_pack_start(root, reply, 0, 0, 0);
         gtk_box_reorder_child(root, reply, 0);
         gtk_widget_show_all(root);
+        gtk_widget_set_no_show_all(address, 1);
+        gtk_widget_set_visible(address, 0);
         gtk_widget_set_no_show_all(date, 1);
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, sender, date, disclosure, reply, selection: Cell::new(None), press: Cell::new(None) }
+        Self { root, sender, address, date, disclosure, reply, selection: Cell::new(None), press: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
@@ -71,19 +84,16 @@ impl Controls {
         if self.selection.replace(key) == key { return; }
         self.dismiss();
         let row = key.and_then(|k| app.messages.iter().find(|r| r.0 == k.id));
-        if let Some(row) = row {
-            let meta = &row.2;
-            let name = cstring(&compact_sender(&meta.sender, &meta.address));
-            gtk_label_set_text(self.sender, name.as_ptr());
-            gtk_widget_set_tooltip_text(self.sender, if name.as_bytes().is_empty() { ptr::null() } else { name.as_ptr() });
-            let date = meta.timestamp_ms.and_then(|ms| inbox_row::local_date(ms));
-            gtk_label_set_text(self.date, date.as_deref().unwrap_or(c"").as_ptr());
-            self.place_date(gtk_widget_get_allocated_width(self.root));
-        } else {
-            gtk_label_set_text(self.sender, c"".as_ptr());
-            gtk_widget_set_tooltip_text(self.sender, ptr::null());
-            gtk_label_set_text(self.date, c"".as_ptr());
+        let (name, mailbox) = row.map(|r| r.2.reader_sender(label_text(PaneLabel::DetailsFrom))).unwrap_or_default();
+        for (widget, text) in [(self.sender, name.as_ref()), (self.address, mailbox.as_ref())] {
+            let caption = cstring(text);
+            gtk_label_set_text(widget, caption.as_ptr());
+            gtk_widget_set_tooltip_text(widget, if text.is_empty() { ptr::null() } else { caption.as_ptr() });
         }
+        gtk_widget_set_visible(self.address, i32::from(!mailbox.is_empty()));
+        let date = row.and_then(|r| r.2.timestamp_ms).and_then(|ms| inbox_row::local_date(ms));
+        gtk_label_set_text(self.date, date.as_deref().unwrap_or(c"").as_ptr());
+        self.place_date(gtk_widget_get_allocated_width(self.root));
         gtk_widget_set_visible(self.root, i32::from(row.is_some()));
     }
 
@@ -140,5 +150,58 @@ unsafe extern "C" fn activate_reply(_: Widget, state: Widget) {
         super::drafts::open_editor(&w.drafts, Some(session));
     } else {
         gtk_widget_set_visible(w.details.reply, 0);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn selected_sender_mailbox_binds_and_clears_its_native_label() {
+    use crate::tests::Fixture;
+    unsafe extern "C" {
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+        fn atk_object_get_description(object: Widget) -> *const c_char;
+    }
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list;
+        UPDATE messages SET sender_list='a&b@example.invalid;'||char(1)||'Équipe' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list)
+            VALUES (12,1,'Bare mailbox',0,0,'other@example.invalid'),(13,1,'No author',0,0,NULL)");
+    let mut app = App::open(&fixture.path());
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let details = Controls::new();
+        gtk_container_add(root, details.root);
+        gtk_widget_show_all(root);
+        for (id, name, mailbox) in [
+            (10, c"Équipe", c"a&b@example.invalid"),
+            (12, caption(PaneLabel::DetailsFrom), c"other@example.invalid"),
+            (13, c"", c""),
+        ] {
+            app.begin_reader(id).unwrap();
+            details.update(&app);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(details.sender)), name);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), mailbox);
+            assert_eq!(gtk_widget_get_mapped(details.address) != 0, !mailbox.to_bytes().is_empty());
+            if !mailbox.to_bytes().is_empty() {
+                for (label, expected) in [(details.sender, name), (details.address, mailbox)] {
+                    let object = gtk_widget_get_accessible(label);
+                    let spoken = atk_object_get_name(object);
+                    assert!(!spoken.is_null());
+                    assert_eq!(CStr::from_ptr(spoken), expected);
+                    let description = atk_object_get_description(object);
+                    assert!(description.is_null() || CStr::from_ptr(description).to_bytes().is_empty());
+                }
+            }
+        }
+        app.begin_reader(10).unwrap();
+        details.update(&app);
+        app.select_folder(2);
+        details.update(&app);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), c"");
+        assert_eq!(gtk_widget_get_visible(details.root), 0);
+        gtk_widget_destroy(root);
     }
 }

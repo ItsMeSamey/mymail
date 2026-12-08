@@ -1,19 +1,14 @@
 //! Project stored message metadata through the shared InboxRow contract.
 use super::{captions::caption, gtk::*};
-use crate::store::MessageRow;
+use crate::store::{InboxPresentation, MessageRow};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
 mod summary;
+mod date;
+pub(super) use date::Dates;
 
-#[link(name = "libglib-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
-unsafe extern "C" {
-    fn g_date_time_new_from_unix_local(seconds: i64) -> Widget;
-    fn g_date_time_format(date: Widget, format: *const c_char) -> *mut c_char;
-    fn g_date_time_unref(date: Widget);
-    fn g_free(ptr: Widget);
-}
 #[link(name = "libgtk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
     fn gtk_label_set_single_line_mode(label: Widget, single: i32);
@@ -41,25 +36,7 @@ unsafe fn label(text: &CStr, dim: bool) -> Widget {
     }
 }
 
-unsafe fn with_local_date<T>(millis: i64, read: impl FnOnce(&CStr) -> T) -> Option<T> {
-    unsafe {
-        let date = g_date_time_new_from_unix_local(millis.div_euclid(1000));
-        if date.is_null() {
-            return None;
-        }
-        let text = g_date_time_format(date, c"%x".as_ptr());
-        g_date_time_unref(date);
-        if text.is_null() {
-            return None;
-        }
-        let result = read(CStr::from_ptr(text));
-        g_free(text.cast());
-        Some(result)
-    }
-}
-pub(super) unsafe fn local_date(millis: i64) -> Option<CString> {
-    unsafe { with_local_date(millis, CStr::to_owned) }
-}
+pub(super) fn local_date(millis: i64) -> Option<CString> { date::full(millis) }
 unsafe fn bold_prefix(widget: Widget, end: u32) {
     let attrs = pango_attr_list_new();
     let bold = pango_attr_weight_new(700);
@@ -69,26 +46,35 @@ unsafe fn bold_prefix(widget: Widget, end: u32) {
     pango_attr_list_unref(attrs);
 }
 
-unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool) {
+unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool, dates: &Dates) {
     unsafe {
-        if let Some(date) = with_local_date(millis, |text| label(text, true)) {
-            if unread { bold_prefix(date, u32::MAX); }
-            gtk_box_pack_end(line, date, 0, 0, 0);
-            // This child lives with its row and is only read while the row is mounted.
-            g_object_set_data(item, DATE_LABEL.as_ptr(), date);
-        }
+        let (date, visible) = dates.with(millis, |text| (label(text, true), !text.to_bytes().is_empty()))
+            .unwrap_or_else(|| (label(c"", true), false));
+        if unread { bold_prefix(date, u32::MAX); }
+        gtk_box_pack_end(line, date, 0, 0, 0);
+        gtk_widget_set_no_show_all(date, 1);
+        gtk_widget_set_visible(date, i32::from(visible));
+        g_object_set_data(item, DATE_LABEL.as_ptr(), date);
     }
 }
 
-pub(super) unsafe fn dates_match(feed: Widget, messages: &[MessageRow]) -> bool {
-    messages.iter().enumerate().all(|(index, message)| unsafe {
-        let Some(ms) = message.2.timestamp_ms else { return true };
+pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates: &Dates) {
+    for (index, message) in messages.iter().enumerate() {
+        let Some(ms) = message.2.timestamp_ms else { continue };
         let row = gtk_list_box_get_row_at_index(feed, index as i32);
-        if row.is_null() { return false; }
+        if row.is_null() { continue; }
         let label = g_object_get_data(row, DATE_LABEL.as_ptr());
-        let painted = (!label.is_null()).then(|| CStr::from_ptr(gtk_label_get_text(label)));
-        with_local_date(ms, |text| Some(text) == painted).unwrap_or(painted.is_none())
-    })
+        if label.is_null() { continue; }
+        let update = |text: &CStr| {
+            if CStr::from_ptr(gtk_label_get_text(label)) != text {
+                gtk_label_set_text(label, text.as_ptr());
+                gtk_widget_set_visible(label, i32::from(!text.to_bytes().is_empty()));
+                let presentation = message.inbox_presentation(super::captions::no_subject(), false);
+                describe(row, message, &presentation);
+            }
+        };
+        if dates.with(ms, &update).is_none() { update(c""); }
+    }
 }
 
 fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr> {
@@ -111,7 +97,21 @@ fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr
     }))
 }
 
-pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
+unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation<'_>) {
+    let state = status_description(row.2.read, presented.plan & sdk::FILLED_STAR != 0)
+        .and_then(|s| s.to_str().ok()).unwrap_or("");
+    let (sender, excerpt) = presented.spoken_summary();
+    let date = g_object_get_data(item, DATE_LABEL.as_ptr());
+    let date = if date.is_null() { "" } else { CStr::from_ptr(gtk_label_get_text(date)).to_str().unwrap_or("") };
+    let mut description = String::new();
+    for field in [state, sender, excerpt, date].into_iter().filter(|s| !s.is_empty()) {
+        if !description.is_empty() { description.push_str(", "); }
+        description.push_str(field);
+    }
+    accessible_description(item, &cstring(&description));
+}
+
+pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Widget {
     let meta = &row.2;
     let presented = row.inbox_presentation(super::captions::no_subject(), selected);
     let unread = presented.plan & sdk::BOLD != 0;
@@ -135,23 +135,11 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
             bold_prefix(title_widget, u32::MAX);
         }
         if let Some(ms) = meta.timestamp_ms {
-            pack_date(item, headline, ms, unread);
+            pack_date(item, headline, ms, unread, dates);
         }
         summary::pack(content, title_widget, &presented);
         accessible_name(item, &subject_text);
-        let state = status_description(meta.read, presented.plan & sdk::FILLED_STAR != 0)
-            .and_then(|s| s.to_str().ok()).unwrap_or("");
-        let (sender, excerpt) = presented.spoken_summary();
-        let date = g_object_get_data(item, DATE_LABEL.as_ptr());
-        let date = if date.is_null() { "" } else { CStr::from_ptr(gtk_label_get_text(date)).to_str().unwrap_or("") };
-        let mut description = String::new();
-        for field in [state, sender, excerpt, date].into_iter().filter(|s| !s.is_empty()) {
-            if !description.is_empty() { description.push_str(", "); }
-            description.push_str(field);
-        }
-        if !description.is_empty() {
-            accessible_description(item, &cstring(&description));
-        }
+        describe(item, row, &presented);
         item
     }
 }
@@ -182,8 +170,10 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         return;
     }
     unsafe extern "C" {
+        fn g_free(ptr: Widget);
         fn g_object_ref(object: Widget) -> Widget;
         fn g_object_unref(object: Widget);
+        fn atk_object_get_description(object: Widget) -> *const c_char;
         fn atk_object_get_name(object: Widget) -> *const c_char;
     }
     let f = Fixture::new();
@@ -270,12 +260,28 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
 
         let date = g_object_get_data(before, DATE_LABEL.as_ptr());
         assert!(!date.is_null());
-        gtk_label_set_text(date, c"Previous locale's date".as_ptr());
-        window.refresh_loaded();
+        let key = window.app.borrow().reader_header_key();
+        let app = window.app.borrow();
+        let ms = app.messages[1].2.timestamp_ms.unwrap();
+        let seconds = ms.div_euclid(1000);
+        for now in [seconds, seconds + 86_400] {
+            let dates = Dates::at(now);
+            refresh_dates(feed, &app.messages, &dates);
+            let expected = dates.with(ms, CStr::to_owned).unwrap();
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(date)), expected.as_c_str());
+            let info = atk_object_get_description(gtk_widget_get_accessible(before));
+            assert!(!info.is_null());
+            assert!(CStr::from_ptr(info).to_bytes().ends_with(expected.to_bytes()));
+            assert_eq!(second(), before);
+        }
+        drop(app);
+        window.refresh_dates();
         let rebound = g_object_ref(second());
-        assert_ne!(rebound, before);
+        assert_eq!(rebound, before);
+        assert_eq!(gtk_window_get_focus(root), rebound);
+        assert_eq!(gtk_list_box_get_selected_row(feed), rebound);
+        assert_eq!(window.app.borrow().reader_header_key(), key);
         g_object_unref(before);
-        assert!(dates_match(feed, &window.app.borrow().messages));
         message_chosen(feed, rebound, data);
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"(No subject)");
 

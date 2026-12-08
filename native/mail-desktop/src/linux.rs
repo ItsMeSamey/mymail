@@ -220,6 +220,9 @@ impl Window {
         gtk_label_select_region(self.title, 0, 0);
         true
     }
+    unsafe fn refresh_dates(&self) {
+        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now());
+    }
     unsafe fn refresh_loaded(&self) {
         self.inline_cids.retire();
         self.async_reader.cancel();
@@ -229,7 +232,8 @@ impl Window {
             self.request_reader(id);
         }
         unsafe {
-            if same_rows && inbox_row::dates_match(self.feed, &self.app.borrow().messages) {
+            if same_rows {
+                self.refresh_dates();
                 // Keep the native keyboard selection and ATK relation on the live row.
                 self.publish_feed_state();
             } else {
@@ -303,9 +307,10 @@ impl Window {
             {
                 let a = self.app.borrow();
                 let mut selected = ptr::null_mut();
+                let dates = inbox_row::Dates::now();
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
-                    let row = inbox_row::new(message, active);
+                    let row = inbox_row::new(message, active, &dates);
                     gtk_list_box_insert(self.feed, row, -1);
                     if active {
                         selected = row;

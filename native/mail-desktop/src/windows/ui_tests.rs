@@ -34,6 +34,7 @@ const BACK: i32 = 104;
 const STATUS: i32 = 105;
 const SUBJECT: i32 = 106;
 const SENDER: i32 = 107;
+const SENDER_ADDRESS: i32 = 0x7312;
 const NOTICE: i32 = 108;
 const CHOOSE: i32 = 114;
 const FOLDER_DIVIDER: i32 = 0x7300;
@@ -416,7 +417,8 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
             sender_list='sender@example.invalid;' || char(1) || 'Sender' WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list) VALUES
             (9,1,'(No subject)',0,0,NULL), (8,1,NULL,0,0,'(No subject)'),
-            (7,1,'  '||char(160),0,0,NULL), (6,1,'  Fold'||char(0,13,10,9)||'body ',0,0,NULL);");
+            (7,1,'  '||char(160),0,0,NULL), (6,1,'  Fold'||char(0,13,10,9)||'body ',0,0,NULL),
+            (5,1,'Bare sender',0,0,'a&b@example.invalid');");
     let app = App::open(&fixture.path());
     unsafe {
         let window = Window::new(app);
@@ -447,6 +449,7 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         window.consume_open();
         assert!(window.visible(SUBJECT));
         assert_eq!(window.text(SUBJECT), french);
+        assert_eq!(window.text(SENDER_ADDRESS), "sender@example.invalid");
         window.await_body("Fixture body.");
         apply_language("en");
         assert_eq!(window.text(SUBJECT), DraftLabel::NoSubject.label(&["en"]));
@@ -461,7 +464,16 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
             window.consume_open();
             assert!(window.visible(SENDER) && !window.visible(SUBJECT));
             assert_eq!(window.text(SENDER), expected);
+            assert!(!window.visible(SENDER_ADDRESS) && window.text(SENDER_ADDRESS).is_empty());
         }
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        SendMessageW(feed, LB_SETCURSEL, 5, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        let from = smallthingz_native_ui::mail::pane_labels::PaneLabel::DetailsFrom;
+        assert_eq!(window.text(SENDER), Catalogs::resolve(&["fr"]).pane(from));
+        assert!(window.visible(SENDER_ADDRESS));
+        assert_eq!(window.text(SENDER_ADDRESS), "a&b@example.invalid");
     }
 }
 
@@ -718,7 +730,14 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         );
         assert_eq!(window.text(SUBJECT), "Fixture subject");
         assert!(window.visible(SUBJECT) && window.visible(SENDER) && window.is_header_button());
-        assert_eq!(window.text(SENDER), "Sender Name <sender@example.invalid>");
+        assert_eq!(window.text(SENDER), "Sender Name");
+        assert!(window.visible(SENDER_ADDRESS));
+        assert_eq!(window.text(SENDER_ADDRESS), "sender@example.invalid");
+        let mut sender_rect = Rect::default();
+        let mut address_rect = Rect::default();
+        assert_ne!(GetWindowRect(window.item(SENDER), &mut sender_rect), 0);
+        assert_ne!(GetWindowRect(window.item(SENDER_ADDRESS), &mut address_rect), 0);
+        assert!(address_rect.top >= sender_rect.bottom && address_rect.bottom > address_rect.top);
         window.await_body("Fixture body.");
         let rail = window.item(RAIL);
         let index = SendMessageW(rail, 0x1a2, usize::MAX, wide("Archive").as_ptr() as isize); // LB_FINDSTRINGEXACT
@@ -747,6 +766,7 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         );
         assert!(!window.visible(SUBJECT) && window.text(SUBJECT).is_empty());
         assert!(!window.visible(SENDER) && window.text(SENDER).is_empty());
+        assert!(!window.visible(SENDER_ADDRESS) && window.text(SENDER_ADDRESS).is_empty());
         assert!(!window.visible(NOTICE));
         let reader = window.text(READER);
         assert!(!reader.contains(&empty) && !reader.contains("Fixture body."));
@@ -960,5 +980,49 @@ fn compact_reader_moves_inside_the_page_without_stealing_text_selection() {
         assert!(!send(back, 0x0102, b'J' as usize));
         assert!(send(back, 0x0102, b'j' as usize));
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+    }
+}
+
+#[test]
+fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second',0,0,1000,NULL,NULL);");
+    let app = App::open(&fixture.path());
+    let messages = app.messages.clone();
+    let stamp = messages[0].2.timestamp_ms.unwrap();
+    unsafe {
+        let window = Window::new(app);
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        let key = window.slot.view.borrow().as_ref().unwrap().header_key();
+        let reader_date = window.text(0x7310);
+        assert!(!reader_date.is_empty());
+        let focus = GetFocus();
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        let date_and_name = |day| {
+            let dates = super::rows::Dates::at_millis(day);
+            let mut rows = window.slot.rows.borrow_mut();
+            rows.refresh_dates(feed, &messages, &dates).unwrap();
+            let date = rows.paint_row(0).date.to_vec();
+            assert!(!date.is_empty());
+            let length = SendMessageW(feed, 0x18a, 0, 0); // LB_GETTEXTLEN
+            assert!((1..2048).contains(&length));
+            let mut name = vec![0; length as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), length);
+            assert!(name.windows(date.len()).any(|part| part == date.as_slice()));
+            (date, name)
+        };
+        let today = date_and_name(stamp);
+        let yesterday = date_and_name(stamp + 86_400_000);
+        assert_ne!(today, yesterday);
+        assert_eq!(yesterday, date_and_name(stamp + 86_400_000));
+        assert_eq!(GetFocus(), focus);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), key);
+        assert_eq!(window.text(0x7310), reader_date);
     }
 }
