@@ -91,7 +91,9 @@ mod tests {
         assert!(draft.to.is_empty() && draft.subject.is_empty());
         assert_eq!(draft.cc, "x@example.invalid");
         assert_eq!(draft.body, "a+b");
-        assert_eq!(fields("mailto:a%3Fb@example.invalid").unwrap().to, "a?b@example.invalid");
+        let draft = fields("mailto:team%3Ftag%252B@example.invalid?subject=Review").unwrap();
+        assert_eq!(draft.to, "team?tag%2B@example.invalid");
+        assert_eq!(draft.subject, "Review");
     }
 
     #[test]

@@ -47,7 +47,8 @@ public final class MailTo {
             throw new IllegalArgumentException("Not a mailto scheme");
         }
 
-        String schemaSpecific = uri.getSchemeSpecificPart();
+        // Split on the URI delimiter before decoding a mailbox that may itself contain a question mark.
+        String schemaSpecific = uri.getEncodedSchemeSpecificPart();
         int end = schemaSpecific.indexOf('?');
         if (end == -1) {
             end = schemaSpecific.length();

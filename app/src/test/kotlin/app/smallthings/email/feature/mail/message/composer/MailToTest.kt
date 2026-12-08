@@ -80,6 +80,13 @@ class MailToTest : RobolectricTest() {
     }
 
     @Test
+    fun `decode the path once without treating mailbox punctuation as a query`() {
+        val mail = MailTo.parse("mailto:team%3Ftag%252B@example.invalid?subject=Review".toUri())
+        assertThat(mail.to).containsExactly("team?tag%2B@example.invalid".toAddress())
+        assertThat(mail.subject).isEqualTo("Review")
+    }
+
+    @Test
     fun `multiple To recipients`() {
         val uri = "mailto:test1@domain.example?to=test2@domain.example".toUri()
 
