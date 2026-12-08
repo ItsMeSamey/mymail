@@ -682,6 +682,8 @@ impl View {
             return false;
         }
         self.single = SinglePane::Feed;
+        // Back preserves selection. Retire activations queued during the previous visit.
+        if let Err(error) = feed_input::bind(self.feed) { self.error = Some(error); }
         self.layout();
         self.focus();
         true
@@ -701,9 +703,8 @@ impl View {
         }
         self.layout();
     }
-    unsafe fn select_message(&mut self) {
-        let index = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
-        let Some(id) = self.app.messages.get(index as usize).map(|r| r.0) else {
+    unsafe fn select_message(&mut self, index: usize) {
+        let Some(id) = self.app.messages.get(index).map(|r| r.0) else {
             return;
         };
         if self.app.message_id != Some(id) || !self.app.status.is_empty() {
@@ -819,7 +820,8 @@ impl View {
             if self.app.message_id.is_none() {
                 self.single = SinglePane::Feed;
             }
-            if let Err(e) = self.refresh_folders().and_then(|_| self.refresh_feed()) {
+            // Rebind the feed to the reloaded model even if folder controls failed.
+            if let Err(e) = self.refresh_folders().and(self.refresh_feed()) {
                 self.error.get_or_insert(e);
             }
             self.layout();
@@ -903,11 +905,7 @@ impl View {
                     self.layout();
                 }
             }
-            feed_input::ACTIVATE
-                if l == self.feed && SendMessageW(self.feed, LB_GETCURSEL, 0, 0) == w as isize =>
-            {
-                self.select_message()
-            }
+            feed_input::ACTIVATE if feed_input::is_current(self.feed, w, l) => self.select_message(w),
             body::READY => self.accept_body(w),
             source::COMPLETED => self.complete(w),
             WM_INITMENUPOPUP if w as isize == self.menu => self.menu_status(),
@@ -942,7 +940,9 @@ impl View {
                 (FOLDERS, 9, h) if h == self.folders.chooser() => {
                     self.select_folder(SendMessageW(h, CB_GETCURSEL, 0, 0) as usize)
                 }
-                (FEED, LBN_SELCHANGE, h) if h == self.feed && self.split => self.select_message(),
+                (FEED, LBN_SELCHANGE, h) if h == self.feed && self.split => {
+                    self.select_message(SendMessageW(h, LB_GETCURSEL, 0, 0) as usize)
+                }
                 (BACK, 0, h) if h == self.back_btn => {
                     self.back();
                 }

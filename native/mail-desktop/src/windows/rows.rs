@@ -146,6 +146,7 @@ impl Rows {
         messages: &[MessageRow],
         selected: Option<i64>,
     ) -> Result<(), String> {
+        super::feed::unbind(list);
         let visible = unsafe { GetWindowLongPtrW(list, -16) } as u32 & WS_VISIBLE != 0;
         if visible {
             unsafe {
@@ -214,6 +215,7 @@ impl Rows {
                     }
                 }
             }
+            if !messages.is_empty() { super::feed::bind(list)?; }
             Ok(())
         })();
         if result.is_err() {

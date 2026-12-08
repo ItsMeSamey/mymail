@@ -278,13 +278,18 @@ impl Window {
         }
     }
 
-    unsafe fn consume_open(&self) {
+    unsafe fn take_open(&self) -> Msg {
         let mut msg = Msg::default();
         assert_ne!(
             PeekMessageW(&mut msg, self.hwnd, feed::ACTIVATE, feed::ACTIVATE, 1),
             0,
             "real list control did not request activation"
         );
+        msg
+    }
+
+    unsafe fn consume_open(&self) {
+        let mut msg = self.take_open();
         DispatchMessageW(&msg);
         assert_eq!(
             PeekMessageW(&mut msg, self.hwnd, feed::ACTIVATE, feed::ACTIVATE, 1),
@@ -453,6 +458,71 @@ fn compact_list_activation_and_reopening_the_same_message() {
         window.consume_open();
         assert!(window.visible(READER) && !window.visible(FEED));
         window.await_body("Fixture body.");
+    }
+}
+
+#[test]
+fn delayed_enter_and_click_cannot_open_a_republished_feed_row() {
+    const ARCHIVED: i64 = 4_294_967_306;
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO messages VALUES(4294967306,2,'Archived fixture',0,0,1700000000,20,NULL)");
+    let app = App::open(&fixture.path());
+    let inbox = app.folders.iter().position(|row| row.0 == 1).unwrap();
+    let archive = app.folders.iter().position(|row| row.0 == 2).unwrap();
+    unsafe {
+        let window = Window::new(app);
+        let list = window.item(FEED);
+        let chooser = window.item(FOLDERS);
+        let choose_folder = |index| {
+            SendMessageW(chooser, 0x14e, index, 0); // CB_SETCURSEL
+            SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (9 << 16), chooser);
+            assert_eq!(SendMessageW(list, LB_SETCURSEL, 0, 0), 0);
+        };
+        choose_folder(inbox);
+        SendMessageW(list, WM_KEYDOWN, 0x0d, 1);
+        let enter = window.take_open();
+        choose_folder(archive); // Same ordinal, different message with matching low 32 bits.
+        DispatchMessageW(&enter);
+        assert!(window.visible(FEED) && !window.visible(READER));
+
+        let mut row = Rect::default();
+        assert!(SendMessageW(list, 0x0198, 0, (&mut row as *mut Rect) as isize) >= 0);
+        let xy = ((row.top + 1) as isize) << 16 | ((row.left + 1) as isize & 0xffff);
+        SendMessageW(list, 0x0201, 1, xy);
+        SendMessageW(list, 0x0202, 0, xy);
+        let click = window.take_open();
+        choose_folder(inbox);
+        choose_folder(archive); // Same folder, message ID, selection and ordinal as the press.
+        DispatchMessageW(&click);
+        assert!(window.visible(FEED) && !window.visible(READER));
+        assert!(window.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+
+        for down in [0x0201, 0x0203] { // Mouse press and the second press of a double-click.
+            SendMessageW(list, down, 1, xy);
+            choose_folder(inbox);
+            choose_folder(archive);
+            SendMessageW(list, 0x0202, 0, xy);
+            let mut stale = Msg::default();
+            assert_eq!(PeekMessageW(&mut stale, window.hwnd, feed::ACTIVATE, feed::ACTIVATE, 1), 0);
+        }
+
+        // Two genuine Enter presses arrive while the compact feed is still visible.
+        for _ in 0..2 {
+            SendMessageW(list, WM_KEYDOWN, 0x0d, 1);
+            SendMessageW(list, 0x0101, 0x0d, 0xc000_0001u32 as isize); // WM_KEYUP
+        }
+        DispatchMessageW(&window.take_open());
+        assert!(window.visible(READER));
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        window.consume_open();
+        assert!(window.visible(FEED) && !window.visible(READER));
+
+        SendMessageW(list, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        let key = window.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!((key.folder, key.id), (2, ARCHIVED));
+        assert!(window.visible(READER) && !window.visible(FEED));
     }
 }
 
