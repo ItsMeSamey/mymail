@@ -15,6 +15,7 @@ class SpecialFoldersFormStateMapperKtTest {
     @Test
     fun `should map folders to form state and assign selected folders`() = runTest {
         val specialOptions = SpecialFolderOptions(
+            automaticSelectionComplete = true,
             archiveSpecialFolderOptions = createFolderList(
                 SpecialFolderOption.Special(
                     remoteFolder = createRemoteFolder("archive1"),
@@ -69,6 +70,7 @@ class SpecialFoldersFormStateMapperKtTest {
     @Test
     fun `should map folders to form state and not assign selected folders when there is none automatic`() {
         val specialFolderOptions = SpecialFolderOptions(
+            automaticSelectionComplete = false,
             archiveSpecialFolderOptions = createFolderList(SpecialFolderOption.None(isAutomatic = true)),
             draftsSpecialFolderOptions = createFolderList(SpecialFolderOption.None(isAutomatic = true)),
             sentSpecialFolderOptions = createFolderList(SpecialFolderOption.None(isAutomatic = true)),

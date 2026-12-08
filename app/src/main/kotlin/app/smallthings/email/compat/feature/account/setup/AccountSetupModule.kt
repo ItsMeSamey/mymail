@@ -13,7 +13,6 @@ import app.smallthings.email.compat.feature.account.setup.domain.DomainContract
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.CreateAccount
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetAutoDiscovery
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetSpecialFolderOptions
-import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateSpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryValidator
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
@@ -22,8 +21,6 @@ import app.smallthings.email.compat.feature.account.setup.ui.options.display.Dis
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsValidator
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsViewModel
-import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
-import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersFormUiModel
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersViewModel
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.store.imap.ImapFolderFetcher
@@ -101,19 +98,9 @@ val featureAccountSetupModule: Module = module {
         )
     }
 
-    factory<DomainContract.UseCase.ValidateSpecialFolderOptions> {
-        ValidateSpecialFolderOptions()
-    }
-
-    factory<SpecialFoldersContract.FormUiModel> {
-        SpecialFoldersFormUiModel()
-    }
-
     viewModel {
         SpecialFoldersViewModel(
-            formUiModel = get(),
             getSpecialFolderOptions = get(),
-            validateSpecialFolderOptions = get(),
             accountStateRepository = get(),
         )
     }

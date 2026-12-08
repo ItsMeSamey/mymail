@@ -13,7 +13,6 @@ import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.Spec
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.State
 import app.smallthings.email.legacy.logging.Log
 import assertk.assertThat
-import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
@@ -29,19 +28,15 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import net.thunderbird.components.core.logging.testing.TestLogger
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndEffectTurbineConsumed
 import app.smallthings.email.core.android.testing.mvi.assertThatAndStateTurbineConsumed
 import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
-import app.smallthings.email.core.validation.ValidationError
-import app.smallthings.email.core.validation.ValidationOutcome
-import app.smallthings.email.core.validation.ValidationSuccess
 
+@OptIn(ExperimentalCoroutinesApi::class)
 class SpecialFoldersViewModelTest {
 
-    @OptIn(ExperimentalCoroutinesApi::class)
     private val mainDispatcher = MainDispatcherHelper(UnconfinedTestDispatcher())
 
     @BeforeTest
@@ -67,8 +62,6 @@ class SpecialFoldersViewModelTest {
                 isLoading = true,
             )
             val testSubject = createTestSubject(
-                formUiModel = FakeSpecialFoldersFormUiModel(),
-                validateSpecialFolderOptions = { ValidationSuccess },
                 accountStateRepository = accountStateRepository,
                 initialState = initialState,
             )
@@ -122,8 +115,7 @@ class SpecialFoldersViewModelTest {
             isLoading = true,
         )
         val testSubject = createTestSubject(
-            formUiModel = FakeSpecialFoldersFormUiModel(),
-            validateSpecialFolderOptions = { Outcome.Failure(TestValidationError) },
+            getSpecialFolderOptions = { MANUAL_FOLDER_OPTIONS },
             accountStateRepository = accountStateRepository,
             initialState = initialState,
         )
@@ -135,19 +127,7 @@ class SpecialFoldersViewModelTest {
             isManualSetup = true,
             isLoading = false,
             isSuccess = false,
-            formState = FormState(
-                archiveSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.archiveSpecialFolderOptions,
-                draftsSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.draftsSpecialFolderOptions,
-                sentSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.sentSpecialFolderOptions,
-                spamSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.spamSpecialFolderOptions,
-                trashSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.trashSpecialFolderOptions,
-
-                selectedArchiveSpecialFolderOption = SPECIAL_FOLDER_ARCHIVE.copy(isAutomatic = true),
-                selectedDraftsSpecialFolderOption = SPECIAL_FOLDER_DRAFTS.copy(isAutomatic = true),
-                selectedSentSpecialFolderOption = SPECIAL_FOLDER_SENT.copy(isAutomatic = true),
-                selectedSpamSpecialFolderOption = SPECIAL_FOLDER_SPAM.copy(isAutomatic = true),
-                selectedTrashSpecialFolderOption = SPECIAL_FOLDER_TRASH.copy(isAutomatic = true),
-            ),
+            formState = MANUAL_FOLDER_OPTIONS.toFormState(),
         )
 
         turbines.assertThatAndStateTurbineConsumed {
@@ -165,7 +145,6 @@ class SpecialFoldersViewModelTest {
             isLoading = true,
         )
         val testSubject = createTestSubject(
-            formUiModel = FakeSpecialFoldersFormUiModel(),
             getSpecialFolderOptions = {
                 throw FolderFetcherException(IllegalStateException(), messageFromServer = "Failed to load folders")
             },
@@ -189,25 +168,26 @@ class SpecialFoldersViewModelTest {
     }
 
     @Test
-    fun `should delegate form events to form view model`() = runMviTest {
-        val formUiModel = FakeSpecialFoldersFormUiModel()
-        val testSubject = createTestSubject(
-            formUiModel = formUiModel,
+    fun `only a choice offered for this role on the current manual setup can change selection`() = runMviTest {
+        val repository = InMemoryAccountStateRepository(AccountState(emailAddress = "first@example.invalid"))
+        val subject = createTestSubject(
+            accountStateRepository = repository,
+            getSpecialFolderOptions = { MANUAL_FOLDER_OPTIONS },
         )
-
-        testSubject.event(FormEvent.ArchiveFolderChanged(SPECIAL_FOLDER_ARCHIVE))
-        testSubject.event(FormEvent.DraftsFolderChanged(SPECIAL_FOLDER_DRAFTS))
-        testSubject.event(FormEvent.SentFolderChanged(SPECIAL_FOLDER_SENT))
-        testSubject.event(FormEvent.SpamFolderChanged(SPECIAL_FOLDER_SPAM))
-        testSubject.event(FormEvent.TrashFolderChanged(SPECIAL_FOLDER_TRASH))
-
-        assertThat(formUiModel.events).containsExactly(
-            FormEvent.ArchiveFolderChanged(SPECIAL_FOLDER_ARCHIVE),
-            FormEvent.DraftsFolderChanged(SPECIAL_FOLDER_DRAFTS),
-            FormEvent.SentFolderChanged(SPECIAL_FOLDER_SENT),
-            FormEvent.SpamFolderChanged(SPECIAL_FOLDER_SPAM),
-            FormEvent.TrashFolderChanged(SPECIAL_FOLDER_TRASH),
-        )
+        val select = FormEvent.ArchiveFolderChanged(SPECIAL_FOLDER_ARCHIVE)
+        subject.event(select)
+        assertThat(subject.state.value.formState).isEqualTo(FormState())
+        subject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+        val offered = subject.state.value.formState
+        subject.event(FormEvent.TrashFolderChanged(SPECIAL_FOLDER_ARCHIVE))
+        assertThat(subject.state.value.formState).isEqualTo(offered)
+        subject.event(select)
+        val expected = offered.copy(selectedArchiveSpecialFolderOption = SPECIAL_FOLDER_ARCHIVE)
+        assertThat(subject.state.value.formState).isEqualTo(expected)
+        repository.setState(AccountState(emailAddress = "replacement@example.invalid"))
+        subject.event(FormEvent.ArchiveFolderChanged(SpecialFolderOption.None()))
+        assertThat(subject.state.value.formState).isEqualTo(expected)
     }
 
     @Test
@@ -215,10 +195,9 @@ class SpecialFoldersViewModelTest {
         val accountStateRepository = InMemoryAccountStateRepository()
         val testSubject = createTestSubject(
             accountStateRepository = accountStateRepository,
-            validateSpecialFolderOptions = { Outcome.Failure(TestValidationError) },
             getSpecialFolderOptions = {
                 val automatic = listOf(SpecialFolderOption.None(isAutomatic = true))
-                SpecialFolderOptions(automatic, automatic, automatic, automatic, automatic)
+                SpecialFolderOptions(false, automatic, automatic, automatic, automatic, automatic)
             },
         )
         testSubject.event(Event.LoadSpecialFolderOptions)
@@ -313,7 +292,6 @@ class SpecialFoldersViewModelTest {
                 repository.setState(replacement)
                 SPECIAL_FOLDER_OPTIONS
             },
-            validateSpecialFolderOptions = { error("Retired options must not be processed") },
         )
         subject.event(Event.LoadSpecialFolderOptions)
         testScope.advanceUntilIdle()
@@ -329,7 +307,7 @@ class SpecialFoldersViewModelTest {
         val repository = InMemoryAccountStateRepository(AccountState(emailAddress = "first@example.invalid"))
         val subject = createTestSubject(
             accountStateRepository = repository,
-            validateSpecialFolderOptions = { Outcome.Failure(TestValidationError) },
+            getSpecialFolderOptions = { MANUAL_FOLDER_OPTIONS },
         )
         subject.event(Event.LoadSpecialFolderOptions)
         testScope.advanceUntilIdle()
@@ -342,6 +320,14 @@ class SpecialFoldersViewModelTest {
         assertThat(repository.getState()).isEqualTo(replacement)
     }
 
+    @Test
+    fun `complete native suggestions replace an earlier manual decision before navigation`() = runMviTest {
+        val subject = createTestSubject(initialState = State(isManualSetup = true))
+        subject.event(Event.LoadSpecialFolderOptions)
+        testScope.advanceUntilIdle()
+        assertThat(subject.state.value.isManualSetup).isEqualTo(false)
+        assertThat(subject.state.value.isSuccess).isEqualTo(true)
+    }
 
     @Test
     fun `queued automatic navigation stays bound to the loaded stage`() = runMviTest {
@@ -363,22 +349,21 @@ class SpecialFoldersViewModelTest {
         assertThat(repository.getState()).isEqualTo(replacement)
     }
 
-    private object TestValidationError : ValidationError
-
     private companion object {
+        val MANUAL_FOLDER_OPTIONS get() = SPECIAL_FOLDER_OPTIONS.copy(
+            automaticSelectionComplete = false,
+            trashSpecialFolderOptions = listOf(SpecialFolderOption.None(isAutomatic = true)),
+        )
+
         fun createTestSubject(
-            formUiModel: SpecialFoldersContract.FormUiModel = FakeSpecialFoldersFormUiModel(),
             getSpecialFolderOptions: () -> SpecialFolderOptions = { SPECIAL_FOLDER_OPTIONS },
-            validateSpecialFolderOptions: (SpecialFolderOptions) -> ValidationOutcome = { ValidationSuccess },
             accountStateRepository: AccountDomainContract.AccountStateRepository = InMemoryAccountStateRepository(),
             initialState: State = State(),
         ) = SpecialFoldersViewModel(
-            formUiModel = formUiModel,
             getSpecialFolderOptions = {
                 delay(50)
                 getSpecialFolderOptions()
             },
-            validateSpecialFolderOptions = validateSpecialFolderOptions,
             accountStateRepository = accountStateRepository,
             initialState = initialState,
         )
@@ -407,6 +392,7 @@ class SpecialFoldersViewModelTest {
         )
 
         val SPECIAL_FOLDER_OPTIONS = SpecialFolderOptions(
+            automaticSelectionComplete = true,
             archiveSpecialFolderOptions = listOf(
                 SPECIAL_FOLDER_ARCHIVE.copy(isAutomatic = true),
                 SpecialFolderOption.None(),

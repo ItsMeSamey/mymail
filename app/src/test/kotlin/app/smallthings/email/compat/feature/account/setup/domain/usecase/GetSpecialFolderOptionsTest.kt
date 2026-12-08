@@ -194,6 +194,22 @@ class GetSpecialFolderOptionsTest {
         )
     }
 
+    @Test
+    fun `only a native suggestion for every special role permits automatic setup`() = runTest {
+        val roles = listOf(FolderType.ARCHIVE, FolderType.DRAFTS, FolderType.SENT, FolderType.SPAM, FolderType.TRASH)
+        for (missing in (0 until (1 shl roles.size))) {
+            val present = FOLDERS.filter { folder ->
+                val slot = roles.indexOf(folder.type)
+                slot < 0 || missing and (1 shl slot) == 0
+            }
+            val options = createTestSubject(
+                folderFetcher = FakeFolderFetcher(folders = present),
+                accountStateRepository = InMemoryAccountStateRepository(AccountState(incomingServerSettings = SERVER_SETTINGS)),
+            )()
+            assertThat(options.automaticSelectionComplete).isEqualTo(missing == 0)
+        }
+    }
+
     private companion object {
         fun createTestSubject(
             folderFetcher: FolderFetcher = FakeFolderFetcher(),

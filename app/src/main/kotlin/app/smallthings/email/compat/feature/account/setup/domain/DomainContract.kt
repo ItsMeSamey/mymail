@@ -5,7 +5,6 @@ import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator.AccountCreatorResult
-import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.core.validation.ValidationOutcome
 
 interface DomainContract {
@@ -38,14 +37,6 @@ interface DomainContract {
         fun interface GetSpecialFolderOptions {
             suspend operator fun invoke(): SpecialFolderOptions
             suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions = invoke()
-        }
-
-        fun interface ValidateSpecialFolderOptions {
-            operator fun invoke(specialFolderOptions: SpecialFolderOptions): ValidationOutcome
-
-            sealed interface Failure : ValidationError {
-                data object MissingDefaultSpecialFolderOption : Failure
-            }
         }
     }
 }

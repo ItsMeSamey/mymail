@@ -7,10 +7,6 @@ interface SpecialFoldersContract {
 
     interface ViewModel : UnidirectionalViewModel<State, Event, Effect>
 
-    interface FormUiModel {
-        fun event(event: FormEvent, formState: FormState): FormState
-    }
-
     data class State(
         val formState: FormState = FormState(),
 
@@ -32,7 +28,23 @@ interface SpecialFoldersContract {
         val selectedSentSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
         val selectedSpamSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
         val selectedTrashSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
-    )
+    ) {
+        internal fun select(event: FormEvent): FormState {
+            val choice = event.specialFolderOption
+            return when (event) {
+                is FormEvent.ArchiveFolderChanged ->
+                    if (choice in archiveSpecialFolderOptions) copy(selectedArchiveSpecialFolderOption = choice) else this
+                is FormEvent.DraftsFolderChanged ->
+                    if (choice in draftsSpecialFolderOptions) copy(selectedDraftsSpecialFolderOption = choice) else this
+                is FormEvent.SentFolderChanged ->
+                    if (choice in sentSpecialFolderOptions) copy(selectedSentSpecialFolderOption = choice) else this
+                is FormEvent.SpamFolderChanged ->
+                    if (choice in spamSpecialFolderOptions) copy(selectedSpamSpecialFolderOption = choice) else this
+                is FormEvent.TrashFolderChanged ->
+                    if (choice in trashSpecialFolderOptions) copy(selectedTrashSpecialFolderOption = choice) else this
+            }
+        }
+    }
 
     sealed interface Event {
         data object LoadSpecialFolderOptions : Event
@@ -42,11 +54,13 @@ interface SpecialFoldersContract {
     }
 
     sealed interface FormEvent : Event {
-        data class ArchiveFolderChanged(val specialFolderOption: SpecialFolderOption) : FormEvent
-        data class DraftsFolderChanged(val specialFolderOption: SpecialFolderOption) : FormEvent
-        data class SentFolderChanged(val specialFolderOption: SpecialFolderOption) : FormEvent
-        data class SpamFolderChanged(val specialFolderOption: SpecialFolderOption) : FormEvent
-        data class TrashFolderChanged(val specialFolderOption: SpecialFolderOption) : FormEvent
+        val specialFolderOption: SpecialFolderOption
+
+        data class ArchiveFolderChanged(override val specialFolderOption: SpecialFolderOption) : FormEvent
+        data class DraftsFolderChanged(override val specialFolderOption: SpecialFolderOption) : FormEvent
+        data class SentFolderChanged(override val specialFolderOption: SpecialFolderOption) : FormEvent
+        data class SpamFolderChanged(override val specialFolderOption: SpecialFolderOption) : FormEvent
+        data class TrashFolderChanged(override val specialFolderOption: SpecialFolderOption) : FormEvent
     }
 
     sealed interface Effect {

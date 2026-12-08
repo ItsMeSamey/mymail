@@ -19,16 +19,13 @@ import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "SpecialFoldersViewModel"
 
 class SpecialFoldersViewModel(
-    private val formUiModel: SpecialFoldersContract.FormUiModel,
     private val getSpecialFolderOptions: UseCase.GetSpecialFolderOptions,
-    private val validateSpecialFolderOptions: UseCase.ValidateSpecialFolderOptions,
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
     initialState: State = State(),
 ) : BaseViewModel<State, Event, Effect>(initialState, durableEffects = true),
@@ -59,10 +56,10 @@ class SpecialFoldersViewModel(
     }
 
     private fun onFormEvent(event: FormEvent) {
-        updateState {
-            it.copy(
-                formState = formUiModel.event(event, it.formState),
-            )
+        if (loadedOperation?.isCurrent() != true) return
+        updateState { state ->
+            if (!state.isManualSetup || state.isLoading || state.error != null) state
+            else state.copy(formState = state.formState.select(event))
         }
     }
 
@@ -78,36 +75,18 @@ class SpecialFoldersViewModel(
             }
             loadedOperation = operation
 
+            val automatic = specialFolderOptions.automaticSelectionComplete
             updateState { state ->
                 state.copy(
                     formState = specialFolderOptions.toFormState(),
+                    isManualSetup = !automatic,
+                    isSuccess = automatic,
+                    isLoading = automatic,
                 )
             }
-
-            val result = validateSpecialFolderOptions(specialFolderOptions)
-            when (result) {
-                is Outcome.Failure -> {
-                    updateState {
-                        it.copy(
-                            isManualSetup = true,
-                            isSuccess = false,
-                            isLoading = false,
-                        )
-                    }
-                }
-
-                is Outcome.Success<Unit> -> {
-                    updateState {
-                        it.copy(
-                            isSuccess = true,
-                        )
-                    }
-
-                    if (!saveSpecialFolderSettings()) return@launch
-
-                    delay(WizardConstants.CONTINUE_NEXT_DELAY)
-                    navigateNext()
-                }
+            if (automatic && saveSpecialFolderSettings()) {
+                delay(WizardConstants.CONTINUE_NEXT_DELAY)
+                navigateNext()
             }
         }
     }

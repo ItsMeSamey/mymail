@@ -55,6 +55,7 @@ class GetSpecialFolderOptions(
                 return listOf(suggested, SpecialFolderOption.None()) + options
             }
             SpecialFolderOptions(
+                automaticSelectionComplete = ProviderRole.selectable.all { automatic[it.type] != null },
                 archiveSpecialFolderOptions = choices(ProviderRole.Archive),
                 draftsSpecialFolderOptions = choices(ProviderRole.Drafts),
                 sentSpecialFolderOptions = choices(ProviderRole.Sent),

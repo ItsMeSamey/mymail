@@ -10,15 +10,13 @@ import app.smallthings.email.legacy.mail.folders.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import org.junit.Test
 
-class SpecialFoldersFormUiModelTest {
-
-    private val testSubject = SpecialFoldersFormUiModel()
+class SpecialFoldersSelectionTest {
 
     @Test
     fun `should change archive folder on ArchiveFolderChanged`() {
         val folder = createFolder("archiveFolder")
 
-        val result = testSubject.event(FormEvent.ArchiveFolderChanged(folder), FORM_STATE)
+        val result = FORM_STATE.select(FormEvent.ArchiveFolderChanged(folder))
 
         assertThat(result).isEqualTo(FORM_STATE.copy(selectedArchiveSpecialFolderOption = folder))
     }
@@ -27,7 +25,7 @@ class SpecialFoldersFormUiModelTest {
     fun `should change drafts folder on DraftsFolderChanged`() {
         val folder = createFolder("draftsFolder")
 
-        val result = testSubject.event(FormEvent.DraftsFolderChanged(folder), FORM_STATE)
+        val result = FORM_STATE.select(FormEvent.DraftsFolderChanged(folder))
 
         assertThat(result).isEqualTo(FORM_STATE.copy(selectedDraftsSpecialFolderOption = folder))
     }
@@ -36,7 +34,7 @@ class SpecialFoldersFormUiModelTest {
     fun `should change sent folder on SentFolderChanged`() {
         val folder = createFolder("sentFolder")
 
-        val result = testSubject.event(FormEvent.SentFolderChanged(folder), FORM_STATE)
+        val result = FORM_STATE.select(FormEvent.SentFolderChanged(folder))
 
         assertThat(result).isEqualTo(FORM_STATE.copy(selectedSentSpecialFolderOption = folder))
     }
@@ -45,7 +43,7 @@ class SpecialFoldersFormUiModelTest {
     fun `should change spam folder on SpamFolderChanged`() {
         val folder = createFolder("spamFolder")
 
-        val result = testSubject.event(FormEvent.SpamFolderChanged(folder), FORM_STATE)
+        val result = FORM_STATE.select(FormEvent.SpamFolderChanged(folder))
 
         assertThat(result).isEqualTo(FORM_STATE.copy(selectedSpamSpecialFolderOption = createFolder("spamFolder")))
     }
@@ -54,7 +52,7 @@ class SpecialFoldersFormUiModelTest {
     fun `should change trash folder on TrashFolderChanged`() {
         val folder = createFolder("trashFolder")
 
-        val result = testSubject.event(FormEvent.TrashFolderChanged(folder), FORM_STATE)
+        val result = FORM_STATE.select(FormEvent.TrashFolderChanged(folder))
 
         assertThat(result).isEqualTo(FORM_STATE.copy(selectedTrashSpecialFolderOption = folder))
     }
