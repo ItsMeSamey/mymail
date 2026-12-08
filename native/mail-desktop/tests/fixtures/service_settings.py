@@ -37,15 +37,19 @@ def find(pid, name):
             return walk(app)
 
 
-def shown(pid, name):
+def wait_for(observe, description):
     end = time.monotonic() + 5
     while time.monotonic() < end:
         while GLib.MainContext.default().iteration(False):
             pass
-        if node := find(pid, name):
-            return node
+        if result := observe():
+            return result
         time.sleep(.025)
-    raise AssertionError(f"Control not shown: {name!r}")
+    raise AssertionError(description)
+
+
+def shown(pid, name):
+    return wait_for(lambda: find(pid, name), f"Control not shown: {name!r}")
 
 
 def press(pid, name):
@@ -85,6 +89,30 @@ def disabled():
     assert not any(p.exists() for p in (unit, manager / "enabled", manager / "running"))
 
 
+def reopen_while_reading():
+    before = commands()
+    hold = manager / "hold-show"
+    sampled = manager / "sampled-show"
+    running = manager / "running"
+    hold.touch()
+    running.touch()
+    try:
+        with settings() as pid:
+            wait_for(sampled.exists, "Manager did not sample the first visit")
+            press(pid, "Settings")
+            wait_for(lambda: find(pid, toggle) is None, "Settings did not close")
+            running.unlink()
+            press(pid, "Settings")
+            shown(pid, toggle)
+            hold.unlink()
+            status(pid, "Off", False)
+            assert commands() == before + ["show", "show"], "Reopening requires one fresh read"
+    finally:
+        hold.unlink(missing_ok=True)
+        sampled.unlink(missing_ok=True)
+        running.unlink(missing_ok=True)
+
+
 Atspi.init()
 try:
     with settings() as pid:
@@ -113,5 +141,7 @@ try:
         press(pid, toggle)
         status(pid, "Off", False)
         disabled()
+
+    reopen_while_reading()
 finally:
     Atspi.exit()

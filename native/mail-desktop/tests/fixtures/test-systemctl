@@ -10,6 +10,11 @@ case "$*" in
         enabled=disabled; active=inactive
         if [ -f enabled ]; then enabled=enabled; fi
         if [ -f running ]; then active=active; fi
+        # Park this already sampled reply while the GUI closes and reopens.
+        if [ -f hold-show ]; then
+            : > sampled-show
+            while [ -f hold-show ]; do /bin/sleep .025; done
+        fi
         printf 'LoadState=loaded\nUnitFileState=%s\nActiveState=%s\n' "$enabled" "$active";;
     daemon-reload) ;;
     "enable app.smallthings.email.service") : > enabled;;
