@@ -1,8 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
-import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.common.ui.WithInteractionMode
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormValidation
@@ -17,7 +17,7 @@ interface OutgoingServerSettingsContract {
     data class State(
         val server: StringInputField = StringInputField(),
         val security: ConnectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
-        val port: NumberInputField = NumberInputField(ConnectionSecurity.SSL_TLS_REQUIRED.toSmtpDefaultPort()),
+        val port: NumberInputField = NumberInputField(ServerProtocol.Smtp.defaultPort(ConnectionSecurity.SSL_TLS_REQUIRED)),
         val authenticationType: AuthType = AuthType.PLAIN,
         val username: StringInputField = StringInputField(),
         val password: StringInputField = StringInputField(),

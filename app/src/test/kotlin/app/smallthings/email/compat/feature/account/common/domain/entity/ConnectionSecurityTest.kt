@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.common.domain.entity
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -12,7 +13,7 @@ class ConnectionSecurityTest {
         val connectionSecurities = ConnectionSecurity.entries
 
         for (security in connectionSecurities) {
-            val port = security.toSmtpDefaultPort()
+            val port = ServerProtocol.Smtp.defaultPort(security)
 
             assertThat(port).isEqualTo(
                 when (security) {
@@ -29,7 +30,7 @@ class ConnectionSecurityTest {
         val connectionSecurities = ConnectionSecurity.entries
 
         for (security in connectionSecurities) {
-            val port = security.toImapDefaultPort()
+            val port = ServerProtocol.Imap.defaultPort(security)
 
             assertThat(port).isEqualTo(
                 when (security) {
@@ -46,7 +47,7 @@ class ConnectionSecurityTest {
         val connectionSecurities = ConnectionSecurity.entries
 
         for (security in connectionSecurities) {
-            val port = security.toPop3DefaultPort()
+            val port = ServerProtocol.Pop3.defaultPort(security)
 
             assertThat(port).isEqualTo(
                 when (security) {

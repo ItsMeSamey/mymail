@@ -2,13 +2,14 @@ package app.smallthings.email.compat.feature.account.common.domain.entity
 
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.core.common.mail.Protocols
 
 enum class IncomingProtocolType(
     val defaultName: String,
     val defaultConnectionSecurity: ConnectionSecurity,
 ) {
-    IMAP("imap", ConnectionSecurity.SSL_TLS_REQUIRED),
-    POP3("pop3", ConnectionSecurity.SSL_TLS_REQUIRED),
+    IMAP(Protocols.IMAP, ConnectionSecurity.SSL_TLS_REQUIRED),
+    POP3(Protocols.POP3, ConnectionSecurity.SSL_TLS_REQUIRED),
     ;
 
     companion object {
@@ -26,13 +27,10 @@ enum class IncomingProtocolType(
     }
 }
 
-fun IncomingProtocolType.toDefaultPort(connectionSecurity: ConnectionSecurity): Long {
-    return when (this) {
-        IncomingProtocolType.IMAP -> connectionSecurity.toImapDefaultPort()
-        IncomingProtocolType.POP3 -> connectionSecurity.toPop3DefaultPort()
+internal val IncomingProtocolType.serverProtocol: ServerProtocol
+    get() = when (this) {
+        IncomingProtocolType.IMAP -> ServerProtocol.Imap
+        IncomingProtocolType.POP3 -> ServerProtocol.Pop3
     }
-}
 
-fun ConnectionSecurity.toImapDefaultPort(): Long = ServerProtocol.Imap.defaultPort(this)
-
-fun ConnectionSecurity.toPop3DefaultPort(): Long = ServerProtocol.Pop3.defaultPort(this)
+fun IncomingProtocolType.toDefaultPort(security: ConnectionSecurity): Long = serverProtocol.defaultPort(security)

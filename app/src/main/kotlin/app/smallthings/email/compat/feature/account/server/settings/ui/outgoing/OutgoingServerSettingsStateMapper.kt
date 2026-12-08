@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
-import app.smallthings.email.compat.feature.account.common.domain.entity.OutgoingProtocolType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.core.common.mail.Protocols
@@ -13,7 +12,7 @@ import app.smallthings.email.core.validation.input.StringInputField
 fun AccountState.toOutgoingServerSettingsState(): State {
     // Server settings with an unsupported protocol (e.g. "demo" from the debug/daily DemoAutoDiscovery) are treated
     // like missing settings, so the user ends up with the manual configuration defaults.
-    val outgoingSettings = outgoingServerSettings?.takeIf { OutgoingProtocolType.fromNameOrNull(it.type) != null }
+    val outgoingSettings = outgoingServerSettings?.takeIf { it.type == Protocols.SMTP }
     val password = getOutgoingServerPassword(outgoingSettings)
 
     val supportsOAuth2 = incomingServerSettings?.type != Protocols.POP3
@@ -50,7 +49,7 @@ private fun ServerSettings.toOutgoingServerSettingsState(password: String, isPer
 internal fun State.toServerSettings(): ServerSettings {
     val normalizedUsername = username.value.normalizedServerUsername(originalUsername)
     return ServerSettings(
-        type = "smtp",
+        type = Protocols.SMTP,
         host = server.value.trim(),
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
         connectionSecurity = security,

@@ -17,6 +17,22 @@ import org.junit.Test
 class OutgoingServerSettingsStateMapperKtTest {
 
     @Test
+    fun `only an SMTP source restores the outgoing server fields`() {
+        val account = AccountState(emailAddress = "person@example.invalid")
+        val original = SMTP_SERVER_SETTINGS.copy(host = "outgoing.example.invalid", port = 25252)
+        for (type in listOf("smtp", "imap", "pop3", "demo", "")) {
+            val state = account.copy(outgoingServerSettings = original.copy(type = type)).toOutgoingServerSettingsState()
+            if (type == "smtp") {
+                assertThat(state.server.value).isEqualTo(original.host)
+                assertThat(state.port.value).isEqualTo(25252L)
+            } else {
+                assertThat(state.server).isEqualTo(account.toOutgoingServerSettingsState().server)
+                assertThat(state.port.value).isEqualTo(465L)
+            }
+        }
+    }
+
+    @Test
     fun `editing security preserves the original protocol and a nondefault port`() {
         val source = SMTP_SERVER_SETTINGS
         for (stored in ConnectionSecurity.entries) {

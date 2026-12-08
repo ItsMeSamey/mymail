@@ -1,11 +1,11 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
-import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
@@ -124,7 +124,7 @@ class OutgoingServerSettingsViewModelTest {
             event = Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED),
             expectedState = State(
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
-                port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toSmtpDefaultPort()),
+                port = NumberInputField(value = ServerProtocol.Smtp.defaultPort(ConnectionSecurity.STARTTLS_REQUIRED)),
             ),
         )
     }

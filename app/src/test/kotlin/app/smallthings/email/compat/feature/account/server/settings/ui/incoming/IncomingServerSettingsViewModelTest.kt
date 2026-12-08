@@ -1,13 +1,12 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateImapPrefixError
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
-import app.smallthings.email.compat.feature.account.common.domain.entity.toImapDefaultPort
-import app.smallthings.email.compat.feature.account.common.domain.entity.toPop3DefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
@@ -191,7 +190,7 @@ class IncomingServerSettingsViewModelTest {
     fun `should change protocol, security and port when ProtocolTypeChanged event is received`() = runMviTest {
         val initialState = State(
             security = ConnectionSecurity.STARTTLS_REQUIRED,
-            port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toImapDefaultPort()),
+            port = NumberInputField(value = ServerProtocol.Imap.defaultPort(ConnectionSecurity.STARTTLS_REQUIRED)),
         )
         val testSubject = createTestSubject(initialState)
 
@@ -202,7 +201,7 @@ class IncomingServerSettingsViewModelTest {
             expectedState = State(
                 protocolType = IncomingProtocolType.POP3,
                 security = ConnectionSecurity.SSL_TLS_REQUIRED,
-                port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toPop3DefaultPort()),
+                port = NumberInputField(value = ServerProtocol.Pop3.defaultPort(ConnectionSecurity.SSL_TLS_REQUIRED)),
             ),
         )
     }
@@ -227,7 +226,7 @@ class IncomingServerSettingsViewModelTest {
             event = Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED),
             expectedState = State(
                 security = ConnectionSecurity.STARTTLS_REQUIRED,
-                port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toImapDefaultPort()),
+                port = NumberInputField(value = ServerProtocol.Imap.defaultPort(ConnectionSecurity.STARTTLS_REQUIRED)),
             ),
         )
     }
