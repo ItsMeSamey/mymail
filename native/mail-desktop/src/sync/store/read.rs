@@ -67,7 +67,7 @@ fn open(entry: &Entry) -> Result<File, String> {
         use std::os::windows::fs::OpenOptionsExt;
         opts.custom_flags(0x0020_0000); // FILE_FLAG_OPEN_REPARSE_POINT
     }
-    opts.open(&entry.path)
+    opts.open(entry.path())
         .map_err(|_| "Cannot open scanned Maildir message.".into())
 }
 
@@ -93,7 +93,7 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
         }
     }
     check(&file.metadata().map_err(|_| CHANGED)?, entry)?;
-    let current = fs::symlink_metadata(&entry.path).map_err(|_| CHANGED)?;
+    let current = fs::symlink_metadata(entry.path()).map_err(|_| CHANGED)?;
     check(&current, entry)?;
     #[cfg(unix)]
     {

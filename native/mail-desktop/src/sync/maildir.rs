@@ -1,6 +1,7 @@
 //! Snapshot the committed entries of one standard Maildir without changing flags or files.
 use std::fs;
 use std::io;
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -13,14 +14,25 @@ pub const FLAGGED: u8 = 32;
 
 #[derive(Debug)]
 pub struct Entry {
-    pub key: Vec<u8>,
-    pub path: PathBuf,
+    path: PathBuf,
+    // Byte offsets in the immutable path, so sorting never reparses the filename.
+    key_range: Range<usize>,
     pub flags: u8,
     /// Whole seconds since the Unix epoch.
     pub modified: i64,
     /// Fraction of a second added to `modified`, always less than one billion.
     pub modified_nanos: u32,
     pub bytes: u64,
+}
+
+impl Entry {
+    pub fn key(&self) -> &[u8] {
+        &self.path.as_os_str().as_encoded_bytes()[self.key_range.clone()]
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.path
+    }
 }
 
 fn filename(name: &[u8]) -> io::Result<(&[u8], u8)> {
@@ -92,20 +104,25 @@ pub fn scan(root: &Path) -> io::Result<Vec<Entry>> {
     for directory in &directories {
         for item in fs::read_dir(directory)? {
             let item = item?;
-            let name = item.file_name();
+            let path = item.path();
+            let name = path.file_name().ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidData, "Missing Maildir filename")
+            })?;
             let raw = name.as_encoded_bytes();
             if raw.starts_with(b".") {
                 continue;
             }
-            let path = item.path();
             let metadata = fs::symlink_metadata(&path)?;
             if !metadata.is_file() {
                 continue;
             }
             let (key, flags) = filename(raw)?;
+            // A directory entry path ends in the filename, and the key is its prefix.
+            let start = path.as_os_str().as_encoded_bytes().len() - raw.len();
+            let key_range = start..start + key.len();
             let (modified, modified_nanos) = timestamp(metadata.modified()?)?;
             rows.push(Entry {
-                key: key.to_vec(),
+                key_range,
                 path,
                 flags,
                 modified,
@@ -122,8 +139,8 @@ pub fn scan(root: &Path) -> io::Result<Vec<Entry>> {
             ));
         }
     }
-    rows.sort_unstable_by(|left, right| left.key.cmp(&right.key));
-    if rows.windows(2).any(|pair| pair[0].key == pair[1].key) {
+    rows.sort_unstable_by(|left, right| left.key().cmp(right.key()));
+    if rows.windows(2).any(|pair| pair[0].key() == pair[1].key()) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
             "Duplicate Maildir message key",
@@ -206,12 +223,12 @@ mod tests {
         let rows = scan(&dir.0).unwrap();
         assert_eq!(rows.len(), 2);
         assert_eq!(
-            (&rows[0].key[..], rows[0].flags, rows[0].bytes),
+            (rows[0].key(), rows[0].flags, rows[0].bytes),
             (&b"a"[..], 0, 4)
         );
         fs::rename(dir.0.join("new/a"), dir.0.join("cur/a!2,DFPRST")).unwrap();
         let renamed = scan(&dir.0).unwrap();
-        assert_eq!(rows[0].key, renamed[0].key);
+        assert_eq!(rows[0].key(), renamed[0].key());
         assert_eq!(
             renamed[0].flags,
             PASSED | REPLIED | SEEN | TRASHED | DRAFT | FLAGGED
@@ -231,19 +248,32 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn exact_non_unicode_keys_and_symlinks() {
+    fn scan_sorts_borrowed_filename_prefixes_as_exact_bytes_and_skips_symlinks() {
         use std::ffi::OsStr;
         use std::os::unix::{ffi::OsStrExt, fs::symlink};
         let dir = Fixture::new();
-        fs::write(
-            dir.0.join("cur").join(OsStr::from_bytes(b"x\xff:2,S")),
-            b"x",
-        )
-        .unwrap();
+        for (folder, name) in [
+            ("new", &b"x\xff0"[..]),
+            ("cur", "é!2,F".as_bytes()),
+            ("cur", b"x\xff:2,S"),
+            ("new", b"x\xfe"),
+        ] {
+            fs::write(dir.0.join(folder).join(OsStr::from_bytes(name)), b"x").unwrap();
+        }
         symlink(dir.0.join("tmp"), dir.0.join("new/foreign")).unwrap();
         let rows = scan(&dir.0).unwrap();
-        assert_eq!(rows.len(), 1);
-        assert_eq!(rows[0].key, b"x\xff");
+        let expected = [
+            (&b"x\xfe"[..], 0),
+            (&b"x\xff"[..], SEEN),
+            (&b"x\xff0"[..], 0),
+            ("é".as_bytes(), FLAGGED),
+        ];
+        assert_eq!(rows.len(), expected.len());
+        for (row, (key, flags)) in rows.iter().zip(expected) {
+            assert_eq!((row.key(), row.flags), (key, flags));
+            let name = row.path().file_name().unwrap().as_bytes();
+            assert_eq!(row.key().as_ptr(), name.as_ptr());
+        }
         let link = dir.0.join("link");
         symlink(&dir.0, &link).unwrap();
         assert_eq!(scan(&link).unwrap_err().kind(), io::ErrorKind::InvalidInput);

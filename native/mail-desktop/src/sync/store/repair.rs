@@ -31,7 +31,7 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
         let eligible = if slot == 1 { missing_body } else { !missing_body && q.integer(7) != 0 };
         if eligible && (0..=MAX_BYTES).contains(&size) {
             let key = q.bytes(1)?;
-            if let Ok(i) = entries.binary_search_by(|e| e.key.cmp(&key)) {
+            if let Ok(i) = entries.binary_search_by(|e| e.key().cmp(&key)) {
                 let e = &entries[i];
                 // Still-present T-flagged source files are valid body sources,
                 // just like a fresh import. Never change their visibility or flags.

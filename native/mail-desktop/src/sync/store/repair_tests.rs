@@ -143,7 +143,7 @@ fn attempts_include_present_trashed_and_exactly_one_mib_but_skip_missing_and_ove
     let plan = repair::plan(&db, &entries).unwrap();
     let mut attempted = Vec::new();
     let progress = repair::pass_with(&db, &entries, plan, |entry| {
-        attempted.push(entry.key.clone());
+        attempted.push(entry.key().to_vec());
         Ok(None)
     }).unwrap();
     assert_eq!((progress.updated, progress.more), (0, false));

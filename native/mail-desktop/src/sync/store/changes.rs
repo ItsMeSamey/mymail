@@ -24,7 +24,7 @@ fn differences<'a>(db: &Db, entries: &'a [Entry]) -> Result<Vec<Change<'a>>, Str
     'rows: while rows.row()? {
         let id = rows.integer(1);
         while let Some(&entry) = input.peek() {
-            match rows.key_order(0, &entry.key)? {
+            match rows.key_order(0, entry.key())? {
                 Ordering::Greater => {
                     changes.push(Change::Add(entry));
                     input.next();
@@ -117,7 +117,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
             match change {
                 Change::Add(entry) => {
                     let (message, reply, cids) = metadata(&insert, entry)?;
-                    insert.bind_blob(7, &entry.key)?;
+                    insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
                     put_reply(&route, id, reply.as_deref())?;
