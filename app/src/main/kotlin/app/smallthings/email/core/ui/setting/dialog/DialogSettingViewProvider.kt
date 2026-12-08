@@ -101,8 +101,11 @@ private class NativeSettingScreen(
         private set
     private var activeSettingId: String? = null
     private var draftValue: String? = null
-    private val titleView = label("", 22f).apply { isAccessibilityHeading = true }
-    private val subtitleView = label("", 14f, muted = true)
+    private val titleView = label("").apply {
+        textSize = 22f
+        isAccessibilityHeading = true
+    }
+    private val subtitleView = label("", muted = true)
     private val heading = LinearLayout(context).apply {
         orientation = VERTICAL
         addView(titleView)
@@ -338,11 +341,9 @@ private class NativeSettingScreen(
         }
     }
 
-    private fun label(text: CharSequence, size: Float = 16f, muted: Boolean = false, weight: Int = 400): NativeSettingsLabel =
+    private fun label(text: CharSequence, muted: Boolean = false): NativeSettingsLabel =
         NativeSettingsLabel(context, if (muted) NativeSettingsLabel.Role.ACTION_DETAIL else NativeSettingsLabel.Role.ACTION_TITLE, light).apply {
             setLabel(text)
-            if (size >= 22f) textSize = size
-            if (weight >= 500) typeface = android.graphics.Typeface.create(typeface, 500, false)
         }
 
     private fun row() = SettingsActionRow(context, light)
@@ -368,7 +369,7 @@ private class NativeSettingScreen(
             }
         }
         is SettingDecoration.SectionHeader -> {
-            val view = label("", 14f, weight = 500).apply {
+            val view = label("").apply {
                 setPaddingRelative(context.settingDp(16), context.settingDp(24), context.settingDp(16), context.settingDp(8))
             }
             binding(setting, view) {
@@ -448,8 +449,8 @@ private class NativeSettingScreen(
                     container.removeView(previous)
                 }
                 hasSummary = nextHasSummary
-                val titleNode = label(current.title(), weight = 500)
-                val summaryNode = description?.let { text -> label(text, 14f, muted = true) }
+                val titleNode = label(current.title())
+                val summaryNode = description?.let { text -> label(text, muted = true) }
                 title = titleNode
                 summary = summaryNode
                 val control = SettingsSwitchMark(context, current.value, current.enabled, darkTheme = context.nativeThemeIsDark())
@@ -503,8 +504,8 @@ private class NativeSettingScreen(
     }
 
     private inner class SettingGroup(child: View, spacing: Int) : LinearLayout(context) {
-        private val titleView = label("", weight = 500)
-        private val descriptionView = label("", 14f, muted = true)
+        private val titleView = label("")
+        private val descriptionView = label("", muted = true)
         init {
             orientation = VERTICAL
             setPaddingRelative(context.settingDp(16), context.settingDp(12), context.settingDp(16), context.settingDp(12))
@@ -628,7 +629,7 @@ private class NativeSettingScreen(
         column.addView(face)
         val readOnly = row()
         column.addView(readOnly)
-        val detail = label("", 14f, muted = true).apply {
+        val detail = label("", muted = true).apply {
             setPaddingRelative(context.settingDp(16), 0, context.settingDp(16), context.settingDp(8))
         }
         column.addView(detail)
@@ -706,7 +707,7 @@ private class NativeSettingScreen(
         val lifecycle = (activity as LifecycleOwner).lifecycle
         val body = LinearLayout(context).apply {
             orientation = VERTICAL
-            description?.let { addView(label(it, 14f, muted = true)) }
+            description?.let { addView(label(it, muted = true)) }
             addView(editor, LayoutParams(-1, -2))
         }
         lateinit var window: PortableDialogWindow

@@ -2,9 +2,12 @@ package app.smallthings.email.core.ui.setting.dialog
 
 import android.app.Application
 import android.app.Dialog
+import android.content.res.Configuration
+import android.graphics.drawable.ColorDrawable
 import android.os.Looper
 import android.os.Parcelable
 import android.util.SparseArray
+import android.view.ContextThemeWrapper
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
@@ -15,6 +18,7 @@ import app.smallthings.email.core.android.testing.RobolectricFrameRule
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.android.testing.advancePausedFrames
 import app.smallthings.email.core.ui.setting.Setting
+import app.smallthings.email.core.ui.setting.SettingDecoration
 import app.smallthings.email.core.ui.setting.SettingValue
 import kotlinx.collections.immutable.persistentListOf
 import org.junit.Assert.*
@@ -25,9 +29,11 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
 import org.robolectric.shadow.api.Shadow
 import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
+import org.smallthingz.ui.NativeSettingsLabel
 import org.smallthingz.ui.SettingsActionRow
 
 @RunWith(RobolectricTestRunner::class)
@@ -139,6 +145,31 @@ class SettingsProviderTest {
             accept.performClick()
             advancePausedFrames(350)
             assertEquals(listOf(next), changes)
+        }
+    }
+
+    @Test
+    @Config(sdk = [35])
+    @GraphicsMode(GraphicsMode.Mode.NATIVE)
+    fun settingsTitlesUseTheSharedFontWeightOnFirstBind() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().use { host ->
+            val context = ContextThemeWrapper(host.get(), R.style.Theme_Email_Light).apply {
+                applyOverrideConfiguration(Configuration().apply { fontWeightAdjustment = 300 })
+            }
+            val icon = SettingValue.IconList.IconOption("sample") { ColorDrawable() }
+            val settings = persistentListOf<Setting>(
+                SettingDecoration.SectionHeader("section", { "Options" }),
+                SettingValue.Switch("toggle", { "Show preview" }, value = true),
+                SettingValue.IconList("icons", { "Icon" }, color = 0, value = icon, icons = persistentListOf(icon)),
+            )
+            val root = DialogSettingViewProvider().createView(context, "Settings", settings, {}, {})
+            val expected = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_TITLE,
+                androidx.appcompat.R.attr.isLightTheme)
+            assertTrue(expected.typeface.weight > 500)
+            val labels = descendants(root).filterIsInstance<NativeSettingsLabel>().associateBy { it.text.toString() }
+            for (title in listOf("Options", "Show preview", "Icon")) {
+                assertEquals(title, expected.typeface.weight, labels.getValue(title).typeface.weight)
+            }
         }
     }
 
