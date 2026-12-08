@@ -50,6 +50,7 @@ pub(super) enum Modal {
     Drafts(std::path::PathBuf),
 }
 const CB_GETCURSEL: u32 = 0x147;
+const LB_GETCOUNT: u32 = 0x018b;
 const POPUP: u32 = 0x10;
 const DISABLED: u32 = 3;
 const WM_INITMENUPOPUP: u32 = 0x117;
@@ -677,6 +678,28 @@ impl View {
         };
         SetFocus(h);
     }
+    pub(super) unsafe fn escape(&mut self, origin: Hwnd) -> bool {
+        if !self.split { return self.back(); }
+        if GetFocus() != origin || super::GetCapture() != 0 || GetWindowLongPtrW(origin, -16) as u32 & WS_VISIBLE == 0
+            || ![self.reader.hwnd(), self.sender, self.reply].contains(&origin) {
+            return false;
+        }
+        let Some(index) = self.app.open_reader_row() else { return false };
+        if SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize {
+            return false;
+        }
+        if let Err(error) = feed_input::bind(self.feed) { self.error = Some(error); return false; }
+        self.bodies.cancel();
+        self.loading = false;
+        self.app.dismiss_reader();
+        self.single = SinglePane::Feed;
+        self.painted_header = None;
+        self.refresh_reader();
+        self.layout();
+        SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+        self.focus();
+        true
+    }
     pub(super) unsafe fn back(&mut self) -> bool {
         if self.split
             || self.single != SinglePane::Reader
@@ -686,7 +709,7 @@ impl View {
         }
         self.single = SinglePane::Feed;
         // Wide-list browsing can move the native selection away from the open reader.
-        if let Some(index) = self.app.messages.iter().position(|row| Some(row.0) == self.app.message_id) {
+        if let Some(index) = self.app.open_reader_row() {
             SendMessageW(self.feed, LB_SETCURSEL, index, 0);
         }
         // Retire activations queued during the previous visit.
@@ -705,7 +728,7 @@ impl View {
         self.single = SinglePane::Feed;
         self.folders.select(index);
         if let Err(e) = self.refresh_feed() {
-            self.app.status = e;
+            self.app.set_notice(e);
             self.refresh_reader();
         }
         self.layout();
@@ -719,7 +742,7 @@ impl View {
         let (mut start, mut end) = (0u32, 0u32);
         SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
         if start != end { return false; }
-        if usize::try_from(SendMessageW(self.feed, 0x018b, 0, 0)) != Ok(self.app.messages.len()) { return false; } // LB_GETCOUNT
+        if usize::try_from(SendMessageW(self.feed, LB_GETCOUNT, 0, 0)) != Ok(self.app.messages.len()) { return false; }
         if let Some(index) = self.app.adjacent_row(step) {
             if !self.app.admit_reader_row(index, |req| self.bodies.request(req).is_ok()) { return false; }
             SendMessageW(self.feed, LB_SETCURSEL, index, 0);

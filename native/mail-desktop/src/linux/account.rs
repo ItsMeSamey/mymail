@@ -196,7 +196,7 @@ fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, String> {
 }
 
 unsafe fn status(s: &Window, message: &str) {
-    s.app.borrow_mut().status = message.to_owned();
+    s.app.borrow_mut().set_notice(message.to_owned());
     gtk_label_set_text(s.status, cstring(message).as_ptr());
     gtk_widget_set_visible(s.status, 1);
 }

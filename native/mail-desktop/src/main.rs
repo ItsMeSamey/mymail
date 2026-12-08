@@ -53,6 +53,7 @@ pub struct App {
     newer: Option<store::MessageCursor>,
     folder_limit: bool,
     pub status: String,
+    reader_owns_status: bool,
 }
 
 impl App {
@@ -97,7 +98,7 @@ impl App {
             inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
-            reader: ReaderDocument::default(), reader_generation: 0, verify_adjacent_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
+            reader: ReaderDocument::default(), reader_generation: 0, verify_adjacent_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(), reader_owns_status: false,
         };
         let mut app = empty();
         if let Err(error) = path.metadata() {
@@ -165,6 +166,7 @@ impl App {
                 store.message_page(folder, chosen)
             } else { Ok(page) }
         });
+        self.reader_owns_status = false;
         match page {
             Ok(page) => {
                 self.folder_id = Some(folder);
@@ -213,7 +215,13 @@ impl App {
         { self.inline_body_applied = false; }
         if self.message_id != Some(request.id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
+        self.reader_owns_status = false;
         self.message_id = Some(request.id);
+    }
+
+    fn set_notice(&mut self, notice: String) {
+        self.status = notice;
+        self.reader_owns_status = false;
     }
 
     pub(crate) fn reader_header_key(&self) -> Option<reader_load::ReadRequest> {
@@ -255,6 +263,7 @@ impl App {
         self.reply = result.reply;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
+        self.reader_owns_status = result.scene.is_err();
         match result.scene {
             Ok(body) => { self.reader = body; self.status.clear(); }
             Err(error) => { self.reader = ReaderDocument::default(); self.status = error; }

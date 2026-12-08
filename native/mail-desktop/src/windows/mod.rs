@@ -191,7 +191,7 @@ unsafe fn dispatch_back(slot: &Slot, window: Hwnd, msg: &Msg) -> bool {
     {
         return false;
     }
-    slot.view.borrow_mut().as_mut().is_some_and(|view| view.back())
+    slot.view.borrow_mut().as_mut().is_some_and(|view| view.escape(msg.hwnd))
 }
 
 unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> isize {

@@ -77,6 +77,22 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
 unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i32 {
     if plain_key(event) != Some(0xff1b) { return 0; }
     let window = &*data.cast::<Window>();
+    if window.viewport.get().is_some_and(|v| v.uses_split()) {
+        let focus = gtk_window_get_focus(root);
+        if window.publishing.get() || focus.is_null() || gtk_widget_get_mapped(focus) == 0
+            || gtk_widget_is_ancestor(focus, window.reader_scroll) == 0 { return 0; }
+        let Some(index) = window.app.borrow().open_reader_row() else { return 0; };
+        let row = gtk_list_box_get_row_at_index(window.feed, index as i32);
+        if row.is_null() || gtk_widget_get_mapped(row) == 0 { return 0; }
+        window.async_reader.cancel();
+        window.app.borrow_mut().dismiss_reader();
+        window.single.set(SinglePane::Feed);
+        window.mark_open(-1);
+        window.publish_body();
+        gtk_list_box_select_row(window.feed, row);
+        gtk_widget_grab_focus(row);
+        return 1;
+    }
     if window.single.get() != SinglePane::Reader || gtk_widget_get_mapped(window.back) == 0 {
         return 0;
     }
@@ -256,6 +272,25 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         assert_eq!(active().id, 10);
         assert_eq!(window.single.get(), SinglePane::Reader);
         assert_eq!(gtk_window_get_focus(root), window.reader);
+        let opened = row(0);
+        let other = row(2);
+        gtk_list_box_select_row(window.feed, other);
+        gtk_widget_grab_focus(other);
+        emit_key(root, 0xff1b, 0);
+        assert_eq!(active().id, 10);
+        gtk_widget_grab_focus(window.reader);
+        emit_key(root, 0xff1b, 4); // Control
+        assert_eq!(active().id, 10);
+        emit_key(root, 0xff1b, 0);
+        assert!(window.app.borrow().reader_header_key().is_none());
+        assert_eq!(window.open_index.get(), -1);
+        assert_eq!(gtk_widget_get_mapped(window.title), 0);
+        assert_ne!(gtk_widget_get_mapped(window.reader), 0);
+        assert_eq!(gtk_window_get_focus(root), opened);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), opened);
+        assert_eq!(row(2), other);
+        message_chosen(window.feed, opened, data);
+        assert_eq!(active().id, 10);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

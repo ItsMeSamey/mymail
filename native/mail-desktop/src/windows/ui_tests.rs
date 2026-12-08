@@ -940,6 +940,21 @@ fn compact_back_restores_the_open_message_after_split_browsing() {
         assert_eq!(GetFocus(), feed);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
         assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+        resize(2200); // Compact Back retained the reader for the split layout.
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &Msg { hwnd: feed, ..escape }));
+        SetFocus(escape.hwnd);
+        assert!(super::dispatch_back(&window.slot, window.hwnd, &escape));
+        assert!(window.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+        assert!(window.visible(READER) && window.visible(FEED) && !window.visible(SENDER));
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        window.await_body("Fixture body.");
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 10);
     }
 }
 

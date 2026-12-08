@@ -368,6 +368,8 @@ impl Window {
                     if CStr::from_ptr(gtk_label_get_text(self.title)) != subject.as_c_str() {
                         gtk_label_set_text(self.title, subject.as_ptr());
                     }
+                } else if !CStr::from_ptr(gtk_label_get_text(self.title)).to_bytes().is_empty() {
+                    gtk_label_set_text(self.title, c"".as_ptr());
                 }
                 gtk_widget_set_visible(self.title, i32::from(subject.is_some()));
                 if a.message_id.is_none() && !a.messages.is_empty() {
@@ -573,8 +575,7 @@ unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
         // Unmap disarms its frame gate; a new selection or reload cancels its work.
         s.single.set(SinglePane::Feed);
         s.layout();
-        let a = s.app.borrow();
-        let idx = a.messages.iter().position(|r| Some(r.0) == a.message_id);
+        let idx = s.app.borrow().open_reader_row();
         if let Some(idx) = idx {
             let row = gtk_list_box_get_row_at_index(s.feed, idx as i32);
             if !row.is_null() {

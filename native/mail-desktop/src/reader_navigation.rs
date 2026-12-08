@@ -15,6 +15,26 @@ impl Step {
 }
 
 impl App {
+    pub(crate) fn open_reader_row(&self) -> Option<usize> {
+        let id = self.message_id?;
+        self.messages.iter().position(|row| row.0 == id)
+    }
+
+    pub(crate) fn dismiss_reader(&mut self) {
+        self.reader_generation = self.reader_generation.wrapping_add(1);
+        self.message_id = None;
+        self.reader = Default::default();
+        self.reply = None;
+        if self.reader_owns_status {
+            self.status.clear();
+            self.reader_owns_status = false;
+        }
+        self.retained_prior_body = false;
+        self.verify_adjacent_delivery = false;
+        #[cfg(target_os = "linux")]
+        { self.inline_body_applied = false; }
+    }
+
     pub(crate) fn adjacent_row(&self, step: Step) -> Option<usize> {
         let id = self.reader_header_key()?.id;
         let current = self.messages.iter().position(|row| row.0 == id)?;
@@ -71,6 +91,29 @@ impl App {
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn dismissing_a_reader_retires_its_result_and_only_its_own_error() {
+        use crate::reader_load::ReadResult;
+        let fixture = Fixture::new();
+        fixture.populate();
+        let mut app = App::open(&fixture.path());
+        let rows = app.messages.as_ptr();
+        let error = |request| ReadResult { request, scene: Err("Read failed".into()), reply: None };
+        let first = app.begin_reader(10).unwrap();
+        assert!(app.finish_reader(error(first)));
+        app.dismiss_reader();
+        assert!(app.status.is_empty() && app.reader_header_key().is_none());
+        assert!(!app.finish_reader(error(first)));
+        let next = app.begin_reader(10).unwrap();
+        assert!(!app.finish_reader(error(first)));
+        assert!(app.finish_reader(error(next)));
+        app.set_notice("Read failed".into()); // The foreground sync now owns the same text.
+        app.dismiss_reader();
+        assert_eq!(app.status, "Read failed");
+        assert_eq!(app.messages.as_ptr(), rows);
+        assert_eq!(app.folder_id, Some(1));
+    }
 
     #[test]
     fn current_page_shortcuts_keep_the_reader_on_refusal_and_reject_a_replaced_body() {
