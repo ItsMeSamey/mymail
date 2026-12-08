@@ -18,8 +18,10 @@ import app.smallthings.email.core.common.mail.Protocols
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.backend.AccountFolderPlan
 import app.smallthings.email.backend.FolderRoleBackend
 import app.smallthings.email.backend.ProviderRole
+import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
@@ -59,23 +61,8 @@ class DefaultSpecialFolderUpdater(
 
     private suspend fun updateSpecialFoldersSynchronous() {
         val binding = requireBinding()
-        var account = binding.account
         remoteFolderQueryRepository.getAllByAccountId(accountId).handleAsync(
-            onSuccess = { folders ->
-                if (!binding.isCurrent()) return@handleAsync
-                val plan = FolderRoleBackend.reconcile(folders, account::specialFolderAssignment)
-                account = updateInbox(account, plan.inbox)
-
-                if (!account.isPop3()) {
-                    for ((type, assignment) in plan.choices) {
-                        account = setSpecialFolderSynchronous(account, type, assignment.folderId, assignment.selection)
-                    }
-                }
-
-                account = removeImportedSpecialFoldersData(account)
-
-                saveSpecialFolderChanges(binding, account, preserveConcurrentChanges = true)
-            },
+            onSuccess = { folders -> refreshAssignments(binding, folders) },
             onFailure = { error ->
                 logger.error(TAG) { "Failed to update special folders. Folder error: $error" }
                 when (val throwable = error.throwable) {
@@ -84,6 +71,66 @@ class DefaultSpecialFolderUpdater(
                 }
             },
         )
+    }
+
+    private suspend fun refreshAssignments(binding: BoundAccount, folders: List<RemoteFolder>) {
+        val original = binding.account
+        var snapshot = accountManager.findById(accountId) ?: return
+        while (binding.isCurrent()) {
+            val plan = planForRefresh(folders, original, snapshot)
+            var updated = if (snapshot.inboxFolderId == original.inboxFolderId) {
+                updateInbox(snapshot, plan.inbox)
+            } else {
+                snapshot
+            }
+            if (!snapshot.isPop3()) {
+                for ((type, assignment) in plan.choices) {
+                    if (snapshot.specialFolderAssignment(type) == original.specialFolderAssignment(type)) {
+                        updated = setSpecialFolderSynchronous(updated, type, assignment.folderId, assignment.selection)
+                    }
+                }
+            }
+            updated = removeImportedSpecialFoldersData(updated)
+
+            var retry: LegacyAccount? = null
+            binding.updateSync { latest ->
+                if (snapshot !== latest && SPECIAL_FOLDER_FIELDS.any { it.changed(snapshot, latest) }) {
+                    // A choice changed during folder I/O. Reuse the catalog with its current reservations.
+                    retry = latest
+                    latest
+                } else {
+                    SPECIAL_FOLDER_FIELDS.fold(latest) { account, field ->
+                        field.copyIfChanged(updated, original, account)
+                    }
+                }
+            }
+            snapshot = retry ?: return
+        }
+    }
+
+    private fun planForRefresh(folders: List<RemoteFolder>, original: LegacyAccount, current: LegacyAccount): AccountFolderPlan {
+        // The writer preserves a manual import received after the query began. Its old local ID
+        // stays reserved even when the catalog can now resolve the imported server name.
+        val pending = if (current === original) emptyList() else ProviderRole.selectable.mapNotNull { role ->
+            val saved = current.specialFolderAssignment(role.type)
+            saved.takeIf { it.selection == SpecialFolderSelection.MANUAL && it.importedServerId != null &&
+                it.folderId != null && it != original.specialFolderAssignment(role.type) }
+        }
+        if (pending.isEmpty()) return FolderRoleBackend.reconcile(folders, current::specialFolderAssignment)
+
+        fun isReserved(folder: RemoteFolder) = pending.any { it.folderId == folder.id || it.importedServerId == folder.serverId }
+        // Keep real IDs, names and Inbox intact for manual and imported lookups. Suppress only
+        // automatic nominations for a reserved row, including an automatic imported name.
+        val candidates = folders.map { folder ->
+            if (isReserved(folder) && folder.type != FolderType.INBOX) folder.copy(type = FolderType.REGULAR) else folder
+        }
+        return FolderRoleBackend.reconcile(candidates) { type ->
+            val saved = current.specialFolderAssignment(type)
+            if (saved.selection == SpecialFolderSelection.AUTOMATIC && saved.importedServerId != null &&
+                folders.firstOrNull { it.serverId == saved.importedServerId }?.let(::isReserved) == true) {
+                saved.copy(importedServerId = null)
+            } else saved
+        }
     }
 
     private suspend fun updateInbox(account: LegacyAccount, newInboxId: Long?): LegacyAccount {
@@ -112,7 +159,7 @@ class DefaultSpecialFolderUpdater(
             val account = binding.account
             val updatedAccount = setSpecialFolderSynchronous(account, type, folderId, selection)
             if (updatedAccount != account) {
-                saveSpecialFolderChanges(binding, updatedAccount)
+                binding.updateSync { latest -> latest.withSpecialFolderAssignment(type, updatedAccount.specialFolderAssignment(type)) }
             }
         }
     }
@@ -173,22 +220,6 @@ class DefaultSpecialFolderUpdater(
     private fun requireBinding(): BoundAccount =
         accountManager.bindAccount(accountId) ?: throw LegacyAccountNotFoundException(accountId)
 
-    /**
-     * Copies the folder changes made since [binding] onto the latest account from the same lifetime.
-     */
-    private fun saveSpecialFolderChanges(
-        binding: BoundAccount,
-        updatedAccount: LegacyAccount,
-        preserveConcurrentChanges: Boolean = false,
-    ) {
-        val originalAccount = binding.account
-        binding.updateSync { latestAccount ->
-            SPECIAL_FOLDER_FIELDS.fold(latestAccount) { account, field ->
-                field.copyIfChanged(updatedAccount, originalAccount, account, preserveConcurrentChanges)
-            }
-        }
-    }
-
     private fun LegacyAccount.isPop3() = incomingServerSettings.type == Protocols.POP3
 
     class Factory(
@@ -218,16 +249,17 @@ private class AccountField<T>(
     private val get: (LegacyAccount) -> T,
     private val set: LegacyAccount.(T) -> LegacyAccount,
 ) {
-    /** Copies a changed setting and can preserve a more recent setting on the account. */
+    fun changed(before: LegacyAccount, after: LegacyAccount) = get(before) != get(after)
+
+    /** Apply a refresh only to a setting the user has not changed since the catalog was requested. */
     fun copyIfChanged(
         from: LegacyAccount,
         original: LegacyAccount,
         to: LegacyAccount,
-        preserveConcurrentChanges: Boolean,
     ): LegacyAccount {
         val value = get(from)
         val previous = get(original)
-        return if (value != previous && (!preserveConcurrentChanges || get(to) == previous)) to.set(value) else to
+        return if (value != previous && get(to) == previous) to.set(value) else to
     }
 }
 

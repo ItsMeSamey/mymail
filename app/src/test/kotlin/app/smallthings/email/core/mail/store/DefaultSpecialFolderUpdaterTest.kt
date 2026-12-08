@@ -360,6 +360,85 @@ class DefaultSpecialFolderUpdaterTest {
     }
 
     @Test
+    fun `manual archive chosen during catalog lookup takes precedence over existing automatic trash`() = runTest {
+        val first = createRemoteFolder(2, FolderType.TRASH, "Deleted Items")
+        val second = createRemoteFolder(3, FolderType.TRASH, "Other trash")
+        remoteFolderQueryRepository.remoteFolders = listOf(first, second)
+        accountManager.updateSync(accountId) { it.copy(trashFolderId = first.id) }
+        remoteFolderQueryRepository.onGetAll = {
+            accountManager.updateSync(accountId) { it.copy(archiveFolderSelection = SpecialFolderSelection.MANUAL, archiveFolderId = first.id) }
+        }
+
+        subject.updateSpecialFoldersSync()
+
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(first.id)
+        assertThat(saved.archiveFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        assertThat(saved.trashFolderId).isEqualTo(second.id)
+        assertThat(saved.trashFolderSelection).isEqualTo(SpecialFolderSelection.AUTOMATIC)
+        assertThat(folderDetailsRepository.partialUpdates).containsExactly(
+            PartialUpdatableFolderDetails(folderId = second.id, visible = true),
+        )
+    }
+
+    @Test
+    fun `manual reservation made during visibility causes a fresh plan before publishing`() = runTest {
+        val first = createRemoteFolder(2, FolderType.TRASH, "Deleted Items")
+        val second = createRemoteFolder(3, FolderType.TRASH, "Other trash")
+        remoteFolderQueryRepository.remoteFolders = listOf(first, second)
+        folderDetailsRepository.onPartialUpdate = {
+            folderDetailsRepository.onPartialUpdate = { Outcome.success(Unit) }
+            accountManager.updateSync(accountId) {
+                it.copy(archiveFolderSelection = SpecialFolderSelection.MANUAL, archiveFolderId = first.id)
+            }
+            Outcome.success(Unit)
+        }
+
+        subject.updateSpecialFoldersSync()
+
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(first.id)
+        assertThat(saved.trashFolderId).isEqualTo(second.id)
+        assertThat(folderDetailsRepository.partialUpdates).containsExactly(
+            PartialUpdatableFolderDetails(folderId = first.id, visible = true),
+            PartialUpdatableFolderDetails(folderId = second.id, visible = true),
+        )
+    }
+
+    @Test
+    fun `pending import received during lookup keeps its local and server IDs reserved`() = pendingImportDuringLookup(null)
+
+    @Test
+    fun `pending import received during lookup preserves another manual assignment to its old folder`() = pendingImportDuringLookup(2L)
+
+    private fun pendingImportDuringLookup(draftsId: Long?) = runTest {
+        val first = createRemoteFolder(2, FolderType.TRASH, "Deleted Items")
+        val second = createRemoteFolder(3, FolderType.TRASH, "Other trash")
+        remoteFolderQueryRepository.remoteFolders = listOf(first, second)
+        accountManager.updateSync(accountId) {
+            it.copy(draftsFolderId = draftsId, draftsFolderSelection = SpecialFolderSelection.MANUAL,
+                importedSentFolder = second.serverId)
+        }
+        remoteFolderQueryRepository.onGetAll = {
+            accountManager.updateSync(accountId) {
+                it.copy(archiveFolderSelection = SpecialFolderSelection.MANUAL,
+                    archiveFolderId = first.id, importedArchiveFolder = second.serverId)
+            }
+        }
+
+        subject.updateSpecialFoldersSync()
+
+        val saved = checkNotNull(accountManager.findById(accountId))
+        assertThat(saved.archiveFolderId).isEqualTo(first.id)
+        assertThat(saved.importedArchiveFolder).isEqualTo(second.serverId)
+        assertThat(saved.draftsFolderId).isEqualTo(draftsId)
+        assertThat(saved.draftsFolderSelection).isEqualTo(SpecialFolderSelection.MANUAL)
+        assertThat(saved.sentFolderId).isNull()
+        assertThat(saved.trashFolderId).isNull()
+        assertThat(folderDetailsRepository.partialUpdates.size).isEqualTo(0)
+    }
+
+    @Test
     fun `automatic archive respects imported manual trash before its local ID is resolved`() = runTest {
         val folder = createRemoteFolder(id = 2, type = FolderType.ARCHIVE, serverId = "Archive")
         remoteFolderQueryRepository.remoteFolders = listOf(folder)
