@@ -30,6 +30,8 @@ pub(super) struct Catalogs {
     pub(super) show_names: &'static str,
     pub(super) preview_lines: &'static str,
     pub(super) date_format: &'static str,
+    pub(super) sort_date: &'static str,
+    sort_choices: [&'static str; 2],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
@@ -130,12 +132,20 @@ impl Catalogs {
             show_names: crate::catalog::StockLabel::ShowCorrespondentNames.label(ids),
             preview_lines: crate::catalog::StockLabel::PreviewLines.label(ids),
             date_format: crate::catalog::StockLabel::DateTimeFormat.label(ids),
+            sort_date: crate::catalog::StockLabel::SortDate.label(ids),
+            sort_choices: [crate::catalog::StockLabel::SortLatest, crate::catalog::StockLabel::SortEarliest]
+                .map(|key| key.label(ids)),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }
 
     pub(super) fn storage_title(&self) -> &'static str { self.storage }
+
+    pub(super) fn order_menu(&self) -> [String; 2] {
+        let [latest, earliest] = self.sort_choices;
+        [mnemonic(latest, 'l'), mnemonic(earliest, 'e')]
+    }
 
     pub(super) fn date_menu(&self) -> [String; 3] {
         let [contextual, full, iso] = self.date_modes;

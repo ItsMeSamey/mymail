@@ -68,8 +68,10 @@ unsafe extern "C" {
         tail: *mut *const c_char,
     ) -> c_int;
     fn sqlite3_finalize(stmt: Handle) -> c_int;
+    fn sqlite3_bind_double(stmt: Handle, col: c_int, value: f64) -> c_int;
     fn sqlite3_bind_int64(stmt: Handle, col: c_int, value: i64) -> c_int;
     fn sqlite3_step(stmt: Handle) -> c_int;
+    fn sqlite3_column_double(stmt: Handle, col: c_int) -> f64;
     fn sqlite3_column_int64(stmt: Handle, col: c_int) -> i64;
     fn sqlite3_column_count(stmt: Handle) -> c_int;
     fn sqlite3_column_type(stmt: Handle, col: c_int) -> c_int;
@@ -117,45 +119,98 @@ impl FolderRow {
 /// single-line captions belong to the presentation, never to the source key.
 pub struct MessageRow(pub i64, pub String, pub RowMeta);
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum DateOrder { #[default] LatestFirst, EarliestFirst }
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct MessageCursor { date: Option<i64>, id: i64 }
+pub struct MessageCursor {
+    date: Option<i64>,
+    id: i64,
+    // Maildir's indexed arithmetic expression can promote an integer to REAL.
+    // Retain its exact comparison key independently of the displayed timestamp.
+    real_bits: Option<u64>,
+}
 #[derive(Clone, Copy, Debug)]
 pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
 const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
     AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)";
 impl PageRequest {
-    fn ranges(self, maildir: bool) -> &'static [(&'static str, &'static str, usize)] {
+    fn ranges(self, maildir: bool, date_order: DateOrder, account_dates: bool) -> &'static [(&'static str, &'static str, usize)] {
         // Use the raw date so the Maildir expression index can stream these ranges.
         // SQLite sorts NULL dates last in descending order.
         const DESC: &str = "m.date DESC,m.id DESC";
         const ASC: &str = "m.date,m.id";
+        if account_dates {
+            // Cursor.getLong supplies zero for SQL NULL in Android's final list comparator.
+            // Keep the raw timestamp in the row; only the order and seek key use this value.
+            const LATEST: &str = "coalesce(CAST(m.date AS INTEGER),0) DESC,m.id DESC";
+            const LATEST_BACK: &str = "coalesce(CAST(m.date AS INTEGER),0),m.id";
+            const EARLIEST: &str = "coalesce(CAST(m.date AS INTEGER),0),m.id DESC";
+            const EARLIEST_BACK: &str = "coalesce(CAST(m.date AS INTEGER),0) DESC,m.id";
+            return match (date_order, self) {
+                (DateOrder::LatestFirst, Self::Newest) => &[("", LATEST, 1)],
+                (DateOrder::LatestFirst, Self::Older(_)) =>
+                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0),m.id)<(?2,?3)", LATEST, 3)],
+                (DateOrder::LatestFirst, Self::Newer(_)) =>
+                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0),m.id)>(?2,?3)", LATEST_BACK, 3)],
+                (DateOrder::EarliestFirst, Self::Newest) => &[("", EARLIEST, 1)],
+                (DateOrder::EarliestFirst, Self::Older(_)) =>
+                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0)>?2 OR (coalesce(CAST(m.date AS INTEGER),0)=?2 AND m.id<?3))", EARLIEST, 3)],
+                (DateOrder::EarliestFirst, Self::Newer(_)) =>
+                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0)<?2 OR (coalesce(CAST(m.date AS INTEGER),0)=?2 AND m.id>?3))", EARLIEST_BACK, 3)],
+            };
+        }
+        if !maildir {
+            // Nullable numeric conversion matches sqlite3_column_int64 for REAL, TEXT and BLOB.
+            // Cursor equality, row order and predecessor recovery must all use the same value.
+            const FORWARD: &str = "CAST(m.date AS INTEGER),m.id DESC";
+            const BACK: &str = "CAST(m.date AS INTEGER) DESC,m.id";
+            const LATEST: &str = "CAST(m.date AS INTEGER) DESC,m.id DESC";
+            const LATEST_BACK: &str = "CAST(m.date AS INTEGER),m.id";
+            return match (date_order, self) {
+                (DateOrder::EarliestFirst, Self::Newest) => &[("", FORWARD, 1)],
+                (DateOrder::EarliestFirst, Self::Older(MessageCursor { date: Some(_), .. })) =>
+                    &[(" AND (CAST(m.date AS INTEGER)>?2 OR (CAST(m.date AS INTEGER)=?2 AND m.id<?3))", FORWARD, 3)],
+                (DateOrder::EarliestFirst, Self::Newer(MessageCursor { date: Some(_), .. })) =>
+                    &[(" AND (CAST(m.date AS INTEGER)<?2 OR m.date IS NULL OR (CAST(m.date AS INTEGER)=?2 AND m.id>?3))", BACK, 3)],
+                (DateOrder::EarliestFirst, Self::Older(_)) => &[(" AND (m.date IS NOT NULL OR m.id<?2)", FORWARD, 2)],
+                (DateOrder::EarliestFirst, Self::Newer(_)) => &[(" AND m.date IS NULL AND m.id>?2", BACK, 2)],
+                (DateOrder::LatestFirst, Self::Newest) => &[("", LATEST, 1)],
+                (DateOrder::LatestFirst, Self::Older(MessageCursor { date: Some(_), .. })) =>
+                    &[(" AND ((CAST(m.date AS INTEGER),m.id)<(?2,?3) OR m.date IS NULL)", LATEST, 3)],
+                (DateOrder::LatestFirst, Self::Newer(MessageCursor { date: Some(_), .. })) =>
+                    &[(" AND (CAST(m.date AS INTEGER),m.id)>(?2,?3)", LATEST_BACK, 3)],
+                (DateOrder::LatestFirst, Self::Older(_)) => &[(" AND m.date IS NULL AND m.id<?2", LATEST, 2)],
+                (DateOrder::LatestFirst, Self::Newer(_)) => &[(" AND (m.date IS NOT NULL OR m.id>?2)", LATEST_BACK, 2)],
+            };
+        }
         match self {
             // The verified Maildir pin holds one snapshot across these disjoint ranges.
             // Equal dates seek by ID, then distinct dates stream from the expression index.
             // Damaged timestamps can yield NULL, which sorts last on the way back.
-            PageRequest::Older(MessageCursor { date: Some(_), .. }) if maildir => &[
+            PageRequest::Older(MessageCursor { date: Some(_), .. }) => &[
                 (" AND m.date=?2 AND m.id<?3", "m.id DESC", 3),
                 (" AND m.date<?2", DESC, 2),
                 (" AND m.date IS NULL", "m.id DESC", 1),
             ],
-            PageRequest::Newer(MessageCursor { date: Some(_), .. }) if maildir => &[
+            PageRequest::Newer(MessageCursor { date: Some(_), .. }) => &[
                 (" AND m.date=?2 AND m.id>?3", "m.id", 3),
                 (" AND m.date>?2", ASC, 2),
             ],
             PageRequest::Newest => &[("", DESC, 1)],
-            PageRequest::Older(MessageCursor { date: Some(_), .. }) =>
-                &[(" AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)", DESC, 3)],
-            PageRequest::Newer(MessageCursor { date: Some(_), .. }) =>
-                &[(" AND (m.date,m.id)>(?2,?3)", ASC, 3)],
-            PageRequest::Older(_) => &[(" AND m.date IS NULL AND m.id<?2", DESC, 2)],
-            PageRequest::Newer(_) => &[(" AND (m.date IS NOT NULL OR m.id>?2)", ASC, 2)],
+            PageRequest::Older(_) => &[(" AND m.date IS NULL AND m.id<?2", "m.id DESC", 2)],
+            PageRequest::Newer(_) => &[
+                (" AND m.date IS NULL AND m.id>?2", "m.id", 2),
+                // SQLite negative infinity includes every numeric date and seeks past NULL.
+                (" AND m.date>=-1e999", ASC, 1),
+            ],
         }
     }
 
-    fn bindings(self, folder: i64) -> [i64; 3] {
+    fn bindings(self, folder: i64, account_dates: bool) -> [i64; 3] {
         match self {
             PageRequest::Newest => [folder, 0, 0],
-            PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(c.id), c.id],
+            PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(if account_dates { 0 } else { c.id }), c.id],
         }
     }
 }
@@ -215,18 +270,20 @@ impl Statement<'_> {
             Ok(std::slice::from_raw_parts(data, count as usize))
         }
     }
-    fn message_cursor(&self, date_column: c_int) -> MessageCursor {
+    fn message_cursor(&self, date_column: c_int, maildir: bool) -> MessageCursor {
         unsafe {
+            let kind = sqlite3_column_type(self.raw, date_column);
             MessageCursor {
+                real_bits: (maildir && kind == 2).then(|| sqlite3_column_double(self.raw, date_column).to_bits()),
                 id: sqlite3_column_int64(self.raw, 0),
-                date: (sqlite3_column_type(self.raw, date_column) != 5).then(|| sqlite3_column_int64(self.raw, date_column)),
+                date: (kind != 5).then(|| sqlite3_column_int64(self.raw, date_column)),
             }
         }
     }
     fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>,
         attachment_col: Option<c_int>, status_col: c_int) -> Result<(MessageCursor, MessageRow)> {
-        let key = self.message_cursor(2);
-        let MessageCursor { id, date } = key;
+        let key = self.message_cursor(2, matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { .. })));
+        let MessageCursor { id, date, .. } = key;
         let subject = source_subject(self.bytes(1)?);
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
@@ -516,51 +573,154 @@ impl Store {
         self.message_page(folder, PageRequest::Newest).map(|p| p.rows.into_iter().map(|r| (r.0, r.1)).collect())
     }
 
+    #[cfg(test)]
     pub fn message_page(&self, folder: i64, page: PageRequest) -> Result<MessagePage> {
-        let (rows, version) = self.read_page(folder, page)?;
+        self.ordered_page(folder, page, DateOrder::LatestFirst)
+    }
+
+    pub(crate) fn ordered_page(&self, folder: i64, page: PageRequest, order: DateOrder) -> Result<MessagePage> {
+        let (rows, version) = self.read_page(folder, page, order)?;
         self.3.set(version);
         Ok(rows)
     }
 
     /// Stage a neighboring page from the same revision as the currently drawn reader.
     /// An empty or superseded result must not retire the published page's revision.
-    pub(crate) fn adjacent_page(&self, folder: i64, request: PageRequest) -> Result<Option<MessagePage>> {
-        let (page, version) = self.read_page(folder, request)?;
+    pub(crate) fn adjacent_page(&self, folder: i64, request: PageRequest, order: DateOrder) -> Result<Option<MessagePage>> {
+        let (page, version) = self.read_page(folder, request, order)?;
         Ok((!page.rows.is_empty() && version == self.3.get()).then_some(page))
     }
 
     /// Recover a still-visible message outside the reloaded window. The ID lookup
     /// pins a snapshot across the neighbor seek and the ordinary page query.
-    pub(crate) fn page_at_message(&self, folder: i64, id: i64) -> Result<Option<(PageRequest, MessagePage)>> {
+    pub(crate) fn page_at_message(&self, folder: i64, id: i64, date_order: DateOrder) -> Result<Option<(PageRequest, MessagePage)>> {
         let mut selected = self.prepare(c"SELECT id,date FROM messages
             WHERE id=?2 AND folder_id=?1 AND deleted=0 AND empty=0", &[folder, id])?;
         if !selected.next()? { return Ok(None); }
         self.check_page_version()?;
-        let newer = PageRequest::Newer(selected.message_cursor(1));
-        let bindings = newer.bindings(folder);
+        let account_dates = self.account_date_sort()?;
         let pin = self.author_page_pin(folder)?;
         let maildir = matches!(pin, Some((_, crate::sync::AuthorMirror::Maildir { .. })));
+        let newer = PageRequest::Newer(selected.message_cursor(1, maildir));
         let mut request = PageRequest::Newest;
         // A real preceding row gives Older its exclusive cursor, including for
         // tied dates, NULL dates and the extreme signed SQLite IDs.
-        for &(seek, order, count) in newer.ranges(maildir) {
+        self.visit_date_ranges(folder, newer, date_order, maildir, account_dates, 0, |seek, order, ids, real| {
             let query = format!("SELECT m.id,m.date FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0");
             let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
-            let mut neighbor = self.prepare(sql, &bindings[..count])?;
+            let mut neighbor = self.prepare_seek(sql, ids, real)?;
             if neighbor.next()? {
-                request = PageRequest::Older(neighbor.message_cursor(1));
-                break;
+                request = PageRequest::Older(neighbor.message_cursor(1, maildir));
+                return Ok(true);
             }
-        }
-        let (page, version) = self.read_pinned_page(folder, request, pin)?;
+            Ok(false)
+        })?;
+        let (page, version) = self.read_pinned_page(folder, request, date_order, pin)?;
         Ok((version == self.3.get() && page.rows.first().is_some_and(|row| row.0 == id))
             .then_some((request, page)))
     }
 
-    fn read_page(&self, folder: i64, page: PageRequest) -> Result<(MessagePage, i64)> {
-        self.read_pinned_page(folder, page, self.author_page_pin(folder)?)
+    fn prepare_seek(&self, sql: &CStr, ids: &[i64], real: [Option<u64>; 2]) -> Result<Statement<'_>> {
+        let stmt = self.prepare(sql, ids)?;
+        for (index, bits) in real.into_iter().enumerate().take(ids.len().saturating_sub(1)) {
+            if let Some(bits) = bits {
+                if unsafe { sqlite3_bind_double(stmt.raw, 2 + index as c_int, f64::from_bits(bits)) } != 0 {
+                    return Err("Unable to select mail.".into());
+                }
+            }
+        }
+        Ok(stmt)
     }
-    fn read_pinned_page(&self, folder: i64, page: PageRequest, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
+
+    fn visit_date_ranges(&self, folder: i64, request: PageRequest, order: DateOrder,
+        maildir: bool, account_dates: bool, lookahead: usize,
+        mut visit: impl FnMut(&str, &str, &[i64], [Option<u64>; 2]) -> Result<bool>) -> Result<()> {
+        let anchor = match request { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
+        if !maildir || order == DateOrder::LatestFirst {
+            let ids = request.bindings(folder, account_dates);
+            let real = if maildir { anchor.and_then(|c| c.real_bits) } else { None };
+            for &(seek, sort, count) in request.ranges(maildir, order, account_dates) {
+                if visit(seek, sort, &ids[..count], [real, None])? { break; }
+            }
+            return Ok(());
+        }
+
+        // The index orders date and ID in the same direction. For the mixed-direction
+        // stock order, consume the near tie, a bounded interior, and the far tie.
+        let back = matches!(request, PageRequest::Newer(_));
+        let id_order = if back { "m.id" } else { "m.id DESC" };
+        let near = anchor.and_then(|c| c.date);
+        let real = [anchor.and_then(|c| c.real_bits), None];
+        if let Some(c) = anchor {
+            let ids = [folder, near.unwrap_or(c.id), c.id];
+            let (seek, count) = match (near, back) {
+                (None, true) => (" AND m.date IS NULL AND m.id>?2", 2),
+                (None, false) => (" AND m.date IS NULL AND m.id<?2", 2),
+                (Some(_), true) => (" AND m.date=?2 AND m.id>?3", 3),
+                (Some(_), false) => (" AND m.date=?2 AND m.id<?3", 3),
+            };
+            if visit(seek, id_order, &ids[..count], real)? || (back && near.is_none()) { return Ok(()); }
+        } else if visit(" AND m.date IS NULL", id_order, &[folder], [None; 2])? {
+            return Ok(());
+        }
+        let (seek, index_order, display_order) = match (back, near) {
+            (true, _) => (" AND m.date<?2", "m.date DESC,m.id DESC", "m.date DESC,m.id"),
+            (false, Some(_)) => (" AND m.date>?2", "m.date,m.id", "m.date,m.id DESC"),
+            (false, None) => (" AND m.date>=-1e999", "m.date,m.id", "m.date,m.id DESC"),
+        };
+        // A page needs its 501st row; a single predecessor needs just its first.
+        // The strict interior contains at most lookahead rows, regardless of tie size.
+        let query = CString::new(format!("SELECT m.id,m.date FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {index_order} LIMIT 1 OFFSET {lookahead}"))
+            .expect("static date seek");
+        let ids = [folder, near.unwrap_or(0)];
+        let count = if near.is_some() { 2 } else { 1 };
+        let mut probe = self.prepare_seek(&query, &ids[..count], real)?;
+        if probe.next()? {
+            let far = probe.message_cursor(1, true);
+            let end = if back { " AND m.date>?3" } else { " AND m.date<?3" };
+            let ids = [folder, near.unwrap_or(0), far.date.expect("numeric date range")];
+            if lookahead != 0 && visit(&format!("{seek}{end}"), display_order, &ids, [real[0], far.real_bits])? {
+                return Ok(());
+            }
+            visit(" AND m.date=?2", id_order, &[folder, ids[2]], [far.real_bits, None])?;
+        } else {
+            if visit(seek, display_order, &ids[..count], real)? { return Ok(()); }
+            if back { visit(" AND m.date IS NULL", id_order, &[folder], [None; 2])?; }
+        }
+        Ok(())
+    }
+
+    fn account_date_sort(&self) -> Result<bool> {
+        if self.is_mirror() { return Ok(false); }
+        let mut q = self.prepare(c"SELECT (SELECT application_id FROM pragma_application_id)=0 AND
+            (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2", &[])?;
+        Ok(q.next()? && unsafe { sqlite3_column_int64(q.raw, 0) } == 1)
+    }
+
+    /// Stage both the new window and any selected-row recovery on one read snapshot.
+    pub(crate) fn reordered_page(&self, folder: i64, anchor: Option<i64>, order: DateOrder)
+        -> Result<(PageRequest, MessagePage)> {
+        self.begin_feed_snapshot()?;
+        let staged: Result<_> = (|| {
+            self.check_page_version()?;
+            let (page, version) = self.read_page(folder, PageRequest::Newest, order)?;
+            if version != self.3.get() { return Err("The mailbox changed. Refresh the message list.".into()); }
+            if let Some(id) = anchor.filter(|&id| !page.rows.iter().any(|r| r.0 == id)) {
+                return self.page_at_message(folder, id, order)?
+                    .ok_or_else(|| "The message is no longer visible.".into());
+            }
+            Ok((PageRequest::Newest, page))
+        })();
+        self.end_feed_snapshot(staged.is_ok())?;
+        let page = staged?;
+        self.check_page_version()?;
+        Ok(page)
+    }
+
+    fn read_page(&self, folder: i64, page: PageRequest, date_order: DateOrder) -> Result<(MessagePage, i64)> {
+        self.read_pinned_page(folder, page, date_order, self.author_page_pin(folder)?)
+    }
+    fn read_pinned_page(&self, folder: i64, page: PageRequest, date_order: DateOrder, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
         -> Result<(MessagePage, i64)>
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
@@ -584,8 +744,7 @@ impl Store {
             let has = |i| unsafe { sqlite3_column_int64(s.raw, i) == 1 };
             (has(0), has(1), has(2), has(3), has(4))
         } else { (false, false, false, false, false) };
-        let ranges = page.ranges(maildir);
-        let bindings = page.bindings(folder);
+        let account_dates = self.account_date_sort()?;
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         // TEXT substr stops at a NUL. Take a bounded prefix in the database's
         // encoding, then decode it as text so a NUL cannot hide the rest.
@@ -644,27 +803,29 @@ impl Store {
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();
         let mut page_version = -1;
-        'ranges: for &(seek, order, parameters) in ranges {
+        self.visit_date_ranges(folder, page, date_order, maildir, account_dates, 500, |seek, order, ids, real| {
             sql.truncate(prefix);
             sql.push_str(seek);
             sql.push_str(" ORDER BY ");
             sql.push_str(order);
             sql.push_str(" LIMIT 501\0");
             let query = CStr::from_bytes_with_nul(sql.as_bytes()).expect("static SQL fragments contain no NULs");
-            let mut stmt = self.prepare(query, &bindings[..parameters])?;
+            let mut stmt = self.prepare_seek(query, ids, real)?;
             // Status follows all legacy fields, including optional repaired-body columns.
             let status_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
             let attachment_col = if maildir_attachments || imap_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
-                if rows.len() == 500 { more = true; break 'ranges; }
+                if rows.len() == 500 { more = true; return Ok(true); }
                 let (cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);
             }
-        }
+            Ok(false)
+        })?;
+        if rows.is_empty() { page_version = self.data_version()?; }
         let (older,newer) = match page {
             PageRequest::Newest => (last.filter(|_| more), None),
             PageRequest::Older(c) => (last.filter(|_| more), first.or(Some(c))),

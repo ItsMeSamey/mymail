@@ -313,7 +313,8 @@ unsafe fn finish_picker(d: Widget, id: i32, data: *mut c_void, kind: Picker) {
             let staged = s.app.borrow().open_existing_account(&path);
             match staged {
                 Err(e) => s.set_notice(&e),
-                Ok(app) => {
+                Ok(mut app) => {
+                    s.prefs.restore_date_order(&mut app);
                     if let Err(e) = s.async_reader.bind_first_profile(&app.profile) {
                         s.set_notice(&e);
                         return;
@@ -321,7 +322,7 @@ unsafe fn finish_picker(d: Widget, id: i32, data: *mut c_void, kind: Picker) {
                     // Replace the publication only after staging its entire read-only
                     // snapshot. No extra window, watch, Maildir registration or sync.
                     let focus = gtk_window_get_focus(s.account.root);
-                    s.refresh_using(|current| {
+                    s.refresh_prepared(|current, _| {
                         *current = app;
                         Ok::<_, std::convert::Infallible>(crate::FeedChange::OtherMailbox)
                     }).unwrap();

@@ -1785,6 +1785,171 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
 }
 
 #[test]
+fn settings_date_order_changes_the_page_not_the_open_message_or_another_account() {
+    use super::{locale::{menu_caption, mnemonic, Catalogs}, prefs, view::{ORDER_MENU, ORDER_LATEST, ORDER_EARLIEST}};
+    use crate::{catalog::StockLabel, profile_path::inbox_order_pref_key, store::DateOrder::{LatestFirst, EarliestFirst}};
+    let a = Fixture::new();
+    let b = Fixture::new();
+    let missing = Fixture::new();
+    a.populate();
+    b.populate();
+    a.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES
+        (18,1,'Tie 18',0,0,1700000100),(19,1,'Tie 19',0,0,1700000100),
+        (22,1,'Oldest',0,0,1000),(28,1,'Newest',0,0,1800000000);");
+    let ka = inbox_order_pref_key(&a.path()).unwrap();
+    let kb = inbox_order_pref_key(&b.path()).unwrap();
+    assert_ne!(ka, kb);
+    unsafe {
+        let subjects = |w: &Window| {
+            let feed = w.item(FEED);
+            (0..SendMessageW(feed, 0x18b, 0, 0)).map(|i| {
+                let n = SendMessageW(feed, 0x18a, i as usize, 0);
+                assert!((1..512).contains(&n));
+                let mut text = vec![0; n as usize + 1];
+                assert_eq!(SendMessageW(feed, 0x189, i as usize, text.as_mut_ptr() as isize), n);
+                String::from_utf16(&text[..n as usize]).unwrap().split(", ").next().unwrap().to_owned()
+            }).collect::<Vec<_>>()
+        };
+        let settings = |w: &Window| GetSubMenu(GetMenu(w.hwnd), 1);
+        let menu = |w: &Window| (0..GetMenuItemCount(settings(w))).map(|i| GetSubMenu(settings(w), i))
+            .find(|&m| m != 0 && GetMenuState(m, u32::from(ORDER_LATEST), 0) != u32::MAX).unwrap();
+        let checked = |w: &Window| [ORDER_LATEST, ORDER_EARLIEST].map(|id| {
+            let flags = GetMenuState(menu(w), u32::from(id), 0);
+            assert_ne!(flags, u32::MAX); flags & 8 != 0
+        });
+        let cmd = |w: &Window, id: u16| { SendMessageW(w.hwnd, WM_COMMAND, usize::from(id), 0); };
+        let latest = ["Newest", "Tie 19", "Tie 18", "Fixture subject", "Oldest"];
+        let early = ["Oldest", "Fixture subject", "Tie 19", "Tie 18", "Newest"];
+        let w = Window::new(App::open(&a.path()));
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
+        assert_eq!(checked(&w), [true, false]);
+        assert_eq!(subjects(&w), latest);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        for (m, id, caption) in [
+            (settings(&w), ORDER_MENU, menu_caption(StockLabel::SortDate.label(&["fr"]), 'e')),
+            (menu(&w), ORDER_LATEST, mnemonic(StockLabel::SortLatest.label(&["fr"]), 'l')),
+            (menu(&w), ORDER_EARLIEST, mnemonic(StockLabel::SortEarliest.label(&["fr"]), 'e')),
+        ] {
+            let mut text = [0u16; 128];
+            let n = GetMenuStringW(m, u32::from(id), text.as_mut_ptr(), 128, 0);
+            assert!(n > 0); assert_eq!(String::from_utf16(&text[..n as usize]).unwrap(), caption);
+        }
+        let feed = w.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 3, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        let key = || w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        let initial = key();
+        assert_eq!(initial.id, 10);
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0); // separately browsed "Newest"
+        cmd(&w, ORDER_EARLIEST);
+        assert_eq!(subjects(&w), early);
+        assert_eq!(checked(&w), [false, true]);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 4);
+        assert_eq!(GetFocus(), feed);
+        let visit = key();
+        assert_eq!(visit.id, initial.id);
+        assert_ne!(visit.generation, initial.generation);
+        w.await_body("Fixture body.");
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.change_order(LatestFirst, |k, order| {
+                assert_eq!((k, order), (ka.as_str(), LatestFirst));
+                Err("Refused order write".into())
+            });
+            assert_eq!(view.take_error().as_deref(), Some("Refused order write"));
+        }
+        assert_eq!(key(), visit);
+        assert_eq!(subjects(&w), early);
+        assert_eq!(checked(&w), [false, true]);
+        assert_eq!(prefs::date_order(&ka).unwrap(), EarliestFirst);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 4);
+        assert_eq!(GetFocus(), feed);
+        cmd(&w, ORDER_LATEST);
+        assert_eq!(subjects(&w), latest); // DESC id within ties in both directions
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+        assert_eq!(key().id, 10);
+        cmd(&w, ORDER_EARLIEST);
+        drop(w);
+
+        let reopened = Window::new(App::open(&a.path()));
+        assert_eq!(checked(&reopened), [false, true]);
+        assert_eq!(subjects(&reopened), early);
+        drop(reopened);
+        let second = Window::new(App::open(&b.path()));
+        assert_eq!(checked(&second), [true, false]); // same basename, different account
+        drop(second);
+
+        let welcome = Window::new(App::open(&missing.path()));
+        assert_ne!(GetMenuState(settings(&welcome), u32::from(ORDER_MENU), 0) & 3, 0);
+        cmd(&welcome, ORDER_EARLIEST); // delivered while missing: not a preference write
+        assert_eq!(checked(&welcome), [true, false]);
+        welcome.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(a.path()))).unwrap();
+        assert_eq!(GetMenuState(settings(&welcome), u32::from(ORDER_MENU), 0) & 3, 0);
+        assert_eq!(checked(&welcome), [false, true]);
+        assert_eq!(subjects(&welcome), early);
+        drop(welcome);
+
+        // A broken preference cannot strand a usable selected (or startup) mailbox.
+        prefs::fixture_corrupt_order(&kb);
+        for from_picker in [true, false] {
+            let w = if from_picker {
+                let w = Window::new(App::open(&missing.path()));
+                w.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(b.path()))).unwrap();
+                w
+            } else { Window::new(App::open(&b.path())) };
+            let error = w.slot.view.borrow_mut().as_mut().unwrap().take_error();
+            assert_eq!(error.as_deref(), Some("Unrecognized message order preference."));
+            assert!(prefs::date_order(&kb).is_err());
+            assert_eq!(checked(&w), [true, false]);
+            assert_eq!(subjects(&w), ["Fixture subject"]);
+        }
+    }
+}
+
+#[test]
+fn date_order_recovers_a_browse_only_highlight_beyond_the_new_first_page() {
+    use super::view::ORDER_EARLIEST;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE seq(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM seq WHERE i<603)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) SELECT i,1,'Older row',0,0,i FROM seq;");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let feed = w.item(FEED);
+        assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 500);
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0); // select latest id=10, don't open
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        let mut stale = Msg::default();
+        assert_ne!(PeekMessageW(&mut stale, w.hwnd, super::feed::ACTIVATE, super::feed::ACTIVATE, 1), 0);
+        SendMessageW(w.hwnd, WM_COMMAND, usize::from(ORDER_EARLIEST), 0);
+        DispatchMessageW(&stale); // the old LISTBOX index publication cannot open a reader
+        assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+        assert_eq!(GetFocus(), feed);
+        let i = SendMessageW(feed, LB_GETCURSEL, 0, 0);
+        assert!(i >= 0);
+        let n = SendMessageW(feed, 0x18a, i as usize, 0);
+        assert!((1..512).contains(&n));
+        let mut text = vec![0; n as usize + 1];
+        assert_eq!(SendMessageW(feed, 0x189, i as usize, text.as_mut_ptr() as isize), n);
+        assert!(String::from_utf16(&text[..n as usize]).unwrap().starts_with("Fixture subject"));
+        let mail = GetSubMenu(GetMenu(w.hwnd), 0);
+        assert_eq!(GetMenuState(mail, 116, 0) & 3, 0); // physically Older from the newest anchor
+        assert_ne!(GetMenuState(mail, 117, 0) & 3, 0);
+        SendMessageW(w.hwnd, WM_COMMAND, 116, 0); // existing Older entry, not reversed by the host
+        assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 500);
+        assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+    }
+}
+
+#[test]
 fn settings_status_never_becomes_a_second_retry_or_overwrites_preview() {
     use super::{locale::{menu_caption, Catalogs}, service::State,
         view::{PREVIEW_0, PREVIEW_MENU, RECHECK, RETRY, SENDER_FIRST, SERVICE, SERVICE_STATUS}};

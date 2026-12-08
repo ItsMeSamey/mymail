@@ -15,6 +15,7 @@ pub(crate) enum StockLabel {
     ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
     DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview, ShowCorrespondentNames,
     ComposerReplyTo, ExpandReplyTo,
+    SortDate, SortEarliest, SortLatest,
 }
 
 impl StockLabel {
@@ -184,6 +185,14 @@ mod tests {
         ] {
             assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
         }
+    }
+
+    #[test]
+    fn date_sort_menu_and_directions_use_stock_action_labels_not_date_format_choices() {
+        use super::StockLabel::{SortDate, SortEarliest, SortLatest};
+        let labels = |ids: &[&str]| [SortDate, SortEarliest, SortLatest].map(|key| key.label(ids));
+        assert_eq!(labels(&["pt", "ar"]), ["التاريخ", "الرسائل القديمة أولًا", "الرسائل الجديدة أولًا"]);
+        assert_eq!(labels(&["ta"]), ["Date", "Earliest messages first", "Latest messages first"]);
     }
 
     #[test]

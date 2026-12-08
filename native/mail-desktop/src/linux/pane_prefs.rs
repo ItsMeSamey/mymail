@@ -1,6 +1,6 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
 use crate::calendar::InboxDateFormat;
-use crate::store::{InboxAppearance, PreviewLines};
+use crate::store::{DateOrder, InboxAppearance, PreviewLines};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
@@ -75,6 +75,38 @@ impl PanePrefs {
         self.set_key(DATE, &value.index().to_string())?;
         self.appearance.set(InboxAppearance { date_format: value, ..self.appearance() });
         Ok(())
+    }
+
+    pub(super) fn order_key(app: &crate::App) -> Result<String, String> {
+        let mut key = app.inbox_order_pref_key()?;
+        key.push('=');
+        Ok(key)
+    }
+
+    fn read_date_order(&self, key: &str) -> io::Result<DateOrder> {
+        let Some(path) = &self.path else { return Ok(DateOrder::default()); };
+        let data = read(path)?;
+        match data.lines().rev().find_map(|line| line.strip_prefix(key)) {
+            Some("1") => Ok(DateOrder::EarliestFirst),
+            None | Some("0") => Ok(DateOrder::LatestFirst),
+            Some(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid date order")),
+        }
+    }
+
+    pub(super) fn save_date_order(&self, key: &str, order: DateOrder) -> Result<(), String> {
+        self.set_key(key, match order {
+            DateOrder::LatestFirst => "0", DateOrder::EarliestFirst => "1",
+        }).map_err(|e| format!("Could not save presentation setting: {e}"))
+    }
+
+    // A newly opened source starts at LatestFirst. An invalid optional
+    // preference cannot prevent opening it or carry another source's order.
+    pub(super) fn restore_date_order(&self, app: &mut crate::App) {
+        if app.store.is_none() { return; }
+        let result = Self::order_key(app)
+            .and_then(|key| self.read_date_order(&key).map_err(|e| format!("Could not read presentation setting: {e}")))
+            .and_then(|order| app.set_date_order(order));
+        if let Err(error) = result { app.set_notice(error); }
     }
 
     fn set_key(&self, key: &str, value: &str) -> io::Result<()> {
@@ -190,6 +222,38 @@ fn widths(data: &str) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn date_order_is_scoped_to_the_selected_profile_and_corruption_never_changes_that_file() {
+        let a = crate::tests::Fixture::new();
+        let b = crate::tests::Fixture::new();
+        a.populate(); b.populate();
+        let path = a.path().with_file_name("presentation.conf");
+        let load = || PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
+        let prefs = load();
+        let alias = a.path().with_file_name("selected.db");
+        std::os::unix::fs::symlink(a.path(), &alias).unwrap();
+        let selected = crate::App::open(&alias);
+        let a_key = PanePrefs::order_key(&selected).unwrap();
+        let mut other = crate::App::open(&b.path());
+        let b_key = PanePrefs::order_key(&other).unwrap();
+        // Changing the alias even after admission cannot publish A's preference
+        // under B's name, nor can a new action capture B for the old window.
+        fs::remove_file(&alias).unwrap();
+        std::os::unix::fs::symlink(b.path(), &alias).unwrap();
+        assert!(PanePrefs::order_key(&selected).is_err());
+        prefs.save_date_order(&a_key, DateOrder::EarliestFirst).unwrap();
+        assert_eq!(load().read_date_order(&a_key).unwrap(), DateOrder::EarliestFirst);
+        assert_eq!(load().read_date_order(&b_key).unwrap(), DateOrder::LatestFirst);
+        let mut contents = read(&path).unwrap();
+        contents.push_str(&format!("{b_key}invalid\n"));
+        fs::write(&path, &contents).unwrap();
+        load().restore_date_order(&mut other);
+        assert!(other.store.is_some());
+        assert_eq!(other.date_order(), DateOrder::LatestFirst);
+        assert!(matches!(other.status, crate::AppStatus::Notice(ref s) if s.starts_with("Could not read presentation setting:")));
+        assert_eq!(read(&path).unwrap(), contents);
+    }
 
     #[test]
     fn validates_pairs() {

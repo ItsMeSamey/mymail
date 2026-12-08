@@ -93,7 +93,7 @@ impl App {
         };
         if edge.0 != active.id { return None; }
         let store = self.store.as_ref()?;
-        let page = store.adjacent_page(active.folder, request).ok()??;
+        let page = store.adjacent_page(active.folder, request, self.date_order).ok()??;
         let next = match step { Step::Next => page.rows.first()?, Step::Previous => page.rows.last()? };
         let reader = self.next_reader_request(active.folder, next.0);
         if !prepare(&page.rows, reader) { return None; }

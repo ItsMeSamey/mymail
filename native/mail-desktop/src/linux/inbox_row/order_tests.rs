@@ -254,3 +254,101 @@ fn encrypted_preview_is_localized_in_the_feed_and_removed_from_both_outputs() {
         gtk_widget_destroy(root);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice() {
+    use crate::store::DateOrder;
+    unsafe extern "C" {
+        fn gtk_menu_button_get_popover(button: Widget) -> Widget;
+        fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+        fn gtk_widget_get_type() -> usize;
+        fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
+        fn g_signal_handler_find(instance: Widget, mask: u32, id: u32, detail: u32,
+            closure: Widget, func: Widget, data: Widget) -> std::ffi::c_ulong;
+        fn g_signal_handler_block(instance: Widget, handler: std::ffi::c_ulong);
+    }
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice"), &f) { return; }
+    f.populate();
+    f.exec(c"INSERT INTO messages VALUES(12,1,'Earlier',0,0,1000,NULL,NULL)");
+    let p = f.path();
+    let before = std::fs::read(&p).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let mut app = App::open(&p);
+        app.select_message(10);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 680);
+        let mut w = Box::new(Window::new(app, root, AsyncReader::new(&p).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        let combo = w.inbox_settings.date_order;
+        w.async_reader.connect(data).unwrap();
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        connect(combo, c"changed", linux::date_order_changed as *const (), data);
+        w.present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        let ids = || w.app.borrow().messages.iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(ids(), [10,12]);
+        let old_key = w.app.borrow().reader_header_key().unwrap();
+        gtk_list_box_select_row(w.feed, gtk_list_box_get_row_at_index(w.feed, 1));
+        // A hidden Settings action cannot dispatch Change into this account.
+        gtk_combo_box_set_active(combo, 1);
+        assert_eq!(gtk_combo_box_get_active(combo), 0);
+        // Open the real popup but omit its *independent* service-status query.
+        let pop = gtk_menu_button_get_popover(w.settings);
+        let service = g_object_get_data(pop, c"mail-service-controls".as_ptr());
+        let handler = g_signal_handler_find(pop, 1 | 16, g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type()),
+            0, ptr::null_mut(), ptr::null_mut(), service);
+        assert!(handler != 0);
+        g_signal_handler_block(pop, handler);
+        gtk_toggle_button_set_active(w.settings, 1);
+        assert_ne!(gtk_widget_get_mapped(combo), 0);
+        gtk_widget_grab_focus(combo);
+        let menu_focus = gtk_window_get_focus(root);
+        assert!(!menu_focus.is_null() && (menu_focus == combo || gtk_widget_is_ancestor(menu_focus, combo) != 0));
+        gtk_combo_box_set_active(combo, 1);
+        assert_eq!(ids(), [12,10]);
+        assert_eq!(w.open_index.get(), 1);
+        assert_eq!(w.app.borrow().message_id, Some(10));
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while w.app.borrow().reader_header_key().is_none() {
+            assert!(std::time::Instant::now() < deadline, "reordered reader was not delivered");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        }
+        let key = w.app.borrow().reader_header_key().unwrap();
+        assert_ne!(key, old_key);
+        assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+        let cursor = gtk_list_box_get_selected_row(w.feed);
+        assert_eq!(w.feed_row_id(cursor), Some(12));
+        assert_eq!(gtk_window_get_focus(root), menu_focus);
+        assert_eq!(w.app.borrow().date_order(), DateOrder::EarliestFirst);
+        let a = gtk_widget_get_accessible(combo);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(a)).to_str().unwrap(), StockLabel::SortDate.label(linux::captions::catalogs()));
+        let selected = atk_selection_ref_selection(a, 0);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(selected)).to_str().unwrap(), StockLabel::SortEarliest.label(linux::captions::catalogs()));
+        g_object_unref(selected);
+        let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+        let lock = std::fs::File::open(&config).unwrap();
+        crate::linux_platform::try_exclusive(&lock).unwrap();
+        gtk_combo_box_set_active(combo, 0);
+        assert_eq!(gtk_combo_box_get_active(combo), 1);
+        assert_eq!(ids(), [12,10]);
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        assert_eq!(gtk_window_get_focus(root), menu_focus);
+        assert!(text(w.status).starts_with("Could not save presentation setting:"));
+        drop(lock);
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+        let second = gtk_window_new(0);
+        let reopened = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
+        reopened.present(second);
+        assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.date_order), 1);
+        assert_eq!(reopened.app.borrow().messages[0].0, 12);
+        gtk_widget_destroy(second);
+        assert_eq!(std::fs::read(&p).unwrap(), before);
+    }
+}

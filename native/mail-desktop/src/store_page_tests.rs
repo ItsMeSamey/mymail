@@ -34,12 +34,12 @@ fn inbox_attachment_plan_uses_only_visible_stored_android_counts() {
         }
         f.exec(c"UPDATE messages SET attachment_count=0 WHERE id=20");
         assert!(store.check_page_version().is_err());
-        assert!(store.page_at_message(3, 20).is_err());
+        assert!(store.page_at_message(3, 20, Default::default()).is_err());
         // An already-published row is immutable; only a refreshed page reports the new count.
         assert!(page.rows.last().unwrap().2.has_attachments);
         let refreshed = store.message_page(3, PageRequest::Newest).unwrap();
         assert!(!refreshed.rows.last().unwrap().2.has_attachments);
-        assert!(store.page_at_message(3, 29).unwrap().is_none());
+        assert!(store.page_at_message(3, 29, Default::default()).unwrap().is_none());
     }
 }
 
@@ -196,7 +196,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
             fixture.exec(c"UPDATE maildir_messages SET modified=1670000000 WHERE id BETWEEN 1 AND 3000");
         }
         let cursor = |id| MessageCursor {
-            date: Some((1_670_000_000 + if same_date { 0 } else { id / 4 }) * 1000), id
+            date: Some((1_670_000_000 + if same_date { 0 } else { id / 4 }) * 1000), real_bits: None, id
         };
         for (request, expected, author_id) in [
             (PageRequest::Older(cursor(1002)), &older, 1000),
@@ -211,7 +211,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
             assert!(page.older.is_some() && page.newer.is_some());
         }
     }
-    let before_dates = PageRequest::Older(MessageCursor { date: Some(i64::MIN), id: i64::MIN });
+    let before_dates = PageRequest::Older(MessageCursor { date: Some(i64::MIN), real_bits: None, id: i64::MIN });
     let tail = store.message_page(1, before_dates).unwrap();
     assert_eq!(tail.rows.iter().map(|r| r.0).collect::<Vec<_>>(), [i64::MAX, i64::MIN]);
     assert!(tail.older.is_none());
@@ -264,4 +264,71 @@ fn a_replaced_message_table_or_unrelated_application_id_cannot_claim_encrypted_p
         CREATE VIEW messages AS SELECT * FROM originals");
     check(&store, false);
     check(&Store::open(&f.path()).unwrap(), false);
+}
+
+#[test]
+fn unregistered_date_storage_classes_use_the_same_nullable_integer_for_order_and_seeks() {
+    use super::DateOrder::*;
+    for view in [false, true] {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"DELETE FROM messages;
+            WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1754)
+            INSERT INTO messages(id,folder_id,date,deleted,empty)
+            SELECT x,1,CASE x%7 WHEN 0 THEN NULL WHEN 1 THEN 1.75 WHEN 2 THEN '1tail'
+                WHEN 3 THEN -1.875 WHEN 4 THEN '-1tail' WHEN 5 THEN 0 ELSE 'zero' END,0,0 FROM n");
+        if view {
+            f.exec(c"ALTER TABLE messages RENAME TO original; CREATE VIEW messages AS SELECT * FROM original");
+        } else { f.exec(c"PRAGMA application_id=982101"); }
+        let store = Store::open(&f.path()).unwrap();
+        let key = |id: &i64| match id % 7 { 0 => None, 1|2 => Some(1), 3|4 => Some(-1), _ => Some(0) };
+        for order in [EarliestFirst, LatestFirst] {
+            let mut expected: Vec<_> = (1..=1754).rev().collect();
+            expected.sort_by(|a,b| if order == EarliestFirst { key(a).cmp(&key(b)) } else { key(b).cmp(&key(a)) });
+            let mut request = PageRequest::Newest;
+            for (index, batch) in expected.chunks(500).enumerate() {
+                let page = store.ordered_page(1, request, order).unwrap();
+                assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), batch);
+                if let Some(cursor) = page.newer {
+                    let prior = store.adjacent_page(1, PageRequest::Newer(cursor), order).unwrap().unwrap();
+                    assert_eq!(prior.rows.iter().map(|r| r.0).collect::<Vec<_>>(), &expected[(index-1)*500..index*500]);
+                }
+                let id = batch[0];
+                let (_, recovered) = store.page_at_message(1,id,order).unwrap().unwrap();
+                assert_eq!(recovered.rows[0].0,id);
+                if let Some(cursor) = page.older { request = PageRequest::Older(cursor); }
+            }
+        }
+    }
+}
+
+#[test]
+fn registered_maildir_real_date_cursors_survive_boundary_deletion() {
+    use super::DateOrder::*;
+    let f = Fixture::new();
+    let source = f.path().with_file_name("maildir");
+    for name in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(name)).unwrap(); }
+    crate::sync::configure_maildir(&f.path(), &source).unwrap();
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1800)
+        INSERT INTO maildir_messages(id,source_key,flags,modified,nanos,bytes,subject)
+        SELECT x,CAST(x AS BLOB),0,
+        CASE x%3 WHEN 0 THEN 0.0015 WHEN 1 THEN 9223372036854775807 ELSE 0.00175 END,0,24,'Mail' FROM n");
+    let store = Store::open(&f.path()).unwrap();
+    for order in [EarliestFirst, LatestFirst] {
+        let mut expected: Vec<_> = (1..=1800).rev().collect();
+        expected.sort_by_key(|id| {
+            let rank = match id%3 { 0 => 0, 2 => 1, _ => 2 };
+            if order == LatestFirst { -rank } else { rank }
+        });
+        let page = store.ordered_page(1, PageRequest::Newest, order).unwrap();
+        let cursor = page.older.unwrap();
+        assert!(cursor.real_bits.is_some());
+        assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[..500]);
+        f.exec(&std::ffi::CString::new(format!("UPDATE maildir_messages SET flags=8 WHERE id={}", cursor.id)).unwrap());
+        let page = store.ordered_page(1, PageRequest::Older(cursor), order).unwrap();
+        assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[500..1000]);
+        let back = store.ordered_page(1, PageRequest::Newer(page.newer.unwrap()), order).unwrap();
+        assert_eq!(back.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[..499]);
+        f.exec(c"UPDATE maildir_messages SET flags=0 WHERE flags=8");
+    }
 }

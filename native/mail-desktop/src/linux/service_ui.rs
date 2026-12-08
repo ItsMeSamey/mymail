@@ -28,6 +28,15 @@ unsafe extern "C" {
     fn g_object_ref(object: Pointer) -> Pointer;
     fn g_object_unref(object: Pointer);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
+    fn gtk_container_remove(container: Widget, child: Widget);
+    fn gtk_label_get_type() -> usize;
+    fn g_type_check_instance_is_a(instance: Widget, ty: usize) -> i32;
+    fn gtk_scrolled_window_set_propagate_natural_width(scroll: Widget, natural: i32);
+    fn gtk_scrolled_window_set_propagate_natural_height(scroll: Widget, natural: i32);
+    fn gtk_scrolled_window_set_max_content_height(scroll: Widget, height: i32);
+    fn gtk_cell_layout_get_cells(layout: Widget) -> *mut ListNode;
+    fn g_object_set(object: Widget, property: *const c_char, ...);
 }
 
 enum Request {
@@ -171,7 +180,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.date_order].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -250,7 +259,27 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub date_order: Widget, scroll: Widget }
+
+impl InboxControls {
+    pub(super) unsafe fn fit(&self, anchor: Widget, width: i32, height: i32) {
+        // The popover arrow, border and its toolbar anchor must also fit the
+        // window. Wide/tall windows still get the content's natural size.
+        let headroom = gtk_widget_get_allocated_height(anchor) + 40;
+        gtk_scrolled_window_set_max_content_height(self.scroll, (height - headroom).max(1));
+        for combo in [self.date_format, self.date_order] {
+            let cells = gtk_cell_layout_get_cells(combo);
+            if !cells.is_null() {
+                // The native selected value and both popup rows share this text
+                // renderer. Keep the full caption; wrap long translations rather
+                // than ellipsizing the very words that distinguish the choices.
+                g_object_set((*cells).data, c"wrap-width".as_ptr(), (width - 100).max(1),
+                    c"wrap-mode".as_ptr(), 2i32, ptr::null::<c_char>());
+            }
+            g_list_free(cells);
+        }
+    }
+}
 
 unsafe fn wrap_caption(label: Widget) {
     gtk_label_set_line_wrap(label, 1);
@@ -295,11 +324,28 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
         initial.preview_lines.get(), false);
     let date_format = choice(actions, StockLabel::DateTimeFormat.label(ids),
         crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
-    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format };
+    let date_order = choice(actions, StockLabel::SortDate.label(ids),
+        [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));
     let (check, retry) = (menu.controls.toggle(), menu.controls.retry());
+    // Keep the supplier's original toggle/status/retry and action box together
+    // in one viewport. GTK then scrolls whichever actual child gained focus.
+    wrap_caption(gtk_bin_get_child(check));
+    unsafe extern "C" fn wrap_status(child: Widget, _: Widget) {
+        if g_type_check_instance_is_a(child, gtk_label_get_type()) != 0 { wrap_caption(child); }
+    }
+    let panel = g_object_ref(gtk_bin_get_child(menu.popover));
+    gtk_container_foreach(panel, wrap_status, ptr::null_mut());
+    gtk_container_remove(menu.popover, panel);
+    let scroll = super::scroll(panel);
+    g_object_unref(panel);
+    gtk_scrolled_window_set_propagate_natural_width(scroll, 1);
+    gtk_scrolled_window_set_propagate_natural_height(scroll, 1);
+    gtk_container_add(menu.popover, scroll);
+    gtk_widget_show_all(scroll);
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, date_order, scroll };
     let ui = Rc::into_raw(Rc::new(Controls {
         account, panel: menu.controls, popover: menu.popover, inbox,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),

@@ -1,7 +1,7 @@
 //! Per-user presentation preferences. Widths are stored in logical pixels,
 //! independent of the display DPI and current window size.
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
-use crate::{calendar::InboxDateFormat, store::PreviewLines};
+use crate::{calendar::InboxDateFormat, store::{DateOrder, PreviewLines}};
 use std::ffi::c_void;
 use std::ptr;
 
@@ -41,13 +41,22 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 fn read<const N: usize>(subkey: &str, name: &str, flags: u32) -> Option<[u8; N]> {
+    read_value(subkey, name, flags).ok().flatten()
+}
+
+fn read_value<const N: usize>(subkey: &str, name: &str, flags: u32) -> std::io::Result<Option<[u8; N]>> {
     let mut value = [0; N];
     let mut size = N as u32;
     let rc = unsafe {
         RegGetValueW(HKCU, wide(subkey).as_ptr(), wide(name).as_ptr(), flags, ptr::null_mut(),
             value.as_mut_ptr().cast(), &mut size)
     };
-    (rc == 0 && size as usize == N).then_some(value)
+    match rc {
+        0 if size as usize == N => Ok(Some(value)),
+        0 => Err(std::io::Error::new(std::io::ErrorKind::InvalidData, "Unexpected preference size.")),
+        2 | 3 => Ok(None), // value/key or path not found
+        _ => Err(std::io::Error::from_raw_os_error(rc)),
+    }
 }
 
 pub(super) fn load(state: &mut PaneState) {
@@ -105,6 +114,24 @@ pub(super) fn preview_lines() -> PreviewLines {
 fn read_index(name: &str) -> Option<u8> {
     presentation_key(|key| read::<4>(key, name, RRF_RT_REG_DWORD))
         .map(u32::from_le_bytes).and_then(|n| u8::try_from(n).ok())
+}
+
+// Value name is the shared canonical *account* key, never a global order.
+pub(super) fn date_order(name: &str) -> Result<DateOrder, String> {
+    let value = presentation_key(|key| read_value::<4>(key, name, RRF_RT_REG_DWORD))
+        .map_err(|e| format!("Unable to read the message order: {e}"))?;
+    match value.map(u32::from_le_bytes) {
+        None | Some(0) => Ok(DateOrder::LatestFirst),
+        Some(1) => Ok(DateOrder::EarliestFirst),
+        Some(_) => Err("Unrecognized message order preference.".into()),
+    }
+}
+
+#[cfg(test)]
+pub(super) fn fixture_corrupt_order(name: &str) { write_dword(name, u32::MAX).unwrap(); }
+
+pub(super) fn save_date_order(name: &str, order: DateOrder) -> Result<(), String> {
+    write_dword(name, u32::from(order == DateOrder::EarliestFirst))
 }
 
 pub(super) fn date_format() -> InboxDateFormat {

@@ -546,3 +546,69 @@ fn only_published_empty_states_translate_and_primary_errors_stay_verbatim() {
     assert_eq!(app.messages[0].0, 10);
     assert!(app.status.is_empty());
 }
+
+#[test]
+fn date_sort_recovers_reader_and_highlight_and_never_persists_a_stale_transition() {
+    use crate::{reader_navigation::Step, store::DateOrder::*};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1299)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT x,1,'Tied',0,0,CASE x%4 WHEN 0 THEN NULL WHEN 1 THEN 0 WHEN 2 THEN -10 ELSE 10 END FROM n");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let old = app.reader_header_key().unwrap();
+    let original = app.messages.clone();
+    assert!(app.set_date_order_with(EarliestFirst, None, || Err("write failed".into())).is_err());
+    assert_eq!((app.date_order(), &app.messages, app.reader_header_key()), (LatestFirst, &original, Some(old)));
+    app.set_date_order_with(EarliestFirst, Some(1299), || Ok(())).unwrap();
+    assert_eq!(app.message_id, Some(10));
+    assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), [10]);
+    assert!(app.has_older() && !app.has_newer());
+    assert!(app.body_text().contains("Fixture body."));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("stale".into()), reply: None }));
+    app.select_message(10);
+    let prev = app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap();
+    assert_eq!(prev.id, 103);
+    let next = app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap();
+    assert_eq!(next.id, 10);
+    app.reload();
+    assert_eq!((app.date_order(), app.message_id), (EarliestFirst, Some(10)));
+    assert!(app.select_folder(1));
+    let mut expected: Vec<i64> = (100..=1299).rev().collect();
+    expected.sort_by_key(|id| match id%4 { 2 => -10, 3 => 10, _ => 0 });
+    expected.push(10);
+    assert!(!app.has_older() && app.has_newer());
+    for start in [0,500,1000] {
+        let end = (start+500).min(expected.len());
+        assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), expected[start..end]);
+        for row in &app.messages {
+            if row.0%4 == 0 { assert_eq!(row.2.timestamp_ms, None); }
+            if row.0%4 == 1 { assert_eq!(row.2.timestamp_ms, Some(0)); }
+        }
+        if app.has_newer() { app.turn_page(false); }
+    }
+    app.turn_page(true);
+    assert_eq!(app.messages[0].0, expected[500]);
+    let highlight = app.messages.last().unwrap().0;
+    app.set_date_order_with(LatestFirst, Some(highlight), || Ok(())).unwrap();
+    assert!(app.message_id.is_none() && app.messages.iter().any(|r| r.0==highlight));
+    f.exec(c"UPDATE messages SET subject='Changed' WHERE id=10");
+    assert!(app.set_date_order_with(EarliestFirst, None, || panic!("stale preference write")).is_err());
+    assert_eq!(app.date_order(), LatestFirst);
+}
+
+#[test]
+fn date_order_requires_an_account_before_persisting() {
+    use crate::store::DateOrder::*;
+    let f = Fixture::new();
+    let mut app = App::open(&f.path());
+    assert!(app.set_date_order_with(EarliestFirst, None, || panic!("welcome persisted an order")).is_err());
+    assert_eq!(app.date_order(), LatestFirst);
+    app.set_date_order_with(LatestFirst, None, || panic!("no-op wrote a preference")).unwrap();
+    f.populate();
+    f.exec(c"DELETE FROM messages");
+    let mut app = App::open(&f.path());
+    app.set_date_order(EarliestFirst).unwrap();
+    assert!(app.messages.is_empty() && app.date_order() == EarliestFirst);
+}

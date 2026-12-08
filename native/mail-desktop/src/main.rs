@@ -78,6 +78,7 @@ pub struct App {
     pub message_id: Option<i64>,
     pub reader: ReaderDocument,
     page: store::PageRequest,
+    date_order: store::DateOrder,
     reader_generation: u64,
     verify_page_on_delivery: bool,
     retained_prior_body: bool,
@@ -170,7 +171,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            refresh_source: None,
+            date_order: Default::default(), refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -227,6 +228,7 @@ impl App {
         }
         // A registered mirror can change its mailbox in place, retaining identical folder IDs.
         let previous = previous.filter(|old| old.refresh_source == origin);
+        if let Some(old) = previous { self.date_order = old.date_order; }
         let version = store.data_version()?;
         let (folders, limited) = store.folder_list()?;
         self.folder_limit = limited;
@@ -261,7 +263,7 @@ impl App {
         if !self.messages.is_empty() {
             if let Some(open) = same_folder.and_then(|old| old.message_id)
                 .filter(|&open| !self.messages.iter().any(|row| row.0 == open)) {
-                if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open)? {
+                if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open, self.date_order)? {
                     self.install_page(id, request, page);
                     self.verify_page_on_delivery = true;
                 }
@@ -288,22 +290,60 @@ impl App {
         if !self.folders.iter().any(|row| row.id == id) { return false; }
         self.load_page(id, store::PageRequest::Newest)
     }
-    pub fn has_older(&self) -> bool { self.older.is_some() }
-    pub fn has_newer(&self) -> bool { self.newer.is_some() }
+    pub(crate) fn date_order(&self) -> store::DateOrder { self.date_order }
+
+    pub(crate) fn set_date_order(&mut self, order: store::DateOrder) -> Result<(), String> {
+        self.set_date_order_with(order, None, || Ok(()))
+    }
+
+    pub(crate) fn set_date_order_with(&mut self, order: store::DateOrder, highlight: Option<i64>,
+        persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        if self.date_order == order { return Ok(()); }
+        let staged = if let Some(store) = &self.store {
+            let file = self.source_file.as_deref().ok_or(store::SOURCE_CHANGED)?;
+            store.check_source(file, &self.profile)?;
+            let anchor = self.message_id.or_else(|| highlight.filter(|id| self.messages.iter().any(|r| r.0 == *id)));
+            let page = self.folder_id.map(|folder| store.reordered_page(folder, anchor, order)).transpose()?;
+            store.check_source(file, &self.profile)?;
+            page
+        } else { return Err("Open an account before changing its date order.".into()); };
+        persist()?;
+        self.date_order = order;
+        if let (Some(folder), Some((request, page))) = (self.folder_id, staged) {
+            let selected = self.message_id.take();
+            self.install_page(folder, request, page);
+            if let Some(id) = selected {
+                self.message_id = Some(id);
+                self.activate_reader(self.next_reader_request(folder, id), true);
+                self.retained_prior_body = !self.reader.text.is_empty();
+            }
+        }
+        Ok(())
+    }
+
+    // Pager buttons are chronological; reader Next/Previous follow display order.
+    fn page_request(&self, older: bool) -> Option<store::PageRequest> {
+        if older == (self.date_order == store::DateOrder::LatestFirst) {
+            self.older.map(store::PageRequest::Older)
+        } else {
+            self.newer.map(store::PageRequest::Newer)
+        }
+    }
+
+    pub fn has_older(&self) -> bool { self.page_request(true).is_some() }
+    pub fn has_newer(&self) -> bool { self.page_request(false).is_some() }
     pub fn turn_page(&mut self, older: bool) {
         let Some(folder) = self.folder_id else { return };
-        let request = if older { self.older.map(store::PageRequest::Older) }
-                      else { self.newer.map(store::PageRequest::Newer) };
-        if let Some(request) = request { self.load_page(folder, request); }
+        if let Some(request) = self.page_request(older) { self.load_page(folder, request); }
     }
     fn load_page(&mut self, folder: i64, request: store::PageRequest) -> bool {
         let Some(store) = self.store.as_ref() else { return false };
         let changing_folder = self.folder_id != Some(folder);
         let mut chosen = request;
-        let page = store.message_page(folder, request).and_then(|page| {
+        let page = store.ordered_page(folder, request, self.date_order).and_then(|page| {
             if !matches!(request, store::PageRequest::Newest) && page.rows.is_empty() {
                 chosen = store::PageRequest::Newest;
-                store.message_page(folder, chosen)
+                store.ordered_page(folder, chosen, self.date_order)
             } else { Ok(page) }
         }).and_then(|page| {
             if let Some(file) = self.source_file.as_deref() { store.check_source(file, &self.profile)?; }

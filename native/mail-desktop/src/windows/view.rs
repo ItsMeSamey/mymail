@@ -2,7 +2,7 @@ use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{InboxAppearance, PreviewLines}};
+use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, PreviewLines}};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -43,6 +43,9 @@ pub(super) const DATE_MENU: u16 = 241;
 pub(super) const DATE_CONTEXT: u16 = 242;
 const DATE_ISO: u16 = DATE_CONTEXT + 2;
 pub(super) const SHOW_NAMES: u16 = 245;
+pub(super) const ORDER_MENU: u16 = 246;
+pub(super) const ORDER_LATEST: u16 = 247;
+pub(super) const ORDER_EARLIEST: u16 = 248;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -103,6 +106,8 @@ pub(super) struct View {
     worker_action: Option<u16>,
     preview_menu: isize,
     date_menu: isize,
+    order_menu: isize,
+    order_key: Option<String>,
     mail: isize,
     font: MessageFont,
     labels: Catalogs,
@@ -208,6 +213,7 @@ unsafe extern "system" {
 unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
     let [compose, drafts] = labels.draft_menu();
     let [contextual, full, iso] = labels.date_menu();
+    let [latest, earliest] = labels.order_menu();
     ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
     ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
     use super::locale::menu_caption;
@@ -218,6 +224,9 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (menu, SHOW_NAMES as u32, 0, menu_caption(labels.show_names, 'n')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
+        (menu, ORDER_MENU as u32, 0, menu_caption(labels.sort_date, 'e')),
+        (menu, ORDER_LATEST as u32, 0, latest),
+        (menu, ORDER_EARLIEST as u32, 0, earliest),
         (menu, DATE_MENU as u32, 0, menu_caption(labels.date_format, 'd')),
         (menu, DATE_CONTEXT as u32, 0, contextual),
         (menu, u32::from(DATE_CONTEXT + 1), 0, full),
@@ -256,7 +265,7 @@ unsafe fn preference_submenu(parent: isize, id: u16, title: &str, choices: &[(u1
     Ok(menu)
 }
 
-unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, isize), String> {
+unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, isize, isize), String> {
     let bar = CreateMenu();
     if bar == 0 {
         return Err(last_error("Create menu bar"));
@@ -304,10 +313,13 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, i
         let choices: [_; 3] = std::array::from_fn(|i| (DATE_CONTEXT + i as u16, date_labels[i].as_str()));
         let dates = preference_submenu(settings, DATE_MENU,
             &super::locale::menu_caption(labels.date_format, 'd'), &choices)?;
+        let [latest, earliest] = labels.order_menu();
+        let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_date, 'e'),
+            &[(ORDER_LATEST, &latest), (ORDER_EARLIEST, &earliest)])?;
         if SetMenu(root, bar) == 0 {
             return Err(last_error("Attach menu bar"));
         }
-        Ok((mail, settings, preview, dates))
+        Ok((mail, settings, preview, dates, order))
     })();
     if result.is_err() {
         DestroyMenu(bar);
@@ -332,7 +344,7 @@ impl View {
 
     pub(super) unsafe fn new(
         root: Hwnd,
-        app: App,
+        mut app: App,
         theme: Theme,
         rows: std::rc::Rc<std::cell::RefCell<rows::Rows>>,
     ) -> Result<Self, String> {
@@ -370,7 +382,8 @@ impl View {
         let reply = participants::activation::PublishedButton::new(root, REPLY, labels.reply)?;
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (mail, menu, preview_menu, date_menu) = menus(root, &labels)?;
+        let (mail, menu, preview_menu, date_menu, order_menu) = menus(root, &labels)?;
+        let (order_key, order_error) = Self::restore_order(&mut app);
         let sender_first = prefs::sender_first();
         let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
             preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
@@ -420,6 +433,8 @@ impl View {
             worker_action: None,
             preview_menu,
             date_menu,
+            order_menu,
+            order_key,
             handles,
             pane,
             labels,
@@ -432,7 +447,7 @@ impl View {
             scale_text: prefs::text_scale(),
             rtl: prefs::rtl(),
             theme,
-            error: None,
+            error: order_error,
         };
         if v.app.maildir_first_scan_pending() { v.label_source_button(); }
         v.refresh_font();
@@ -563,6 +578,34 @@ impl View {
             check_radio(self.date_menu, DATE_CONTEXT, DATE_ISO, next.date_format.index());
         }
     }
+    fn offers_order(app: &App) -> bool {
+        app.store.is_some() && !(app.maildir_first_scan_pending() && app.messages.is_empty())
+    }
+
+    fn restore_order(app: &mut App) -> (Option<String>, Option<String>) {
+        if !Self::offers_order(app) { return (None, None); }
+        let key = match app.inbox_order_pref_key() {
+            Ok(key) => key, Err(error) => return (None, Some(error)),
+        };
+        // Never reject an otherwise readable account or overwrite an unreadable
+        // preference on open. Only an explicit, validated change may write it.
+        let error = prefs::date_order(&key).and_then(|order| app.set_date_order(order)).err();
+        (Some(key), error)
+    }
+
+    fn order_available(&self) -> bool {
+        self.order_key.is_some() && Self::offers_order(&self.app)
+    }
+
+    pub(super) unsafe fn change_order(&mut self, order: DateOrder, save: impl FnOnce(&str, DateOrder) -> Result<(), String>) {
+        if !self.order_available() || self.app.date_order() == order { return; }
+        let Some(key) = self.order_key.clone() else { return; };
+        self.reload_view(self.notice_text.clone(), None, false, |app, highlight| {
+            app.set_date_order_with(order, highlight, || save(&key, order))?;
+            Ok(crate::FeedChange::SameFolder) // only the order/page changed
+        });
+    }
+
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         feed_input::unbind(self.folders.rail());
         // Retire a browsed choice before replacing both native index maps.
@@ -1163,6 +1206,8 @@ impl View {
     }
     unsafe fn mail_status(&self) {
         let busy = self.actions.busy();
+        EnableMenuItem(self.menu, ORDER_MENU as u32, if self.order_available() { 0 } else { DISABLED });
+        check_radio(self.order_menu, ORDER_LATEST, ORDER_EARLIEST, u8::from(self.app.date_order() == DateOrder::EarliestFirst));
         for (id, enabled) in [
             (CHOOSE, self.can_pick(source::Pick::Maildir)),
             (REFRESH, self.can_refresh(busy)),
@@ -1205,7 +1250,8 @@ impl View {
     }
     pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
         let Some(path) = choice? else { return Ok(()); };
-        let next = self.app.open_existing_account(&path)?;
+        let mut next = self.app.open_existing_account(&path)?;
+        let (order_key, order_error) = Self::restore_order(&mut next);
         let original = std::mem::replace(&mut self.app, next);
         let note = self.notice_text.take();
         // Rebind the original, never-started body loader only after the native
@@ -1220,6 +1266,8 @@ impl View {
             self.layout();
             return Err(match restore { Ok(()) => error, Err(other) => format!("{error} {other}") });
         }
+        self.order_key = order_key;
+        if let Some(error) = order_error { self.error.get_or_insert(error); }
         self.single = SinglePane::Feed;
         self.label_source_button();
         self.mail_status();
@@ -1274,11 +1322,11 @@ impl View {
                     None
                 }
             };
-            self.reload_view(notice, setup_failure, restore_focus, |app| Ok(app.reload_comparing_rows(true)));
+            self.reload_view(notice, setup_failure, restore_focus, |app, _| Ok(app.reload_comparing_rows(true)));
         }
     }
     unsafe fn reload_view(&mut self, notice: Option<String>, setup_failure: Option<String>, restore_focus: bool,
-        reload: impl FnOnce(&mut App) -> Result<crate::FeedChange, String>) {
+        reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, String>) {
         let row_at = |index: isize| usize::try_from(index).ok()
             .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
         let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
@@ -1286,10 +1334,21 @@ impl View {
         // A list already at the top should show arrivals there.
         let anchor = if top > 0 { row_at(top) } else { None };
         let was_pending = self.app.maildir_first_scan_pending();
-        let change = match reload(&mut self.app) {
+        let mut change = match reload(&mut self.app, highlighted) {
             Ok(change) => change,
             Err(error) => { self.error = Some(error); return; }
         };
+        // A newly admitted Maildir/replacement cannot inherit the prior account's
+        // check or write key. A failed preference read never blocks mailbox recovery.
+        if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
+            let before = self.app.date_order();
+            let (key, error) = Self::restore_order(&mut self.app);
+            self.order_key = key;
+            if let Some(error) = error { self.error.get_or_insert(error); }
+            if before != self.app.date_order() && change == crate::FeedChange::Unchanged {
+                change = crate::FeedChange::SameFolder;
+            }
+        }
         self.notice_text = notice;
         self.bodies.cancel();
         self.loading = false;
@@ -1492,6 +1551,10 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
+                (ORDER_LATEST | ORDER_EARLIEST, 0, 0) => {
+                    self.change_order(if w as u16 == ORDER_EARLIEST { DateOrder::EarliestFirst } else { DateOrder::LatestFirst },
+                        prefs::save_date_order);
+                }
                 (SHOW_NAMES, 0, 0) => {
                     let old = self.rows.borrow().appearance;
                     let show = !old.show_correspondent_names;
@@ -1541,7 +1604,7 @@ impl View {
                     match self.app.foreground_refresh() {
                         Ok(crate::ForegroundRefresh::LocalAccount) => {
                             let focus = GetFocus();
-                            self.reload_view(None, None, false, |app| app.reload_local_account(true));
+                            self.reload_view(None, None, false, |app, _| app.reload_local_account(true));
                             // Rebinding a deleted row can hide the focused control.
                             // Never take focus back from another live control/window.
                             if focus != 0 && super::IsChild(self.root, focus) != 0 && GetActiveWindow() == self.root {
