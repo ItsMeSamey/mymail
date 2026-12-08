@@ -1,4 +1,5 @@
 //! The native list owns names, focus, scrolling and selection; only its rows are painted.
+use crate::store::RowStatus;
 use super::super::{
     api::*,
     fonts::bold_variant,
@@ -157,9 +158,12 @@ impl Painter {
             row.plan,
         );
         unsafe {
-            if layout.star.is_some() || layout.attachment.is_some() {
+            if layout.star.is_some() || layout.attachment.is_some() || layout.status.is_some() {
                 SetDCBrushColor(dc, fg);
                 SelectObject(dc, GetStockObject(18)); // DC_BRUSH
+            }
+            if let Some((role, r)) = layout.status {
+                paint_status(dc, r, role, rtl);
             }
             if let Some(r) = layout.attachment {
                 paperclip(dc, r);
@@ -257,8 +261,38 @@ fn paperclip(dc: isize, r: Rect) {
         let (_, x, y) = PATH[i];
         Point { x: r.left + scale(x), y: r.top + scale(y) }
     });
+    fill_path(dc, &points, &TYPES);
+}
+
+fn paint_status(dc: isize, rect: Rect, role: RowStatus, rtl: bool) {
+    use crate::row_status_icon::{path, Segment, MAX_PATH_POINTS, VIEWPORT};
+    let mut points = [Point::default(); MAX_PATH_POINTS];
+    let mut types = [0; MAX_PATH_POINTS];
+    let size = rect.right - rect.left;
+    let scale = |n| (i32::from(n) * size + VIEWPORT / 2) / VIEWPORT;
+    let mut used = 0;
+    for &segment in path(role) {
+        let mut add = |kind, x, y| {
+            points[used] = Point {
+                x: if rtl { rect.right - scale(x) } else { rect.left + scale(x) },
+                y: rect.top + scale(y),
+            };
+            types[used] = kind;
+            used += 1;
+        };
+        match segment {
+            Segment::Move(x,y) => add(6, x,y), // PT_MOVETO
+            Segment::Line(x,y) => add(2, x,y), // PT_LINETO
+            Segment::Cubic(a,b,c,d,x,y) => { add(4,a,b); add(4,c,d); add(4,x,y); }
+            Segment::Close => types[used-1] |= 1, // PT_CLOSEFIGURE
+        }
+    }
+    if used > 0 { fill_path(dc, &points[..used], &types[..used]); }
+}
+
+fn fill_path(dc: isize, points: &[Point], types: &[u8]) {
     unsafe {
-        if BeginPath(dc) != 0 && (PolyDraw(dc, points.as_ptr(), TYPES.as_ptr(), points.len() as i32) == 0
+        if BeginPath(dc) != 0 && (PolyDraw(dc, points.as_ptr(), types.as_ptr(), points.len() as i32) == 0
             || EndPath(dc) == 0 || FillPath(dc) == 0) {
             AbortPath(dc);
         }
@@ -292,6 +326,7 @@ struct Boxes {
     date: Option<Rect>,
     star: Option<Rect>,
     attachment: Option<Rect>,
+    status: Option<(RowStatus, Rect)>,
 }
 
 fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i32, plan: u32) -> Boxes {
@@ -320,6 +355,13 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
     let header_end = if show_date { trailing - time - gap } else { trailing };
     let clip = px(24, dpi).min(line).min(h);
     let show_clip = plan & ATTACHMENT != 0 && clip >= 12 && header_end - pad - clip - gap >= line * 2;
+    let subject_end = if show_clip { header_end - clip - gap } else { header_end };
+    let status_size = px(18, dpi).min(line).min(h);
+    let status_gap = px(2, dpi);
+    let status = RowStatus::from_plan(plan);
+    // Retain the existing text/date/attachment priority on narrow windows.
+    let show_status = status != RowStatus::None && status_size >= 12
+        && subject_end - pad - status_size - status_gap >= line * 2;
     let icon = px(14, dpi).min(line);
     let show_star = plan & FILLED_STAR != 0 && icon > 0 && h >= 2 * line && content >= icon + gap + line * 2;
     let lines = summary_lines.max(i32::from(show_star)).min((h / line - 1).max(0));
@@ -333,8 +375,8 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
     let meta = title_y + title_h + vgap;
     Boxes {
         subject: place(
-            pad,
-            if show_clip { header_end - clip - gap } else { header_end },
+            if show_status { pad + status_size + status_gap } else { pad },
+            subject_end,
             title_y,
             title_y + title_h,
         ),
@@ -349,6 +391,10 @@ fn boxes(row: Rect, dpi: u32, line: i32, rtl: bool, summary_lines: i32, date: i3
                 meta,
                 meta + lines * line,
             )
+        }),
+        status: show_status.then(|| {
+            let top = title_y + (title_h - status_size) / 2;
+            (status, place(pad, pad + status_size, top, top + status_size))
         }),
         attachment: show_clip.then(|| {
             let top = title_y + (title_h - clip) / 2;
@@ -402,9 +448,29 @@ mod tests {
         }
     }
 
+    #[test]
+    fn leading_status_preserves_trailing_metadata_and_summary_at_constrained_widths() {
+        for (width, visible) in [(320, true), (158, false)] {
+            let plain = boxes(row(width), 96, 20, false, 1, 55, FILLED_STAR | ATTACHMENT);
+            assert!(plain.status.is_none());
+            assert_eq!(plain.subject.left, row(width).left + 10);
+            for (code, role) in [(1, RowStatus::Answered), (2, RowStatus::Forwarded), (3, RowStatus::Both)] {
+                let b = boxes(row(width), 96, 20, false, 1, 55, FILLED_STAR | ATTACHMENT | (code << 3));
+                assert_eq!(b.status.map(|(s, _)| s), visible.then_some(role));
+                if let Some((_, r)) = b.status { assert!(r.right < b.subject.left); }
+                assert_eq!(b.subject.left - plain.subject.left, if visible { 20 } else { 0 });
+                assert_eq!(b.subject.right, plain.subject.right);
+                assert_eq!(b.date.unwrap().left, plain.date.unwrap().left);
+                assert_eq!(b.attachment.unwrap().left, plain.attachment.unwrap().left);
+                assert_eq!(b.star.unwrap().left, plain.star.unwrap().left);
+                assert_eq!(b.summary.unwrap().left, plain.summary.unwrap().left);
+            }
+        }
+    }
+
     #[cfg(windows)]
     #[test]
-    fn owner_draw_paints_four_paperclip_bands_and_clears_them_on_reuse() {
+    fn owner_draw_paints_distinct_status_and_clip_contours_and_clears_them_on_reuse() {
         #[link(name = "gdi32")]
         unsafe extern "system" {
             fn CreateCompatibleDC(reference: isize) -> isize;
@@ -424,6 +490,7 @@ mod tests {
         let old = unsafe { SelectObject(dc, bmp) };
         assert_ne!(old, 0);
         let mut captures = Vec::new();
+        let mut statuses = Vec::new();
         for rtl in [false, true] {
             let clip = boxes(area, 192, 48, rtl, 0, 0, ATTACHMENT).attachment.unwrap();
             for (state, plan) in [(0, ATTACHMENT), (1, ATTACHMENT), (1, 0)] {
@@ -434,8 +501,25 @@ mod tests {
                     unsafe { GetPixel(dc, clip.left + 24, clip.top + y) });
                 captures.push((state, plan, pixels));
             }
+            // Known ink probes on the reply stem, forward stem and lower compare
+            // arrow respectively. RTL mirrors the drawable itself as well as its slot.
+            let (_, slot) = boxes(area, 192, 48, rtl, 0, 0, 1 << 3).status.unwrap();
+            for (state, code) in [(0, 1), (0, 2), (1, 3), (1, 0)] {
+                painter.paint(dc, area, state, rtl, &theme, super::super::PaintRow {
+                    plan: code << 3, ..Default::default()
+                }, &surfaces);
+                let pixels = [(30,25), (4,25), (8,22)].map(|(x,y)| unsafe {
+                    GetPixel(dc, if rtl { slot.right - 1 - x } else { slot.left + x }, slot.top + y)
+                });
+                statuses.push((state, code, pixels));
+            }
         }
         unsafe { SelectObject(dc, old); DeleteObject(bmp); DeleteDC(dc); }
+        for (state, code, pixels) in statuses {
+            let (ink, bg) = if state == 1 { (theme.accent_text, theme.accent) } else { (theme.text, theme.background) };
+            let expected = [1,2,3].map(|value| if code == value { ink } else { bg });
+            assert_eq!(pixels, expected, "wrong status silhouette for code {code}");
+        }
         for (state, plan, pixels) in captures {
             let (ink, bg) = if state == 1 { (theme.accent_text, theme.accent) } else { (theme.text, theme.background) };
             assert_eq!(pixels, if plan == 0 { [bg; 7] } else { [ink, bg, ink, bg, ink, bg, ink] });
@@ -456,14 +540,15 @@ mod tests {
         for w in (0..700).step_by(7) {
             for dpi in [96, 144, 288] {
                 let r = row(w);
-                let a = boxes(r, dpi, 18, false, 2, 67, FILLED_STAR | ATTACHMENT);
-                let b = boxes(r, dpi, 18, true, 2, 67, FILLED_STAR | ATTACHMENT);
+                let a = boxes(r, dpi, 18, false, 2, 67, FILLED_STAR | ATTACHMENT | (3 << 3));
+                let b = boxes(r, dpi, 18, true, 2, 67, FILLED_STAR | ATTACHMENT | (3 << 3));
                 for (t, u) in [
                     (Some(a.subject), Some(b.subject)),
                     (a.summary, b.summary),
                     (a.date, b.date),
                     (a.star, b.star),
                     (a.attachment, b.attachment),
+                    (a.status.map(|s| s.1), b.status.map(|s| s.1)),
                 ] {
                     assert_eq!(t.is_some(), u.is_some());
                     if let (Some(t), Some(u)) = (t, u) {

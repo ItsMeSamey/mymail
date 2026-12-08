@@ -17,17 +17,21 @@ const FIELDS: &str = ",CASE WHEN typeof(b.body)='blob' AND b.html IN (0,1)
 // A registered IMAP import records either a decoded UTF-8 BLOB or a
 // one-based suffix offset in the complete MIME message. Keep inactive epochs,
 // header-only imports and large original messages out of the result register.
-const IMAP_JOIN: &str = " LEFT JOIN main.imap_messages i ON i.id=m.id
-    AND i.epoch=(SELECT active FROM main.remote WHERE id=?1) AND i.complete=1
-    AND typeof(i.html)='integer' AND i.html IN (0,1)
+pub(super) const IMAP_JOIN: &str = " LEFT JOIN main.imap_messages i ON i.id=m.id
+    AND i.epoch=(SELECT active FROM main.remote WHERE id=?1)";
+// Header-only rows still own flags, never a preview. Gate both result
+// registers (and the repair overlay below) before accessing any body.
+const IMAP_BODY: &str = ",CASE WHEN i.complete=1 AND typeof(i.html)='integer' AND i.html IN (0,1)
     AND (i.text_start IS NULL OR (typeof(i.text_start)='integer' AND typeof(i.raw)='blob'
          AND i.text_start BETWEEN 1 AND min(8193,length(i.raw)+1)
-         AND (i.html=0 OR length(i.raw)-i.text_start+1<=8192)))";
-const IMAP_FIELDS: &str = ",CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN -i.text_start ELSE 3 END
-    WHEN typeof(i.decoded)='blob' THEN CASE WHEN length(i.decoded)<=8192 THEN i.html WHEN i.html=0 THEN 2 END END,
-    CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN i.raw ELSE i.text_start END WHEN typeof(i.decoded)='blob' AND length(i.decoded)<=8192 THEN i.decoded END";
+         AND (i.html=0 OR length(i.raw)-i.text_start+1<=8192))) THEN ";
+const IMAP_KIND: &str = "CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN -i.text_start ELSE 3 END
+    WHEN typeof(i.decoded)='blob' THEN CASE WHEN length(i.decoded)<=8192 THEN i.html WHEN i.html=0 THEN 2 END END END";
+const IMAP_BYTES: &str = "CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN i.raw ELSE i.text_start END
+    WHEN typeof(i.decoded)='blob' AND length(i.decoded)<=8192 THEN i.decoded END END";
 const REPAIRED_JOIN: &str = " LEFT JOIN main.imap_repaired_bodies r ON r.id=i.id
-    AND i.text_start IS NULL AND i.decoded IS NULL AND typeof(r.html)='integer' AND r.html IN (0,1) AND typeof(r.body)='blob'";
+    AND i.complete=1 AND typeof(i.html)='integer' AND i.html IN (0,1) AND i.text_start IS NULL AND i.decoded IS NULL
+    AND typeof(r.html)='integer' AND r.html IN (0,1) AND typeof(r.body)='blob'";
 const REPAIRED_FIELDS: &str = ",CASE WHEN length(r.body)<=8192 THEN r.html WHEN r.html=0 THEN 2 END,
     CASE WHEN length(r.body)<=8192 THEN r.body END";
 
@@ -35,18 +39,23 @@ const REPAIRED_FIELDS: &str = ",CASE WHEN length(r.body)<=8192 THEN r.html WHEN 
 pub(super) enum Projection { Maildir, Imap, RepairedImap }
 
 impl Projection {
-    pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> Option<Self> {
+    pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> (Option<Self>, bool) {
         match mirror {
-            crate::sync::AuthorMirror::Maildir => Some(Self::Maildir),
-            // The author pin alone does not verify the physical IMAP payload. An
-            // unavailable optional projection must not prevent opening this Inbox.
-            crate::sync::AuthorMirror::Imap => unsafe { crate::sync::imap_preview_layout(store.0) }
-                .ok().flatten().map(|r| if r { Self::RepairedImap } else { Self::Imap }),
+            crate::sync::AuthorMirror::Maildir => (Some(Self::Maildir), false),
+            crate::sync::AuthorMirror::Imap => {
+                // The author pin alone does not verify the physical payload or flag overlay.
+                let (preview, flags) = unsafe { crate::sync::imap_page_layout(store.0) }.unwrap_or_default();
+                (preview.map(|r| if r { Self::RepairedImap } else { Self::Imap }), flags)
+            }
         }
     }
 
     pub(super) fn fields(self, sql: &mut String) {
-        sql.push_str(if self == Self::Maildir { FIELDS } else { IMAP_FIELDS });
+        if self == Self::Maildir { sql.push_str(FIELDS); return; }
+        for value in [IMAP_KIND, IMAP_BYTES] {
+            sql.push_str(IMAP_BODY);
+            sql.push_str(value);
+        }
         if self == Self::RepairedImap { sql.push_str(REPAIRED_FIELDS); }
     }
 

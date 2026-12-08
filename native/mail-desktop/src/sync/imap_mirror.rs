@@ -190,12 +190,14 @@ fn physical_payload(db: &Db) -> Result<bool, String> {
     owns_reply_schema(db)
 }
 
-/// Inspect the read-only page snapshot. Some(false) is the original decoded
-/// layout; Some(true) also admits the current schema's selected repair overlay.
-pub(crate) unsafe fn imap_preview_layout(handle: *mut std::ffi::c_void) -> Result<Option<bool>, String> {
+/// Inspect the read-only page snapshot. The physical source must match before
+/// reading either projection; a damaged body layout needn't hide genuine flags.
+/// Preview Some(false) admits the original layout, Some(true) its repair overlay.
+pub(crate) unsafe fn imap_page_layout(handle: *mut std::ffi::c_void) -> Result<(Option<bool>, bool), String> {
     unsafe { Db::with_borrowed(handle, |db| {
-        if !physical_payload(db)? { return Ok(None); }
-        repair::preview_layout(db)
+        if !physical_payload(db)? { return Ok((None, false)); }
+        let flags = repair::canonical(db, reconcile::v2_catalog().0, "imap_flag_overrides", b"CREATE TABLE imap_flag_overrides(");
+        Ok((repair::preview_layout(db).ok().flatten(), flags.unwrap_or(false)))
     }) }
 }
 

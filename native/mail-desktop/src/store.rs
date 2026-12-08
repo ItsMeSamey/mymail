@@ -28,11 +28,14 @@ mod folder_tests;
 #[cfg(test)]
 #[path = "store_page_tests.rs"]
 mod page_tests;
+#[cfg(test)]
+#[path = "store_status_tests.rs"]
+mod status_tests;
 #[path = "store_reply.rs"]
 mod store_reply;
 #[path = "row_meta.rs"]
 mod row_meta;
-pub(crate) use row_meta::{show_name, InboxPresentation};
+pub(crate) use row_meta::{show_name, InboxPresentation, RowStatus};
 pub use row_meta::RowMeta;
 
 type Handle = *mut c_void;
@@ -65,6 +68,7 @@ unsafe extern "C" {
     fn sqlite3_bind_int64(stmt: Handle, col: c_int, value: i64) -> c_int;
     fn sqlite3_step(stmt: Handle) -> c_int;
     fn sqlite3_column_int64(stmt: Handle, col: c_int) -> i64;
+    fn sqlite3_column_count(stmt: Handle) -> c_int;
     fn sqlite3_column_type(stmt: Handle, col: c_int) -> c_int;
     fn sqlite3_column_blob(stmt: Handle, col: c_int) -> *const u8;
     fn sqlite3_column_text(stmt: Handle, col: c_int) -> *const u8;
@@ -204,7 +208,7 @@ impl Statement<'_> {
         }
     }
     fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>,
-        attachment_column: bool) -> Result<(MessageCursor, MessageRow)> {
+        attachment_column: bool, status_col: c_int) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2);
         let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
@@ -222,6 +226,11 @@ impl Statement<'_> {
             meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
         }
         if attachment_column { meta.has_attachments = flag(8) == Some(true); }
+        if unsafe { sqlite3_column_type(self.raw, status_col) } == 1 {
+            if let Ok(bits) = u8::try_from(unsafe { sqlite3_column_int64(self.raw, status_col) }) {
+                if bits & !crate::sync::MESSAGE_FLAG_MASK == 0 { meta.status = RowStatus::from_source(bits); }
+            }
+        }
         Ok((key, MessageRow(id, subject, meta)))
     }
     fn string(&self, col: c_int) -> Result<String> {
@@ -472,16 +481,20 @@ impl Store {
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
         let maildir = mirror == Some(crate::sync::AuthorMirror::Maildir);
-        let projection = mirror.and_then(|kind| store_preview::Projection::from_pin(self, kind));
-        // A retained account table can carry the Android count. A same-named view
+        let (projection, imap_flags) = mirror.map(|kind| store_preview::Projection::from_pin(self, kind)).unwrap_or_default();
+        // A retained account table can carry the Android row state. A same-named view
         // (including one substituted after open) is not its producer. Keep the
         // schema read at ROW until the page SELECT finishes on that same snapshot.
         let mut shape = if !self.is_mirror() {
-            Some(self.prepare(c"SELECT 1 WHERE
-                (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2
-                AND EXISTS(SELECT 1 FROM pragma_table_info('messages','main') WHERE name='attachment_count' COLLATE NOCASE)", &[])?)
+            Some(self.prepare(c"SELECT max(name='attachment_count' COLLATE NOCASE),
+                max(name='answered' COLLATE NOCASE),max(name='forwarded' COLLATE NOCASE) FROM pragma_table_info('messages','main')
+                WHERE (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2", &[])?)
         } else { None };
-        let attachment_column = match &mut shape { Some(s) => s.next()?, None => false };
+        let (attachment_column, answered, forwarded) = if let Some(s) = &mut shape {
+            if !s.next()? { return Err("Unable to verify the message schema.".into()); }
+            let has = |i| unsafe { sqlite3_column_int64(s.raw, i) == 1 };
+            (has(0), has(1), has(2))
+        } else { (false, false, false) };
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -510,13 +523,23 @@ impl Store {
             sql.push(',');
             sql.push_str(store_authors::FIELDS);
             if let Some(source) = projection { source.fields(&mut sql); }
+            sql.push_str(if maildir { ",s.flags" } else if imap_flags { ",coalesce(o.flags,i.flags)" } else { ",NULL" });
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
             if let Some(source) = projection { source.join(&mut sql); }
+            else if imap_flags { sql.push_str(store_preview::IMAP_JOIN); }
+            if maildir { sql.push_str(" LEFT JOIN main.maildir_messages s ON s.id=m.id"); }
+            if imap_flags { sql.push_str(" LEFT JOIN main.imap_flag_overrides o ON o.id=i.id"); }
         } else {
             if attachment_column {
                 // Slot 7 belongs to packed To; mirror author/preview slots are unchanged.
                 if self.2 & PACKED_TO == 0 { sql.push_str(",NULL"); }
                 sql.push_str(",typeof(m.attachment_count)='integer' AND m.attachment_count BETWEEN 1 AND 2147483647");
+            }
+            use std::fmt::Write;
+            sql.push_str(",0");
+            // Android writes exactly zero or one for these two independent columns.
+            for (present, col, bit) in [(answered, "answered", crate::sync::REPLIED), (forwarded, "forwarded", crate::sync::PASSED)] {
+                if present { write!(sql, " | (typeof(m.{col})='integer' AND m.{col}=1)*{bit}").unwrap(); }
             }
             sql.push_str(" FROM messages m");
         }
@@ -533,11 +556,13 @@ impl Store {
             sql.push_str(" LIMIT 501\0");
             let query = CStr::from_bytes_with_nul(sql.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut stmt = self.prepare(query, &bindings[..parameters])?;
+            // Status follows all legacy fields, including optional repaired-body columns.
+            let status_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; break 'ranges; }
-                let (cursor, row) = stmt.message_row(mirror, projection, attachment_column)?;
+                let (cursor, row) = stmt.message_row(mirror, projection, attachment_column, status_col)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);

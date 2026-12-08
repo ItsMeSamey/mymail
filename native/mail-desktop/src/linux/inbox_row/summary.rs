@@ -74,7 +74,7 @@ pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentatio
 #[test]
 #[ignore = "requires a private GTK display"]
 fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
-    use crate::store::{MessageRow, RowMeta};
+    use crate::store::{MessageRow, RowMeta, RowStatus};
     use std::ptr;
     unsafe extern "C" {
         fn gtk_bin_get_child(bin: Widget) -> Widget;
@@ -85,6 +85,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         fn gtk_icon_theme_has_icon(theme: Widget, name: *const c_char) -> i32;
         fn atk_object_get_role(object: Widget) -> i32;
         fn atk_role_get_name(role: i32) -> *const c_char;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
         fn gtk_label_get_lines(label: Widget) -> i32;
         fn atk_object_get_description(object: Widget) -> *const c_char;
         fn pango_attr_list_get_iterator(list: *mut PangoAttrList) -> Widget;
@@ -109,11 +110,15 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         for (i, read) in [Some(false), Some(true), None].into_iter().enumerate() {
             let row = MessageRow(i as i64, "Plans".into(), RowMeta {
                 sender: sender.into(), preview: excerpt.into(), read, timestamp_ms: Some(0),
-                starred: Some(i == 0), has_attachments: i != 1, ..Default::default()
+                starred: Some(i == 0), has_attachments: i != 1,
+                status: [RowStatus::Answered, RowStatus::Forwarded, RowStatus::Both][i], ..Default::default()
             });
             let item = super::new(&row, false, &dates);
             let headline = children(gtk_bin_get_child(item))[0];
             gtk_widget_set_direction(headline, if i == 2 { 2 } else { 1 }); // RTL / LTR
+            let group = children(headline)[0];
+            gtk_widget_set_direction(group, if i == 2 { 2 } else { 1 });
+            gtk_widget_set_direction(children(group)[0], if i == 2 { 2 } else { 1 });
             gtk_list_box_insert(list, item, -1);
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
@@ -121,6 +126,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         let excerpt_only = MessageRow(4, "Plans".into(), RowMeta { preview: excerpt.into(), ..Default::default() });
         gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates), -1);
         gtk_widget_show_all(root);
+        let mut masks: Vec<[u32; 20]> = Vec::new();
         for i in 0..5 {
             let row = gtk_list_box_get_row_at_index(list, i);
             let bands = children(gtk_bin_get_child(row));
@@ -128,6 +134,26 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             let headline = children(bands[0]);
             let attached = i == 0 || i == 2;
             assert_eq!(headline.len(), 1 + usize::from(i < 3) + usize::from(attached));
+            if i < 3 {
+                let prefix = children(headline[0]);
+                assert_eq!(prefix.len(), 2);
+                let (icon, subject) = (prefix[0], prefix[1]);
+                assert_eq!(CStr::from_ptr(gtk_label_get_text(subject)), c"Plans");
+                assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row))), c"Plans");
+                assert_eq!(gtk_widget_get_can_focus(icon), 0);
+                let role = atk_role_get_name(atk_object_get_role(gtk_widget_get_accessible(icon)));
+                assert!(!role.is_null());
+                assert_eq!(CStr::from_ptr(role), c"redundant object");
+                let mask = super::status::mounted_mask(icon);
+                assert!(mask.iter().any(|&bits| bits != 0));
+                assert!(masks.iter().all(|old| old.iter().zip(mask)
+                    .map(|(a, b)| (a ^ b).count_ones()).sum::<u32>() > 12),
+                    "reply, forward and both must differ by more than antialiased edges");
+                masks.push(mask);
+            } else {
+                // Neutral rows have a direct title label: no icon or empty prefix group.
+                assert_eq!(CStr::from_ptr(gtk_label_get_text(headline[0])), if i == 3 { c"Saved" } else { c"Plans" });
+            }
             if attached {
                 let clip = headline[1];
                 let mut icon = ptr::null();

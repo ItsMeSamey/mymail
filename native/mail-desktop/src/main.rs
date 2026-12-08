@@ -7,6 +7,7 @@ mod flowed;
 mod reader;
 mod reader_load;
 mod reader_navigation;
+mod row_status_icon;
 mod reply;
 mod reader_envelope;
 mod catalog;

@@ -2,7 +2,11 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
+mod row_status_icons;
+
 fn main() {
+    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    row_status_icons::generate(&out);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
@@ -11,7 +15,6 @@ fn main() {
     println!("cargo:rerun-if-changed=src/windows/storage/dialogs.rc");
     println!("cargo:rerun-if-changed=windows-resources/email.ico");
     println!("cargo:rerun-if-changed=windows-resources/email.manifest");
-    let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     let msvc = env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc");
     let (mut compiler, resource) = if msvc {
         println!("cargo:rerun-if-env-changed=RC");

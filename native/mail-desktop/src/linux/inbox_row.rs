@@ -7,6 +7,7 @@ use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
 mod summary;
 mod date;
+mod status;
 pub(super) use date::Dates;
 
 #[link(name = "libgtk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
@@ -134,7 +135,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Wid
         gtk_box_pack_start(content, headline, 0, 0, 0);
         let subject_text = cstring(&presented.subject);
         let title_widget = label(&subject_text, false);
-        gtk_box_pack_start(headline, title_widget, 1, 1, 0);
+        status::pack_title(headline, title_widget, presented.plan);
         if unread {
             gtk_style_context_add_class(style, c"mail-unread".as_ptr());
             bold_prefix(title_widget, u32::MAX);

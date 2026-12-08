@@ -13,7 +13,36 @@ pub struct RowMeta {
     pub read: Option<bool>,
     pub starred: Option<bool>,
     pub has_attachments: bool,
+    pub(crate) status: RowStatus,
     pub preview: String,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) enum RowStatus { #[default] None, Answered, Forwarded, Both }
+
+impl RowStatus {
+    fn from_pair(answered: bool, forwarded: bool) -> Self {
+        match (answered, forwarded) {
+            (false, false) => Self::None, (true, false) => Self::Answered,
+            (false, true) => Self::Forwarded, (true, true) => Self::Both,
+        }
+    }
+
+    pub(super) fn from_source(flags: u8) -> Self {
+        Self::from_pair(flags & crate::sync::REPLIED != 0, flags & crate::sync::PASSED != 0)
+    }
+
+    pub(crate) fn from_plan(plan: u32) -> Self {
+        // The shared projection packs the status-icon index into low-word bits 3–4.
+        Self::from_pair(plan & (1 << 3) != 0, plan & (1 << 4) != 0)
+    }
+
+    fn input_flags(self) -> u32 {
+        match self {
+            Self::None => 0, Self::Answered => sdk::ANSWERED, Self::Forwarded => sdk::FORWARDED,
+            Self::Both => sdk::ANSWERED | sdk::FORWARDED,
+        }
+    }
 }
 
 pub(crate) struct InboxPresentation<'a> {
@@ -73,7 +102,7 @@ impl MessageRow {
             inbox_name(&meta.sender, &meta.address)
         };
         let excerpt = meta.preview.trim();
-        let mut flags = 0;
+        let mut flags = meta.status.input_flags();
         if meta.read != Some(false) { flags |= sdk::READ; }
         if selected { flags |= sdk::SELECTED; }
         if meta.starred == Some(true) { flags |= sdk::STARRED; }
@@ -163,7 +192,7 @@ impl RowMeta {
         };
         if sender.is_empty() { sender.clone_from(&address); }
         let preview = list_title(preview);
-        Self { sender, address, recipients: None, timestamp_ms, read, starred, has_attachments: false, preview }
+        Self { sender, address, timestamp_ms, read, starred, preview, ..Self::default() }
     }
 }
 
