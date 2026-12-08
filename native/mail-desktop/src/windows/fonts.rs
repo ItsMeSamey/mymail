@@ -62,7 +62,7 @@ pub(super) fn button_ideal_size(button: Hwnd, width: i32) -> [i32; 2] {
     }
 }
 
-pub(super) fn wrapped_label_height(ctl: Hwnd, width: i32, mnemonic: bool) -> i32 {
+pub(super) fn wrapped_label(ctl: Hwnd, width: i32, mnemonic: bool) -> [i32; 2] {
     #[cfg_attr(windows, link(name="user32"))]
     unsafe extern "system" {
         fn GetDC(hwnd: Hwnd) -> isize;
@@ -74,11 +74,11 @@ pub(super) fn wrapped_label_height(ctl: Hwnd, width: i32, mnemonic: bool) -> i32
     unsafe extern "system" { fn SelectObject(dc: isize, object: isize) -> isize; }
     let mut text = [0u16; 512];
     unsafe {
-        if ctl == 0 { return 0; }
+        if ctl == 0 { return [0; 2]; }
         let n = GetWindowTextW(ctl, text.as_mut_ptr(), text.len() as i32);
-        if n <= 0 { return 0; }
+        if n <= 0 { return [0; 2]; }
         let dc = GetDC(ctl);
-        if dc == 0 { return 0; }
+        if dc == 0 { return [0; 2]; }
         let font = SendMessageW(ctl, 0x31, 0, 0); // WM_GETFONT
         let old = if font != 0 { SelectObject(dc, font) } else { 0 };
         let mut r = Rect { right: width.max(1), ..Default::default() };
@@ -86,8 +86,12 @@ pub(super) fn wrapped_label_height(ctl: Hwnd, width: i32, mnemonic: bool) -> i32
         let h = DrawTextW(dc, text.as_ptr(), n, &mut r, flags);
         if old != 0 && old != -1 { SelectObject(dc, old); }
         ReleaseDC(ctl, dc);
-        h.max(0)
+        [r.right, h.max(0)]
     }
+}
+
+pub(super) fn wrapped_label_height(ctl: Hwnd, width: i32, mnemonic: bool) -> i32 {
+    wrapped_label(ctl, width, mnemonic)[1]
 }
 
 /// Derive once per base font change. The caller owns the returned GDI font.

@@ -20,6 +20,7 @@ use smallthingz_native_ui::desktop_appearance::windows as theme;
 #[cfg(test)]
 mod ui_tests;
 mod view;
+mod welcome_icons;
 
 use crate::App;
 use api::*;

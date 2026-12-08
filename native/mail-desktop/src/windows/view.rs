@@ -73,6 +73,7 @@ pub(super) struct View {
     back_btn: Hwnd,
     open_mailbox: Hwnd,
     open_account: Hwnd,
+    welcome_icons: super::welcome_icons::WelcomeIcons,
     initial_missing_visit: Option<u64>,
     subject: Hwnd,
     sender: Hwnd,
@@ -268,6 +269,12 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
 }
 impl View {
     #[cfg(test)]
+    pub(super) unsafe fn check_welcome_icon_failure(&mut self, side: i32) {
+        super::welcome_icons::fixture::check_failed_resize(&mut self.welcome_icons, [self.open_mailbox, self.open_account], side);
+        self.layout(); // Restore the normal application DPI/placement.
+    }
+
+    #[cfg(test)]
     pub(super) fn bind_fixture_body_source(&mut self, path: &std::path::Path) {
         self.bodies.bind_first_profile(path).unwrap();
     }
@@ -337,6 +344,7 @@ impl View {
             back_btn,
             open_mailbox,
             open_account,
+            welcome_icons: Default::default(),
             subject,
             sender,
             sender_address,
@@ -636,19 +644,34 @@ impl View {
         // Missing-account setup and compact Reader/Back have their own top
         // control; an opened profile with zero visible folders does not.
         let offers_account = self.offers_account();
+        let buttons = [self.open_mailbox, self.open_account];
+        let side = ((16. * viewport.scale).round() as i32).clamp(1, 256);
+        let pad = (8. * viewport.scale).ceil() as i32;
+        let wanted = [self.app.profile_missing, offers_account].into_iter().zip(buttons);
+        let mut placements = [None; 2];
+        for (out, (visible, button)) in placements.iter_mut().zip(wanted) {
+            if visible {
+                // CALCRECT expands a one-pixel word-wrapped rect to its longest word.
+                // When it won't fit next to the icon, keep both and stack the icon above.
+                let word = super::fonts::wrapped_label(button, 1, true)[0];
+                *out = Some(if word > viewport.width - 2 * pad - super::welcome_icons::icon_width(side) {
+                    2 // BUTTON_IMAGELIST_ALIGN_TOP
+                } else { u32::from(self.rtl) }); // leading: LEFT or RIGHT
+            }
+        }
+        let icons = self.welcome_icons.set(buttons, placements, side);
         let (primary, secondary) = if self.app.profile_missing {
-            let height = |button| {
+            let height = |button, [before, glyph_height]: [i32; 2]| {
                 let [_, ideal] = super::fonts::button_ideal_size(button, viewport.width);
-                let measured = if ideal > 0 { ideal } else {
-                    // Classic button without BCM_GETIDEALSIZE: measure its current
-                    // font and mnemonic, allowing for the frame and focus rectangle.
-                    let pad = (8. * viewport.scale).ceil() as i32;
-                    super::fonts::wrapped_label_height(button, viewport.width - 2 * pad, true).saturating_add(pad)
+                let measured = if ideal > 0 && glyph_height == 0 { ideal } else {
+                    let wrap = super::fonts::wrapped_label_height(button, viewport.width - 2 * pad - before, true);
+                    let content = if before > 0 { wrap.max(glyph_height) } else { wrap.saturating_add(glyph_height) };
+                    ideal.max(content.saturating_add(pad))
                 };
                 measured.max(bar_height)
             };
-            let a = height(self.open_mailbox);
-            let b = if offers_account { height(self.open_account) } else { 0 };
+            let a = height(buttons[0], icons[0]);
+            let b = if offers_account { height(buttons[1], icons[1]) } else { 0 };
             // Keep some status space in a very short window. Shorter captions
             // return any unused space to the other action rather than forcing equal rows.
             let status = super::fonts::wrapped_label_height(self.status, viewport.width, false);

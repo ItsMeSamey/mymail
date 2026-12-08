@@ -594,6 +594,9 @@ fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner
         assert!(!profile.exists());
         assert!(w.slot.pick_source(root, request, |_| Ok(Some(account.path()))).is_none());
         assert!(!w.visible(OPEN_ACCOUNT) && !w.visible(CHOOSE) && w.visible(FEED));
+        for button in [file, w.item(CHOOSE)] {
+            assert!(super::welcome_icons::fixture::binding(button).is_none()); // no stale image on later Retry
+        }
         assert!(!profile.exists());
         assert!(offer().is_none()); // delayed BN_CLICKED is no longer offered
         assert!(w.slot.pick_source(root, request, |_| panic!("stale visit reopened")).is_none());
@@ -799,6 +802,7 @@ fn welcome_actions_wrap_at_large_text_and_recover_on_widening() {
     }
     #[link(name="user32")]
     unsafe extern "system" { fn GetSystemMetricsForDpi(index:i32, dpi:u32) -> i32; }
+    use super::welcome_icons::fixture::{binding, check_stock};
     let f = Fixture::new();
     unsafe {
         let w = Window::new(App::open(&f.path()));
@@ -834,9 +838,11 @@ fn welcome_actions_wrap_at_large_text_and_recover_on_widening() {
             let heights = [a.bottom - a.top, b.bottom - b.top];
             let wrapped = buttons.map(|h| {
                 assert_ne!(GetWindowLongPtrW(h,-16) as u32 & 0x2000, 0); // BS_MULTILINE
-                // Full width without padding is a lower bound independent of
-                // the native button's margin/theme-specific ideal height.
-                super::fonts::wrapped_label_height(h, width, true)
+                let image = binding(h).expect("visible welcome button retains its icon");
+                let above = image.align == 2;
+                let inset = if above { 0 } else { px(16) + image.margin.left + image.margin.right };
+                let wrapped = super::fonts::wrapped_label_height(h, width - inset, true);
+                if above { wrapped + px(16) + image.margin.top + image.margin.bottom } else { wrapped }
             });
             for ((actual, needed), h) in heights.into_iter().zip(wrapped).zip(buttons) {
                 let [_, ideal] = super::fonts::button_ideal_size(h, width);
@@ -846,13 +852,30 @@ fn welcome_actions_wrap_at_large_text_and_recover_on_widening() {
         };
         let large = with_font(22);
         let (narrow, at300) = measure(px(300));
+        let leading = u32::from(super::prefs::rtl());
+        let folder = check_stock(buttons[0], 4, px(16), leading);
+        let file = check_stock(buttons[1], 0, px(16), leading);
+        assert_ne!(folder, file); // Actual button bitmap data, not distinct list handles.
+        let lists = buttons.map(|h| binding(h).unwrap().list);
         let (smaller, at190) = measure(px(190));
+        let min_client = (GetSystemMetricsForDpi(34, dpi as u32) - frame).max(1); // SM_CXMINTRACK
+        measure(min_client);
+        for h in buttons {
+            let word = super::fonts::wrapped_label(h, 1, true)[0];
+            if word + 2 * px(8) + px(16) + 2 * (px(16) / 4) > min_client {
+                assert_eq!(binding(h).unwrap().align, 2);
+            }
+        }
         let (wide, line) = measure(px(880));
+        for (h, list) in buttons.into_iter().zip(lists) {
+            let restored = binding(h).unwrap();
+            assert_eq!((restored.list, restored.align), (list, leading));
+        }
         assert!(at300[1] > line[1] && at190[0] > line[0]); // both captions genuinely wrap
         assert!(wide[1] <= narrow[1] && wide[0] <= smaller[0]);
+        w.slot.view.borrow_mut().as_mut().unwrap().check_welcome_icon_failure(px(16));
+        assert_eq!(GetFocus(), buttons[1]);
         let normal = with_font(9);
-        // The main HWND uses the system's minimum *outer* tracking width.
-        let min_client = (GetSystemMetricsForDpi(34, dpi as u32) - frame).max(1); // SM_CXMINTRACK
         measure(min_client);
         let (_, normal300) = measure(px(300));
         assert!(normal300[1] < at300[1]);
