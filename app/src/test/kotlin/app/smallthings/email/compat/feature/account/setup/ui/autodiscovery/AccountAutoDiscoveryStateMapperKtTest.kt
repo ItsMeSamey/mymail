@@ -7,11 +7,14 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.toIncomingServerSettingsState
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
+import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.toOutgoingServerSettingsState
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryAuthenticationType
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.domain.entity.toConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract
+import app.smallthings.email.compat.feature.account.setup.ui.options.display.toDisplayOptionsState
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.core.common.net.toHostname
@@ -40,26 +43,26 @@ class AccountAutoDiscoveryStateMapperKtTest {
 
     @Test
     fun `should map to default IncomingConfigState when empty`() {
-        val incomingConfigState = EMPTY_STATE.toIncomingConfigState()
+        val incomingConfigState = EMPTY_STATE.toAccountState().toIncomingServerSettingsState()
 
-        assertThat(incomingConfigState).isEqualTo(IncomingServerSettingsContract.State())
+        assertThat(incomingConfigState).isEqualTo(IncomingServerSettingsContract.State(server = StringInputField(value = ".")))
     }
 
     @Test
     fun `should map to IncomingConfigState when no AutoDiscovery`() {
-        val incomingConfigState = EMAIL_PASSWORD_STATE.toIncomingConfigState()
+        val incomingConfigState = EMAIL_PASSWORD_STATE.toAccountState().toIncomingServerSettingsState()
 
         assertThat(incomingConfigState).isEqualTo(
             IncomingServerSettingsContract.State(
                 username = StringInputField(value = EMAIL_ADDRESS),
-                password = StringInputField(value = PASSWORD),
+                server = StringInputField(value = ".example.com"),
             ),
         )
     }
 
     @Test
     fun `should map to IncomingConfigState when AutoDiscovery`() {
-        val incomingConfigState = AUTO_DISCOVERY_STATE.toIncomingConfigState()
+        val incomingConfigState = AUTO_DISCOVERY_STATE.toAccountState().toIncomingServerSettingsState()
 
         assertThat(incomingConfigState).isEqualTo(
             IncomingServerSettingsContract.State(
@@ -76,7 +79,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
 
     @Test
     fun `should map to empty username IncomingConfigState when AutoDiscovery empty username`() {
-        val incomingConfigState = AUTO_DISCOVERY_STATE_USERNAME_EMPTY.toIncomingConfigState()
+        val incomingConfigState = AUTO_DISCOVERY_STATE_USERNAME_EMPTY.toAccountState().toIncomingServerSettingsState()
 
         assertThat(incomingConfigState).isEqualTo(
             IncomingServerSettingsContract.State(
@@ -93,26 +96,26 @@ class AccountAutoDiscoveryStateMapperKtTest {
 
     @Test
     fun `should map to OutgoingConfigState when empty`() {
-        val outgoingConfigState = EMPTY_STATE.toOutgoingConfigState()
+        val outgoingConfigState = EMPTY_STATE.toAccountState().toOutgoingServerSettingsState()
 
-        assertThat(outgoingConfigState).isEqualTo(OutgoingServerSettingsContract.State())
+        assertThat(outgoingConfigState).isEqualTo(OutgoingServerSettingsContract.State(server = StringInputField(value = ".")))
     }
 
     @Test
     fun `should map to OutgoingConfigState when no AutoDiscovery`() {
-        val outgoingConfigState = EMAIL_PASSWORD_STATE.toOutgoingConfigState()
+        val outgoingConfigState = EMAIL_PASSWORD_STATE.toAccountState().toOutgoingServerSettingsState()
 
         assertThat(outgoingConfigState).isEqualTo(
             OutgoingServerSettingsContract.State(
                 username = StringInputField(value = EMAIL_ADDRESS),
-                password = StringInputField(value = PASSWORD),
+                server = StringInputField(value = ".example.com"),
             ),
         )
     }
 
     @Test
     fun `should map to OutgoingConfigState when AutoDiscovery`() {
-        val outgoingConfigState = AUTO_DISCOVERY_STATE.toOutgoingConfigState()
+        val outgoingConfigState = AUTO_DISCOVERY_STATE.toAccountState().toOutgoingServerSettingsState()
 
         assertThat(outgoingConfigState).isEqualTo(
             OutgoingServerSettingsContract.State(
@@ -128,7 +131,7 @@ class AccountAutoDiscoveryStateMapperKtTest {
 
     @Test
     fun `should map to empty username OutgoingConfigState when AutoDiscovery empty username`() {
-        val outgoingConfigState = AUTO_DISCOVERY_STATE_USERNAME_EMPTY.toOutgoingConfigState()
+        val outgoingConfigState = AUTO_DISCOVERY_STATE_USERNAME_EMPTY.toAccountState().toOutgoingServerSettingsState()
 
         assertThat(outgoingConfigState).isEqualTo(
             OutgoingServerSettingsContract.State(
@@ -144,14 +147,14 @@ class AccountAutoDiscoveryStateMapperKtTest {
 
     @Test
     fun `should map to OptionsState when empty`() {
-        val optionsState = EMPTY_STATE.toOptionsState()
+        val optionsState = EMPTY_STATE.toAccountState().toDisplayOptionsState()
 
         assertThat(optionsState).isEqualTo(DisplayOptionsContract.State())
     }
 
     @Test
     fun `should map to OptionsState when email and password set`() {
-        val optionsState = EMAIL_PASSWORD_STATE.toOptionsState()
+        val optionsState = EMAIL_PASSWORD_STATE.toAccountState().toDisplayOptionsState()
 
         assertThat(optionsState).isEqualTo(
             DisplayOptionsContract.State(
@@ -163,8 +166,6 @@ class AccountAutoDiscoveryStateMapperKtTest {
     private companion object {
         const val EMAIL_ADDRESS = "test@example.com"
         const val PASSWORD = "password"
-        const val SERVER_IMAP = "imap.example.com"
-        const val SERVER_SMTP = "smtp.example.com"
 
         val AUTO_DISCOVERY_HOSTNAME = "incoming.example.com".toHostname()
         val AUTO_DISCOVERY_PORT_IMAP = 143.toPort()
