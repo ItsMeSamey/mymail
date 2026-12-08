@@ -54,7 +54,6 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.compat.core.android.common.activity.CreateDocumentResultContract
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R as DesignSystemR
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.feature.account.AccountId
@@ -3022,7 +3021,7 @@ internal class ReaderToggleIcons(private val context: Context) {
             tintResource = currentTintResource
         }
         return icons.getOrPut(isRead) {
-            val id = if (isRead) Icons.Outlined.MarkEmailUnread else Icons.Outlined.MarkEmailRead
+            val id = if (isRead) R.drawable.ic_mark_email_unread else R.drawable.ic_mark_email_read
             ContextCompat.getDrawable(context, id)
         }
     }

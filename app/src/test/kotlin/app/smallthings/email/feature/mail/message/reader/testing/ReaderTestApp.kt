@@ -3,7 +3,7 @@ package app.smallthings.email.legacy
 import android.app.NotificationManager
 import android.content.Context
 import app.smallthings.email.compat.core.android.common.provider.NotificationIconResourceProvider
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
@@ -38,7 +38,7 @@ internal val readerStartupModule = module {
     }
     single<NotificationIconResourceProvider> {
         object : NotificationIconResourceProvider {
-            override val pushNotificationIcon = Icons.Outlined.MarkEmailUnread
+            override val pushNotificationIcon = R.drawable.ic_mark_email_unread
         }
     }
     single {

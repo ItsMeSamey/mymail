@@ -5,7 +5,6 @@ import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.core.content.ContextCompat
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import java.text.NumberFormat
 import org.smallthingz.ui.choiceIcon
@@ -34,7 +33,7 @@ internal fun Context.homeOptionContent(
     val badge = if (unread > 0 || starred > 0) {
         (previous?.trailing as? ChoiceCounts ?: ChoiceCounts(this, nativeThemeIsDark(),
             ContextCompat.getDrawable(this, R.drawable.ic_unread_dot),
-            ContextCompat.getDrawable(this, Icons.Filled.Star))).apply {
+            ContextCompat.getDrawable(this, R.drawable.ic_star_filled))).apply {
             bind(unread.takeIf { it > 0 }?.let { context.countLabel(it, unreadForm) },
                 starred.takeIf { it > 0 }?.let { context.countLabel(it, starredForm) })
         }

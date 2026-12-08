@@ -7,7 +7,6 @@ import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
 import androidx.core.content.res.ResourcesCompat
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeColorRoles as ColorRoles
 import app.smallthings.email.core.ui.theme.api.nativeColorRoles
@@ -21,14 +20,14 @@ class SwipeResourceProvider(private val context: Context) {
     fun getActionIcon(action: SwipeAction): Drawable? {
         val drawableId = when (action) {
             SwipeAction.None -> error("action == SwipeAction.None")
-            SwipeAction.ToggleSelection -> Icons.Outlined.CheckCircle
-            SwipeAction.ToggleRead -> Icons.Outlined.MarkEmailRead
-            SwipeAction.ToggleStar -> Icons.Filled.Star
+            SwipeAction.ToggleSelection -> R.drawable.ic_check_circle
+            SwipeAction.ToggleRead -> R.drawable.ic_mark_email_read
+            SwipeAction.ToggleStar -> R.drawable.ic_star_filled
             SwipeAction.ArchiveDisabled -> null
-            SwipeAction.Archive, SwipeAction.ArchiveSetupArchiveFolder -> Icons.Outlined.Archive
-            SwipeAction.Delete -> Icons.Outlined.Delete
-            SwipeAction.Spam -> Icons.Outlined.Report
-            SwipeAction.Move -> Icons.Outlined.DriveFileMove
+            SwipeAction.Archive, SwipeAction.ArchiveSetupArchiveFolder -> R.drawable.ic_archive
+            SwipeAction.Delete -> R.drawable.ic_delete
+            SwipeAction.Spam -> R.drawable.ic_report
+            SwipeAction.Move -> R.drawable.ic_drive_file_move
         }
 
         return drawableId?.let(context::loadDrawable)
@@ -37,8 +36,8 @@ class SwipeResourceProvider(private val context: Context) {
     fun getActionIconToggled(action: SwipeAction): Drawable? {
         return when (action) {
             SwipeAction.None -> error("action == SwipeAction.None")
-            SwipeAction.ToggleRead -> context.loadDrawable(Icons.Outlined.MarkEmailUnread)
-            SwipeAction.ToggleStar -> context.loadDrawable(Icons.Outlined.Star)
+            SwipeAction.ToggleRead -> context.loadDrawable(R.drawable.ic_mark_email_unread)
+            SwipeAction.ToggleStar -> context.loadDrawable(R.drawable.ic_star)
 
             else -> null
         }

@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.push
 import android.os.Bundle
 import android.view.MenuItem
 import androidx.fragment.app.commit
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 
@@ -13,7 +12,7 @@ class PushInfoActivity : BaseActivity() {
         setTitle(R.string.push_info_title)
         setLayout(R.layout.activity_push_info)
         supportActionBar!!.setDisplayHomeAsUpEnabled(true)
-        supportActionBar!!.setHomeAsUpIndicator(Icons.Outlined.Close)
+        supportActionBar!!.setHomeAsUpIndicator(R.drawable.ic_close)
 
         if (savedInstanceState == null) {
             supportFragmentManager.commit {

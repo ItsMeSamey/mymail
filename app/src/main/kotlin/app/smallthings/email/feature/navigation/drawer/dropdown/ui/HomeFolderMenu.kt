@@ -10,7 +10,6 @@ import android.view.Menu
 import android.view.View
 import androidx.appcompat.view.menu.MenuBuilder
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
@@ -119,7 +118,7 @@ internal class HomeFolderMenu(
         snapshot = state
         val footer = if (canManage) ChoiceAction(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
-            { context.homeOptionIcon(Icons.Outlined.Folder) },
+            { context.homeOptionIcon(R.drawable.ic_folder) },
         ) {
             if (consume(current) && current.native?.manage() != false) openManageFolders(source)
         } else null

@@ -767,7 +767,7 @@ class NativeMailToolbarTest {
         val glyphs = listOf(
             androidx.appcompat.graphics.drawable.DrawerArrowDrawable(activity).apply { progress = 1f },
             checkNotNull(androidx.appcompat.content.res.AppCompatResources.getDrawable(activity,
-                app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons.Outlined.Menu)),
+                R.drawable.ic_menu)),
         )
         for (glyph in glyphs) for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
             toolbar.navigationIcon = glyph

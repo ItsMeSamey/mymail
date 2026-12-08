@@ -46,7 +46,6 @@ import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.html.DisplayHtml
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import app.smallthings.email.legacy.view.NativeMessageBodyView
@@ -258,7 +257,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_LINK_VIEW,
                 MENU_ITEM_LINK_VIEW,
                 context.getString(R.string.webview_contextmenu_link_view_action),
-            ).setIcon(Icons.Outlined.Link).setOnMenuItemClickListener(listener)
+            ).setIcon(R.drawable.ic_link).setOnMenuItemClickListener(listener)
         }
 
         menu.add(
@@ -273,7 +272,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_LINK_COPY,
             MENU_ITEM_LINK_COPY,
             context.getString(R.string.webview_contextmenu_link_copy_action),
-        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_content_copy).setOnMenuItemClickListener(listener)
 
         if (showCopyLinkTextItem && !nativeLinkText.isNullOrEmpty()) {
             menu.add(
@@ -281,7 +280,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_LINK_TEXT_COPY,
                 MENU_ITEM_LINK_TEXT_COPY,
                 context.getString(R.string.webview_contextmenu_link_text_copy_action),
-            ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
+            ).setIcon(R.drawable.ic_content_copy).setOnMenuItemClickListener(listener)
         }
     }
 
@@ -338,7 +337,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_IMAGE_VIEW,
             MENU_ITEM_IMAGE_VIEW,
             context.getString(R.string.webview_contextmenu_image_view_action),
-        ).setIcon(Icons.Outlined.Image).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_image).setOnMenuItemClickListener(listener)
 
         if (inlineImage || imageUri.scheme?.lowercase() in supportedDownloadUriSchemes) {
             menu.add(
@@ -350,7 +349,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 } else {
                     context.getString(R.string.webview_contextmenu_image_download_action)
                 },
-            ).setIcon(Icons.Outlined.Download).setOnMenuItemClickListener(listener)
+            ).setIcon(R.drawable.ic_download).setOnMenuItemClickListener(listener)
         }
 
         if (!inlineImage) {
@@ -359,7 +358,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 MENU_ITEM_IMAGE_COPY,
                 MENU_ITEM_IMAGE_COPY,
                 context.getString(R.string.webview_contextmenu_image_copy_action),
-            ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
+            ).setIcon(R.drawable.ic_content_copy).setOnMenuItemClickListener(listener)
         }
     }
 
@@ -403,14 +402,14 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_PHONE_SAVE,
             2,
             context.getString(R.string.webview_contextmenu_phone_save_action),
-        ).setIcon(Icons.Outlined.PersonAdd).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_person_add).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_PHONE_COPY,
             3,
             context.getString(R.string.webview_contextmenu_phone_copy_action),
-        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_content_copy).setOnMenuItemClickListener(listener)
     }
 
     private fun createEmailMenu(menu: ContentActionMenu, email: String?) {
@@ -448,21 +447,21 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             MENU_ITEM_EMAIL_SEND,
             1,
             context.getString(R.string.webview_contextmenu_email_send_action),
-        ).setIcon(Icons.Outlined.Mail).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_mail).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_EMAIL_SAVE,
             2,
             context.getString(R.string.webview_contextmenu_email_save_action),
-        ).setIcon(Icons.Outlined.PersonAdd).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_person_add).setOnMenuItemClickListener(listener)
 
         menu.add(
             Menu.NONE,
             MENU_ITEM_EMAIL_COPY,
             3,
             context.getString(R.string.webview_contextmenu_email_copy_action),
-        ).setIcon(Icons.Outlined.ContentCopy).setOnMenuItemClickListener(listener)
+        ).setIcon(R.drawable.ic_content_copy).setOnMenuItemClickListener(listener)
     }
 
     private fun downloadImage(uri: Uri) {

@@ -7,7 +7,6 @@ import android.widget.FrameLayout
 import android.widget.LinearLayout
 import androidx.appcompat.R as AppCompatR
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.ui.dialog.SheetContentSlots
 import app.smallthings.email.feature.mail.message.reader.api.ui.component.organism.showReaderSheet
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
@@ -55,7 +54,7 @@ internal fun AttachmentListModalBottomSheet(
                 else -> size
             }
             val row = SettingsActionRow(context, theme).apply {
-                val icon = if (item.isLocked) Icons.Outlined.Lock else Icons.Outlined.Description
+                val icon = if (item.isLocked) R.drawable.ic_lock else R.drawable.ic_description
                 bind(name, detail, context.getDrawable(icon), if (canAct) {
                     { if (canActivate()) onAttachmentClick(attachment) }
                 } else null)
@@ -69,7 +68,7 @@ internal fun AttachmentListModalBottomSheet(
                     actions.addView(button, LinearLayout.LayoutParams(-2, -2))
                 }
                 if (item.isLocked) action(R.drawable.ic_attachment_visibility, R.string.locked_attach_unlock) { onAttachmentClick(attachment) }
-                action(Icons.Outlined.Download, R.string.save_attachment_action) { onSaveClick(attachment) }
+                action(R.drawable.ic_download, R.string.save_attachment_action) { onSaveClick(attachment) }
                 row.setAccessory(actions, FrameLayout.LayoutParams(-2, -2, Gravity.CENTER_VERTICAL or Gravity.END))
             } else if (size != null) {
                 val value = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_DETAIL, theme).apply { setLabel(size) }
@@ -82,7 +81,7 @@ internal fun AttachmentListModalBottomSheet(
             val button = MaterialActionButton(context, MaterialActionButton.Role.NEUTRAL_TEXT, {
                 if (canActivate()) onSaveAllClick()
             }).apply {
-                setLeadingIcon(context.getDrawable(Icons.Outlined.Download))
+                setLeadingIcon(context.getDrawable(R.drawable.ic_download))
             }
             saveAll = button
             LinearLayout(context).apply { gravity = Gravity.END; addView(button, LinearLayout.LayoutParams(-2, -2)) }

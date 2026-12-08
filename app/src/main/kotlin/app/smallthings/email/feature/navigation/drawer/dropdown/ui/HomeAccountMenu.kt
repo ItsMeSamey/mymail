@@ -8,7 +8,6 @@ import android.view.View
 import org.smallthingz.ui.NativeAccountMenu
 import org.smallthingz.ui.NativeUi
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.feature.account.avatar.ui.bindChoice
@@ -79,7 +78,7 @@ internal class HomeAccountMenu(
                     if (native != null) native.option(context, id, previous, avatarPalette)
                     else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous, avatarPalette) }
                 }, footer = ChoiceAction(context.getString(R.string.add_account_action),
-                    { context.homeOptionIcon(Icons.Outlined.PersonAdd) }) { addAccount(current) }),
+                    { context.homeOptionIcon(R.drawable.ic_person_add) }) { addAccount(current) }),
                 showSelectionMark = false,
                 // The shared dropdown disposes before delivering its admitted footer command.
                 onTerminal = { main.post { if (opening === current) retire(current) } },
@@ -184,5 +183,5 @@ internal fun Context.accountLeading(
         is MailDisplayAccount -> (previous?.leading as? NativeAvatarView ?: NativeAvatarView.forChoice(this)).apply {
             bindChoice(account.avatar, account.color, avatarPalette)
         }
-        is UnifiedDisplayAccount -> previous?.leading ?: homeOptionIcon(Icons.Outlined.Group)
+        is UnifiedDisplayAccount -> previous?.leading ?: homeOptionIcon(R.drawable.ic_group)
     }

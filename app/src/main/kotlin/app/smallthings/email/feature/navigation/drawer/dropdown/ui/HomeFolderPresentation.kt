@@ -3,7 +3,6 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 import android.content.Context
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
@@ -46,14 +45,14 @@ internal fun folderIconCode(folder: DisplayFolder): Int = when (folder) {
 internal fun folderIcon(folder: DisplayFolder): Int = folderIcon(folderIconCode(folder))
 
 internal fun folderIcon(code: Int): Int = when (code) {
-    1 -> Icons.Outlined.Inbox
-    2 -> Icons.Outlined.Outbox
-    3 -> Icons.Outlined.Send
-    4 -> Icons.Outlined.Delete
-    5 -> Icons.Outlined.Draft
-    6 -> Icons.Outlined.Archive
-    7 -> Icons.Outlined.Report
-    else -> Icons.Outlined.Folder
+    1 -> R.drawable.ic_inbox
+    2 -> R.drawable.ic_outbox
+    3 -> R.drawable.ic_send
+    4 -> R.drawable.ic_delete
+    5 -> R.drawable.ic_draft
+    6 -> R.drawable.ic_archive
+    7 -> R.drawable.ic_report
+    else -> R.drawable.ic_folder
 }
 
 internal fun DisplayFolder.isChoiceFor(account: AccountId?): Boolean =

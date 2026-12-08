@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.notification
 
 import android.content.Context
 import android.graphics.Bitmap
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.activity.misc.ContactPicture
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
@@ -10,22 +9,22 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.view.RecipientSelectView
 
 class LegacyMailNotificationResourceProvider(private val context: Context) : NotificationResourceProvider {
-    override val iconWarning: Int = Icons.Outlined.Warning
-    override val iconMarkAsRead: Int = Icons.Outlined.MarkEmailRead
-    override val iconDelete: Int = Icons.Outlined.Delete
-    override val iconReply: Int = Icons.Outlined.Reply
-    override val iconArchive: Int = Icons.Outlined.Archive
-    override val iconMarkAsSpam: Int = Icons.Outlined.Report
-    override val iconStar: Int = Icons.Outlined.Star
-    override val iconNewMail: Int = Icons.Outlined.MarkEmailUnread
-    override val iconSendingMail: Int = Icons.Outlined.Sync
-    override val iconCheckingMail: Int = Icons.Outlined.Sync
-    override val iconBackgroundWorkNotification: Int = Icons.Outlined.Bolt
-    override val wearIconMarkAsRead: Int = Icons.Outlined.MarkEmailRead
-    override val wearIconDelete: Int = Icons.Outlined.Delete
-    override val wearIconArchive: Int = Icons.Outlined.Archive
-    override val wearIconReplyAll: Int = Icons.Outlined.Reply
-    override val wearIconMarkAsSpam: Int = Icons.Outlined.Report
+    override val iconWarning: Int = R.drawable.ic_warning
+    override val iconMarkAsRead: Int = R.drawable.ic_mark_email_read
+    override val iconDelete: Int = R.drawable.ic_delete
+    override val iconReply: Int = R.drawable.ic_reply
+    override val iconArchive: Int = R.drawable.ic_archive
+    override val iconMarkAsSpam: Int = R.drawable.ic_report
+    override val iconStar: Int = R.drawable.ic_star
+    override val iconNewMail: Int = R.drawable.ic_mark_email_unread
+    override val iconSendingMail: Int = R.drawable.ic_sync
+    override val iconCheckingMail: Int = R.drawable.ic_sync
+    override val iconBackgroundWorkNotification: Int = R.drawable.ic_bolt
+    override val wearIconMarkAsRead: Int = R.drawable.ic_mark_email_read
+    override val wearIconDelete: Int = R.drawable.ic_delete
+    override val wearIconArchive: Int = R.drawable.ic_archive
+    override val wearIconReplyAll: Int = R.drawable.ic_reply
+    override val wearIconMarkAsSpam: Int = R.drawable.ic_report
 
     override val pushChannelName: String
         get() = context.getString(R.string.notification_channel_push_title)

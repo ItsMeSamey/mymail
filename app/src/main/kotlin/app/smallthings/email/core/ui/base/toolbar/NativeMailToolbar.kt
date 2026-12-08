@@ -31,7 +31,6 @@ import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.ToolbarIconAction
@@ -94,7 +93,7 @@ class NativeMailToolbar @JvmOverloads constructor(
     private val titleLabel = label(R.style.TextAppearance_Email_TitleLarge)
     private val subtitleLabel = label(R.style.TextAppearance_Email_TitleMedium)
     private val folderChevron = ImageView(context).apply {
-        setImageDrawable(requireNotNull(ContextCompat.getDrawable(context, Icons.Outlined.ExpandMore)).mutate())
+        setImageDrawable(requireNotNull(ContextCompat.getDrawable(context, R.drawable.ic_expand_more)).mutate())
         scaleType = ImageView.ScaleType.FIT_CENTER
         importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
         visibility = View.GONE

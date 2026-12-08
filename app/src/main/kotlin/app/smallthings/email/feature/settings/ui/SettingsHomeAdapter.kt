@@ -12,7 +12,6 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
@@ -147,15 +146,15 @@ internal class SettingsHomeAdapter(
             if (!same) {
                 val account = accounts.getOrNull(row.account)
                 val (caption, icon) = when (row.action) {
-                    Action.Account -> requireNotNull(account).let { (it.name ?: it.email) to Icons.Outlined.Mail }
-                    Action.MessageList -> caption(R.string.messagelist_preferences, Icons.Outlined.Inbox)
-                    Action.Interactions -> caption(R.string.interaction_preferences, Icons.Outlined.TouchApp)
-                    Action.Storage -> caption(R.string.email_storage_preferences, Icons.Outlined.Save)
-                    Action.Debug -> caption(R.string.debug_preferences, Icons.Outlined.BugReport)
+                    Action.Account -> requireNotNull(account).let { (it.name ?: it.email) to R.drawable.ic_mail }
+                    Action.MessageList -> caption(R.string.messagelist_preferences, R.drawable.ic_inbox)
+                    Action.Interactions -> caption(R.string.interaction_preferences, R.drawable.ic_touch_app)
+                    Action.Storage -> caption(R.string.email_storage_preferences, R.drawable.ic_save)
+                    Action.Debug -> caption(R.string.debug_preferences, R.drawable.ic_bug_report)
                     Action.ConnectedApps -> caption(R.string.mcp_connected_apps, R.drawable.mcp_agent_access_icon)
-                    Action.AddAccount -> caption(R.string.add_account_action, Icons.Outlined.Add)
-                    Action.Export -> caption(R.string.settings_export_title, Icons.Outlined.Upload)
-                    Action.Import -> caption(R.string.settings_import_title, Icons.Outlined.Download)
+                    Action.AddAccount -> caption(R.string.add_account_action, R.drawable.ic_add)
+                    Action.Export -> caption(R.string.settings_export_title, R.drawable.ic_upload)
+                    Action.Import -> caption(R.string.settings_import_title, R.drawable.ic_download)
                     else -> error("Unexpected settings action: ${row.action}")
                 }
                 control.bind(caption, account?.email?.takeIf { account.name != null }, itemView.context.getDrawable(icon)) {

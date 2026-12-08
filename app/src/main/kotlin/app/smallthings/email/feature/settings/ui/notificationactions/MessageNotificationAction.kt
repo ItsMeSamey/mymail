@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.settings.notificationactions
 
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.core.common.notification.NotificationActionTokens
 
@@ -18,32 +17,32 @@ internal enum class MessageNotificationAction(
     Reply(
         token = NotificationActionTokens.REPLY,
         labelRes = R.string.notification_action_reply,
-        iconRes = Icons.Outlined.Reply,
+        iconRes = R.drawable.ic_reply,
     ),
     MarkAsRead(
         token = NotificationActionTokens.MARK_AS_READ,
         labelRes = R.string.notification_action_mark_as_read,
-        iconRes = Icons.Outlined.MarkEmailRead,
+        iconRes = R.drawable.ic_mark_email_read,
     ),
     Delete(
         token = NotificationActionTokens.DELETE,
         labelRes = R.string.notification_action_delete,
-        iconRes = Icons.Outlined.Delete,
+        iconRes = R.drawable.ic_delete,
     ),
     Star(
         token = NotificationActionTokens.STAR,
         labelRes = R.string.notification_action_star,
-        iconRes = Icons.Outlined.Star,
+        iconRes = R.drawable.ic_star,
     ),
     Archive(
         token = NotificationActionTokens.ARCHIVE,
         labelRes = R.string.notification_action_archive,
-        iconRes = Icons.Outlined.Archive,
+        iconRes = R.drawable.ic_archive,
     ),
     Spam(
         token = NotificationActionTokens.SPAM,
         labelRes = R.string.notification_action_spam,
-        iconRes = Icons.Outlined.Report,
+        iconRes = R.drawable.ic_report,
     ),
     ;
 

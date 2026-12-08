@@ -24,7 +24,6 @@ import androidx.core.view.MenuItemCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.findViewTreeLifecycleOwner
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
 import kotlin.math.roundToInt
@@ -169,7 +168,7 @@ class NativeComposerToolbar @JvmOverloads constructor(
         val description = context.getString(androidx.appcompat.R.string.abc_action_menu_overflow_description)
         overflow.contentDescription = description
         TooltipCompat.setTooltipText(overflow, description)
-        overflow.bindGlyph(ContextCompat.getDrawable(context, Icons.Outlined.MoreVert))
+        overflow.bindGlyph(ContextCompat.getDrawable(context, R.drawable.ic_more_vert))
         overflow.bindAction(overflowVisible) { showOverflowMenu() }
     }
 

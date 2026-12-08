@@ -25,7 +25,6 @@ import java.util.function.Supplier;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.LegacyMail;
@@ -398,7 +397,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
             if (senderPhotoSelected) ContactPicture.getContactPictureLoader().setReaderContactPicture(target, boundSender);
             else ContactPicture.getContactPictureLoader().setReaderMonogram(target, boundSender);
         } else {
-            target.setImageResource(Icons.Outlined.AccountCircle);
+            target.setImageResource(R.drawable.ic_account_circle);
         }
     }
 

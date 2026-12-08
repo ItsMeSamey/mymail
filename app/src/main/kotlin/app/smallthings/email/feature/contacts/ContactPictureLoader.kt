@@ -8,7 +8,7 @@ import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeWindowBackdrop
 import androidx.annotation.WorkerThread
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.android.R
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.request.target.Target
@@ -86,8 +86,8 @@ class ContactPictureLoader(
     private fun setContactPicture(imageView: ImageView, contactPictureUri: Uri) {
         Glide.with(imageView.context)
             .load(contactPictureUri)
-            .placeholder(Icons.Outlined.AccountCircle)
-            .error(Icons.Outlined.AccountCircle)
+            .placeholder(R.drawable.ic_account_circle)
+            .error(R.drawable.ic_account_circle)
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .dontAnimate()
             .into(imageView)
@@ -117,7 +117,7 @@ class ContactPictureLoader(
         return Glide.with(context)
             .asBitmap()
             .load(contactPictureUri)
-            .error(Icons.Outlined.AccountCircle)
+            .error(R.drawable.ic_account_circle)
             .diskCacheStrategy(DiskCacheStrategy.NONE)
             .dontAnimate()
             .submit(pictureSizeInPx, pictureSizeInPx)

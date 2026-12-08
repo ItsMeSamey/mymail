@@ -15,7 +15,6 @@ import androidx.activity.OnBackPressedCallback
 import androidx.core.view.updatePadding
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
@@ -115,7 +114,7 @@ class ChooseFolderActivity : BaseActivity() {
     private fun initializeActionBar() {
         val actionBar = supportActionBar ?: error("Action bar missing")
         actionBar.setDisplayHomeAsUpEnabled(true)
-        actionBar.setHomeAsUpIndicator(Icons.Outlined.Close)
+        actionBar.setHomeAsUpIndicator(R.drawable.ic_close)
     }
 
     private fun initializeFolderList() {

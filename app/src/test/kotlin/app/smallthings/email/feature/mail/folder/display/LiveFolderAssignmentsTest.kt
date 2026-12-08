@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.legacy.ui.folder
 
 import app.cash.turbine.test
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.legacy.mailstore.FakeFolderDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.FolderMapper
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
@@ -47,8 +47,8 @@ class LiveFolderAssignmentsTest {
         drawer(account.id).map { rows ->
             rows.filterIsInstance<MailDisplayFolder>().associate { names.displayName(it.folder) to folderIcon(it) }
         }.test {
-            val regular = Icons.Outlined.Folder
-            val trash = Icons.Outlined.Delete
+            val regular = R.drawable.ic_folder
+            val trash = R.drawable.ic_delete
             assertEquals(mapOf(providerFolder.name to trash, userFolder.name to regular), awaitItem())
 
             accounts.updateSync(account.id) { it.copy(isNotifySync = !it.isNotifySync) }

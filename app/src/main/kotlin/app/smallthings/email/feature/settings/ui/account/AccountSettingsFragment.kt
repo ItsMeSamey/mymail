@@ -34,7 +34,6 @@ import androidx.preference.PreferenceScreen
 import androidx.preference.PreferenceViewHolder
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
 import app.smallthings.email.legacy.ui.settings.general.bindNative
 import app.smallthings.email.legacy.ui.settings.general.bindNativePreferenceEdges
@@ -728,7 +727,7 @@ open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDia
         }
         status.isSelectable = failed
         status.summary = if (failed) getString(R.string.message_list_retry) else null
-        if (failed && status.icon == null) status.setIcon(Icons.Outlined.Sync)
+        if (failed && status.icon == null) status.setIcon(R.drawable.ic_sync)
         if (!failed) status.icon = null
         if (title != null) status.setTitle(title)
         status.isVisible = title != null

@@ -44,7 +44,6 @@ import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
 import app.smallthings.email.compat.core.android.common.contact.CachingRepository
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -1725,14 +1724,14 @@ open class MessageHomeActivity :
     private fun lockDrawer(folderRailEligible: Boolean = false) {
         bindFolderRail(folderRailEligible)
         navigationDrawer!!.lock()
-        actionBar.setHomeAsUpIndicator(Icons.Outlined.ArrowBack)
+        actionBar.setHomeAsUpIndicator(R.drawable.ic_arrow_back)
         actionBar.setHomeActionContentDescription(androidx.appcompat.R.string.abc_action_bar_up_description)
     }
 
     private fun unlockDrawer() {
         bindFolderRail(true)
         navigationDrawer!!.unlock()
-        actionBar.setHomeAsUpIndicator(Icons.Outlined.AccountCircle)
+        actionBar.setHomeAsUpIndicator(R.drawable.ic_account_circle)
         actionBar.setHomeActionContentDescription(R.string.mcp_select_account)
     }
 

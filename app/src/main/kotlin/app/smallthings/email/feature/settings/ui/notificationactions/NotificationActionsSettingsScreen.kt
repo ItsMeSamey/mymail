@@ -15,7 +15,6 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons as LegacyIcons
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
@@ -215,7 +214,7 @@ private class NotificationActionsSettingsView(
                 row.minimumHeight = dp(48)
                 row.background = NativeWindowBackdrop.foreground(paragraphColors.surface, context.nativeThemeIsDark())
                 val handle = ImageView(context).apply {
-                    setImageResource(LegacyIcons.Outlined.DragHandle)
+                    setImageResource(R.drawable.ic_drag_handle)
                     scaleType = ImageView.ScaleType.CENTER_INSIDE
                     setColorFilter(paragraphColors.onSurfaceVariant)
                     importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -239,7 +238,7 @@ private class NotificationActionsSettingsView(
         }
 
         private fun arrowButton(pointsUp: Boolean) = ToolbarIconAction(context,
-            context.getDrawable(if (pointsUp) LegacyIcons.Outlined.ExpandLess else LegacyIcons.Outlined.ExpandMore),
+            context.getDrawable(if (pointsUp) R.drawable.ic_expand_less else R.drawable.ic_expand_more),
             "", androidx.appcompat.R.attr.isLightTheme,
         )
 

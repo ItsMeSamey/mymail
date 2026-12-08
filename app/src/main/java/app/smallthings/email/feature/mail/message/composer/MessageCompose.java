@@ -58,7 +58,6 @@ import androidx.core.content.IntentCompat;
 import androidx.core.os.BundleCompat;
 import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentManager;
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import app.smallthings.email.legacy.activity.compose.MessageComposeInAppNotificationFragment;
@@ -2773,7 +2772,7 @@ public class MessageCompose extends BaseActivity implements
             ImageView preview = view.findViewById(R.id.attachment_preview);
             preview.setVisibility(previewVisible ? View.VISIBLE : View.GONE);
             ImageView type = view.findViewById(R.id.attachment_type);
-            type.setImageResource(previewVisible ? Icons.Outlined.Image : R.drawable.ic_draft);
+            type.setImageResource(previewVisible ? R.drawable.ic_image : R.drawable.ic_draft);
             if (previewVisible) {
                 Glide.with(MessageCompose.this)
                         .load(new File(attachment.getFileName()))

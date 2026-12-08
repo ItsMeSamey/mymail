@@ -7,7 +7,7 @@ import android.graphics.drawable.InsetDrawable
 import android.graphics.drawable.LayerDrawable
 import android.util.TypedValue
 import androidx.core.content.ContextCompat
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
+import app.smallthings.email.android.R
 
 private const val PADDING_DP = 8f
 
@@ -16,7 +16,7 @@ private const val PADDING_DP = 8f
  */
 class AccountFallbackImageProvider(private val context: Context) {
     fun getDrawable(color: Int): Drawable {
-        val drawable = ContextCompat.getDrawable(context, Icons.Outlined.Person)
+        val drawable = ContextCompat.getDrawable(context, R.drawable.ic_person)
             ?: error("Error loading drawable")
 
         val inset = TypedValue.applyDimension(

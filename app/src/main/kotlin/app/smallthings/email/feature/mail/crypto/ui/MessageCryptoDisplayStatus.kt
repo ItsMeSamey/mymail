@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.view
 import androidx.annotation.AttrRes
 import androidx.annotation.DrawableRes
 import androidx.annotation.StringRes
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation.CryptoError
 import app.smallthings.email.android.R
@@ -44,29 +43,29 @@ enum class MessageCryptoDisplayStatus(
     LOADING(
         isEnabled = false,
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.NoEncryption,
+        statusIconRes = R.drawable.ic_no_encryption,
     ),
     CANCELLED(
         colorAttr = R.attr.openpgp_black,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_encrypted_unknown,
         descriptionTextRes = R.string.crypto_msg_cancelled,
     ),
     DISABLED(
         isEnabled = false,
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.NoEncryption,
+        statusIconRes = R.drawable.ic_no_encryption,
         titleTextRes = R.string.crypto_msg_title_plaintext,
     ),
     UNENCRYPTED_SIGN_ERROR(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_plaintext,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_error,
     ),
     INCOMPLETE_SIGNED(
         colorAttr = R.attr.openpgp_black,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_plaintext,
         descriptionTextRes = R.string.crypto_msg_incomplete_signed,
     ),
@@ -78,36 +77,36 @@ enum class MessageCryptoDisplayStatus(
     ),
     UNENCRYPTED_SIGN_UNVERIFIED(
         colorAttr = R.attr.openpgp_blue,
-        statusIconRes = Icons.Outlined.CheckCircle,
+        statusIconRes = R.drawable.ic_check_circle,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed_e2e,
     ),
     UNENCRYPTED_SIGN_UNKNOWN(
         colorAttr = R.attr.openpgp_orange,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_unknown,
     ),
     UNENCRYPTED_SIGN_MISMATCH(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_mismatch,
     ),
     UNENCRYPTED_SIGN_EXPIRED(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_expired,
     ),
     UNENCRYPTED_SIGN_REVOKED(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_revoked,
     ),
     UNENCRYPTED_SIGN_INSECURE(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_unencrypted_signed,
         descriptionTextRes = R.string.crypto_msg_unencrypted_sign_insecure,
     ),
@@ -119,12 +118,12 @@ enum class MessageCryptoDisplayStatus(
     ),
     ENCRYPTED_SIGN_UNVERIFIED(
         colorAttr = R.attr.openpgp_green,
-        statusIconRes = Icons.Outlined.Lock,
+        statusIconRes = R.drawable.ic_lock,
         titleTextRes = R.string.crypto_msg_title_encrypted_signed_e2e,
     ),
     ENCRYPTED_SIGN_UNKNOWN(
         colorAttr = R.attr.openpgp_orange,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_encrypted_signed,
         descriptionTextRes = R.string.crypto_msg_encrypted_sign_unknown,
     ),
@@ -178,7 +177,7 @@ enum class MessageCryptoDisplayStatus(
     ),
     INCOMPLETE_ENCRYPTED(
         colorAttr = R.attr.openpgp_black,
-        statusIconRes = Icons.Outlined.Help,
+        statusIconRes = R.drawable.ic_help,
         titleTextRes = R.string.crypto_msg_title_encrypted_unknown,
         descriptionTextRes = R.string.crypto_msg_encrypted_incomplete,
     ),
@@ -196,7 +195,7 @@ enum class MessageCryptoDisplayStatus(
     ),
     UNSUPPORTED_SIGNED(
         colorAttr = R.attr.openpgp_grey,
-        statusIconRes = Icons.Outlined.NoEncryption,
+        statusIconRes = R.drawable.ic_no_encryption,
         titleTextRes = R.string.crypto_msg_title_encrypted_unknown,
         descriptionTextRes = R.string.crypto_msg_unsupported_signed,
     ),

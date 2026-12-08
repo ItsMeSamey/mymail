@@ -6,7 +6,6 @@ import android.view.Menu
 import android.view.View
 import androidx.annotation.DrawableRes
 import androidx.appcompat.view.menu.MenuBuilder
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu
@@ -53,24 +52,24 @@ class NativeReaderMenu(
 
         internal fun replyEntries(context: Context, actions: List<ReplyAction>): List<Entry> = buildList {
             if (ReplyAction.REPLY in actions) {
-                add(Entry(R.id.reply, context.getString(R.string.reply_action), Icons.Outlined.Reply))
+                add(Entry(R.id.reply, context.getString(R.string.reply_action), R.drawable.ic_reply))
             }
             if (ReplyAction.REPLY_ALL in actions) {
-                add(Entry(R.id.reply_all, context.getString(R.string.reply_all_action), Icons.Outlined.ReplyAll))
+                add(Entry(R.id.reply_all, context.getString(R.string.reply_all_action), R.drawable.ic_reply_all))
             }
         }
 
         internal fun forwardEntries(context: Context): List<Entry> = listOf(
-            Entry(R.id.forward, context.getString(R.string.forward_action), Icons.Outlined.Forward),
+            Entry(R.id.forward, context.getString(R.string.forward_action), R.drawable.ic_forward),
             Entry(
                 R.id.forward_as_attachment,
                 context.getString(R.string.forward_as_attachment_action),
-                Icons.Outlined.Attachment,
+                R.drawable.ic_attachment,
             ),
         )
 
         internal fun overflowEntries(context: Context): List<Entry> = listOf(
-            Entry(R.id.edit_as_new_message, context.getString(R.string.edit_as_new_message_action), Icons.Outlined.Edit),
+            Entry(R.id.edit_as_new_message, context.getString(R.string.edit_as_new_message_action), R.drawable.ic_edit),
             Entry(R.id.share, context.getString(R.string.send_alternate_action), R.drawable.ic_share),
         )
     }

@@ -13,7 +13,6 @@ import androidx.recyclerview.widget.ItemTouchHelper
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
@@ -72,7 +71,7 @@ class SettingsListFragment : Fragment(R.layout.fragment_settings_list) {
         override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
             if (adapter.toolbarAction != Action.Search) return
             menu.add(Menu.NONE, R.id.search, Menu.NONE, R.string.search_action)
-                .setIcon(Icons.Outlined.Search)
+                .setIcon(R.drawable.ic_search)
                 .setShowAsAction(MenuItem.SHOW_AS_ACTION_IF_ROOM)
         }
 

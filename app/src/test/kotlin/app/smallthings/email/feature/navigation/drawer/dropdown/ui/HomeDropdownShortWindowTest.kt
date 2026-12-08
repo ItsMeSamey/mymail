@@ -20,7 +20,6 @@ import app.smallthings.email.android.R
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
-import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import java.time.Duration
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -210,9 +209,9 @@ class HomeDropdownShortWindowTest {
                 chooser.show(MailChoiceValues("Folders", 0, listOf(0, 1)) {
                     if (it == 0) "Personal correspondence" else "Archive"
                 }, MailChoiceRows(minimumWidthDp = 280, optionContent = { _, previous ->
-                    context.homeOptionContent(previous?.leading ?: context.homeOptionIcon(Icons.Outlined.Inbox),
+                    context.homeOptionContent(previous?.leading ?: context.homeOptionIcon(R.drawable.ic_inbox),
                         123, 2, previous)
-                }, footer = ChoiceAction("Manage folders", { context.homeOptionIcon(Icons.Outlined.Folder) }) {
+                }, footer = ChoiceAction("Manage folders", { context.homeOptionIcon(R.drawable.ic_folder) }) {
                     commands++
                 }), onTerminal = {}) { error("Opening and tapping the command must not commit a folder") }
                 assertThat(chooser.isShowing, "Large fonts must still allow the two choice and command surfaces to open").isTrue()
