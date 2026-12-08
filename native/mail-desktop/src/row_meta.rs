@@ -2,6 +2,7 @@
 //! milliseconds; each host formats them in its own locale and time zone.
 use super::{list_title, MessageRow};
 use smallthingz_native_ui::mail::inbox_row as sdk;
+use std::borrow::Cow;
 
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct RowMeta {
@@ -14,7 +15,7 @@ pub struct RowMeta {
 }
 
 pub(crate) struct InboxPresentation<'a> {
-    pub(crate) subject: &'a str,
+    pub(crate) subject: Cow<'a, str>,
     pub(crate) sender: &'a str,
     pub(crate) separator: &'static str,
     pub(crate) excerpt: &'a str,
@@ -31,10 +32,33 @@ impl<'a> InboxPresentation<'a> {
     }
 }
 
+fn single_line_subject(raw: &str) -> Cow<'_, str> {
+    let line_break = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
+    if !raw.contains(line_break) { return Cow::Borrowed(raw); }
+
+    // Fold each control run to a space unless adjacent whitespace already
+    // separates the text. Preserve ordinary spacing, including at the edges.
+    let mut inline = String::with_capacity(raw.len());
+    let mut pending = false;
+    for c in raw.chars() {
+        if line_break(c) { pending = true; continue; }
+        if pending && !c.is_whitespace() && !inline.ends_with(char::is_whitespace) {
+            inline.push(' ');
+        }
+        pending = false;
+        inline.push(c);
+    }
+    if pending && !inline.ends_with(char::is_whitespace) { inline.push(' '); }
+    Cow::Owned(inline)
+}
+
 impl MessageRow {
+    pub(crate) fn display_subject<'a>(&'a self, no_subject: &'a str) -> Cow<'a, str> {
+        if self.1.is_empty() { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) }
+    }
+
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, selected: bool) -> InboxPresentation<'a> {
         let meta = &self.2;
-        let subject = self.1.trim();
         let sender = meta.sender.trim();
         let sender = if sender.is_empty() { meta.address.trim() } else { sender };
         let excerpt = meta.preview.trim();
@@ -42,14 +66,14 @@ impl MessageRow {
         if meta.read != Some(false) { flags |= sdk::READ; }
         if selected { flags |= sdk::SELECTED; }
         if meta.starred == Some(true) { flags |= sdk::STARRED; }
-        if !subject.is_empty() { flags |= sdk::HAS_SUBJECT; }
+        if !self.1.is_empty() { flags |= sdk::HAS_SUBJECT; }
         if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
         // Desktop uses the subject-first layout and Mail's default two preview lines.
         let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, 2);
         let plan = projection as u32;
         let append = plan & sdk::APPEND_EXCERPT != 0;
         InboxPresentation {
-            subject: if plan & sdk::NO_SUBJECT != 0 { no_subject } else { subject },
+            subject: if plan & sdk::NO_SUBJECT != 0 { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) },
             sender,
             separator: if append { " – " } else { "" },
             excerpt: if append { excerpt } else { "" },
@@ -165,7 +189,7 @@ mod tests {
             ("", " excerpt ", ("", " – ", "excerpt")),
             ("", "", ("", "", "")),
         ] {
-            let row = MessageRow(1, " ".into(), RowMeta {
+            let row = MessageRow(1, String::new(), RowMeta {
                 sender: " ".into(), address: address.into(), preview: preview.into(), ..RowMeta::default()
             });
             let view = row.inbox_presentation("Aucun objet", false);

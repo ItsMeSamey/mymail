@@ -5,6 +5,7 @@ use mail_reader_document::ReaderDocument;
 mod body_decode;
 mod reader;
 mod reader_load;
+mod reader_navigation;
 mod reply;
 mod reader_envelope;
 mod catalog;

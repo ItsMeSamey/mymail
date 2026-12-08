@@ -2,6 +2,42 @@ use super::{MessageCursor, PageRequest, Store};
 use crate::tests::Fixture;
 
 #[test]
+fn bounded_subject_preserves_presence_and_source_in_each_database_encoding() {
+    use smallthingz_native_ui::mail::inbox_row::NO_SUBJECT;
+    for init in [
+        c"PRAGMA encoding='UTF-8'; CREATE TABLE marker(id)",
+        c"PRAGMA encoding='UTF-16le'; CREATE TABLE marker(id)",
+        c"PRAGMA encoding='UTF-16be'; CREATE TABLE marker(id)",
+    ] {
+        let fixture = Fixture::new();
+        fixture.exec(init);
+        fixture.populate();
+        fixture.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty) VALUES
+            (20,1,NULL,0,0),(21,1,'',0,0),(22,1,'  '||char(160),0,0),
+            (23,1,'  Pad  '||char(13,10,9)||'words  here ',0,0),
+            (24,1,char(0)||'A'||char(0)||'B'||char(8232,8233),0,0),
+            (25,1,char(13,10),0,0),(26,1,'Aucun objet',0,0),
+            (27,1,replace(hex(zeroblob(512)),'0','📨')||'tail',0,0),
+            (28,1,printf('%1024s','')||'tail',0,0)");
+        let rows = Store::open(&fixture.path()).unwrap().message_page(1, PageRequest::Newest).unwrap().rows;
+        let astral = "📨".repeat(1024);
+        let spaces = " ".repeat(1024);
+        for (id, raw, shown) in [
+            (20, "", "Aucun objet"), (21, "", "Aucun objet"), (22, "  \u{a0}", "  \u{a0}"),
+            (23, "  Pad  \r\n\twords  here ", "  Pad  words  here "),
+            (24, "\0A\0B\u{2028}\u{2029}", " A B "), (25, "\r\n", " "), (26, "Aucun objet", "Aucun objet"),
+            (27, astral.as_str(), astral.as_str()), (28, spaces.as_str(), spaces.as_str()),
+        ] {
+            let row = rows.iter().find(|r| r.0 == id).unwrap();
+            assert_eq!(row.1, raw);
+            let title = row.inbox_presentation("Aucun objet", false);
+            assert_eq!(title.subject, shown);
+            assert_eq!(title.plan & NO_SUBJECT != 0, raw.is_empty());
+        }
+    }
+}
+
+#[test]
 fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
     let fixture = Fixture::new();
     let source = fixture.path().with_file_name("maildir");

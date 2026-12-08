@@ -71,6 +71,8 @@ unsafe extern "C" {
 pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+/// Message ID, bounded source subject, and row metadata. Localized and
+/// single-line captions belong to the presentation, never to the source key.
 pub struct MessageRow(pub i64, pub String, pub RowMeta);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -134,7 +136,7 @@ impl Statement<'_> {
             (sqlite3_column_type(self.raw, 2) != 5).then(|| sqlite3_column_int64(self.raw, 2))
         };
         let key = MessageCursor { date, id };
-        let title = list_title(self.bytes(1)?);
+        let subject = source_subject(self.bytes(1)?);
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
         };
@@ -142,7 +144,7 @@ impl Statement<'_> {
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
         let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, self.bytes(5)?, date, flag(6), flag(7));
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
-        Ok((key, MessageRow(id, title, meta)))
+        Ok((key, MessageRow(id, subject, meta)))
     }
     fn string(&self, col: c_int) -> Result<String> {
         String::from_utf8(self.bytes(col)?.to_vec()).map_err(|_| "Unsupported text encoding.".into())
@@ -348,7 +350,11 @@ impl Store {
             PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(c.id), c.id],
         };
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
-        sql.push_str("SELECT m.id,substr(m.subject,1,1024),m.date");
+        // TEXT substr stops at a NUL. Take a bounded prefix in the database's
+        // encoding, then decode it as text so a NUL cannot hide the rest.
+        sql.push_str("SELECT m.id,CASE typeof(m.subject) WHEN 'text' THEN
+            CAST(substr(CAST(m.subject AS BLOB),1,4096) AS TEXT)
+            ELSE substr(m.subject,1,1024) END,m.date");
         for (bit, expression) in [
             (1, ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"), (2,",substr(m.preview,1,256)"),
             (4,",substr(m.preview_type,1,32)"), (8,",m.read"), (16,",m.flagged"),
@@ -405,8 +411,16 @@ impl Store {
     }
 }
 
-// List entries must stay single-line even for folded subjects. A damaged title
-// should not discard an otherwise readable mailbox.
+fn source_subject(bytes: &[u8]) -> String {
+    // 4096 bytes hold the first 1024 scalar values in UTF-8 or UTF-16.
+    let subject = String::from_utf8_lossy(bytes);
+    if subject.len() > 1024 {
+        if let Some((end, _)) = subject.char_indices().nth(1024) { return subject[..end].to_owned(); }
+    }
+    subject.into_owned()
+}
+
+// Folder names, participant labels and preview text remain single-line.
 fn list_title(bytes: &[u8]) -> String {
     let value = String::from_utf8_lossy(bytes);
     if value.trim().is_empty() { return String::new(); }

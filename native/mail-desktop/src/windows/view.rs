@@ -429,9 +429,8 @@ impl View {
                 .message_id
                 .and_then(|id| self.app.messages.iter().position(|row| row.0 == id));
             let row = selected.map(|index| &self.app.messages[index]);
-            let subject = row.map_or("", |r| {
-                if r.1.is_empty() { self.labels.no_subject } else { r.1.as_str() }
-            });
+            let heading = row.map(|r| r.display_subject(self.labels.no_subject));
+            let subject = heading.as_deref().unwrap_or("");
             let sender =
                 row.map(|r| smallthingz_native_ui::mail::desktop_details::compact_sender(&r.2.sender, &r.2.address));
             let sender = sender.as_deref().unwrap_or("");
@@ -675,7 +674,11 @@ impl View {
             return false;
         }
         self.single = SinglePane::Feed;
-        // Back preserves selection. Retire activations queued during the previous visit.
+        // Wide-list browsing can move the native selection away from the open reader.
+        if let Some(index) = self.app.messages.iter().position(|row| Some(row.0) == self.app.message_id) {
+            SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+        }
+        // Retire activations queued during the previous visit.
         if let Err(error) = feed_input::bind(self.feed) { self.error = Some(error); }
         self.layout();
         self.focus();
@@ -695,6 +698,23 @@ impl View {
             self.refresh_reader();
         }
         self.layout();
+    }
+    pub(super) unsafe fn adjacent(&mut self, focus: Hwnd, step: crate::reader_navigation::Step, arrow: bool) -> bool {
+        let body = self.reader.hwnd();
+        // Horizontal arrows in an EDIT/RichEdit belong to its native text caret.
+        if self.split || self.single != SinglePane::Reader
+            || (focus != self.back_btn && (arrow || focus != body))
+        {
+            return false;
+        }
+        let (mut start, mut end) = (0u32, 0u32);
+        SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
+        if start != end { return false; }
+        let Some(index) = self.app.adjacent_row(step) else { return false };
+        let id = self.app.messages[index].0;
+        SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+        self.request_reader(id);
+        true
     }
     unsafe fn select_message(&mut self, index: usize) {
         let Some(id) = self.app.messages.get(index).map(|r| r.0) else {

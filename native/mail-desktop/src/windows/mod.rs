@@ -62,6 +62,9 @@ pub(crate) use service::wake;
 
 #[link(name = "user32")]
 extern "system" {
+    fn GetKeyState(key: i32) -> i16;
+    fn GetCapture() -> Hwnd;
+    fn IsChild(parent: Hwnd, child: Hwnd) -> i32;
     fn LoadIconW(instance: isize, id: *const u16) -> isize;
     fn LoadAcceleratorsW(instance: isize, id: *const u16) -> isize;
     fn TranslateAcceleratorW(window: Hwnd, table: isize, msg: *const Msg) -> i32;
@@ -142,12 +145,8 @@ pub fn run(app: App) -> Result<(), String> {
                         if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
                             continue;
                         }
-                        if msg.message == WM_KEYDOWN && msg.w_param == 0x1b {
-                            if let Some(v) = slot.view.borrow_mut().as_mut() {
-                                if v.back() {
-                                    continue;
-                                }
-                            }
+                        if dispatch_back(&slot, window, &msg) || dispatch_adjacent(&slot, &msg) {
+                            continue;
                         }
                         if IsDialogMessageW(window, &mut msg) == 0 {
                             TranslateMessage(&msg);
@@ -163,6 +162,36 @@ pub fn run(app: App) -> Result<(), String> {
         UnregisterClassW(class.as_ptr(), instance);
         result
     }
+}
+
+unsafe fn modified_key() -> bool {
+    [0x10, 0x11, 0x12, 0x5b, 0x5c].iter().any(|&key| GetKeyState(key) < 0)
+}
+
+unsafe fn dispatch_adjacent(slot: &Slot, msg: &Msg) -> bool {
+    use crate::reader_navigation::Step;
+    // WM_CHAR contains the character produced by the current keyboard layout.
+    let step = match (msg.message, msg.w_param) {
+        (WM_KEYDOWN, 0x25) => Step::Previous,
+        (WM_KEYDOWN, 0x27) => Step::Next,
+        (0x0102, value) => match u32::try_from(value).ok().and_then(Step::letter) {
+            Some(step) => step, None => return false,
+        },
+        _ => return false,
+    };
+    if modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
+    slot.view.borrow_mut().as_mut().is_some_and(|view|
+        view.adjacent(msg.hwnd, step, msg.message == WM_KEYDOWN))
+}
+
+unsafe fn dispatch_back(slot: &Slot, window: Hwnd, msg: &Msg) -> bool {
+    if msg.message != WM_KEYDOWN || msg.w_param != 0x1b
+        || (msg.hwnd != window && IsChild(window, msg.hwnd) == 0)
+        || modified_key()
+    {
+        return false;
+    }
+    slot.view.borrow_mut().as_mut().is_some_and(|view| view.back())
 }
 
 unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> isize {

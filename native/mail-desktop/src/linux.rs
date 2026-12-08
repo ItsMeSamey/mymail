@@ -8,6 +8,7 @@ mod gtk;
 mod inbox_row;
 mod inline_cids;
 mod pane_prefs;
+mod reader_back;
 mod reader_details;
 mod reply_button;
 mod reader_link_hit;
@@ -207,6 +208,18 @@ impl Window {
         }
         true
     }
+    unsafe fn open_row(&self, index: usize) -> bool {
+        if self.publishing.get() { return false; }
+        let Some(id) = self.app.borrow().messages.get(index).map(|row| row.0) else { return false };
+        let row = gtk_list_box_get_row_at_index(self.feed, index as i32);
+        if row.is_null() || !self.request_reader(id) { return false; }
+        gtk_list_box_select_row(self.feed, row);
+        self.mark_open(index as i32);
+        self.single.set(SinglePane::Reader);
+        self.publish_body();
+        gtk_label_select_region(self.title, 0, 0);
+        true
+    }
     unsafe fn refresh_loaded(&self) {
         self.inline_cids.retire();
         self.async_reader.cancel();
@@ -332,8 +345,8 @@ impl Window {
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
-                    .map(|r| if r.1.is_empty() { captions::no_subject() } else { r.1.as_str() });
-                if let Some(subject) = subject {
+                    .map(|r| r.display_subject(captions::no_subject()));
+                if let Some(subject) = subject.as_deref() {
                     let subject = cstring(subject);
                     // Async body publication must not reset a deliberate heading selection.
                     if CStr::from_ptr(gtk_label_get_text(self.title)) != subject.as_c_str() {
@@ -500,27 +513,9 @@ unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void)
 unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
-        if s.publishing.get() {
-            return;
-        }
-        let idx = gtk_list_box_row_get_index(row);
-        if idx < 0 {
-            return;
-        }
-        let selected = s.app.borrow().messages.get(idx as usize).map(|x| x.0);
-        if let Some(id) = selected {
-            if !s.request_reader(id) {
-                return;
-            }
-            s.mark_open(idx);
-            s.single.set(SinglePane::Reader);
-            s.publish_body();
-            // A newly opened message must not inherit a previous heading selection.
-            // Subsequent native Tab focus, drag selection and copy stay unchanged.
-            gtk_label_select_region(s.title, 0, 0);
-            if s.viewport.get().is_some_and(|v| !v.uses_split()) {
-                gtk_widget_grab_focus(s.back);
-            }
+        let Ok(index) = usize::try_from(gtk_list_box_row_get_index(row)) else { return };
+        if s.open_row(index) && s.viewport.get().is_some_and(|v| !v.uses_split()) {
+            gtk_widget_grab_focus(s.back);
         }
     }
 }
@@ -537,6 +532,7 @@ unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
         if let Some(idx) = idx {
             let row = gtk_list_box_get_row_at_index(s.feed, idx as i32);
             if !row.is_null() {
+                gtk_list_box_select_row(s.feed, row);
                 gtk_widget_grab_focus(row);
             }
         }
@@ -646,6 +642,7 @@ pub(super) fn run(app: App) -> Result<(), String> {
             message_chosen as *const (),
             data,
         );
+        reader_back::connect(root, data);
         connect(state.back, c"clicked", back_clicked as *const (), data);
         state.publish();
         gtk_widget_show_all(root);

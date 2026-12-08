@@ -173,7 +173,7 @@ impl Rows {
                 let (spoken_sender, spoken_excerpt) = presentation.spoken_summary();
                 let start = self.text.len();
                 if presentation.plan & sdk::NO_SUBJECT == 0 {
-                    append_inline(&mut self.text, presentation.subject);
+                    self.text.extend(presentation.subject.encode_utf16());
                 }
                 let subject_end = mark(&self.text)?;
                 append_inline(&mut self.text, presentation.sender);

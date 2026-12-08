@@ -191,8 +191,8 @@ fn unreadable_row_label_does_not_hide_a_folder_or_other_messages() {
             (23,1,'Folded' || char(13,10,9) || 'subject',0,0,1700000004,NULL,NULL);");
     let s = super::store::Store::open(&f.path()).unwrap();
     assert_eq!(s.folders().unwrap(),[(1,"Inbox".into()),(2,"Unnamed folder".into())]);
-    assert_eq!(s.messages(1).unwrap(),[(23,"Folded subject".into()),(21,"Ω�".into()),
-        (22,String::new()),(10,"Fixture subject".into())]);
+    assert_eq!(s.messages(1).unwrap(),[(23,"Folded\r\n\tsubject".into()),(21,"Ω�".into()),
+        (22,"  ".into()),(10,"Fixture subject".into())]);
 }
 
 #[test]
@@ -217,6 +217,20 @@ fn missing_and_literal_subjects_remain_distinct_across_reader_reload_and_reply()
     let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
     assert_eq!(draft.fields().subject, "Re: (No subject)");
     assert_eq!(draft.fields().to, "sender@example.invalid");
+
+    f.exec(c"UPDATE messages SET subject='A B' WHERE id=10;");
+    app.reload();
+    app.select_message(10);
+    let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+    assert_eq!(app.messages[0].display_subject("missing"), "A B");
+    f.exec(c"UPDATE messages SET subject='A'||char(13,10,9)||'B' WHERE id=10;");
+    assert!(app.reply_draft(&offer).is_none());
+    app.reload();
+    assert_eq!(app.messages[0].display_subject("missing"), "A B");
+    assert!(app.body_text().is_empty());
+    app.select_message(10);
+    assert_eq!(app.body_text(), "Fixture body.");
+    assert!(app.drawn_reply().is_none());
 }
 
 #[test]

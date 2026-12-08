@@ -413,7 +413,8 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         UPDATE messages SET subject=NULL, date=NULL,
             sender_list='sender@example.invalid;' || char(1) || 'Sender' WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list) VALUES
-            (9,1,'(No subject)',0,0,NULL), (8,1,NULL,0,0,'(No subject)');");
+            (9,1,'(No subject)',0,0,NULL), (8,1,NULL,0,0,'(No subject)'),
+            (7,1,'  '||char(160),0,0,NULL), (6,1,'  Fold'||char(0,13,10,9)||'body ',0,0,NULL);");
     let app = App::open(&fixture.path());
     unsafe {
         let window = Window::new(app);
@@ -434,6 +435,11 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         assert_eq!(name(0), format!("{french}, Sender"));
         assert_eq!(name(1), "(No subject)");
         assert_eq!(name(2), format!("{french}, (No subject)"));
+        for (index, expected) in [(3, "  \u{a0}"), (4, "  Fold body ")] {
+            assert_eq!(name(index), expected);
+            let cache = window.slot.rows.borrow();
+            assert_eq!(String::from_utf16(cache.paint_row(index).subject).unwrap(), expected);
+        }
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
         window.consume_open();
@@ -446,12 +452,14 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         assert!(window.text(READER).contains("Fixture body."));
 
         apply_language("fr");
-        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
-        SendMessageW(feed, LB_SETCURSEL, 1, 0);
-        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
-        window.consume_open();
-        assert!(window.visible(SENDER) && !window.visible(SUBJECT));
-        assert_eq!(window.text(SENDER), "(No subject)");
+        for (index, expected) in [(1, "(No subject)"), (3, "  \u{a0}"), (4, "  Fold body ")] {
+            SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+            SendMessageW(feed, LB_SETCURSEL, index, 0);
+            SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+            window.consume_open();
+            assert!(window.visible(SENDER) && !window.visible(SUBJECT));
+            assert_eq!(window.text(SENDER), expected);
+        }
     }
 }
 
@@ -877,4 +885,78 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert_eq!(window.text(STATUS), "This folder is empty.");
     }
     println!("{PROOF}");
+}
+
+#[test]
+fn compact_back_restores_the_open_message_after_split_browsing() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second row',0,0,1000,NULL,NULL);");
+    unsafe {
+        let window = Window::new(App::open(&fixture.path()));
+        let resize = |width: u32| {
+            let width = (width * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640,
+                SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        };
+        resize(2200);
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        let escape = Msg { hwnd: window.item(READER), message: WM_KEYDOWN, w_param: 0x1b,
+            ..Default::default() };
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+        resize(320);
+        assert!(window.visible(BACK));
+        assert!(!super::dispatch_back(&window.slot, window.hwnd,
+            &Msg { hwnd: 0, ..escape }));
+        assert!(super::dispatch_back(&window.slot, window.hwnd, &escape));
+        assert!(window.visible(FEED) && !window.visible(BACK));
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+    }
+}
+
+#[test]
+fn compact_reader_moves_inside_the_page_without_stealing_text_selection() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second row',0,0,1000,NULL,NULL);");
+    unsafe {
+        let window = Window::new(App::open(&fixture.path()));
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        let body = window.item(READER);
+        let back = window.item(BACK);
+        let send = |hwnd, message, w_param| super::dispatch_adjacent(&window.slot,
+            &Msg { hwnd, message, w_param, ..Default::default() });
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        window.await_body("Fixture body.");
+        SetFocus(body);
+        assert!(!send(body, 0x0102, b'p' as usize)); // first row
+        assert!(!send(body, WM_KEYDOWN, 0x27)); // the native text caret owns Right
+        SendMessageW(body, 0x00b1, 0, 3); // EM_SETSEL
+        assert!(!send(body, 0x0102, b'n' as usize));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+        SendMessageW(body, 0x00b1, 0, 0);
+        assert!(send(body, 0x0102, b'k' as usize));
+        assert_eq!(GetFocus(), body);
+        assert_eq!(window.text(SENDER), "Second row");
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        assert!(!send(body, 0x0102, b'n' as usize)); // final row
+        SetFocus(back);
+        assert!(send(back, WM_KEYDOWN, 0x25));
+        assert_eq!(GetFocus(), back);
+        assert_eq!(window.text(SENDER), "Fixture subject");
+        assert!(send(back, WM_KEYDOWN, 0x27));
+        assert!(!send(back, 0x0102, b'J' as usize));
+        assert!(send(back, 0x0102, b'j' as usize));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+    }
 }

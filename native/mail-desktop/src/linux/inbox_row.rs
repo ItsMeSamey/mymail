@@ -127,7 +127,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         gtk_container_add(item, content);
         let headline = gtk_box_new(0, 6);
         gtk_box_pack_start(content, headline, 0, 0, 0);
-        let subject_text = cstring(presented.subject);
+        let subject_text = cstring(&presented.subject);
         let title_widget = label(&subject_text, false);
         gtk_box_pack_start(headline, title_widget, 1, 1, 0);
         if unread {
@@ -190,7 +190,9 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
     f.populate();
     f.exec(c"UPDATE messages SET subject=NULL WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
-        VALUES(12,1,'(No subject)',0,0,1000);");
+        VALUES(12,1,'(No subject)',0,0,1000),
+              (13,1,'  '||char(160),0,0,999),
+              (14,1,'  Fold'||char(0,13,10,9)||'body ',0,0,998);");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -212,6 +214,12 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         assert_ne!(fallback, "(No subject)");
         assert_eq!(spoken(first).to_bytes(), fallback.as_bytes());
         assert_eq!(spoken(second()), c"(No subject)");
+        for (index, expected) in [(2, c"  \u{a0}"), (3, c"  Fold body ")] {
+            let row = gtk_list_box_get_row_at_index(feed, index);
+            assert_eq!(spoken(row), expected);
+            message_chosen(feed, row, data);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), expected);
+        }
         message_chosen(feed, first, data);
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)).to_bytes(), fallback.as_bytes());
         // Hold each row across rebuild so its address cannot be recycled.
