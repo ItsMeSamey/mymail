@@ -277,7 +277,11 @@ class GetSpecialFolderOptionsTest {
             type = FolderType.REGULAR,
         )
 
+        val INBOX_FOLDER = RemoteFolder(FolderServerId("INBOX"), "Z Inbox", FolderType.INBOX)
+        val OUTBOX_FOLDER = RemoteFolder(FolderServerId("Outbox"), "Outbox", FolderType.OUTBOX)
+
         val FOLDERS = listOf(
+            OUTBOX_FOLDER,
             ARCHIVE_FOLDER_1,
             DRAFTS_FOLDER_1,
             SENT_FOLDER_1,
@@ -285,18 +289,21 @@ class GetSpecialFolderOptionsTest {
             TRASH_FOLDER_1,
             REGULAR_FOLDER_1,
             REGULAR_FOLDER_2,
+            INBOX_FOLDER,
         )
 
         fun getArrayOfFolders(defaultSpecialFolderOption: SpecialFolderOption?): Array<SpecialFolderOption> {
             return listOfNotNull(
                 defaultSpecialFolderOption,
                 SpecialFolderOption.None(),
+                SpecialFolderOption.Special(remoteFolder = INBOX_FOLDER),
                 SpecialFolderOption.Special(
                     remoteFolder = ARCHIVE_FOLDER_1,
                 ),
                 SpecialFolderOption.Special(
                     remoteFolder = DRAFTS_FOLDER_1,
                 ),
+                SpecialFolderOption.Special(remoteFolder = OUTBOX_FOLDER),
                 SpecialFolderOption.Regular(REGULAR_FOLDER_1),
                 SpecialFolderOption.Regular(REGULAR_FOLDER_2),
                 SpecialFolderOption.Special(

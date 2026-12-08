@@ -41,10 +41,17 @@ class GetSpecialFolderOptions(
 
             if (!operation.isCurrent()) throw superseded()
             val automatic = FolderRoleBackend.preview(remoteFolders) { ProviderRole.from(it.type) }
-            val options = remoteFolders.map { getFolderByType(it) }
+            val options = remoteFolders.map { folder ->
+                if (folder.type == FolderType.REGULAR) {
+                    SpecialFolderOption.Regular(folder)
+                } else {
+                    SpecialFolderOption.Special(remoteFolder = folder)
+                }
+            }
             fun choices(role: ProviderRole): List<SpecialFolderOption> {
-                val suggested = automatic[role.type]?.let { getFolderByType(it, isAutomatic = true) }
-                    ?: SpecialFolderOption.None(isAutomatic = true)
+                val suggested = automatic[role.type]?.let { folder ->
+                    SpecialFolderOption.Special(isAutomatic = true, remoteFolder = folder)
+                } ?: SpecialFolderOption.None(isAutomatic = true)
                 return listOf(suggested, SpecialFolderOption.None()) + options
             }
             SpecialFolderOptions(
@@ -58,22 +65,4 @@ class GetSpecialFolderOptions(
     }
 
     private fun superseded() = FolderFetcherException(IOException("Account setup changed; retry fetching folders"))
-
-    private fun getFolderByType(
-        remoteFolder: RemoteFolder,
-        isAutomatic: Boolean = false,
-    ): SpecialFolderOption {
-        return when (remoteFolder.type) {
-            FolderType.INBOX,
-            FolderType.OUTBOX,
-            FolderType.ARCHIVE,
-            FolderType.DRAFTS,
-            FolderType.SENT,
-            FolderType.SPAM,
-            FolderType.TRASH,
-            -> SpecialFolderOption.Special(isAutomatic, remoteFolder)
-
-            FolderType.REGULAR -> SpecialFolderOption.Regular(remoteFolder)
-        }
-    }
 }
