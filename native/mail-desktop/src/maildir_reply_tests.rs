@@ -125,6 +125,24 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
 }
 
 #[test]
+fn localized_imported_subject_reaches_reader_and_unsent_reply() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let original = register(&profile).join("localized");
+    let wire = message("=?utf-8*de?Q?=C3?=\r\n\t=?UTF-8*de?Q?=9Cberblick?=",
+        "From: Writer <writer@example.invalid>\r\n", "Body.");
+    fs::write(&original, wire.as_bytes()).unwrap();
+    refresh(&profile, 1, 0, 0);
+    let mut app = App::open(&profile);
+    select(&mut app, "Überblick");
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().subject, "Re: Überblick");
+    assert_eq!(draft.fields().to, "writer@example.invalid");
+    assert!(draft.key().is_none() && !draft.is_dirty());
+    assert_eq!(fs::read(original).unwrap(), wire.as_bytes());
+}
+
+#[test]
 fn maildir_reply_revalidates_after_same_key_replacement_and_removal() {
     let fixture = Fixture::new();
     let profile = fixture.path();

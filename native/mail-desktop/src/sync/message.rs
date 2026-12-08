@@ -182,13 +182,20 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
 #[derive(Clone, Copy)]
 enum WordField { Display, Author }
 
-fn encoded_word(token: &str, field: WordField) -> Option<String> {
+/// The transfer grammar stays strict for imported headers. Display may interpret
+/// the RFC 2231 language suffix; this does not expand reply-address authority.
+struct EncodedWord<'a> {
+    label: &'a str,
+    encoding: &'a str,
+    bytes: Cow<'a, [u8]>,
+}
+
+fn encoded_word(token: &str, field: WordField) -> Option<EncodedWord<'_>> {
     let mut fields = token.strip_prefix("=?")?.strip_suffix("?=")?.splitn(3, '?');
-    let (label, encoding, raw) = (fields.next()?, fields.next()?, fields.next()?.as_bytes());
-    // Display-only fields retain malformed words literally. Author decoding also governs
-    // reply eligibility; retain its existing charset and empty-word handling.
-    if matches!(field, WordField::Display) && (label.is_empty() || raw.is_empty()) {
-        return None;
+    let (mut label, encoding, raw) = (fields.next()?, fields.next()?, fields.next()?.as_bytes());
+    if matches!(field, WordField::Display) {
+        label = label.split_once('*').map_or(label, |(charset, _)| charset);
+        if label.is_empty() || raw.is_empty() { return None; }
     }
     let bytes = if encoding.eq_ignore_ascii_case("b") {
         Cow::Owned(base64(raw, Base64Padding::Required).ok()?)
@@ -197,7 +204,37 @@ fn encoded_word(token: &str, field: WordField) -> Option<String> {
     } else {
         return None;
     };
-    charset(&bytes, label, CharsetField::Word(field))
+    Some(EncodedWord { label, encoding, bytes })
+}
+
+// As in Android's MIME reader, adjacent words can split a UTF-8 scalar.
+// Consume a continuation only when the complete run decodes. On failure
+// the caller keeps the original word and separators and processes its neighbour.
+fn word_text<'a>(word: EncodedWord<'_>, mut tail: &'a str, field: WordField) -> Option<(String, &'a str)> {
+    if matches!(field, WordField::Display)
+        && (word.label.eq_ignore_ascii_case("utf-8") || word.label.eq_ignore_ascii_case("utf8"))
+    {
+        if let Err(err) = std::str::from_utf8(&word.bytes) {
+            if err.error_len().is_some() { return None; }
+            let mut bytes = word.bytes.into_owned();
+            let mut valid = err.valid_up_to();
+            loop {
+                let next = tail.trim_start_matches([' ', '\t']);
+                let end = next.find([' ', '\t']).unwrap_or(next.len());
+                let more = encoded_word(&next[..end], field)?;
+                if !more.label.eq_ignore_ascii_case(word.label) || !more.encoding.eq_ignore_ascii_case(word.encoding)
+                    || more.bytes.is_empty() { return None; }
+                bytes.extend_from_slice(&more.bytes);
+                tail = &next[end..];
+                match std::str::from_utf8(&bytes[valid..]) {
+                    Ok(_) => return Some((charset(&bytes, word.label, CharsetField::Word(field))?, tail)),
+                    Err(e) if e.error_len().is_none() => valid += e.valid_up_to(),
+                    Err(_) => return None,
+                }
+            }
+        }
+    }
+    Some((charset(&word.bytes, word.label, CharsetField::Word(field))?, tail))
 }
 
 fn decode_words(mut remaining: &str, field: WordField) -> String {
@@ -207,18 +244,18 @@ fn decode_words(mut remaining: &str, field: WordField) -> String {
         let words = remaining.trim_start_matches([' ', '\t']);
         let whitespace = &remaining[..remaining.len() - words.len()];
         let end = words.find([' ', '\t']).unwrap_or(words.len());
-        if let Some(decoded) = encoded_word(&words[..end], field) {
-            if !previous_encoded {
-                output.push_str(whitespace);
-            }
+        let (token, tail) = words.split_at(end);
+        if let Some((decoded, next)) = encoded_word(token, field).and_then(|word| word_text(word, tail, field)) {
+            if !previous_encoded { output.push_str(whitespace); }
             output.push_str(&decoded);
             previous_encoded = true;
+            remaining = next;
         } else {
             output.push_str(whitespace);
-            output.push_str(&words[..end]);
+            output.push_str(token);
             previous_encoded = false;
+            remaining = tail;
         }
-        remaining = &words[end..];
     }
     output
 }

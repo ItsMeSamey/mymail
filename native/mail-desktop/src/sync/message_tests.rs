@@ -18,6 +18,34 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
+fn inbox_titles_join_split_utf8_without_changing_the_reply_route() {
+    for (subject, want) in [
+        ("=?UTF-8?B?4g==?= =?utf-8?B?gqw=?=", "€"),
+        ("=?utf-8?Q?A=F0?=\r\n\t=?UTF-8?Q?=9F?= =?utf-8?Q?=92?= =?utf-8?Q?=8C_B?=", "A💌 B"),
+        ("=?utf-8?Q?=C3?= =?utf-8?Q?=A9=E2?= =?utf-8?Q?=82=AC?=", "é€"),
+        ("before =?utf-8*fr?Q?caf=C3?=  =?UTF-8*en?Q?=A9?= after", "before café after"),
+        ("=?Shift_JIS*ja?Q?=95=F1=8D=90?=", "報告"),
+    ] {
+        let raw = format!("Subject: {subject}\r\nFrom: Sender <one@example.invalid>\r\n\r\nbody");
+        assert_eq!(parse(raw.as_bytes()).subject, want);
+        assert_eq!(super::direct_reply(raw.as_bytes(), true).as_deref(), Some("one@example.invalid"));
+    }
+}
+
+#[test]
+fn broken_encoded_titles_keep_the_literal_and_do_not_steal_a_neighbour() {
+    for (raw, want) in [
+        ("=?utf-8?Q?x=C3?=  =?utf-8?Q?valid?=", "=?utf-8?Q?x=C3?=  valid"),
+        ("=?utf-8?Q?=F0?=    =?utf-8?Q?=9F?=", "=?utf-8?Q?=F0?=    =?utf-8?Q?=9F?="),
+        ("=?utf-8?Q?=C3?= =?utf-8?B?qQ==?=", "=?utf-8?Q?=C3?= =?utf-8?B?qQ==?="),
+        ("=?utf-8?Q?=C3?= =?latin1?Q?=A9?=", "=?utf-8?Q?=C3?= ©"),
+        ("=?*de?Q?ASCII?=", "=?*de?Q?ASCII?="),
+    ] {
+        assert_eq!(super::subject(raw.into()), want);
+    }
+}
+
+#[test]
 fn base64_import_requires_full_quartets_while_stored_bodies_accept_missing_padding() {
     for (encoded, text, complete) in [
         ("YR==", "a", true), ("YR", "a", false),
