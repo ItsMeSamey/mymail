@@ -361,6 +361,23 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
 }
 
 #[test]
+fn compact_folder_chooser_requires_acceptance_to_reopen_the_current_folder() {
+    let fixture = Fixture::new();
+    unsafe {
+        let window = Window::new(fixture.older_inbox());
+        let chooser = window.item(FOLDERS);
+        let feed = window.item(FEED);
+        let index = SendMessageW(chooser, 0x147, 0, 0);
+        assert!(index >= 0);
+        SendMessageW(chooser, 0x14e, index as usize, 0); // CB_SETCURSEL
+        SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (10 << 16), chooser); // CBN_SELENDCANCEL
+        assert_eq!(SendMessageW(feed, 0x018b, 0, 0), 2);
+        SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (9 << 16), chooser); // CBN_SELENDOK
+        assert_eq!(SendMessageW(feed, 0x018b, 0, 0), 500);
+    }
+}
+
+#[test]
 fn explicit_current_folder_activation_resets_the_page_once() {
     for pointer in [false, true] {
         let fixture = Fixture::new();
