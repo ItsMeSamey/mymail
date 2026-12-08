@@ -33,7 +33,7 @@ struct MeasureItem {
     height: u32,
     data: usize,
 }
-// Keep mutable calendar labels separate from the immutable subject and summary strings.
+// Keep mutable calendar labels separate from the immutable headline and summary strings.
 #[derive(Default)]
 pub(super) struct Rows {
     text: Vec<u16>,
@@ -44,7 +44,8 @@ pub(super) struct Rows {
     no_subject_label: &'static str,
     to_label: &'static str,
     unknown_recipient: &'static str,
-    no_subject: Vec<u16>,
+    unknown_sender: &'static str,
+    pub(super) sender_first: bool,
 }
 struct StateLabels([&'static str; 3]);
 impl Default for StateLabels {
@@ -54,8 +55,8 @@ impl Default for StateLabels {
 }
 #[derive(Clone, Copy)]
 struct Row {
-    subject_end: u32,
-    sender_end: u32,
+    headline_end: u32,
+    lead_end: u32,
     summary_end: u32,
     date_end: u32,
     plan: u32,
@@ -63,9 +64,9 @@ struct Row {
 }
 #[derive(Default)]
 pub(super) struct PaintRow<'a> {
-    pub(super) subject: &'a [u16],
+    pub(super) headline: &'a [u16],
     pub(super) summary: &'a [u16],
-    pub(super) sender_units: usize,
+    pub(super) lead_units: usize,
     pub(super) date: &'a [u16],
     pub(super) plan: u32,
     pub(super) lines: i32,
@@ -137,11 +138,11 @@ impl Rows {
         self.no_subject_label = labels.no_subject;
         self.to_label = labels.message_to;
         self.unknown_recipient = labels.unknown_recipient;
-        self.no_subject.clear();
-        self.no_subject.extend(labels.no_subject.encode_utf16());
+        self.unknown_sender = labels.unknown_sender;
     }
-    fn display_subject<'a>(&'a self, title: &'a [u16]) -> &'a [u16] {
-        if title.is_empty() { &self.no_subject } else { title }
+    fn presentation<'a>(&self, row: &'a MessageRow) -> InboxPresentation<'a> {
+        row.inbox_presentation_ordered(self.no_subject_label, self.to_label, self.unknown_recipient,
+            self.unknown_sender, false, self.sender_first)
     }
     pub(super) fn font_changed(&mut self, list: Hwnd) {
         self.painter
@@ -178,24 +179,27 @@ impl Rows {
             let mut name = Vec::new();
             for (i, m) in messages.iter().enumerate() {
                 let meta = &m.2;
-                let presentation = m.inbox_presentation(self.no_subject_label, self.to_label, self.unknown_recipient, false);
-                if presentation.plan & sdk::NO_SUBJECT == 0 {
-                    self.text.extend(presentation.subject.encode_utf16());
-                }
-                let subject_end = mark(&self.text)?;
-                append_inline(&mut self.text, &presentation.sender);
-                let sender_end = mark(&self.text)?;
+                let presentation = self.presentation(m);
+                // Keep original subject whitespace wherever the stock plan places it.
+                // Correspondents use the same single-line paint/AX normalization in either role.
+                let correspondent_first = presentation.plan & sdk::SENDER_TITLE != 0;
+                if correspondent_first { append_inline(&mut self.text, presentation.headline()); }
+                else { self.text.extend(presentation.headline().encode_utf16()); }
+                let headline_end = mark(&self.text)?;
+                if correspondent_first { self.text.extend(presentation.summary_lead().encode_utf16()); }
+                else { append_inline(&mut self.text, presentation.summary_lead()); }
+                let lead_end = mark(&self.text)?;
                 self.text.extend(presentation.separator.encode_utf16());
                 append_inline(&mut self.text, presentation.excerpt);
                 let summary_end = mark(&self.text)?;
-                if summary_end > subject_end { max_lines = max_lines.max(presentation.lines); }
+                if summary_end > headline_end { max_lines = max_lines.max(presentation.lines); }
                 if let Some(ms) = meta.timestamp_ms {
                     self.dates.extend(dates.format(ms));
                 }
                 let date_end = mark(&self.dates)?;
                 self.rows.push(Row {
-                    subject_end,
-                    sender_end,
+                    headline_end,
+                    lead_end,
                     summary_end,
                     date_end,
                     plan: presentation.plan,
@@ -244,11 +248,11 @@ impl Rows {
     fn name(&self, out: &mut Vec<u16>, index: usize, message: &MessageRow,
         presentation: &InboxPresentation<'_>, date: &[u16]) {
         let paint = self.paint_row(index);
-        let (sender, excerpt) = presentation.spoken_summary();
-        let excerpt_start = paint.sender_units + presentation.separator.encode_utf16().count();
+        let (lead, excerpt) = presentation.spoken_summary();
+        let excerpt_start = paint.lead_units + presentation.separator.encode_utf16().count();
         accessible(out, [
-            paint.subject,
-            if sender.is_empty() { &[] } else { &paint.summary[..paint.sender_units] },
+            paint.headline,
+            if lead.is_empty() { &[] } else { &paint.summary[..paint.lead_units] },
             if excerpt.is_empty() { &[] } else { &paint.summary[excerpt_start..] },
             date,
         ], message.2.read, message.2.starred, &self.labels);
@@ -275,7 +279,7 @@ impl Rows {
         let mut updated = 0;
         for (index, date) in &replacements {
             let msg = &messages[*index];
-            self.name(&mut name, *index, msg, &msg.inbox_presentation(self.no_subject_label, self.to_label, self.unknown_recipient, false), date);
+            self.name(&mut name, *index, msg, &self.presentation(msg), date);
             // LISTBOX has no replace-string operation. Insert first so an allocation
             // failure leaves the original accessible text and painting intact.
             let inserted = SendMessageW(list, 0x0181, *index, name.as_ptr() as isize); // LB_INSERTSTRING
@@ -313,9 +317,9 @@ impl Rows {
         let Some(row) = self.rows.get(index) else { return PaintRow::default() };
         let start = index.checked_sub(1).map_or(0, |prev| self.rows[prev].summary_end as usize);
         PaintRow {
-            subject: self.display_subject(&self.text[start..row.subject_end as usize]),
-            summary: &self.text[row.subject_end as usize..row.summary_end as usize],
-            sender_units: (row.sender_end - row.subject_end) as usize,
+            headline: &self.text[start..row.headline_end as usize],
+            summary: &self.text[row.headline_end as usize..row.summary_end as usize],
+            lead_units: (row.lead_end - row.headline_end) as usize,
             date: self.date_text(index),
             plan: row.plan,
             lines: row.lines,
@@ -396,9 +400,10 @@ mod tests {
             (&[][..], fallback.as_slice(), true),
             (literal.as_slice(), literal.as_slice(), false),
         ] {
-            assert_eq!(rows.display_subject(raw), painted);
             let row = MessageRow(1, String::from_utf16(raw).unwrap(), Default::default());
-            let plan = row.inbox_presentation(labels.no_subject, labels.message_to, labels.unknown_recipient, false).plan;
+            let projection = rows.presentation(&row);
+            assert_eq!(text(projection.headline()), painted);
+            let plan = projection.plan;
             assert_eq!(plan & sdk::NO_SUBJECT != 0, missing);
             assert_eq!(plan & (sdk::BOLD | sdk::FILLED_STAR), 0);
         }

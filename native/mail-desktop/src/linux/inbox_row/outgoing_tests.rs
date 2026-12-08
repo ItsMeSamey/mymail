@@ -4,7 +4,6 @@ use crate::{linux::{async_reader::AsyncReader, reader_back, Window}, reader_enve
 use std::ptr;
 
 unsafe extern "C" {
-    fn gtk_bin_get_child(widget: Widget) -> Widget;
     fn atk_object_get_name(object: Widget) -> *const c_char;
     fn atk_object_get_description(object: Widget) -> *const c_char;
 }
@@ -53,7 +52,7 @@ fn sent_rows_show_or_announce_to_and_unknown_but_open_the_original_from() {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(label)).to_str().unwrap(), expected);
             let description = || CStr::from_ptr(atk_object_get_description(gtk_widget_get_accessible(row))).to_str().unwrap();
             for now in [3, 86_403] {
-                refresh_dates(window.feed, &window.app.borrow().messages, &Dates::at(now));
+                refresh_dates(window.feed, &window.app.borrow().messages, &Dates::at(now), false);
                 assert!(description().contains(expected));
                 assert!(!description().contains("Author") && !description().contains("private@example.invalid"));
             }

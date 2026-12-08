@@ -12,7 +12,7 @@ mod stock {
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
-    ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced,
+    ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender,
 }
 
 impl StockLabel {
@@ -143,6 +143,19 @@ mod tests {
         assert_eq!(ComposeMessageTo.label(ids), "Rédiger un courriel pour");
         assert_eq!(ComposeMessageTo.label(&["hr"]), "Compose message to");
         assert_eq!(ComposeMessageTo.label(&["en", "fr"]), "Compose message to");
+    }
+
+    #[test]
+    fn sender_order_setting_and_missing_sender_fall_back_independently() {
+        use super::StockLabel::{SenderAboveSubject, UnknownSender};
+        for (ids, option, missing) in [
+            (&["hr", "fr"][..], "Korespodent iznad subjekta", "<L’expéditeur est inconnu>"),
+            (&["he"], "שם השולח מעל הנושא", "<שולח לא מוכר>"),
+            (&["en", "fr"], "Correspondent above subject", "<Unknown Sender>"),
+            (&[], "Correspondent above subject", "<Unknown Sender>"),
+        ] {
+            assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
+        }
     }
 
     #[test]

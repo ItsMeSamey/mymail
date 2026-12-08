@@ -6,7 +6,7 @@ pub(super) fn exclusive(file: &File) -> io::Result<()> {
     acquire(file, libc::LOCK_EX)
 }
 
-pub(super) fn try_exclusive(file: &File) -> io::Result<()> {
+pub(crate) fn try_exclusive(file: &File) -> io::Result<()> {
     acquire(file, libc::LOCK_EX | libc::LOCK_NB)
 }
 

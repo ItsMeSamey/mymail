@@ -1,0 +1,116 @@
+//! The appearance option changes the existing feed, not the selected document.
+use super::*;
+use crate::{App, linux::{self, Window, async_reader::AsyncReader, reader_back}, tests::Fixture};
+use std::ptr;
+
+unsafe extern "C" {
+    fn gtk_button_clicked(button: Widget);
+    fn atk_object_get_name(object: Widget) -> *const c_char;
+    fn atk_object_get_description(object: Widget) -> *const c_char;
+    fn atk_object_get_role(object: Widget) -> i32;
+    fn atk_role_get_name(role: i32) -> *const c_char;
+    fn gtk_text_view_get_buffer(view: Widget) -> Widget;
+}
+unsafe fn text(label: Widget) -> String {
+    CStr::from_ptr(gtk_label_get_text(label)).to_str().unwrap().to_owned()
+}
+unsafe fn assert_row(row: Widget, primary: &str, lead: &str) {
+    let title = g_object_get_data(row, TITLE.as_ptr());
+    assert_eq!(text(title), primary);
+    let a = gtk_widget_get_accessible(row);
+    assert_eq!(CStr::from_ptr(atk_object_get_name(a)).to_str().unwrap(), primary);
+    let summary = g_object_get_data(row, SUMMARY.as_ptr());
+    let mut first = ptr::null_mut();
+    unsafe extern "C" fn remember_first(w: Widget, data: Widget) {
+        let first = &mut *data.cast::<Widget>();
+        if first.is_null() { *first = w; }
+    }
+    gtk_container_foreach(summary, remember_first, ptr::from_mut(&mut first).cast());
+    assert_eq!(text(first), format!("{lead} – Preview"));
+    let speech = CStr::from_ptr(atk_object_get_description(a)).to_str().unwrap();
+    assert!(speech.contains(lead) && speech.contains("Preview") && !speech.contains(primary));
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::settings_changes_only_the_feed_order_and_persists_for_the_next_window"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Preview',preview_type='text' WHERE id=10;
+        WITH RECURSIVE a(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM a WHERE n<45)
+        INSERT INTO messages(id,folder_id,subject,date,deleted,empty) SELECT 100+n,1,'Next',1500000000-n,0,0 FROM a;");
+    let p = f.path();
+    let original = std::fs::read(&p).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let mut app = App::open(&p);
+        app.select_message(10);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut w = Box::new(Window::new(app, root, AsyncReader::new(&p).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        connect(w.sender_order, c"toggled", linux::sender_order_changed as *const (), data);
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        w.present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        let open = gtk_list_box_get_row_at_index(w.feed, 0);
+        let cursor = gtk_list_box_get_row_at_index(w.feed, 6);
+        gtk_list_box_select_row(w.feed, cursor);
+        gtk_widget_grab_focus(cursor);
+        let adjustment = gtk_list_box_get_adjustment(w.feed);
+        gtk_adjustment_set_value(adjustment, 120.);
+        let before = gtk_adjustment_get_value(adjustment);
+        let top = gtk_list_box_get_row_at_y(w.feed, before as i32);
+        assert!(!top.is_null());
+        let offset = before - f64::from(allocation(top).y);
+        assert!(before > 0. && offset >= 0.);
+        let key = w.app.borrow().reader_header_key().unwrap();
+        let buffer = gtk_text_view_get_buffer(w.reader);
+        let toggle = gtk_widget_get_accessible(w.sender_order);
+        assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(toggle))), c"check box");
+        assert_eq!(CStr::from_ptr(atk_object_get_name(toggle)).to_str().unwrap(),
+            StockLabel::SenderAboveSubject.label(linux::captions::catalogs()));
+        assert_eq!(gtk_toggle_button_get_active(w.sender_order), 0);
+        assert_row(open, "Fixture subject", "Zoë");
+        gtk_button_clicked(w.sender_order);
+        assert_ne!(gtk_toggle_button_get_active(w.sender_order), 0);
+        assert_row(open, "Zoë", "Fixture subject");
+        // Force the ordinary clock refresh to republish the ordered description.
+        gtk_label_set_text(g_object_get_data(open, DATE_LABEL.as_ptr()), c"old date".as_ptr());
+        w.refresh_dates();
+        assert_row(open, "Zoë", "Fixture subject");
+        assert_eq!(gtk_list_box_get_row_at_index(w.feed, 0), open);
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        assert_eq!(gtk_window_get_focus(root), cursor);
+        let after = gtk_adjustment_get_value(adjustment);
+        assert_eq!(gtk_list_box_get_row_at_y(w.feed, after as i32), top);
+        assert_eq!(after - f64::from(allocation(top).y), offset);
+        assert_eq!(w.app.borrow().reader_header_key().unwrap(), key);
+        assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
+        assert_eq!(text(w.title), "Fixture subject");
+        let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+        let owner = std::fs::File::open(config).unwrap();
+        crate::linux_platform::try_exclusive(&owner).unwrap();
+        gtk_button_clicked(w.sender_order); // busy competing writer: roll back the check, not the feed
+        assert_ne!(gtk_toggle_button_get_active(w.sender_order), 0);
+        assert!(text(w.status).starts_with("Could not save presentation setting:"));
+        assert_row(open, "Zoë", "Fixture subject");
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        drop(owner);
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+
+        let second = gtk_window_new(0);
+        let reopened = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
+        reopened.present(second);
+        assert_ne!(gtk_toggle_button_get_active(reopened.sender_order), 0);
+        assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject");
+        gtk_widget_destroy(second);
+        assert_eq!(std::fs::read(&p).unwrap(), original);
+    }
+}

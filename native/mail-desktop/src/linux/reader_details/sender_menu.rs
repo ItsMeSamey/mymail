@@ -18,8 +18,6 @@ unsafe extern "C" {
     fn gtk_clipboard_set_text(clipboard: Widget, text: *const c_char, len: i32);
     fn gtk_menu_button_new() -> Widget;
     fn gtk_menu_button_set_popup(button: Widget, menu: Widget);
-    fn gtk_toggle_button_set_active(button: Widget, active: i32);
-    fn gtk_toggle_button_get_active(button: Widget) -> i32;
     fn gtk_widget_get_visible(widget: Widget) -> i32;
     fn gtk_menu_shell_cancel(menu: Widget);
     fn gdk_event_triggers_context_menu(event: Widget) -> i32;

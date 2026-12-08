@@ -11,10 +11,18 @@ mod status;
 pub(super) use status::compose_icon;
 #[cfg(test)]
 mod outgoing_tests;
+#[cfg(test)]
+mod order_tests;
 pub(super) use date::Dates;
 
 #[link(name = "libgtk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn gtk_list_box_get_adjustment(list: Widget) -> Widget;
+    fn gtk_list_box_get_row_at_y(list: Widget, y: i32) -> Widget;
+    fn gtk_adjustment_get_value(adj: Widget) -> f64;
+    fn gtk_adjustment_set_value(adj: Widget, value: f64);
+    fn gtk_widget_get_allocation(w: Widget, out: *mut Allocation);
+    fn gtk_container_check_resize(w: Widget);
     fn gtk_label_set_single_line_mode(label: Widget, single: i32);
 }
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
@@ -22,6 +30,8 @@ unsafe extern "C" {
     fn g_object_set_data(object: Widget, key: *const c_char, data: Widget);
     fn g_object_get_data(object: Widget, key: *const c_char) -> Widget;
 }
+const TITLE: &CStr = c"mail-inbox-title-label";
+const SUMMARY: &CStr = c"mail-inbox-summary-band";
 const DATE_LABEL: &CStr = c"mail-inbox-date-label";
 
 unsafe fn label(text: &CStr, dim: bool) -> Widget {
@@ -63,7 +73,7 @@ unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool, dates
     }
 }
 
-pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates: &Dates) {
+pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates: &Dates, sender_first: bool) {
     for (index, message) in messages.iter().enumerate() {
         let Some(ms) = message.2.timestamp_ms else { continue };
         let row = gtk_list_box_get_row_at_index(feed, index as i32);
@@ -74,7 +84,7 @@ pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates:
             if CStr::from_ptr(gtk_label_get_text(label)) != text {
                 gtk_label_set_text(label, text.as_ptr());
                 gtk_widget_set_visible(label, i32::from(!text.to_bytes().is_empty()));
-                describe(row, message, &presentation(message, false));
+                describe(row, message, &presentation(message, false, sender_first));
             }
         };
         if dates.with(ms, &update).is_none() { update(c""); }
@@ -104,30 +114,84 @@ fn status_description(read: Option<bool>, starred: bool) -> Option<&'static CStr
 unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation<'_>) {
     let state = status_description(row.2.read, presented.plan & sdk::FILLED_STAR != 0)
         .and_then(|s| s.to_str().ok()).unwrap_or("");
-    let (sender, excerpt) = presented.spoken_summary();
+    let (lead, excerpt) = presented.spoken_summary();
     let date = g_object_get_data(item, DATE_LABEL.as_ptr());
     let date = if date.is_null() { "" } else { CStr::from_ptr(gtk_label_get_text(date)).to_str().unwrap_or("") };
     let mut description = String::new();
-    for field in [state, sender, excerpt, date].into_iter().filter(|s| !s.is_empty()) {
+    for field in [state, lead, excerpt, date].into_iter().filter(|s| !s.is_empty()) {
         if !description.is_empty() { description.push_str(", "); }
         description.push_str(field);
     }
     accessible_description(item, &cstring(&description));
 }
 
-fn presentation(row: &MessageRow, selected: bool) -> InboxPresentation<'_> {
-    // GTK's ordered process catalogs are retained for the application lifetime.
-    static LABELS: OnceLock<(&str, &str, &str)> = OnceLock::new();
-    let &(subject, to, unknown) = LABELS.get_or_init(|| {
+fn presentation(row: &MessageRow, selected: bool, sender_first: bool) -> InboxPresentation<'_> {
+    static LABELS: OnceLock<(&str, &str, &str, &str)> = OnceLock::new();
+    let &(subject, to, unknown_recipient, unknown_sender) = LABELS.get_or_init(|| {
         let ids = super::captions::catalogs();
-        (super::captions::no_subject(), StockLabel::MessageTo.label(ids), StockLabel::UnknownRecipient.label(ids))
+        (super::captions::no_subject(), StockLabel::MessageTo.label(ids),
+            StockLabel::UnknownRecipient.label(ids), StockLabel::UnknownSender.label(ids))
     });
-    row.inbox_presentation(subject, to, unknown, selected)
+    row.inbox_presentation_ordered(subject, to, unknown_recipient, unknown_sender, selected, sender_first)
 }
 
-pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Widget {
+unsafe fn bind_text(item: Widget, content: Widget, title: Widget, row: &MessageRow, view: &InboxPresentation<'_>) {
+    let headline = cstring(view.headline());
+    gtk_label_set_text(title, headline.as_ptr());
+    let band = summary::pack(content, title, view);
+    g_object_set_data(item, SUMMARY.as_ptr(), band);
+    if !band.is_null() { gtk_widget_show_all(band); }
+    accessible_name(item, &headline);
+    describe(item, row, view);
+}
+
+// A subject can gain or lose its secondary band. Preserve the first visible
+// message and the clipped pixels within it, not a stale absolute scroll value.
+pub(super) struct ScrollAnchor { index: i32, offset: f64 }
+unsafe fn allocation(row: Widget) -> Allocation {
+    let mut a = std::mem::MaybeUninit::uninit();
+    gtk_widget_get_allocation(row, a.as_mut_ptr());
+    a.assume_init()
+}
+impl ScrollAnchor {
+    pub(super) unsafe fn capture(feed: Widget) -> Option<Self> {
+        if gtk_widget_get_mapped(feed) == 0 { return None; }
+        let adj = gtk_list_box_get_adjustment(feed);
+        if adj.is_null() { return None; }
+        let value = gtk_adjustment_get_value(adj);
+        let row = gtk_list_box_get_row_at_y(feed, value as i32);
+        if row.is_null() { return None; }
+        Some(Self { index: gtk_list_box_row_get_index(row), offset: value - f64::from(allocation(row).y) })
+    }
+
+    pub(super) unsafe fn restore(self, feed: Widget) {
+        if gtk_widget_get_mapped(feed) == 0 { return; }
+        gtk_container_check_resize(gtk_widget_get_toplevel(feed));
+        let row = gtk_list_box_get_row_at_index(feed, self.index);
+        let adj = gtk_list_box_get_adjustment(feed);
+        if row.is_null() || adj.is_null() { return; }
+        let a = allocation(row);
+        gtk_adjustment_set_value(adj, f64::from(a.y) + self.offset.clamp(0., f64::from((a.height - 1).max(0))));
+    }
+}
+
+pub(super) unsafe fn reorder(feed: Widget, messages: &[MessageRow], open: Option<i64>, sender_first: bool) {
+    for (index, msg) in messages.iter().enumerate() {
+        let item = gtk_list_box_get_row_at_index(feed, index as i32);
+        if item.is_null() { continue; }
+        let band = g_object_get_data(item, SUMMARY.as_ptr());
+        if !band.is_null() {
+            g_object_set_data(item, SUMMARY.as_ptr(), std::ptr::null_mut());
+            gtk_widget_destroy(band);
+        }
+        let title = g_object_get_data(item, TITLE.as_ptr());
+        bind_text(item, gtk_bin_get_child(item), title, msg, &presentation(msg, open == Some(msg.0), sender_first));
+    }
+}
+
+pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates, sender_first: bool) -> Widget {
     let meta = &row.2;
-    let presented = presentation(row, selected);
+    let presented = presentation(row, selected, sender_first);
     let unread = presented.plan & sdk::BOLD != 0;
     unsafe {
         let item = gtk_list_box_row_new(); // GTK supplies the native ATK list-item role and selection.
@@ -141,8 +205,8 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Wid
         gtk_container_add(item, content);
         let headline = gtk_box_new(0, 6);
         gtk_box_pack_start(content, headline, 0, 0, 0);
-        let subject_text = cstring(&presented.subject);
-        let title_widget = label(&subject_text, false);
+        let title_widget = label(c"", false);
+        g_object_set_data(item, TITLE.as_ptr(), title_widget);
         status::pack_title(headline, title_widget, presented.plan);
         if unread {
             gtk_style_context_add_class(style, c"mail-unread".as_ptr());
@@ -157,9 +221,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Wid
         if let Some(ms) = meta.timestamp_ms {
             pack_date(item, headline, ms, unread, dates);
         }
-        summary::pack(content, title_widget, &presented);
-        accessible_name(item, &subject_text);
-        describe(item, row, &presented);
+        bind_text(item, content, title_widget, row, &presented);
         item
     }
 }
@@ -248,7 +310,6 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             #[repr(C)]
             struct TreeIter { stamp: i32, slots: [Widget; 3] }
             unsafe extern "C" {
-                fn gtk_bin_get_child(bin: Widget) -> Widget;
                 fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
                 fn gtk_widget_get_tooltip_text(widget: Widget) -> *mut c_char;
                 fn gtk_combo_box_get_model(combo: Widget) -> Widget;
@@ -308,7 +369,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let seconds = ms.div_euclid(1000);
         for now in [seconds, seconds + 86_400] {
             let dates = Dates::at(now);
-            refresh_dates(feed, &app.messages, &dates);
+            refresh_dates(feed, &app.messages, &dates, false);
             let expected = dates.with(ms, CStr::to_owned).unwrap();
             assert_eq!(CStr::from_ptr(gtk_label_get_text(date)), expected.as_c_str());
             let info = atk_object_get_description(gtk_widget_get_accessible(before));

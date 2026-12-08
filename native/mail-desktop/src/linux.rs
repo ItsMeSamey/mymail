@@ -53,6 +53,7 @@ struct Window {
     link_hit: reader_link_hit::Hit,
     drafts: drafts::Controls,
     prefs: pane_prefs::PanePrefs,
+    sender_order: Widget,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
     account: account::Controls,
@@ -122,7 +123,16 @@ impl Window {
             // Compose follows the current folder in logical order, even when
             // a wide reader shares the window. Account actions stay at the end.
             let drafts = drafts::Controls::new(root, bar, account_ref.clone());
-            let settings = service_ui::button(root, account_ref);
+            let mut panes = PaneState::default();
+            let prefs = pane_prefs::PanePrefs::prime(&mut panes);
+            let text = cstring(crate::catalog::StockLabel::SenderAboveSubject.label(captions::catalogs()));
+            let sender_order = gtk_check_button_new_with_label(text.as_ptr());
+            let order_label = gtk_bin_get_child(sender_order);
+            gtk_label_set_line_wrap(order_label, 1);
+            gtk_label_set_line_wrap_mode(order_label, 2);
+            gtk_label_set_max_width_chars(order_label, 32);
+            gtk_toggle_button_set_active(sender_order, i32::from(prefs.sender_first()));
+            let settings = service_ui::button(root, account_ref, sender_order);
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
@@ -175,14 +185,13 @@ impl Window {
             // setup, keep the guidance directly below the toolbar that contains Choose.
             gtk_box_pack_start(column, status, 0, 1, 0);
             gtk_box_pack_start(column, account.open, 0, 0, 0);
-            let mut panes = PaneState::default();
-            let prefs = pane_prefs::PanePrefs::prime(&mut panes);
             Self {
                 details,
                 reader_links,
                 link_hit: Default::default(),
                 drafts,
                 prefs,
+                sender_order,
                 async_reader,
                 inline_cids: Default::default(),
                 account,
@@ -245,7 +254,7 @@ impl Window {
         gtk_label_select_region(self.title, 0, 0);
     }
     unsafe fn refresh_dates(&self) {
-        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now());
+        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now(), self.prefs.sender_first());
     }
     unsafe fn refresh_loaded(&self) -> crate::FeedChange {
         self.refresh_using(|a| Ok::<_, std::convert::Infallible>(a.reload_comparing_rows(true))).unwrap()
@@ -375,7 +384,7 @@ impl Window {
                 let dates = inbox_row::Dates::now();
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
-                    let row = inbox_row::new(message, active, &dates);
+                    let row = inbox_row::new(message, active, &dates, self.prefs.sender_first());
                     gtk_list_box_insert(self.feed, row, -1);
                     if active { open = row; }
                     if Some(message.0) == highlight { selected = row; }
@@ -647,6 +656,32 @@ unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
         0
     }
 }
+// Only the list projection changes; leave the selected/open row, reader,
+// scroll adjustment and all account/service work attached to their original objects.
+unsafe extern "C" fn sender_order_changed(button: Widget, data: Widget) {
+    let s = &*data.cast::<Window>();
+    let value = gtk_toggle_button_get_active(button) != 0;
+    let previous = s.prefs.sender_first();
+    if value == previous { return; }
+    if s.publishing.get() || s.app.try_borrow_mut().is_err() {
+        gtk_toggle_button_set_active(button, i32::from(previous));
+        return;
+    }
+    if let Err(e) = s.prefs.set_sender_first(value) {
+        gtk_toggle_button_set_active(button, i32::from(previous));
+        s.set_notice(&format!("Could not save presentation setting: {e}"));
+        return;
+    }
+    s.publishing.set(true);
+    let anchor = inbox_row::ScrollAnchor::capture(s.feed);
+    {
+        let app = s.app.borrow();
+        inbox_row::reorder(s.feed, &app.messages, app.message_id, value);
+    }
+    if let Some(anchor) = anchor { anchor.restore(s.feed); }
+    s.publishing.set(false);
+}
+
 unsafe extern "C" fn combo_changed(w: Widget, data: *mut c_void) {
     unsafe {
         if gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0 {
@@ -752,7 +787,9 @@ unsafe extern "C" fn destroyed(_: Widget, data: *mut c_void) {
         state.inline_cids.retire();
         state.async_reader.close();
         state.drafts.close();
-        let _ = state.prefs.close(&state.panes.borrow());
+        if let Err(e) = state.prefs.close(&state.panes.borrow()) {
+            eprintln!("Could not save mail pane widths: {e}");
+        }
         state.account.close();
         gtk_main_quit()
     }
@@ -787,6 +824,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         state.drafts.connect();
         connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
+        connect(state.sender_order, c"toggled", sender_order_changed as *const (), data);
         let [newer, older] = state.pager.buttons();
         connect(newer, c"clicked", turn_page::<false> as *const (), data);
         connect(older, c"clicked", turn_page::<true> as *const (), data);

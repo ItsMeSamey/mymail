@@ -56,12 +56,22 @@ pub(crate) struct InboxPresentation<'a> {
 }
 
 impl<'a> InboxPresentation<'a> {
-    /// A single accessible item name need only announce each complete field once.
+    fn ordered_lines(&self) -> (&str, &str) {
+        if self.plan & sdk::SENDER_TITLE != 0 {
+            (&self.sender, &self.subject)
+        } else {
+            (&self.subject, &self.sender)
+        }
+    }
+
+    pub(crate) fn headline(&self) -> &str { self.ordered_lines().0 }
+    pub(crate) fn summary_lead(&self) -> &str { self.ordered_lines().1 }
+
+    /// The accessible name includes the full headline, independently of visual clipping.
     pub(crate) fn spoken_summary(&self) -> (&str, &str) {
-        let sender = self.sender.as_ref();
-        let excerpt = if self.excerpt == self.subject.as_ref() || self.excerpt == sender { "" } else { self.excerpt };
-        let sender = if sender == self.subject.as_ref() { "" } else { sender };
-        (sender, excerpt)
+        let (headline, lead) = self.ordered_lines();
+        let excerpt = if self.excerpt == headline || self.excerpt == lead { "" } else { self.excerpt };
+        (if lead == headline { "" } else { lead }, excerpt)
     }
 }
 
@@ -95,10 +105,17 @@ impl MessageRow {
     }
 
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, unknown: &'a str, selected: bool) -> InboxPresentation<'a> {
+        self.inbox_presentation_ordered(no_subject, to, unknown, "", selected, false)
+    }
+
+    pub(crate) fn inbox_presentation_ordered<'a>(
+        &'a self, no_subject: &'a str, to: &str, unknown_recipient: &'a str, unknown_sender: &'a str,
+        selected: bool, sender_first: bool,
+    ) -> InboxPresentation<'a> {
         let meta = &self.2;
         // Both hosts paint and announce the same correspondent. The reader keeps its From tuple.
         let sender = match meta.recipients.as_deref() {
-            Some("") => Cow::Borrowed(unknown),
+            Some("") => Cow::Borrowed(unknown_recipient),
             Some(recipients) => Cow::Owned(format!("{to} {recipients}")),
             None => inbox_name(&meta.sender, &meta.address),
         };
@@ -110,18 +127,24 @@ impl MessageRow {
         if meta.has_attachments { flags |= sdk::ATTACHMENTS; }
         if !self.1.is_empty() { flags |= sdk::HAS_SUBJECT; }
         if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
-        // Desktop uses the subject-first layout and Mail's default two preview lines.
+        if sender_first { flags |= sdk::SENDER_FIRST; }
+        // Mail's default two preview lines are independent of which field heads the row.
         let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, 2);
         let plan = projection as u32;
         let append = plan & sdk::APPEND_EXCERPT != 0;
-        InboxPresentation {
+        let sender = if plan & sdk::SENDER_TITLE != 0 && sender.is_empty() && meta.recipients.is_none() {
+            Cow::Borrowed(unknown_sender)
+        } else { sender };
+        let mut view = InboxPresentation {
             subject: if plan & sdk::NO_SUBJECT != 0 { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) },
-            separator: if append && !sender.is_empty() { " – " } else { "" },
+            separator: "",
             sender,
             excerpt: if append { excerpt } else { "" },
             plan,
             lines: (projection >> 32) as i32,
-        }
+        };
+        if append && !view.summary_lead().is_empty() { view.separator = " – "; }
+        view
     }
 }
 
@@ -232,6 +255,39 @@ mod tests {
             let expected = sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR | sdk::APPEND_EXCERPT;
             assert_eq!(view.plan & expected, expected);
             assert_eq!(view.lines, 2);
+        }
+    }
+
+    #[test]
+    fn sender_above_subject_changes_the_projected_text_roles_not_the_message() {
+        for (from, to, subject, preview, title, lead, spoken) in [
+            ("Élodie", None, "Topic", "Next", "Élodie", "Topic", ("Topic", "Next")),
+            ("Élodie", None, "", "Next", "Élodie", "(no subject)", ("(no subject)", "Next")),
+            ("", None, "", "", "<Unknown Sender>", "(no subject)", ("(no subject)", "")),
+            ("", None, "Topic", "Topic", "<Unknown Sender>", "Topic", ("Topic", "")),
+            ("opaque, author", None, "Topic", "", "opaque, author", "Topic", ("Topic", "")),
+            ("Actual From", Some(""), "Topic", "Next", "<Unknown Recipient>", "Topic", ("Topic", "Next")),
+            ("Actual From", Some("A, B"), "Topic", "Next", "To: A, B", "Topic", ("Topic", "Next")),
+            ("Same", None, "Same", "Same", "Same", "Same", ("", "")),
+            ("Sender", None, "Topic", "Sender", "Sender", "Topic", ("Topic", "")),
+            ("Sender", None, "One\r\nTwo", "More", "Sender", "One Two", ("One Two", "More")),
+        ] {
+            let row = MessageRow(42, subject.into(), RowMeta {
+                sender: from.into(), recipients: to.map(Box::from), preview: preview.into(), ..Default::default()
+            });
+            for selected in [false, true] {
+                let old = row.inbox_presentation("(no subject)", "To:", "<Unknown Recipient>", selected);
+                let order = |first| row.inbox_presentation_ordered("(no subject)", "To:", "<Unknown Recipient>",
+                    "<Unknown Sender>", selected, first);
+                let unchanged = order(false);
+                assert_eq!((unchanged.headline(), unchanged.summary_lead(), unchanged.spoken_summary(), unchanged.plan),
+                    (old.subject.as_ref(), old.sender.as_ref(), old.spoken_summary(), old.plan));
+                let view = order(true);
+                assert_eq!(view.plan ^ old.plan, sdk::SENDER_TITLE);
+                assert_eq!((view.headline(), view.summary_lead(), view.spoken_summary()), (title, lead, spoken));
+                assert_eq!((view.separator, view.excerpt), (if preview.is_empty() { "" } else { " – " }, preview));
+                assert_eq!(view.lines, old.lines);
+            }
         }
     }
 

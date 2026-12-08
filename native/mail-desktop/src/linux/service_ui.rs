@@ -84,6 +84,7 @@ struct Controls {
     account: super::AccountRef,
     panel: StatusControls,
     popover: Widget,
+    sender_first: Widget,
     visit: Cell<u64>,
     status: StatusWork,
     destroyed: Cell<bool>,
@@ -165,8 +166,17 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     });
     let diagnostic = error.or(observed.as_ref().err())
         .map(|error| cstring(&error.to_string()));
+    // The shared service panel focuses its toggle or retry on settlement.
+    // Do not take the user's focus away from the independent appearance choice.
+    let visit = visible(ui);
+    let keep_order = visit.is_some() && gtk_widget_has_focus(ui.sender_first) != 0;
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
         failed_message.as_deref().unwrap_or(state), diagnostic.as_deref()));
+    if keep_order && visible(ui) == visit
+        && [ui.panel.toggle(), ui.panel.retry()].into_iter().any(|w| gtk_widget_has_focus(w) != 0)
+    {
+        gtk_widget_grab_focus(ui.sender_first);
+    }
 }
 
 unsafe fn submit(ui: Rc<Controls>, enabled: Option<bool>) {
@@ -235,12 +245,15 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
     (&*data.cast::<Controls>()).destroyed.set(true);
 }
 
-pub(super) unsafe fn button(root: Widget, account: super::AccountRef) -> Widget {
+pub(super) unsafe fn button(root: Widget, account: super::AccountRef, sender_first: Widget) -> Widget {
+    let actions = gtk_box_new(1, 4);
+    gtk_box_pack_start(actions, sender_first, 0, 1, 0);
+    gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
-        caption(BackgroundService), caption(Retry), Some(super::storage_ui::action(root, account.clone())));
+        caption(BackgroundService), caption(Retry), Some(actions));
     let (check, retry) = (menu.controls.toggle(), menu.controls.retry());
     let ui = Rc::into_raw(Rc::new(Controls {
-        account, panel: menu.controls, popover: menu.popover,
+        account, panel: menu.controls, popover: menu.popover, sender_first,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),
     })).cast_mut().cast();
     g_object_set_data_full(menu.popover, c"mail-service-controls".as_ptr(), ui, Some(drop_controls));

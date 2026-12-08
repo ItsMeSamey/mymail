@@ -48,6 +48,10 @@ unsafe extern "C" {
     pub fn gtk_combo_box_popdown(widget: Widget);
     pub fn gtk_combo_box_get_active(widget: Widget) -> c_int;
     pub fn gtk_combo_box_set_active(widget: Widget, index: c_int);
+    pub fn gtk_bin_get_child(bin: Widget) -> Widget;
+    pub fn gtk_check_button_new_with_label(text: *const c_char) -> Widget;
+    pub fn gtk_toggle_button_set_active(button: Widget, active: c_int);
+    pub fn gtk_toggle_button_get_active(button: Widget) -> c_int;
     pub fn gtk_button_new_from_icon_name(name: *const c_char, size: c_int) -> Widget;
     pub fn gtk_paned_get_position(paned: Widget) -> c_int;
     pub fn gtk_paned_set_position(paned: Widget, position: c_int);

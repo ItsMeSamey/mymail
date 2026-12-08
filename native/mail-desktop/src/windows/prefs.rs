@@ -9,6 +9,8 @@ const HKCU: HKey = -2_147_483_647isize as HKey;
 const PRESENTATION: &str = r"Software\SmallThingz\Mail\Presentation";
 const WIDTHS: &str = "PaneWidths";
 const REG_BINARY: u32 = 3;
+const REG_DWORD: u32 = 4;
+const SENDER_FIRST: &str = "SenderAboveSubject";
 const RRF_RT_REG_BINARY: u32 = 0x08;
 const RRF_RT_REG_DWORD: u32 = 0x10;
 
@@ -61,6 +63,47 @@ pub(super) fn save(state: &PaneState) {
     unsafe {
         RegSetKeyValueW(HKCU, wide(PRESENTATION).as_ptr(), wide(WIDTHS).as_ptr(), REG_BINARY,
             data.as_ptr().cast(), data.len() as u32);
+    }
+}
+
+// The row order is a user presentation setting, not a fact about this mailbox.
+fn order_key<T>(f: impl FnOnce(&str) -> T) -> T {
+    #[cfg(not(test))]
+    { f(PRESENTATION) }
+    #[cfg(test)]
+    { test_key::KEY.with(|key| f(&key.0)) }
+}
+
+pub(super) fn sender_first() -> bool {
+    order_key(|key| read::<4>(key, SENDER_FIRST, RRF_RT_REG_DWORD)) == Some(1u32.to_le_bytes())
+}
+
+pub(super) fn save_sender_first(enabled: bool) -> Result<(), String> {
+    let value = u32::from(enabled);
+    let rc = order_key(|key| unsafe {
+        RegSetKeyValueW(HKCU, wide(key).as_ptr(), wide(SENDER_FIRST).as_ptr(), REG_DWORD,
+            (&value as *const u32).cast(), 4)
+    });
+    if rc == 0 { Ok(()) } else {
+        Err(format!("Unable to save the message list preference: {}", std::io::Error::from_raw_os_error(rc)))
+    }
+}
+
+// HWND fixtures exercise the same registry APIs without inheriting or modifying
+// an installed user's choice. Reopening a window on the same thread reads it back.
+#[cfg(test)]
+mod test_key {
+    use super::*;
+    #[link(name = "advapi32")]
+    extern "system" { fn RegDeleteKeyW(key: HKey, subkey: *const u16) -> i32; }
+    pub(super) struct Key(pub(super) String);
+    impl Drop for Key {
+        fn drop(&mut self) { unsafe { RegDeleteKeyW(HKCU, wide(&self.0).as_ptr()); } }
+    }
+    thread_local! {
+        pub(super) static KEY: Key = Key(format!(r"Software\SmallThingz.Mail.UiTest.{}.{:?}.{}",
+            std::process::id(), std::thread::current().id(),
+            std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
     }
 }
 

@@ -18,9 +18,9 @@ unsafe extern "C" {
         callback: unsafe extern "C" fn(Widget, Widget), target: Widget, flags: u32) -> c_ulong;
 }
 
-const SENDER_END: &CStr = c"mail-summary-sender-end";
+const LEAD_END: &CStr = c"mail-summary-lead-end";
 
-// The label inherits secondary ink from the Mail theme. Give the sender the
+// The label inherits secondary ink from the Mail theme. Give the lead the
 // primary label's live ink, including selection, hover and high contrast.
 unsafe extern "C" fn primary_ink(title: Widget, summary: Widget) {
     let mut color = [0.0; 4];
@@ -30,7 +30,7 @@ unsafe extern "C" fn primary_ink(title: Widget, summary: Widget) {
     let alpha = pango_attr_foreground_alpha_new(channel(color[3]));
     let existing = gtk_label_get_attributes(summary);
     let attrs = if existing.is_null() { pango_attr_list_new() } else { pango_attr_list_copy(existing) };
-    let end = g_object_get_data(summary, SENDER_END.as_ptr()) as usize as u32;
+    let end = g_object_get_data(summary, LEAD_END.as_ptr()) as usize as u32;
     for attr in [ink, alpha] {
         (*attr).end_index = end;
         pango_attr_list_change(attrs, attr);
@@ -39,15 +39,15 @@ unsafe extern "C" fn primary_ink(title: Widget, summary: Widget) {
     pango_attr_list_unref(attrs);
 }
 
-pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentation<'_>) {
-    let (sender, excerpt) = (row.sender.as_ref(), row.excerpt);
+pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentation<'_>) -> Widget {
+    let (lead, excerpt) = (row.summary_lead(), row.excerpt);
     let starred = row.plan & sdk::FILLED_STAR != 0;
-    let has_text = !sender.is_empty() || !excerpt.is_empty();
-    if !starred && !has_text { return; }
+    let has_text = !lead.is_empty() || !excerpt.is_empty();
+    if !starred && !has_text { return std::ptr::null_mut(); }
     let band = gtk_box_new(0, 8);
     gtk_box_pack_start(content, band, 0, 0, 0);
     if has_text {
-        let text = cstring(&[sender, row.separator, excerpt].concat());
+        let text = cstring(&[lead, row.separator, excerpt].concat());
         let summary = label(&text, !excerpt.is_empty());
         gtk_label_set_single_line_mode(summary, 0);
         gtk_label_set_line_wrap_mode(summary, 2); // PANGO_WRAP_WORD_CHAR
@@ -55,9 +55,9 @@ pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentatio
         gtk_label_set_lines(summary, row.lines);
         gtk_box_pack_start(band, summary, 1, 1, 0);
         // Pango's indices count UTF-8 bytes from the start of the complete text.
-        if !sender.is_empty() && row.plan & sdk::BOLD != 0 { bold_prefix(summary, sender.len() as u32); }
-        if !sender.is_empty() && !excerpt.is_empty() {
-            g_object_set_data(summary, SENDER_END.as_ptr(), sender.len() as Widget);
+        if !lead.is_empty() && row.plan & sdk::BOLD != 0 { bold_prefix(summary, lead.len() as u32); }
+        if !lead.is_empty() && !excerpt.is_empty() {
+            g_object_set_data(summary, LEAD_END.as_ptr(), lead.len() as Widget);
             primary_ink(title, summary);
             g_signal_connect_object(title, c"style-updated".as_ptr(), primary_ink, summary, 0);
         }
@@ -68,6 +68,7 @@ pub(super) unsafe fn pack(content: Widget, title: Widget, row: &InboxPresentatio
         gtk_widget_set_valign(star, 1); // GTK_ALIGN_START
         gtk_box_pack_end(band, star, 0, 0, 0);
     }
+    band
 }
 
 #[cfg(test)]
@@ -77,9 +78,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
     use crate::store::{MessageRow, RowMeta, RowStatus};
     use std::ptr;
     unsafe extern "C" {
-        fn gtk_bin_get_child(bin: Widget) -> Widget;
         fn gtk_widget_set_direction(widget: Widget, direction: i32);
-        fn gtk_widget_get_allocation(widget: Widget, allocation: *mut Allocation);
         fn gtk_widget_get_can_focus(widget: Widget) -> i32;
         fn gtk_icon_theme_get_default() -> Widget;
         fn gtk_icon_theme_has_icon(theme: Widget, name: *const c_char) -> i32;
@@ -113,7 +112,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
                 starred: Some(i == 0), has_attachments: i != 1,
                 status: [RowStatus::Answered, RowStatus::Forwarded, RowStatus::Both][i], ..Default::default()
             });
-            let item = super::new(&row, false, &dates);
+            let item = super::new(&row, false, &dates, false);
             let headline = children(gtk_bin_get_child(item))[0];
             gtk_widget_set_direction(headline, if i == 2 { 2 } else { 1 }); // RTL / LTR
             let group = children(headline)[0];
@@ -122,9 +121,9 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             gtk_list_box_insert(list, item, -1);
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
-        gtk_list_box_insert(list, super::new(&star_only, false, &dates), -1);
+        gtk_list_box_insert(list, super::new(&star_only, false, &dates, false), -1);
         let excerpt_only = MessageRow(4, "Plans".into(), RowMeta { preview: excerpt.into(), ..Default::default() });
-        gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates), -1);
+        gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates, false), -1);
         gtk_widget_show_all(root);
         let mut masks: Vec<[u32; 20]> = Vec::new();
         for i in 0..5 {
@@ -170,9 +169,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
                 assert_eq!(CStr::from_ptr(role), c"redundant object");
                 assert_eq!(headline[2], g_object_get_data(row, super::DATE_LABEL.as_ptr()));
                 let bounds = |child| {
-                    let mut a = std::mem::MaybeUninit::uninit();
-                    gtk_widget_get_allocation(child, a.as_mut_ptr());
-                    let a = a.assume_init();
+                    let a = super::allocation(child);
                     assert!(a.width > 0);
                     (a.x, a.x + a.width)
                 };

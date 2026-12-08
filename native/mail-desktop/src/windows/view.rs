@@ -36,6 +36,7 @@ const NEWER: u16 = 117;
 pub(super) const NEW_DRAFT: u16 = 118;
 const LOCAL_DRAFTS: u16 = 119;
 const STORAGE:u16=231;
+pub(super) const SENDER_FIRST: u16 = 232;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -201,6 +202,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (mail, REFRESH as u32, 0, labels.refresh_menu()),
         (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
+        (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (
             menu,
             SERVICE as u32,
@@ -255,6 +257,8 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
                     RETRY,
                     &super::locale::menu_caption(labels.pane(PaneLabel::Retry), 'r'),
                 ),
+                (0, ""),
+                (SENDER_FIRST, &super::locale::menu_caption(labels.sender_above_subject, 'a')),
             ],
         )?;
         if SetMenu(root, bar) == 0 {
@@ -325,6 +329,9 @@ impl View {
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (mail, menu) = menus(root, &labels)?;
+        let sender_first = prefs::sender_first();
+        rows.borrow_mut().sender_first = sender_first;
+        CheckMenuItem(menu, SENDER_FIRST as u32, if sender_first { 8 } else { 0 });
         let handles = splitters::Splitters::new(
             root,
             labels.pane(PaneLabel::ResizeFolders),
@@ -447,6 +454,15 @@ impl View {
                 Err(e) => self.error = Some(e),
             }
         }
+        self.rows.borrow_mut().set_labels(&self.labels);
+        self.reproject_feed();
+        if self.app.message_id.is_none() {
+            self.refresh_reader();
+        } else {
+            self.refresh_header();
+        }
+    }
+    unsafe fn reproject_feed(&mut self) {
         // Preserve both the highlighted row (which can differ from the open
         // message) and the scroll anchor while replacing native accessible names.
         let selected = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
@@ -456,18 +472,11 @@ impl View {
             .and_then(|i| self.app.messages.get(i))
             .map(|m| m.0);
         let mut rows = self.rows.borrow_mut();
-        rows.set_labels(&self.labels);
         if let Err(e) = rows.populate(self.feed, &self.app.messages, selected) {
             self.error = Some(e);
         }
         if top >= 0 {
             SendMessageW(self.feed, LB_SETTOPINDEX, top as usize, 0);
-        }
-        drop(rows);
-        if self.app.message_id.is_none() {
-            self.refresh_reader();
-        } else {
-            self.refresh_header();
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -1329,6 +1338,17 @@ impl View {
                 (NEW_DRAFT, notify, h) if (h == 0 && matches!(notify, 0 | 1))
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
+                }
+                (SENDER_FIRST, 0, 0) => {
+                    let next = !self.rows.borrow().sender_first;
+                    match prefs::save_sender_first(next) {
+                        Ok(()) => {
+                            self.rows.borrow_mut().sender_first = next;
+                            CheckMenuItem(self.menu, SENDER_FIRST as u32, if next { 8 } else { 0 });
+                            self.reproject_feed();
+                        }
+                        Err(error) => self.error = Some(error),
+                    }
                 }
                 (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),
                 (LOCAL_DRAFTS, 0 | 1, 0) => {

@@ -192,11 +192,11 @@ impl Painter {
             if let Some(r) = layout.date {
                 text(dc, row.date, r, rtl, true);
             }
-            text(dc, row.subject, layout.subject, rtl, false);
+            text(dc, row.headline, layout.subject, rtl, false);
             if let Some(mut r) = layout.summary.filter(|r| r.right > r.left) {
                 // Keep joined text in one GDI paragraph for bidi reordering, fallback fonts
-                // and wrapping. Only a sender-only summary takes the unread header weight.
-                if row.sender_units < row.summary.len() && self.base != 0 {
+                // and wrapping. Only a lead-only summary takes the unread header weight.
+                if row.lead_units < row.summary.len() && self.base != 0 {
                     SelectObject(dc, self.base);
                 }
                 let flags = 0x10 | 0x2000 | 0x800 | 0x8000; // WORDBREAK, EDITCONTROL, NOPREFIX, END_ELLIPSIS

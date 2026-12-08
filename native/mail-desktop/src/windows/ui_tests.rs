@@ -1368,7 +1368,7 @@ fn outgoing_feed_paints_and_announces_recipients_but_opens_the_original_sender()
             let rows = window.slot.rows.borrow();
             for (i, (subject, correspondent)) in [("Addressed", addressed), ("No destination", unknown)].into_iter().enumerate() {
                 let paint = rows.paint_row(i);
-                assert_eq!(String::from_utf16(paint.subject).unwrap(), subject);
+                assert_eq!(String::from_utf16(paint.headline).unwrap(), subject);
                 assert_eq!(String::from_utf16(paint.summary).unwrap(), correspondent);
                 let len = SendMessageW(feed, 0x18a, i, 0); // LB_GETTEXTLEN
                 assert!((1..512).contains(&len));
@@ -1383,6 +1383,96 @@ fn outgoing_feed_paints_and_announces_recipients_but_opens_the_original_sender()
         assert_eq!(window.text(SUBJECT), "Addressed");
         assert_eq!(window.text(SENDER), "Author");
         assert_eq!(window.text(SENDER_ADDRESS), "from@example.invalid");
+    }
+}
+
+#[test]
+fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
+    use super::{locale::{menu_caption, Catalogs}, view::SENDER_FIRST};
+    use crate::catalog::StockLabel;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        UPDATE messages SET sender_list='team@example.invalid;' || char(1) || 'R&D',
+            preview='Milestone',preview_type='text' WHERE id=10;
+        WITH RECURSIVE ids(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM ids WHERE i<170)
+            INSERT INTO messages(id,folder_id,deleted,empty,date) SELECT i,1,0,0,1000 FROM ids;");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let dpi = GetDpiForWindow(root).max(96) as i32;
+        assert_ne!(SetWindowPos(root, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        let feed = w.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        let key = w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!(key.id, 10);
+        // A presentation toggle must not reload the mailbox (or replace its open reader).
+        f.exec(c"UPDATE messages SET subject='New on disk' WHERE id=10;");
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 27, 0); // browse, don't open another reader
+        SendMessageW(feed, LB_SETTOPINDEX, 23, 0);
+        let settings = GetSubMenu(GetMenu(root), 1);
+        let checked = |menu| {
+            let state = GetMenuState(menu, u32::from(SENDER_FIRST), 0);
+            assert_ne!(state, u32::MAX);
+            state & 8 != 0
+        };
+        let name = |index| {
+            let len = SendMessageW(feed, 0x18a, index, 0);
+            assert!((1..512).contains(&len));
+            let mut text = vec![0; len as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, index, text.as_mut_ptr() as isize), len);
+            String::from_utf16(&text[..len as usize]).unwrap()
+        };
+        let toggle = || SendMessageW(root, WM_COMMAND, usize::from(SENDER_FIRST), 0);
+        assert!(!checked(settings));
+        for (language, first) in [("en", false), ("fr", true), ("en", false)] {
+            let labels = Catalogs::resolve(&[language]);
+            let fallback_subject = labels.no_subject;
+            let prior = checked(settings);
+            w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+            assert_eq!(checked(settings), prior); // relabel only; preserve the native check
+            if first != prior { toggle(); }
+            assert_eq!(checked(settings), first);
+            assert_eq!(super::prefs::sender_first(), first);
+            let mut caption = [0u16; 256];
+            let n = GetMenuStringW(settings, u32::from(SENDER_FIRST), caption.as_mut_ptr(), 256, 0);
+            assert!(n > 0);
+            assert_eq!(String::from_utf16(&caption[..n as usize]).unwrap(),
+                menu_caption(StockLabel::SenderAboveSubject.label(&[language]), 'a'));
+            let (headline, lead) = if first { ("R&D", "Fixture subject") } else { ("Fixture subject", "R&D") };
+            let rows = w.slot.rows.borrow();
+            let paint = rows.paint_row(0);
+            assert_eq!(String::from_utf16(paint.headline).unwrap(), headline);
+            assert_eq!(String::from_utf16(paint.summary).unwrap(), format!("{lead} – Milestone"));
+            assert!(name(0).starts_with(&format!("{headline}, {lead}, Milestone, ")));
+            if first {
+                assert_eq!(String::from_utf16(rows.paint_row(1).headline).unwrap(), StockLabel::UnknownSender.label(&[language]));
+                assert_eq!(String::from_utf16(rows.paint_row(1).summary).unwrap(), fallback_subject);
+            }
+            drop(rows);
+            assert_eq!(GetFocus(), feed);
+            assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 27);
+            assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 23);
+            assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(), Some(key));
+            assert_eq!(w.text(SUBJECT), "Fixture subject");
+            assert_eq!(w.text(SENDER), "R&D");
+            assert_eq!(w.text(SENDER_ADDRESS), "team@example.invalid");
+            assert!(w.text(READER).contains("Fixture body."));
+        }
+        toggle();
+        drop(w);
+        let reopened = Window::new(App::open(&f.path()));
+        assert!(checked(GetSubMenu(GetMenu(reopened.hwnd), 1)));
+        let rows = reopened.slot.rows.borrow();
+        assert_eq!(String::from_utf16(rows.paint_row(0).headline).unwrap(), "R&D");
+        assert_eq!(String::from_utf16(rows.paint_row(0).summary).unwrap(), "New on disk – Milestone");
     }
 }
 
@@ -1422,7 +1512,7 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         for (index, expected) in [(3, "  \u{a0}"), (4, "  Fold body ")] {
             assert_eq!(name(index), expected);
             let cache = window.slot.rows.borrow();
-            assert_eq!(String::from_utf16(cache.paint_row(index).subject).unwrap(), expected);
+            assert_eq!(String::from_utf16(cache.paint_row(index).headline).unwrap(), expected);
         }
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
@@ -1488,14 +1578,14 @@ fn inbox_summary_feeds_the_native_painter_name_and_row_hit_target() {
             let first = cache.paint_row(0);
             let excerpt = "موعد الاجتماع at 10 & bring the quarterly report for review";
             assert_eq!(String::from_utf16(first.summary).unwrap(), format!("R&D 📨 – {excerpt}"));
-            assert_eq!(String::from_utf16(&first.summary[..first.sender_units]).unwrap(), "R&D 📨");
+            assert_eq!(String::from_utf16(&first.summary[..first.lead_units]).unwrap(), "R&D 📨");
             assert_eq!(first.plan & (BOLD | FILLED_STAR), BOLD | FILLED_STAR);
             assert_eq!(first.lines, 2);
             let date = String::from_utf16(first.date).unwrap();
             assert!(!date.is_empty());
             assert_eq!(name(0), format!("Fixture subject, R&D 📨, {excerpt}, {date}, Unread, Starred"));
             let second = cache.paint_row(1);
-            assert_eq!(String::from_utf16(second.subject).unwrap(), "Report");
+            assert_eq!(String::from_utf16(second.headline).unwrap(), "Report");
             assert_eq!(String::from_utf16(second.summary).unwrap(), "Report");
             assert_eq!(name(1), "Report");
             assert!(cache.paint_row(2).summary.is_empty());
