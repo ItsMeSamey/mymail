@@ -1,6 +1,7 @@
 //! Local, unsent desktop drafts. The viewed mailbox is never writable here.
 mod file_identity;
 mod model;
+mod recipients;
 mod store;
 mod usage;
 #[cfg(windows)]

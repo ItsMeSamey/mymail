@@ -162,13 +162,13 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
     if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return; }
     let (tx, rx) = mpsc::sync_channel(1);
     let editor = Editor::new(host.root, tx);
-    let mut focus = 0;
+    let mut focus = editor.inputs[0];
     if let Some(session) = seed {
         if !editor.bind(&session) {
             gtk_widget_destroy(editor.window);
             return;
         }
-        focus = FIELDS.iter().position(|&f| f == session.focus()).unwrap_or(0);
+        focus = editor.initial_input(&session);
         *editor.session.borrow_mut() = Some(session);
         super::reader_text::start_cursor(editor.buffer);
     }
@@ -184,7 +184,7 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
     }
     gtk_widget_show_all(editor.window);
     editor.page(Page::Edit);
-    gtk_widget_grab_focus(editor.inputs[focus]);
+    gtk_widget_grab_focus(focus);
     *host.editor.borrow_mut() = Some(editor);
 }
 
@@ -453,6 +453,11 @@ impl Editor {
         e
     }
 
+    fn initial_input(&self, session: &DraftSession) -> Widget {
+        let field = session.focus();
+        self.inputs[FIELDS.iter().position(|&f| f == field).unwrap_or(0)]
+    }
+
     unsafe fn note(&self, msg: &CStr) {
         gtk_label_set_text(self.status, msg.as_ptr());
     }
@@ -697,11 +702,7 @@ impl Editor {
                     Op::Resume(_) => {
                         if self.bind(&session) {
                             self.page(Page::Edit);
-                            let focus = FIELDS
-                                .iter()
-                                .position(|f| *f == session.focus())
-                                .unwrap_or(0);
-                            gtk_widget_grab_focus(self.inputs[focus]);
+                            gtk_widget_grab_focus(self.initial_input(&session));
                             self.note(label(L::LocalDraft));
                         } else {
                             session = DraftSession::new();
@@ -953,6 +954,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         gtk_widget_show_all(root);
         gtk_button_clicked(host.compose);
         let e = current(&host);
+        let to = c"\"West, team\" <one@example.invalid>, two@example.invalid";
+        gtk_entry_set_text(e.inputs[0], to.as_ptr());
         gtk_entry_set_text(e.inputs[3], c"Unsent fixture".as_ptr());
         gtk_button_clicked(e.discard);
         assert_eq!(gtk_window_get_focus(e.window), e.keep);
@@ -985,6 +988,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let id = rows[0].key.id;
         reopen(&host);
         let e = current(&host);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[0])), to);
+        assert_eq!(gtk_window_get_focus(e.window), e.inputs[4]);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsent fixture");
         gtk_entry_set_text(e.inputs[3], c"Window checkpoint".as_ptr());
         gtk_window_close(e.window);

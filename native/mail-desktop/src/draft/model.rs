@@ -1,5 +1,5 @@
 //! Editing state for a local unsent draft. Only its raw fields and key are persisted.
-use mail_backend::mailbox::{self, Config};
+use super::recipients::complete_recipient_field;
 use smallthingz_native_ui::composer::{self, EditorField, RecipientEvent, RecipientFields};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -122,17 +122,10 @@ impl DraftSession {
             !self.fields.cc.is_empty(), !self.fields.bcc.is_empty());
     }
 
-    /// A complete bare mailbox can advance initial focus. For unfinished or
-    /// tokenized address lists the conservative default is to stay in To. This
-    /// hint never rewrites recipients and never determines whether save succeeds.
+    /// Desktop drafts retain raw To text. Advance only when the whole field
+    /// reads as complete recipients; leave a pending fragment ready to edit.
     pub fn focus(&self) -> Field {
-        let to = self.fields.to.trim();
-        let mut buf = [0u16; 254];
-        let added = to.is_ascii() && !to.is_empty() && to.len() <= buf.len() && {
-            let input = &mut buf[..to.len()];
-            for (dst, src) in input.iter_mut().zip(to.bytes()) { *dst = u16::from(src); }
-            mailbox::parse(input, Config::RELAXED, |_, _, _| ()).is_ok()
-        };
+        let added = complete_recipient_field(&self.fields.to);
         match composer::editor_focus(added, !self.fields.subject.is_empty()) {
             EditorField::To => Field::To,
             EditorField::Subject => Field::Subject,
@@ -217,6 +210,31 @@ mod tests {
         edit.set(Field::Subject, "subject".into());
         assert_eq!(edit.focus(), Field::Body);
         assert_eq!(edit.fields().to, " \"last, first\"@example.org ");
+    }
+
+    #[test]
+    fn resumed_focus_uses_the_whole_to_field_and_preserves_raw_draft_text() {
+        for (to, subject, focus) in [
+            ("Équipe <one@example.org>", "", Field::Subject),
+            (r#""West, team" <one@example.org>, two@example.org"#, " ", Field::Body),
+            (r#"First <"left,right"@example.org>; Équipe <two@example.org>"#, "Note", Field::Body),
+            (r#""left,right"@example.org; two@example.org"#, "Note", Field::To),
+            ("one@example.org, Équipe <two@", "Note", Field::To),
+            ("Équipe <one@example.org> unfinished", "", Field::To),
+            ("one@example.org;", "Note", Field::To),
+            ("", "Note", Field::To),
+        ] {
+            let fields = DraftFields {
+                to: to.into(), cc: "copy@example.org".into(), bcc: "hidden@example.org".into(),
+                subject: subject.into(), body: "Unsent".into(),
+            };
+            let saved = key(19, 4);
+            let session = DraftSession::resume(saved, fields.clone());
+            assert_eq!(session.focus(), focus, "{to:?}");
+            assert_eq!(session.key(), Some(saved));
+            assert_eq!(session.fields(), &fields);
+            assert!(!session.is_dirty());
+        }
     }
 
     #[test]
