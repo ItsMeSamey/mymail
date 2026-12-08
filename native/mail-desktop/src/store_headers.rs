@@ -42,6 +42,11 @@ impl Store {
         if !q.next()? { return Err("Message details are no longer available.".into()); }
         self.check_page_version()?;
         let mut out = Envelope::default();
+        // Android reads Details from the original header block, including
+        // absent roles. Use cached list columns only when that block is unavailable.
+        if has_root_id && !self.is_mirror() && q.disclose_stored_headers(folder, id, &mut out)? {
+            return Ok(out);
+        }
         let first = if let Some(authors) = q.selected_authors(id)? {
             out.groups[0] = authors;
             1
@@ -53,31 +58,26 @@ impl Store {
         }
         if self.is_mirror() {
             q.disclose_imap_recipients(folder, id, !available & 0b11_1110, remaining, &mut out)?;
-        } else if has_root_id {
-            q.disclose_stored_headers(folder, id, !available, remaining, &mut out)?;
         }
         Ok(out)
     }
 }
 
 impl Statement<'_> {
-    fn disclose_stored_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
-        out: &mut Envelope) -> Result<()> {
+    fn disclose_stored_headers(&self, folder: i64, id: i64, out: &mut Envelope) -> Result<bool> {
         // Older offline profiles can contain the list columns alone. Keep those
         // details available even when the original MIME headers weren't retained.
         let mut shape = self._store.prepare(c"SELECT 1 FROM main.sqlite_master
             WHERE name='message_parts' COLLATE NOCASE AND type='table'
             AND (SELECT count(*) FROM pragma_table_info('message_parts','main')
                 WHERE name COLLATE NOCASE IN ('id','root','parent','header'))=4", &[])?;
-        if !shape.next()? { return Ok(()); }
+        if !shape.next()? { return Ok(false); }
         let mut root = self._store.prepare(c"SELECT CASE WHEN typeof(p.header)='blob' AND length(p.header)<=65536
                 THEN p.header ELSE x'ff' END FROM main.messages m JOIN main.message_parts p ON p.id=m.message_part_id
             WHERE m.folder_id=?1 AND m.id=?2 AND p.root=p.id AND p.parent=-1 AND p.header IS NOT NULL",
             &[folder, id])?;
-        if root.next()? {
-            disclose_recipients(HeaderBlock::StoredFields(root.bytes(0)?), missing, remaining, out);
-        }
-        Ok(())
+        if !root.next()? { return Ok(false); }
+        Ok(disclose_recipients(HeaderBlock::StoredFields(root.bytes(0)?), 0b11_1111, MAX_PEOPLE, out))
     }
 
     fn disclose_imap_recipients(&self, folder: i64, id: i64, missing: u8, remaining: usize,
@@ -140,7 +140,7 @@ mod tests {
     use crate::tests::Fixture;
 
     #[test]
-    fn offline_details_fill_missing_roles_from_the_selected_android_root() {
+    fn offline_details_use_the_selected_android_root_before_list_projections() {
         let f = Fixture::new();
         f.populate();
         f.exec(c"ALTER TABLE messages ADD COLUMN to_list TEXT;
@@ -162,7 +162,7 @@ Bcc: blind@example.invalid
         assert!(!details.incomplete);
         let addresses = details.groups.each_ref().map(|g| g.iter().map(|p| p.address.as_str()).collect::<Vec<_>>());
         assert_eq!(addresses, [vec!["author@example.invalid"], vec!["agent@example.invalid"],
-            vec!["replies@example.invalid"], vec!["packed@example.invalid"],
+            vec!["replies@example.invalid"], vec!["other@example.invalid"],
             vec!["one@example.invalid", "two@example.invalid"], vec!["blind@example.invalid"]]);
         assert_eq!(details.groups[0][0].name, "Author");
         assert_eq!(details.groups[1][0].name, "Agent");
@@ -173,6 +173,26 @@ Bcc: blind@example.invalid
         let child = store.reader_envelope(1, 10).unwrap();
         assert!(child.groups[1].is_empty());
         assert_eq!(child.groups[3][0].address, "packed@example.invalid");
+    }
+
+    #[test]
+    fn empty_missing_and_invalid_original_recipients_do_not_resurrect_cached_addresses() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE messages ADD COLUMN cc_list TEXT;
+            ALTER TABLE messages ADD COLUMN bcc_list TEXT;
+            UPDATE messages SET cc_list='cc@example.invalid',bcc_list='old@example.invalid' WHERE id=10;
+            UPDATE message_parts SET header=CAST('Bcc: '||char(13,10) AS BLOB) WHERE id=20");
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let details = store.reader_envelope(1, 10).unwrap();
+        assert!(!details.incomplete);
+        assert!(details.groups[4].is_empty() && details.groups[5].is_empty());
+        f.exec(c"UPDATE message_parts SET header=CAST('Bcc: bad <' || char(13,10) AS BLOB) WHERE id=20");
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let malformed = store.reader_envelope(1, 10).unwrap();
+        assert!(malformed.incomplete && malformed.groups[5].is_empty());
+        assert!(malformed.groups[4].is_empty());
     }
 
     #[test]

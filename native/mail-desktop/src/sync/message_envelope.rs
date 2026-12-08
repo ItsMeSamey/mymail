@@ -57,7 +57,9 @@ fn recipient_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<
     }
 }
 
-pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut remaining: usize, out: &mut Envelope) {
+/// A complete header is authoritative even when an individual role is empty
+/// or unreadable. Only a structurally incomplete block permits list fallback.
+pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut remaining: usize, out: &mut Envelope) -> bool {
     for (i, group) in out.groups.iter().enumerate() {
         if !group.is_empty() { missing &= !(1 << i); }
     }
@@ -65,12 +67,12 @@ pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut r
         HeaderBlock::MessagePrefix(_) => 0b11_1110, // The mirror owns From separately.
         HeaderBlock::StoredFields(_) => 0b11_1111,
     };
-    if missing == 0 { return; }
+    if missing == 0 { return true; }
     // A later field can invalidate an earlier one. Require the complete root
     // header block before publishing any participants.
     let Some((fields, seen)) = recipient_fields(block, missing) else {
         out.incomplete = true;
-        return;
+        return false;
     };
     for (i, value) in fields.into_iter().enumerate() {
         if seen & (1 << i) == 0 { continue; }
@@ -92,4 +94,5 @@ pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut r
             address: p.address,
         }).collect();
     }
+    true
 }
