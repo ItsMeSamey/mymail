@@ -288,11 +288,13 @@ version = "0.1.0"
 name = "mail-desktop"
 version = "0.1.0"
 dependencies = [
+ "cc",
  "encoding_rs",
  "libc",
  "mail-backend",
  "mail-reader-document",
  "native-tls",
+ "pkg-config",
  "roxmltree",
  "serde_json",
  "smallthingz-native-ui",

@@ -97,6 +97,7 @@ pub const LB_SETCURSEL: u32 = 0x186;
 pub const LB_GETCURSEL: u32 = 0x188;
 pub const LB_GETTOPINDEX: u32 = 0x18e;
 pub const LB_SETTOPINDEX: u32 = 0x197;
+pub const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0800;
 pub const DEFAULT_GUI_FONT: i32 = 17;
 pub const IDC_ARROW: usize = 32512;
 pub const SWP_NOZORDER: u32 = 4;
@@ -104,6 +105,7 @@ pub const SWP_NOACTIVATE: u32 = 0x10;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    pub fn LoadLibraryExW(name: *const u16, file: isize, flags: u32) -> isize;
     pub fn GetModuleHandleW(name: *const u16) -> isize;
 }
 

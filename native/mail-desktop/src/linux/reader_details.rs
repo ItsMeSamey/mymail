@@ -163,10 +163,9 @@ unsafe fn open_reply(w: &Window) -> bool {
     let session = {
         let Ok(app) = w.app.try_borrow() else { return false; };
         app.drawn_reply().filter(|_| app.reader_header_key() == w.details.selection.get())
-            .and_then(|drawn| app.reply_draft_with(drawn, |author, _sent_ms| {
-                // GLib's list/detail formats aren't Android's localized LONG
-                // date + LONG time. Use the stock undated attribution instead.
-                crate::reply_attribution::caption(super::captions::catalogs(), author, None)
+            .and_then(|drawn| app.reply_draft_with(drawn, |author, sent_ms| {
+                let date = sent_ms.and_then(super::quote_date::local);
+                crate::reply_attribution::caption(super::captions::catalogs(), author, date.as_deref())
             }))
     };
     if let Some(session) = session {

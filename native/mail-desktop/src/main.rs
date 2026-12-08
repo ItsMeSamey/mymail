@@ -10,6 +10,7 @@ mod reader_navigation;
 mod row_status_icon;
 mod reply;
 mod reply_attribution;
+mod quote_date;
 mod reader_envelope;
 mod catalog;
 mod calendar;

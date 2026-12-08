@@ -2,11 +2,18 @@ use std::env;
 use std::path::PathBuf;
 use std::process::Command;
 
+#[cfg(target_os = "linux")]
+mod linux_quote_icu;
 mod row_status_icons;
 mod stock_labels;
 
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
+    println!("cargo:rustc-check-cfg=cfg(mail_linux_icu)");
+    #[cfg(target_os = "linux")]
+    if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && env::var_os("HOST") == env::var_os("TARGET") {
+        linux_quote_icu::configure(&out);
+    }
     row_status_icons::generate(&out);
     stock_labels::generate(&out);
     if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {

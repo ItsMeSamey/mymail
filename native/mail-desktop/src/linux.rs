@@ -13,6 +13,7 @@ mod pane_prefs;
 mod reader_back;
 mod reader_details;
 mod reply_button;
+mod quote_date;
 mod reader_link_hit;
 mod reader_links;
 use smallthingz_native_ui::mail::linux::reader_body as reader_text;

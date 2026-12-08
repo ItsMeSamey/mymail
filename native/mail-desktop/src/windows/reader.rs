@@ -27,11 +27,6 @@ mod control {
     const EM_SETMARGINS: u32 = 0xd3;
     const EM_SETSEL: u32 = 0xb1;
 
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn LoadLibraryExW(name: *const u16, file: isize, flags: u32) -> isize;
-    }
-
     pub(crate) struct ReaderControl {
         hwnd: Hwnd,
         rich: bool,
@@ -44,7 +39,7 @@ mod control {
             // HWND teardown. Never acquire a new module reference for another mail.
             static LOADED: OnceLock<bool> = OnceLock::new();
             let loaded = *LOADED.get_or_init(|| unsafe {
-                LoadLibraryExW(wide("msftedit.dll").as_ptr(), 0, 0x800) != 0
+                LoadLibraryExW(wide("msftedit.dll").as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32) != 0
             });
             let child = |class: &str| unsafe {
                 CreateWindowExW(

@@ -7,6 +7,7 @@ mod job;
 mod locale;
 mod participants;
 mod prefs;
+mod quote_date;
 use smallthingz_native_ui::mail::windows::folder_rail as rail;
 mod reader;
 mod rows;
