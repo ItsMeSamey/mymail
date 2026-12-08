@@ -1,4 +1,6 @@
 //! Conservative inline display projection; the source retains the full MIME message.
+use crate::body_decode::{base64, Base64Padding};
+
 const MAX_HEADERS: usize = 64 * 1024;
 const MAX_TEXT: usize = 1024 * 1024;
 const MAX_FROM: usize = 4096;
@@ -138,47 +140,6 @@ fn charset(data: &[u8], label: &str) -> Option<String> {
         .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')))
     .then_some(s)
 }
-fn base64(data: &[u8]) -> Option<Vec<u8>> {
-    let mut output = Vec::with_capacity(data.len() / 4 * 3);
-    let mut quartet = [0u8; 4];
-    let mut count = 0;
-    let mut ended = false;
-    for &byte in data {
-        if matches!(byte, b' ' | b'\r' | b'\n' | b'\t') {
-            continue;
-        }
-        if ended {
-            return None;
-        }
-        quartet[count] = match byte {
-            b'A'..=b'Z' => byte - b'A',
-            b'a'..=b'z' => byte - b'a' + 26,
-            b'0'..=b'9' => byte - b'0' + 52,
-            b'+' => 62,
-            b'/' => 63,
-            b'=' => 64,
-            _ => return None,
-        };
-        count += 1;
-        if count == 4 {
-            let [a, b, c, d] = quartet;
-            if a == 64 || b == 64 || (c == 64 && d != 64) {
-                return None;
-            }
-            output.push(a << 2 | b >> 4);
-            if c != 64 {
-                output.push(b << 4 | c >> 2);
-            }
-            if d != 64 {
-                output.push(c << 6 | d);
-            }
-            ended = d == 64;
-            count = 0;
-        }
-    }
-    (count == 0).then_some(output)
-}
-
 fn quoted(bytes: &[u8], word: bool) -> Option<Vec<u8>> {
     let mut source = bytes.iter().copied();
     let mut output = Vec::with_capacity(bytes.len());
@@ -215,7 +176,7 @@ fn encoded_word(token: &str, field: WordField) -> Option<String> {
         return None;
     }
     let bytes = if encoding.eq_ignore_ascii_case("b") {
-        base64(raw)?
+        base64(raw, Base64Padding::Required).ok()?
     } else if encoding.eq_ignore_ascii_case("q") {
         quoted(raw, true)?
     } else {
@@ -291,7 +252,7 @@ fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> 
     {
         "7bit" | "8bit" | "binary" => data,
         "base64" => {
-            decoded = base64(data)?;
+            decoded = base64(data, Base64Padding::Required).ok()?;
             &decoded
         }
         "quoted-printable" => {

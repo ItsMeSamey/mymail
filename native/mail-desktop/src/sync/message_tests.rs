@@ -18,6 +18,23 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
+fn base64_import_requires_full_quartets_while_stored_bodies_accept_missing_padding() {
+    for (encoded, text, complete) in [
+        ("YR==", "a", true), ("YR", "a", false),
+        ("YWL=", "ab", true), ("YWL", "ab", false), ("YWJj", "abc", true),
+    ] {
+        let word = format!("=?UTF-8?B?{encoded}?=");
+        let raw = format!("Subject: {word}\r\nFrom: {word} <sender@example.invalid>\r\nContent-Transfer-Encoding: base64\r\n\r\n{encoded}");
+        let message = parse(raw.as_bytes());
+        let label = if complete { text } else { word.as_str() };
+        assert_eq!(message.subject, label);
+        assert_eq!(message.authors[0].label.as_deref(), Some(label));
+        assert_eq!(message.text.as_deref(), complete.then_some(text));
+        assert_eq!(crate::body_decode::decode_owned("base64", "utf-8", encoded.as_bytes().to_vec()).unwrap(), text);
+    }
+}
+
+#[test]
 fn subject_preserves_malformed_words_and_their_separators() {
     for word in ["=??Q?text?=", "=??B?QQ==?=", "=?utf-8?Q??=", "=?utf-8?B??="] {
         let raw = format!("=?utf-8?Q?Caf=C3=A9?=  {word}   =?utf-8?B?Qg==?=");

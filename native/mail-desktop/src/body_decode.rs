@@ -79,7 +79,7 @@ pub(crate) fn transfer<'a>(encoding: &str, bytes: Cow<'a, [u8]>) -> Result<Cow<'
             Cow::Owned(decoded) => Cow::Owned(decoded),
         }
     } else if encoding.eq_ignore_ascii_case("base64") {
-        Cow::Owned(base64(&bytes)?)
+        Cow::Owned(base64(&bytes, Base64Padding::Optional)?)
     } else {
         return Err(DecodeError::TransferEncoding);
     })
@@ -148,8 +148,10 @@ fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
     }
 }
 
-fn base64(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
-    let mut out = Vec::with_capacity(bytes.len() / 4 * 3 + 2);
+pub(crate) enum Base64Padding { Required, Optional }
+
+pub(crate) fn base64(bytes: &[u8], padding: Base64Padding) -> Result<Vec<u8>, DecodeError> {
+    let mut out = Vec::with_capacity(bytes.len() - bytes.len().div_ceil(4));
     let (mut bits, mut count, mut pads) = (0u16, 0u8, 0u8);
     for &b in bytes {
         let value = match b {
@@ -170,8 +172,8 @@ fn base64(bytes: &[u8]) -> Result<Vec<u8>, DecodeError> {
             out.push((bits >> count) as u8);
         }
     }
-    // Missing padding is common. If present it must finish exactly the last group.
-    if count == 6 || (pads != 0 && pads * 2 != count) {
+    // Stored bodies may omit padding. Any supplied padding must finish the final quartet.
+    if count == 6 || ((pads != 0 || matches!(padding, Base64Padding::Required)) && pads * 2 != count) {
         return Err(DecodeError::InvalidBase64);
     }
     Ok(out)
