@@ -70,10 +70,10 @@ fn byte_limits_count_generated_output_even_after_obvious_text() {
     const N: usize = 1 << 20;
     agrees("plain exactly at input limit", &"a".repeat(N), Ok(()));
     agrees("BOM still counts towards input cap", &("\u{feff}".to_owned() + &"a".repeat(N - 2)), LIMIT);
-    // Each item adds "\n2147483647. x" (14 bytes), more than its markup
-    // costs in aggregate. The fourth ordinal is still saturated at i32::MAX.
-    let tail = "<ol start=2147483647><li>x<li>x<li>x<li>x</ol>";
-    let exact = "a".repeat(N - 4 * 14) + tail;
+    // Each item emits a newline and a saturated ordinal. Reach the output
+    // cap inside the last text token, which contains ordinary word spaces.
+    let tail = "<ol start=2147483647><li>x<li>x<li>x<li>x y z";
+    let exact = "a".repeat(N - 4 * "\n2147483647. x".len() - " y z".len()) + tail;
     assert!(exact.len() < N);
     agrees("generated output exactly at cap", &exact, Ok(()));
     agrees("generated output exceeds cap after visible prefix", &(exact + "x"), LIMIT);

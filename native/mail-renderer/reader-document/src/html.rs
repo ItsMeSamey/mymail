@@ -405,24 +405,32 @@ impl Projection {
             self.run(text, fmt.style);
             return;
         }
-        // HTML space is ASCII. A non-breaking space stays in the text; all
-        // slices below end at UTF-8 character boundaries without decoding.
-        let mut bytes = text.as_bytes();
+        // An ordinary space between two words already has its final value
+        // and style. Copy it with the surrounding text. Delay edge spaces
+        // so the next tag, token or structural gap still controls their style.
         let mut rest = text;
-        while !bytes.is_empty() && !self.over_limit {
-            let spaces = html_space(bytes[0]);
-            let end = bytes
-                .iter()
-                .position(|&b| html_space(b) != spaces)
-                .unwrap_or(bytes.len());
-            if spaces {
-                self.gap(Gap::Space);
-            } else {
-                self.flush(fmt.style);
-                self.run(&rest[..end], fmt.style);
+        let mut scan = 0;
+        while let Some(offset) = rest.as_bytes()[scan..].iter().position(|&b| html_space(b)) {
+            let space = scan + offset;
+            let tail = &rest.as_bytes()[space..];
+            if space > 0 && tail[0] == b' ' && tail.get(1).is_some_and(|&b| !html_space(b)) {
+                // The scan can resume inside a UTF-8 scalar. The output slices still end at ASCII whitespace.
+                scan = space + 2;
+                continue;
             }
-            rest = &rest[end..];
-            bytes = &bytes[end..];
+            if space > 0 {
+                self.flush(fmt.style);
+                self.run(&rest[..space], fmt.style);
+                if self.over_limit { return; }
+            }
+            self.gap(Gap::Space);
+            let Some(word) = tail.iter().position(|&b| !html_space(b)) else { return };
+            rest = &rest[space + word..];
+            scan = 0;
+        }
+        if !rest.is_empty() {
+            self.flush(fmt.style);
+            self.run(rest, fmt.style);
         }
     }
 
@@ -730,6 +738,23 @@ mod tests {
     fn list_and_inert_hidden_subtrees() {
         let doc=project("<ol start='4'><li>Four<li>Five<span hidden>Not me</span></ol><img aria-hidden='true' alt='noise'>").unwrap();
         assert_eq!(doc.text, "4. Four\n5. Five");
+    }
+
+    #[test]
+    fn strings_of_words_preserve_style_across_whitespace_and_token_edges() {
+        let mut p = Projection::default();
+        let bold = Format { style: InlineStyle::BOLD, ..Format::default() };
+        p.text("  Café du ", bold);
+        p.text(" matin  déjà\t servi ", bold);
+        p.text("à la carte ", Format::default());
+        p.gap(Gap::Cell);
+        p.text("  💌 ok ", bold);
+        assert_eq!(p.out.text, "Café du matin déjà servi à la carte\t💌 ok");
+        assert_eq!(p.out.runs().collect::<Vec<_>>(), [
+            ("Café du matin déjà servi", InlineStyle::BOLD),
+            (" à la carte\t", InlineStyle::default()),
+            ("💌 ok", InlineStyle::BOLD),
+        ]);
     }
 
     #[test]
