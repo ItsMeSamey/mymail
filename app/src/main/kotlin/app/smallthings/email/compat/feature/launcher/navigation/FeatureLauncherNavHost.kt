@@ -8,12 +8,12 @@ import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditR
 import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute.OutgoingServerSettings
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.EditServerSettingsView
 import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavHost
-import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupRoute
+import app.smallthings.email.compat.feature.launcher.ACCOUNT_SETUP_URI
+import app.smallthings.email.compat.feature.launcher.ONBOARDING_URI
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountManageIdentitiesLauncher
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountSetupCompositionLauncher
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.MessageListLauncher
 import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingNavHost
-import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingRoute
 import app.smallthings.email.core.ui.navigation.NativeNavigationHost
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
@@ -37,10 +37,10 @@ fun FeatureLauncherNavHost(
         messages.launch(accountId)
         activity.finish()
     }
-    routes.register(OnboardingRoute.Onboarding.BASE_PATH) { scope ->
+    routes.register(ONBOARDING_URI) { scope ->
         OnboardingNavHost(scope.context, scope.lifecycleOwner, onFinish = ::openMessages, onBack = back)
     }
-    routes.register(AccountSetupRoute.AccountSetup.BASE_PATH) { scope ->
+    routes.register(ACCOUNT_SETUP_URI) { scope ->
         AccountSetupNavHost(scope.context, scope.lifecycleOwner, onBack = back, onFinish = ::openMessages)
     }
     val editRoutes = arrayOf(IncomingServerSettings.BASE_PATH, ClientIdentity.BASE_PATH, OutgoingServerSettings.BASE_PATH)
@@ -82,7 +82,7 @@ fun FeatureLauncherNavHost(
             SecretDebugSettingsRoute.Tab.FeatureFlag -> openMessages(null)
         }
     }
-    val startRoute = activity.intent.data?.toString() ?: OnboardingRoute.Onboarding.BASE_PATH
+    val startRoute = activity.intent.data?.toString() ?: ONBOARDING_URI
     if (!areLauncherRoutesAvailable(routes, startRoute, restoredState)) return null
 
     host = NativeNavigationHost(

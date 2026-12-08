@@ -4,11 +4,12 @@ import android.content.Intent
 import android.net.Uri
 import androidx.core.net.toUri
 import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute
-import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupRoute
-import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingRoute
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
+
+internal const val ONBOARDING_URI = "app://onboarding"
+internal const val ACCOUNT_SETUP_URI = "app://account/setup"
 
 sealed class FeatureLauncherTarget(
     val deepLinkUri: Uri,
@@ -27,7 +28,7 @@ sealed class FeatureLauncherTarget(
     )
 
     data object AccountSetup : FeatureLauncherTarget(
-        deepLinkUri = AccountSetupRoute.AccountSetup.BASE_PATH.toUri(),
+        deepLinkUri = ACCOUNT_SETUP_URI.toUri(),
     )
 
     data class AccountSettings(val accountId: AccountId) : FeatureLauncherTarget(
@@ -67,7 +68,7 @@ sealed class FeatureLauncherTarget(
     )
 
     data object Onboarding : FeatureLauncherTarget(
-        deepLinkUri = OnboardingRoute.Onboarding.BASE_PATH.toUri(),
+        deepLinkUri = ONBOARDING_URI.toUri(),
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK,
     )
 
