@@ -22,6 +22,8 @@ pub(crate) struct ReadRequest {
 
 pub(crate) struct ReadResult {
     pub request: ReadRequest,
+    /// File held by the checked worker connection, never reopened at delivery.
+    pub source: Option<Arc<File>>,
     pub scene: Result<ReaderDocument, String>,
     pub reply: Option<crate::reply::Offer>,
 }
@@ -62,14 +64,15 @@ impl Shared {
         if self.lock().active { Ok(()) } else { Err("The selected message changed.".into()) }
     }
 
-    #[cfg(any(test, not(target_os = "linux")))]
+    #[cfg(test)]
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
-        self.drive(&mut read, |read, req| read(req).map(|(doc, reply)| (doc, reply, None::<()>)), |_, _, _| {});
+        self.drive(&mut read, |_| None, |read, req| read(req).map(|(doc, reply)| (doc, reply, None::<()>)), |_, _, _| {});
     }
 
     fn drive<S, P>(
         &self,
         source: &mut S,
+        witness: impl Fn(&S) -> Option<Arc<File>>,
         mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, Option<P>), String>,
         mut enrich: impl FnMut(&mut S, ReadRequest, P),
     ) {
@@ -82,15 +85,15 @@ impl Shared {
                 s.active = true;
                 s.pending.take().unwrap()
             };
-            let (scene, reply, plan) = match read(source, req) {
-                Ok((doc, reply, plan)) => (Ok(doc), reply, plan),
-                Err(err) => (Err(err), None, None),
+            let (scene, reply, plan, file) = match read(source, req) {
+                Ok((doc, reply, plan)) => (Ok(doc), reply, plan, witness(source)),
+                Err(err) => (Err(err), None, None, None),
             };
             let mut s = self.lock();
             if s.closed { return; }
             if !std::mem::take(&mut s.active) { continue; }
             s.phase = plan.as_ref().map(|_| (req, Paint::WaitingForDelivery));
-            s.ready = Some(ReadResult { request: req, scene, reply });
+            s.ready = Some(ReadResult { request: req, source: file, scene, reply });
             self.post(s);
 
             if let Some(plan) = plan {
@@ -131,12 +134,13 @@ impl Drop for PostGuard<'_> {
 
 struct Opened {
     store: Store,
-    file: File,
+    file: Arc<File>,
 }
 
 impl Opened {
+    fn witness(slot: &Option<Self>) -> Option<Arc<File>> { slot.as_ref().map(|o| Arc::clone(&o.file)) }
     fn current(&self, path: &Path) -> bool {
-        crate::draft::reader_still_at(&self.file, path).unwrap_or(false)
+        crate::draft::reader_source_still_at(&self.file, path).unwrap_or(false)
     }
     fn read_current<T>(
         slot: &mut Option<Self>, path: &Path, read: impl FnOnce(&Store) -> Result<T, String>,
@@ -144,8 +148,8 @@ impl Opened {
         if slot.as_ref().is_some_and(|opened| !opened.current(path)) { *slot = None; }
         if slot.is_none() {
             let file = File::open(path).map_err(|_| "Unable to open the mail database.".to_owned())?;
-            let opened = Self { store: Store::open(path)?, file };
-            opened.store.check_source(&opened.file, path)?;
+            let opened = Self { store: Store::open(path)?, file: Arc::new(file) };
+            opened.store.check_worker_source(&opened.file, path)?;
             *slot = Some(opened);
         }
         let opened = slot.as_ref().unwrap();
@@ -161,8 +165,7 @@ impl Opened {
 
 #[cfg(any(test, not(target_os = "linux")))]
 fn run_body(shared: &Shared, path: &Path) {
-    let mut opened = None;
-    shared.run(|req| Opened::read_current(&mut opened, path, |s| {
+    shared.drive(&mut None, Opened::witness, |opened, req| Opened::read_current(opened, path, |s| {
         let check = || shared.check_active();
         let doc = s.read_body_while(req.folder, req.id, check, |part|
             crate::reader::project_while(part, check))?;
@@ -172,8 +175,8 @@ fn run_body(shared: &Shared, path: &Path) {
             s.direct_reply(req.folder, req.id, false).ok().flatten()
                 .map(|pair| crate::reply::Offer::new(req, pair))
         });
-        Ok((doc, reply))
-    }));
+        Ok((doc, reply, None::<()>))
+    }), |_, _, _| {});
 }
 
 pub(crate) struct ReaderLoader {
@@ -327,6 +330,44 @@ mod tests {
         next(&rx);
         assert!(app.finish_reader(loader.take().unwrap()));
         assert_eq!(app.body_text(), "Replacement body.");
+        let worker = loader.worker.take().unwrap();
+        drop(loader);
+        worker.join().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn worker_read_of_exchanged_file_is_not_delivered_after_original_path_returns() {
+        let a = crate::tests::Fixture::new();
+        a.populate();
+        let b = crate::tests::Fixture::new();
+        b.populate();
+        b.exec(c"UPDATE message_parts SET data=CAST('Other mailbox body' AS BLOB),
+            header=CAST('From: other@example.invalid'||char(13,10) AS BLOB) WHERE id=20");
+        let path = a.path();
+        let saved = path.with_file_name("held-original.db");
+        let mut app = crate::App::open(&path);
+        let request = app.begin_reader(10).unwrap();
+        std::fs::rename(&path, &saved).unwrap();
+        std::fs::rename(b.path(), &path).unwrap();
+        let (tx, rx) = mpsc::channel();
+        let mut loader = ReaderLoader::new(path.clone(), move || tx.send(()).unwrap());
+        loader.request(request).unwrap();
+        next(&rx);
+        let from_b = loader.take().unwrap();
+        assert_eq!(from_b.scene.as_ref().unwrap().text, "Other mailbox body");
+        assert!(from_b.reply.is_some());
+        std::fs::rename(&path, b.path()).unwrap();
+        std::fs::rename(&saved, &path).unwrap();
+        assert!(app.reader_page_current()); // The old path, row, and UI revision all match A.
+        assert!(app.finish_reader(from_b));
+        assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
+        assert_eq!(app.status.text(&[]), crate::store::ACCOUNT_FILE_CHANGED);
+
+        loader.request(app.begin_reader(10).unwrap()).unwrap();
+        next(&rx);
+        assert!(app.finish_reader(loader.take().unwrap()));
+        assert_eq!(app.body_text(), "Fixture body.");
         let worker = loader.worker.take().unwrap();
         drop(loader);
         worker.join().unwrap();

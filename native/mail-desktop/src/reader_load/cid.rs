@@ -5,6 +5,7 @@ use std::{borrow::Cow, path::Path};
 
 pub(crate) struct CidResult {
     pub request: ReadRequest,
+    pub source: std::sync::Arc<std::fs::File>,
     pub images: Vec<(String, InlineRaster)>,
 }
 
@@ -29,7 +30,7 @@ impl ReaderLoader {
 }
 
 pub(super) fn run(shared: &Shared, path: &Path) {
-    shared.drive(&mut None, |slot, key| {
+    shared.drive(&mut None, Opened::witness, |slot, key| {
         Opened::read_current(slot, path, |store| {
             let (doc, plan) = store.read_scene_with_cids_while(key.folder, key.id, || shared.check_active())?;
             let reply = shared.hint_if_active(|| {
@@ -60,7 +61,7 @@ pub(super) fn run(shared: &Shared, path: &Path) {
         if read.is_err() || images.is_empty() { return; }
         let mut state = shared.lock();
         if state.phase != Some((key, Paint::Painted)) { return; }
-        state.images = Some(CidResult { request: key, images });
+        state.images = Some(CidResult { request: key, source: opened.file.clone(), images });
         shared.post(state);
     });
 }
@@ -78,7 +79,7 @@ mod tests {
         let mut loader = ReaderLoader::new("not-a-profile".into(), move || woken.send(()).unwrap());
         let shared = Arc::clone(&loader.shared);
         let (opened, opens) = mpsc::channel();
-        loader.worker = Some(std::thread::spawn(move || shared.drive(&mut (), |_, key| {
+        loader.worker = Some(std::thread::spawn(move || shared.drive(&mut (), |_| None, |_, key| {
             Ok((ReaderDocument::from_plain("body"), None, (key.generation != 5).then_some(key)))
         }, |_, key, plan| {
             assert_eq!(plan, key);
@@ -157,13 +158,16 @@ mod tests {
             (22,20,20,'image/png',NULL,'base64',NULL,1,CAST('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQD9zzHwAD6wIsXbn0GAAAAABJRU5ErkJggg==' AS BLOB),1,NULL,'<badge@example.invalid>');");
         let (woken, wakes) = mpsc::channel();
         let mut loader = ReaderLoader::new(f.path(), move || woken.send(()).unwrap());
-        let key = req(10);
+        let mut app = crate::App::open(&f.path());
+        let key = app.begin_reader(10).unwrap();
         loader.request(key).unwrap();
         next(&wakes);
         let (body, batch) = loader.take_events();
-        let doc = body.unwrap().scene.unwrap();
+        let body = body.unwrap();
+        let doc = body.scene.as_ref().unwrap();
         assert!(doc.text.contains("Notice") && doc.text.contains("Badge"));
         assert_eq!(doc.inline_cids.len(), 2);
+        assert!(app.finish_reader(body));
         assert!(batch.is_none() && loader.needs_paint(key));
         loader.ack_painted(key);
         next(&wakes);
@@ -171,6 +175,15 @@ mod tests {
         assert!(body.is_none()); // no replacement text or resulting selection reset
         let batch = batch.unwrap();
         assert_eq!(batch.request, key);
+        assert!(app.accepts_inline_batch(&batch));
+        // Same IDs, same successful body/CID slots, and even byte-identical SQLite
+        // contents do not authorize attaching a batch from a different file.
+        let other = crate::tests::Fixture::new();
+        std::fs::copy(f.path(), other.path()).unwrap();
+        let mut impostor = crate::App::open(&other.path());
+        impostor.select_message(10);
+        assert!(impostor.accepts_inline_cids(key));
+        assert!(!impostor.accepts_inline_batch(&batch));
         assert_eq!(batch.images.len(), 1);
         assert_eq!(batch.images[0].0, "badge@example.invalid");
         let thread = loader.worker.take().unwrap();

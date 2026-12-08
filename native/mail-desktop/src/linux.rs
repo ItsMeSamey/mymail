@@ -220,6 +220,7 @@ impl Window {
             self.app
                 .borrow_mut()
                 .finish_reader(crate::reader_load::ReadResult {
+                    source: None,
                     reply: None,
                     request,
                     scene: Err(error),

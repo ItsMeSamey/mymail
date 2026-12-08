@@ -252,6 +252,10 @@ impl Statement<'_> {
 }
 
 pub(crate) const ACCOUNT_FILE_CHANGED: &str = "The account database changed. Reopen the intended profile.";
+pub(crate) const ACCOUNT_FILE_UNVERIFIED: &str = "Unable to verify the account database. Reopen the intended profile.";
+
+#[derive(Clone, Copy, PartialEq)]
+enum FileCheck { Read, Worker, Strict }
 
 /// Verify the main connection against the file originally held by the reader.
 /// Read-only consumers retain the path fallback for older VFSes. Selected writes
@@ -260,22 +264,25 @@ pub(crate) const ACCOUNT_FILE_CHANGED: &str = "The account database changed. Reo
 /// The caller exclusively borrows a live SQLite connection for this check.
 pub(crate) unsafe fn check_connection_source(raw: *mut c_void, file: &std::fs::File, path: &Path,
     strict: bool) -> Result<()> {
-    use self::ACCOUNT_FILE_CHANGED as CHANGED;
-    const UNVERIFIED: &str = "Unable to verify the account database. Reopen the intended profile.";
+    unsafe { check_vfs_source(raw, file, path, if strict { FileCheck::Strict } else { FileCheck::Read }) }
+}
+
+unsafe fn check_vfs_source(raw: *mut c_void, file: &std::fs::File, path: &Path, mode: FileCheck) -> Result<()> {
+    use self::{ACCOUNT_FILE_CHANGED as CHANGED, ACCOUNT_FILE_UNVERIFIED as UNVERIFIED};
     const SQLITE_NOTFOUND: c_int = 12;
     #[cfg(unix)]
     {
         use std::os::unix::ffi::OsStrExt;
         const SQLITE_FCNTL_HAS_MOVED: c_int = 20;
         let mut moved: c_int = 0;
-        if strict && !crate::draft::still_at(file, path).map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
+        if mode != FileCheck::Read && !crate::draft::still_at(file, path).map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
         // The main connection is live and the VFS writes one int synchronously.
         let rc = unsafe { sqlite3_file_control(raw, c"main".as_ptr(), SQLITE_FCNTL_HAS_MOVED,
             (&mut moved as *mut c_int).cast()) };
         match rc {
             0 if moved != 0 => return Err(CHANGED.into()),
             0 => {}
-            SQLITE_NOTFOUND if !strict => {}
+            SQLITE_NOTFOUND if mode == FileCheck::Read => {}
             _ => return Err(UNVERIFIED.into()),
         }
         // The Unix VFS may resolve a symlink. Verify the name it actually opened, too.
@@ -299,21 +306,31 @@ pub(crate) unsafe fn check_connection_source(raw: *mut c_void, file: &std::fs::F
             if handle.is_null() || handle as isize == -1 { return Err(UNVERIFIED.into()); }
             // SQLite owns this handle for the lifetime of the open connection.
             let handle = unsafe { BorrowedHandle::borrow_raw(handle) };
-            let same = if strict { crate::draft::same_open_file(file, &handle) }
-                else { crate::draft::same_reader_file(file, &handle) };
+            let same = match mode {
+                FileCheck::Strict => crate::draft::same_open_file(file, &handle),
+                FileCheck::Worker => crate::draft::same_reader_source(file, &handle),
+                FileCheck::Read => crate::draft::same_reader_file(file, &handle),
+            };
             if !same.map_err(|_| UNVERIFIED)? {
                 return Err(CHANGED.into());
             }
-        } else if strict || rc != SQLITE_NOTFOUND {
+        } else if mode != FileCheck::Read || rc != SQLITE_NOTFOUND {
             return Err(UNVERIFIED.into());
         }
     }
-    let same = if strict { crate::draft::still_at(file, path) } else { crate::draft::reader_still_at(file, path) };
+    let same = match mode {
+        FileCheck::Strict => crate::draft::still_at(file, path),
+        FileCheck::Worker => crate::draft::reader_source_still_at(file, path),
+        FileCheck::Read => crate::draft::reader_still_at(file, path),
+    };
     if !same.map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
     Ok(())
 }
 
 impl Store {
+    pub(crate) fn check_worker_source(&self, file: &std::fs::File, path: &Path) -> Result<()> {
+        unsafe { check_vfs_source(self.0, file, path, FileCheck::Worker) }
+    }
     pub(crate) fn check_source(&self, file: &std::fs::File, path: &Path) -> Result<()> {
         unsafe { check_connection_source(self.0, file, path, false) }
     }

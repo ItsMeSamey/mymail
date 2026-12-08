@@ -363,6 +363,20 @@ impl App {
             && self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())
     }
 
+    fn check_reader_source(&self, worker: Option<&std::fs::File>) -> Result<(), &'static str> {
+        let (published, worker) = self.source_file.as_deref().zip(worker).ok_or(store::ACCOUNT_FILE_CHANGED)?;
+        match draft::same_reader_source(published, worker) {
+            Ok(true) => Ok(()),
+            Ok(false) => Err(store::ACCOUNT_FILE_CHANGED),
+            Err(_) => Err(store::ACCOUNT_FILE_UNVERIFIED),
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(crate) fn accepts_inline_batch(&self, batch: &reader_load::CidResult) -> bool {
+        self.accepts_inline_cids(batch.request) && self.check_reader_source(Some(&batch.source)).is_ok()
+    }
+
     /// Read participants only when the user opens details for this selected publication.
     pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
         if self.reader_header_key() != Some(key) { return Err("The selected message changed.".into()); }
@@ -380,15 +394,16 @@ impl App {
         if self.verify_page_on_delivery && result.scene.is_ok()
             && !self.store.as_ref().is_some_and(|store| store.check_page_version().is_ok()) {
             result.scene = Err("The mailbox changed. Refresh the message list.".into());
-            result.reply = None;
         }
         // A successful read can wait in the native event queue across a profile replacement.
-        if result.scene.is_ok() && !self.source_file.as_deref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
-            result.scene = Err(store::ACCOUNT_FILE_CHANGED.into());
-            result.reply = None;
+        if result.scene.is_ok() {
+            if let Err(reason) = self.check_reader_source(result.source.as_deref()) { result.scene = Err(reason.into()); }
+            else if !self.source_file.as_deref().is_some_and(|file| draft::reader_source_still_at(file, &self.profile).unwrap_or(false)) {
+                result.scene = Err(store::ACCOUNT_FILE_CHANGED.into());
+            }
         }
         self.retained_prior_body = false;
-        self.reply = result.reply;
+        self.reply = if result.scene.is_ok() { result.reply } else { None };
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
         match result.scene {
@@ -413,7 +428,7 @@ impl App {
             let scene = store.read_scene(request.folder, id);
             let reply = store.direct_reply(request.folder, request.id, true).ok().flatten()
                 .map(|pair| reply::Offer::new(request, pair));
-            self.finish_reader(reader_load::ReadResult { request, scene, reply });
+            self.finish_reader(reader_load::ReadResult { request, source: self.source_file.clone(), scene, reply });
         }
     }
 }

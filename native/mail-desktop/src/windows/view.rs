@@ -266,6 +266,11 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
     result
 }
 impl View {
+    #[cfg(test)]
+    pub(super) fn bind_fixture_body_source(&mut self, path: &std::path::Path) {
+        self.bodies.bind_first_profile(path).unwrap();
+    }
+
     pub(super) fn reader_content(&self) -> (&ReaderControl, &mail_reader_document::ReaderDocument) {
         (&self.reader, &self.app.reader)
     }
@@ -891,6 +896,7 @@ impl View {
             self.loading = true;
             if let Err(error) = self.bodies.request(request) {
                 self.app.finish_reader(crate::reader_load::ReadResult {
+                    source: None, // Dispatch failed; the worker supplied no body.
                     reply: None,
                     request,
                     scene: Err(error),

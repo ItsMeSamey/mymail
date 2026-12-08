@@ -49,10 +49,10 @@ fn refresh_follows_the_open_500th_message_after_an_arrival() {
     assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     assert_eq!((app.message_id, app.messages[0].0), (Some(10), 10));
     assert!(app.has_newer() && !app.has_older() && app.body_text().contains("Fixture body."));
-    assert!(!app.finish_reader(ReadResult { request: old, scene: Err("late".into()), reply: None }));
+    assert!(!app.finish_reader(ReadResult { source: None, request: old, scene: Err("late".into()), reply: None }));
     let current = app.begin_reader(10).unwrap();
     f.exec(c"UPDATE message_parts SET data=CAST('Changed meanwhile' AS BLOB) WHERE id=20");
-    assert!(app.finish_reader(ReadResult { request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
     assert!(app.body_text().is_empty() && app.status.text(&[]).contains("Refresh"));
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged); // The recovered page itself is a valid refresh cursor.
     app.turn_page(false);
@@ -117,7 +117,7 @@ fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(99,1,'Older',0,0,-1);");
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
     assert!(app.has_older());
-    assert!(!app.finish_reader(ReadResult { request: pending, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: pending, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
     app.select_message(10);
     assert_eq!(app.body_text(), "Refreshed body");
 
@@ -201,8 +201,8 @@ fn reopening_same_id_after_folder_switch_rejects_old_reader_completion() {
     app.select_folder(2);
     app.select_folder(1);
     let fresh = app.begin_reader(10).unwrap();
-    assert!(!app.finish_reader(ReadResult { reply: None, request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
-    assert!(app.finish_reader(ReadResult { reply: None, request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
     assert_eq!(app.body_text(),"new");
 }
 
@@ -220,7 +220,7 @@ fn refreshed_header_never_pairs_with_an_old_message_body() {
     app.reload();
     assert_eq!(app.message_id,Some(10));
     assert!(!app.retained_prior_body && app.body_text().is_empty());
-    assert!(!app.finish_reader(ReadResult { reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
     app.select_message(10);
     assert_eq!(app.body_text(),"Changed body");
 }
@@ -250,7 +250,7 @@ fn replacing_profile_with_matching_headers_resets_reader_folder_and_page() {
     inbox.reload();
     assert_eq!((inbox.folder_id, inbox.messages[0].0), (Some(1), 10));
     assert!(inbox.message_id.is_none() && inbox.body_text().is_empty());
-    assert!(!inbox.finish_reader(ReadResult { request: pending, scene: Ok(ReaderDocument::from_plain("stale")), reply: None }));
+    assert!(!inbox.finish_reader(ReadResult { source: inbox.source_file.clone(), request: pending, scene: Ok(ReaderDocument::from_plain("stale")), reply: None }));
     inbox.select_message(10);
     assert_eq!(inbox.body_text(), "Replacement body.");
     archive.reload();
@@ -313,8 +313,8 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert_eq!(details.groups[3][0].address, "team@example.test");
     let second = app.begin_reader(11).unwrap();
     assert!(app.reader_details(first).is_err());
-    assert!(!app.finish_reader(ReadResult { reply: None, request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
-    assert!(app.finish_reader(ReadResult { reply: None, request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
     assert_eq!(app.reader_header_key(), Some(second));
     let details = app.reader_details(second).unwrap();
     assert_eq!(details.groups[0][0].address, "next@example.test");
@@ -324,7 +324,7 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert!(app.reader_header_key().is_none(), "old body must not expose new details");
     let refreshed = app.begin_reader(second.id).unwrap();
     assert!(app.reader_header_key().is_none());
-    assert!(app.finish_reader(ReadResult { reply: None, request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
     assert_eq!(app.reader_header_key(),Some(refreshed));
     assert_eq!(app.reader_details(refreshed).unwrap().groups[0][0].address, "next@example.test");
     app.select_folder(2);
@@ -359,7 +359,7 @@ mod inline_publication {
     fn install(app: &mut App, request: ReadRequest) {
         let mut body = ReaderDocument::from_plain(" Logo");
         body.inline_cids.push(InlineCid { at: 0, label_end: 5, cid: "logo@example.invalid".into() });
-        assert!(app.finish_reader(ReadResult { request, scene: Ok(body), reply: None }));
+        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request, scene: Ok(body), reply: None }));
     }
 
     #[test]
@@ -380,7 +380,7 @@ mod inline_publication {
         assert!(!app.accepts_inline_cids(second));
         let third = app.begin_reader(first.id).unwrap();
         assert!(!app.accepts_inline_cids(third));
-        assert!(app.finish_reader(ReadResult { request: third, scene: Ok(ReaderDocument::from_plain("text only")), reply: None }));
+        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: third, scene: Ok(ReaderDocument::from_plain("text only")), reply: None }));
         assert!(!app.accepts_inline_cids(third));
     }
 

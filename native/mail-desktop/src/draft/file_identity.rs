@@ -51,32 +51,37 @@ fn open_for_id(path: &Path, flags: u32) -> io::Result<std::fs::File> {
 }
 
 #[cfg(windows)]
-fn storage_handle(path: &Path, meta: &Metadata) -> io::Result<(std::fs::File, u32)> {
-    use std::os::windows::io::{AsRawHandle, RawHandle};
-    // BY_HANDLE_FILE_INFORMATION supplies attributes and link count together. Do not
-    // use its 64-bit file index for identity: ReFS requires FILE_ID_INFO below.
-    #[repr(C)]
-    #[derive(Default)]
-    struct HandleInfo {
-        attributes: u32,
-        _filetimes: [[u32; 2]; 3],
-        _volume: u32,
-        size_high: u32,
-        size_low: u32,
-        links: u32,
-        _index: [u32; 2],
-    }
+#[repr(C)]
+#[derive(Default)]
+struct HandleInfo {
+    attributes: u32,
+    _filetimes: [[u32; 2]; 3],
+    volume: u32,
+    size_high: u32,
+    size_low: u32,
+    links: u32,
+    index: [u32; 2],
+}
+
+#[cfg(windows)]
+fn handle_info(file: &impl std::os::windows::io::AsRawHandle) -> io::Result<HandleInfo> {
     #[link(name = "kernel32")]
     unsafe extern "system" {
-        fn GetFileInformationByHandle(handle: RawHandle, info: *mut HandleInfo) -> i32;
+        fn GetFileInformationByHandle(handle: std::os::windows::io::RawHandle, info: *mut HandleInfo) -> i32;
     }
-    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
-    const NON_REGULAR: u32 = 0x10 | 0x40 | 0x400; // directory, device or reparse point
-    let file = open_for_id(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
     let mut info = HandleInfo::default();
     if unsafe { GetFileInformationByHandle(file.as_raw_handle(), &mut info) } == 0 {
         return Err(io::Error::last_os_error());
     }
+    Ok(info)
+}
+
+#[cfg(windows)]
+fn storage_handle(path: &Path, meta: &Metadata) -> io::Result<(std::fs::File, u32)> {
+    const FILE_FLAG_OPEN_REPARSE_POINT: u32 = 0x0020_0000;
+    const NON_REGULAR: u32 = 0x10 | 0x40 | 0x400; // directory, device or reparse point
+    let file = open_for_id(path, FILE_FLAG_OPEN_REPARSE_POINT)?;
+    let info = handle_info(&file)?;
     let size = (u64::from(info.size_high) << 32) | u64::from(info.size_low);
     if info.attributes & NON_REGULAR != 0 || info.links == 0 || size != meta.len() {
         return Err(io::ErrorKind::InvalidData.into());
@@ -164,6 +169,39 @@ pub(crate) fn same_open_file(
     Ok(file_id(a)? == file_id(b)?)
 }
 
+// Compare two live reader handles, including on older FAT/NTFS volumes. Unlike
+// reader_still_at this must not infer equality from a pathname. ReFS requires
+// the full FILE_ID_INFO; its legacy 64-bit file index need not be unique.
+#[cfg(windows)]
+pub(crate) fn same_reader_source(
+    a: &std::fs::File, b: &impl std::os::windows::io::AsRawHandle,
+) -> io::Result<bool> {
+    fn legacy_id(file: &impl std::os::windows::io::AsRawHandle) -> io::Result<(u32, [u32; 2])> {
+        use std::{os::windows::io::RawHandle, ptr::null_mut};
+        #[link(name = "kernel32")]
+        unsafe extern "system" {
+            fn GetVolumeInformationByHandleW(file: RawHandle, name: *mut u16, name_len: u32,
+                serial: *mut u32, component: *mut u32, flags: *mut u32, fs: *mut u16, fs_len: u32) -> i32;
+        }
+        let mut fs = [0u16; 32];
+        if unsafe { GetVolumeInformationByHandleW(file.as_raw_handle(), null_mut(), 0, null_mut(),
+            null_mut(), null_mut(), fs.as_mut_ptr(), fs.len() as u32) } == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        let fs = &fs[..fs.iter().position(|c| *c==0).unwrap_or(fs.len())];
+        if !["FAT", "FAT32", "NTFS"].iter().any(|name| fs.iter().copied().eq(name.encode_utf16())) {
+            return Err(io::ErrorKind::Unsupported.into());
+        }
+        let info = handle_info(file)?;
+        if info.index == [0, 0] { return Err(io::ErrorKind::Unsupported.into()); }
+        Ok((info.volume, info.index))
+    }
+    match same_open_file(a, b) {
+        Err(e) if matches!(e.raw_os_error(), Some(1 | 50 | 87 | 124)) => Ok(legacy_id(a)? == legacy_id(b)?),
+        result => result,
+    }
+}
+
 #[cfg(windows)]
 pub(crate) fn same_reader_file(
     a: &std::fs::File, b: &impl std::os::windows::io::AsRawHandle,
@@ -196,6 +234,11 @@ fn final_handle_path(file: &impl std::os::windows::io::AsRawHandle) -> io::Resul
     if len >= size { return Err(io::ErrorKind::WouldBlock.into()); }
     name.truncate(len as usize);
     Ok(name)
+}
+
+#[cfg(windows)]
+pub(crate) fn reader_source_still_at(file: &std::fs::File, path: &Path) -> io::Result<bool> {
+    same_reader_source(file, &open_for_id(path, 0)?)
 }
 
 #[cfg(windows)]

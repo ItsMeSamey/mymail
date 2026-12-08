@@ -76,7 +76,7 @@ impl Presentation {
     pub(super) unsafe fn attach(&self, w: &Window, result: CidResult) {
         let Some(b) = self.current().filter(|b| b.req == result.request) else { return };
         let app = w.app.borrow();
-        if !unsafe { b.slots.is_current(w.reader) } || !app.accepts_inline_cids(b.req) { return; }
+        if !unsafe { b.slots.is_current(w.reader) } || !app.accepts_inline_batch(&result) { return; }
         for (cid, image) in &result.images {
             // Repeated occurrences of one CID share a single decoded allocation.
             for slot in app.reader.inline_cids.iter().filter(|s| &s.cid == cid) {

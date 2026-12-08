@@ -105,7 +105,15 @@ unsafe extern "C" fn ready(_: i32, _: u32, data: *mut c_void) -> i32 {
     let (body, cids) = adapter.loader.borrow().take_events();
     if let Some(result) = body {
         let req = result.request;
-        let applied = window.app.borrow_mut().finish_reader(result);
+        let offered_slots = result.scene.as_ref().is_ok_and(|doc| !doc.inline_cids.is_empty());
+        let (applied, has_slots) = {
+            let mut app = window.app.borrow_mut();
+            let applied = app.finish_reader(result);
+            (applied, applied && !app.reader.inline_cids.is_empty())
+        };
+        // A result can have a worker-local image plan even though this window
+        // rejected its body/source. No GTK frame will acknowledge that plan.
+        if offered_slots && !has_slots { adapter.abandon_paint(req); }
         if applied {
             unsafe { window.publish_body_for(Some(req)) };
         }
@@ -115,3 +123,6 @@ unsafe extern "C" fn ready(_: i32, _: u32, data: *mut c_void) -> i32 {
     }
     1
 }
+
+#[cfg(test)]
+mod tests;

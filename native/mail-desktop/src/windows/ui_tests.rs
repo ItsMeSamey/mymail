@@ -398,6 +398,38 @@ fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
 }
 
 #[test]
+fn same_row_ids_do_not_publish_another_account_body_or_reply() {
+    let a = Fixture::new();
+    let b = Fixture::new();
+    for f in [&a, &b] {
+        f.populate();
+        f.exec(c"UPDATE folders SET visible=0 WHERE id=2;
+            UPDATE message_parts SET header=CAST('From: Surveyor <surveyor@example.invalid>'||char(13,10) AS BLOB);");
+    }
+    b.exec(c"UPDATE message_parts SET data=CAST('Other account body.' AS BLOB);");
+    unsafe {
+        for (foreign, presented, expected) in [(true, &a, crate::store::ACCOUNT_FILE_CHANGED), (false, &b, "Other account body.")] {
+            let w = Window::new(App::open(&presented.path()));
+            w.show_offscreen();
+            if foreign {
+                // The Windows SQLite VFS need not permit renaming a live DB. Bind
+                // only the real worker's open path to B; A is still present and
+                // held by the UI, just as after a replace/restore before delivery.
+                w.slot.view.borrow_mut().as_mut().unwrap().bind_fixture_body_source(&b.path());
+            }
+            let feed = w.item(FEED);
+            SendMessageW(feed, LB_SETCURSEL, 0, 0);
+            SendMessageW(feed, WM_KEYDOWN, 13, 1);
+            w.consume_open();
+            w.await_body(expected); // actual worker and HWND READY dispatch
+            assert_eq!(w.text(READER), expected);
+            assert_eq!(w.visible(super::view::REPLY.into()), !foreign);
+            assert!(w.text(STATUS).is_empty());
+        }
+    }
+}
+
+#[test]
 fn explicit_refresh_repairs_the_open_maildir_notice_not_the_highlighted_row() {
     let fixture = Fixture::new();
     let profile = fixture.path();
