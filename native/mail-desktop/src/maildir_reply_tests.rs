@@ -79,6 +79,11 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
             format!("{FROM}List-Post: <mailto:list@example.invalid>\r\n"),
             None,
         ),
+        (
+            "Announcements",
+            format!("{FROM}List-Post: NO\r\n (posting not allowed on this list)\r\n"),
+            Some("writer@example.invalid"),
+        ),
     ];
     let mut originals = Vec::new();
     for (i, (subject, routing, _)) in cases.iter().enumerate() {

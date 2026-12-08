@@ -2,21 +2,39 @@
 //! from display text. Keep routing fields distinct from encoded display words.
 use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
 
-fn direct_target<'a>(reply_to: Option<&'a str>, list_post: bool, from: Option<&'a str>) -> Option<&'a str> {
-    match reply_to {
-        Some(address) => Some(address),
-        None if list_post => None, // A list target is not an author.
-        None => from,
+/// A list that explicitly disallows posting has no list reply target.
+/// Field and continuation lines have already passed header syntax checks.
+fn posting_disabled(value: &[u8]) -> bool {
+    let value = value.trim_ascii_start();
+    let Some((token, tail)) = value.split_at_checked(2) else { return false };
+    if !token.eq_ignore_ascii_case(b"NO") { return false }
+    // Android recognizes angle-bracketed list URLs even inside a comment.
+    if tail.contains(&b'<') { return false }
+    let mut depth = 0usize;
+    let mut bytes = tail.iter().copied();
+    while let Some(byte) = bytes.next() {
+        match byte {
+            b'(' => depth += 1,
+            b')' if depth > 0 => depth -= 1,
+            b'\\' if depth > 0 => { bytes.next(); }
+            _ if depth == 0 && !byte.is_ascii_whitespace() => return false,
+            _ => {}
+        }
     }
+    depth == 0
 }
 
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
-    let mut list_post = false;
+    let mut list_post: Option<std::ops::Range<usize>> = None;
+    let mut repeated_list_post = false;
+    let mut offset = 0;
     let mut slot = None;
     let mut seen = false;
     let mut terminated = false;
     for line in header.get(..header.len().min(MAX_HEADERS))?.split_inclusive(|&b| b == b'\n') {
+        let start = offset;
+        offset += line.len();
         let line = line.strip_suffix(b"\n")?;
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.is_empty() {
@@ -26,6 +44,9 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
         if line.iter().any(|&b| (b < 32 && b != b'\t') || b == 127) { return None; }
         let value = if line.starts_with(b" ") || line.starts_with(b"\t") {
             if !seen { return None }
+            if let Some(range) = list_post.as_mut().filter(|r| r.end == start) {
+                range.end = offset;
+            }
             line
         } else {
             seen = true;
@@ -36,7 +57,9 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
             if let Some(i) = slot {
                 if fields[i].replace(String::new()).is_some() { return None }
             }
-            list_post |= name.eq_ignore_ascii_case(b"List-Post");
+            if name.eq_ignore_ascii_case(b"List-Post") {
+                repeated_list_post |= list_post.replace(start + colon + 1..offset).is_some();
+            }
             &line[colon+1..]
         };
         if let Some(i) = slot {
@@ -48,15 +71,16 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
     // IMAP supplies a prefix of the full RFC822 message; a missing blank line
     // could hide a later Reply-To. Android stores only serialized header lines.
     if !terminated && (whole_message || header.len() > MAX_HEADERS) { return None }
-    let single = |raw: &str| {
-        let mut people = authors(raw)?;
-        (people.len() == 1).then(|| people.pop().unwrap().address)
-    };
     let mut from = authors(fields[0].as_deref()?)?;
-    let reply = match &fields[1] { Some(v) => Some(single(v)?), None => None };
     // A verified Reply-To is unambiguous even for multiple authors.
-    let from = (from.len() == 1).then(|| from.pop().unwrap().address);
-    direct_target(reply.as_deref(), list_post, from.as_deref()).map(str::to_owned)
+    if let Some(raw) = &fields[1] {
+        let mut people = authors(raw)?;
+        return (people.len() == 1).then(|| people.pop().unwrap().address);
+    }
+    if repeated_list_post || list_post.is_some_and(|range| !posting_disabled(&header[range])) {
+        return None;
+    }
+    (from.len() == 1).then(|| from.pop().unwrap().address)
 }
 
 /// A stored route is one already-selected addr-spec, not another header or
@@ -72,6 +96,29 @@ pub(crate) fn cached_reply(value: &[u8]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_one_no_posting_field_allows_author_fallback() {
+        for (field, allows_author) in [
+            ("NO", true),
+            ("\r\n\tno (posting not allowed on this list)", true),
+            ("NO (nested (note) and escaped \\))", true),
+            ("", false), ("N O", false), ("NOPE", false), ("NO (unfinished", false),
+            ("NO (see <mailto:other@example.invalid>)", false),
+            ("NO\r\n <mailto:list@example.invalid>", false),
+            ("NO\r\nList-Post: <mailto:list@example.invalid>", false),
+            ("<mailto:list@example.invalid>\r\nList-Post: NO", false),
+            ("NO\r\nList-Post: NO", false),
+        ] {
+            let from = "From: a@example.invalid\r\n";
+            let header = format!("{from}List-Post: {field}\r\n");
+            let expected = allows_author.then_some("a@example.invalid");
+            assert_eq!(direct_reply(header.as_bytes(), false).as_deref(), expected, "{field}");
+            let full = format!("{header}Reply-To: desk@example.invalid\r\n\r\n");
+            assert_eq!(direct_reply(full.as_bytes(), true).as_deref(), Some("desk@example.invalid"));
+        }
+        assert!(direct_reply(b"List-Post: NO\r\nFrom: a@a.invalid,b@a.invalid\r\n", false).is_none());
+    }
+
     #[test]
     fn stored_route_must_remain_an_exact_single_addr_spec() {
         assert_eq!(cached_reply(br#""a  b"@example.invalid"#).as_deref(), Some(r#""a  b"@example.invalid"#));
