@@ -4,27 +4,24 @@ import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
-import app.smallthings.email.legacy.mail.FolderType as LegacyType
 import app.smallthings.email.legacy.mailstore.SpecialFolderAssignment
 
-/** Wire order is shared with mail_backend::folder_roles::Role. Domain enums have different ordinals. */
-internal enum class ProviderRole(val type: FolderType, val legacy: LegacyType) {
-    Regular(FolderType.REGULAR, LegacyType.REGULAR),
-    Inbox(FolderType.INBOX, LegacyType.INBOX),
-    Archive(FolderType.ARCHIVE, LegacyType.ARCHIVE),
-    Drafts(FolderType.DRAFTS, LegacyType.DRAFTS),
-    Sent(FolderType.SENT, LegacyType.SENT),
-    Spam(FolderType.SPAM, LegacyType.SPAM),
-    Trash(FolderType.TRASH, LegacyType.TRASH),
-    Outbox(FolderType.OUTBOX, LegacyType.OUTBOX);
+/** Wire order is shared with mail_backend::folder_roles::Role. FolderType has a different order. */
+internal enum class ProviderRole(val type: FolderType) {
+    Regular(FolderType.REGULAR),
+    Inbox(FolderType.INBOX),
+    Archive(FolderType.ARCHIVE),
+    Drafts(FolderType.DRAFTS),
+    Sent(FolderType.SENT),
+    Spam(FolderType.SPAM),
+    Trash(FolderType.TRASH),
+    Outbox(FolderType.OUTBOX);
 
     companion object {
         val selectable = listOf(Archive, Drafts, Sent, Spam, Trash)
         private val fromType = FolderType.entries.map { type -> entries.single { it.type == type } }
-        private val fromLegacy = LegacyType.entries.map { type -> entries.single { it.legacy == type } }
 
         fun from(type: FolderType) = fromType[type.ordinal]
-        fun from(type: LegacyType) = fromLegacy[type.ordinal]
     }
 }
 

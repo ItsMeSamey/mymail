@@ -37,7 +37,7 @@ import app.smallthings.email.legacy.mail.BodyPart;
 import app.smallthings.email.legacy.mail.FetchProfile;
 import app.smallthings.email.legacy.mail.FetchProfile.Item;
 import app.smallthings.email.core.common.mail.Flag;
-import app.smallthings.email.legacy.mail.FolderType;
+import app.smallthings.email.feature.mail.folder.FolderType;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Multipart;
 import app.smallthings.email.legacy.mail.Part;

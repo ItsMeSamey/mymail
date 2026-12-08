@@ -5,7 +5,7 @@ import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.oauth.OAuth2TokenProvider
 import app.smallthings.email.legacy.mail.ssl.TrustedSocketFactory
@@ -170,7 +170,7 @@ internal open class RealImapStore(
 
             val role = roles[index]
             if (role >= 0) {
-                folderMap[serverId] = FolderListItem(serverId, getFolderDisplayName(serverId), ProviderRole.entries[role].legacy, pathDelimiter)
+                folderMap[serverId] = FolderListItem(serverId, getFolderDisplayName(serverId), ProviderRole.entries[role].type, pathDelimiter)
             }
         }
 

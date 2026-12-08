@@ -29,7 +29,6 @@ import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.legacy.search.configuredFolderId
-import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 class DefaultDisplayFolderRepository(
     private val accountManager: LegacyAccountManager,
@@ -64,7 +63,7 @@ class DefaultDisplayFolderRepository(
                 folder = Folder(
                     id = folder.id,
                     name = folder.name,
-                    type = folder.takeIf { it.id == outboxFolderId }?.type?.toFolderType()
+                    type = folder.takeIf { it.id == outboxFolderId }?.type
                         ?: FolderTypeMapper.folderTypeOf(account, folder.id),
                     isLocalOnly = folder.isLocalOnly,
                 ),
@@ -116,16 +115,4 @@ class DefaultDisplayFolderRepository(
     override fun getDisplayFoldersFlow(accountId: AccountId): Flow<List<DisplayFolder>> {
         return getDisplayFoldersFlow(accountId, includeHiddenFolders = false)
     }
-
-    private fun LegacyFolderType.toFolderType(): FolderType =
-        when (this) {
-            LegacyFolderType.REGULAR -> FolderType.REGULAR
-            LegacyFolderType.INBOX -> FolderType.INBOX
-            LegacyFolderType.OUTBOX -> FolderType.OUTBOX
-            LegacyFolderType.DRAFTS -> FolderType.DRAFTS
-            LegacyFolderType.SENT -> FolderType.SENT
-            LegacyFolderType.TRASH -> FolderType.TRASH
-            LegacyFolderType.SPAM -> FolderType.SPAM
-            LegacyFolderType.ARCHIVE -> FolderType.ARCHIVE
-        }
 }

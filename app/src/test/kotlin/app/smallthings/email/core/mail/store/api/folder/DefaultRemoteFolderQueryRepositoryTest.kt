@@ -77,6 +77,20 @@ class DefaultRemoteFolderQueryRepositoryTest {
     }
 
     @Test
+    fun `remote folders preserve their type except the local-only Outbox role`() = runTest {
+        val folders = FolderType.entries.mapIndexed { index, type ->
+            FakeFolderDetailsAccessor(id = index.toLong(), name = type.name, type = type)
+        }
+        stubGetFolders(*folders.toTypedArray())
+
+        val expected = folders.map {
+            val type = if (it.type == FolderType.OUTBOX) FolderType.REGULAR else it.type
+            RemoteFolder(id = it.id, serverId = it.serverIdOrThrow(), name = it.name, type = type)
+        }
+        assertThat(testSubject.getAllByAccountId(accountId)).isEqualTo(Outcome.success(expected))
+    }
+
+    @Test
     fun `getAllByAccountId should return Success with an empty list when there are no folders`() = runTest {
         // Arrange
         stubGetFolders()
