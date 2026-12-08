@@ -26,8 +26,8 @@ internal fun RemoteViews.bindMessageListWidgetHeader(colors: NativeSemanticPalet
     setInt(R.id.new_message, "setColorFilter", colors.onSurface)
 }
 
-internal fun RemoteViews.bindMessageListWidgetRow(colors: NativeSemanticPalette, isRead: Boolean) {
-    val ink = if (isRead) colors.onSurfaceVariant else colors.onSurface
+internal fun RemoteViews.bindMessageListWidgetRow(colors: NativeSemanticPalette, row: WidgetRowPresentation) {
+    val ink = if (row.bold) colors.onSurface else colors.onSurfaceVariant
     setInt(R.id.message_list_widget_separator, "setBackgroundColor", colors.outlineVariant)
     for (id in intArrayOf(R.id.sender, R.id.mail_subject, R.id.mail_date, R.id.mail_preview)) {
         setTextColor(id, ink)

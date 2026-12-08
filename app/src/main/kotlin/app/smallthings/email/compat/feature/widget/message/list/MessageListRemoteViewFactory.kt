@@ -102,7 +102,7 @@ internal fun MessageListItem.toWidgetRemoteViews(
         if (row.showThreadCount) setTextViewText(R.id.thread_count, threadCount.toString())
         setViewVisibility(R.id.thread_count, if (row.showThreadCount) View.VISIBLE else View.GONE)
         setViewVisibility(R.id.attachment, if (row.showAttachment) View.VISIBLE else View.GONE)
-        bindMessageListWidgetRow(colors, isRead)
+        bindMessageListWidgetRow(colors, row)
         val intent = MessageHomeActivity.actionDisplayMessageTemplateFillIntent(messageReference)
         setOnClickFillInIntent(R.id.mail_list_item, intent)
         setInt(R.id.chip, "setBackgroundColor", accountColor)
