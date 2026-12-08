@@ -182,7 +182,6 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
         }
         focus = editor.initial_input(&session);
         *editor.session.borrow_mut() = Some(session);
-        super::reader_text::start_cursor(editor.buffer);
     }
     let target = ptr::from_ref(&*editor) as usize;
     let alive = editor.alive.clone();
@@ -702,7 +701,11 @@ impl Editor {
                     == text.as_bytes();
             }
         }
-        if exact { self.show_recipient_fields(session.recipient_fields(), None); }
+        if exact {
+            self.show_recipient_fields(session.recipient_fields(), None);
+            // Local drafts have no saved caret. Begin above any previously quoted text.
+            super::reader_text::start_cursor(self.buffer);
+        }
         self.binding.set(false);
         exact
     }
@@ -982,6 +985,52 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
 }
 
 #[cfg(test)]
+fn check_resumed_body_caret() {
+    use crate::draft::{DraftFields, DraftKey, Revision};
+    unsafe extern "C" {
+        fn gtk_text_buffer_insert_at_cursor(buffer: Widget, text: *const c_char, len: i32);
+        fn gtk_text_buffer_get_has_selection(buffer: Widget) -> i32;
+    }
+    unsafe fn caret(buffer: Widget) -> i32 {
+        let mut offset: i32 = -1;
+        g_object_get(buffer, c"cursor-position".as_ptr(), &mut offset, ptr::null::<c_char>());
+        offset
+    }
+    unsafe {
+        let root = gtk_window_new(0);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let editor = Editor::new(root, tx);
+        gtk_widget_show_all(root);
+        gtk_widget_show_all(editor.window);
+        editor.page(Page::Choose);
+        let id = DraftId(42);
+        editor.request(Op::Resume(id));
+        let mut resume = rx.try_recv().unwrap();
+        resume.session = DraftSession::resume(DraftKey { id, revision: Revision(1) }, DraftFields {
+            to: "one@example.invalid".into(), subject: "Re: Notes".into(), body: "Draft text\n> Older text".into(),
+            ..DraftFields::default()
+        });
+        editor.complete(resume, Ok(vec![]));
+        assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
+        assert_eq!(caret(editor.buffer), 0);
+        assert_eq!(gtk_text_buffer_get_has_selection(editor.buffer), 0);
+        gtk_text_buffer_insert_at_cursor(editor.buffer, c"Hi ".as_ptr(), -1);
+        editor.request(Op::Auto);
+        let mut save = rx.try_recv().unwrap();
+        assert_eq!(save.session.fields().body, "Hi Draft text\n> Older text");
+        assert!(save.session.mark_saved(DraftKey { id, revision: Revision(2) }));
+        gtk_text_buffer_insert_at_cursor(editor.buffer, c"é".as_ptr(), -1);
+        editor.complete(save, Ok(vec![]));
+        assert_eq!(caret(editor.buffer), 4);
+        editor.request(Op::Auto);
+        let next = rx.try_recv().unwrap();
+        assert_eq!(next.session.fields().body, "Hi éDraft text\n> Older text");
+        gtk_widget_destroy(editor.window);
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
 fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
@@ -1048,6 +1097,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     let before = std::fs::read(&profile).unwrap();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        check_resumed_body_caret();
         let root = gtk_window_new(0);
         let bar = gtk_box_new(0, 0);
         gtk_container_add(root, bar);
