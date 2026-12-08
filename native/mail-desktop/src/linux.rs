@@ -54,6 +54,7 @@ struct Window {
     drafts: drafts::Controls,
     prefs: pane_prefs::PanePrefs,
     inbox_settings: service_ui::InboxControls,
+    inbox_cards: inbox_row::Cards,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
     account: account::Controls,
@@ -133,6 +134,7 @@ impl Window {
             let account = account::Controls::new(root, bar);
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
+            let inbox_cards = inbox_row::Cards::new(root, settings, feed);
             accessible_name(feed, caption(PaneLabel::Messages));
             gtk_list_box_set_selection_mode(feed, 1);
             gtk_list_box_set_activate_on_single_click(feed, 1);
@@ -185,6 +187,7 @@ impl Window {
                 drafts,
                 prefs,
                 inbox_settings,
+                inbox_cards,
                 async_reader,
                 inline_cids: Default::default(),
                 account,
@@ -378,6 +381,7 @@ impl Window {
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
                     let row = inbox_row::new(message, active, &dates, self.prefs.appearance());
+                    self.inbox_cards.bind(row);
                     gtk_list_box_insert(self.feed, row, -1);
                     if active { open = row; }
                     if Some(message.0) == highlight { selected = row; }

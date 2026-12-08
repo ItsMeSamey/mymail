@@ -5,6 +5,8 @@ use smallthingz_native_ui::mail::inbox_row as sdk;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
+mod cards;
+pub(super) use cards::Cards;
 mod summary;
 mod date;
 mod status;
