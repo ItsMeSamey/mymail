@@ -5,8 +5,6 @@ import app.smallthings.email.compat.feature.account.edit.domain.AccountEditDomai
 import app.smallthings.email.compat.feature.account.edit.domain.usecase.GetAccountState
 import app.smallthings.email.compat.feature.account.edit.domain.usecase.LoadAccountState
 import app.smallthings.email.compat.feature.account.edit.domain.usecase.SaveServerSettings
-import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditNavigation
-import app.smallthings.email.compat.feature.account.edit.navigation.DefaultAccountEditNavigation
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify.ModifyIncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify.ModifyOutgoingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveIncomingServerSettingsViewModel
@@ -27,8 +25,6 @@ val featureAccountEditModule = module {
         featureAccountServerSettingsModule,
         featureAccountServerValidationModule,
     )
-
-    single<AccountEditNavigation> { DefaultAccountEditNavigation() }
 
     factory<AccountEditDomainContract.UseCase.LoadAccountState> {
         LoadAccountState(

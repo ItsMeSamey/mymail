@@ -3,7 +3,10 @@ package app.smallthings.email.compat.feature.launcher.navigation
 import android.content.Context
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
-import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditNavigation
+import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute.ClientIdentity
+import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute.IncomingServerSettings
+import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditRoute.OutgoingServerSettings
+import app.smallthings.email.compat.feature.account.edit.ui.server.settings.EditServerSettingsView
 import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavHost
 import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupRoute
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountManageIdentitiesLauncher
@@ -40,7 +43,21 @@ fun FeatureLauncherNavHost(
     routes.register(AccountSetupRoute.AccountSetup.BASE_PATH) { scope ->
         AccountSetupNavHost(scope.context, scope.lifecycleOwner, onBack = back, onFinish = ::openMessages)
     }
-    koin.get<AccountEditNavigation>().registerRoutes(routes, back) { activity.finish() }
+    val editRoutes = arrayOf(IncomingServerSettings.BASE_PATH, ClientIdentity.BASE_PATH, OutgoingServerSettings.BASE_PATH)
+    for (basePath in editRoutes) {
+        routes.register(basePath, listOf("accountId")) { scope ->
+            EditServerSettingsView(
+                context = scope.context,
+                lifecycleOwner = scope.lifecycleOwner,
+                viewModelStoreOwner = scope.viewModelStoreOwner,
+                accountUuid = requireNotNull(scope.arguments.getString("accountId")),
+                incoming = basePath != OutgoingServerSettings.BASE_PATH,
+                clientIdentityOnly = basePath == ClientIdentity.BASE_PATH,
+                onFinish = activity::finish,
+                onBack = back,
+            )
+        }
+    }
     koin.get<AccountSettingsNavigation>().registerRoutes(routes, back) { route ->
         if (activity.isFinishing) return@registerRoutes
         when (route) {

@@ -3,7 +3,6 @@ package app.smallthings.email.compat.feature.account.edit.ui.server.settings
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
 import app.smallthings.email.feature.account.settings.impl.ui.nativeAccountActivity
 import android.content.Context
-import android.content.ContextWrapper
 import android.view.View
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
@@ -45,18 +44,6 @@ import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
 import org.koin.mp.KoinPlatform
 import org.koin.core.parameter.parametersOf
-
-internal fun Context.requireViewModelStoreOwner(lifecycleOwner: LifecycleOwner): ViewModelStoreOwner {
-    if (lifecycleOwner is ViewModelStoreOwner) return lifecycleOwner
-    var candidate = this
-    while (candidate is ContextWrapper) {
-        if (candidate is ViewModelStoreOwner) return candidate
-        candidate = candidate.baseContext
-    }
-    return requireNotNull(candidate as? ViewModelStoreOwner) {
-        "Account editing requires a ViewModelStoreOwner"
-    }
-}
 
 internal class EditServerSettingsView(
     context: Context,
