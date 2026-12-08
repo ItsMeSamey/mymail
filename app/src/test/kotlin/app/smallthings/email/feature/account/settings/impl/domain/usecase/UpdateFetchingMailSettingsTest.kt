@@ -121,160 +121,10 @@ internal class UpdateFetchingMailSettingsTest {
 
         val result = useCase(
             AccountIdFactory.create(),
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateLocalFolderSize(10),
+            30,
         )
 
-        assertThat(result).isInstanceOf(Outcome.Failure::class)
-    }
-
-    @Test
-    fun `should update local folder size`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        val result = useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateLocalFolderSize(25),
-        )
-
-        assertThat(result).isInstanceOf(Outcome.Success::class)
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.displayCount).isEqualTo(25)
-    }
-
-    @Test
-    fun `should update sync message age`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateSyncMessageFrom(14),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.maximumPolledMessageAge).isEqualTo(14)
-    }
-
-    @Test
-    fun `should update delete policy ON_DELETE`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateDeletePolicy("ON_DELETE"),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
-    }
-
-    @Test
-    fun `should update expunge policy MANUAL`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract
-                .UpdateFetchingMailSettingsCommand.UpdateExpungePolicy("EXPUNGE_MANUALLY"),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.expungePolicy).isEqualTo(Expunge.EXPUNGE_MANUALLY)
-    }
-
-    @Test
-    fun `should update push folder limit`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateMaxPushFolders(250),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.maxPushFolders).isEqualTo(250)
-    }
-
-    @Test
-    fun `should update idle refresh frequency`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract
-                .UpdateFetchingMailSettingsCommand.UpdateIdleRefreshMinutes(
-                    60,
-                ),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.idleRefreshMinutes).isEqualTo(60)
-    }
-
-    @Test
-    fun `should update sync server deletions`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateSyncServerDeletions(true),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.isSyncRemoteDeletions).isEqualTo(true)
-    }
-
-    @Test
-    fun `should update mark as read when deleted`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateMarkAsReadWhenDeleted(true),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.isMarkMessageAsReadOnDelete).isEqualTo(true)
-    }
-
-    @Test
-    fun `should update fetch message up to`() = runTest {
-        val account = createAccount()
-        val repo = repoWith(account)
-
-        val useCase = UpdateFetchingMailSettings(repo, unusedScheduler)
-
-        useCase(
-            account.id,
-            AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFetchMessageUpTo(4096),
-        )
-
-        val updated = requireNotNull(repo.updated)
-        assertThat(updated.maximumAutoDownloadMessageSize).isEqualTo(4096)
+        assertThat(result).isEqualTo(Outcome.failure(AccountSettingsDomainContract.AccountSettingError.NotFound("Account not found")))
     }
 
     @Test
@@ -291,13 +141,13 @@ internal class UpdateFetchingMailSettingsTest {
         listOf(30, 60, -1).forEach { interval ->
             val result = useCase(
                 account.id,
-                AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(interval),
+                interval,
             )
             assertThat(result).isInstanceOf(Outcome.Success::class)
         }
 
         assertThat(appliedIntervals).isEqualTo(listOf(30, 60, -1))
-        assertThat(repo.updated?.automaticCheckIntervalMinutes).isEqualTo(-1)
+        assertThat(repo.updated).isEqualTo(account.copy(automaticCheckIntervalMinutes = -1))
     }
 
     @Test
@@ -311,9 +161,8 @@ internal class UpdateFetchingMailSettingsTest {
             if (attempts == 1) error("Work scheduling failed")
         }
         val useCase = UpdateFetchingMailSettings(repo, scheduler)
-        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(60)
 
-        assertThat(useCase(account.id, command)).isInstanceOf(Outcome.Failure::class)
+        assertThat(useCase(account.id, 60)).isInstanceOf(Outcome.Failure::class)
         assertThat(repo.updated?.automaticCheckIntervalMinutes).isEqualTo(60)
         assertThat(useCase.observePendingFrequency(account.id).firstOrNull()).isEqualTo(60)
         assertThat(useCase.retry(account.id)).isEqualTo(Outcome.success(60))
@@ -339,14 +188,13 @@ internal class UpdateFetchingMailSettingsTest {
             attempts += it.automaticCheckIntervalMinutes
             if (attempts.size == 1) throw CancellationException("schedule")
         })
-        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(30)
         val pending = useCase.observePendingFrequency(saved.id)
-        assertFailsWith<CancellationException> { useCase(saved.id, command) }
+        assertFailsWith<CancellationException> { useCase(saved.id, 30) }
         assertThat(pending.firstOrNull()).isEqualTo(null)
         assertThat(attempts.size).isEqualTo(0)
 
         cancelWrite = false
-        assertFailsWith<CancellationException> { useCase(saved.id, command) }
+        assertFailsWith<CancellationException> { useCase(saved.id, 30) }
         assertThat(saved.automaticCheckIntervalMinutes).isEqualTo(30)
         assertThat(pending.firstOrNull()).isEqualTo(30)
         assertThat(useCase.observePendingFrequency(AccountIdFactory.create()).firstOrNull()).isEqualTo(null)
@@ -372,9 +220,8 @@ internal class UpdateFetchingMailSettingsTest {
         var attempts = 0
         val scheduler = AccountMailSyncScheduler { attempts++ }
         val useCase = UpdateFetchingMailSettings(repo, scheduler)
-        val command = AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(60)
 
-        assertThat(useCase(account.id, command)).isInstanceOf(Outcome.Failure::class)
+        assertThat(useCase(account.id, 60)).isInstanceOf(Outcome.Failure::class)
         assertThat(attempts).isEqualTo(0)
     }
 }

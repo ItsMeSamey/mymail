@@ -9,7 +9,6 @@ import net.thunderbird.components.core.logging.Logger
 import net.thunderbird.components.core.outcome.handle
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.AccountSettingError
-import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase
 
 private const val TAG = "AccountPollingViewModel"
@@ -25,7 +24,7 @@ internal class AccountPollingViewModel(
 
     fun select(minutes: Int) {
         viewModelScope.launch {
-            updateFetchingMailSettings(accountId, UpdateFolderPollFrequency(minutes))
+            updateFetchingMailSettings(accountId, minutes)
                 .handle(onSuccess = {}, onFailure = ::handleError)
         }
     }

@@ -208,7 +208,7 @@ internal class AccountPollingViewModelTest {
             val update = app.koin.get<AccountSettingsDomainContract.UseCase.UpdateFetchingMailSettings>()
             val result = update(
                 accountId,
-                AccountSettingsDomainContract.UpdateFetchingMailSettingsCommand.UpdateFolderPollFrequency(30),
+                30,
             )
             assertThat(result).isEqualTo(Outcome.success(Unit))
             assertThat(intervalAtResolution).isEqualTo(30)
