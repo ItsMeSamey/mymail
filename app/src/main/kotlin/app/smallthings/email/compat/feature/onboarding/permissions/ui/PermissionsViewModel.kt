@@ -2,8 +2,8 @@ package app.smallthings.email.compat.feature.onboarding.permissions.ui
 
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.compat.core.android.permissions.Permission
+import app.smallthings.email.compat.core.android.permissions.PermissionChecker
 import app.smallthings.email.compat.core.android.permissions.PermissionState
-import app.smallthings.email.compat.feature.onboarding.permissions.domain.PermissionsDomainContract.UseCase
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.Effect
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.Event
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.State
@@ -16,7 +16,7 @@ import kotlinx.coroutines.withContext
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 
 class PermissionsViewModel(
-    private val checkPermission: UseCase.CheckPermission,
+    private val permissionChecker: PermissionChecker,
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : BaseViewModel<State, Event, Effect>(initialState = State(isLoading = true), durableEffects = true), ViewModel {
 
@@ -35,8 +35,8 @@ class PermissionsViewModel(
         viewModelScope.launch {
             val (contactsPermissionState, notificationsPermissionState) = withContext(backgroundDispatcher) {
                 arrayOf(
-                    checkPermission(Permission.Contacts),
-                    checkPermission(Permission.Notifications),
+                    permissionChecker.checkPermission(Permission.Contacts),
+                    permissionChecker.checkPermission(Permission.Notifications),
                 )
             }
 
