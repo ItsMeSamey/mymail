@@ -20,24 +20,37 @@ pub(super) fn configure(out: &Path) {
         if headers.is_dir() { println!("cargo:rerun-if-changed={}", headers.display()); }
     }
     let header = out.join("mail_quote_icu.h");
-    fs::write(&header, "#include <unicode/udat.h>\nMAIL_QUOTE_SYMBOLS udat_open udat_format udat_close\n")
-        .expect("write ICU header query");
+    fs::write(&header, "#include <unicode/udat.h>
+MAIL_QUOTE_SYMBOLS udat_open udat_format udat_close
+#if defined(__has_include)
+#if __has_include(<unicode/udatpg.h>)
+#include <unicode/udatpg.h>
+MAIL_INBOX_SYMBOLS udatpg_open udatpg_getBestPattern udatpg_close ucal_getCanonicalTimeZoneID
+#endif
+#endif
+").expect("write ICU header query");
     let mut cpp = cc::Build::new();
     cpp.includes(&lib.include_paths).file(header).flag("-P");
     for (k, v) in &lib.defines { cpp.define(k, v.as_deref()); }
     let Ok(bytes) = cpp.try_expand() else { return };
     let Ok(expanded) = std::str::from_utf8(&bytes) else { return };
-    let Some(line) = expanded.lines().find_map(|s| s.strip_prefix("MAIL_QUOTE_SYMBOLS ")) else { return };
-    let mut names = line.split_ascii_whitespace();
-    let (Some(open), Some(format), Some(close), None) = (names.next(), names.next(), names.next(), names.next()) else { return };
-    // Only a single external C identifier per operation may enter Rust source.
-    if ![open, format, close].iter().all(|name| {
-        let mut bytes = name.bytes();
-        bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_') &&
-            bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
-    }) { return; }
-    fs::write(out.join("mail_quote_icu.rs"), format!("bind!({open:?}, {format:?}, {close:?});\n"))
-        .expect("write ICU link names");
+    fn binding(expanded: &str, tag: &str, n: usize) -> Option<String> {
+        let line = expanded.lines().find_map(|line| line.strip_prefix(tag))?;
+        let names: Vec<_> = line.split_ascii_whitespace().collect();
+        // Only a single external C identifier per operation enters Rust source.
+        if names.len() != n || !names.iter().all(|name| {
+            let mut bytes = name.bytes();
+            bytes.next().is_some_and(|b| b.is_ascii_alphabetic() || b == b'_') &&
+                bytes.all(|b| b.is_ascii_alphanumeric() || b == b'_')
+        }) { return None; }
+        Some(format!("bind!({});\n", names.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", ")))
+    }
+    let Some(quote) = binding(expanded, "MAIL_QUOTE_SYMBOLS ", 3) else { return };
+    fs::write(out.join("mail_quote_icu.rs"), quote).expect("write quote ICU link names");
+    if let Some(inbox) = binding(expanded, "MAIL_INBOX_SYMBOLS ", 4) {
+        fs::write(out.join("mail_inbox_icu.rs"), inbox).expect("write Inbox ICU link names");
+        println!("cargo:rustc-cfg=mail_linux_inbox_icu");
+    }
     for p in &lib.link_paths { println!("cargo:rustc-link-search=native={}", p.display()); }
     for l in &lib.libs { println!("cargo:rustc-link-lib=dylib={l}"); }
     println!("cargo:rustc-cfg=mail_linux_icu");

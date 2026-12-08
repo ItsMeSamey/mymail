@@ -66,6 +66,7 @@ impl Default for PreviewLines {
 pub(crate) struct InboxAppearance {
     pub(crate) sender_first: bool,
     pub(crate) preview_lines: PreviewLines,
+    pub(crate) date_format: crate::calendar::InboxDateFormat,
 }
 
 pub(crate) struct InboxPresentation<'a> {
@@ -315,7 +316,8 @@ mod tests {
 
     #[test]
     fn preview_line_choices_gate_only_the_excerpt_and_keep_the_full_spoken_secondary_lead() {
-        assert_eq!(InboxAppearance::default(), InboxAppearance { sender_first: false, preview_lines: PreviewLines(2) });
+        assert_eq!(InboxAppearance::default(), InboxAppearance { sender_first: false, preview_lines: PreviewLines(2),
+            date_format: crate::calendar::InboxDateFormat::Contextual });
         assert!((7..=u8::MAX).all(|n| PreviewLines::new(n).is_none()));
         let long = "تفاصيل 📨 ".repeat(80);
         for (sender, subject, excerpt) in [("", "", long.trim()), ("ريم", "Topic", "")] {
@@ -325,7 +327,7 @@ mod tests {
             });
             for sender_first in [false, true] {
                 let project = |n| row.inbox_presentation_with("بلا موضوع", "إلى:", "<مستلم مجهول>", "<مرسل مجهول>", true,
-                    InboxAppearance { sender_first, preview_lines: PreviewLines::new(n).unwrap() });
+                    InboxAppearance { sender_first, preview_lines: PreviewLines::new(n).unwrap(), ..Default::default() });
                 let full = project(6);
                 let expected_lead = if sender_first { full.subject.as_ref() } else { sender };
                 assert_eq!(full.summary_lead(), expected_lead);

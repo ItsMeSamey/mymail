@@ -1,4 +1,5 @@
 //! Project stored message metadata through the shared InboxRow contract.
+use crate::calendar::InboxDateFormat;
 use super::{captions::caption, gtk::*};
 use crate::{catalog::StockLabel, store::{InboxAppearance, InboxPresentation, MessageRow}};
 use smallthingz_native_ui::mail::inbox_row as sdk;
@@ -63,9 +64,9 @@ unsafe fn bold_prefix(widget: Widget, end: u32) {
     pango_attr_list_unref(attrs);
 }
 
-unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool, dates: &Dates) {
+unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool, dates: &Dates, mode: InboxDateFormat) {
     unsafe {
-        let (date, visible) = dates.with(millis, |text| (label(text, true), !text.to_bytes().is_empty()))
+        let (date, visible) = dates.with(millis, mode, |text| (label(text, true), !text.to_bytes().is_empty()))
             .unwrap_or_else(|| (label(c"", true), false));
         if unread { bold_prefix(date, u32::MAX); }
         gtk_box_pack_end(line, date, 0, 0, 0);
@@ -89,7 +90,7 @@ pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates:
                 describe(row, message, &presentation(message, false, appearance));
             }
         };
-        if dates.with(ms, &update).is_none() { update(c""); }
+        if dates.with(ms, appearance.date_format, &update).is_none() { update(c""); }
     }
 }
 
@@ -221,7 +222,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates, appear
             gtk_box_pack_start(headline, clip, 0, 0, 0);
         }
         if let Some(ms) = meta.timestamp_ms {
-            pack_date(item, headline, ms, unread, dates);
+            pack_date(item, headline, ms, unread, dates, appearance.date_format);
         }
         bind_text(item, content, title_widget, row, &presented);
         item
@@ -372,7 +373,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         for now in [seconds, seconds + 86_400] {
             let dates = Dates::at(now);
             refresh_dates(feed, &app.messages, &dates, InboxAppearance::default());
-            let expected = dates.with(ms, CStr::to_owned).unwrap();
+            let expected = dates.with(ms, InboxDateFormat::Contextual, CStr::to_owned).unwrap();
             assert_eq!(CStr::from_ptr(gtk_label_get_text(date)), expected.as_c_str());
             let info = atk_object_get_description(gtk_widget_get_accessible(before));
             assert!(!info.is_null());

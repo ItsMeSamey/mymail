@@ -2,7 +2,7 @@ use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::{App, FolderChoiceState, store::{InboxAppearance, PreviewLines}};
+use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{InboxAppearance, PreviewLines}};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -40,6 +40,9 @@ pub(super) const SENDER_FIRST: u16 = 232;
 pub(super) const PREVIEW_MENU: u16 = 233;
 pub(super) const PREVIEW_0: u16 = 234;
 const PREVIEW_6: u16 = PREVIEW_0 + 6;
+pub(super) const DATE_MENU: u16 = 241;
+pub(super) const DATE_CONTEXT: u16 = 242;
+const DATE_ISO: u16 = DATE_CONTEXT + 2;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -96,6 +99,7 @@ pub(super) struct View {
     menu: isize,
     worker_action: Option<u16>,
     preview_menu: isize,
+    date_menu: isize,
     mail: isize,
     font: MessageFont,
     labels: Catalogs,
@@ -200,6 +204,7 @@ unsafe extern "system" {
 }
 unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
     let [compose, drafts] = labels.draft_menu();
+    let [contextual, full, iso] = labels.date_menu();
     ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
     ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
     use super::locale::menu_caption;
@@ -209,6 +214,10 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
+        (menu, DATE_MENU as u32, 0, menu_caption(labels.date_format, 'd')),
+        (menu, DATE_CONTEXT as u32, 0, contextual),
+        (menu, u32::from(DATE_CONTEXT + 1), 0, full),
+        (menu, DATE_ISO as u32, 0, iso),
         (
             menu,
             SERVICE as u32,
@@ -228,12 +237,22 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
     DrawMenuBar(window);
 }
 
-unsafe fn check_preview(menu: isize, lines: PreviewLines) {
-    CheckMenuRadioItem(menu, u32::from(PREVIEW_0), u32::from(PREVIEW_6),
-        u32::from(PREVIEW_0) + u32::from(lines.get()), 0); // MF_BYCOMMAND
+unsafe fn check_radio(menu: isize, first: u16, last: u16, index: u8) {
+    CheckMenuRadioItem(menu, u32::from(first), u32::from(last), u32::from(first) + u32::from(index), 0);
 }
 
-unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize), String> {
+unsafe fn preference_submenu(parent: isize, id: u16, title: &str, choices: &[(u16, &str)]) -> Result<isize, String> {
+    let position = GetMenuItemCount(parent);
+    if position < 0 { return Err(last_error("Read settings menu")); }
+    let menu = sub_menu(parent, title, choices)?;
+    // Stable identities let a locale change relabel nested menus by command.
+    let spec = MenuItem { size: std::mem::size_of::<MenuItem>() as u32,
+        mask: 0x2, id: u32::from(id), ..Default::default() };
+    if SetMenuItemInfoW(parent, position as u32, 1, &spec) == 0 { return Err(last_error("Identify settings menu")); }
+    Ok(menu)
+}
+
+unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, isize), String> {
     let bar = CreateMenu();
     if bar == 0 {
         return Err(last_error("Create menu bar"));
@@ -274,18 +293,16 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize), 
         )?;
         let digits = ["0", "1", "2", "3", "4", "5", "6"];
         let choices: [_; 7] = std::array::from_fn(|i| (PREVIEW_0 + i as u16, digits[i]));
-        let position = GetMenuItemCount(settings);
-        let preview = sub_menu(settings, &super::locale::menu_caption(labels.preview_lines, 'p'), &choices)?;
-        // Give the attached submenu a stable identity for caption-only locale changes.
-        let id = MenuItem { size: std::mem::size_of::<MenuItem>() as u32,
-            mask: 0x2, id: u32::from(PREVIEW_MENU), ..Default::default() };
-        if position < 0 || SetMenuItemInfoW(settings, position as u32, 1, &id) == 0 {
-            return Err(last_error("Identify preview menu"));
-        }
+        let preview = preference_submenu(settings, PREVIEW_MENU,
+            &super::locale::menu_caption(labels.preview_lines, 'p'), &choices)?;
+        let date_labels = labels.date_menu();
+        let choices: [_; 3] = std::array::from_fn(|i| (DATE_CONTEXT + i as u16, date_labels[i].as_str()));
+        let dates = preference_submenu(settings, DATE_MENU,
+            &super::locale::menu_caption(labels.date_format, 'd'), &choices)?;
         if SetMenu(root, bar) == 0 {
             return Err(last_error("Attach menu bar"));
         }
-        Ok((mail, settings, preview))
+        Ok((mail, settings, preview, dates))
     })();
     if result.is_err() {
         DestroyMenu(bar);
@@ -349,12 +366,13 @@ impl View {
         SetWindowTextW(reply, wide(labels.reply).as_ptr());
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (mail, menu, preview_menu) = menus(root, &labels)?;
+        let (mail, menu, preview_menu, date_menu) = menus(root, &labels)?;
         let sender_first = prefs::sender_first();
-        let appearance = InboxAppearance { sender_first, preview_lines: prefs::preview_lines() };
+        let appearance = InboxAppearance { sender_first, preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
         rows.borrow_mut().appearance = appearance;
         CheckMenuItem(menu, SENDER_FIRST as u32, if sender_first { 8 } else { 0 });
-        check_preview(preview_menu, appearance.preview_lines);
+        check_radio(preview_menu, PREVIEW_0, PREVIEW_6, appearance.preview_lines.get());
+        check_radio(date_menu, DATE_CONTEXT, DATE_ISO, appearance.date_format.index());
         let handles = splitters::Splitters::new(
             root,
             labels.pane(PaneLabel::ResizeFolders),
@@ -395,6 +413,7 @@ impl View {
             menu,
             worker_action: None,
             preview_menu,
+            date_menu,
             handles,
             pane,
             labels,
@@ -506,13 +525,19 @@ impl View {
     pub(super) unsafe fn change_appearance(&mut self, next: InboxAppearance, save: impl FnOnce() -> Result<(), String>) {
         let prior = self.rows.borrow().appearance;
         if prior == next { return; }
-        let position = self.feed_position();
+        let rows_change = next.sender_first != prior.sender_first || next.preview_lines != prior.preview_lines;
+        let needs_bind = SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize;
+        let position = (rows_change || needs_bind).then(|| self.feed_position());
+        let project = |view: &Self| match position {
+            Some(position) => view.reproject_feed(position),
+            None => view.refresh_dates(), // only changed native dates and their spoken names
+        };
         self.rows.borrow_mut().appearance = next;
         // A failed list publication or preference write must leave the old choice
         // checked. Restore its accessible rows, native height and original cursor.
-        if let Err(error) = self.reproject_feed(position).and_then(|()| save()) {
+        if let Err(error) = project(self).and_then(|()| save()) {
             self.rows.borrow_mut().appearance = prior;
-            self.error = Some(match self.reproject_feed(position) {
+            self.error = Some(match project(self) {
                 Ok(()) => error,
                 Err(restore) => format!("{error}\n{restore}"),
             });
@@ -520,8 +545,12 @@ impl View {
         }
         if next.sender_first != prior.sender_first {
             CheckMenuItem(self.menu, SENDER_FIRST as u32, if next.sender_first { 8 } else { 0 });
-        } else {
-            check_preview(self.preview_menu, next.preview_lines);
+        }
+        if next.preview_lines != prior.preview_lines {
+            check_radio(self.preview_menu, PREVIEW_0, PREVIEW_6, next.preview_lines.get());
+        }
+        if next.date_format != prior.date_format {
+            check_radio(self.date_menu, DATE_CONTEXT, DATE_ISO, next.date_format.index());
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -530,7 +559,7 @@ impl View {
         feed_input::bind(self.folders.rail())
     }
     unsafe fn refresh_dates(&self) -> Result<(), String> {
-        self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &rows::Dates::now())
+        self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &mut rows::Dates::now())
     }
     unsafe fn refresh_feed(&mut self, highlight: Option<i64>) -> Result<(), String> {
         self.painted_header = None;
@@ -1284,7 +1313,15 @@ impl View {
         // WM_SETTINGCHANGE includes the OS display-language preference. Most
         // such broadcasts leave the resolved catalog unchanged.
         if m == 0x001a {
-            self.refresh_labels(Catalogs::current());
+            let labels = Catalogs::current();
+            if labels != self.labels {
+                self.refresh_labels(labels); // already reprojects the dates
+            } else if let Err(error) = self.refresh_dates() {
+                self.error = Some(error); // regional clock/calendar can change without a UI language change
+            }
+        } else if m == 0x001e { // WM_TIMECHANGE (including a changed time zone)
+            if let Err(error) = self.refresh_dates() { self.error = Some(error); }
+            return Some(0);
         }
         if Theme::is_change_message(m) {
             self.theme = palette;
@@ -1411,6 +1448,13 @@ impl View {
                         let old = self.rows.borrow().appearance;
                         self.change_appearance(InboxAppearance { preview_lines: lines, ..old },
                             || prefs::save_preview_lines(lines));
+                    }
+                }
+                (id @ DATE_CONTEXT..=DATE_ISO, 0, 0) => {
+                    if let Some(mode) = InboxDateFormat::from_index((id - DATE_CONTEXT) as u8) {
+                        let old = self.rows.borrow().appearance;
+                        self.change_appearance(InboxAppearance { date_format: mode, ..old },
+                            || prefs::save_date_format(mode));
                     }
                 }
                 (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),

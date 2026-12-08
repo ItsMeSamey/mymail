@@ -13,12 +13,23 @@ pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
     ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
+    DateTimeFormat, DateContextual, DateFull, DateIso,
 }
 
 impl StockLabel {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
         let slot = self as usize;
         ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
+    }
+}
+
+impl crate::calendar::InboxDateFormat {
+    pub(crate) fn label(self, ids: &[&str]) -> &'static str {
+        match self {
+            Self::Contextual => StockLabel::DateContextual,
+            Self::Full => StockLabel::DateFull,
+            Self::Iso => StockLabel::DateIso,
+        }.label(ids)
     }
 }
 
@@ -155,6 +166,19 @@ mod tests {
             (&[], "Correspondent above subject", "<Unknown Sender>"),
         ] {
             assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
+        }
+    }
+
+    #[test]
+    fn inbox_date_choices_use_ordered_stock_captions_not_translated_storage_keys() {
+        use crate::calendar::InboxDateFormat;
+        for (ids, title, choices) in [
+            (&["br", "fr"][..], "Format de la date et de l’heure", ["Contextuel", "Leun", "ISO"]),
+            (&["he"], "תבנית תאריך/שעה", ["תלוי הקשר", "מלא", "ISO"]),
+            (&["en", "de"], "Date/Time Format", ["Contextual", "Full", "ISO"]),
+        ] {
+            assert_eq!(super::StockLabel::DateTimeFormat.label(ids), title);
+            assert_eq!(InboxDateFormat::ALL.map(|mode| mode.label(ids)), choices);
         }
     }
 

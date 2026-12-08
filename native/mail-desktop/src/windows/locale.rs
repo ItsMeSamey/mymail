@@ -27,6 +27,8 @@ pub(super) struct Catalogs {
     pub(super) unknown_sender: &'static str,
     pub(super) sender_above_subject: &'static str,
     pub(super) preview_lines: &'static str,
+    pub(super) date_format: &'static str,
+    date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
 
@@ -123,11 +125,18 @@ impl Catalogs {
             unknown_sender: crate::catalog::StockLabel::UnknownSender.label(ids),
             sender_above_subject: crate::catalog::StockLabel::SenderAboveSubject.label(ids),
             preview_lines: crate::catalog::StockLabel::PreviewLines.label(ids),
+            date_format: crate::catalog::StockLabel::DateTimeFormat.label(ids),
+            date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }
 
     pub(super) fn storage_title(&self) -> &'static str { self.storage }
+
+    pub(super) fn date_menu(&self) -> [String; 3] {
+        let [contextual, full, iso] = self.date_modes;
+        [mnemonic(contextual, 'c'), mnemonic(full, 'f'), mnemonic(iso, 'i')]
+    }
 
     pub(super) fn draft_menu(&self) -> [String; 2] {
         [

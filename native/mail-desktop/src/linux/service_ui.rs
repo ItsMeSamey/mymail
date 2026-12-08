@@ -171,7 +171,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.preview_lines].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.preview_lines, ui.inbox.date_format].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -250,7 +250,32 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub preview_lines: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub preview_lines: Widget, pub date_format: Widget }
+
+unsafe fn wrap_caption(label: Widget) {
+    gtk_label_set_line_wrap(label, 1);
+    gtk_label_set_line_wrap_mode(label, 2);
+    gtk_label_set_max_width_chars(label, 14);
+}
+
+unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N], selected: u8, stacked: bool) -> Widget {
+    let name = cstring(title);
+    let label = gtk_label_new(name.as_ptr());
+    gtk_label_set_xalign(label, 0.);
+    wrap_caption(label);
+    let combo = gtk_combo_box_text_new();
+    for value in values { gtk_combo_box_text_append_text(combo, cstring(value).as_ptr()); }
+    gtk_combo_box_set_active(combo, i32::from(selected));
+    accessible_name(combo, &name);
+    gtk_label_set_mnemonic_widget(label, combo);
+    // Date-format choices are translated words, not single digits. Give them
+    // the popover's full width rather than competing with the translated title.
+    let pair = gtk_box_new(i32::from(stacked), 4);
+    gtk_box_pack_start(pair, label, i32::from(!stacked), 1, 0);
+    gtk_box_pack_end(pair, combo, 0, i32::from(stacked), 0);
+    gtk_box_pack_start(actions, pair, 0, 1, 0);
+    combo
+}
 
 pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: crate::store::InboxAppearance) -> (Widget, InboxControls) {
     use crate::catalog::StockLabel;
@@ -260,26 +285,12 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_toggle_button_set_active(sender_order, i32::from(initial.sender_first));
     gtk_box_pack_start(actions, sender_order, 0, 1, 0);
 
-    let name = cstring(StockLabel::PreviewLines.label(ids));
-    let label = gtk_label_new(name.as_ptr());
-    gtk_label_set_xalign(label, 0.);
-    for w in [gtk_bin_get_child(sender_order), label] {
-        gtk_label_set_line_wrap(w, 1);
-        gtk_label_set_line_wrap_mode(w, 2);
-        gtk_label_set_max_width_chars(w, 14);
-    }
-    let preview_lines = gtk_combo_box_text_new();
-    for n in [c"0", c"1", c"2", c"3", c"4", c"5", c"6"] {
-        gtk_combo_box_text_append_text(preview_lines, n.as_ptr());
-    }
-    gtk_combo_box_set_active(preview_lines, i32::from(initial.preview_lines.get()));
-    accessible_name(preview_lines, &name); // the native selection exposes the chosen number
-    gtk_label_set_mnemonic_widget(label, preview_lines);
-    let choice = gtk_box_new(0, 6);
-    gtk_box_pack_start(choice, label, 1, 1, 0);
-    gtk_box_pack_end(choice, preview_lines, 0, 0, 0);
-    gtk_box_pack_start(actions, choice, 0, 1, 0);
-    let inbox = InboxControls { sender_order, preview_lines };
+    wrap_caption(gtk_bin_get_child(sender_order));
+    let preview_lines = choice(actions, StockLabel::PreviewLines.label(ids), ["0","1","2","3","4","5","6"],
+        initial.preview_lines.get(), false);
+    let date_format = choice(actions, StockLabel::DateTimeFormat.label(ids),
+        crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
+    let inbox = InboxControls { sender_order, preview_lines, date_format };
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));

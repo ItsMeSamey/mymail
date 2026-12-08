@@ -53,7 +53,7 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
     f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN preview TEXT;
         ALTER TABLE messages ADD COLUMN preview_type TEXT;
-        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Preview'||char(13,10)||replace(hex(zeroblob(118)),'0','Ｗ'),preview_type='text' WHERE id=10;
+        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Preview'||char(13,10)||replace(hex(zeroblob(118)),'0','Ｗ'),preview_type='text' WHERE id=10; UPDATE messages SET date=1589730060000 WHERE id=10;
         WITH RECURSIVE a(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM a WHERE n<45)
         INSERT INTO messages(id,folder_id,subject,date,deleted,empty) SELECT 100+n,1,'Next',1500000000-n,0,0 FROM a;");
     let p = f.path();
@@ -68,6 +68,7 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         let data = ptr::from_mut(&mut *w).cast();
         connect(w.inbox_settings.sender_order, c"toggled", linux::appearance_changed as *const (), data);
         connect(w.inbox_settings.preview_lines, c"changed", linux::appearance_changed as *const (), data);
+        connect(w.inbox_settings.date_format, c"changed", linux::appearance_changed as *const (), data);
         connect(w.column, c"size-allocate", linux::allocated as *const (), data);
         w.present(root);
         linux::first_launch_tests::resize(root, &w, 1100);
@@ -108,6 +109,31 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
             g_object_unref(selected);
             assert_row(open, "Zoë", "Fixture subject", lines);
         }
+        let chooser = w.inbox_settings.date_format;
+        let ax = gtk_widget_get_accessible(chooser);
+        let ids = linux::captions::catalogs();
+        assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(ax))), c"combo box");
+        assert_eq!(CStr::from_ptr(atk_object_get_name(ax)).to_str().unwrap(), StockLabel::DateTimeFormat.label(ids));
+        assert_eq!(gtk_combo_box_get_active(chooser), i32::from(InboxDateFormat::Contextual.index()));
+        let stamp = w.app.borrow().messages[0].2.timestamp_ms.unwrap();
+        let summary = g_object_get_data(open, SUMMARY.as_ptr());
+        let date = g_object_get_data(open, DATE_LABEL.as_ptr());
+        let mut last = text(date);
+        for mode in [InboxDateFormat::Full, InboxDateFormat::Iso] {
+            gtk_combo_box_set_active(chooser, i32::from(mode.index()));
+            let selected = atk_selection_ref_selection(ax, 0);
+            assert!(!selected.is_null());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(selected)).to_str().unwrap(), mode.label(ids));
+            g_object_unref(selected);
+            let expected = Dates::now().with(stamp, mode, CStr::to_owned).unwrap();
+            let actual = text(date);
+            assert_eq!(actual, expected.to_str().unwrap());
+            assert_ne!(actual, last);
+            last = actual;
+            assert!(CStr::from_ptr(atk_object_get_description(gtk_widget_get_accessible(open))).to_str().unwrap().ends_with(&last));
+            assert_eq!(g_object_get_data(open, SUMMARY.as_ptr()), summary);
+            assert_eq!(g_object_get_data(open, DATE_LABEL.as_ptr()), date);
+        }
         // Force the ordinary clock refresh to republish the ordered description.
         gtk_label_set_text(g_object_get_data(open, DATE_LABEL.as_ptr()), c"old date".as_ptr());
         w.refresh_dates();
@@ -124,6 +150,9 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
         let owner = std::fs::File::open(config).unwrap();
         crate::linux_platform::try_exclusive(&owner).unwrap();
+        gtk_combo_box_set_active(chooser, i32::from(InboxDateFormat::Contextual.index()));
+        assert_eq!(gtk_combo_box_get_active(chooser), i32::from(InboxDateFormat::Iso.index()));
+        assert_eq!(text(date), last);
         gtk_combo_box_set_active(combo, 5);
         assert_eq!(gtk_combo_box_get_active(combo), 0);
         assert_row(open, "Zoë", "Fixture subject", 0);
@@ -140,6 +169,8 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         let second = gtk_window_new(0);
         let reopened = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
         reopened.present(second);
+        assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.date_format), i32::from(InboxDateFormat::Iso.index()));
+        assert_eq!(text(g_object_get_data(gtk_list_box_get_row_at_index(reopened.feed, 0), DATE_LABEL.as_ptr())), last);
         assert_ne!(gtk_toggle_button_get_active(reopened.inbox_settings.sender_order), 0);
         assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.preview_lines), 0);
         assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject", 0);

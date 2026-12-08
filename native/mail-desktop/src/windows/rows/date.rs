@@ -1,5 +1,5 @@
 //! Local Windows calendar strings for the inbox and the selected reader.
-use crate::calendar::{Day, Label};
+use crate::calendar::{iso_local, Day, InboxDateFormat, Label};
 use std::ptr;
 
 #[repr(C)]
@@ -63,7 +63,15 @@ pub(in crate::windows) fn detail(ms: i64) -> Option<String> {
     Some(format!("{} {}", String::from_utf16(&date).ok()?, String::from_utf16(&time).ok()?))
 }
 
-pub(in crate::windows) struct Dates { today: Option<Day>, month_day: Vec<u16>, numeric: Vec<u16> }
+pub(in crate::windows) struct Dates {
+    today: Option<Day>, month_day: Vec<u16>, numeric: Vec<u16>,
+    #[cfg(windows)]
+    full: Option<Option<crate::windows::quote_date::Full>>, // not requested / system unavailable / ready
+}
+
+fn locale_info(field: u32) -> Vec<u16> {
+    windows_text(|buf, cap| unsafe { GetLocaleInfoEx(ptr::null(), field, buf, cap) })
+}
 impl Dates {
     pub(in crate::windows) fn now() -> Self {
         let mut now = SystemTime::default();
@@ -75,15 +83,46 @@ impl Dates {
         Self::at(&SystemTime::at(ms).unwrap())
     }
     fn at(now: &SystemTime) -> Self {
-        let locale = |field| windows_text(|buf, cap| unsafe { GetLocaleInfoEx(ptr::null(), field, buf, cap) });
         // Use the user's short-date order and separator even when a custom short date includes words.
-        let numeric = numeric_picture(&locale(0x21), &locale(0x1d)); // LOCALE_IDATE, LOCALE_SDATE
-        Self { today: now.day(), month_day: abbreviated(locale(0x78)), numeric }
+        let numeric = numeric_picture(&locale_info(0x21), &locale_info(0x1d)); // LOCALE_IDATE, LOCALE_SDATE
+        Self { today: now.day(), month_day: abbreviated(locale_info(0x78)), numeric,
+            #[cfg(windows)] full: Default::default() }
     }
-    pub(super) fn format(&self, ms: i64) -> Vec<u16> {
+    pub(super) fn format(&mut self, ms: i64, mode: InboxDateFormat) -> Vec<u16> {
         let Some(local) = SystemTime::at(ms) else { return Vec::new() };
-        let style = self.today.and_then(|now| local.day().map(|day| day.label(now))).unwrap_or(Label::FullDate);
-        formatted(&local, style, if style == Label::FullDate { &self.numeric } else { &self.month_day })
+        let style = mode.style(local.day(), self.today);
+        match style {
+            Label::IsoDateTime => {
+                let [y, m, _, d, h, min, _, _] = local.0;
+                // SYSTEMTIME fields come from the host's local-zone conversion.
+                iso_local(i64::from(y), m as u8, d as u8, h as u8, min as u8)
+                    .map_or_else(Vec::new, |s| s.encode_utf16().collect())
+            }
+            Label::FullDateTime => {
+                #[cfg(windows)]
+                if let Some(full) = self.full.get_or_insert_with(|| {
+                    let tag = String::from_utf16(&locale_info(0x5c)).ok()?; // LOCALE_SNAME
+                    let locale = std::ffi::CString::new(tag).ok()?;
+                    let clock = match locale_info(0x23).as_slice() { // LOCALE_ITIME
+                        [48] => Some(false), [49] => Some(true), _ => None,
+                    };
+                    crate::windows::quote_date::Full::new(&locale, clock)
+                }).as_mut() {
+                    if let Some(text) = full.format(ms) { return text; }
+                }
+                // Without usable system ICU keep the original numeric fields and
+                // user clock. Separator/order of the two parts is then not CLDR.
+                const ISO_DATE: &[u16] = &[121,121,121,121,45,77,77,45,100,100,0];
+                let picture = if self.numeric.is_empty() { ISO_DATE } else { &self.numeric };
+                let mut date = formatted(&local, Label::FullDate, picture);
+                let time = formatted(&local, Label::Time, &[]);
+                if date.is_empty() || time.is_empty() { return Vec::new(); }
+                date.push(32);
+                date.extend(time);
+                date
+            }
+            _ => formatted(&local, style, if style == Label::FullDate { &self.numeric } else { &self.month_day }),
+        }
     }
 }
 
@@ -190,6 +229,24 @@ mod tests {
         assert_eq!(abbreviated(units("M'月'd'日'")), units("M'月'd'日'\0"));
         assert_eq!(numeric_picture(&units("1"), &units(".")), units("d'.'M'.'yyyy\0"));
         assert_eq!(numeric_picture(&units("2"), &units("/")), units("yyyy'/'M'/'d\0"));
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn inbox_full_and_iso_keep_the_local_minute_not_seconds_or_relative_buckets() {
+        use InboxDateFormat::{Contextual, Full, Iso};
+        let ms = 1_600_545_600_000;
+        let mut dates = Dates::at_millis(ms);
+        let local = SystemTime::at(ms).unwrap().0;
+        let expected = format!("{:04}-{:02}-{:02} {:02}:{:02}", local[0], local[1], local[3], local[4], local[5]);
+        assert_eq!(String::from_utf16(&dates.format(ms, Iso)).unwrap(), expected);
+        for mode in [Full, Iso] {
+            let value = dates.format(ms, mode);
+            assert!(!value.is_empty() && value != dates.format(ms, Contextual));
+            assert_eq!(value, dates.format(ms + 1_000, mode));
+            assert_ne!(value, dates.format(ms + 60_000, mode));
+            assert!(dates.format(i64::MAX, mode).is_empty());
+        }
     }
 
     #[cfg(windows)]

@@ -2641,7 +2641,9 @@ fn adjacent_reader_page_rebinds_the_list_and_retires_queued_activations() {
 fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
     let fixture = Fixture::new();
     fixture.populate();
-    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second',0,0,1000,NULL,NULL);");
+    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second',0,0,1000,NULL,NULL);
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<170)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty) SELECT x,1,'Older',0,0 FROM n;");
     let app = App::open(&fixture.path());
     let messages = app.messages.clone();
     let stamp = messages[0].2.timestamp_ms.unwrap();
@@ -2658,9 +2660,9 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         let focus = GetFocus();
         SendMessageW(feed, LB_SETCURSEL, 1, 0);
         let date_and_name = |day| {
-            let dates = super::rows::Dates::at_millis(day);
+            let mut dates = super::rows::Dates::at_millis(day);
             let mut rows = window.slot.rows.borrow_mut();
-            rows.refresh_dates(feed, &messages, &dates).unwrap();
+            rows.refresh_dates(feed, &messages, &mut dates).unwrap();
             let date = rows.paint_row(0).date.to_vec();
             assert!(!date.is_empty());
             let length = SendMessageW(feed, 0x18a, 0, 0); // LB_GETTEXTLEN
@@ -2678,5 +2680,77 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), key);
         assert_eq!(window.text(0x7310), reader_date);
+
+        use crate::{calendar::InboxDateFormat::{self, Contextual, Full, Iso}, catalog::StockLabel};
+        use super::{locale::{menu_caption, mnemonic, Catalogs}, view::{DATE_MENU, DATE_CONTEXT}};
+        let settings = GetSubMenu(GetMenu(window.hwnd), 1);
+        let menu_name = |id: u16| {
+            let mut text = [0u16; 256];
+            let n = GetMenuStringW(settings, u32::from(id), text.as_mut_ptr(), 256, 0);
+            assert!(n > 0);
+            String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        let radio = |menu, selected| {
+            for mode in InboxDateFormat::ALL {
+                let state = GetMenuState(menu, u32::from(DATE_CONTEXT) + u32::from(mode.index()), 0);
+                assert_ne!(state, u32::MAX);
+                assert_eq!(state & 8 != 0, mode == selected);
+            }
+        };
+        let published = || {
+            let rows = window.slot.rows.borrow();
+            let date = String::from_utf16(rows.paint_row(0).date).unwrap();
+            let n = SendMessageW(feed, 0x18a, 0, 0);
+            assert!((1..1024).contains(&n));
+            let mut name = vec![0; n as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), n);
+            assert!(String::from_utf16(&name[..n as usize]).unwrap().contains(&date));
+            assert!(!date.is_empty());
+            assert!(rows.paint_row(3).date.is_empty());
+            date
+        };
+        window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        assert_eq!(menu_name(DATE_MENU), menu_caption(StockLabel::DateTimeFormat.label(&["fr"]), 'd'));
+        for (mode, key) in InboxDateFormat::ALL.into_iter().zip(['c','f','i']) {
+            assert_eq!(menu_name(DATE_CONTEXT + u16::from(mode.index())), mnemonic(mode.label(&["fr"]), key));
+        }
+        SendMessageW(feed, LB_SETCURSEL, 27, 0);
+        SendMessageW(feed, LB_SETTOPINDEX, 23, 0);
+        let interaction = GetWindowLongPtrW(feed, GWLP_USERDATA);
+        radio(settings, Contextual);
+        let contextual = published();
+        for mode in [Full, Iso] {
+            SendMessageW(window.hwnd, WM_COMMAND, usize::from(DATE_CONTEXT) + usize::from(mode.index()), 0);
+            radio(settings, mode);
+            let date = published();
+            if mode == Full {
+                assert_ne!(date, contextual);
+            } else {
+                assert_eq!(date.len(), 16); // 2023 local Gregorian minute, even under a French UI
+                assert!(date.is_ascii() && date.as_bytes()[10] == b' ' && date.as_bytes()[13] == b':');
+                // A failed date-only write must restore exactly the mounted ISO date and name.
+                let appearance = window.slot.rows.borrow().appearance;
+                let mut view = window.slot.view.borrow_mut();
+                let v = view.as_mut().unwrap();
+                v.change_appearance(crate::store::InboxAppearance { date_format: Contextual, ..appearance },
+                    || Err("Date choice rejected".into()));
+                assert_eq!(v.take_error().as_deref(), Some("Date choice rejected"));
+                drop(view);
+                assert_eq!(published(), date);
+                radio(settings, Iso);
+            }
+            assert_eq!(super::prefs::date_format(), mode);
+            assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 27);
+            assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 23);
+            assert_eq!(GetWindowLongPtrW(feed, GWLP_USERDATA), interaction);
+            assert_eq!(GetFocus(), focus);
+            assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), key);
+            assert_eq!(window.text(0x7310), reader_date);
+        }
+        let iso = published();
+        drop(window);
+        let next = Window::new(App::open(&fixture.path()));
+        radio(GetSubMenu(GetMenu(next.hwnd),1), Iso);
+        assert_eq!(String::from_utf16(next.slot.rows.borrow().paint_row(0).date).unwrap(), iso);
     }
 }

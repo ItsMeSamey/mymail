@@ -667,13 +667,19 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
             gtk_toggle_button_set_active(control, i32::from(previous.sender_first));
         }
         result
-    } else {
+    } else if control == s.inbox_settings.preview_lines {
         let value = u8::try_from(gtk_combo_box_get_active(control)).ok().and_then(crate::store::PreviewLines::new);
         if value == Some(previous.preview_lines) { return; }
         let result = value.filter(|_| !blocked).map(|v| s.prefs.set_preview_lines(v));
         if !matches!(result, Some(Ok(()))) {
             gtk_combo_box_set_active(control, i32::from(previous.preview_lines.get()));
         }
+        result
+    } else {
+        let value = u8::try_from(gtk_combo_box_get_active(control)).ok().and_then(crate::calendar::InboxDateFormat::from_index);
+        if value == Some(previous.date_format) { return; }
+        let result = value.filter(|_| !blocked).map(|v| s.prefs.set_date_format(v));
+        if !matches!(result, Some(Ok(()))) { gtk_combo_box_set_active(control, i32::from(previous.date_format.index())); }
         result
     };
     let Some(result) = result else { return };
@@ -683,7 +689,9 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
     }
     s.publishing.set(true);
     let anchor = inbox_row::ScrollAnchor::capture(s.feed);
-    {
+    if control == s.inbox_settings.date_format {
+        s.refresh_dates();
+    } else {
         let app = s.app.borrow();
         inbox_row::reproject(s.feed, &app.messages, app.message_id, s.prefs.appearance());
     }
@@ -835,6 +843,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         state.account.connect(data);
         connect(state.inbox_settings.sender_order, c"toggled", appearance_changed as *const (), data);
         connect(state.inbox_settings.preview_lines, c"changed", appearance_changed as *const (), data);
+        connect(state.inbox_settings.date_format, c"changed", appearance_changed as *const (), data);
         let [newer, older] = state.pager.buttons();
         connect(newer, c"clicked", turn_page::<false> as *const (), data);
         connect(older, c"clicked", turn_page::<true> as *const (), data);

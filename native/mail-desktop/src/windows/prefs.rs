@@ -1,7 +1,7 @@
 //! Per-user presentation preferences. Widths are stored in logical pixels,
 //! independent of the display DPI and current window size.
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
-use crate::store::PreviewLines;
+use crate::{calendar::InboxDateFormat, store::PreviewLines};
 use std::ffi::c_void;
 use std::ptr;
 
@@ -13,6 +13,7 @@ const REG_BINARY: u32 = 3;
 const REG_DWORD: u32 = 4;
 const SENDER_FIRST: &str = "SenderAboveSubject";
 const PREVIEW_LINES: &str = "PreviewLines";
+const DATE_FORMAT: &str = "DateTimeFormat";
 const RRF_RT_REG_BINARY: u32 = 0x08;
 const RRF_RT_REG_DWORD: u32 = 0x10;
 
@@ -85,9 +86,20 @@ pub(super) fn save_sender_first(enabled: bool) -> Result<(), String> {
 }
 
 pub(super) fn preview_lines() -> PreviewLines {
-    presentation_key(|key| read::<4>(key, PREVIEW_LINES, RRF_RT_REG_DWORD))
+    read_index(PREVIEW_LINES).and_then(PreviewLines::new).unwrap_or_default()
+}
+
+fn read_index(name: &str) -> Option<u8> {
+    presentation_key(|key| read::<4>(key, name, RRF_RT_REG_DWORD))
         .map(u32::from_le_bytes).and_then(|n| u8::try_from(n).ok())
-        .and_then(PreviewLines::new).unwrap_or_default()
+}
+
+pub(super) fn date_format() -> InboxDateFormat {
+    read_index(DATE_FORMAT).and_then(InboxDateFormat::from_index).unwrap_or_default()
+}
+
+pub(super) fn save_date_format(mode: InboxDateFormat) -> Result<(), String> {
+    write_dword(DATE_FORMAT, u32::from(mode.index()))
 }
 
 pub(super) fn save_preview_lines(lines: PreviewLines) -> Result<(), String> {
@@ -126,8 +138,12 @@ mod test_key {
 #[test]
 fn malformed_preview_counts_do_not_wrap_or_discard_the_independent_order() {
     save_sender_first(true).unwrap();
+    write_dword(DATE_FORMAT, 3).unwrap();
+    assert_eq!(date_format(), InboxDateFormat::Contextual);
     for invalid in [7, 256, 262, u32::MAX] {
         write_dword(PREVIEW_LINES, invalid).unwrap();
+        write_dword(DATE_FORMAT, invalid).unwrap();
+        assert_eq!(date_format(), InboxDateFormat::Contextual);
         assert_eq!(preview_lines().get(), 2);
         assert!(sender_first());
     }

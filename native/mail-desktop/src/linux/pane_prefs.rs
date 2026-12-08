@@ -1,4 +1,5 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
+use crate::calendar::InboxDateFormat;
 use crate::store::{InboxAppearance, PreviewLines};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::cell::Cell;
@@ -10,6 +11,7 @@ use std::path::{Path, PathBuf};
 const KEY: &str = "pane-widths=";
 const ORDER: &str = "sender-above-subject=";
 const LINES: &str = "preview-lines=";
+const DATE: &str = "inbox-date-format=";
 const LIMIT: u64 = 16 * 1024;
 
 pub(super) struct PanePrefs {
@@ -42,6 +44,7 @@ impl PanePrefs {
             appearance: Cell::new(InboxAppearance {
                 sender_first: setting(&data, ORDER).unwrap_or(false),
                 preview_lines: setting(&data, LINES).and_then(PreviewLines::new).unwrap_or_default(),
+                date_format: setting(&data, DATE).and_then(InboxDateFormat::from_index).unwrap_or_default(),
             }),
         }
     }
@@ -57,6 +60,12 @@ impl PanePrefs {
     pub(super) fn set_preview_lines(&self, value: PreviewLines) -> io::Result<()> {
         self.set_key(LINES, &value.get().to_string())?;
         self.appearance.set(InboxAppearance { preview_lines: value, ..self.appearance() });
+        Ok(())
+    }
+
+    pub(super) fn set_date_format(&self, value: InboxDateFormat) -> io::Result<()> {
+        self.set_key(DATE, &value.index().to_string())?;
+        self.appearance.set(InboxAppearance { date_format: value, ..self.appearance() });
         Ok(())
     }
 
@@ -183,6 +192,25 @@ mod tests {
             widths("other=3\npane-widths=150.5 321\n"),
             Some((150.5, 321.0))
         );
+    }
+
+    #[test]
+    fn date_uses_the_same_serialized_file_and_invalid_values_leave_the_default() {
+        let f = crate::tests::Fixture::new();
+        let path = f.path().with_file_name("presentation.conf");
+        fs::write(&path, format!("{DATE}3\n{ORDER}true\n{LINES}6\n{KEY}160 350\n")).unwrap();
+        let load = || PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
+        let prefs = load();
+        assert_eq!(prefs.appearance().date_format, InboxDateFormat::Contextual);
+        prefs.set_date_format(InboxDateFormat::Iso).unwrap();
+        let owner = lock_parent(&path).unwrap();
+        assert!(prefs.set_date_format(InboxDateFormat::Full).is_err());
+        assert_eq!(prefs.appearance().date_format, InboxDateFormat::Iso);
+        assert_eq!(load().appearance(), prefs.appearance());
+        assert_eq!(widths(&read(&path).unwrap()), Some((160., 350.)));
+        assert!(prefs.appearance().sender_first);
+        assert_eq!(prefs.appearance().preview_lines.get(), 6);
+        drop(owner);
     }
 
     #[test]

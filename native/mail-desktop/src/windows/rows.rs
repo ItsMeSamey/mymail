@@ -173,7 +173,7 @@ impl Rows {
                 SendMessageW(list, 0x1a8, messages.len(), 0);
             }
         } // LB_INITSTORAGE
-        let dates = date::Dates::now();
+        let mut dates = date::Dates::now();
         let mut max_lines = 1;
         let result = (|| {
             let mut name = Vec::new();
@@ -194,7 +194,7 @@ impl Rows {
                 let summary_end = mark(&self.text)?;
                 if summary_end > headline_end { max_lines = max_lines.max(presentation.lines); }
                 if let Some(ms) = meta.timestamp_ms {
-                    self.dates.extend(dates.format(ms));
+                    self.dates.extend(dates.format(ms, self.appearance.date_format));
                 }
                 let date_end = mark(&self.dates)?;
                 self.rows.push(Row {
@@ -258,12 +258,12 @@ impl Rows {
         ], message.2.read, message.2.starred, &self.labels);
     }
 
-    pub(super) unsafe fn refresh_dates(&mut self, list: Hwnd, messages: &[MessageRow], dates: &Dates) -> Result<(), String> {
+    pub(super) unsafe fn refresh_dates(&mut self, list: Hwnd, messages: &[MessageRow], dates: &mut Dates) -> Result<(), String> {
         if self.rows.len() != messages.len() { return Ok(()); }
         let mut replacements = Vec::new();
         for (index, message) in messages.iter().enumerate() {
             let Some(ms) = message.2.timestamp_ms else { continue };
-            let date = dates.format(ms);
+            let date = dates.format(ms, self.appearance.date_format);
             if self.date_text(index) != date.as_slice() { replacements.push((index, date)); }
         }
         if replacements.is_empty() { return Ok(()); }
