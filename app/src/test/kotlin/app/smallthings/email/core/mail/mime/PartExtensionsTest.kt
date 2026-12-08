@@ -6,6 +6,17 @@ import org.junit.Test
 
 class PartExtensionsTest {
     @Test
+    fun `declared attachment name respects extended continuations and a present empty filename`() {
+        val part = MimeBodyPart.create(null, "application/pdf; name=fallback.pdf")
+        part.setHeader("Content-Disposition", "attachment; filename*0*=UTF-8''caf%C3%A9; filename*1=.pdf")
+        assertThat(part.resolveAttachmentName()).isEqualTo("café.pdf")
+        part.setHeader("Content-Disposition", "attachment; filename=\"\"")
+        assertThat(part.resolveAttachmentName()).isEqualTo("")
+        part.setHeader("Content-Disposition", "attachment; size=12")
+        assertThat(part.resolveAttachmentName()).isEqualTo("fallback.pdf")
+    }
+
+    @Test
     fun `get charset without charset parameter`() {
         assertGetCharset(headerValue = "text/plain", expectedCharset = null)
     }

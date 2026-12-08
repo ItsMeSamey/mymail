@@ -23,3 +23,9 @@ private fun extractNonConflictingCharsetValue(duplicateParameters: List<Pair<Str
 
     return if (charsets.size == 1) charsets.first() else null
 }
+
+/** The MIME-declared name, without a generated fallback. Prefer Content-Disposition over Content-Type. */
+internal fun Part.resolveAttachmentName(
+    parsedDisposition: MimeValue? = disposition?.let(MimeParameterDecoder::decode),
+): String? =
+    parsedDisposition?.parameters?.get("filename") ?: MimeUtility.getHeaderParameter(contentType, "name")

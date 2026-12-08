@@ -6,6 +6,7 @@ import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.resolveAttachmentName
 import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalMimeMessage

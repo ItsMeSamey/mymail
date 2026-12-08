@@ -45,14 +45,6 @@ internal class AttachmentResolver(
     private val hashingSourceFactory: (Source) -> HashingSource = { source -> HashingSource.sha256(source) },
 ) {
     /**
-     * Returns the attachment file name taken from the `Content-Disposition` `filename` parameter,
-     * falling back to the `Content-Type` `name` parameter, or `null` when neither is present.
-     */
-    fun Part.resolveAttachmentName(): String? =
-        MimeUtility.getHeaderParameter(disposition, "filename")
-            ?: MimeUtility.getHeaderParameter(contentType, "name")
-
-    /**
      * Determines the attachment size in bytes, preferring the length of [copiedFile], then the size
      * persisted for a [LocalPart], then the `Content-Disposition` `size` parameter, defaulting to `0`.
      *

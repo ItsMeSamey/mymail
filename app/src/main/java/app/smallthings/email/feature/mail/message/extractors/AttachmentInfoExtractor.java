@@ -22,7 +22,7 @@ import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.internet.MimeHeader;
 import app.smallthings.email.legacy.mail.internet.MimeParameterDecoder;
-import app.smallthings.email.legacy.mail.internet.MimeUtility;
+import app.smallthings.email.legacy.mail.internet.PartExtensions;
 import app.smallthings.email.legacy.mail.internet.MimeValue;
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo;
 import app.smallthings.email.legacy.mailstore.DeferredFileBody;
@@ -124,15 +124,10 @@ public class AttachmentInfoExtractor {
         boolean inlineAttachment = false;
 
         String mimeType = part.getMimeType();
-        String contentTypeHeader = part.getContentType();
         String contentDisposition = part.getDisposition();
 
         MimeValue disposition = contentDisposition == null ? null : MimeParameterDecoder.decode(contentDisposition);
-        String name = disposition == null ? null : disposition.getParameters().get("filename");
-        if (name == null) {
-            name = MimeUtility.getHeaderParameter(contentTypeHeader, "name");
-        }
-
+        String name = PartExtensions.resolveAttachmentName(part, disposition);
         if (name == null) {
             String extension = null;
             if (mimeType != null) {

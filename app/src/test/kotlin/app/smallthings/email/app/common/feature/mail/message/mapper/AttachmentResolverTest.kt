@@ -25,6 +25,7 @@ import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.MimeUtility
+import app.smallthings.email.legacy.mail.internet.resolveAttachmentName
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
 import app.smallthings.email.legacy.mailstore.FileBackedBody
 import app.smallthings.email.legacy.mailstore.LocalBodyPart
@@ -70,7 +71,7 @@ class AttachmentResolverTest : RobolectricTest() {
         }
 
         // Act
-        val result = with(testSubject) { part.resolveAttachmentName() }
+        val result = part.resolveAttachmentName()
 
         // Assert
         assertThat(result).isEqualTo("disposition-name.pdf")
@@ -84,7 +85,7 @@ class AttachmentResolverTest : RobolectricTest() {
         }
 
         // Act
-        val result = with(testSubject) { part.resolveAttachmentName() }
+        val result = part.resolveAttachmentName()
 
         // Assert
         assertThat(result).isEqualTo("type-name.pdf")
@@ -96,7 +97,7 @@ class AttachmentResolverTest : RobolectricTest() {
         val part = MimeBodyPart.create(null, "application/pdf")
 
         // Act
-        val result = with(testSubject) { part.resolveAttachmentName() }
+        val result = part.resolveAttachmentName()
 
         // Assert
         assertThat(result).isNull()

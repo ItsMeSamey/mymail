@@ -33,6 +33,7 @@ import app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.MimeParameterDecoder
 import app.smallthings.email.legacy.mail.internet.MimeParameterEncoder
+import app.smallthings.email.legacy.mail.internet.resolveAttachmentName
 import app.smallthings.email.legacy.mail.internet.RawDataBody
 import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.legacy.mail.internet.Viewable
@@ -311,7 +312,7 @@ class MailMimeCodec(
     }
 
     fun attachments(message: Message): List<MailAttachment> = attachmentParts(message).map { part ->
-        MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", attachmentSize(part))
+        MailAttachment(part.resolveAttachmentName(), part.mimeType ?: "application/octet-stream", attachmentSize(part))
     }
 
     /** Read the current MIME part before reusing a bounded process-local decode. */
@@ -331,7 +332,7 @@ class MailMimeCodec(
         val localPart = part as? LocalPart
         // Server-supplied Content-Disposition size can be inaccurate; trust the store's decoded count only.
         val expectedSize = (part as? LocalBodyPart)?.size?.takeIf { it >= 0 }
-        val metadata = MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", expectedSize)
+        val metadata = MailAttachment(part.resolveAttachmentName(), part.mimeType ?: "application/octet-stream", expectedSize)
         val snapshot = if (locator == null) {
             decodeAttachment(body, metadata, checkActive)
         } else {
@@ -450,7 +451,7 @@ class MailMimeCodec(
                 mixed.bodyParts.filterNot { it === target }.forEach(replacement::addBodyPart)
                 replacement.parent = message
                 message.body = replacement
-                MailAttachment(attachmentName(target), target.mimeType ?: "application/octet-stream", length, digest)
+                MailAttachment(target.resolveAttachmentName(), target.mimeType ?: "application/octet-stream", length, digest)
             }
         }
         return EditedDraftAttachment(snapshot(message), changed)
@@ -514,7 +515,7 @@ class MailMimeCodec(
         } else renderedBody.second
         val digests = attachmentParts(message).map { part ->
             val data = decoded.getOrPut(part) { decodedDigest(part) }
-            MailAttachment(attachmentName(part), part.mimeType ?: "application/octet-stream", data.first, sha256 = data.second)
+            MailAttachment(part.resolveAttachmentName(), part.mimeType ?: "application/octet-stream", data.first, sha256 = data.second)
         }
         return MimePreview(
             message.from.orEmpty().singleOrNull()?.let(::mailAddress),
@@ -808,10 +809,6 @@ class MailMimeCodec(
         walk(message)
         return mutableListOf<Part>().also { MessageExtractor.findViewablesAndAttachments(message, null, it) }
     }
-
-    private fun attachmentName(part: Part): String? =
-        MimeUtility.getHeaderParameter(part.disposition, "filename")
-            ?: MimeUtility.getHeaderParameter(part.contentType, "name")
 
     private fun attachmentSize(part: Part): Long? = when (part) {
         is LocalPart -> part.size.takeIf { it >= 0 }

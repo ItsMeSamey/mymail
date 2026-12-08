@@ -11,6 +11,17 @@ class BasicPartInfoExtractorTest {
     private val basicPartInfoExtractor = BasicPartInfoExtractor()
 
     @Test
+    fun `stored metadata retains 64-bit header size and uses a decoded filename`() {
+        val part = createPart("application/octet-stream", "attachment; size=2147483648")
+        val stored = basicPartInfoExtractor.extractPartInfo(part)
+        assertThat(stored.displayName).isEqualTo("noname")
+        assertThat(stored.size).isEqualTo(2147483648L)
+
+        part.setHeader("Content-Disposition", "attachment; filename*=UTF-8''R%C3%A9sum%C3%A9.pdf")
+        assertThat(basicPartInfoExtractor.extractDisplayName(part)).isEqualTo("Résumé.pdf")
+    }
+
+    @Test
     fun `extractPartInfo with 'filename' parameter in Content-Disposition header`() {
         val part = createPart(
             contentType = "application/octet-stream",
