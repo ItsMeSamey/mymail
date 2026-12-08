@@ -56,7 +56,7 @@ impl App {
         true
     }
 
-    fn reader_page_current(&self) -> bool {
+    pub(super) fn reader_page_current(&self) -> bool {
         self.store.as_ref().zip(self.source_file.as_ref()).is_some_and(|(store, file)|
             store.check_source(file, &self.profile).is_ok() && store.check_page_version().is_ok())
     }

@@ -1,6 +1,7 @@
 //! The selected envelope belongs to Mail. Native UI borrows its groups only on disclosure.
 use smallthingz_native_ui::{mail::desktop_details::{compact_sender, ParticipantText, Participants}, reader_header};
 use std::borrow::Cow;
+use crate::{draft::{DraftFields, DraftSession}, reader_load::ReadRequest, App};
 
 #[derive(Debug, Default, PartialEq, Eq)]
 pub(crate) struct Participant {
@@ -52,7 +53,36 @@ impl Envelope {
     }
 }
 
+impl App {
+    /// Frame-time hint from the drawn row only. A display label isn't a mailbox.
+    pub(crate) fn sender_address(&self, key: ReadRequest) -> Option<&str> {
+        if self.reader_header_key() != Some(key) { return None; }
+        let address = self.messages.iter().find(|row| row.0 == key.id)?.2.address.as_str();
+        (!address.is_empty()).then_some(address)
+    }
+
+    /// Compose to From, not Reply-To. Details may disclose the original From
+    /// even when the compact row lacks it. Never route a label or a later From.
+    pub(crate) fn sender_draft(&self, key: ReadRequest, offered: &str) -> Option<DraftSession> {
+        if offered.is_empty() { return None; }
+        let envelope = self.reader_details(key).ok()?;
+        let address = &envelope.groups[0].first()?.address;
+        if address != offered { return None; }
+        let to = crate::sync::cached_reply(address.as_bytes())?;
+        if !self.reader_page_current() { return None; }
+        // Windows read-only navigation can fall back to the final path if a
+        // volume lacks file IDs. Like Reply, don't seed a draft on a name alone.
+        #[cfg(windows)]
+        if !crate::draft::still_at(self.source_file.as_ref()?, &self.profile).ok()? { return None; }
+        Some(DraftSession::unsaved(DraftFields { to, ..DraftFields::default() }))
+    }
+}
+
 /// Date and available width use the same pixel coordinate system as the measured font.
 pub(crate) fn inline_date(width_px: i32, date_px: i32, font_px: f32, scale: f32) -> bool {
     reader_header::stui_reader_inline_date(width_px, date_px, -1, font_px, scale)
 }
+
+#[cfg(test)]
+#[path = "reader_sender_draft_tests.rs"]
+mod sender_draft_tests;

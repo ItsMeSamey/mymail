@@ -46,6 +46,7 @@ pub(super) enum Modal {
     Pick,
     Storage(std::path::PathBuf),
     Participants(participants::Details),
+    SenderMenu(participants::SenderMenu),
     Compose(std::path::PathBuf, Option<crate::draft::DraftSession>),
     Drafts(std::path::PathBuf),
 }
@@ -293,7 +294,9 @@ impl View {
         let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
-        let sender_address = control(root, "STATIC", "", SENDER_ADDRESS, 0x80 | 0x4000 | 0x200)?;
+        // SS_NOTIFY makes this read-only line hit-testable for the sender's
+        // context menu without adding a button or another tab stop.
+        let sender_address = control(root, "STATIC", "", SENDER_ADDRESS, 0x80 | 0x4000 | 0x200 | 0x100)?;
         let reply = participants::activation::create(root, REPLY)?;
         SetWindowTextW(reply, wide(labels.reply).as_ptr());
         let date = participants::date::Date::new(root, HEADER_DATE)?;
@@ -901,6 +904,18 @@ impl View {
     pub(super) fn header_key(&self) -> Option<crate::reader_load::ReadRequest> {
         self.app.reader_header_key()
     }
+    unsafe fn sender_card_key(&self) -> Option<crate::reader_load::ReadRequest> {
+        const DISABLED: u32 = 0x0800_0000;
+        let key = self.header_key()?;
+        (self.painted_header == Some(Some(key)) && self.show_sender
+            && GetWindowLongPtrW(self.sender, -16) as u32 & (WS_VISIBLE | DISABLED) == WS_VISIBLE
+            && GetWindowLongPtrW(self.root, -16) as u32 & DISABLED == 0).then_some(key)
+    }
+    pub(super) unsafe fn sender_compose(&self, menu: &participants::SenderMenu)
+        -> Option<(std::path::PathBuf, crate::draft::DraftSession)> {
+        if self.sender_card_key()? != menu.key { return None; }
+        Some((self.app.profile.clone(), self.app.sender_draft(menu.key, &menu.offered)?))
+    }
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
@@ -1054,6 +1069,11 @@ impl View {
             return None;
         }
         match m {
+            0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
+                let key = self.sender_card_key()?;
+                self.modal = participants::SenderMenu::new(key, self.app.sender_address(key)?,
+                    self.labels.compose, self.sender, l, self.rtl).map(Modal::SenderMenu);
+            }
             REPLY_PRESS if l == self.reply => self.reply_press = self.header_key(),
             WM_SIZE => self.layout(),
             WM_DPICHANGED => {

@@ -320,6 +320,15 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                     result
                 }
                 Some(Modal::Participants(_)) => None,
+                Some(Modal::SenderMenu(menu)) => {
+                    if !menu.chosen(w) || GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
+                        return 0;
+                    }
+                    // The popup ran a nested loop. Recheck the exact offered mailbox
+                    // and visit, then drop the view borrow before opening the editor.
+                    let draft = slot.view.try_borrow().ok().and_then(|v| v.as_ref()?.sender_compose(&menu));
+                    draft.and_then(|(profile, seed)| drafts::compose(w, &profile, Some(seed)).err())
+                }
                 Some(Modal::Compose(profile, seed)) => drafts::compose(w, &profile, seed).err(),
                 Some(Modal::Drafts(profile)) => drafts::drafts(w, &profile).err(),
                 None => None,

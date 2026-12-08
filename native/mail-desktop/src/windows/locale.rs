@@ -16,7 +16,7 @@ unsafe extern "system" {
 pub(super) struct Catalogs {
     pane: [&'static str; PaneLabel::ALL.len()],
     storage: &'static str,
-    compose: &'static str,
+    pub(super) compose: &'static str,
     drafts: &'static str,
     pub(super) no_subject: &'static str,
     pub(super) reply: &'static str,

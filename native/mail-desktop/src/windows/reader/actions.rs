@@ -60,14 +60,6 @@ unsafe extern "system" {
     fn GetSystemMetricsForDpi(index: i32, dpi: u32) -> i32;
     fn GetCaretPos(point: *mut Point) -> i32;
     fn ClientToScreen(window: Hwnd, point: *mut Point) -> i32;
-    fn TrackPopupMenuEx(
-        menu: isize,
-        flags: u32,
-        x: i32,
-        y: i32,
-        owner: Hwnd,
-        params: *const std::ffi::c_void,
-    ) -> i32;
 }
 const DOWN: u32 = 0x201;
 const UP: u32 = 0x202;
