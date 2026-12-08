@@ -31,15 +31,13 @@ impl Store {
 
     pub(crate) fn read_scene_with_cids_while(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>)
         -> Result<(ReaderDocument, Option<CidPlan>)> {
-        self.read_selected(folder, id, &check, |part, root, leaf, tree| {
+        self.read_selected(folder, id, &check, |part, stored| {
             let scene = crate::reader::project_while(part, &check)?;
-            let plan = if scene.inline_cids.is_empty() {
-                None
-            } else if self.is_mirror() {
-                self.maildir_plan(folder,id,root,leaf,&scene)
-            } else {
-                self.cid_plan(folder, id, root, leaf, tree, &scene)
-            };
+            let plan = stored.and_then(|(root, leaf, tree)| {
+                if scene.inline_cids.is_empty() { None }
+                else if self.is_mirror() { self.maildir_plan(folder,id,root,leaf,&scene) }
+                else { self.cid_plan(folder, id, root, leaf, tree, &scene) }
+            });
             Ok((scene, plan))
         })
     }

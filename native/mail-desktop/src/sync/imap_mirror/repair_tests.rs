@@ -57,7 +57,9 @@ fn cached_complete_multipart_becomes_readable_without_touching_original_or_known
                 (INVALID, true, None), (EMPTY, true, None)];
     let mailbox = seed(&file, &rows);
     let reader = Store::open(&file).unwrap();
-    assert!(reader.read_scene(1, 1).is_err());
+    let before = std::fs::read(&file).unwrap();
+    assert_eq!(reader.read_scene(1, 1).unwrap().text, "Recovered HTML & styling.");
+    assert_eq!(std::fs::read(&file).unwrap(), before, "v3 selection must not migrate the mirror");
     assert_eq!(reader.read_scene(1, 2).unwrap().text, PLAIN_TEXT);
     let report = repair_cached(&file, &mailbox).unwrap();
     assert_eq!((report.scanned, report.repaired, report.more), (4, 1, true));

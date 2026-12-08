@@ -194,6 +194,17 @@ pub(crate) unsafe fn owns_imap_header_source(handle: *mut std::ffi::c_void) -> R
     unsafe { Db::with_borrowed(handle, physical_payload) }
 }
 
+/// The selected reader pins this handle while checking the registration, raw
+/// table, active feed and its version's body view. No repair window is created.
+pub(crate) unsafe fn owns_selected_body_cache(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(handle, |db| {
+        let version = scalar(db, c"PRAGMA user_version")?;
+        if !matches!(version, 2..=5) || scalar(db, c"PRAGMA application_id")? != APPLICATION_ID { return Ok(false); }
+        repair::verify(db, version)?;
+        Ok(true)
+    }) }
+}
+
 fn physical_payload(db: &Db) -> Result<bool, String> {
     if !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(false); }
     owns_reply_schema(db)

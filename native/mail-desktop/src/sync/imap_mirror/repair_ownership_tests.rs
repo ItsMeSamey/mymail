@@ -94,8 +94,12 @@ fn late_overlay_write_failure_rolls_back_both_projection_and_cursor_then_retries
     assert_eq!(cursor(), before);
     assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_repaired_bodies").unwrap(), 0);
     let reader = Store::open(&profile).unwrap();
-    assert!(reader.read_scene(1, 11).is_err());
-    assert!(reader.read_scene(1, 12).is_err());
+    // Explicit opens can still use complete originals. They must not finish
+    // a failed repair, publish an overlay, or consume its writer checkpoint.
+    assert_eq!(reader.read_scene(1, 11).unwrap().text, "First body.");
+    assert_eq!(reader.read_scene(1, 12).unwrap().text, "Second body.");
+    assert_eq!(cursor(), before);
+    assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_repaired_bodies").unwrap(), 0);
     db.exec(c"DROP TRIGGER fail_second_cached_projection").unwrap();
     repair_cached(&profile, &mailbox).unwrap();
     assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_repaired_bodies").unwrap(), 2);
@@ -113,6 +117,11 @@ fn caught_up_v2_repairs_genuine_cached_mail_without_provider_or_synthetic_author
     assert_eq!(scalar(&db, c"SELECT count(*) FROM sqlite_master WHERE name='mail_authors'").unwrap(), 0);
     assert_eq!(scalar(&db, c"SELECT count(*) FROM imap_feed_upgrade").unwrap(), 0);
 
+    let before = fs::read(&profile).unwrap();
+    let reader = Store::open(&profile).unwrap();
+    assert_eq!(reader.read_scene(1, 11).unwrap().text, "First body.");
+    assert_eq!(reader.read_scene(1, 12).unwrap().text, "Second body.");
+    assert_eq!(fs::read(&profile).unwrap(), before, "v2 explicit reads must not initialize repair");
     let report = repair_cached(&profile, &mailbox).unwrap();
     assert_eq!((report.repaired, report.more), (2, false));
     assert_eq!(scalar(&db, c"PRAGMA user_version").unwrap(), 4);

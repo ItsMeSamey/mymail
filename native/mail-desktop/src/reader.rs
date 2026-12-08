@@ -35,7 +35,7 @@ pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), Str
         }
     };
     if part.require_readable && scene.text.trim().is_empty() {
-        return Err("This report has no readable explanation.".into());
+        return Err("This message body has no readable text.".into());
     }
     Ok(scene)
 }

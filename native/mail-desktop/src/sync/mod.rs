@@ -7,11 +7,13 @@ pub(crate) use author_store::{typed_author_mirror, AuthorMirror};
 mod imap;
 mod imap_admission;
 mod imap_mirror;
-pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_page_layout, owns_imap_header_source, APPLICATION_ID as IMAP_APPLICATION_ID};
+pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_page_layout, owns_imap_header_source,
+    owns_selected_body_cache, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 pub(crate) use maildir::{PASSED, REPLIED};
 pub(crate) const MESSAGE_FLAG_MASK: u8 = PASSED | REPLIED | maildir::SEEN | maildir::TRASHED | maildir::DRAFT | maildir::FLAGGED;
 mod message;
+pub(crate) fn cached_reader_projection(raw: &[u8]) -> Option<(bool, String)> { message::project(raw) }
 pub(crate) use message::{cached_reply, draft_reply, selected_imap_excerpt, disclose_envelope, HeaderBlock};
 mod message_date;
 pub(crate) use message_date::header_value as date_header_millis;

@@ -5,6 +5,8 @@ use std::{fs, io::Read, path::Path};
 #[path="reader_cid.rs"]
 mod cid;
 pub(crate) use cid::CidPlan;
+#[path="reader_imap_cache.rs"]
+mod imap_cache;
 
 const MAX_WIRE: usize = 1 << 20;
 const MAX_PARTS: usize = 1024;
@@ -290,23 +292,28 @@ impl Store {
         &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
         mut render: impl FnMut(ReaderPart) -> Result<T>,
     ) -> Result<T> {
-        self.read_selected(folder, id, check, |part, _, _, _| render(part))
+        self.read_selected(folder, id, check, |part, _| render(part))
     }
 
     fn read_selected<T>(
         &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
-        mut render: impl FnMut(ReaderPart, i64, &Node, &[Node]) -> Result<T>
+        mut render: impl FnMut(ReaderPart, Option<(i64, &Node, &[Node])>) -> Result<T>
     ) -> Result<T> {
         check()?;
         // Keep this row live to pin the snapshot across part lookup and BLOB access.
-        let mut root = self.prepare(c"SELECT p.id FROM messages m JOIN message_parts p ON p.id=m.message_part_id
-            JOIN folders f ON f.id=m.folder_id AND f.visible=1
-            WHERE m.id=? AND m.folder_id=? AND m.deleted=0 AND m.empty=0 AND m.encryption_type IS NULL
-            AND p.parent=-1 AND p.root=p.id", &[id,folder])?;
+        let mut root = self.prepare(c"SELECT m.message_part_id,p.id FROM messages m JOIN folders f ON f.id=m.folder_id AND f.visible=1
+            LEFT JOIN message_parts p ON p.id=m.message_part_id AND p.parent=-1 AND p.root=p.id
+            WHERE m.id=? AND m.folder_id=? AND m.deleted=0 AND m.empty=0 AND m.encryption_type IS NULL", &[id,folder])?;
         if !root.next()? {
             return Err(UNAVAILABLE.into());
         }
-        let root_id = number(&root, 0);
+        if unsafe { super::sqlite3_column_type(root.raw, 1) } == 5 {
+            // Only a visible, selected IMAP local ID can request its own
+            // original, under this same active snapshot. No synthetic tree/CID.
+            if number(&root, 0) != id { return Err(UNAVAILABLE.into()); }
+            return self.read_unprojected_imap(folder, id, check, |part| render(part, None));
+        }
+        let root_id = number(&root, 1);
         let mut q = self.prepare(c"SELECT id,parent,CASE typeof(seq) WHEN 'integer' THEN seq ELSE -1 END,
             CASE WHEN length(mime_type)<=127 THEN lower(mime_type) END,
             CASE WHEN length(content_id)<=1024 THEN content_id END,
@@ -369,7 +376,7 @@ impl Store {
                 charset: charset.clone(),
                 encoding: encoding.clone(),
                 bytes,
-            }, root_id, node, &tree) {
+            }, Some((root_id, node, &tree))) {
                 Ok(value) => return Ok(value),
                 Err(e) => error = Some(e),
             }
