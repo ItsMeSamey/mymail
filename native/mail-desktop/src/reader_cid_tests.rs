@@ -48,6 +48,20 @@ fn winning_related_branch_reads_only_its_named_inline_sibling() {
 }
 
 #[test]
+fn report_under_a_related_root_resolves_only_images_referenced_by_the_human_branch() {
+    let f = related();
+    f.exec(c"UPDATE message_parts SET mime_type='multipart/report',data_location=3 WHERE id=22;
+        UPDATE message_parts SET mime_type='text/html',data=CAST('<p>Selected letter</p><img src=\"cid:Logo@local\">' AS BLOB) WHERE id=23;
+        UPDATE message_parts SET data=CAST('<p>Nonhuman data</p><img src=\"cid:machine\">' AS BLOB) WHERE id=24;
+        INSERT INTO message_parts(id,root,parent,seq,mime_type,content_id,data_location,encoding,data)
+        VALUES(28,20,20,7,'image/png','machine',1,'binary',x'bad2')");
+    let store = Store::open(&f.path()).unwrap();
+    assert_eq!(read_images(&store), [("Logo@local".to_owned(),"base64".to_owned(),PIXEL.to_vec())]);
+    f.exec(c"DELETE FROM message_parts WHERE id=23");
+    assert!(store.read_scene_with_cids(1,10).is_err());
+}
+
+#[test]
 fn duplicate_sibling_attachment_and_offline_body_stay_labels() {
     let f = related();
     let s = Store::open(&f.path()).unwrap();

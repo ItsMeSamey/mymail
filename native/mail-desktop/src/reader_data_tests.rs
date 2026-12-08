@@ -2,6 +2,53 @@ use super::*;
 use crate::tests::Fixture;
 
 #[test]
+fn report_uses_only_its_first_stored_entity_and_its_readable_alternatives() {
+    let f = Fixture::new();
+    f.populate();
+    // IDs intentionally disagree with wire order. seq is the global preorder;
+    // a deleted first child leaves a gap, not a new human explanation.
+    f.exec(c"UPDATE message_parts SET mime_type='multipart/report',data=NULL,data_location=3,
+            header='Content-Type: multipart/report; report-type=x-vendor' WHERE id=20;
+        INSERT INTO message_parts(id,root,parent,seq,mime_type,data_location,data,encoding) VALUES
+        (80,20,20,1,'multipart/alternative',3,NULL,NULL),
+        (81,20,80,2,'text/plain',1,CAST('Human fallback.' AS BLOB),'7bit'),
+        (82,20,80,3,'text/html',1,CAST('<p>Human <b>notice</b>.</p>' AS BLOB),'8bit'),
+        (50,20,20,4,'text/html',1,CAST('Machine data' AS BLOB),'7bit'),
+        (30,20,20,5,'message/rfc822',3,NULL,NULL),
+        (31,20,30,6,'text/plain',1,CAST('Returned original' AS BLOB),'7bit')");
+    let store = Store::open(&f.path()).unwrap();
+    let scene = store.read_scene(1,10).unwrap();
+    assert_eq!(scene.text, "Human notice.");
+    assert!(scene.runs().any(|(s, style)| s.contains("notice") && style.contains(mail_reader_document::InlineStyle::BOLD)));
+    f.exec(c"UPDATE message_parts SET data=CAST('<script>not visible</script>' AS BLOB) WHERE id=82");
+    assert_eq!(store.read_scene(1,10).unwrap().text, "Human fallback.");
+    let active = std::cell::Cell::new(true);
+    let canceled = store.read_body_while(1,10,
+        || if active.get() { Ok(()) } else { Err("canceled".into()) }, |p| {
+            assert_eq!(p.kind, ReaderKind::Html);
+            active.set(false);
+            crate::reader::project(p)
+        });
+    assert_eq!(canceled.unwrap_err(), "canceled");
+    for (damage, restore) in [
+        (c"UPDATE message_parts SET encoding='bad' WHERE id=81", c"UPDATE message_parts SET encoding='7bit' WHERE id=81"),
+        (c"UPDATE message_parts SET data=x'200a09' WHERE id=81", c"UPDATE message_parts SET data=x'41' WHERE id=81"),
+        (c"UPDATE message_parts SET data_location=0 WHERE id=80", c"UPDATE message_parts SET data_location=3 WHERE id=80"),
+        (c"UPDATE message_parts SET data_location='3garbage' WHERE id=20", c"UPDATE message_parts SET data_location=3 WHERE id=20"),
+        (c"UPDATE message_parts SET header='Content-Disposition: attachment' WHERE id=80", c"UPDATE message_parts SET header=NULL WHERE id=80"),
+        (c"UPDATE message_parts SET seq=1 WHERE id=50", c"UPDATE message_parts SET seq=4 WHERE id=50"),
+        (c"UPDATE message_parts SET parent=30 WHERE id=80", c"UPDATE message_parts SET parent=20 WHERE id=80"),
+    ] {
+        f.exec(damage);
+        assert!(store.read_scene(1,10).is_err(), "{damage:?}");
+        assert!(store.read_scene_with_cids(1,10).is_err());
+        f.exec(restore);
+    }
+    f.exec(c"DELETE FROM message_parts WHERE id IN (30,31,50)");
+    assert!(store.read_scene(1,10).is_err(), "a lone child is not a complete report");
+}
+
+#[test]
 fn nested_alternative_uses_html_then_plain_only_if_decode_fails() {
     let f = Fixture::new();
     f.populate();

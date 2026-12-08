@@ -68,7 +68,9 @@ impl Store {
                 break p.id;
             }
             // The body selector visited only these supported containers.
-            if !matches!(p.body, Body::Alternative | Body::First) { return None; }
+            if matches!(p.body, Body::Report) {
+                if super::report_head(p, children(tree,p.id))?.id != branch.id { return None; }
+            } else if !matches!(p.body, Body::Alternative | Body::First) { return None; }
             branch = p;
         };
         let siblings = children(tree,scope);

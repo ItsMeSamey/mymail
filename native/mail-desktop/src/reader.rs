@@ -18,12 +18,12 @@ pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), Str
     let decoded = body_decode::decode_owned(&part.encoding, &part.charset, part.bytes)
         .map_err(|_| "Could not decode the stored message body.".to_owned())?;
     check()?;
-    match part.kind {
-        ReaderKind::Plain => Ok(ReaderDocument::from_plain_owned(decoded)),
+    let scene = match part.kind {
+        ReaderKind::Plain => ReaderDocument::from_plain_owned(decoded),
         ReaderKind::Flowed { del_sp } => {
             let text = crate::flowed::reconstruct(decoded, del_sp);
             check()?;
-            Ok(ReaderDocument::from_plain_owned(text))
+            ReaderDocument::from_plain_owned(text)
         }
         ReaderKind::Html => {
             let scene = ReaderDocument::from_html_with_image_label(&decoded, crate::catalog::reader_image_label())
@@ -31,9 +31,13 @@ pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), Str
             if scene.text.is_empty() {
                 return Err("This HTML body has no readable text.".into());
             }
-            Ok(scene)
+            scene
         }
+    };
+    if part.require_readable && scene.text.trim().is_empty() {
+        return Err("This report has no readable explanation.".into());
     }
+    Ok(scene)
 }
 
 #[cfg(test)]
@@ -42,7 +46,7 @@ mod tests {
     use mail_reader_document::InlineStyle;
 
     fn body(kind: ReaderKind, encoding: &str, bytes: &[u8]) -> ReaderPart {
-        ReaderPart { kind, charset: "utf-8".into(), encoding: encoding.into(), bytes: bytes.to_vec() }
+        ReaderPart { kind, require_readable: false, charset: "utf-8".into(), encoding: encoding.into(), bytes: bytes.to_vec() }
     }
 
     #[test]

@@ -20,6 +20,7 @@ pub(crate) enum ReaderKind {
 #[derive(Debug)]
 pub(crate) struct ReaderPart {
     pub kind: ReaderKind,
+    pub require_readable: bool,
     pub charset: String,
     pub encoding: String,
     pub bytes: Vec<u8>,
@@ -28,6 +29,7 @@ pub(crate) struct ReaderPart {
 enum Body {
     Skip,
     First, // multipart/mixed and multipart/signed: don't substitute a later attachment
+    Report,
     Related(String, bool),
     Alternative,
     LocalPng(String),
@@ -40,6 +42,7 @@ struct Node {
     cid: String,
     body: Body,
     cid_conflict: bool,
+    stored_children: bool,
 }
 
 fn number(s: &Statement<'_>, col: i32) -> i64 {
@@ -176,6 +179,7 @@ fn classify(
     if !allowed { return None; }
     Some(match mime {
         "multipart/mixed" | "multipart/signed" => Body::First,
+        "multipart/report" if location == 3 => Body::Report,
         "multipart/alternative" => Body::Alternative,
         "multipart/related" => Body::Related(start, unique_start),
         "image/png" if location == 1 => Body::LocalPng(encoding),
@@ -195,13 +199,28 @@ fn classify(
     })
 }
 
+// Android assigns global depth-first sequence numbers, starting with the root
+// at 0. The first direct child is exactly the next number, not simply the
+// lowest surviving sibling. Missing/ambiguous human rows cannot promote a
+// machine report or a returned message. Unrecognized report-types are fine.
+fn report_head<'a>(report: &Node, children: &'a [Node]) -> Option<&'a Node> {
+    let [first, second, ..] = children else { return None };
+    (report.seq >= 0 && report.seq.checked_add(1) == Some(first.seq) && second.seq > first.seq).then_some(first)
+}
+
 fn candidates<'a>(
     tree: &'a [Node],
     node: &'a Node,
     depth: usize,
-    result: &mut [Option<&'a Node>; 2],
+    require_readable: bool,
+    result: &mut [Option<(&'a Node, bool)>; 2],
 ) {
     if depth > 32 {
+        return;
+    }
+    if require_readable && !node.stored_children && matches!(node.body, Body::First | Body::Related(..) | Body::Alternative) {
+        // A missing multipart placeholder is not the human branch, even if
+        // the damaged cache retains children underneath it.
         return;
     }
     let range = || {
@@ -211,27 +230,28 @@ fn candidates<'a>(
     };
     match &node.body {
         Body::Leaf(kind, ..) => {
-            result[usize::from(*kind != ReaderKind::Html)].get_or_insert(node);
+            result[usize::from(*kind != ReaderKind::Html)].get_or_insert((node, require_readable));
         }
         Body::Alternative => {
             // RFC 2046 alternatives are ordered from least to most preferred.
             for child in range().iter().rev() {
-                candidates(tree, child, depth + 1, result);
+                candidates(tree, child, depth + 1, require_readable, result);
                 if result.iter().all(Option::is_some) {
                     break;
                 }
             }
         }
-        Body::First | Body::Related(..) => {
+        Body::First | Body::Report | Body::Related(..) => {
             let children = range();
             let chosen = match &node.body {
                 Body::Related(start, _) if !start.is_empty() => {
                     children.iter().find(|n| normalized_id(&n.cid) == start)
                 }
+                Body::Report => report_head(node, children),
                 _ => children.first(),
             };
             if let Some(child) = chosen {
-                candidates(tree, child, depth + 1, result);
+                candidates(tree, child, depth + 1, require_readable || matches!(node.body, Body::Report), result);
             }
         }
         Body::Skip | Body::LocalPng(_) => {}
@@ -287,13 +307,14 @@ impl Store {
             return Err(UNAVAILABLE.into());
         }
         let root_id = number(&root, 0);
-        let mut q = self.prepare(c"SELECT id,parent,seq,
+        let mut q = self.prepare(c"SELECT id,parent,CASE typeof(seq) WHEN 'integer' THEN seq ELSE -1 END,
             CASE WHEN length(mime_type)<=127 THEN lower(mime_type) END,
             CASE WHEN length(content_id)<=1024 THEN content_id END,
             CASE WHEN coalesce(length(header),0)<=65536 AND (coalesce(display_name,'')='' OR lower(mime_type)='image/png')
               AND coalesce(length(charset),0)<=128 AND coalesce(length(encoding),0)<=128 THEN 1 ELSE 0 END,
             CASE WHEN length(header)<=65536 THEN header END,
-            CASE WHEN length(charset)<=128 THEN charset END, CASE WHEN length(encoding)<=128 THEN encoding END,data_location,
+            CASE WHEN length(charset)<=128 THEN charset END, CASE WHEN length(encoding)<=128 THEN encoding END,
+            CASE typeof(data_location) WHEN 'integer' THEN data_location ELSE 0 END,
             (coalesce(length(header),0)>65536 OR coalesce(length(content_id),0)>1024)
             FROM message_parts WHERE root=? LIMIT 1025", &[root_id])?;
         let mut tree = Vec::new();
@@ -305,23 +326,24 @@ impl Store {
             let header = q.bytes(6)?;
             let mut cid = q.string(4)?;
             let mut cid_conflict = number(&q,10) != 0;
-            let body = classify(&mime, header, q.string(7)?, q.string(8)?, number(&q,9),
+            let location = number(&q,9);
+            let body = classify(&mime, header, q.string(7)?, q.string(8)?, location,
                 number(&q,5)==1, &mut cid, &mut cid_conflict).unwrap_or(Body::Skip);
             tree.push(Node {
                 id: number(&q, 0),
                 parent: number(&q, 1),
                 seq: number(&q, 2),
-                cid, cid_conflict,
+                cid, cid_conflict, stored_children: location == 3,
                 body,
             });
         }
         tree.sort_unstable_by_key(|n| (n.parent, n.seq, n.id));
         let mut choices = [None, None];
         if let Some(n) = tree.iter().find(|n| n.id == root_id) {
-            candidates(&tree, n, 0, &mut choices);
+            candidates(&tree, n, 0, false, &mut choices);
         }
         let mut error = None;
-        for node in choices.into_iter().flatten() {
+        for (node, require_readable) in choices.into_iter().flatten() {
             let Body::Leaf(kind, charset, encoding, location) = &node.body else {
                 continue;
             };
@@ -343,6 +365,7 @@ impl Store {
             let Some(bytes) = bytes else { continue };
             match render(ReaderPart {
                 kind: *kind,
+                require_readable,
                 charset: charset.clone(),
                 encoding: encoding.clone(),
                 bytes,
