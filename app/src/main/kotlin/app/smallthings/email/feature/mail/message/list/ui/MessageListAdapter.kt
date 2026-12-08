@@ -21,9 +21,6 @@ import app.smallthings.email.legacy.ui.messagelist.item.BannerInlineListInAppNot
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.FooterViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.MessageListViewHolder
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.FeatureFlagResult
-import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
@@ -43,7 +40,6 @@ class MessageListAdapter internal constructor(
     private val listItemListener: MessageListItemActionListener,
     private val appearance: () -> MessageListAppearance,
     private val themeProvider: FeatureThemeProvider,
-    private val featureFlagProvider: FeatureFlagProvider,
     private val contactsPictureLoader: ContactPictureLoader,
     private val formatDate: (Long) -> String,
 ) : RecyclerView.Adapter<MessageListViewHolder>() {
@@ -229,10 +225,6 @@ class MessageListAdapter internal constructor(
         listItemListener.onFooterClicked()
     }
 
-    private val isInAppNotificationEnabled: Boolean
-        get() = featureFlagProvider
-            .provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS) == FeatureFlagResult.Enabled
-
     init {
         setHasStableIds(true)
     }
@@ -288,7 +280,7 @@ class MessageListAdapter internal constructor(
 
             TYPE_FOOTER -> FooterViewHolder.create(layoutInflater, parent, footerClickListener)
 
-            TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST if isInAppNotificationEnabled ->
+            TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST ->
                 BannerInlineListInAppNotificationViewHolder(
                     view = FrameLayout(parent.context),
                     eventFilter = listItemListener::filterInAppNotificationEvents,
@@ -317,7 +309,7 @@ class MessageListAdapter internal constructor(
 
     override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {
         when (val viewType = getItemViewType(position)) {
-            TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST if isInAppNotificationEnabled ->
+            TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST ->
                 (holder as BannerInlineListInAppNotificationViewHolder).bind()
 
             TYPE_MESSAGE -> {

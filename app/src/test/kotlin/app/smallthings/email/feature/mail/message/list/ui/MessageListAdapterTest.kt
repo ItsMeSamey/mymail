@@ -99,7 +99,6 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.compat.ui.utils.itemtouchhelper.ItemTouchHelper
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
-import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
@@ -182,7 +181,7 @@ class MessageListAdapterTest : RobolectricTest() {
             val controller = mock<MessagingController>()
             val mail = HomeMailSynchronizer(FakeLegacyAccountManager(listOf(account)), FakeOutboxFolderManager(), controller)
             whenever(listItemListener.filterInAppNotificationEvents(any())).thenReturn(true)
-            val adapter = createAdapter(showContactPicture = false, featureFlagProvider = { FeatureFlagResult.Enabled })
+            val adapter = createAdapter(showContactPicture = false)
             runBlocking {
                 adapter.submitMessages(buildList {
                     add(MessageListViewItem.InAppNotificationBannerList)
@@ -295,6 +294,37 @@ class MessageListAdapterTest : RobolectricTest() {
             if (previousVisibility == null) System.clearProperty("robolectric.areWindowsMarkedVisible")
             else System.setProperty("robolectric.areWindowsMarkedVisible", previousVisibility)
         }
+    }
+
+    @Test
+    fun inlineBannerFollowsTheSubmittedRowsAcrossFlagChanges() = runTest {
+        var flag: FeatureFlagResult = FeatureFlagResult.Enabled
+        val provider = FeatureFlagProvider { flag }
+        val messages = listOf(createMessageListItem())
+        val adapter = createAdapter()
+        val parent = FrameLayout(context)
+
+        adapter.submitMessages(messages.toViewItems(provider), Dispatchers.Unconfined)
+        flag = FeatureFlagResult.Disabled
+        assertThat(adapter.getPosition(messages.single())).isEqualTo(1)
+        val bannerType = adapter.getItemViewType(0)
+        val banner = adapter.onCreateViewHolder(parent, bannerType)
+        flag = FeatureFlagResult.Unavailable
+        adapter.onBindViewHolder(banner, 0)
+        adapter.onViewRecycled(banner)
+
+        for (off in listOf(FeatureFlagResult.Disabled, FeatureFlagResult.Unavailable)) {
+            flag = off
+            adapter.submitMessages(messages.toViewItems(provider), Dispatchers.Unconfined)
+            assertThat(adapter.itemCount).isEqualTo(1)
+            assertThat(adapter.getPosition(messages.single())).isEqualTo(0)
+        }
+
+        flag = FeatureFlagResult.Enabled
+        adapter.submitMessages(messages.toViewItems(provider), Dispatchers.Unconfined)
+        flag = FeatureFlagResult.Disabled
+        assertThat(adapter.getItemViewType(0)).isEqualTo(bannerType)
+        adapter.onBindViewHolder(banner, 0)
     }
 
     @Test
@@ -2058,7 +2088,6 @@ class MessageListAdapterTest : RobolectricTest() {
         showAccountIndicator: Boolean = false,
         density: UiDensity = UiDensity.Default,
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
-        featureFlagProvider: FeatureFlagProvider = FakeFeatureFlagProvider(),
     ): MessageListAdapter {
         val appearance = MessageListAppearance(
             fontSizes,
@@ -2079,7 +2108,6 @@ class MessageListAdapterTest : RobolectricTest() {
             listItemListener = listItemListener,
             appearance = { appearance },
             themeProvider = FakeThemeProvider(),
-            featureFlagProvider = featureFlagProvider,
             contactsPictureLoader = contactsPictureLoader,
             formatDate = { "12:34" },
         )
@@ -2237,10 +2265,5 @@ class MessageListAdapterTest : RobolectricTest() {
 
     private class FakeThemeProvider : FeatureThemeProvider {
         override fun themedContext(context: Context): Context = context
-    }
-
-    private class FakeFeatureFlagProvider : FeatureFlagProvider {
-        // Notification banners remain disabled; message rows always use the native renderer.
-        override fun provide(key: FeatureFlagKey): FeatureFlagResult = FeatureFlagResult.Disabled
     }
 }

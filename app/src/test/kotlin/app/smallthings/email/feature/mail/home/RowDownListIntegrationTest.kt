@@ -27,8 +27,6 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.html.HtmlSettings
-import app.smallthings.email.core.featureflag.FeatureFlagProvider
-import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
@@ -331,7 +329,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 density = UiDensity.Compact, dateTimeFormat = MessageListDateTimeFormat.Contextual,
             )
             val adapter = MessageListAdapter(LayoutInflater.from(window), fragment, { appearance },
-                mock(), FeatureFlagProvider { FeatureFlagResult.Disabled }, mock()) { "12:34" }
+                mock(), mock()) { "12:34" }
             runBlocking {
                 adapter.submitMessages((listOfNotNull(row, other) + idleSiblings).map { MessageListViewItem.Message(it) }, Dispatchers.Unconfined, false)
             }

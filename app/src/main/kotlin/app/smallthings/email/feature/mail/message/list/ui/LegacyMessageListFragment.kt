@@ -453,7 +453,6 @@ open class LegacyMessageListFragment :
             listItemListener = this,
             appearance = { rowSettings.forGrouping(showingThreadedList) },
             themeProvider = featureThemeProvider,
-            featureFlagProvider = featureFlagProvider,
             formatDate = { timestamp ->
                 relativeDateTimeFormatter.formatDate(timestamp, rowSettings.dateTimeFormat)
             },
@@ -2190,12 +2189,7 @@ open class LegacyMessageListFragment :
             return
         }
 
-        val rows = buildList {
-            if (featureFlagProvider.provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS).isEnabled()) {
-                add(MessageListViewItem.InAppNotificationBannerList)
-            }
-            messageListItems.forEach { add(MessageListViewItem.Message(it)) }
-        }
+        val rows = messageListItems.toViewItems(featureFlagProvider)
         listUpdate = viewLifecycleOwner.lifecycleScope.launch {
             if (adapter.submitMessages(rows, threaded = messageListInfo.showingThreadedList)) {
                 displayCommittedList(messageListInfo)
@@ -2858,4 +2852,13 @@ open class LegacyMessageListFragment :
         private const val STATE_SEARCH_VIEW_ICONIFIED = "searchViewIconified"
         private const val STATE_SEARCH_INPUT = "searchInput"
     }
+}
+
+internal fun List<MessageListItem>.toViewItems(
+    featureFlags: FeatureFlagProvider,
+): List<MessageListViewItem> = buildList {
+    if (featureFlags.provide(GeneratedFeatureFlagKey.DISPLAY_IN_APP_NOTIFICATIONS).isEnabled()) {
+        add(MessageListViewItem.InAppNotificationBannerList)
+    }
+    this@toViewItems.forEach { add(MessageListViewItem.Message(it)) }
 }
