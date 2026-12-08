@@ -211,6 +211,26 @@ fn cursor_recovery_uses_the_full_id_only_within_the_same_folder() {
 }
 
 #[test]
+fn empty_folder_list_does_not_admit_an_unreadable_message_schema() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"UPDATE folders SET visible=0; ALTER TABLE messages RENAME COLUMN subject TO incompatible_subject");
+    let mut app = App::open(&fixture.path());
+    assert!(app.can_choose_initial_account() && !app.profile_missing);
+    assert!(app.store.is_none() && app.source_file.is_none() && !app.offers_feed_compose());
+    assert_eq!(app.status, crate::AppStatus::Notice("Unable to read the Mail database schema.".into()));
+
+    fixture.exec(c"ALTER TABLE messages RENAME COLUMN incompatible_subject TO subject");
+    app.reload();
+    assert_eq!(app.status, crate::AppStatus::EmptyFolders);
+    assert!(!app.can_choose_initial_account() && app.offers_feed_compose());
+
+    fixture.exec(c"DROP TABLE messages");
+    app.reload();
+    assert!(!app.can_choose_initial_account() && !app.offers_feed_compose());
+}
+
+#[test]
 fn failed_first_page_discards_staged_folders_and_keeps_only_the_initial_chooser() {
     let fixture = Fixture::new();
     fixture.populate();

@@ -6,6 +6,12 @@ pub(crate) const NOT_LOCAL_ACCOUNT: &str = "Not a compatible offline account dat
 pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the intended profile.";
 
 impl super::Store {
+    /// With no visible folders, no page query will resolve the required message columns.
+    pub(crate) fn check_empty_feed_schema(&self) -> super::Result<()> {
+        self.prepare(c"SELECT m.id,m.folder_id,m.subject,m.date,m.empty,m.deleted FROM main.messages m LIMIT 0", &[])?;
+        Ok(())
+    }
+
     pub(crate) fn foreground_source(&self, local_only: bool) -> super::Result<Option<sync::RefreshSource>> {
         let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
         if !pin.next()? { return Ok(None); }

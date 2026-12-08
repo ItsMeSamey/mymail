@@ -248,6 +248,7 @@ impl App {
         let first = previous.and_then(|old| old.folder_id).and_then(|id| self.folders.iter().find(|row| row.id == id))
             .or_else(|| self.folders.first());
         let Some(id) = first.map(|row| row.id) else {
+            self.store.as_ref().unwrap().check_empty_feed_schema()?;
             self.status = AppStatus::EmptyFolders;
             return Ok(());
         };
