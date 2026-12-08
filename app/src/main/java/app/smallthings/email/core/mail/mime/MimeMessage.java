@@ -62,7 +62,6 @@ public class MimeMessage extends Message {
     protected Address[] xEnvelopeTo;
 
     protected String mMessageId;
-    private String[] mReferences;
     private String[] mInReplyTo;
 
     private Date mSentDate;
@@ -160,7 +159,6 @@ public class MimeMessage extends Message {
         xEnvelopeTo = null;
 
         mMessageId = null;
-        mReferences = null;
         mInReplyTo = null;
 
         mSentDate = null;
@@ -390,45 +388,36 @@ public class MimeMessage extends Message {
 
     @Override
     public String[] getReferences() {
-        if (mReferences == null) {
-            mReferences = getHeader("References");
-        }
-        return mReferences;
+        return getHeader("References");
     }
 
     @Override
     public void setReferences(String references) {
-        /*
-         * Make sure the References header doesn't exceed the maximum header
-         * line length and won't get (Q-)encoded later. Otherwise some clients
-         * will break threads apart.
-         *
-         * For more information see issue 1559.
-         */
-
-        // Make sure separator is SPACE to prevent Q-encoding when TAB is encountered
+        // Keep the optional field on one interoperable ASCII line (including name and CRLF).
+        // Whitespace normalization also avoids Q-encoding a tab as part of an identifier.
+        final int limit = 985;
         references = references.replaceAll("\\s+", " ");
-
-        /*
-         * NOTE: Usually the maximum header line is 998 + CRLF = 1000 characters.
-         * But at least one implementations seems to have problems with 998
-         * characters, so we adjust for that fact.
-         */
-        final int limit = 1000 - 2 /* CRLF */ - 12 /* "References: " */ - 1 /* Off-by-one bugs */;
-        final int originalLength = references.length();
-        if (originalLength >= limit) {
-            // Find start of first reference
-            final int start = references.indexOf('<');
-
-            // First reference + SPACE
-            final String firstReference = references.substring(start,
-                                          references.indexOf('<', start + 1));
-
-            // Find longest tail
-            final String tail = references.substring(references.indexOf('<',
-                                firstReference.length() + originalLength - limit));
-
-            references = firstReference + tail;
+        if (references.length() > limit) {
+            final List<String> ids;
+            try {
+                ids = MessageIdParser.parseList(references);
+            } catch (MimeHeaderParserException invalid) {
+                removeHeader("References");
+                return;
+            }
+            int last = ids.size() - 1;
+            if (last < 0 || ids.get(last).length() > limit) {
+                removeHeader("References"); // The caller's In-Reply-To is independent.
+                return;
+            }
+            String root = ids.get(0);
+            int used = root.length();
+            int tail = ids.size();
+            while (tail > 1 && used + 1 + ids.get(tail - 1).length() <= limit) {
+                used += 1 + ids.get(--tail).length();
+            }
+            references = tail == ids.size() ? ids.get(last)
+                    : root + " " + String.join(" ", ids.subList(tail, ids.size()));
         }
         setHeader("References", references);
     }
