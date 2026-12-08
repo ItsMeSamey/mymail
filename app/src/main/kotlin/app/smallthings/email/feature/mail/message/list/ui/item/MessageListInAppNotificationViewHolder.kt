@@ -4,6 +4,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.core.view.doOnAttach
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import kotlinx.collections.immutable.persistentSetOf
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.NativeInAppNotificationHost
@@ -11,18 +12,14 @@ import app.smallthings.email.feature.notification.api.ui.action.NotificationActi
 import app.smallthings.email.feature.notification.api.ui.host.DisplayInAppNotificationFlag
 
 /** Owns one native notification host per recycled holder. */
-abstract class MessageListInAppNotificationViewHolder(protected val view: FrameLayout) : MessageListViewHolder(view) {
-    abstract fun bind()
-}
-
 class BannerInlineListInAppNotificationViewHolder(
     private val onNotificationActionClick: (NotificationAction) -> Unit,
     private val eventFilter: (InAppNotification) -> Boolean,
-    view: FrameLayout,
-) : MessageListInAppNotificationViewHolder(view) {
+    private val view: FrameLayout,
+) : ViewHolder(view) {
     private var initialized = false
 
-    override fun bind() {
+    fun bind() {
         if (initialized) return
         view.doOnAttach {
             if (initialized) return@doOnAttach

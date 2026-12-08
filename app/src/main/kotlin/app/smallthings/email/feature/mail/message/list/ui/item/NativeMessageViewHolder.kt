@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.ViewConfiguration
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
@@ -30,7 +31,7 @@ class NativeMessageViewHolder(
     private val groupingGeneration: () -> Long = { 0L },
     private val onRowDown: (MessageListItem) -> (() -> Unit)? = { null },
     private val onRowUp: (() -> Unit) -> Unit = {},
-) : MessageListViewHolder(container) {
+) : ViewHolder(container) {
     var uniqueId: Long = -1L
         private set
     private var boundItem: MessageListItem? = null

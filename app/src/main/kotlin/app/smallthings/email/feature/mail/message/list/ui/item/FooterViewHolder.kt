@@ -3,10 +3,11 @@ package app.smallthings.email.legacy.ui.messagelist.item
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
+import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 
-class FooterViewHolder(view: View) : MessageListViewHolder(view) {
+class FooterViewHolder(view: View) : ViewHolder(view) {
     val textView: NativeXmlTextView = view.findViewById(R.id.main_text)
 
     fun bind(listItem: String?) {

@@ -7,6 +7,7 @@ import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.recyclerview.widget.DiffUtil
 import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeSemanticPalette
@@ -20,7 +21,6 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.ui.messagelist.item.BannerInlineListInAppNotificationViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder
 import app.smallthings.email.legacy.ui.messagelist.item.FooterViewHolder
-import app.smallthings.email.legacy.ui.messagelist.item.MessageListViewHolder
 import app.smallthings.email.core.ui.theme.api.FeatureThemeProvider
 import app.smallthings.email.feature.notification.api.content.InAppNotification
 import app.smallthings.email.feature.notification.api.ui.action.NotificationAction
@@ -42,7 +42,7 @@ class MessageListAdapter internal constructor(
     private val themeProvider: FeatureThemeProvider,
     private val contactsPictureLoader: ContactPictureLoader,
     private val formatDate: (Long) -> String,
-) : RecyclerView.Adapter<MessageListViewHolder>() {
+) : RecyclerView.Adapter<ViewHolder>() {
 
     private var rows: List<MessageListViewItem> = emptyList()
     private var footer: MessageListViewItem.Footer? = null
@@ -274,7 +274,7 @@ class MessageListAdapter internal constructor(
             .takeIf { it != -1 }
     }
 
-    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): MessageListViewHolder {
+    override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ViewHolder {
         return when (viewType) {
             TYPE_MESSAGE -> createNativeMessageViewHolder(parent)
 
@@ -291,7 +291,7 @@ class MessageListAdapter internal constructor(
         }
     }
 
-    private fun createNativeMessageViewHolder(parent: ViewGroup): MessageListViewHolder =
+    private fun createNativeMessageViewHolder(parent: ViewGroup): NativeMessageViewHolder =
         NativeMessageViewHolder.create(
             context = parent.context,
             themeProvider = themeProvider,
@@ -307,7 +307,7 @@ class MessageListAdapter internal constructor(
             onRowUp = listItemListener::onMessageRowUp,
         )
 
-    override fun onBindViewHolder(holder: MessageListViewHolder, position: Int) {
+    override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         when (val viewType = getItemViewType(position)) {
             TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST ->
                 (holder as BannerInlineListInAppNotificationViewHolder).bind()
@@ -334,12 +334,12 @@ class MessageListAdapter internal constructor(
         }
     }
 
-    override fun onViewDetachedFromWindow(holder: MessageListViewHolder) {
+    override fun onViewDetachedFromWindow(holder: ViewHolder) {
         if (holder is NativeMessageViewHolder) holder.retirePress()
         super.onViewDetachedFromWindow(holder)
     }
 
-    override fun onViewRecycled(holder: MessageListViewHolder) {
+    override fun onViewRecycled(holder: ViewHolder) {
         if (holder is NativeMessageViewHolder) holder.recycle()
         super.onViewRecycled(holder)
     }
