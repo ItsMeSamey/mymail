@@ -91,12 +91,17 @@ pub struct FolderRow {
     pub name: String,
     pub role: Option<Role>,
     name_label: FolderLabel,
+    startup_server: Option<Box<str>>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum FolderLabel { Stored, Inbox, Outbox }
 
 impl FolderRow {
+    pub(crate) fn can_set_startup_folder(&self) -> bool { self.startup_server.is_some() }
+
+    pub(crate) fn startup_server(&self) -> Option<&str> { self.startup_server.as_deref() }
+
     pub(crate) fn display_name(&self, names: &crate::catalog::FolderNames) -> &str {
         match self.name_label { FolderLabel::Stored => &self.name, FolderLabel::Inbox => names.inbox, FolderLabel::Outbox => names.outbox }
     }
@@ -497,7 +502,10 @@ impl Store {
             (SELECT sql FROM main.sqlite_master WHERE type='view' AND name='folders' COLLATE NOCASE
                 AND (SELECT application_id FROM pragma_application_id)=?1 AND length(CAST(sql AS BLOB))<=?2),
             max(name='local_only' COLLATE NOCASE) AND
-                (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('folders','messages'))=2
+                (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('folders','messages'))=2,
+            max(name='local_only' COLLATE NOCASE) AND (SELECT application_id FROM pragma_application_id)=0
+                AND (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2
+                AND sum(pk>0)=1 AND max(name COLLATE NOCASE='id' AND upper(type)='INTEGER' AND pk=1)
             FROM pragma_table_info('folders')", &[crate::sync::IMAP_APPLICATION_ID, (imap_view.len() * 2) as i64])?;
         if !schema.next()? { return Err("Unable to read the folder schema.".into()); }
         let top_group = if unsafe { sqlite3_column_int64(schema.raw, 0) } != 0 { "top_group IS 1" } else { "0" };
@@ -517,10 +525,16 @@ impl Store {
         let label = |field: &str| format!("CASE typeof({field}) WHEN 'text' THEN
             substr(CAST(coalesce(substr(CAST({field} AS BLOB),1,2048),X'') AS TEXT),1,512)
             ELSE substr({field},1,512) END");
+        // Preserve the complete remote identifier only for a physical account row.
+        let startup = if unsafe { sqlite3_column_int64(schema.raw, 4) } == 1 {
+            format!("CASE WHEN typeof(id)='integer' AND id>0 AND typeof(local_only)='integer' AND local_only=0
+                AND {kind} COLLATE NOCASE IS NOT 'outbox' AND typeof(server_id)='text'
+                AND length(CAST(server_id AS BLOB)) BETWEEN 1 AND 8192 THEN server_id END")
+        } else { "NULL".to_owned() };
         let name = label("name");
         let server = label("server_id");
         let sql = CString::new(format!("WITH visible_folders AS (
-            SELECT id,{name} AS title,{server} AS server_title,
+            SELECT id,{name} AS title,{server} AS server_title,{startup} AS startup_server,
                 CASE WHEN typeof({kind})='text' AND length(CAST({kind} AS BLOB))<=14 THEN lower({kind}) END AS stored_type,
                 server_id COLLATE NOCASE IS 'INBOX' AS canonical,{top_group} AS top,{local_outbox} AS local_outbox
             FROM main.folders WHERE visible=1), classified AS (
@@ -531,18 +545,24 @@ impl Store {
         Ok((schema, self.prepare(&sql, ids)?))
     }
 
+    #[cfg(test)]
     pub fn folder_list(&self) -> Result<(Vec<FolderRow>, bool)> {
-        let (_schema, mut stmt) = self.prepare_folder_query(
-            "SELECT id,title,server_title,role,canonical,local_outbox FROM classified ORDER BY
+        self.startup_folder_list().map(|(rows, limited, _)| (rows, limited))
+    }
+
+    pub(crate) fn startup_folder_list(&self) -> Result<(Vec<FolderRow>, bool, bool)> {
+        let (schema, mut stmt) = self.prepare_folder_query(
+            "SELECT id,title,server_title,role,canonical,local_outbox,startup_server FROM classified ORDER BY
                 CASE WHEN role='inbox' AND stored_type='inbox' THEN 0 WHEN role='inbox' THEN 1
                      WHEN role='outbox' THEN 2 WHEN role IS NOT NULL AND role!='regular' THEN 3 ELSE 4 END,
                 CASE WHEN role='inbox' THEN canonical END DESC,top DESC,
             mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049", &[])?;
         // The pinned schema and row query describe one publication. Never open the original source.
+        let supports_startup = unsafe { sqlite3_column_int64(schema.raw, 4) } == 1;
         let mirror_inbox = self.is_mirror() && unsafe { crate::sync::owns_folder_inbox(self.0) };
         let mut rows = Vec::new();
         while stmt.next()? {
-            if rows.len() == 2048 { return Ok((rows, true)); }
+            if rows.len() == 2048 { return Ok((rows, true, supports_startup)); }
             let mut name = list_title(stmt.bytes(1)?);
             if name.is_empty() { name = list_title(stmt.bytes(2)?); }
             if name.is_empty() { name.push_str("Unnamed folder"); }
@@ -558,9 +578,11 @@ impl Store {
                 FolderLabel::Inbox
             } else if unsafe { sqlite3_column_int64(stmt.raw, 5) } == 1 { FolderLabel::Outbox }
             else { FolderLabel::Stored };
-            rows.push(FolderRow { id, name, role, name_label });
+            let startup_server = std::str::from_utf8(stmt.bytes(6)?).ok()
+                .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0')).map(Box::from);
+            rows.push(FolderRow { id, name, role, name_label, startup_server });
         }
-        Ok((rows, false))
+        Ok((rows, false, supports_startup))
     }
 
     #[cfg(test)]

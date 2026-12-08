@@ -612,3 +612,165 @@ fn date_order_requires_an_account_before_persisting() {
     app.set_date_order(EarliestFirst).unwrap();
     assert!(app.messages.is_empty() && app.date_order() == EarliestFirst);
 }
+
+#[test]
+fn startup_folder_changes_only_next_open_and_requires_the_same_remote_folder() {
+    use crate::startup_folder::RestoreOutcome::*;
+    let f = Fixture::new();
+    f.populate();
+    assert!(!App::open(&f.path()).startup_folder_available());
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only;
+        UPDATE folders SET local_only=0;
+        INSERT INTO folders VALUES(3,'Archive','Remote:📁',1,'regular',0),
+            (4,'Hidden','H',0,'regular',0),(5,'Local','L',1,'regular',1),
+            (6,'Remote?','R',1,'regular','0'),(7,'Outbox','O',1,'outbox',0),
+            (8,'Missing ID',NULL,1,'regular',0),(9,'No flag','N',1,'regular',NULL)");
+    let mut app = App::open(&f.path());
+    assert!(app.startup_folder_available());
+    assert!(app.can_set_startup_folder(2) && app.can_set_startup_folder(3));
+    for id in [4,5,6,7,8,9] { assert!(!app.can_set_startup_folder(id)); }
+    app.select_message(10);
+    let reader = app.reader_header_key();
+    let mut saved = String::new();
+    let key = app.startup_folder_pref_key().unwrap();
+    assert!(app.set_startup_folder_with(Some(3), |_,_| Err("write error".into())).is_err());
+    assert_eq!(app.startup_folder_id(), None);
+    app.set_startup_folder_with(Some(3), |k,t| {
+        assert_eq!(k, key); saved = t.unwrap().to_owned(); Ok(())
+    }).unwrap();
+    assert_eq!((app.folder_id, app.startup_folder_id(), app.reader_header_key()), (Some(1), Some(3), reader));
+    assert_eq!(app.restore_startup_folder(Some(&saved)).unwrap(), Ready);
+    assert_eq!(app.folder_id, Some(1));
+    let mut next = App::open(&f.path());
+    assert_eq!(next.restore_startup_folder(Some(&saved)).unwrap(), Ready);
+    assert_eq!((next.folder_id, next.startup_folder_id()), (Some(3),Some(3)));
+    next.select_folder(2);
+    let generation = next.startup_folder_revision();
+    f.exec(c"UPDATE folders SET name='Renamed' WHERE id=3");
+    assert!(next.set_startup_folder_with(Some(3), |_,_| panic!("stale write")).is_err());
+    next.reload();
+    assert_ne!(next.startup_folder_revision(), generation);
+    assert_eq!((next.folder_id, next.startup_folder_id()), (Some(2), Some(3)));
+    next.set_startup_folder_with(None, |k,t| { assert_eq!(k,key); assert!(t.is_none()); Ok(()) }).unwrap();
+    assert_eq!((next.folder_id,next.startup_folder_id()), (Some(2),None));
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=3");
+    let mut hidden = App::open(&f.path());
+    assert_eq!(hidden.restore_startup_folder(Some(&saved)).unwrap(), FolderNotFound);
+    assert_eq!(hidden.folder_id, Some(1));
+    assert!(hidden.startup_folder_unavailable() && hidden.startup_folder_id().is_none());
+    hidden.reload();
+    assert!(hidden.startup_folder_unavailable());
+    for target in [None, Some(2)] {
+        assert!(hidden.set_startup_folder_with(target, |_,_| Err("write failed".into())).is_err());
+        assert!(hidden.startup_folder_unavailable());
+    }
+    hidden.set_startup_folder_with(Some(2), |_,_| Ok(())).unwrap();
+    assert!(!hidden.startup_folder_unavailable() && hidden.startup_folder_id() == Some(2));
+    f.exec(c"UPDATE folders SET visible=1,server_id='Reused' WHERE id=3");
+    let mut reused = App::open(&f.path());
+    assert_eq!(reused.restore_startup_folder(Some(&saved)).unwrap(), FolderNotFound);
+    f.exec(c"DELETE FROM folders WHERE id=3");
+    let mut gone = App::open(&f.path());
+    assert_eq!(gone.restore_startup_folder(Some(&saved)).unwrap(), FolderNotFound);
+    assert_eq!(gone.folder_id, Some(1));
+    assert!(gone.startup_folder_unavailable());
+    gone.set_startup_folder_with(None,|_,v| { assert!(v.is_none()); Ok(()) }).unwrap();
+    assert!(!gone.startup_folder_unavailable() && gone.startup_folder_id().is_none());
+}
+
+#[test]
+fn startup_folder_rejects_replacement_file_and_preserves_automatic_outbox_fallback() {
+    use crate::startup_folder::RestoreOutcome::*;
+    let a = Fixture::new();
+    let b = Fixture::new();
+    for f in [&a,&b] {
+        f.populate();
+        f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+            INSERT INTO folders VALUES(3,'Outbox','Outbox',1,'outbox',1);
+            UPDATE folders SET visible=0 WHERE id=1");
+    }
+    let mut original = App::open(&a.path());
+    assert_eq!(original.folder_id,Some(3));
+    let key = original.startup_folder_pref_key().unwrap();
+    let mut saved = String::new();
+    original.set_startup_folder_with(Some(2),|_,token| {saved = token.unwrap().into(); Ok(())}).unwrap();
+    let mut replacement = App::open(&b.path());
+    assert_ne!(replacement.startup_folder_pref_key().unwrap(),key);
+    assert_eq!(replacement.restore_startup_folder(Some(&saved)).unwrap(),FolderNotFound);
+    assert_eq!(replacement.folder_id,Some(3));
+    let mut automatic = App::open(&a.path());
+    assert_eq!(automatic.restore_startup_folder(None).unwrap(),Ready);
+    assert_eq!(automatic.folder_id,Some(3));
+    assert!(!automatic.startup_folder_unavailable() && automatic.startup_folder_id().is_none());
+}
+
+#[test]
+fn startup_folder_does_not_open_unpublished_rows_or_reused_reader_ids() {
+    use crate::startup_folder::RestoreOutcome::*;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        INSERT INTO folders VALUES(3,'ZZZ','chosen-original',1,'regular',0);
+        INSERT INTO messages VALUES(30,3,'Chosen',0,0,5,20,NULL)");
+    let mut old = App::open(&f.path());
+    let mut token = String::new();
+    old.set_startup_folder_with(Some(3), |_,v| {token = v.unwrap().into(); Ok(())}).unwrap();
+    old.select_folder(3);
+    old.select_message(30);
+    let stale = old.reader_header_key().unwrap();
+    f.exec(c"UPDATE folders SET server_id='unrelated' WHERE id=3");
+    assert_eq!(old.reload_comparing_rows(true),FeedChange::OtherFolder);
+    assert_eq!((old.folder_id,old.message_id,old.startup_folder_id()),(Some(1),None,None));
+    assert!(old.startup_folder_unavailable());
+    assert!(!old.finish_reader(ReadResult { source: old.source_file.clone(), request: stale, scene: Err("late".into()), reply: None }));
+    f.exec(c"UPDATE folders SET server_id='chosen-original' WHERE id=3;
+        WITH RECURSIVE seq(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM seq WHERE x<2150)
+        INSERT INTO folders(id,name,server_id,visible,type,local_only) SELECT x,'A','f'||x,1,'regular',0 FROM seq");
+    let mut truncated = App::open(&f.path());
+    assert_eq!(truncated.folders.len(),2048);
+    assert!(!truncated.can_set_startup_folder(3));
+    assert_eq!(truncated.restore_startup_folder(Some(&token)).unwrap(),FolderNotFound);
+    assert_eq!((truncated.folder_id,truncated.message_id), (Some(1),None));
+}
+
+#[test]
+fn startup_summary_recovers_only_the_original_remote_folder_without_moving_the_reader() {
+    use crate::startup_folder::RestoreOutcome;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0");
+    let mut app = App::open(&f.path());
+    let mut token = String::new();
+    app.set_startup_folder_with(Some(2), |_,v| { token = v.unwrap().into(); Ok(()) }).unwrap();
+    app.select_message(10);
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=2");
+    app.reload();
+    let mut cold = App::open(&f.path());
+    assert_eq!(cold.restore_startup_folder(Some(&token)).unwrap(), RestoreOutcome::FolderNotFound);
+    cold.select_message(10);
+    for a in [&app, &cold] {
+        assert!(a.startup_folder_unavailable());
+        assert_eq!((a.startup_folder_id(),a.folder_id,a.message_id),(None,Some(1),Some(10)));
+    }
+    f.exec(c"INSERT INTO folders VALUES(3,'Archive','Archive',1,'regular',0);
+        UPDATE folders SET visible=1,server_id='Other' WHERE id=2");
+    for a in [&mut app,&mut cold] {
+        a.reload();
+        assert!(a.startup_folder_unavailable());
+        assert_eq!(a.startup_folder_id(),None);
+    }
+    f.exec(c"UPDATE folders SET server_id='Archive' WHERE id=2");
+    for a in [&mut app,&mut cold] {
+        a.reload();
+        assert!(!a.startup_folder_unavailable());
+        assert_eq!((a.startup_folder_id(),a.folder_id,a.message_id),(Some(2),Some(1),Some(10)));
+        assert!(a.body_text().contains("Fixture body."));
+        a.set_startup_folder_with(None,|_,v| { assert!(v.is_none()); Ok(()) }).unwrap();
+    }
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=2");
+    app.reload();
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
+    app.reload();
+    assert!(!app.startup_folder_unavailable());
+    assert_eq!((app.startup_folder_id(),app.message_id),(None,Some(10)));
+}

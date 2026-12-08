@@ -1,3 +1,4 @@
+mod startup_folder;
 use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
@@ -107,6 +108,7 @@ pub(super) struct View {
     preview_menu: isize,
     date_menu: isize,
     order_menu: isize,
+    startup_menu: startup_folder::Menu,
     order_key: Option<String>,
     mail: isize,
     font: MessageFont,
@@ -383,7 +385,8 @@ impl View {
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (mail, menu, preview_menu, date_menu, order_menu) = menus(root, &labels)?;
-        let (order_key, order_error) = Self::restore_order(&mut app);
+        let startup_menu = startup_folder::Menu::attach(menu, &labels)?;
+        let (order_key, order_error) = Self::restore_inbox_prefs(&mut app, &labels);
         let sender_first = prefs::sender_first();
         let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
             preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
@@ -434,6 +437,7 @@ impl View {
             preview_menu,
             date_menu,
             order_menu,
+            startup_menu,
             order_key,
             handles,
             pane,
@@ -488,6 +492,7 @@ impl View {
         if labels == self.labels {
             return;
         }
+        self.startup_menu.relabel(self.menu, &labels);
         let rail = self.folders.rail();
         let chooser = self.folders.chooser();
         let positions = (self.labels.folder_names != labels.folder_names && self.app.folders.iter()
@@ -580,6 +585,33 @@ impl View {
     }
     fn offers_order(app: &App) -> bool {
         app.store.is_some() && !(app.maildir_first_scan_pending() && app.messages.is_empty())
+    }
+
+    fn restore_startup(app: &mut App, labels: &Catalogs) -> Result<(), String> {
+        if !app.startup_folder_available() { return Ok(()); }
+        let key = app.startup_folder_pref_key()?;
+        let token = prefs::startup_folder(&key)?;
+        match app.restore_startup_folder(token.as_deref())? {
+            crate::startup_folder::RestoreOutcome::Ready => Ok(()),
+            crate::startup_folder::RestoreOutcome::FolderNotFound => Err(labels.missing_folder.to_owned()),
+        }
+    }
+
+    // A start folder is a launch preference, not navigation on every in-place refresh.
+    fn restore_inbox_prefs(app: &mut App, labels: &Catalogs) -> (Option<String>, Option<String>) {
+        let folder = Self::restore_startup(app, labels).err();
+        let (key, order) = Self::restore_order(app);
+        (key, match (folder, order) {
+            (Some(f), Some(o)) => Some(format!("{f}\n{o}")),
+            (f, o) => f.or(o),
+        })
+    }
+
+    pub(super) unsafe fn prepare_startup_menu(&mut self) {
+        if let Err(error) = self.startup_menu.prepare(self.menu, &self.labels, self.app.startup_folder_available()) {
+            self.startup_menu.enable(self.menu, false);
+            self.error = Some(error);
+        }
     }
 
     fn restore_order(app: &mut App) -> (Option<String>, Option<String>) {
@@ -1206,6 +1238,7 @@ impl View {
     }
     unsafe fn mail_status(&self) {
         let busy = self.actions.busy();
+        self.startup_menu.enable(self.menu, self.app.startup_folder_available());
         EnableMenuItem(self.menu, ORDER_MENU as u32, if self.order_available() { 0 } else { DISABLED });
         check_radio(self.order_menu, ORDER_LATEST, ORDER_EARLIEST, u8::from(self.app.date_order() == DateOrder::EarliestFirst));
         for (id, enabled) in [
@@ -1251,7 +1284,7 @@ impl View {
     pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
         let Some(path) = choice? else { return Ok(()); };
         let mut next = self.app.open_existing_account(&path)?;
-        let (order_key, order_error) = Self::restore_order(&mut next);
+        let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels);
         let original = std::mem::replace(&mut self.app, next);
         let note = self.notice_text.take();
         // Rebind the original, never-started body loader only after the native
@@ -1342,7 +1375,9 @@ impl View {
         // check or write key. A failed preference read never blocks mailbox recovery.
         if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
             let before = self.app.date_order();
-            let (key, error) = Self::restore_order(&mut self.app);
+            let (key, error) = if change == crate::FeedChange::OtherMailbox {
+                Self::restore_inbox_prefs(&mut self.app, &self.labels)
+            } else { Self::restore_order(&mut self.app) };
             self.order_key = key;
             if let Some(error) = error { self.error.get_or_insert(error); }
             if before != self.app.date_order() && change == crate::FeedChange::Unchanged {
@@ -1491,7 +1526,22 @@ impl View {
             feed_input::ACTIVATE if feed_input::is_current(self.feed, w, l) => self.select_message(w),
             body::READY => self.accept_body(w),
             source::COMPLETED => self.complete(w),
-            WM_INITMENUPOPUP if w as isize == self.menu => self.menu_status(),
+            WM_INITMENUPOPUP if w as isize == self.menu => {
+                self.prepare_startup_menu();
+                self.menu_status();
+            }
+            WM_INITMENUPOPUP if w as isize == self.startup_menu.handle => {
+                if let Err(error) = self.startup_menu.present(&self.app, &self.labels) {
+                    self.startup_menu.dismiss_failure(self.menu);
+                    self.error = Some(error);
+                }
+            }
+            0x126 if l == self.startup_menu.handle && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
+                // WM_MENUCOMMAND: unlike WM_COMMAND, an old popup cannot retarget a new folder.
+                if let Err(error) = self.startup_menu.choose(&mut self.app, l, w, prefs::save_startup_folder) {
+                    self.error = Some(error);
+                }
+            }
             WM_INITMENUPOPUP if w as isize == self.mail => {
                 if let Some(token) = self.actions.ready_token() {
                     self.complete(token);

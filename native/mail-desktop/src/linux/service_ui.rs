@@ -180,7 +180,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.date_order].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.date_order, ui.inbox.startup.button].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -259,7 +259,7 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub date_order: Widget, scroll: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub date_order: Widget, pub startup: super::startup_folder::Field, scroll: Widget }
 
 impl InboxControls {
     pub(super) unsafe fn fit(&self, anchor: Widget, width: i32, height: i32) {
@@ -281,7 +281,7 @@ impl InboxControls {
     }
 }
 
-unsafe fn wrap_caption(label: Widget) {
+pub(super) unsafe fn wrap_caption(label: Widget) {
     gtk_label_set_line_wrap(label, 1);
     gtk_label_set_line_wrap_mode(label, 2);
     gtk_label_set_max_width_chars(label, 14);
@@ -326,6 +326,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
         crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
     let date_order = choice(actions, StockLabel::SortDate.label(ids),
         [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
+    let startup = super::startup_folder::Field::new(actions);
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));
@@ -345,7 +346,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_scrolled_window_set_propagate_natural_height(scroll, 1);
     gtk_container_add(menu.popover, scroll);
     gtk_widget_show_all(scroll);
-    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, date_order, scroll };
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, date_order, startup, scroll };
     let ui = Rc::into_raw(Rc::new(Controls {
         account, panel: menu.controls, popover: menu.popover, inbox,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),

@@ -13,7 +13,7 @@ pub(crate) use file_identity::{reader_still_at, same_reader_file};
 pub(crate) use file_identity::{still_at as reader_still_at, still_at as reader_source_still_at, same_open_file as same_reader_source};
 #[cfg(windows)]
 pub(crate) use file_identity::{same_reader_source, reader_source_still_at};
-pub(crate) use file_identity::{file_id_for_storage, same_open_file, still_at, StorageFileId};
+pub(crate) use file_identity::{file_id_for_storage, preference_file_tag, same_open_file, still_at, StorageFileId};
 pub(crate) use usage::registered_for_storage;
 pub(crate) use mail_backend::draft::{DraftFields, Field};
 pub(crate) use model::{DraftId, DraftKey, DraftSession, Revision};

@@ -17,6 +17,7 @@ mod calendar;
 mod data_home;
 mod draft;
 mod profile_path;
+mod startup_folder;
 mod store;
 mod storage;
 mod sync;
@@ -79,6 +80,7 @@ pub struct App {
     pub reader: ReaderDocument,
     page: store::PageRequest,
     date_order: store::DateOrder,
+    startup: startup_folder::StartupState,
     reader_generation: u64,
     verify_page_on_delivery: bool,
     retained_prior_body: bool,
@@ -132,8 +134,10 @@ impl App {
 
     fn install_reload(&mut self, mut updated: Self, same_source: bool, compare_rows: bool) -> FeedChange {
         updated.awaiting_initial_account = self.awaiting_initial_account && updated.store.is_none();
+        updated.startup.generation = self.startup.generation.wrapping_add(1);
         updated.reader_generation = self.reader_generation.wrapping_add(1);
-        if same_source && self.folder_id == updated.folder_id {
+        let same_folder = self.folder_id == updated.folder_id && self.folder_id.is_some_and(|id| updated.retains_folder(self, id));
+        if same_source && same_folder {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
                 updated.message_id = Some(id);
                 updated.verify_page_on_delivery |= self.verify_page_on_delivery;
@@ -148,7 +152,7 @@ impl App {
         }
         let change = if !same_source {
             FeedChange::OtherMailbox
-        } else if self.folder_id.is_none() || self.folder_id != updated.folder_id {
+        } else if !same_folder {
             FeedChange::OtherFolder
         } else if !compare_rows || self.folders != updated.folders {
             FeedChange::SameFolderNewChoices
@@ -171,7 +175,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            date_order: Default::default(), refresh_source: None,
+            startup: Default::default(), date_order: Default::default(), refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -230,9 +234,12 @@ impl App {
         let previous = previous.filter(|old| old.refresh_source == origin);
         if let Some(old) = previous { self.date_order = old.date_order; }
         let version = store.data_version()?;
-        let (folders, limited) = store.folder_list()?;
+        let (folders, limited, supports_startup) = store.startup_folder_list()?;
+        self.startup.available = supports_startup && origin == Some(sync::RefreshSource::LocalAccount);
         self.folder_limit = limited;
         self.folders = folders;
+        self.startup.version = version;
+        if let Some(old) = previous { self.inherit_startup_folder(old); }
         self.store = Some(store);
         let page = self.read_selected_page(previous);
         let store = self.store.as_ref().unwrap();
@@ -247,7 +254,8 @@ impl App {
     }
 
     fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {
-        let first = previous.and_then(|old| old.folder_id).and_then(|id| self.folders.iter().find(|row| row.id == id))
+        let first = previous.and_then(|old| old.folder_id.filter(|&id| self.retains_folder(old, id)))
+            .and_then(|id| self.folders.iter().find(|row| row.id == id))
             .or_else(|| self.folders.first());
         let Some(id) = first.map(|row| row.id) else {
             self.store.as_ref().unwrap().check_empty_feed_schema()?;
@@ -255,7 +263,7 @@ impl App {
             return Ok(());
         };
         self.folder_id = Some(id);
-        let same_folder = previous.filter(|old| old.folder_id == Some(id));
+        let same_folder = previous.filter(|old| old.folder_id == Some(id) && self.retains_folder(old, id));
         let request = same_folder.map_or(store::PageRequest::Newest, |old| old.page);
         if !self.load_page(id, request) {
             return Err(self.status.text(&[]).to_owned());
@@ -288,6 +296,7 @@ impl App {
 
     pub fn select_folder(&mut self, id: i64) -> bool {
         if !self.folders.iter().any(|row| row.id == id) { return false; }
+        self.startup.resolved = true;
         self.load_page(id, store::PageRequest::Newest)
     }
     pub(crate) fn date_order(&self) -> store::DateOrder { self.date_order }
@@ -334,7 +343,10 @@ impl App {
     pub fn has_newer(&self) -> bool { self.page_request(false).is_some() }
     pub fn turn_page(&mut self, older: bool) {
         let Some(folder) = self.folder_id else { return };
-        if let Some(request) = self.page_request(older) { self.load_page(folder, request); }
+        if let Some(request) = self.page_request(older) {
+            self.startup.resolved = true;
+            self.load_page(folder, request);
+        }
     }
     fn load_page(&mut self, folder: i64, request: store::PageRequest) -> bool {
         let Some(store) = self.store.as_ref() else { return false };
@@ -397,6 +409,7 @@ impl App {
         reader_load::ReadRequest { generation: self.reader_generation.wrapping_add(1), folder, id }
     }
     fn activate_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
+        self.startup.resolved = true;
         self.reader_generation = request.generation;
         self.verify_page_on_delivery = verify_page;
         self.reply = None;

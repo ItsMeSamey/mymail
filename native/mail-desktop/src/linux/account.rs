@@ -314,7 +314,7 @@ unsafe fn finish_picker(d: Widget, id: i32, data: *mut c_void, kind: Picker) {
             match staged {
                 Err(e) => s.set_notice(&e),
                 Ok(mut app) => {
-                    s.prefs.restore_date_order(&mut app);
+                    s.prefs.restore_account(&mut app);
                     if let Err(e) = s.async_reader.bind_first_profile(&app.profile) {
                         s.set_notice(&e);
                         return;

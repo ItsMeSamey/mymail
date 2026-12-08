@@ -268,7 +268,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
     if let Some(slot) = (GetWindowLongPtrW(w, GWLP_USERDATA) as *const Slot).as_ref() {
         // The shell pumps messages before the selected file or folder is returned.
         // Do not start a picker or refresh beneath it. Close/destruction and paint stay live.
-        if slot.picking_source.get() && m == WM_COMMAND { return 0; }
+        if slot.picking_source.get() && matches!(m, WM_COMMAND | 0x126) { return 0; }
         if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
             return 0;
         }

@@ -20,6 +20,7 @@ use smallthingz_native_ui::mail::linux::reader_body as reader_text;
 mod reader_transition;
 mod refresh_focus;
 mod service_ui;
+mod startup_folder;
 mod storage_ui;
 
 use crate::App;
@@ -55,6 +56,7 @@ struct Window {
     prefs: pane_prefs::PanePrefs,
     inbox_settings: service_ui::InboxControls,
     shown_sort: Cell<i32>,
+    startup_visit: Cell<u64>,
     inbox_cards: inbox_row::Cards,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
@@ -123,7 +125,7 @@ impl Window {
             gtk_box_pack_start(bar, chooser, 0, 0, 0);
             let mut panes = PaneState::default();
             let prefs = pane_prefs::PanePrefs::prime(&mut panes);
-            prefs.restore_date_order(&mut app);
+            prefs.restore_account(&mut app);
             let app = std::rc::Rc::new(RefCell::new(app));
             let account_ref = std::rc::Rc::downgrade(&app);
             // Compose follows the current folder in logical order, even when
@@ -191,6 +193,7 @@ impl Window {
                 prefs,
                 inbox_settings,
                 shown_sort: Cell::new(0),
+                startup_visit: Cell::new(0),
                 inbox_cards,
                 async_reader,
                 inline_cids: Default::default(),
@@ -263,7 +266,7 @@ impl Window {
     unsafe fn refresh_using<E>(&self, reload: impl FnOnce(&mut App) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
         self.refresh_prepared(|a, _| {
             let change = reload(a)?;
-            if change == crate::FeedChange::OtherMailbox { self.prefs.restore_date_order(a); }
+            if change == crate::FeedChange::OtherMailbox { self.prefs.restore_account(a); }
             Ok(change)
         })
     }
@@ -319,6 +322,7 @@ impl Window {
     unsafe fn publish(&self, highlight: Option<i64>) {
         unsafe {
             self.publishing.set(true);
+            self.inbox_settings.startup.dismiss(self);
             {
                 let a = self.app.borrow();
                 let chooser = self.folders.chooser();
@@ -429,6 +433,7 @@ impl Window {
             self.account.bind_refresh(available, pending);
             {
                 let a = self.app.borrow();
+                self.inbox_settings.startup.bind(&a);
                 let sort = i32::from(a.date_order() == crate::store::DateOrder::EarliestFirst);
                 self.shown_sort.set(sort);
                 let control = self.inbox_settings.date_order;
@@ -911,6 +916,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         connect(state.inbox_settings.preview_lines, c"changed", appearance_changed as *const (), data);
         connect(state.inbox_settings.date_format, c"changed", appearance_changed as *const (), data);
         connect(state.inbox_settings.date_order, c"changed", date_order_changed as *const (), data);
+        state.inbox_settings.startup.connect(data);
         let [newer, older] = state.pager.buttons();
         connect(newer, c"clicked", turn_page::<false> as *const (), data);
         connect(older, c"clicked", turn_page::<true> as *const (), data);

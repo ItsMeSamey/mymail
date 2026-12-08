@@ -101,19 +101,48 @@ impl PanePrefs {
 
     // A newly opened source starts at LatestFirst. An invalid optional
     // preference cannot prevent opening it or carry another source's order.
-    pub(super) fn restore_date_order(&self, app: &mut crate::App) {
-        if app.store.is_none() { return; }
-        let result = Self::order_key(app)
+    fn restore_date_order(&self, app: &mut crate::App) -> Result<(), String> {
+        if app.store.is_none() { return Ok(()); }
+        Self::order_key(app)
             .and_then(|key| self.read_date_order(&key).map_err(|e| format!("Could not read presentation setting: {e}")))
-            .and_then(|order| app.set_date_order(order));
-        if let Err(error) = result { app.set_notice(error); }
+            .and_then(|order| app.set_date_order(order))
+    }
+
+    pub(super) fn restore_account(&self, app: &mut crate::App) {
+        // Only run on a new account, before its date order seeks the page.
+        let startup = (|| {
+            if !app.startup_folder_available() { return Ok(()); }
+            let key = format!("{}=", app.startup_folder_pref_key()?);
+            let data = match self.path.as_deref() {
+                Some(path) => read(path).map_err(|error| format!("Could not read presentation setting: {error}"))?,
+                None => String::new(),
+            };
+            match app.restore_startup_folder(data.lines().rev().find_map(|s| s.strip_prefix(key.as_str())))? {
+                crate::startup_folder::RestoreOutcome::Ready => Ok(()),
+                crate::startup_folder::RestoreOutcome::FolderNotFound =>
+                    Err(crate::catalog::StockLabel::FolderNotFound.label(super::captions::catalogs()).to_owned()),
+            }
+        })();
+        match (startup, self.restore_date_order(app)) {
+            (Err(first), Err(second)) if first != second => app.set_notice(format!("{first}\n{second}")),
+            (Err(error), _) | (_, Err(error)) => app.set_notice(error),
+            (Ok(()), Ok(())) => {}
+        }
+    }
+
+    pub(super) fn save_startup_folder(&self, key: &str, value: Option<&str>) -> Result<(), String> {
+        self.replace_key(&format!("{key}="), value)
+            .map_err(|e| format!("Could not save presentation setting: {e}"))
     }
 
     fn set_key(&self, key: &str, value: &str) -> io::Result<()> {
+        self.replace_key(key, Some(value))
+    }
+    fn replace_key(&self, key: &str, value: Option<&str>) -> io::Result<()> {
         let path = self.path.as_deref().ok_or_else(|| io::Error::other("no presentation settings directory"))?;
         let _guard = lock_parent(path)?;
         let original = read(path)?;
-        if original.lines().rev().find_map(|line| line.strip_prefix(key)) == Some(value) { return Ok(()); }
+        if original.lines().rev().find_map(|line| line.strip_prefix(key)) == value { return Ok(()); }
         write_key(path, &original, key, value)
     }
 
@@ -131,7 +160,7 @@ impl PanePrefs {
         if widths(&original) == Some(current) {
             return Ok(());
         }
-        write_key(path, &original, KEY, &format!("{} {}", current.0, current.1))
+        write_key(path, &original, KEY, Some(&format!("{} {}", current.0, current.1)))
     }
 }
 
@@ -149,7 +178,7 @@ fn lock_parent(path: &Path) -> io::Result<File> {
     Ok(dir)
 }
 
-fn write_key(path: &Path, original: &str, key: &str, value: &str) -> io::Result<()> {
+fn write_key(path: &Path, original: &str, key: &str, value: Option<&str>) -> io::Result<()> {
     let mut data = String::with_capacity(original.len() + 48);
     for line in original
         .split_inclusive('\n')
@@ -157,11 +186,11 @@ fn write_key(path: &Path, original: &str, key: &str, value: &str) -> io::Result<
     {
         data.push_str(line);
     }
-    if !data.is_empty() && !data.ends_with('\n') {
-        data.push('\n');
+    if let Some(value) = value {
+        if !data.is_empty() && !data.ends_with('\n') { data.push('\n'); }
+        use std::fmt::Write as _;
+        writeln!(data, "{key}{value}").unwrap();
     }
-    use std::fmt::Write as _;
-    writeln!(data, "{key}{value}").unwrap();
     if data.len() as u64 > LIMIT {
         return Err(io::Error::other("presentation settings too large"));
     }
@@ -248,7 +277,7 @@ mod tests {
         let mut contents = read(&path).unwrap();
         contents.push_str(&format!("{b_key}invalid\n"));
         fs::write(&path, &contents).unwrap();
-        load().restore_date_order(&mut other);
+        load().restore_account(&mut other);
         assert!(other.store.is_some());
         assert_eq!(other.date_order(), DateOrder::LatestFirst);
         assert!(matches!(other.status, crate::AppStatus::Notice(ref s) if s.starts_with("Could not read presentation setting:")));

@@ -24,6 +24,7 @@ extern "system" {
         key: HKey, subkey: *const u16, name: *const u16, flags: u32,
         kind: *mut u32, data: *mut c_void, size: *mut u32,
     ) -> i32;
+    fn RegDeleteKeyValueW(key: HKey, subkey: *const u16, name: *const u16) -> i32;
     fn RegSetKeyValueW(
         key: HKey, subkey: *const u16, name: *const u16, kind: u32,
         data: *const c_void, size: u32,
@@ -114,6 +115,46 @@ pub(super) fn preview_lines() -> PreviewLines {
 fn read_index(name: &str) -> Option<u8> {
     presentation_key(|key| read::<4>(key, name, RRF_RT_REG_DWORD))
         .map(u32::from_le_bytes).and_then(|n| u8::try_from(n).ok())
+}
+
+// Length-delimited, opaque account/folder identity. Never store a translated caption.
+const FOLDER_TOKEN_LIMIT: usize = 8288;
+pub(super) fn startup_folder(name: &str) -> Result<Option<String>, String> {
+    let mut units = vec![0u16; FOLDER_TOKEN_LIMIT + 1];
+    let mut size = (2 * units.len()) as u32;
+    let rc = presentation_key(|key| unsafe {
+        RegGetValueW(HKCU, wide(key).as_ptr(), wide(name).as_ptr(), 2, ptr::null_mut(),
+            units.as_mut_ptr().cast(), &mut size) // RRF_RT_REG_SZ
+    });
+    match rc {
+        2 | 3 => Ok(None),
+        0 if size >= 2 && size % 2 == 0 && size as usize / 2 <= units.len() => {
+            let n = size as usize / 2 - 1;
+            if units[n] == 0 && !units[..n].contains(&0) {
+                if let Ok(token) = String::from_utf16(&units[..n]) { return Ok(Some(token)); }
+            }
+            Err("Invalid stored folder preference.".into())
+        }
+        0 => Err("Invalid stored folder preference size.".into()),
+        rc => Err(format!("Unable to read the folder preference: {}", std::io::Error::from_raw_os_error(rc))),
+    }
+}
+
+pub(super) fn save_startup_folder(name: &str, token: Option<&str>) -> Result<(), String> {
+    let rc = if let Some(token) = token {
+        if token.len() > FOLDER_TOKEN_LIMIT || !token.is_ascii() || token.contains('\0') {
+            return Err("Invalid folder preference.".into());
+        }
+        let units = wide(token);
+        presentation_key(|key| unsafe {
+            RegSetKeyValueW(HKCU, wide(key).as_ptr(), wide(name).as_ptr(), 1, // REG_SZ
+                units.as_ptr().cast(), (2 * units.len()) as u32)
+        })
+    } else {
+        presentation_key(|key| unsafe { RegDeleteKeyValueW(HKCU, wide(key).as_ptr(), wide(name).as_ptr()) })
+    };
+    if rc == 0 || (token.is_none() && matches!(rc, 2 | 3)) { Ok(()) }
+    else { Err(format!("Unable to save the folder preference: {}", std::io::Error::from_raw_os_error(rc))) }
 }
 
 // Value name is the shared canonical *account* key, never a global order.

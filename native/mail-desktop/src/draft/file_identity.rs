@@ -10,6 +10,20 @@ pub(crate) struct StorageFileId {
     id: [u8; 16],
 }
 
+/// Stable preference discriminator from the admitted handle.
+pub(crate) fn preference_file_tag(file: &std::fs::File) -> io::Result<String> {
+    let identity = file_id(file)?;
+    #[cfg(unix)]
+    { Ok(format!("{:016x}{:016x}", identity.volume, identity.id)) }
+    #[cfg(windows)]
+    {
+        use std::fmt::Write;
+        let mut tag = format!("{:016x}", identity.volume);
+        for byte in identity.id { write!(tag, "{byte:02x}").unwrap(); }
+        Ok(tag)
+    }
+}
+
 fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
     match result {
         Ok(value) => Ok(Some(value)),

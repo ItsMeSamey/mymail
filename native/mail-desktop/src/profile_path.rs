@@ -28,13 +28,17 @@ impl crate::App {
     /// Bind a presentation value name to the file this window admitted. Once
     /// captured, the preference transaction must not resolve its alias again.
     pub(crate) fn inbox_order_pref_key(&self) -> Result<String, String> {
+        self.admitted_preference_name("inbox-date-order-")
+    }
+
+    pub(crate) fn admitted_preference_name(&self, prefix: &str) -> Result<String, String> {
         use crate::store::{ACCOUNT_FILE_CHANGED, ACCOUNT_FILE_UNVERIFIED};
         let held = self.source_file.as_deref().ok_or(ACCOUNT_FILE_UNVERIFIED)?;
         let key = fs::canonicalize(&self.profile).map_err(|_| ACCOUNT_FILE_UNVERIFIED)?;
         if !crate::draft::still_at(held, &key).map_err(|_| ACCOUNT_FILE_UNVERIFIED)? {
             return Err(ACCOUNT_FILE_CHANGED.into());
         }
-        preference_name(key.as_os_str()).map_err(|e| e.to_string())
+        preference_name(prefix, key.as_os_str()).map_err(|e| e.to_string())
     }
 }
 
@@ -42,16 +46,16 @@ impl crate::App {
 /// A value name shared by the per-user preference adapters (no delimiter).
 /// Encode the existing profile identity, not its display text or mailbox name.
 pub(crate) fn inbox_order_pref_key(path: &Path) -> io::Result<String> {
-    preference_name(profile_key(path)?.as_os_str())
+    preference_name("inbox-date-order-", profile_key(path)?.as_os_str())
 }
 
-fn preference_name(key: &std::ffi::OsStr) -> io::Result<String> {
+fn preference_name(prefix: &str, key: &std::ffi::OsStr) -> io::Result<String> {
     #[cfg(unix)]
     let bytes = std::os::unix::ffi::OsStrExt::as_bytes(key).iter().copied();
     #[cfg(windows)]
     let bytes = std::os::windows::ffi::OsStrExt::encode_wide(key).flat_map(u16::to_le_bytes);
     const HEX: &[u8; 16] = b"0123456789abcdef";
-    let mut name = String::from("inbox-date-order-");
+    let mut name = String::from(prefix);
     for byte in bytes {
         // Leave space for this byte and "=0\n" in the bounded 16 KiB preferences file.
         if name.len() > 16 * 1024 - 5 {
@@ -107,6 +111,6 @@ fn inbox_preference_uses_canonical_windows_utf16_code_units() {
 #[test]
 fn oversized_native_name_is_not_truncated_or_replaced_with_a_shared_setting() {
     let path = "x".repeat(8192);
-    let error = preference_name(std::ffi::OsStr::new(&path)).unwrap_err();
+    let error = preference_name("inbox-date-order-", std::ffi::OsStr::new(&path)).unwrap_err();
     assert_eq!(error.kind(), io::ErrorKind::InvalidInput);
 }

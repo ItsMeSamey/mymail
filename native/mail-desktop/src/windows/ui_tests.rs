@@ -1950,6 +1950,144 @@ fn date_order_recovers_a_browse_only_highlight_beyond_the_new_first_page() {
 }
 
 #[test]
+fn auto_select_folder_menu_binds_real_ids_only_and_changes_future_visits() {
+    use super::{locale::{menu_caption, Catalogs}, prefs};
+    const BY_POS: u32 = 0x400;
+    const INIT_POPUP: u32 = 0x117;
+    const MENUCOMMAND: u32 = 0x126;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        UPDATE folders SET name='D&esk' WHERE id=2;
+        INSERT INTO folders VALUES(3,'D&esk','other-desk',1,'regular',0),
+          (4,'Hidden','hidden',0,'regular',0),(5,'Local','local',1,'regular',1),
+          (6,'Outgoing',NULL,1,'outbox',1);
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES
+          (20,2,'Wrong same-caption folder',0,0,1000),
+          (30,3,'Expected first',0,0,1000),(31,3,'Expected last',0,0,2000);");
+    let app = App::open(&f.path());
+    let key = app.startup_folder_pref_key().unwrap();
+    let date_key = app.inbox_order_pref_key().unwrap();
+    let positions: Vec<_> = app.folders.iter().filter(|r| r.can_set_startup_folder()).map(|r| r.id).collect();
+    assert_eq!(positions.len(), 3);
+    let pos = |id| positions.iter().position(|&wanted| wanted == id).unwrap()+1;
+    let copy = Fixture::new();
+    let missing = Fixture::new();
+    std::fs::copy(f.path(), copy.path()).unwrap(); // identical IDs/titles, independent file
+    unsafe {
+        let labels = Catalogs::current();
+        let caption = |menu, i: i32| {
+            let mut text = [0; 256];
+            let n = GetMenuStringW(menu, i as u32, text.as_mut_ptr(), 256, BY_POS);
+            assert!(n > 0); String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        let entry = |w: &Window| {
+            let settings = GetSubMenu(GetMenu(w.hwnd), 1);
+            let title = menu_caption(labels.auto_folder, 'u');
+            let i = (0..GetMenuItemCount(settings)).find(|&i| {
+                GetSubMenu(settings, i) != 0 && caption(settings, i) == title
+            }).unwrap();
+            (GetSubMenu(settings, i), GetMenuState(settings, i as u32, BY_POS))
+        };
+        let popup = |w: &Window| {
+            // Same parent preparation as WM_INITMENUPOPUP(Settings), without reading
+            // unrelated OS service state. The submenu itself uses the real window proc.
+            w.slot.view.borrow_mut().as_mut().unwrap().prepare_startup_menu();
+            let (h, state) = entry(w);
+            assert_eq!(state & 3, 0);
+            SendMessageW(w.hwnd, INIT_POPUP, h as usize, 0);
+            h
+        };
+        let choose = |w: &Window, h, i| { SendMessageW(w.hwnd, MENUCOMMAND, i, h); };
+        let first = |w: &Window| {
+            let feed = w.item(FEED);
+            let n = SendMessageW(feed, 0x18a, 0, 0);
+            assert!((1..512).contains(&n)); let mut buf = vec![0; n as usize+1];
+            assert_eq!(SendMessageW(feed, 0x189, 0, buf.as_mut_ptr() as isize), n);
+            String::from_utf16(&buf[..n as usize]).unwrap()
+        };
+        let w = Window::new(app);
+        w.show_offscreen();
+        let feed = w.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        let reader = w.slot.view.borrow().as_ref().unwrap().header_key();
+        let focus = GetFocus();
+        let h = popup(&w);
+        assert_eq!(GetMenuItemCount(h), 4); // no hidden, local-only, or outgoing option
+        assert_eq!(caption(h, 0), menu_caption(labels.no_folder, 'n'));
+        assert_eq!(caption(h, pos(2) as i32), "D&&esk");
+        assert_eq!(caption(h, pos(3) as i32), "D&&esk");
+        assert_ne!(GetMenuState(h, 0, BY_POS) & 8, 0);
+        choose(&w,h,pos(3));
+        let token = prefs::startup_folder(&key).unwrap().unwrap();
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(), reader);
+        assert_eq!(GetFocus(), focus);
+        assert!(w.text(READER).contains("Fixture body."));
+        assert!(first(&w).starts_with("Fixture subject"));
+
+        let old = popup(&w);
+        assert_ne!(old,h);
+        assert_ne!(GetMenuState(old,pos(3) as u32,BY_POS) & 8,0);
+        f.exec(c"UPDATE folders SET name='zz moved' WHERE id=2;");
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        choose(&w,old,pos(2)); // former position and publication after reordered reload
+        let new = popup(&w);
+        assert_ne!(new, old);
+        choose(&w,old,0); // retired menu handle cannot reset the new choice
+        assert_eq!(prefs::startup_folder(&key).unwrap().as_deref(),Some(token.as_str()));
+        assert!(first(&w).starts_with("Fixture subject"));
+        drop(w);
+
+        let other = Window::new(App::open(&copy.path()));
+        assert!(first(&other).starts_with("Fixture subject"));
+        drop(other);
+        prefs::save_date_order(&date_key, crate::store::DateOrder::EarliestFirst).unwrap();
+        let startup = Window::new(App::open(&f.path()));
+        assert!(first(&startup).starts_with("Expected first")); // folder applied before date sort
+        assert_eq!(SendMessageW(startup.item(FEED), 0x18b, 0, 0), 2);
+        drop(startup);
+        let opened = Window::new(App::open(&missing.path()));
+        assert_ne!(entry(&opened).1 & 3, 0);
+        opened.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(f.path()))).unwrap();
+        assert!(first(&opened).starts_with("Expected first"));
+        let h = popup(&opened);
+        choose(&opened,h,0); // None clears future launches, doesn't navigate in this window
+        assert!(prefs::startup_folder(&key).unwrap().is_none());
+        assert!(first(&opened).starts_with("Expected first"));
+        let after_reset = Window::new(App::open(&f.path()));
+        assert!(first(&after_reset).starts_with("Fixture subject"));
+        drop(after_reset);
+        let h = popup(&opened);
+        let target = (1..GetMenuItemCount(h)).find(|&i| caption(h,i) == "D&&esk").unwrap();
+        choose(&opened,h,target as usize);
+        drop(opened);
+        f.exec(c"UPDATE folders SET visible=0 WHERE id=3;");
+        let fallback = Window::new(App::open(&f.path()));
+        assert!(first(&fallback).starts_with("Fixture subject"));
+        assert_eq!(fallback.slot.view.borrow_mut().as_mut().unwrap().take_error().as_deref(), Some(labels.missing_folder));
+        assert_eq!(prefs::startup_folder(&key).unwrap().as_deref(),Some(token.as_str())); // no auto-write
+        let h = popup(&fallback);
+        let notice = GetMenuItemCount(h) - 1;
+        assert_eq!(notice, 3); // None + the two remaining eligible folders
+        assert_eq!(caption(h,notice), labels.missing_folder.replace('&', "&&"));
+        assert_ne!(GetMenuState(h,notice as u32,BY_POS) & 3, 0); // disabled, announced as text
+        for pos in 0..notice {
+            assert_eq!(GetMenuState(h,pos as u32,BY_POS) & (8|3), 0); // enabled; none checked
+        }
+        choose(&fallback,h,notice as usize); // forged disabled-row command isn't a choice
+        assert_eq!(prefs::startup_folder(&key).unwrap().as_deref(),Some(token.as_str()));
+        choose(&fallback,h,0); // explicit reset also repairs the now-stale token
+        assert!(prefs::startup_folder(&key).unwrap().is_none());
+        let h = popup(&fallback);
+        assert_eq!(GetMenuItemCount(h), notice); // stale notice retired
+        assert_ne!(GetMenuState(h,0,BY_POS) & 8, 0); // truly Automatic now
+    }
+}
+
+#[test]
 fn settings_status_never_becomes_a_second_retry_or_overwrites_preview() {
     use super::{locale::{menu_caption, Catalogs}, service::State,
         view::{PREVIEW_0, PREVIEW_MENU, RECHECK, RETRY, SENDER_FIRST, SERVICE, SERVICE_STATUS}};

@@ -16,6 +16,7 @@ pub(crate) enum StockLabel {
     DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview, ShowCorrespondentNames,
     ComposerReplyTo, ExpandReplyTo,
     SortDate, SortEarliest, SortLatest,
+    AutoSelectFolder, NoFolderSelected, FolderNotFound,
 }
 
 impl StockLabel {
@@ -185,6 +186,16 @@ mod tests {
         ] {
             assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
         }
+    }
+
+    #[test]
+    fn auto_select_folder_and_none_fall_back_per_key() {
+        use super::StockLabel::{AutoSelectFolder, NoFolderSelected};
+        let labels = |ids: &[&str]| [AutoSelectFolder, NoFolderSelected].map(|key| key.label(ids));
+        assert_eq!(labels(&["ar", "fr"]), ["Choix automatique du dossier", "بدون"]);
+        assert_eq!(labels(&["pt", "ta"]), ["Auto-select folder", "None"]);
+        assert_eq!(super::StockLabel::FolderNotFound.label(&["pt", "ar"]), "المجلد غير موجود");
+        assert_eq!(super::StockLabel::FolderNotFound.label(&[]), "Folder not found");
     }
 
     #[test]
