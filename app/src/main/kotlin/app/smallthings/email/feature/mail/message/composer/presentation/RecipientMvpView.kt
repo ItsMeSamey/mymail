@@ -294,26 +294,16 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
     }
 
     fun showCcUncompletedError() {
-        if (NativeComposer.isAvailable()) {
-            val fields = NativeComposer.fields(NativeComposer.RecipientEvent.CC_ERROR, isCcVisible, isBccVisible, false, false)
-            setCcVisibility(fields.cc)
-            setRecipientExpanderVisibility(fields.expander)
-        } else {
-            setCcVisibility(true)
-            setRecipientExpanderVisibility(!isBccVisible)
-        }
+        val fields = NativeComposer.fields(NativeComposer.RecipientEvent.CC_ERROR, isCcVisible, isBccVisible, false, false)
+        setCcVisibility(fields.cc)
+        setRecipientExpanderVisibility(fields.expander)
         ccView.showValidationError(ccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
     fun showBccUncompletedError() {
-        if (NativeComposer.isAvailable()) {
-            val fields = NativeComposer.fields(NativeComposer.RecipientEvent.BCC_ERROR, isCcVisible, isBccVisible, false, false)
-            setBccVisibility(fields.bcc)
-            setRecipientExpanderVisibility(fields.expander)
-        } else {
-            setBccVisibility(true)
-            setRecipientExpanderVisibility(!isCcVisible)
-        }
+        val fields = NativeComposer.fields(NativeComposer.RecipientEvent.BCC_ERROR, isCcVisible, isBccVisible, false, false)
+        setBccVisibility(fields.bcc)
+        setRecipientExpanderVisibility(fields.expander)
         bccView.showValidationError(bccView.context.getString(R.string.compose_error_incomplete_recipient))
     }
 
