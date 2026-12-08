@@ -55,7 +55,7 @@ class NarrowMessageRowLayoutTest {
                 val calls = mutableListOf<String>()
                 val row = NativeMessageItemView(
                     context, message, preferences, null, { calls += "open" }, { calls += "hold" },
-                    { calls += "avatar" }, { calls += "star" }, "full row",
+                    { calls += "avatar" }, { calls += "star" },
                     initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
                 )
                 val first = row.findViewById<TextView>(R.id.message_list_first_line)
@@ -71,13 +71,15 @@ class NarrowMessageRowLayoutTest {
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                     row.layoutDirection = direction
                     for (senderFirst in listOf(false, true)) {
-                        row.bindProjected(message, preferences.copy(senderAboveSubject = senderFirst), null, "full row",
+                        row.bindProjected(message, preferences.copy(senderAboveSubject = senderFirst), null,
                             context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
                         layout(224)
                         date.requestLayout()
                         layout(224)
-                        check(first.text.toString() == if (senderFirst) message.senders.displayName else message.subject)
-                        check(first.contentDescription == "full row" && row.isSelected)
+                        val title = if (senderFirst) message.senders.displayName else message.subject
+                        check(first.text.toString() == title)
+                        check(first.contentDescription == context.getString(R.string.message_list_content_description_unread_prefix, title))
+                        check(row.isSelected)
                         check(first.measuredWidth > first.textSize * 5)
                         if (scale == 1f) check(checkNotNull(first.layout).getEllipsisCount(0) == 0)
                         check(first.bottom <= date.top && first.bottom <= count.top && first.bottom <= clip.top)
