@@ -43,14 +43,7 @@ diff -r "$tmp/menu data" "$HOME/.local/share"
 prefix="$tmp/"'Email $"Suite"`β\'
 built="$tmp/built email"
 export XDG_DATA_HOME="$tmp/empty data" XDG_DATA_DIRS="$prefix/share:/usr/share" MAIL_INSTALL_MARKER="$tmp/launched"
-for version in first updated; do
-    printf '#!/bin/sh\nprintf "%%s\\n" "%s" > "$MAIL_INSTALL_MARKER"\n' "$version" > "$built"
-    chmod +x "$built"
-    "$installer" --prefix "$prefix" --binary "$built"
-    cmp "$built" "$prefix/bin/email"
-    "$prefix/bin/email"
-    test "$(cat "$MAIL_INSTALL_MARKER")" = "$version"
-    rm "$MAIL_INSTALL_MARKER"
+check_menu() {
     desktop-file-validate "$prefix/share/applications/$app.desktop"
     /usr/bin/python3 - "$app" <<'PY'
 import os, sys, time
@@ -58,11 +51,14 @@ from pathlib import Path
 import gi
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gio, Gtk
-app = Gio.DesktopAppInfo.new(sys.argv[1] + ".desktop")
+share = Path(os.environ["XDG_DATA_DIRS"].split(":")[0])
+entry = sys.argv[1] + ".desktop"
+app = Gio.DesktopAppInfo.new(entry)
+assert app and Path(app.get_filename()) == share / "applications" / entry
 theme = Gtk.IconTheme.new()
 theme.set_custom_theme("hicolor")
 icon = theme.lookup_by_gicon(app.get_icon(), 48, 0)
-assert Path(icon.get_filename()) == Path(os.environ["XDG_DATA_DIRS"].split(":")[0]) / (
+assert Path(icon.get_filename()) == share / (
     f"icons/hicolor/48x48/apps/{sys.argv[1]}.png")
 assert icon.load_icon().get_width() == 48
 assert app.launch([], None)
@@ -71,7 +67,17 @@ for _ in range(100):
         break
     time.sleep(.02)
 PY
-    test "$(cat "$MAIL_INSTALL_MARKER")" = "$version"
+    test "$(cat "$MAIL_INSTALL_MARKER")" = "$1: $prefix/bin/email"
+}
+for version in first updated; do
+    printf '#!/bin/sh\nprintf "%%s\\n" "%s: $0" > "$MAIL_INSTALL_MARKER"\n' "$version" > "$built"
+    chmod +x "$built"
+    "$installer" --prefix "$prefix" --binary "$built"
+    cmp "$built" "$prefix/bin/email"
+    "$prefix/bin/email"
+    test "$(cat "$MAIL_INSTALL_MARKER")" = "$version: $prefix/bin/email"
+    rm "$MAIL_INSTALL_MARKER"
+    check_menu "$version"
 done
 # Resolve '..' after non-directory components just like the previous installer.
 "$installer" --prefix "$built/child/../../canonical" --binary "$built"
@@ -86,3 +92,15 @@ if "$installer" --prefix "$prefix" --binary "$built" 2>/dev/null; then
 fi
 test -x "$prefix/bin/email"
 cmp "$built" "$prefix/bin/email"
+
+# After moving the installation, the installed executable can serve as its own source.
+moved="$tmp/moved suite"
+mv "$prefix" "$moved"
+rm "$built" "$MAIL_INSTALL_MARKER"
+test ! -e "$prefix"
+prefix="$moved"
+export XDG_DATA_DIRS="$prefix/share:/usr/share"
+"$installer" --prefix "$prefix" --binary "$prefix/bin/email"
+check_menu updated
+
+sh tests/linux-menu-cache.sh "$installer"

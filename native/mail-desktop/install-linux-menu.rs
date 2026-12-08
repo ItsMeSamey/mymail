@@ -88,6 +88,25 @@ fn write(data: &Path, rel: String, contents: &[u8]) -> io::Result<()> {
     fs::write(path, contents)
 }
 
+fn refresh_icon_cache(theme: &Path) -> io::Result<()> {
+    if !theme.join("icon-theme.cache").try_exists()? { return Ok(()); }
+    // Existing size directories need not change the theme's mtime. Even when it
+    // changes, GTK can compare timestamps at whole-second granularity.
+    for tool in ["gtk-update-icon-cache", "gtk4-update-icon-cache"] {
+        match process::Command::new(tool).args(["--force", "--ignore-theme-index", "--quiet"]).arg(theme).status() {
+            Ok(status) if status.success() => return Ok(()),
+            Err(e) if e.kind() == io::ErrorKind::NotFound => continue,
+            result => {
+                let reason = match result { Ok(status) => status.to_string(), Err(e) => e.to_string() };
+                return Err(io::Error::other(format!(
+                    "icons copied but {tool} failed ({reason}); fix the icon cache and rerun the installer"
+                )));
+            }
+        }
+    }
+    Err(io::Error::other("icons copied but the existing icon cache needs updating; install gtk-update-icon-cache and rerun the installer"))
+}
+
 fn install(binary: Option<PathBuf>, prefix: Option<PathBuf>) -> io::Result<()> {
     let icons = layers(ICON)?;
     let mut launcher = std::borrow::Cow::Borrowed(ENTRY);
@@ -123,6 +142,7 @@ fn install(binary: Option<PathBuf>, prefix: Option<PathBuf>) -> io::Result<()> {
     for (size, png) in icons {
         write(&data, format!("icons/hicolor/{size}x{size}/apps/{APP}.png"), png)?;
     }
+    refresh_icon_cache(&data.join("icons/hicolor"))?;
     write(&data, format!("applications/{APP}.desktop"), launcher.as_bytes())
 }
 

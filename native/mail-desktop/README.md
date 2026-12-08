@@ -47,3 +47,5 @@ target/install-linux-menu --binary /path/to/built/email --prefix "$HOME/.local"
 ```
 
 This writes `bin/email` and the launcher/icons under `share/` within that prefix. For a custom prefix, include its `share` directory in the graphical session’s `XDG_DATA_DIRS` for menu discovery. The launcher points to the installed executable without needing its directory on `PATH`; rerun the installer after moving the prefix. Installation does not open a profile or enable a service.
+
+If the destination already has a hicolor icon cache, the installer needs `gtk-update-icon-cache` or `gtk4-update-icon-cache` to refresh it. No updater is needed otherwise. If the refresh fails, the icons have been copied and `--binary` may already have replaced the executable. Fix the reported problem and rerun the same command; no uninstall is needed.
