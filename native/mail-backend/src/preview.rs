@@ -402,6 +402,43 @@ fn finish(text: Text<'_>, unicode: bool) -> Limited<Text<'_>> {
     Ok(Cow::Owned(out))
 }
 
+/// A preview of decoded mirror content. The host supplies its existing inert HTML
+/// projector, never a WebView, resource loader or second MIME/markup parser.
+#[cfg(feature = "inbox-preview")]
+pub fn inbox_text(
+    text: &str, html: bool, visible_html: impl FnOnce(&str) -> Option<alloc::string::String>,
+) -> Option<alloc::string::String> {
+    use alloc::string::String;
+    fn units(text: &str) -> Option<Vec<u16>> {
+        let mut out = Vec::new();
+        out.try_reserve_exact(text.encode_utf16().count()).ok()?;
+        out.extend(text.encode_utf16());
+        Some(out)
+    }
+    let mut result = if html {
+        let visible = units(&visible_html(text)?)?;
+        finish(prepare(&visible, true).ok()?, true).ok()?.into_owned()
+    } else {
+        let input = units(text)?;
+        let prepared = prepare(&input, true).ok()?;
+        // Plain prose needs no HTML parse. For markup/entities follow the same
+        // prepare → visible text → finish order as the Android extractor.
+        let visible;
+        let prepared = if prepared.iter().any(|&u| u == 60 || u == 38) {
+            visible = units(&visible_html(&String::from_utf16(&prepared).ok()?)?)?;
+            Cow::Borrowed(visible.as_slice())
+        } else { prepared };
+        finish(artifacts(prepared, true).ok()?, true).ok()?.into_owned()
+    };
+    // finish() budgets Java code units; do not display a replacement glyph if
+    // its ellipsis split a valid UTF-8 caller’s final supplementary character.
+    if let [.., 0xd800..=0xdbff, 0x2026] = result.as_slice() {
+        result.truncate(result.len() - 2);
+        result.push(0x2026);
+    }
+    String::from_utf16(&result).ok()
+}
+
 /// Phase 0 prepares plaintext for Jsoup, 1 finishes Jsoup output for plaintext,
 /// and 2 does both operations after Jsoup has parsed a text/html part.
 /// Unchanged output reuses the caller's input without a callback.
@@ -441,6 +478,24 @@ mod tests {
 
     fn units(s: &str) -> Vec<u16> {
         s.encode_utf16().collect()
+    }
+
+    #[cfg(feature = "inbox-preview")]
+    #[test]
+    fn native_inbox_excerpts_share_android_cleanup_without_splitting_a_scalar() {
+        use alloc::string::String;
+        let no_markup = |_: &str| -> Option<String> { panic!("plain text reached renderer") };
+        let reply = "שָׁלוֹם 💌\r\n\r\n> earlier\r\n-- \r\nend";
+        assert_eq!(inbox_text(reply, false, no_markup).as_deref(), Some("שָׁלוֹם 💌"));
+        assert_eq!(inbox_text("-- \r\nsig", false, no_markup).as_deref(), Some(""));
+        let edge = "a".repeat(510) + "💌tail";
+        assert_eq!(inbox_text(&edge, false, no_markup), Some("a".repeat(510) + "…"));
+        let projected = inbox_text("A &amp; B\n-- \nsig", false, |s| {
+            assert_eq!(s, "A &amp; B");
+            Some(String::from("A & B"))
+        });
+        assert_eq!(projected.as_deref(), Some("A & B"));
+        assert_eq!(inbox_text("<p>unprojectable</p>", true, |_| None), None);
     }
 
     #[test]

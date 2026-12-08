@@ -17,6 +17,13 @@ pub(crate) use message_date::header_value as date_header_millis;
 mod multipart_store_tests;
 mod reconcile_lock;
 pub(crate) mod sqlite;
+/// Read-only; caller pins the positively identified Maildir and selected row
+/// for the entire synchronous call. Never takes ownership of its connection.
+pub(crate) unsafe fn maildir_preview_prefix(
+    handle: *mut std::ffi::c_void, id: i64, limit: usize,
+) -> Result<Vec<u8>, String> {
+    unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(c"maildir_bodies", c"body", id, limit)) }
+}
 mod store;
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {

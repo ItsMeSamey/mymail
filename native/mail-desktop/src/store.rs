@@ -10,6 +10,8 @@ mod reader_data;
 pub(crate) use reader_data::{CidPlan, ReaderKind, ReaderPart};
 #[path = "store_authors.rs"]
 mod store_authors;
+#[path = "store_preview.rs"]
+mod store_preview;
 #[path = "store_headers.rs"]
 mod store_headers;
 #[cfg(target_os = "linux")]
@@ -201,17 +203,20 @@ impl Statement<'_> {
             }
         }
     }
-    fn message_row(&self, typed_authors: bool) -> Result<(MessageCursor, MessageRow)> {
+    fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2);
         let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
         };
-        let author = if typed_authors { self.author_at(8)? } else { None };
+        let author = if mirror.is_some() { self.author_at(8)? } else { None };
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
         let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, self.bytes(5)?, date, flag(6), flag(7));
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
+        if mirror == Some(crate::sync::AuthorMirror::Maildir) {
+            meta.preview = self.maildir_preview(id).unwrap_or_default();
+        }
         if self._store.2 & PACKED_TO != 0 {
             meta.recipients = store_headers::inbox_recipients(self.bytes(8)?);
         }
@@ -463,7 +468,8 @@ impl Store {
     fn read_pinned_page(&self, folder: i64, page: PageRequest, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
         -> Result<(MessagePage, i64)>
     {
-        let maildir = matches!(author_pin, Some((_, crate::sync::AuthorMirror::Maildir)));
+        let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
+        let maildir = mirror == Some(crate::sync::AuthorMirror::Maildir);
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -491,7 +497,9 @@ impl Store {
         if author_pin.is_some() {
             sql.push(',');
             sql.push_str(store_authors::FIELDS);
+            if maildir { sql.push_str(store_preview::FIELDS); }
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
+            if maildir { sql.push_str(" LEFT JOIN main.maildir_bodies b ON b.id=m.id"); }
         } else {
             sql.push_str(" FROM messages m");
         }
@@ -512,7 +520,7 @@ impl Store {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; break 'ranges; }
-                let (cursor, row) = stmt.message_row(author_pin.is_some())?;
+                let (cursor, row) = stmt.message_row(mirror)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);

@@ -27,6 +27,8 @@ mod mime_params;
 mod mime_transfer;
 mod mime_words;
 mod preview;
+#[cfg(feature = "inbox-preview")]
+pub use preview::inbox_text as inbox_preview;
 mod reader_css;
 mod server_form;
 mod smtp;
