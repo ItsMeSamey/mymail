@@ -129,7 +129,7 @@ fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[
 }
 
 #[derive(Clone, Copy)]
-enum CharsetField { Header, Body }
+enum CharsetField { Word(WordField), Body }
 
 fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
     let s = match label.to_ascii_lowercase().as_str() {
@@ -142,7 +142,7 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
         "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
             .decode_without_bom_handling_and_without_replacement(data)?
             .into_owned(),
-        label if matches!(field, CharsetField::Body) => {
+        label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Subject)) => {
             let (enc, bytes) = match label {
                 "utf-16" | "utf-16le" | "utf-16be" => {
                     let default = if label == "utf-16le" { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
@@ -192,7 +192,7 @@ fn encoded_word(token: &str, field: WordField) -> Option<String> {
     } else {
         return None;
     };
-    charset(&bytes, label, CharsetField::Header)
+    charset(&bytes, label, CharsetField::Word(field))
 }
 
 fn decode_words(mut remaining: &str, field: WordField) -> String {

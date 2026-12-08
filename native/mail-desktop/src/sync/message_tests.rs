@@ -61,6 +61,41 @@ fn subject_preserves_malformed_words_and_their_separators() {
 }
 
 #[test]
+fn maildir_and_imap_titles_decode_folded_words_but_leave_routing_fields_alone() {
+    let wire = b"Subject: Ticket =?Shift_JIS?Q?=95=F1=8D=90?=\r\n\t=?Big5?B?wWPF6Q==?= done\r\n\
+        From: =?windows-1251?Q?name=0D=0Aline?= <sender@example.invalid>\r\n\r\nbody";
+    let message = parse(wire);
+    assert_eq!(message.subject, "Ticket 報告繁體 done");
+    assert_eq!(message.authors[0].label.as_deref(), Some("=?windows-1251?Q?name=0D=0Aline?="));
+    assert_eq!(super::direct_reply(wire, true).as_deref(), Some("sender@example.invalid"));
+
+    let root = crate::sync::integration_tests::Fixture::new();
+    let mail = root.0.join("mail");
+    for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(mail.join(dir)).unwrap(); }
+    let path = mail.join("new").join("letter");
+    std::fs::write(&path, wire).unwrap();
+    let profile = root.0.join("mirror.db");
+    crate::sync::configure_maildir(&profile, &mail).unwrap();
+    crate::sync::run_pending(&profile).unwrap();
+    let store = crate::store::Store::open(&profile).unwrap();
+    let rows = store.messages(store.folders().unwrap()[0].0).unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].1, message.subject);
+    assert_eq!(std::fs::read(path).unwrap(), wire.as_slice());
+}
+
+#[test]
+fn malformed_subject_words_stay_literal_between_newly_decodable_neighbors() {
+    for bad in ["=?Big5?B?pA==?=", "=?GBK?Q?=Z1?=", "=?EUC-KR?B?x9G?=",
+                "=?Shift_JIS?Q?A=00B?=", "=?unknown?Q?text?="] {
+        let raw = format!("Subject: =?GBK?Q?=D6=D0=CE=C4?=  {bad}   =?EUC-KR?B?vK2/7w==?=\r\n\r\nbody");
+        assert_eq!(parse(raw.as_bytes()).subject, format!("中文  {bad}   서울"));
+    }
+    let subject = parse(b"Subject: =?windows-1251?Q?A=0D=0A=09B?=\r\n\r\nbody").subject;
+    assert_eq!(subject, "AB");
+}
+
+#[test]
 fn subject_reuses_short_plain_text_but_still_filters_and_limits_display() {
     let raw = "Réunion  demain".to_owned();
     let storage = raw.as_ptr();
@@ -238,7 +273,7 @@ fn flowed_import_checks_the_result_against_the_plain_body_limits() {
 }
 
 #[test]
-fn explicit_body_charsets_decode_without_widening_header_word_policy() {
+fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() {
     for (label, wire, expected) in [
         ("Shift_JIS", "k/qWe4zqgsyO6I6G", "日本語の手紙"),
         ("CP932", "+kA=", "ⅰ"),
@@ -263,7 +298,7 @@ fn explicit_body_charsets_decode_without_widening_header_word_policy() {
             Content-Type: text/plain; charset={label}\r\nContent-Transfer-Encoding: base64\r\n\r\n{wire}");
         let message = parse(raw.as_bytes());
         assert_eq!(message.text.as_deref(), Some(expected), "{label}");
-        assert_eq!(message.subject, word);
+        assert_eq!(message.subject, expected, "{label}");
         assert_eq!(message.authors[0].label.as_deref(), Some(word.as_str()));
     }
 }
