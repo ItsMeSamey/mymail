@@ -71,3 +71,62 @@ fn retiring_picker_does_not_consume_a_newer_chooser_or_start_refresh() {
         gtk_widget_destroy(root);
     }
 }
+
+// Use the real registration and writer. Only the existing service response is
+// supplied here: no worker or IPC endpoint is started by these dispatch tests.
+#[test]
+fn choose_never_dispatches_a_withdrawn_registration_or_scans_its_replacement() {
+    for replace_before_request in [true, false] {
+        let f = Fixture::new();
+        let profile = f.path();
+        let source = profile.with_file_name("Maildir");
+        for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+        std::fs::write(source.join("new/pending"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        let replacement = profile.with_extension("replacement");
+        sync::configure_maildir(&replacement, &source).unwrap();
+        let bytes = std::fs::read(&replacement).unwrap();
+        let calls = Cell::new(0);
+        let result = sync::refresh_selected(&profile, Some(&source), |chosen| {
+            assert!(chosen.is_some());
+            if replace_before_request { std::fs::rename(&replacement, &profile).unwrap(); }
+            dispatch(&profile, chosen, None, |_| {
+                calls.set(calls.get() + 1);
+                assert!(!replace_before_request);
+                // The service was absent. While determining that, the selected
+                // file was replaced even though the stored Maildir path matches.
+                std::fs::rename(&replacement, &profile).unwrap();
+                Ok(None)
+            })
+        });
+        let failure = result.expect_err("Choose must reject the replacement");
+        assert!(!failure.maildir_registered); // Never reopen a replacement as this choice.
+        assert_eq!(calls.get(), usize::from(!replace_before_request));
+        assert_eq!(std::fs::read(&profile).unwrap(), bytes);
+    }
+}
+
+#[test]
+fn choose_only_scans_locally_when_no_worker_accepted() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let source = profile.with_file_name("Maildir");
+    for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+    std::fs::write(source.join("new/pending"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+    for reply in [Ok(Some(sync::Outcome::NotConfigured)), Err(std::io::Error::other("reply lost")), Ok(None)] {
+        let absent = matches!(&reply, Ok(None));
+        let ambiguous = reply.is_err();
+        let result = sync::refresh_selected(&profile, Some(&source), |chosen| {
+            assert!(chosen.is_some());
+            dispatch(&profile, chosen, None, |_| reply)
+        });
+        match result {
+            Err(failure) => assert!(ambiguous && failure.maildir_registered && failure.message == "Mail refresh failed: reply lost"),
+            Ok(sync::Outcome::NotConfigured) => assert!(!absent && !ambiguous),
+            Ok(sync::Outcome::Synced { added: 1, updated: 0, removed: 0 }) => assert!(absent),
+            _ => panic!("unexpected Choose outcome"),
+        }
+        let app = App::open(&profile);
+        assert_eq!(app.maildir_first_scan_pending(), !absent);
+        assert_eq!(app.messages.len(), usize::from(absent));
+    }
+}

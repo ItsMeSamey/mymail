@@ -152,36 +152,82 @@ pub(super) fn register(profile: &Path, src: &Path) -> Result<(), String> {
     if !src.is_absolute() {
         return Err("Choose an absolute Maildir path.".into());
     }
-    let published = Db::publish_new(profile, |db| {
-        db.exec(c"BEGIN IMMEDIATE")?;
-        schema::initialize(db)?;
-        let q = db.prepare(c"INSERT INTO mirror(source) VALUES(?)")?;
-        q.bind_blob(1, &path_bytes(src))?;
-        q.row()?;
-        db.exec(c"COMMIT")
-    })?;
+    let published = Db::publish_new(profile, |db| initialize_registration(db, src))?;
     if published {
         Ok(())
     } else {
         already_registered(profile, src)
     }
 }
-fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
-    bound_writer(profile, src, refresh, None)
+fn initialize_registration(db: &Db, src: &Path) -> Result<(), String> {
+    db.exec(c"BEGIN IMMEDIATE")?;
+    schema::initialize(db)?;
+    let q = db.prepare(c"INSERT INTO mirror(source) VALUES(?)")?;
+    q.bind_blob(1, &path_bytes(src))?;
+    q.row()?;
+    db.exec(c"COMMIT")
 }
 
-fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, retry: Option<&FirstMaildirScan>) -> Result<Db, String> {
-    if retry.is_none() && !registration(profile)?.is_some_and(|r| r.source == src) {
+/// The file and canonical Maildir belong to the chooser action. A later local
+/// dispatch must not rediscover a possibly different source at the profile path.
+pub(crate) struct RegisteredMaildir { target: FirstMaildirScan, fresh: bool }
+
+pub(super) fn register_selected(profile: &Path, source: PathBuf) -> Result<RegisteredMaildir, String> {
+    let published = Db::publish_new_with(profile, Arc::new, |db, stage, file| {
+        if !db.matches_selected_file(file, stage) { return Err("Could not verify the new Maildir profile.".into()); }
+        initialize_registration(db, &source)
+    })?;
+    let fresh = published.is_some();
+    let file = match published {
+        Some(staged) => staged,
+        None if fs::symlink_metadata(profile).is_ok_and(|m| m.is_file()) =>
+            Arc::new(fs::File::open(profile).map_err(|_| "Could not open the selected Maildir profile.")?),
+        None => return Err("Could not open the selected Maildir profile as a regular file.".into()),
+    };
+    let receipt = RegisteredMaildir { target: FirstMaildirScan { file, source }, fresh };
+    if !receipt.is_current(profile) { return Err("The profile does not match the selected Maildir.".into()); }
+    Ok(receipt)
+}
+
+impl RegisteredMaildir {
+    pub(crate) fn is_current(&self, profile: &Path) -> bool {
+        let valid = || -> Result<bool, String> {
+            let db = Db::open_readonly(profile)?;
+            if !db.matches_selected_file(&self.target.file, profile) { return Ok(false); }
+            let pin = db.prepare(c"SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='mirror'")?;
+            if !pin.row()? { return Ok(false); }
+            let current = bound_to(&db, &self.target.source)?;
+            Ok((current.version < 3 || (schema::owns_current_schema(&db, current.version)?
+                && super::author_store::matches_table(&db)?)) && db.matches_selected_file(&self.target.file, profile))
+        };
+        valid().unwrap_or(false)
+    }
+
+    pub(crate) fn scan(&self, profile: &Path) -> Result<Outcome, String> {
+        if self.fresh { return retry_first_maildir_scan(profile, &self.target); }
+        let db = bound_writer(profile, &self.target.source, Refresh::Manual, Some(&self.target.file), false)?;
+        scan_and_apply(&db, profile, &self.target.source, Refresh::Manual, None, Some(&self.target.file))
+    }
+}
+
+fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
+    bound_writer(profile, src, refresh, None, false)
+}
+
+fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, file: Option<&fs::File>, pending_only: bool) -> Result<Db, String> {
+    if file.is_none() && !registration(profile)?.is_some_and(|r| r.source == src) {
         return Err("Maildir source does not match this profile.".into());
     }
     let db = Db::open(profile)?;
-    if retry.is_some_and(|t| !db.matches_selected_file(&t.file, profile)) {
+    if file.is_some_and(|f| !db.matches_selected_file(f, profile)) {
         return Err("The selected Maildir profile changed.".into());
     }
     db.exec(c"BEGIN IMMEDIATE")?;
-    if let Some(t) = retry {
-        if !db.matches_selected_file(&t.file, profile) || !registration_snapshot(&db, true)?
-            .is_some_and(|r| r.version == 10 && r.source == src) {
+    if file.is_some_and(|f| !db.matches_selected_file(f, profile)) {
+        return Err("The selected Maildir profile changed.".into());
+    }
+    if pending_only {
+        if !registration_snapshot(&db, true)?.is_some_and(|r| r.version == 10 && r.source == src) {
             return Err("The selected Maildir registration changed.".into());
         }
         return Ok(db);
@@ -239,7 +285,7 @@ pub(crate) unsafe fn first_scan_source(handle: *mut std::ffi::c_void) -> Result<
 }
 
 pub(crate) fn retry_first_maildir_scan(profile: &Path, target: &FirstMaildirScan) -> Result<Outcome, String> {
-    let db = bound_writer(profile, &target.source, Refresh::Manual, Some(target))?;
+    let db = bound_writer(profile, &target.source, Refresh::Manual, Some(&target.file), true)?;
     let pending = db.prepare(c"SELECT first_scan_pending FROM main.mirror WHERE typeof(first_scan_pending)='integer'")?;
     if !pending.row()? { return Err("Maildir registration missing.".into()); }
     match pending.integer(0) {
@@ -250,7 +296,7 @@ pub(crate) fn retry_first_maildir_scan(profile: &Path, target: &FirstMaildirScan
         _ => return Err("Invalid Maildir registration.".into()),
     }
     drop(pending);
-    scan_and_apply(&db, profile, &target.source, Refresh::Manual, None, Some(target))
+    scan_and_apply(&db, profile, &target.source, Refresh::Manual, None, Some(&target.file))
 }
 
 // This token originates only from the reader's pinned row. Keep the original
@@ -287,14 +333,14 @@ pub(super) fn apply_selected(profile: &Path, src: &Path, refresh: Refresh,
 }
 
 fn scan_and_apply(db: &Db, profile: &Path, src: &Path, refresh: Refresh,
-    target: Option<&ManualMaildirTarget>, retry: Option<&FirstMaildirScan>) -> Result<Outcome, String> {
+    target: Option<&ManualMaildirTarget>, file: Option<&fs::File>) -> Result<Outcome, String> {
     let entries =
         maildir::scan(src).map_err(|_| "Could not read the complete Maildir snapshot.")?;
     let selected = target.filter(|t| refresh == Refresh::Manual && t.source == src)
         .and_then(|t| repair::selected_entry(db, profile, t, &entries)
             .map(|entry| (profile, t, entry)));
     let outcome = synchronize(db, &entries, refresh, selected)?;
-    if retry.is_some_and(|target| !db.matches_selected_file(&target.file, profile)) {
+    if file.is_some_and(|f| !db.matches_selected_file(f, profile)) {
         return Err("The selected Maildir profile changed.".into());
     }
     db.exec(c"COMMIT")?;

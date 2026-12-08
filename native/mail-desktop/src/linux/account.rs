@@ -5,7 +5,7 @@ use std::{
     cell::Cell,
     ffi::{c_char, c_void, CStr, OsStr},
     os::unix::ffi::OsStrExt,
-    path::PathBuf,
+    path::{Path, PathBuf},
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -215,12 +215,26 @@ fn run(db: PathBuf, request: Request) -> Result<sync::Outcome, sync::RefreshErro
         Request::Choose(path) => (Some(path), None),
         Request::Sync(target) => (None, target),
     };
-    sync::refresh_selected(&db, source.as_deref(), || {
-        match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
-            Some(outcome) => Ok(outcome),
-            None => sync::run_pending_selected(&db, target.as_ref()),
-        }
+    sync::refresh_selected(&db, source.as_deref(), |chosen| {
+        dispatch(&db, chosen, target.as_ref(), worker::request_sync)
     })
+}
+
+fn dispatch(profile: &Path, chosen: Option<&sync::RegisteredMaildir>, target: Option<&sync::ManualMaildirTarget>,
+    request: impl FnOnce(&Path) -> std::io::Result<Option<sync::Outcome>>,
+) -> Result<sync::Outcome, String> {
+    // The existing service accepts only a profile path. Check the receipt
+    // immediately before requesting its normal watcher rebind and scan.
+    if chosen.is_some_and(|r| !r.is_current(profile)) {
+        return Err("The selected Maildir registration changed.".into());
+    }
+    match request(profile).map_err(|e| format!("Mail refresh failed: {e}"))? {
+        Some(outcome) => Ok(outcome),
+        None => match chosen {
+            Some(receipt) => receipt.scan(profile),
+            None => sync::run_pending_selected(profile, target),
+        },
+    }
 }
 
 // Only the main loop dereferences the Window, after checking that its original

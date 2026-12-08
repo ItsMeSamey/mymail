@@ -2,7 +2,7 @@ use super::{staging, Db};
 
 #[test]
 fn large_prefix_is_exact_and_leaves_the_database_untouched() {
-    let file = staging(&std::env::temp_dir()).unwrap();
+    let file = staging(&std::env::temp_dir()).unwrap().0;
     let writer = Db::open(&file.0).unwrap();
     writer.exec(c"CREATE TABLE mail(raw BLOB)").unwrap();
     let expected: Vec<u8> = (0..=255).cycle().take(64 * 1024 + 1).collect();
@@ -27,7 +27,7 @@ fn large_prefix_is_exact_and_leaves_the_database_untouched() {
 
 #[test]
 fn prefix_handles_empty_short_and_absent_rows() {
-    let file = staging(&std::env::temp_dir()).unwrap();
+    let file = staging(&std::env::temp_dir()).unwrap().0;
     let db = Db::open(&file.0).unwrap();
     db.exec(c"CREATE TABLE mail(raw BLOB); INSERT INTO mail VALUES(x'00ff01'),(x'')")
         .unwrap();

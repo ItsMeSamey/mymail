@@ -612,8 +612,10 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         }
         let other = source.with_file_name("other-maildir");
         for dir in ["new", "cur", "tmp"] { std::fs::create_dir_all(other.join(dir)).unwrap(); }
+        let registered_db = std::fs::read(fixture.path()).unwrap();
         pick(other);
-        assert_eq!(finish().as_deref(), Some("A different application owns this profile."));
+        assert_eq!(finish().as_deref(), Some("The profile does not match the selected Maildir."));
+        assert!(std::fs::read(fixture.path()).unwrap() == registered_db, "refused choice changed the registered profile");
         assert_eq!(crate::sync::source_path(&fixture.path()).unwrap(), Some(source.canonicalize().unwrap()));
         assert_eq!(window.text(CHOOSE), retry);
         SendMessageW(open, 0x00f5, 0, 0); // BM_CLICK retries the already registered source.

@@ -37,7 +37,7 @@ pub(crate) unsafe fn preview_prefix(
     unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(table, column, id, limit)) }
 }
 mod store;
-pub(crate) use store::{capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget};
+pub(crate) use store::{capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)
@@ -70,18 +70,27 @@ pub(crate) struct RefreshError {
 
 /// A rejected picker result cannot authorize reopening whatever database now
 /// occupies the profile path. Retain the registration result across the scan.
-pub(crate) fn refresh_selected<T>(profile: &Path, source: Option<&Path>, scan: impl FnOnce() -> Result<T, String>)
+pub(crate) fn refresh_selected<T>(profile: &Path, source: Option<&Path>, scan: impl FnOnce(Option<&RegisteredMaildir>) -> Result<T, String>)
     -> Result<T, RefreshError>
 {
-    if let Some(source) = source {
-        configure_maildir(profile, source).map_err(|message| RefreshError { message, maildir_registered: false })?;
+    let chosen = source.map(|source| {
+        store::register_selected(profile, maildir_destination(profile, source)?)
+    }).transpose().map_err(|message| RefreshError { message, maildir_registered: false })?;
+    let result = scan(chosen.as_ref());
+    let registered = chosen.as_ref().is_some_and(|r| r.is_current(profile));
+    if chosen.is_some() && !registered && result.is_ok() {
+        return Err(RefreshError { message: "The selected Maildir registration changed.".into(), maildir_registered: false });
     }
-    scan().map_err(|message| RefreshError { message, maildir_registered: source.is_some() })
+    result.map_err(|message| RefreshError { message, maildir_registered: registered })
 }
 
 /// Register the source only after the user selects a Maildir and destination.
 /// The mirror database must live outside that directory so it cannot index itself.
 pub fn configure_maildir(profile: &Path, source: &Path) -> Result<(), String> {
+    store::register(profile, &maildir_destination(profile, source)?)
+}
+
+fn maildir_destination(profile: &Path, source: &Path) -> Result<PathBuf, String> {
     let source = source
         .canonicalize()
         .map_err(|_| "Cannot open the selected Maildir.".to_owned())?;
@@ -128,7 +137,7 @@ pub fn configure_maildir(profile: &Path, source: &Path) -> Result<(), String> {
     {
         return Err("The desktop profile must be outside its Maildir.".to_owned());
     }
-    store::register(profile, &source)
+    Ok(source)
 }
 
 /// Prepare existing *owned* desktop mirror views before opening the read-only

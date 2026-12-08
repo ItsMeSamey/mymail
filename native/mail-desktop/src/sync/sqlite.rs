@@ -108,10 +108,10 @@ impl Drop for Staging {
         let _ = fs::remove_file(&self.0);
     }
 }
-fn staging(dir: &Path) -> Result<Staging> {
+fn staging(dir: &Path) -> Result<(Staging, fs::File)> {
     static NEXT: AtomicU64 = AtomicU64::new(0);
     let mut opts = OpenOptions::new();
-    opts.create_new(true).write(true);
+    opts.create_new(true).read(true).write(true);
     #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
@@ -121,7 +121,7 @@ fn staging(dir: &Path) -> Result<Staging> {
         let n = NEXT.fetch_add(1, Ordering::Relaxed);
         let path = dir.join(format!(".mail-register-{}-{n}", std::process::id()));
         match opts.open(&path) {
-            Ok(_) => return Ok(Staging(path)),
+            Ok(file) => return Ok((Staging(path), file)),
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => continue,
             Err(_) => return Err("Could not create a private mail profile.".into()),
         }
@@ -164,19 +164,29 @@ impl Db {
         profile: &Path,
         initialize: impl FnOnce(&Db) -> Result<()>,
     ) -> Result<bool> {
+        Self::publish_new_with(profile, drop, |db, _, _| initialize(db)).map(|result| result.is_some())
+    }
+
+    // Return the chosen identity only if *this* initialized staging file won publication.
+    // Existing callers drop the creation handle before opening SQLite, as before.
+    pub(super) fn publish_new_with<T>(
+        profile: &Path, hold: impl FnOnce(fs::File) -> T,
+        initialize: impl FnOnce(&Db, &Path, &T) -> Result<()>,
+    ) -> Result<Option<T>> {
         match fs::symlink_metadata(profile) {
-            Ok(_) => return Ok(false),
+            Ok(_) => return Ok(None),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
             Err(_) => return Err("Could not inspect the mail profile.".into()),
         }
-        let stage = staging(profile.parent().unwrap_or(Path::new(".")))?;
+        let (stage, created) = staging(profile.parent().unwrap_or(Path::new(".")))?;
+        let identity = hold(created);
         {
             let db = Db::open(&stage.0)?;
-            initialize(&db)?;
+            initialize(&db, &stage.0, &identity)?;
         }
         match fs::hard_link(&stage.0,profile) {
-            Ok(())=>Ok(true),
-            Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>Ok(false),
+            Ok(())=>Ok(Some(identity)),
+            Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>Ok(None),
             Err(_)=>Err("Could not publish the mail profile; a filesystem supporting hard links is required.".into()),
         }
     }

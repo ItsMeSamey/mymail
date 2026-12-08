@@ -65,19 +65,76 @@ fn refresh(profile:&Path, request:Request) -> Reply {
         Request::Retry(_) => (Kind::Retry, None),
         Request::Refresh(_) => (Kind::Refresh, None),
     };
-    let result = sync::refresh_selected(profile, source, || {
-        let result = match &request {
-            Request::Choose(_) => sync::run_pending(profile),
-            Request::Retry(target) => sync::retry_first_maildir_scan(profile, target),
-            Request::Refresh(target) => sync::run_pending_selected(profile, target.as_ref()),
-        };
-        // Rebind an already enabled watcher after registration even if the initial scan failed.
-        let wake_failed = source.is_some() && service::wake(profile).is_err();
-        let outcome = result?;
-        if matches!(outcome, Outcome::NotConfigured) { return Err("Choose a mail source first.".into()); }
-        if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
-        if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
-        else { Ok(Some("More messages are available. Refresh to continue.".into())) }
-    });
+    let result = sync::refresh_selected(profile, source, |chosen| scan(profile, &request, chosen, service::wake));
     Reply { kind, result }
+}
+
+fn scan(profile: &Path, request: &Request, chosen: Option<&sync::RegisteredMaildir>,
+    wake: impl FnOnce(&Path) -> Result<(), String>) -> Result<Option<String>, String> {
+    let (outcome, wake_failed) = match request {
+        Request::Choose(_) => {
+            let chosen = chosen.ok_or("No selected Maildir registration.")?;
+            let result = chosen.scan(profile);
+            // Even a failed first scan should rebind an already-enabled watcher,
+            // but never ask it to wake for a registration that replaced this one.
+            let wake_failed = chosen.is_current(profile) && wake(profile).is_err();
+            (result?, wake_failed)
+        }
+        Request::Retry(target) => (sync::retry_first_maildir_scan(profile, target)?, false),
+        Request::Refresh(target) => (sync::run_pending_selected(profile, target.as_ref())?, false),
+    };
+    if matches!(outcome, Outcome::NotConfigured) { return Err("Choose a mail source first.".into()); }
+    if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
+    if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
+    else { Ok(Some("More messages are available. Refresh to continue.".into())) }
+}
+
+#[cfg(test)]
+#[test]
+fn choosing_rebinds_only_the_registered_maildir_and_keeps_primary_scan_errors() {
+    use crate::tests::{Fixture, LINKED_MAILDIR_MESSAGE};
+    use std::{cell::Cell, ffi::CString, fs};
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let original = profile.with_file_name("selected");
+    let replacement = profile.with_file_name("other");
+    let other_db = profile.with_file_name("other.db");
+    for path in [&original, &replacement] {
+        for part in ["cur", "new", "tmp"] { fs::create_dir_all(path.join(part)).unwrap(); }
+    }
+    let request = Request::Choose(original.clone());
+    let wakes = Cell::new(0);
+    let wake = |path: &Path| {
+        assert_eq!(path, profile.as_path());
+        wakes.set(wakes.get() + 1);
+        Err("Synthetic watcher failure".into())
+    };
+    for file in ["new/same", "cur/same!2,S"] { fs::write(original.join(file), LINKED_MAILDIR_MESSAGE).unwrap(); }
+    let choose = || sync::refresh_selected(&profile, Some(&original), |chosen| scan(&profile, &request, chosen, wake));
+    let failed = choose().unwrap_err();
+    assert!(failed.maildir_registered);
+    assert_eq!(failed.message, "Could not read the complete Maildir snapshot.");
+    assert_eq!(wakes.get(), 1);
+
+    fs::remove_file(original.join("cur/same!2,S")).unwrap();
+    let note = choose().unwrap_or_else(|e| panic!("{}", e.message));
+    assert_eq!(note.as_deref(), Some("Background sync needs attention."));
+    assert_eq!(wakes.get(), 2);
+
+    sync::configure_maildir(&other_db, &replacement).unwrap();
+    fs::write(replacement.join("new/foreign"), b"Subject: Not the chosen Maildir\r\n\r\nReplacement body.").unwrap();
+    let stale = sync::refresh_selected(&profile, Some(&original), |chosen| {
+        // The selected registration just committed. A different live binding
+        // now occupies the same profile before the normal Windows scan runs.
+        fixture.exec(&CString::new(format!(
+            "ATTACH DATABASE '{}' AS other; UPDATE main.mirror SET source=(SELECT source FROM other.mirror),
+             first_scan_pending=1; DETACH DATABASE other;", other_db.to_str().unwrap().replace("'", "''")
+        )).unwrap());
+        scan(&profile, &request, chosen, wake)
+    }).unwrap_err();
+    assert!(!stale.maildir_registered);
+    assert_eq!(wakes.get(), 2, "no service request for a replacement");
+    let current = crate::App::open(&profile);
+    assert!(current.maildir_first_scan_pending());
+    assert!(!current.messages.iter().any(|row| row.1 == "Not the chosen Maildir"));
 }
