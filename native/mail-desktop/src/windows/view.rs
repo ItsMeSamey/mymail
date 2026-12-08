@@ -51,6 +51,9 @@ pub(super) enum Modal {
     Drafts(std::path::PathBuf),
 }
 const CB_GETCURSEL: u32 = 0x147;
+const CB_SETCURSEL: u32 = 0x14e;
+const CB_GETTOPINDEX: u32 = 0x15b;
+const CB_SETTOPINDEX: u32 = 0x15c;
 const LB_GETCOUNT: u32 = 0x018b;
 const POPUP: u32 = 0x10;
 const DISABLED: u32 = 3;
@@ -388,6 +391,12 @@ impl View {
         if labels == self.labels {
             return;
         }
+        let rail = self.folders.rail();
+        let chooser = self.folders.chooser();
+        let positions = (self.labels.folder_names != labels.folder_names && self.app.folders.iter()
+            .any(|r| r.display_name(&self.labels.folder_names) != r.display_name(&labels.folder_names)))
+            .then(|| (SendMessageW(rail, LB_GETTOPINDEX, 0, 0), SendMessageW(chooser, CB_GETTOPINDEX, 0, 0),
+                SendMessageW(chooser, CB_GETCURSEL, 0, 0)));
         self.labels = labels;
         self.label_source_button();
         self.painted_header = None;
@@ -400,6 +409,18 @@ impl View {
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
         relabel_menus(self.root, self.mail, self.menu, &self.labels);
+        if let Some((top, chooser_top, browsed)) = positions {
+            match self.refresh_folders() {
+                Ok(()) => {
+                    // The combo can have a browsed position that hasn't committed
+                    // a folder switch. Replacing captions is not an activation.
+                    if browsed >= 0 { SendMessageW(chooser, CB_SETCURSEL, browsed as usize, 0); }
+                    if chooser_top >= 0 { SendMessageW(chooser, CB_SETTOPINDEX, chooser_top as usize, 0); }
+                    if top >= 0 { SendMessageW(rail, LB_SETTOPINDEX, top as usize, 0); }
+                }
+                Err(e) => self.error = Some(e),
+            }
+        }
         // Preserve both the highlighted row (which can differ from the open
         // message) and the scroll anchor while replacing native accessible names.
         let selected = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
@@ -425,7 +446,7 @@ impl View {
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         feed_input::unbind(self.folders.rail());
-        self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id)))?;
+        self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id, &self.labels.folder_names)))?;
         feed_input::bind(self.folders.rail())
     }
     unsafe fn refresh_dates(&self) -> Result<(), String> {

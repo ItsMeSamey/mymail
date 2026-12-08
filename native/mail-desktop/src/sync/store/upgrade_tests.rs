@@ -74,6 +74,7 @@ fn owned_v1_upgrades_once_and_preserves_the_readable_body_and_ids() {
     assert_eq!(f.sync(), (1, 0, 0));
     downgrade(&f.profile);
     let (reader, folder) = inbox(&f.profile);
+    assert_eq!(reader.folder_list().unwrap().0[0].display_name(&crate::catalog::FolderNames::from_ids(&["fr"])), "Boîte de réception");
     let id = reader.messages(folder).unwrap()[0].0;
     let part = part_for(&f.profile, id);
     assert!(reader.read_scene(folder, id).is_err());

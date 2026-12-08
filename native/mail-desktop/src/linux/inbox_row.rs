@@ -220,7 +220,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             assert!(!name.is_null());
             CStr::from_ptr(name)
         };
-        let check_folder = |expected_icon: &CStr| {
+        let check_folder = |index: i32, name: &CStr, expected_icon: &CStr| {
             #[repr(C)]
             struct TreeIter { stamp: i32, slots: [Widget; 3] }
             unsafe extern "C" {
@@ -228,11 +228,10 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
                 fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
                 fn gtk_widget_get_tooltip_text(widget: Widget) -> *mut c_char;
                 fn gtk_combo_box_get_model(combo: Widget) -> Widget;
-                fn gtk_tree_model_get_iter_first(model: Widget, iter: *mut TreeIter) -> i32;
+                fn gtk_tree_model_iter_nth_child(model: Widget, iter: *mut TreeIter, parent: *const TreeIter, n: i32) -> i32;
                 fn gtk_tree_model_get(model: Widget, iter: *const TreeIter, ...);
             }
-            let row = gtk_list_box_get_row_at_index(window.folders.rail(), 0);
-            let name = c"Boîte & 📨";
+            let row = gtk_list_box_get_row_at_index(window.folders.rail(), index);
             assert_eq!(spoken(row), name);
             let tooltip = gtk_widget_get_tooltip_text(row);
             assert!(!tooltip.is_null());
@@ -244,7 +243,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             assert_eq!(CStr::from_ptr(icon), expected_icon);
             let model = gtk_combo_box_get_model(window.folders.chooser());
             let mut iter = std::mem::MaybeUninit::uninit();
-            assert_ne!(gtk_tree_model_get_iter_first(model, iter.as_mut_ptr()), 0);
+            assert_ne!(gtk_tree_model_iter_nth_child(model, iter.as_mut_ptr(), ptr::null(), index), 0);
             let (mut label, mut chooser_icon) = (ptr::null_mut::<c_char>(), ptr::null_mut::<c_char>());
             gtk_tree_model_get(model, iter.as_ptr(), 0i32, &mut label as *mut *mut c_char,
                 1i32, &mut chooser_icon as *mut *mut c_char, -1i32);
@@ -254,7 +253,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             g_free(label.cast());
             g_free(chooser_icon.cast());
         };
-        check_folder(c"smallthingz-mail-inbox-symbolic");
+        check_folder(0, c"Boîte & 📨", c"smallthingz-mail-inbox-symbolic");
         let fallback = smallthingz_native_ui::mail::draft_labels::DraftLabel::NoSubject.label(&["fr"]);
         assert_ne!(fallback, "(No subject)");
         assert_eq!(spoken(first).to_bytes(), fallback.as_bytes());
@@ -312,7 +311,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         f.exec(c"PRAGMA busy_timeout=5000; UPDATE folders SET type='sent' WHERE id=1");
         window.refresh_loaded();
         assert_eq!(window.app.borrow().folder_id, Some(1));
-        check_folder(c"smallthingz-mail-sent-symbolic");
+        check_folder(0, c"Boîte & 📨", c"smallthingz-mail-sent-symbolic");
 
         // Move the keyboard cursor off the open reader. An arrival changes both row indices.
         let by_id = |id| {
@@ -339,6 +338,42 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         window.refresh_loaded();
         assert_eq!(gtk_list_box_get_selected_row(feed), by_id(12));
         assert_eq!(window.app.borrow().message_id, Some(12));
+
+        // Android owns one local Outbox. The account's ordinary folder can
+        // literally be named the same as its localized caption. Neither glyph
+        // nor activation can be keyed by display text.
+        f.exec(c"PRAGMA busy_timeout=5000; ALTER TABLE folders ADD COLUMN local_only INTEGER;
+            INSERT INTO folders(id,name,server_id,visible,type,local_only) VALUES
+            (42,'K9MAIL_INTERNAL_OUTBOX',NULL,1,'outbox',1),
+            (57,'Boîte d’envoi','remote-copy',1,'regular',0);");
+        window.refresh_loaded();
+        for (id, raw, glyph) in [
+            (42, "K9MAIL_INTERNAL_OUTBOX", c"smallthingz-mail-outbox-symbolic"),
+            (57, "Boîte d’envoi", c"smallthingz-mail-folder-symbolic"),
+            (42, "K9MAIL_INTERNAL_OUTBOX", c"smallthingz-mail-outbox-symbolic"),
+        ] {
+            let index = window.app.borrow().folders.iter().position(|row| row.id == id && row.name == raw).unwrap() as i32;
+            window.choose_folder(index, true);
+            let name = c"Boîte d’envoi";
+            check_folder(index, name, glyph);
+            assert_eq!(window.app.borrow().folder_id, Some(id));
+            assert_eq!(gtk_list_box_get_row_at_index(window.folders.rail(), index), gtk_list_box_get_selected_row(window.folders.rail()));
+            assert_eq!(gtk_combo_box_get_active(window.folders.chooser()), index);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.folder_title)), name);
+            assert_eq!(spoken(window.folder_title), name);
+        }
+        // The synthetic Maildir mirror, unlike an account's similarly named
+        // folder, owns its one Inbox. Full publication must use the same caption.
+        let mirror = f.path().with_file_name("mirror.db");
+        let source = f.path().with_file_name("maildir");
+        for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+        crate::sync::configure_maildir(&mirror, &source).unwrap();
+        std::fs::rename(mirror, f.path()).unwrap();
+        window.refresh_loaded();
+        let inbox = c"Boîte de réception";
+        check_folder(0, inbox, c"smallthingz-mail-inbox-symbolic");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.folder_title)), inbox);
+        assert_eq!(spoken(window.folder_title), inbox);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

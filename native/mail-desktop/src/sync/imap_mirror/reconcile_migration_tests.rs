@@ -78,6 +78,8 @@ fn matched_snapshot_upgrades_v1_without_rewriting_payload_or_changing_reader_ide
     let tmp = Fixture::new();
     let profile = tmp.0.join("old.sqlite");
     let mailbox = seed_v1(&profile);
+    let folders = Store::open(&profile).unwrap().folder_list().unwrap().0;
+    assert_eq!(folders[0].display_name(&crate::catalog::FolderNames::from_ids(&["fr"])), "Boîte de réception");
     for (epoch, flags, done, should_succeed, version, overrides) in [
         (7, "\\Seen", "NO failed", false, 1, 0),
         (8, "", "", true, 1, 0),

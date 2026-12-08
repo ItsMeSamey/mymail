@@ -1,6 +1,6 @@
 # Email for desktop
 
-Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed. The desktop build reads sender-copy and outgoing-list captions from the shared Mail XML catalogs in the UI dependency resolved by Cargo, including when using a vendored dependency. It does not download a separate catalog.
+Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed. The desktop build reads the sender-copy, outgoing-list and folder captions from the shared Mail XML catalogs in the UI dependency resolved by Cargo, including when using a vendored dependency. It does not download a separate catalog.
 
 ```sh
 cargo build --locked --release
@@ -33,7 +33,7 @@ email --profile ./desktop.db
 
 If the initial Maildir scan fails after registration, reopen the profile and choose **Retry**. Mail remembers which registration is pending. A successful scan, even of an empty Maildir, clears Retry. New mirrors use format 10 to record this state; Mail does not guess it for older mirrors based on their message count.
 
-Maildir refresh reads local mail; it doesn't sign in to a provider, send messages or import credentials. Opening an existing Mail database in the reader doesn't convert it.
+Maildir refresh reads local mail; it doesn't sign in to a provider, send messages or import credentials. Opening an existing Mail database in the reader doesn't convert it. The folder rail and compact chooser use the system language for a registered mirror’s Inbox and an identifiable local Outbox. Other account folders keep their stored names. Two folders with the same caption remain separately selectable.
 
 For an IMAP server that already admits this desktop client with a verified TLS PREAUTH greeting, register one mailbox using `--imap HOST PORT LABEL MAILBOX` with a **new** desktop profile and run `--sync`. Each request does bounded work and reports if another pass is needed. It checks remote flags and expunges for previously mirrored UIDs without writing to the server. Ordinary password/OAuth sign-in and sending aren't implemented by this adapter.
 

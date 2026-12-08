@@ -14,7 +14,7 @@ mod schema;
 #[cfg(test)]
 mod tests;
 
-const APPLICATION_ID: i64 = 0x534d444d;
+pub(super) const APPLICATION_ID: i64 = 0x534d444d;
 #[cfg(unix)]
 fn path_bytes(path: &Path) -> Vec<u8> {
     use std::os::unix::ffi::OsStrExt;
@@ -66,9 +66,19 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
     // On explicit reader capture, validate the schema before referencing mirror.
     // Limit its native path to 64 KiB (also covers Win32 extended-length UTF-16).
     let version_id = version.integer(0);
-    let query = if selected_reader {
-        if version_id < 4 || !schema::owns_current_schema(db, version_id)?
-            || !super::author_store::matches_table(db)? { return Ok(None); }
+    if selected_reader && (version_id < 4 || !schema::owns_current_schema(db, version_id)?
+        || !super::author_store::matches_table(db)?) { return Ok(None); }
+    registration_row(db, version_id, selected_reader)
+}
+
+pub(super) fn owns_folder_inbox(db: &Db) -> Result<bool, String> {
+    let version = db.prepare(c"PRAGMA user_version")?;
+    if !version.row()? || !schema::owns_folder_registration(db, version.integer(0))? { return Ok(false); }
+    Ok(registration_row(db, version.integer(0), true)?.is_some_and(|r| !r.source.as_os_str().as_encoded_bytes().contains(&0)))
+}
+
+fn registration_row(db: &Db, version_id: i64, bounded: bool) -> Result<Option<Registration>, String> {
+    let query = if bounded {
         db.prepare(c"SELECT CASE WHEN typeof(source)='blob' THEN
             CASE WHEN length(source)<=65536 THEN source END END, typeof(source)='blob' FROM mirror")?
     } else {

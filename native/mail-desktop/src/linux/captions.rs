@@ -1,5 +1,5 @@
 //! Resolve the process's ordered GTK language preferences once at startup.
-use crate::catalog::append_preference;
+use crate::catalog::{append_preference, FolderNames};
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
@@ -16,6 +16,11 @@ pub(super) fn catalogs() -> &'static [&'static str] {
     static IDS: OnceLock<Box<[&str]>> = OnceLock::new();
 
     IDS.get_or_init(|| NAMES.get_or_init(locale_names).iter().map(String::as_str).collect())
+}
+
+pub(super) fn folder_names() -> &'static FolderNames {
+    static FOLDERS: OnceLock<FolderNames> = OnceLock::new();
+    FOLDERS.get_or_init(|| FolderNames::from_ids(catalogs()))
 }
 
 fn locale_names() -> Box<[String]> {

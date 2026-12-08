@@ -266,7 +266,8 @@ impl Window {
             self.publishing.set(true);
             {
                 let a = self.app.borrow();
-                let current = self.folders.set_rows(a.folders.iter().map(|row| row.item(a.folder_id)));
+                let names = captions::folder_names();
+                let current = self.folders.set_rows(a.folders.iter().map(|row| row.item(a.folder_id, names)));
                 self.bind_folder(current);
             }
             self.publishing.set(false);
@@ -277,7 +278,7 @@ impl Window {
         unsafe {
             let a = self.app.borrow();
             self.bind_folder(a.folders.iter().enumerate().find_map(|(i, row)|
-                (Some(row.id) == a.folder_id).then(|| (i as i32, row.name.as_str()))));
+                (Some(row.id) == a.folder_id).then(|| (i as i32, row.display_name(captions::folder_names())))));
         }
     }
     unsafe fn bind_folder(&self, current: Option<(i32, &str)>) {

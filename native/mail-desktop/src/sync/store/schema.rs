@@ -85,6 +85,15 @@ fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<boo
     Ok(!schema.row()?)
 }
 
+/// Folder labels depend only on the original folder view and registration.
+pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, String> {
+    let mirror = match version { 1..=9 => MIRROR, 10 => MIRROR_V10, _ => return Ok(false) };
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE
+        (type='view' AND name='folders') OR (type='table' AND name='mirror') ORDER BY name")?;
+    Ok(q.row()? && q.key_order(0, FOLDERS.to_bytes())?.is_eq()
+        && q.row()? && q.key_order(0, mirror.to_bytes())?.is_eq())
+}
+
 /// Verify every Maildir-owned object. The caller separately verifies the
 /// shared mail_authors table through the canonical author-store validator.
 pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String> {

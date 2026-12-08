@@ -3,6 +3,8 @@ use crate::{tests::Fixture, App};
 use mail_backend::folder_roles::Role;
 use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph as Glyph;
 
+fn labels() -> crate::catalog::FolderNames { crate::catalog::FolderNames::from_ids(&["fr"]) }
+
 #[test]
 fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
     let f = Fixture::new();
@@ -26,16 +28,16 @@ fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
     ] {
         app.select_folder(id);
         let row = app.folders.iter().find(|r| r.id == id).unwrap();
-        let item = row.item(app.folder_id);
+        let item = row.item(app.folder_id, &labels());
         assert_eq!((item.label, row.role, item.glyph, item.selected), (name, role, glyph, true));
-        assert!(!row.item(None).selected);
+        assert!(!row.item(None, &labels()).selected);
     }
     app.select_folder(3);
     f.exec(c"UPDATE folders SET type='archive' WHERE id=3");
     app.reload();
     let row = app.folders.iter().find(|r| r.id == 3).unwrap();
     assert_eq!(app.folder_id, Some(3));
-    assert_eq!((row.item(app.folder_id).glyph, row.name.as_str()), (Glyph::Archive, "Sent"));
+    assert_eq!((row.item(app.folder_id, &labels()).glyph, row.name.as_str()), (Glyph::Archive, "Sent"));
 }
 
 #[test]
@@ -44,7 +46,7 @@ fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
     crate::sync::configure_imap(&f.path(), "example.invalid", 993, "synthetic", "Deleted Items").unwrap();
     let first = || Store::open(&f.path()).unwrap().folder_list().unwrap().0.remove(0);
     let row = first();
-    assert_eq!((row.role, row.item(None).glyph), (None, Glyph::Trash));
+    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Trash));
     f.exec(c"UPDATE remote SET mailbox='inBoX'");
     assert_eq!(first().role, Some(Role::Inbox));
     f.exec(c"UPDATE remote SET mailbox='Deleted Items'; PRAGMA application_id=0");
@@ -55,7 +57,7 @@ fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
     f.exec(c"DROP VIEW folders;
         CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible FROM remote");
     let row = first();
-    assert_eq!((row.role, row.item(None).glyph), (None, Glyph::Trash));
+    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Trash));
 }
 
 #[test]
@@ -76,11 +78,11 @@ fn a_conflicting_server_name_does_not_open_trash_as_the_inbox() {
     assert_eq!(ids(&app), [3,4,1,2]);
     assert_eq!(app.folder_id, Some(3));
     assert_eq!(app.messages[0].0, 41);
-    assert_eq!(app.folders[0].item(app.folder_id).glyph, Glyph::Inbox);
+    assert_eq!(app.folders[0].item(app.folder_id, &labels()).glyph, Glyph::Inbox);
     assert!(app.select_folder(1));
     app.reload();
     assert_eq!(app.folder_id, Some(1));
-    assert_eq!(app.folders[2].item(app.folder_id).glyph, Glyph::Trash);
+    assert_eq!(app.folders[2].item(app.folder_id, &labels()).glyph, Glyph::Trash);
 
     f.exec(c"UPDATE folders SET visible=0 WHERE id IN (1,3)");
     app.reload();
@@ -173,4 +175,82 @@ fn malformed_folder_names_remain_visible_with_bounded_titles() {
     }
     let position = |id| rows.iter().position(|row| row.id == id).unwrap();
     assert!(position(5) < position(4)); // A missing name sorts before an empty name.
+}
+
+#[test]
+fn stock_outbox_name_requires_its_local_flag_and_unambiguous_physical_owner() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only;
+        UPDATE folders SET local_only=0;
+        INSERT INTO folders(id,name,server_id,visible,type,local_only) VALUES
+            (-9223372036854775808,'Queue importée','retained-server-id',1,'outbox',1),
+            (3,'Réception personnalisée','INBOX',1,'inbox',0),
+            (4,'Draft chosen elsewhere',NULL,1,'drafts',1),(5,'Old sent',NULL,1,'sent',1),
+            (6,'Archive imported',NULL,1,'trash',1),(7,'Boîte d’envoi',NULL,1,'regular',1)");
+    let store = Store::open(&f.path()).unwrap();
+    let label = |id| {
+        let rows = store.folder_list().unwrap().0;
+        let row = rows.iter().find(|r| r.id == id).unwrap();
+        (row.display_name(&labels()).to_owned(), row.item(Some(id), &labels()).glyph)
+    };
+    assert_eq!(label(i64::MIN), ("Boîte d’envoi".into(), Glyph::Outbox));
+    for (id, raw) in [(3,"Réception personnalisée"), (4,"Draft chosen elsewhere"), (5,"Old sent"), (6,"Archive imported"), (7,"Boîte d’envoi")] {
+        assert_eq!(label(id).0, raw);
+    }
+    f.exec(c"UPDATE folders SET id=0 WHERE type='outbox'");
+    assert_eq!(label(0).0, "Boîte d’envoi");
+    f.exec(c"INSERT INTO folders(id,name,visible,type,local_only) VALUES(8,'Hidden remote queue',0,'outbox',0)");
+    assert_eq!(label(0).0, "Queue importée"); // Owner lookup is not visibility-filtered.
+    f.exec(c"DELETE FROM folders WHERE id=8; UPDATE folders SET local_only=NULL WHERE id=0");
+    assert_eq!(label(0).0, "Queue importée");
+    for sql in [c"UPDATE folders SET local_only=0 WHERE id=0", c"UPDATE folders SET local_only='1junk' WHERE id=0",
+        c"UPDATE folders SET local_only=1,type='OUTBOX' WHERE id=0", c"UPDATE folders SET id=-1,type='outbox' WHERE id=0"] {
+        f.exec(sql);
+        // -1 is OutboxFolderStorage's not-found sentinel, not the row chosen by the drawer.
+        let row = store.folder_list().unwrap().0.into_iter().find(|r| r.name == "Queue importée").unwrap();
+        assert_eq!(row.display_name(&labels()), row.name);
+    }
+    f.exec(c"UPDATE folders SET id=9 WHERE id=-1; ALTER TABLE folders RENAME TO original;
+        CREATE VIEW folders AS SELECT * FROM original");
+    assert_eq!(label(9).0, "Queue importée"); // A lookalike foreign view is not Android's owner.
+}
+
+#[test]
+fn intrinsic_imap_inbox_uses_its_registration_not_just_view_or_mailbox_spelling() {
+    let f = Fixture::new();
+    crate::sync::configure_imap(&f.path(), "example.invalid", 993, "account", "inBoX").unwrap();
+    let store = Store::open(&f.path()).unwrap();
+    let first = || store.folder_list().unwrap().0.remove(0);
+    assert_eq!(first().display_name(&labels()), "Boîte de réception");
+    assert_eq!(first().name, "inBoX");
+    f.exec(c"ALTER TABLE imap_messages ADD COLUMN custom_payload INTEGER"); // No copied MIME/body schema dependency.
+    assert_eq!(first().item(None, &labels()).label, "Boîte de réception");
+    f.exec(c"UPDATE remote SET mailbox='Sent'");
+    assert_eq!(first().display_name(&labels()), "Sent");
+    f.exec(c"UPDATE remote SET mailbox='inBoX',host='not a host'");
+    assert_eq!(first().display_name(&labels()), "inBoX");
+    f.exec(c"UPDATE remote SET host='example.invalid'; PRAGMA user_version=100");
+    assert_eq!(first().display_name(&labels()), "inBoX");
+    f.exec(c"PRAGMA user_version=1; ALTER TABLE remote ADD COLUMN custom INTEGER");
+    assert_eq!(first().display_name(&labels()), "inBoX");
+}
+
+#[test]
+fn intrinsic_maildir_inbox_is_read_only_offline_and_legacy_bad_registration_falls_back() {
+    let f = Fixture::new();
+    let source = f.path().with_file_name("local-source");
+    for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+    crate::sync::configure_maildir(&f.path(), &source).unwrap();
+    std::fs::remove_dir_all(&source).unwrap();
+    let store = Store::open(&f.path()).unwrap();
+    let first = || store.folder_list().unwrap().0.remove(0);
+    assert_eq!(first().name, "Inbox");
+    assert_eq!(first().display_name(&labels()), "Boîte de réception");
+    f.exec(c"ALTER TABLE mirror DROP COLUMN first_scan_pending; PRAGMA user_version=1; DROP TABLE mail_authors");
+    assert_eq!(first().item(Some(1), &labels()).label, "Boîte de réception");
+    f.exec(c"INSERT INTO mirror SELECT source FROM mirror");
+    assert_eq!(first().display_name(&labels()), "Inbox");
+    f.exec(c"DELETE FROM mirror WHERE rowid=2; UPDATE mirror SET source=x'01'");
+    assert_eq!(first().display_name(&labels()), "Inbox");
 }

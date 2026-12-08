@@ -15,6 +15,7 @@ unsafe extern "system" {
 #[derive(PartialEq, Eq)]
 pub(super) struct Catalogs {
     pane: [&'static str; PaneLabel::ALL.len()],
+    pub(super) folder_names: crate::catalog::FolderNames,
     storage: &'static str,
     pub(super) compose: &'static str,
     pub(super) sender_copy: [&'static str; 2],
@@ -101,6 +102,7 @@ impl Catalogs {
         use smallthingz_native_ui::mail::{draft_labels::DraftLabel, storage_labels::StorageLabel};
         Self {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
+            folder_names: crate::catalog::FolderNames::from_ids(ids),
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
             sender_copy: [crate::reader_envelope::SenderCopy::Address, crate::reader_envelope::SenderCopy::NameAndAddress]

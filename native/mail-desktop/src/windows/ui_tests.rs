@@ -750,22 +750,28 @@ fn explicit_current_folder_activation_resets_the_page_once() {
 
 #[test]
 fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
+    use super::locale::Catalogs;
     use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph;
     let fixture = Fixture::new();
     fixture.populate();
-    fixture.exec(c"INSERT INTO folders VALUES(3,'بحث & 📨','first',1,'trash'),
-        (4,'بحث & 📨','second',1,'regular');
+    fixture.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        INSERT INTO folders VALUES(3,'بحث & 📨','first',1,'trash',0),
+            (4,'بحث & 📨','second',1,'regular',0), (5,'Private queue',NULL,1,'outbox',1),
+            (6,'Boîte d’envoi','remote',1,'regular',0);
         INSERT INTO messages VALUES(30,3,'First duplicate',0,0,1700000000,NULL,NULL),
-        (40,4,'Second duplicate',0,0,1700000000,NULL,NULL);");
+        (40,4,'Second duplicate',0,0,1700000000,NULL,NULL),
+            (50,5,'Queued locally',0,0,1700000000,NULL,NULL), (60,6,'Remote folder',0,0,1700000000,NULL,NULL);");
     let app = App::open(&fixture.path());
     let first = app.folders.iter().position(|r| r.id == 3).unwrap();
     let second = app.folders.iter().position(|r| r.id == 4).unwrap();
+    let local = app.folders.iter().position(|r| r.id == 5).unwrap();
+    let remote = app.folders.iter().position(|r| r.id == 6).unwrap();
     unsafe {
         let window = Window::new(app);
         let rail = window.item(RAIL);
         let chooser = window.item(FOLDERS);
-        let expected = wide("بحث & 📨");
-        for (index, glyph) in [(first, MailFolderGlyph::Trash), (second, MailFolderGlyph::Folder)] {
+        let assert_labels = |index, glyph, label: &str| {
+            let expected = wide(label);
             assert_eq!(SendMessageW(rail, 0x199, index, 0), glyph as isize); // LB_GETITEMDATA
             for (hwnd, length, text) in [(rail, 0x18a, 0x189), (chooser, 0x149, 0x148)] {
                 let n = SendMessageW(hwnd, length, index, 0);
@@ -774,7 +780,9 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
                 assert_eq!(SendMessageW(hwnd, text, index, copied.as_mut_ptr() as isize), n);
                 assert_eq!(copied, expected);
             }
-        }
+        };
+        assert_labels(first, MailFolderGlyph::Trash, "بحث & 📨");
+        assert_labels(second, MailFolderGlyph::Folder, "بحث & 📨");
         for (index, from, id, set, notify, subject) in [
             (second, chooser, FOLDERS, 0x14e, 9, "Second duplicate"),
             (first, rail, RAIL, LB_SETCURSEL, LBN_SELCHANGE, "First duplicate"),
@@ -791,6 +799,43 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
             assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), n);
             assert!(String::from_utf16(&name[..n as usize]).unwrap().contains(subject));
         }
+        let language = |id| window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&[id]));
+        let choose = |index| {
+            SendMessageW(chooser, 0x14e, index, 0);
+            SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (9 << 16), chooser);
+        };
+        language("en");
+        choose(local);
+        assert_labels(local, MailFolderGlyph::Outbox, "Outbox");
+        assert_eq!(window.text(FOLDERS), "Outbox");
+        language("fr");
+        assert_labels(local, MailFolderGlyph::Outbox, "Boîte d’envoi");
+        assert_labels(remote, MailFolderGlyph::Folder, "Boîte d’envoi");
+        assert_eq!(window.text(FOLDERS), "Boîte d’envoi");
+        for width in [2200, 320] {
+            let pixels = (width * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, pixels, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            assert_eq!(window.visible(RAIL), width == 2200);
+            assert_eq!(window.visible(FOLDERS), width == 320);
+            assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
+            assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        }
+        // A new language must not commit a browsed-but-not-accepted choice.
+        SendMessageW(chooser, 0x14e, remote, 0);
+        language("de");
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
+        assert_eq!(SendMessageW(chooser, 0x147, 0, 0), remote as isize);
+        assert_labels(local, MailFolderGlyph::Outbox, "Postausgang");
+        assert_eq!(window.text(FOLDERS), "Boîte d’envoi");
+        choose(remote);
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), remote as isize);
+        let feed = window.item(FEED);
+        let mut name = [0u16; 128];
+        let units = SendMessageW(feed, 0x18a, 0, 0);
+        assert!((1..128).contains(&units));
+        assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), units);
+        assert!(String::from_utf16(&name[..units as usize]).unwrap().contains("Remote folder"));
+
     }
 }
 

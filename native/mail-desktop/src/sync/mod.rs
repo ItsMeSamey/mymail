@@ -42,6 +42,19 @@ pub(crate) use store::{capture_manual_maildir_target, first_scan_source, retry_f
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)
 }
+/// The reader pins the current folder snapshot. This is label authority only:
+/// unsupported registrations keep their stored names and remain readable.
+pub(crate) unsafe fn owns_folder_inbox(handle: *mut std::ffi::c_void) -> bool {
+    unsafe { sqlite::Db::with_borrowed(handle, |db| {
+        let id = db.prepare(c"PRAGMA application_id")?;
+        if !id.row()? { return Ok(false); }
+        match id.integer(0) {
+            store::APPLICATION_ID => store::owns_folder_inbox(db),
+            imap_mirror::APPLICATION_ID => imap_mirror::owns_folder_inbox(db),
+            _ => Ok(false),
+        }
+    }) }.unwrap_or(false)
+}
 mod tls;
 
 use std::fs;

@@ -6,12 +6,24 @@ mod stock {
 
 /// Stock resource slots from the same component checkout as the visible UI.
 #[derive(Clone, Copy)]
-pub(crate) enum StockLabel { CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient }
+pub(crate) enum StockLabel { CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient, Inbox, Outbox }
 
 impl StockLabel {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
         let slot = self as usize;
         ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FolderNames {
+    pub(crate) inbox: &'static str,
+    pub(crate) outbox: &'static str,
+}
+
+impl FolderNames {
+    pub(crate) fn from_ids(ids: &[&str]) -> Self {
+        Self { inbox: StockLabel::Inbox.label(ids), outbox: StockLabel::Outbox.label(ids) }
     }
 }
 
@@ -98,6 +110,20 @@ mod tests {
         assert_eq!(super::sender_copy_label(Address, &["he"]), r#"העתק כתובת דוא"ל"#);
         assert_eq!(super::sender_copy_label(NameAndAddress, &["hr"]), "Copy name and email address");
         assert_eq!(super::sender_copy_label(Address, &["en", "fr"]), "Copy email address");
+    }
+
+    #[test]
+    fn folder_names_follow_selected_catalogs_and_fallback_order() {
+        for (ids, inbox, outbox) in [
+            (&["fr"][..], "Boîte de réception", "Boîte d’envoi"),
+            (&["de"], "Posteingang", "Postausgang"),
+            (&["he"], "דואר נכנס", "דואר יוצא"),
+            (&["zz"], "Inbox", "Outbox"),
+            (&["pt", "fr"], "Boîte de réception", "Boîte d’envoi"),
+            (&["en", "de"], "Inbox", "Outbox"),
+        ] {
+            assert_eq!(super::FolderNames::from_ids(ids), super::FolderNames { inbox, outbox });
+        }
     }
 
     #[test]
