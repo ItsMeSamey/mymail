@@ -91,14 +91,7 @@ fun String.toEmailAddressOrThrow() = EmailAddress.parse(this, EmailAddressParser
 /**
  * Converts this string to an [EmailAddress] instance using [EmailAddressParserConfig.RELAXED].
  */
-@Suppress("SwallowedException")
-fun String.toEmailAddressOrNull(): EmailAddress? {
-    return try {
-        EmailAddress.parse(this, EmailAddressParserConfig.RELAXED)
-    } catch (e: EmailAddressParserException) {
-        null
-    }
-}
+fun String.toEmailAddressOrNull(): EmailAddress? = MailboxNative.parseOrNull(this)
 
 /**
  * Convert this string into an [EmailAddress] instance using [EmailAddressParserConfig.LIMITED].

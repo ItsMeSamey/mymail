@@ -5,6 +5,8 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class MailboxCompatibilityTest {
@@ -25,6 +27,28 @@ class MailboxCompatibilityTest {
         assertEquals("User@XN--BCHER-KVA.invalid", result.address)
         assertEquals("User@xn--bcher-kva.invalid", result.normalizedAddress)
         assertEquals(null, "User@bücher.invalid".toEmailAddressOrNull())
+    }
+
+    @Test
+    fun `nullable contact mailboxes preserve relaxed parsing and formatting`() {
+        for (input in listOf(
+            "User@EXAMPLE.invalid", "\"User\"@example.invalid", "\"x y\"@example.invalid",
+            "\"x\\y\"@example.invalid", "\"x\\\"y\"@example.invalid",
+            "x".repeat(255) + "@example.invalid",
+        )) {
+            val expected = input.toEmailAddressOrThrow()
+            val actual = assertNotNull(input.toEmailAddressOrNull())
+            assertEquals(expected, actual)
+            assertEquals(expected.hashCode(), actual.hashCode())
+            assertEquals(expected.address, actual.address)
+            assertEquals(expected.normalizedAddress, actual.normalizedAddress)
+            assertEquals(expected.warnings, actual.warnings)
+        }
+
+        for (input in listOf("", "local", "x..y@host", "x@bad.", "\"\"@host", "\"x\\", "\"x\\\uD800\"@host")) {
+            assertNull(input.toEmailAddressOrNull())
+            assertFailsWith<EmailAddressParserException> { input.toEmailAddressOrThrow() }
+        }
     }
 
     @Test

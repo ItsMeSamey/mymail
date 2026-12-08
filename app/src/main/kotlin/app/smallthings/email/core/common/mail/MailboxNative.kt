@@ -14,16 +14,42 @@ internal object MailboxNative {
     private const val LONG_ADDRESS = 2
     private const val EMPTY_LOCAL = 4
     private const val NEEDS_QUOTES = 8
+    private const val LAST_SYNTAX_ERROR = 17
 
     fun parse(input: String, flags: Int): EmailAddress {
         val quoted = input.startsWith('"')
         if (quoted && '\\' in input) return parseEscaped(input, flags)
-        // The low word is the separator or error position. The high word holds
-        // warning flags on success or a tagged parser error on failure.
+        return parseUnescaped(input, flags, quoted) { code, position -> fail(input, code, position) }
+    }
+
+    @Suppress("SwallowedException")
+    fun parseOrNull(input: String): EmailAddress? {
+        val flags = EmailAddressParserConfig.RELAXED.nativeFlags
+        val quoted = input.startsWith('"')
+        if (quoted && '\\' in input) {
+            // The callback returns decoded text and reports syntax errors as exceptions.
+            return try {
+                parseEscaped(input, flags)
+            } catch (_: EmailAddressParserException) {
+                null
+            }
+        }
+        return parseUnescaped(input, flags, quoted) { code, position ->
+            if (code in 1..LAST_SYNTAX_ERROR) return null
+            fail(input, code, position)
+        }
+    }
+
+    private inline fun parseUnescaped(
+        input: String,
+        flags: Int,
+        quoted: Boolean,
+        onError: (Int, Int) -> Unit,
+    ): EmailAddress {
         val result = scan(input, flags)
         val position = result.toInt()
         val code = (result ushr 32).toInt() and Int.MAX_VALUE
-        if (result < 0) fail(input, code, position)
+        if (result < 0) onError(code, position)
         val local = if (quoted) input.substring(1, position - 1) else input.substring(0, position)
         val encoded = if (code and NEEDS_QUOTES != 0) input.substring(0, position) else local
         return parsed(local, input.substring(position + 1), encoded, code)
