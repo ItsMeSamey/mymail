@@ -193,7 +193,7 @@ fn failed_asset_insert_rolls_back_metadata_prior_assets_and_usage() {
             WHEN NEW.cid='new1@local' BEGIN INSERT INTO reached VALUES(NEW.message_id);
             SELECT RAISE(FAIL,'synthetic asset failure'); END").unwrap();
         let entries = sync::maildir::scan(&f.maildir).unwrap();
-        assert!(super::super::synchronize(&writer,&entries).is_err());
+        assert!(super::super::synchronize(&writer, &entries, sync::Refresh::Manual).is_err());
         assert_eq!(scalar(&writer,c"SELECT id FROM reached"),letter);
     }
     assert_eq!(scalar(&db,c"PRAGMA data_version"),version);
