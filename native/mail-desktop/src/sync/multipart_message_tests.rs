@@ -30,8 +30,15 @@ fn mixed_reads_the_first_inline_alternative_not_the_attached_sibling() {
         let mixed = multipart("mixed", "outer", "", &[&alt, ATTACHED]);
         expect(&mixed, None, Some("<p>Rich</p>"));
     }
-    // Mixed does not search later children for unrelated visible-looking text.
-    expect(&multipart("mixed", "m", "", &[ATTACHED, HTML]), None, None);
+    expect(&multipart("mixed", "m", "", &[ATTACHED, HTML]), None, Some("<p>Rich</p>"));
+    expect(&multipart("mixed", "m", "", &[ATTACHED, ATTACHED, HTML]), None, Some("<p>Rich</p>"));
+    expect(&multipart("mixed", "m", "", &[ATTACHED, ATTACHED]), None, None);
+    // Later unmarked siblings never displace the first body, even with a richer type.
+    expect(&multipart("mixed", "m", "", &[ATTACHED, PLAIN, HTML]), Some("Plain"), None);
+    for opaque in ["Content-Type: application/octet-stream\r\n\r\nopaque",
+        "Content-Type: text/plain\r\nContent-Disposition: attachment; bad=\r\n\r\nambiguous"] {
+        expect(&multipart("mixed", "m", "", &[ATTACHED, opaque, HTML]), None, None);
+    }
 }
 
 #[test]

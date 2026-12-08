@@ -77,6 +77,40 @@ fn maildir_multipart_projection_preserves_source_files() {
     }
 }
 
+#[test]
+fn maildir_shows_the_outer_body_after_an_attached_forward() {
+    let root = integration_tests::Fixture::new();
+    let source = root.0.join("mail");
+    let profile = root.0.join("local.db");
+    for dir in ["cur", "new", "tmp"] {
+        fs::create_dir_all(source.join(dir)).unwrap();
+    }
+    let forwarded = concat!(
+        "Content-Type: message/rfc822\r\nContent-Disposition: attachment; filename=forwarded.eml\r\n\r\n",
+        "Subject: Forwarded contents\r\nContent-Type: text/plain\r\n\r\nInside the attached message."
+    );
+    let outer = "Content-Type: text/plain\r\n\r\nOuter body from sender.";
+    let cases = [("Forward first", vec![forwarded, outer]), ("Body first", vec![outer, forwarded]),
+        ("Attachment only", vec![forwarded])];
+    for (subject, parts) in &cases {
+        let mut wire = format!("Subject: {subject}\r\nContent-Type: multipart/mixed; boundary=m\r\n\r\n");
+        for part in parts { wire.push_str(&format!("--m\r\n{part}\r\n")); }
+        wire.push_str("--m--\r\n");
+        fs::write(source.join("new").join(subject), wire).unwrap();
+    }
+    configure_maildir(&profile, &source).unwrap();
+    assert_eq!(run_pending(&profile).unwrap(), Outcome::Synced { added: 3, updated: 0, removed: 0 });
+    let store = crate::store::Store::open(&profile).unwrap();
+    let folder = store.folders().unwrap()[0].0;
+    let rows = store.messages(folder).unwrap();
+    for (subject, _) in &cases {
+        let id = rows.iter().find(|(_, s)| s == *subject).unwrap().0;
+        let body = store.read_scene(folder, id);
+        if *subject == "Attachment only" { assert!(body.is_err()); }
+        else { assert_eq!(body.unwrap().text, "Outer body from sender."); }
+    }
+}
+
 struct Transcript<'a> {
     replies: &'a [u8],
     sent: Vec<u8>,

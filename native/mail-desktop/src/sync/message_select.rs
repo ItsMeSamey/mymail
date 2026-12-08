@@ -140,6 +140,7 @@ impl<'a> Plan<'a> {
             } else { NO_SCOPE }
         } else { inherited_scope };
         let mut has_png = false;
+        let mut mixed_root = 0;
         // In multipart/signed the first entity is the content; the detached
         // signature is not a representation or a fallback. Count/framing-check
         // the enclosing parts but never parse the signature as another message.
@@ -152,13 +153,23 @@ impl<'a> Plan<'a> {
                 ambiguous |= explicit;
                 continue;
             };
+            // Mixed can begin with attached files, including entire forwarded messages.
+            // Skip only a positively identified attachment; an unknown or broken first
+            // entity must not promote unrelated later text to the message body.
+            if kind == Multipart::Mixed && index == mixed_root
+                && child.disposition.as_deref().and_then(framing::disposition)
+                    .is_some_and(|d| d.kind.eq_ignore_ascii_case("attachment"))
+            {
+                mixed_root += 1;
+                continue;
+            }
             let eligible = if explicit {
                 let cid = child.content_id.as_deref().and_then(content_id);
                 let matched = start.is_some() && start == cid;
                 if matched { matches += 1; }
                 matched && matches == 1
             } else {
-                kind == Multipart::Alternative || index == 0
+                kind == Multipart::Alternative || index == mixed_root
             };
             let body_inline = is_inline(&child);
             let image_candidate = related && scope != NO_SCOPE && !eligible && !has_png;
