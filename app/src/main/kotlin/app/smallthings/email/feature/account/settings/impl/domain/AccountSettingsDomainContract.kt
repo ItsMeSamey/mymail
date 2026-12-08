@@ -57,13 +57,6 @@ internal interface AccountSettingsDomainContract {
             suspend fun retry(accountId: AccountId): Outcome<Int?, AccountSettingError>
         }
 
-        fun interface UpdateSendingMailSettings {
-            suspend operator fun invoke(
-                accountId: AccountId,
-                command: UpdateSendingMailSettingsCommand,
-            ): Outcome<Unit, AccountSettingError>
-        }
-
         fun interface UpdateAvatarImage {
             suspend operator fun invoke(
                 accountId: AccountId,
@@ -105,17 +98,6 @@ internal interface AccountSettingsDomainContract {
         data class UpdateExpungePolicy(val value: String) : UpdateFetchingMailSettingsCommand
         data class UpdateMaxPushFolders(val value: Int) : UpdateFetchingMailSettingsCommand
         data class UpdateIdleRefreshMinutes(val value: Int) : UpdateFetchingMailSettingsCommand
-    }
-
-    sealed interface UpdateSendingMailSettingsCommand {
-        data class UpdateMessageFormat(val value: String) : UpdateSendingMailSettingsCommand
-        data class UpdateAlwaysShowCcBcc(val value: Boolean) : UpdateSendingMailSettingsCommand
-        data class UpdateReadReceipt(val value: Boolean) : UpdateSendingMailSettingsCommand
-        data class UpdateReplyQuotingStyle(val value: String) : UpdateSendingMailSettingsCommand
-        data class UpdateQuoteMessageWhenReplying(val value: Boolean) : UpdateSendingMailSettingsCommand
-        data class UpdateStripSignatureOnReply(val value: Boolean) : UpdateSendingMailSettingsCommand
-        data class UpdateQuotedTextPrefix(val value: String) : UpdateSendingMailSettingsCommand
-        data class UpdateUploadSentMessages(val value: Boolean) : UpdateSendingMailSettingsCommand
     }
 
     sealed interface AccountSettingError {

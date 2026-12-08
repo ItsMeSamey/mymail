@@ -5,7 +5,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.firstOrNull
 import kotlinx.coroutines.withContext
-import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.android.account.AccountMailSyncScheduler
 import app.smallthings.email.core.android.account.LegacyAccountRepository
 import app.smallthings.email.core.common.resources.StringsResourceManager
@@ -21,7 +20,6 @@ import app.smallthings.email.feature.account.settings.impl.domain.usecase.Update
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateGeneralSettings
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateReadEmailSettings
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateSearchSettings
-import app.smallthings.email.feature.account.settings.impl.domain.usecase.UpdateSendingMailSettings
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAccountName
 import app.smallthings.email.feature.account.settings.impl.domain.usecase.ValidateAvatarMonogram
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
@@ -36,10 +34,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.readingMail.Readin
 import app.smallthings.email.feature.account.settings.impl.ui.search.SearchSettingBuilder
 import app.smallthings.email.feature.account.settings.impl.ui.search.SearchSettingsContract
 import app.smallthings.email.feature.account.settings.impl.ui.search.SearchSettingsViewModel
-import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingContract
-import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsBuilder
-import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsOptionsMapper
-import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsViewModel
 import org.koin.core.error.InstanceCreationException
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -93,12 +87,6 @@ val featureAccountSettingsModule = module {
     }
     factory<UseCase.UpdateFetchingMailSettings> { get<UpdateFetchingMailSettings>() }
     factory<UseCase.PollingReconciliation> { get<UpdateFetchingMailSettings>() }
-
-    factory<UseCase.UpdateSendingMailSettings> {
-        UpdateSendingMailSettings(
-            repository = get(),
-        )
-    }
 
     factory<UseCase.UpdateSearchSettings> {
         UpdateSearchSettings(
@@ -167,19 +155,6 @@ val featureAccountSettingsModule = module {
         )
     }
 
-    factory<SendingMailSettingsOptionsMapper> {
-        SendingMailSettingsOptionsMapper(
-            resources = get<StringsResourceManager>(),
-        )
-    }
-
-    factory<SendingMailSettingContract.SettingsBuilder> {
-        SendingMailSettingsBuilder(
-            resources = get<StringsResourceManager>(),
-            optionMapper = get<SendingMailSettingsOptionsMapper>(),
-        )
-    }
-
     factory<SearchSettingsContract.SettingsBuilder> {
         SearchSettingBuilder(
             resources = get<StringsResourceManager>(),
@@ -203,18 +178,6 @@ val featureAccountSettingsModule = module {
             logger = get(),
             updateFetchingMailSettings = get(),
             pollingReconciliation = get(),
-        )
-    }
-
-    viewModel { params ->
-        SendingMailSettingsViewModel(
-            accountId = params.get(),
-            logger = get<Logger>(),
-            getAccountName = get(),
-            getLegacyAccount = get(),
-            updateSendingMailSettings = get(),
-            optionsMapper = get(),
-            accountCapabilities = get(),
         )
     }
 
