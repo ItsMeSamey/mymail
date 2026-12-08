@@ -1,6 +1,6 @@
 //! MessageExtractor.findViewablesAndAttachments(part, null, attachments).
 //! Only the MIME structure matters here; never decode the payload of a sibling.
-use super::{framing, part_headers, selection::{MAX_DEPTH, MAX_PARTS}, Fields};
+use super::{framing, part_headers, Fields, MAX_DEPTH, MAX_PARTS};
 
 const PLAIN: u8 = 1;
 const HTML: u8 = 2;
@@ -38,7 +38,7 @@ fn walk(fields: &Fields, body: &[u8], default: &str, flat: bool, depth: usize, r
     }
     let (attached, filename) = match fields.disposition.as_deref() {
         None => (false, false),
-        Some(raw) => mail_backend::attachment_disposition(raw)?,
+        Some(raw) => crate::mime_params::attachment_disposition(raw)?,
     };
     if !attached && !filename {
         if kind.eq_ignore_ascii_case("text/plain") { return Some(PLAIN); }
@@ -59,7 +59,8 @@ fn walk(fields: &Fields, body: &[u8], default: &str, flat: bool, depth: usize, r
 
 #[cfg(test)]
 mod tests {
-    use super::super::{parse, parse_maildir};
+    use super::super::Root;
+    use alloc::{format, string::String, vec};
 
     fn leaf(ty: &str) -> String { format!("Content-Type: {ty}\r\n\r\npayload") }
     fn multi(ty: &str, boundary: &str, parts: &[String]) -> String {
@@ -67,10 +68,10 @@ mod tests {
         for part in parts { s.push_str(&format!("--{boundary}\r\n{part}\r\n")); }
         s.push_str(&format!("--{boundary}--")); s
     }
-    fn presence(s: &str) -> Option<bool> { parse_maildir(s.as_bytes()).0.attachment_presence }
+    fn presence(s: &str) -> Option<bool> { Root::complete(s.as_bytes())?.attachment_presence }
 
     #[test]
-    fn complete_maildir_only_classifies_attachment_counter_leaves() {
+    fn complete_roots_only_classify_attachment_counter_leaves() {
         for (ty, disp, expected) in [
             ("text/plain;name=old.txt", "inline;name=old.txt", false),
             ("text/plain;name*0*=utf-8''an;name*1*=other.txt", "inline", false),
@@ -88,7 +89,7 @@ mod tests {
         ] {
             let raw = format!("Content-Type: {ty}\r\nContent-Disposition: {disp}\r\n\r\npayload");
             assert_eq!(presence(&raw), Some(expected), "{ty}: {disp}");
-            assert_eq!(parse(raw.as_bytes()).attachment_presence, None);
+            assert_eq!(Root::prefix(raw.as_bytes()).unwrap().attachment_presence, None);
         }
     }
 

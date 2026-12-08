@@ -1,18 +1,18 @@
 //! MIME framing is byte-oriented: neither body selection nor delimiter matching
 //! requires decoding/allocating an attachment, or assuming it contains UTF-8.
-use std::borrow::Cow;
+use alloc::{borrow::Cow, string::String, vec::Vec};
 
-pub(super) struct ContentType<'a> {
-    pub(super) kind: &'a str,
-    pub(super) boundary: Option<Cow<'a, str>>,
-    pub(super) start: Option<Cow<'a, str>>,
-    pub(super) charset: Option<Cow<'a, str>>,
-    pub(super) named: bool,
+pub struct ContentType<'a> {
+    pub kind: &'a str,
+    pub boundary: Option<Cow<'a, str>>,
+    pub start: Option<Cow<'a, str>>,
+    pub charset: Option<Cow<'a, str>>,
+    pub named: bool,
 }
 
-pub(super) struct Disposition<'a> {
-    pub(super) kind: &'a str,
-    pub(super) named: bool,
+pub struct Disposition<'a> {
+    pub kind: &'a str,
+    pub named: bool,
 }
 
 fn token(b: u8) -> bool {
@@ -128,7 +128,7 @@ fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentTy
     hws(rest).is_empty().then_some(result)
 }
 
-pub(super) fn content_type(raw: &str) -> Option<ContentType<'_>> {
+pub fn content_type(raw: &str) -> Option<ContentType<'_>> {
     parse::<false>(raw, true)
 }
 
@@ -136,7 +136,7 @@ pub(super) fn structural_type(raw: &str) -> Option<ContentType<'_>> {
     parse::<true>(raw, true)
 }
 
-pub(super) fn disposition(raw: &str) -> Option<Disposition<'_>> {
+pub fn disposition(raw: &str) -> Option<Disposition<'_>> {
     let m = parse::<false>(raw, false)?;
     Some(Disposition { kind: m.kind, named: m.named })
 }
@@ -147,7 +147,7 @@ fn valid_boundary(s: &str) -> bool {
         && s.bytes().all(|b| b.is_ascii_alphanumeric() || b"'()+_,-./:=? ".contains(&b))
 }
 
-pub(super) fn children<'a>(
+pub fn children<'a>(
     data: &'a [u8],
     boundary: &str,
     limit: usize,
@@ -155,7 +155,7 @@ pub(super) fn children<'a>(
     if limit == 0 || !valid_boundary(boundary) {
         return None;
     }
-    let limit = limit.min(128);
+    let limit = limit.min(super::MAX_PARTS);
     let mut parts = Vec::new();
     let mut start = None;
     let mut offset = 0;
@@ -194,6 +194,7 @@ pub(super) fn children<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use alloc::format;
 
     #[test]
     fn structural_fields_preserve_case_and_quoted_pairs() {

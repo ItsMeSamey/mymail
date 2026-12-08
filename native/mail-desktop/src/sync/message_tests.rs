@@ -1,6 +1,23 @@
 use super::parse;
 
 #[test]
+fn complete_sources_use_the_same_envelope_and_body_without_inferring_from_prefixes() {
+    let raw = b"Subject: Project\r\nFrom: Desk <desk@example.invalid>\r\nContent-Type: multipart/mixed;boundary=m\r\n\r\n\
+        --m\r\nContent-Type: text/plain\r\n\r\nBrief\r\n--m\r\nContent-Type: application/pdf\r\n\r\nfile\r\n--m--\r\n";
+    let (maildir, images) = super::parse_maildir(raw);
+    let complete = super::parse_complete(raw);
+    let prefix = parse(raw);
+    assert!(images.is_empty());
+    for parsed in [&maildir, &complete, &prefix] {
+        assert_eq!(parsed.subject, "Project");
+        assert_eq!(parsed.sender.as_deref(), Some("Desk <desk@example.invalid>"));
+        assert_eq!(parsed.text.as_deref(), Some("Brief"));
+    }
+    assert_eq!((maildir.attachment_presence, complete.attachment_presence, prefix.attachment_presence),
+        (Some(true), Some(true), None));
+}
+
+#[test]
 fn defaults_an_untyped_message_to_plain_text() {
     let message = parse(b"Subject: A short message\r\n\r\nMeet at noon.");
     assert_eq!(message.subject, "A short message");

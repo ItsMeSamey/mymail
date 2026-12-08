@@ -26,6 +26,8 @@ mod mime_encode;
 mod mime_params;
 #[cfg(any(feature = "inbox-preview", test))]
 pub use mime_params::attachment_disposition;
+#[cfg(any(feature = "mime-structure", test))]
+pub mod mime_structure;
 mod mime_transfer;
 mod mime_words;
 mod preview;

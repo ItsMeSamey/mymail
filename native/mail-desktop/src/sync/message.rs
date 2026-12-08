@@ -2,13 +2,15 @@
 use crate::body_decode::{base64, quoted_printable, Base64Padding, QuotedMode};
 use crate::flowed;
 use std::borrow::Cow;
+use mail_backend::mime_structure::{
+    address_chunk, framing, header_line, invalid_header_char as invalid_display_char, part_headers,
+    Fields, Root, MAX_FROM, MAX_HEADERS,
+};
 
-const MAX_HEADERS: usize = 64 * 1024;
 const MAX_TEXT: usize = 1024 * 1024;
-const MAX_FROM: usize = 4096;
 pub(super) struct Parsed {
     pub subject: String,
-    /// Complete Maildir MIME structure only. Unknown for header-only/partial sources.
+    /// Known only from complete MIME structure; never inferred from a prefix.
     pub attachment_presence: Option<bool>,
     /// Bounded, unfolded From source. Never interpret this fallback as a delivery address.
     pub sender: Option<String>,
@@ -29,110 +31,6 @@ pub(super) struct InlineCidPart {
 enum Body {
     Plain(String),
     Html(String),
-}
-
-#[derive(Default)]
-struct Fields {
-    subject: Option<String>,
-    sender: Option<String>,
-    media: Option<String>,
-    content_id: Option<String>,
-    disposition: Option<String>,
-    encoding: Option<String>,
-}
-fn invalid_display_char(c: char) -> bool {
-    (c.is_control() && c != '\t') || matches!(c, '\u{2028}' | '\u{2029}')
-}
-
-// RFC unfolding removes the newline, not the whitespace following it. Interior
-// spaces can belong to a quoted local-part and affect mailbox identity.
-fn address_chunk(line: &[u8], previous_len: usize) -> Option<&str> {
-    let text = std::str::from_utf8(line).ok()?;
-    let text = if previous_len == 0 { text.trim_start_matches([' ', '\t']) } else { text };
-    (previous_len + text.len() <= MAX_FROM && !text.chars().any(invalid_display_char)).then_some(text)
-}
-
-fn append_from(field: &mut Option<String>, line: &[u8]) {
-    if let Some(value) = field {
-        if let Some(part) = address_chunk(line, value.len()) { value.push_str(part); }
-        else { *field = None; }
-    }
-}
-
-fn header_line<'a>(rest: &mut &'a [u8], budget: &mut usize) -> Option<&'a [u8]> {
-    let end = rest.iter().take(*budget).position(|&b| b == b'\n')?;
-    let (physical, tail) = rest.split_at(end + 1);
-    *rest = tail;
-    *budget -= physical.len();
-    let line = &physical[..end];
-    Some(line.strip_suffix(b"\r").unwrap_or(line))
-}
-
-fn headers(raw: &[u8]) -> Option<(Fields, &[u8])> {
-    read_headers(raw, true, false)
-}
-
-// For embedded MIME entities only the body metadata matters. A related
-// container needs direct children's Content-IDs only when a start is present.
-fn part_headers(raw: &[u8], need_id: bool) -> Option<(Fields, &[u8])> {
-    read_headers(raw, false, need_id)
-}
-
-fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[u8])> {
-    let mut f = Fields::default();
-    let mut value: Option<&mut String> = None;
-    let (mut seen_from, mut continuing_from) = (false, false);
-    let mut rest = raw;
-    let mut budget = MAX_HEADERS;
-    loop {
-        let line = header_line(&mut rest, &mut budget)?;
-        if line.is_empty() {
-            return Some((f, rest));
-        }
-        if matches!(line.first(), Some(b' ' | b'\t')) {
-            if continuing_from {
-                append_from(&mut f.sender, line);
-            } else if let Some(field) = value.as_deref_mut() {
-                field.push(' ');
-                field.push_str(std::str::from_utf8(line).ok()?.trim());
-            }
-            continue;
-        }
-        let colon = line.iter().position(|&v| v == b':')?;
-        let name = &line[..colon];
-        value = None;
-        continuing_from = envelope && name.eq_ignore_ascii_case(b"From");
-        if continuing_from {
-            f.sender = (!seen_from).then(String::new);
-            seen_from = true;
-            append_from(&mut f.sender, &line[colon + 1..]);
-            continue;
-        }
-        let field = if envelope && name.eq_ignore_ascii_case(b"Subject") {
-            &mut f.subject
-        } else if name.eq_ignore_ascii_case(b"Content-Type") {
-            &mut f.media
-        } else if name.eq_ignore_ascii_case(b"Content-Disposition") {
-            &mut f.disposition
-        } else if name.eq_ignore_ascii_case(b"Content-Transfer-Encoding") {
-            &mut f.encoding
-        } else if need_id && name.eq_ignore_ascii_case(b"Content-ID") {
-            &mut f.content_id
-        } else {
-            continue;
-        };
-        if field.is_some() {
-            return None;
-        }
-        value = Some(
-            field.insert(
-                std::str::from_utf8(&line[colon + 1..])
-                    .ok()?
-                    .trim()
-                    .to_owned(),
-            ),
-        );
-    }
 }
 
 #[derive(Clone, Copy)]
@@ -283,12 +181,8 @@ mod message_reply;
 pub(crate) use message_reply::{cached_reply, direct_reply, draft_reply};
 pub(super) use message_reply::announcement_reply;
 
-#[path = "message_framing.rs"]
-mod framing;
 #[path = "message_select.rs"]
 mod selection;
-#[path = "message_attachments.rs"]
-mod attachments;
 
 fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> Option<Body> {
     if data.len() > MAX_TEXT * 2 {
@@ -342,14 +236,19 @@ pub(super) fn project(raw: &[u8]) -> Option<(bool, String)> {
 }
 
 pub(super) fn parse(raw: &[u8]) -> Parsed {
-    parse_with(raw, false, selection::select)
+    parse_root(Root::prefix(raw), selection::select)
+}
+
+/// A verified complete source, without Maildir's inline resource retention.
+pub(super) fn parse_complete(raw: &[u8]) -> Parsed {
+    parse_root(Root::complete(raw), selection::select)
 }
 
 /// Recheck an IMAP suffix against the same inline selection that wrote it.
 /// Never treat an offset into a header or attachment as visible message text.
 pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize) -> Option<(String, bool)> {
     let suffix = raw.get(offset..)?;
-    let (fields, data) = headers(raw)?;
+    let Root { fields, body: data, .. } = Root::prefix(raw)?;
     let (input, expected) = if suffix.len() > body_limit {
         // A partial multipart, encoded stream, flowed body or HTML document
         // is not a smaller complete message. Only the exact ordinary inline
@@ -376,11 +275,11 @@ pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize
 
 pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {
     let mut images = Vec::new();
-    let parsed = parse_with(raw, true, |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
+    let parsed = parse_root(Root::complete(raw), |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
     (parsed, images)
 }
 
-fn parse_with(raw: &[u8], complete_maildir: bool, select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
+fn parse_root(root: Option<Root<'_>>, select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
     let mut parsed = Parsed {
         subject: String::new(),
         attachment_presence: None,
@@ -389,7 +288,8 @@ fn parse_with(raw: &[u8], complete_maildir: bool, select: impl FnOnce(&Fields, &
         text: None,
         html: None,
     };
-    if let Some((mut fields, data)) = headers(raw) {
+    if let Some(Root { mut fields, body: data, attachment_presence }) = root {
+        parsed.attachment_presence = attachment_presence;
         parsed.subject = subject(fields.subject.take().unwrap_or_default());
         parsed.sender = fields.sender.take().and_then(|mut raw| {
             raw.truncate(raw.trim_end_matches([' ', '\t']).len());
@@ -397,9 +297,6 @@ fn parse_with(raw: &[u8], complete_maildir: bool, select: impl FnOnce(&Fields, &
         });
         if let Some(raw) = &parsed.sender {
             parsed.authors = message_sender::authors(raw).unwrap_or_default();
-        }
-        if complete_maildir && raw.len() <= MAX_TEXT {
-            parsed.attachment_presence = attachments::presence(&fields, data);
         }
         match select(&fields, data) {
             Some(Body::Plain(s)) => parsed.text = Some(s),

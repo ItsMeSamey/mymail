@@ -264,7 +264,7 @@ fn fields(cursor: &mut Cursor<'_>, mut ignored: impl FnMut(&Field)) -> (Vec<Fiel
 
 /// Whether the disposition is "attachment" and whether Android's parameter map
 /// contains "filename". No filename text, encoded word or attachment body is decoded.
-#[cfg(any(feature = "inbox-preview", test))]
+#[cfg(any(feature = "inbox-preview", feature = "mime-structure", test))]
 pub fn attachment_disposition(raw: &str) -> Option<(bool, bool)> {
     if !raw.is_empty() && raw.bytes().all(|b| token(b.into())) {
         return Some((raw.eq_ignore_ascii_case("attachment"), false));

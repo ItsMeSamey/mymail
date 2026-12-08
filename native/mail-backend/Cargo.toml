@@ -9,6 +9,7 @@ build = "src/catalog_build.rs"
 [features]
 compose-launch = []
 inbox-preview = []
+mime-structure = []
 
 [lib]
 crate-type = ["rlib"]
