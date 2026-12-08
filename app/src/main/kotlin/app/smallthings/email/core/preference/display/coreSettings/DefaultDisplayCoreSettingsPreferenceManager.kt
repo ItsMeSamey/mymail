@@ -1,7 +1,5 @@
 package app.smallthings.email.core.preference.display.coreSettings
 
-import app.smallthings.email.core.preference.FixedSettingsPolicy
-
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -15,7 +13,6 @@ import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.preference.PreferenceChangeBroker
 import app.smallthings.email.core.preference.PreferenceChangeSubscriber
 import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
@@ -45,11 +42,10 @@ class DefaultDisplayCoreSettingsPreferenceManager(
     override fun getConfigFlow(): Flow<DisplayCoreSettings> = configState
 
     override fun save(config: DisplayCoreSettings) {
-        val effective = FixedSettingsPolicy.normalize(config)
         val version = synchronized(stateLock) {
             val next = ++revision
             writePending = true
-            configState.value = effective
+            configState.value = config
             next
         }
         scope.launch(ioDispatcher) {
@@ -57,7 +53,7 @@ class DefaultDisplayCoreSettingsPreferenceManager(
                 storageProvider.withDisplayCoreWrite {
                     if (synchronized(stateLock) { revision == version }) {
                         try {
-                            writeConfig(effective)
+                            writeConfig(config)
                         } finally {
                             synchronized(stateLock) {
                                 if (revision == version) writePending = false
@@ -69,36 +65,15 @@ class DefaultDisplayCoreSettingsPreferenceManager(
         }
     }
 
-    private fun loadConfig(storage: Storage = storageProvider.storage): DisplayCoreSettings = DisplayCoreSettings(
-        fixedMessageViewTheme = storage.getBoolean(
-            DisplayCoreSettingKey.FixedMessageViewTheme.value,
-            DISPLAY_SETTINGS_DEFAULT_FIXED_MESSAGE_VIEW_THEME,
-        ),
-        appTheme = storage.getEnumOrDefault(DisplayCoreSettingKey.Theme.value, DISPLAY_SETTINGS_DEFAULT_APP_THEME),
-        messageViewTheme = storage.getEnumOrDefault(
-            DisplayCoreSettingKey.MessageViewTheme.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_VIEW_THEME,
-        ),
-        messageComposeTheme = storage.getEnumOrDefault(
-            DisplayCoreSettingKey.MessageComposeTheme.value,
-            DISPLAY_SETTINGS_DEFAULT_MESSAGE_COMPOSE_THEME,
-        ),
-    ).let { FixedSettingsPolicy.normalize(it) }
+    private fun loadConfig(): DisplayCoreSettings = DisplayCoreSettings(
+        appTheme = storageProvider.storage.getEnumOrDefault(DisplayCoreSettingKey.Theme.value, DISPLAY_SETTINGS_DEFAULT_APP_THEME),
+    )
 
     private fun writeConfig(config: DisplayCoreSettings) {
         logger.debug(TAG) { "writeConfig() called with: config = $config" }
         val storageEditor = storageProvider.createStorageEditor()
         storageEditor.putEnum(DisplayCoreSettingKey.Theme.value, config.appTheme)
-        storageEditor.putEnum(DisplayCoreSettingKey.MessageViewTheme.value, config.messageViewTheme)
-        storageEditor.putEnum(
-            DisplayCoreSettingKey.MessageComposeTheme.value,
-            config.messageComposeTheme,
-        )
-        storageEditor.putBoolean(
-            DisplayCoreSettingKey.FixedMessageViewTheme.value,
-            config.fixedMessageViewTheme,
-        )
-        storageEditor.putString(DisplayCoreSettingKey.AppLanguage.value, config.appLanguage)
+        writeFixedDisplayCoreValues(storageEditor::putString)
         storageEditor.commit().also { commited ->
             logger.verbose(TAG) { "writeConfig: storageEditor.commit() resulted in: $commited" }
         }
@@ -107,17 +82,11 @@ class DefaultDisplayCoreSettingsPreferenceManager(
     override fun reloadImported(keys: Set<DisplayCoreSettingKey>) {
         val stored = loadConfig()
         synchronized(stateLock) {
-            val local = configState.value
-            val merged = if (writePending) stored.copy(
-                appTheme = if (DisplayCoreSettingKey.Theme in keys) stored.appTheme else local.appTheme,
-            ) else stored
-            if (merged == stored) {
+            // An import omitting the theme cannot cancel an uncommitted choice of a different theme.
+            if (!writePending || DisplayCoreSettingKey.Theme in keys || configState.value == stored) {
                 revision++
                 writePending = false
                 configState.value = stored
-            } else if (merged != local) {
-                // The previous pending write lacks these imported properties.
-                save(merged)
             }
         }
     }

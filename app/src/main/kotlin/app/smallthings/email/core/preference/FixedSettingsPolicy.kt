@@ -1,8 +1,7 @@
 package app.smallthings.email.core.preference
 
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
-import app.smallthings.email.core.preference.display.coreSettings.DISPLAY_SETTINGS_DEFAULT_APP_LANGUAGE
-import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
+import app.smallthings.email.core.preference.display.coreSettings.writeFixedDisplayCoreValues
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
@@ -24,13 +23,6 @@ object FixedSettingsPolicy {
         "messageViewMoveActionVisible" to false,
         "messageViewCopyActionVisible" to false,
         "messageViewSpamActionVisible" to false,
-    )
-
-    fun normalize(settings: DisplayCoreSettings): DisplayCoreSettings = settings.copy(
-        appLanguage = DISPLAY_SETTINGS_DEFAULT_APP_LANGUAGE,
-        fixedMessageViewTheme = true,
-        messageViewTheme = SubTheme.USE_GLOBAL,
-        messageComposeTheme = SubTheme.USE_GLOBAL,
     )
 
     fun normalize(settings: DisplayVisualSettings): DisplayVisualSettings = settings.copy(
@@ -70,10 +62,7 @@ object FixedSettingsPolicy {
 
     /** String representation used by the existing storage and settings backup converters. */
     fun storageValues(isDebugBuild: Boolean): Map<String, String> = buildMap {
-        put("language", DISPLAY_SETTINGS_DEFAULT_APP_LANGUAGE)
-        put("fixedMessageViewTheme", "true")
-        put("messageViewTheme", SubTheme.USE_GLOBAL.name)
-        put("messageComposeTheme", SubTheme.USE_GLOBAL.name)
+        writeFixedDisplayCoreValues(::put)
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
         put("messageListDensity", UiDensity.Compact.name)
         put("showUnifiedInbox", "true")

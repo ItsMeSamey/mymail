@@ -4,7 +4,6 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.SubTheme
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 
 data class MessageListActivityConfig(
@@ -17,7 +16,6 @@ data class MessageListActivityConfig(
     val isShowContactPicture: Boolean,
     val isShowComposeButton: Boolean,
     val contactNameColor: Int,
-    val messageViewTheme: SubTheme,
     val messageListPreviewLines: Int,
     val messageListDensity: UiDensity,
     val fontSizeMessageListSubject: Int,
@@ -51,7 +49,6 @@ data class MessageListActivityConfig(
                 isShowContactPicture = messageListPreferences.isShowContactPicture,
                 isShowComposeButton = settings.display.inboxSettings.isShowComposeButtonOnMessageList,
                 contactNameColor = settings.display.visualSettings.messageListSettings.contactNameColor,
-                messageViewTheme = settings.display.coreSettings.messageViewTheme,
                 messageListPreviewLines = messageListPreferences.previewLines,
                 messageListDensity = messageListPreferences.uiDensity,
                 fontSizeMessageListSubject = LegacyMail.fontSizes.messageListSubject,

@@ -200,7 +200,7 @@ class FixedSettingsPolicyTest {
         )
         val initial = manager.getConfig()
         assertEquals(AppTheme.DARK, initial.appTheme)
-        manager.save(initial.copy(appTheme = AppTheme.FOLLOW_SYSTEM, appLanguage = "it"))
+        manager.save(initial.copy(appTheme = AppTheme.FOLLOW_SYSTEM))
         assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfigFlow().first().appTheme)
         manager.save(initial.copy(appTheme = AppTheme.LIGHT))
         broker.publish(PreferenceScope.ALL)
@@ -209,8 +209,7 @@ class FixedSettingsPolicyTest {
 
         testScheduler.runCurrent()
         assertEquals("LIGHT", provider.values["theme"])
-        assertEquals("", initial.appLanguage)
-        assertEquals("", manager.getConfig().appLanguage)
+        assertEquals("", provider.values["language"])
         manager.save(manager.getConfig().copy(appTheme = AppTheme.DARK))
         // A historic language override must not displace the pending theme.
         provider.values["language"] = "de"
@@ -227,27 +226,30 @@ class FixedSettingsPolicyTest {
         testScheduler.runCurrent()
         assertEquals(AppTheme.FOLLOW_SYSTEM, manager.getConfig().appTheme)
         assertEquals("FOLLOW_SYSTEM", provider.values["theme"])
-        assertEquals("", manager.getConfig().appLanguage)
+        assertEquals("", provider.values["language"])
     }
 
     @Test
     fun `theme overrides cannot be restored by old storage or direct saves`() = runTest {
-        val provider = TestStorageProvider(
-            mapOf("messageViewTheme" to "DARK", "messageComposeTheme" to "LIGHT", "fixedMessageViewTheme" to "false"),
+        val historical = mapOf(
+            "messageViewTheme" to "DARK", "messageComposeTheme" to "LIGHT",
+            "fixedMessageViewTheme" to "false", "language" to "de",
         )
+        val provider = TestStorageProvider(historical)
         val manager = DefaultDisplayCoreSettingsPreferenceManager(
             TestLogger(), provider, StandardTestDispatcher(testScheduler), this, DefaultPreferenceChangeBroker(),
         )
-        assertEquals(SubTheme.USE_GLOBAL, manager.getConfig().messageViewTheme)
-        assertEquals(SubTheme.USE_GLOBAL, manager.getConfig().messageComposeTheme)
-        assertTrue(manager.getConfig().fixedMessageViewTheme)
-
-        manager.save(DisplayCoreSettings(appTheme = AppTheme.DARK, messageViewTheme = SubTheme.LIGHT))
+        assertEquals(DisplayCoreSettings(AppTheme.FOLLOW_SYSTEM), manager.getConfig())
+        assertEquals(historical, provider.values) // Loading old settings alone does not rewrite them.
+        manager.save(DisplayCoreSettings(appTheme = AppTheme.DARK))
         testScheduler.runCurrent()
         assertEquals("DARK", provider.values["theme"])
         assertEquals("USE_GLOBAL", provider.values["messageViewTheme"])
         assertEquals("USE_GLOBAL", provider.values["messageComposeTheme"])
         assertEquals("true", provider.values["fixedMessageViewTheme"])
+        assertEquals("", provider.values["language"])
+        val exported = FixedSettingsPolicy.storageValues(isDebugBuild = false)
+        historical.keys.forEach { assertEquals(exported[it], provider.values[it]) }
     }
 
     @Test
