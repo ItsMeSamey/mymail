@@ -168,6 +168,36 @@ fn cursor_recovery_uses_the_full_id_only_within_the_same_folder() {
 }
 
 #[test]
+fn failed_first_page_discards_staged_folders_and_keeps_only_the_initial_chooser() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages RENAME COLUMN subject TO incompatible_subject");
+    let error = {
+        let store = crate::store::Store::open(&fixture.path()).unwrap();
+        assert_eq!(store.folders().unwrap().len(), 2);
+        store.messages(1).unwrap_err()
+    };
+
+    let mut app = App::open(&fixture.path());
+    assert!(app.can_choose_initial_account());
+    assert_eq!(app.status, crate::AppStatus::Notice(error.clone()));
+    assert!(app.store.is_none() && app.source_file.is_none() && app.folder_id.is_none());
+    assert!(app.folders.is_empty() && app.messages.is_empty() && !app.offers_feed_compose());
+
+    fixture.exec(c"ALTER TABLE messages RENAME COLUMN incompatible_subject TO subject");
+    app.reload();
+    assert_eq!((app.folder_id, app.messages[0].0), (Some(1), 10));
+    assert!(!app.can_choose_initial_account());
+
+    fixture.exec(c"ALTER TABLE messages RENAME COLUMN subject TO incompatible_subject");
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::OtherMailbox);
+    assert!(!app.can_choose_initial_account());
+    assert_eq!(app.status, crate::AppStatus::Notice(error));
+    assert!(app.store.is_none() && app.source_file.is_none() && app.folder_id.is_none());
+    assert!(app.folders.is_empty() && app.messages.is_empty() && !app.offers_feed_compose());
+}
+
+#[test]
 fn failed_page_change_keeps_rows_cursor_and_reader_for_retry() {
     let fixture = Fixture::new();
     fixture.populate();

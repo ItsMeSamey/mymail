@@ -550,28 +550,44 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
 
 #[test]
 fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner() {
-    first_use_account_picker(None);
+    first_use_account_picker(Fixture::new(), None);
 }
 
 #[test]
 fn rejected_initial_profile_only_offers_open_file_and_preserves_its_bytes() {
-    first_use_account_picker(Some(b"This is not an account database."));
+    let startup = Fixture::new();
+    std::fs::write(startup.path(), b"This is not an account database.").unwrap();
+    first_use_account_picker(startup, None);
 }
 
-fn first_use_account_picker(initial: Option<&[u8]>) {
-    use super::source::Pick;
+#[test]
+fn unreadable_first_page_preserves_the_initial_file_choice_and_its_page_error() {
     let startup = Fixture::new();
+    startup.populate();
+    startup.exec(c"ALTER TABLE messages RENAME COLUMN subject TO incompatible_subject");
+    let page_error = {
+        let db = crate::store::Store::open(&startup.path()).unwrap();
+        // This is not a failed SQLite open or a missing folder table.
+        assert_eq!(db.folder_list().unwrap().0.first().unwrap().id, 1);
+        db.messages(1).unwrap_err()
+    };
+    first_use_account_picker(startup, Some(&page_error));
+}
+
+fn first_use_account_picker(startup: Fixture, expected_error: Option<&str>) {
+    use super::source::Pick;
     let account = Fixture::new();
     account.populate();
     account.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
     let profile = startup.path();
-    if let Some(bytes) = initial { std::fs::write(&profile, bytes).unwrap(); }
-    let unchanged = || match initial {
+    let initial = profile.try_exists().unwrap().then(|| std::fs::read(&profile).unwrap());
+    let unchanged = || match initial.as_deref() {
         Some(bytes) => assert_eq!(std::fs::read(&profile).unwrap().as_slice(), bytes),
         None => assert!(!profile.exists()),
     };
     let app = App::open(&profile);
     let startup_error = app.status.text(&[]).to_owned();
+    if let Some(expected) = expected_error { assert_eq!(startup_error, expected); }
     let missing = initial.is_none();
     assert_eq!(app.profile_missing, missing);
     assert!(app.can_choose_initial_account() && !startup_error.is_empty());

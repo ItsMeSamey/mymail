@@ -173,12 +173,31 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
-    use crate::linux::first_launch_tests::{assert_refresh_offered, described_by_status, resize};
     let startup = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir"), &startup) { return; }
+    std::fs::write(startup.path(), b"Retain this occupied, unreadable mail account.").unwrap();
+    assert_occupied_recovery(&startup, None);
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn readable_folders_but_failed_first_page_preserve_the_initial_file_choice() {
+    let startup = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::readable_folders_but_failed_first_page_preserve_the_initial_file_choice"), &startup) { return; }
+    startup.populate();
+    startup.exec(c"ALTER TABLE messages RENAME COLUMN subject TO incompatible_subject");
+    let page_error = {
+        let store = crate::store::Store::open(&startup.path()).unwrap();
+        assert!(store.folders().unwrap().iter().any(|(id, _)| *id == 1));
+        store.messages(1).unwrap_err()
+    };
+    assert_occupied_recovery(&startup, Some(&page_error));
+}
+
+fn assert_occupied_recovery(startup: &Fixture, expected: Option<&str>) {
+    use crate::linux::first_launch_tests::{assert_refresh_offered, described_by_status, resize};
     let broken = startup.path();
-    let original = b"Retain this occupied, unreadable mail account.";
-    std::fs::write(&broken, original).unwrap();
+    let original = std::fs::read(&broken).unwrap();
     let wrong = broken.with_extension("other-data");
     std::fs::write(&wrong, b"Not an account").unwrap();
     let valid = Fixture::new();
@@ -189,7 +208,10 @@ fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
         gtk_window_set_default_size(root, 320, 580);
         let mut s = Box::new(Window::new(App::open(&broken), root, AsyncReader::new(&broken).unwrap()));
         let diagnostic = s.app.borrow().status.clone();
-        assert!(!diagnostic.is_empty() && !s.app.borrow().profile_missing);
+        assert!(!diagnostic.is_empty());
+        if let Some(error) = expected { assert_eq!(diagnostic.text(&[]), error); }
+        assert!(!s.app.borrow().profile_missing && s.app.borrow().can_choose_initial_account());
+        assert!(s.app.borrow().folders.is_empty() && s.app.borrow().messages.is_empty());
         let data = ptr::from_mut(&mut *s).cast();
         connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
         s.account.connect(data);
@@ -212,6 +234,7 @@ fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
                 assert_eq!(gtk_window_get_focus(root), open);
             }
         }
+        gtk_button_clicked(s.account.refresh); // Hidden actions cannot admit a job for the partial account.
         gtk_button_clicked(s.account.choose);
         start(&s, Some(broken.with_extension("Maildir")));
         assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
@@ -224,6 +247,9 @@ fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
         assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), crate::store::NOT_LOCAL_ACCOUNT.as_bytes());
         assert!(s.app.borrow().can_choose_initial_account());
         assert_eq!(s.app.borrow().profile, broken);
+        assert_refresh_offered(open, true);
+        assert_eq!(gtk_window_get_focus(root), open);
+        assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
         pick(&s, &valid.path(), -6, false);
         assert_eq!(s.app.borrow().status, failure);
         assert_eq!(gtk_window_get_focus(root), open);
@@ -231,6 +257,10 @@ fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
         pick(&s, &valid.path(), -3, false);
         assert!(!s.app.borrow().can_choose_initial_account());
         assert_eq!(s.app.borrow().profile, valid.path());
+        assert_eq!(s.app.borrow().folder_id, Some(1));
+        assert_eq!(s.app.borrow().messages[0].0, 10);
+        assert!(s.app.borrow().message_id.is_none() && !s.account.busy.get());
+        assert_eq!(gtk_widget_get_toplevel(s.feed), root);
         assert_refresh_offered(open, false);
         assert!(!described_by_status(&s, open));
         assert_ne!(gtk_widget_get_mapped(s.shell.root()), 0);

@@ -200,7 +200,10 @@ impl App {
         let previous = previous.filter(|old| old.source_file.as_deref()
             .is_some_and(|f| draft::same_open_file(f, held.as_ref()).unwrap_or(false)));
         let result = open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, false));
-        if let Err(error) = result { app.set_notice(error); }
+        if let Err(error) = result {
+            // The store and folders may already be staged while reading the first page.
+            return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false);
+        }
         if let Some(store) = &app.store {
             if let Err(error) = store.check_source(&held, path) {
                 return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false);
@@ -226,8 +229,8 @@ impl App {
         self.store = Some(store);
         let page = self.read_selected_page(previous);
         let store = self.store.as_ref().unwrap();
-        store.end_feed_snapshot(page.is_ok())?;
-        page?;
+        let end = store.end_feed_snapshot(page.is_ok());
+        page.and(end)?;
         if local_only {
             if store.data_version()? != version { return Err("The mailbox changed during refresh. Try again.".into()); }
             store.check_foreground_file(held, &self.profile)?;
