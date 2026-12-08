@@ -1,6 +1,13 @@
-use std::{collections::BTreeMap, env, fs, path::PathBuf};
-
 fn main() {
+    println!("cargo:rerun-if-changed=src/catalog_build.rs");
+    #[cfg(feature = "mime-catalog")]
+    generate_catalog();
+}
+
+#[cfg(feature = "mime-catalog")]
+fn generate_catalog() {
+    use std::{collections::BTreeMap, env, fs, path::PathBuf};
+
     println!("cargo:rerun-if-changed=src/mime_catalog.tsv");
     let mut forward = BTreeMap::new();
     let mut reverse = BTreeMap::new();

@@ -20,6 +20,7 @@ mod inbox_selection;
 pub mod mailbox;
 mod mailbox_ffi;
 pub mod message_capability;
+#[cfg(feature = "mime-catalog")]
 mod mime_catalog;
 mod mime_decode;
 mod mime_encode;
