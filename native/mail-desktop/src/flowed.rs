@@ -1,0 +1,180 @@
+//! Read format=flowed using the same MIME parameter and RFC 3676 backends as Android.
+use std::{ffi::c_void, slice};
+use encoding_rs::Encoding;
+
+unsafe extern "C" {
+    fn mail_deflow_v1(input: *const u16, len: usize, del_sp: bool, context: *mut c_void,
+        finish: extern "C" fn(*mut c_void, *const u16, usize)) -> bool;
+    fn mail_mime_decode_words_v1(input: *const u16, len: usize, context: *mut c_void,
+        chars: extern "C" fn(*mut c_void, *const u16, usize, *const u8, usize, *mut c_void) -> i32,
+        unusual_q: extern "C" fn(*mut c_void, *const u16, usize, *mut c_void) -> bool,
+        finish: extern "C" fn(*mut c_void, *const u16, usize));
+    fn mail_mime_append_chars(out: *mut c_void, text: *const u16, len: usize);
+    fn mail_mime_params_v1(input: *const u16, len: usize, mode: i32, context: *mut c_void,
+        supports: unsafe extern "C" fn(*mut c_void, *const u16, usize) -> bool,
+        finish: unsafe extern "C" fn(*mut c_void, *const u16, usize, i32));
+}
+
+// Both backends lend their UTF-16 output only during this callback.
+extern "C" fn finish_text(context: *mut c_void, data: *const u16, len: usize) {
+    let units = unsafe { slice::from_raw_parts(data, len) };
+    let mut output = String::new();
+    let size = char::decode_utf16(units.iter().copied())
+        .try_fold(0usize, |n, c| n.checked_add(c.ok()?.len_utf8()));
+    if size.is_some_and(|n| output.try_reserve_exact(n).is_ok()) {
+        output.extend(char::decode_utf16(units.iter().copied()).map(Result::unwrap));
+        unsafe { *context.cast::<Option<String>>() = Some(output); }
+    }
+}
+
+type Deflow = unsafe extern "C" fn(*const u16, usize, bool, *mut c_void,
+    extern "C" fn(*mut c_void, *const u16, usize)) -> bool;
+
+pub(crate) fn reconstruct(text: String, del_sp: bool) -> String {
+    reconstruct_with(text, del_sp, mail_deflow_v1)
+}
+
+fn reconstruct_with(text: String, del_sp: bool, deflow: Deflow) -> String {
+    if !text.contains('\n') && !text.starts_with([' ', '>']) && !text.ends_with([' ', '\r']) {
+        return text;
+    }
+    let mut input = Vec::new();
+    if input.try_reserve_exact(text.encode_utf16().count()).is_err() { return text; }
+    input.extend(text.encode_utf16());
+    let mut result: Option<String> = None;
+    let ok = unsafe { deflow(input.as_ptr(), input.len(), del_sp, (&raw mut result).cast(), finish_text) };
+    if ok { result.unwrap_or(text) } else { text }
+}
+
+fn field<'a>(wire: &mut &'a [u16]) -> Option<&'a [u16]> {
+    let [hi, lo, rest @ ..] = *wire else { return None };
+    let (text, tail) = rest.split_at_checked((usize::from(*hi) << 16) | usize::from(*lo))?;
+    *wire = tail;
+    Some(text)
+}
+
+fn ascii_eq(units: &[u16], ascii: &[u8]) -> bool {
+    units.len() == ascii.len() && units.iter().zip(ascii).all(|(&u, &b)|
+        u8::try_from(u).is_ok_and(|a| a.eq_ignore_ascii_case(&b)))
+}
+
+fn charset(label: &[u16]) -> Option<&'static Encoding> {
+    Encoding::for_label_no_replacement(String::from_utf16(label).ok()?.as_bytes())
+}
+
+// Java's generic UTF-16 accepts a byte-order mark and otherwise defaults to big endian.
+fn decode_octets<'a>(label: &[u16], mut bytes: &'a [u8]) -> Option<std::borrow::Cow<'a, str>> {
+    let enc = if ascii_eq(label, b"utf-16") {
+        if let Some((enc, skip)) = Encoding::for_bom(bytes).filter(|(e, _)| *e != encoding_rs::UTF_8) {
+            bytes = &bytes[skip..];
+            enc
+        } else { encoding_rs::UTF_16BE }
+    } else { charset(label)? };
+    Some(enc.decode_without_bom_handling(bytes).0)
+}
+
+// Parameter values can contain an encoded word or adjacent words. The backend
+// owns word boundaries and grouping. Only recognized desktop charsets can opt in.
+fn word_matches(value: &[u16], expected: &[u8]) -> bool {
+    extern "C" fn chars(_: *mut c_void, name: *const u16, len: usize, data: *const u8,
+                        count: usize, out: *mut c_void) -> i32 {
+        let label = unsafe { slice::from_raw_parts(name, len) };
+        if data.is_null() {
+            if charset(label).is_none() { return 0; }
+            unsafe { mail_mime_append_chars(out, name, len); }
+        } else {
+            let bytes = unsafe { slice::from_raw_parts(data, count) };
+            let Some(text) = decode_octets(label, bytes) else { return -1 };
+            let units: Vec<_> = text.encode_utf16().collect();
+            unsafe { mail_mime_append_chars(out, units.as_ptr(), units.len()); }
+        }
+        1
+    }
+    // The mime4j repair policy for malformed Q words is specific to Android.
+    extern "C" fn unusual_q(_: *mut c_void, _: *const u16, _: usize, _: *mut c_void) -> bool { false }
+    let mut result: Option<String> = None;
+    unsafe {
+        mail_mime_decode_words_v1(value.as_ptr(), value.len(), (&raw mut result).cast(), chars, unusual_q, finish_text);
+    }
+    result.is_some_and(|s| s.as_bytes().eq_ignore_ascii_case(expected))
+}
+
+fn flags(mut wire: &[u16]) -> Option<bool> {
+    if !ascii_eq(field(&mut wire)?, b"text/plain") { return None; }
+    let (mut flowed, mut del_sp) = (false, false);
+    // The DECODE records have the same layout as Android's MimeParameterDecoder.
+    while let Some((&tag, tail)) = wire.split_first() {
+        wire = tail;
+        if tag == 8 { break; } // Earlier, successfully parsed parameters remain usable.
+        let name = field(&mut wire)?;
+        let value = field(&mut wire)?;
+        let (target, expected): (Option<&mut bool>, &[u8]) = if ascii_eq(name, b"format") {
+            (Some(&mut flowed), b"flowed")
+        } else if ascii_eq(name, b"delsp") {
+            (Some(&mut del_sp), b"yes")
+        } else { (None, b"") };
+        match tag {
+            1 | 2 => if let Some(target) = target {
+                *target = if tag == 2 && value.windows(2).any(|w| w == [61, 63]) {
+                    word_matches(value, expected)
+                } else { ascii_eq(value, expected) };
+            },
+            3 => (), // Duplicate or superseded parameter.
+            4 => {
+                let mut decoded = String::new();
+                let recognized = target.is_some() && charset(value).is_some();
+                loop {
+                    let (&part, tail) = wire.split_first()?;
+                    wire = tail;
+                    if part == 7 { break; }
+                    let chunk = field(&mut wire)?;
+                    if !recognized { continue; }
+                    match part {
+                        5 => {
+                            let bytes: Vec<u8> = chunk.iter().map(|&u| u as u8).collect();
+                            decoded.push_str(&decode_octets(value, &bytes)?);
+                        }
+                        6 => decoded.push_str(&String::from_utf16(chunk).ok()?),
+                        _ => return None,
+                    }
+                }
+                if let Some(target) = target { *target = recognized && decoded.as_bytes().eq_ignore_ascii_case(expected); }
+            }
+            _ => return None,
+        }
+    }
+    flowed.then_some(del_sp)
+}
+
+pub(crate) fn del_sp(content_type: &str) -> Option<bool> {
+    if !content_type.as_bytes().windows(6).any(|s| s.eq_ignore_ascii_case(b"format")) { return None; }
+    // Request encoded records even for labels the desktop does not support.
+    // Treating undecoded bytes as literal ASCII could incorrectly enable flowed text.
+    unsafe extern "C" fn encoded_record(_: *mut c_void, _: *const u16, _: usize) -> bool { true }
+    unsafe extern "C" fn finish(context: *mut c_void, data: *const u16, len: usize, error: i32) {
+        if error == -1 {
+            unsafe { *context.cast::<Option<bool>>() = flags(slice::from_raw_parts(data, len)); }
+        }
+    }
+    let input: Vec<_> = content_type.encode_utf16().collect();
+    let mut result: Option<bool> = None;
+    // Both pointers remain valid until the synchronous backend call returns.
+    unsafe { mail_mime_params_v1(input.as_ptr(), input.len(), 2, (&raw mut result).cast(), encoded_record, finish); }
+    result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn optional_reconstruction_refusal_keeps_the_original_text_buffer() {
+        unsafe extern "C" fn refuse(_: *const u16, _: usize, _: bool, _: *mut c_void,
+                                    _: extern "C" fn(*mut c_void, *const u16, usize)) -> bool { false }
+        let original = String::from("  indented \r\ntext");
+        let buffer = original.as_ptr();
+        let result = reconstruct_with(original, true, refuse);
+        assert_eq!(result, "  indented \r\ntext");
+        assert_eq!(result.as_ptr(), buffer);
+    }
+}

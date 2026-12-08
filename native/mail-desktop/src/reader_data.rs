@@ -14,6 +14,7 @@ const UNAVAILABLE: &str = "No supported offline message body is available.";
 pub(crate) enum ReaderKind {
     Html,
     Plain,
+    Flowed { del_sp: bool },
 }
 
 #[derive(Debug)]
@@ -63,6 +64,7 @@ fn classify(
     cid_conflict: &mut bool,
 ) -> Option<Body> {
     let mut seen_id = false;
+    let mut plain_format = None;
     let mut start = String::new();
     let mut unique_start = true;
     let mut declared_charset: Option<String> = None;
@@ -125,6 +127,9 @@ fn classify(
             if !kind.eq_ignore_ascii_case(if ct { mime } else { "inline" }) {
                 return None;
             }
+            if ct && mime == "text/plain" && plain_format.is_none() {
+                plain_format = Some(crate::flowed::del_sp(&value));
+            }
             for field in fields {
                 let field = field.trim();
                 if field.is_empty() {
@@ -177,6 +182,8 @@ fn classify(
         "text/html" | "text/plain" if matches!(location, 1 | 2) => Body::Leaf(
             if mime == "text/html" {
                 ReaderKind::Html
+            } else if let Some(del_sp) = plain_format.flatten() {
+                ReaderKind::Flowed { del_sp }
             } else {
                 ReaderKind::Plain
             },
@@ -204,7 +211,7 @@ fn candidates<'a>(
     };
     match &node.body {
         Body::Leaf(kind, ..) => {
-            result[usize::from(*kind == ReaderKind::Plain)].get_or_insert(node);
+            result[usize::from(*kind != ReaderKind::Html)].get_or_insert(node);
         }
         Body::Alternative => {
             // RFC 2046 alternatives are ordered from least to most preferred.

@@ -63,6 +63,54 @@ mod tests {
     use crate::tests::Fixture;
 
     #[test]
+    fn reply_quotes_the_displayed_flowed_body_once_from_offline_and_imported_mail() {
+        use crate::reader_load::ReaderLoader;
+        use std::{ffi::CString, fs, path::Path, sync::mpsc, time::Duration};
+        const HEADER: &str = concat!(
+            "From: Source <source@example.invalid>\r\nSubject: Flowed fixture\r\n",
+            "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n",
+            "Content-Transfer-Encoding: quoted-printable",
+        );
+        const WIRE: &str = "soft=20\r\nwrap\r\n  indented\r\n> old=20\r\n> er\r\n--=20\r\nend";
+
+        fn open_reply(profile: &Path) {
+            let mut app = App::open(profile);
+            let id = app.messages[0].0;
+            let request = app.begin_reader(id).unwrap();
+            let (tx, rx) = mpsc::channel();
+            let mut loader = ReaderLoader::new(profile.into(), move || { let _ = tx.send(()); });
+            loader.request(request).unwrap();
+            rx.recv_timeout(Duration::from_secs(5)).unwrap();
+            assert!(app.finish_reader(loader.take().unwrap()));
+            // A second deflow would remove the remaining space before "indented".
+            assert_eq!(app.body_text(), "softwrap\n indented\n> older\n-- \nend");
+            let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+            assert_eq!(draft.fields().body, "\n\n> softwrap\n>  indented\n> > older\n> -- \n> end");
+            assert_eq!(draft.fields().to, "source@example.invalid");
+            assert!(draft.key().is_none() && !draft.is_dirty());
+        }
+
+        let offline = Fixture::new();
+        offline.populate();
+        offline.exec(&CString::new(format!("UPDATE message_parts SET header=CAST('{HEADER}' AS BLOB),
+            encoding='quoted-printable', data=CAST('{WIRE}' AS BLOB) WHERE id=20")).unwrap());
+        let original = fs::read(offline.path()).unwrap();
+        open_reply(&offline.path());
+        assert_eq!(fs::read(offline.path()).unwrap(), original);
+
+        let imported = Fixture::new();
+        let maildir = imported.path().with_file_name("maildir");
+        for dir in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(dir)).unwrap(); }
+        let message = maildir.join("new/flowed");
+        let raw = format!("{HEADER}\r\n\r\n{WIRE}");
+        fs::write(&message, raw.as_bytes()).unwrap();
+        crate::sync::configure_maildir(&imported.path(), &maildir).unwrap();
+        crate::sync::run_pending(&imported.path()).unwrap();
+        open_reply(&imported.path());
+        assert_eq!(fs::read(message).unwrap(), raw.as_bytes());
+    }
+
+    #[test]
     fn german_reply_subjects_reach_local_drafts() {
         let fixture = Fixture::new();
         fixture.populate();

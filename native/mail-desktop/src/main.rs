@@ -3,6 +3,7 @@
 use std::{env, ffi::OsString, path::{Path, PathBuf}, process::ExitCode};
 use mail_reader_document::ReaderDocument;
 mod body_decode;
+mod flowed;
 mod reader;
 mod reader_load;
 mod reader_navigation;

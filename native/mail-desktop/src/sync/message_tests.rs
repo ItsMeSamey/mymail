@@ -199,3 +199,40 @@ fn preserves_subject_but_omits_opaque_or_attached_bodies() {
         assert!(message.html.is_none());
     }
 }
+
+#[test]
+fn flowed_plain_uses_mime_parameters_after_transfer_and_charset_decoding() {
+    for (parameters, expected) in [
+        ("FORMAT=\"FlOwEd\"; delsp=YES", "Caféine"),
+        ("format=flowed", "Café ine"),
+        (r#"format="=?UTF-8?Q?flo?==?ISO-8859-15?Q?wed?=""#, "Café ine"),
+        (r#"format="flow=?shift_jis?Q?ed?=""#, "Café ine"),
+        ("format*=UTF-16''%00f%00l%00o%00w%00e%00d", "Café ine"),
+        ("format*=UTF-16''%FE%FF%00f%00l%00o%00w%00e%00d", "Café ine"),
+        ("format*=X-Unknown''flowed", "Café \r\nine"),
+        ("format*0=flow; format*1=ed; delsp*=us-ascii''%79es", "Caféine"),
+        ("format*=utf-8''flo%77ed; delsp=yes; DELSP=yes", "Café ine"),
+        ("format=flowed; FORMAT=flowed", "Café \r\nine"),
+        ("format=fixed; delsp=yes", "Café \r\nine"),
+        ("delsp=yes", "Café \r\nine"),
+    ] {
+        let wire = format!("Content-Type: text/plain; charset=iso-8859-1; {parameters}\r\n\
+            Content-Transfer-Encoding: quoted-printable\r\n\r\nCaf=E9=20\r\nine");
+        assert_eq!(parse(wire.as_bytes()).text.as_deref(), Some(expected), "{parameters}");
+    }
+    let html = parse(b"Content-Type: text/html; format=flowed; delsp=yes\r\n\r\n<p>a \r\nb</p>");
+    assert_eq!(html.html.as_deref(), Some("<p>a \r\nb</p>"));
+    let attached = parse(b"Content-Type: text/plain; format=flowed\r\nContent-Disposition: attachment\r\n\r\nAttachment \r\nonly");
+    assert!(attached.text.is_none());
+}
+
+#[test]
+fn flowed_import_checks_the_result_against_the_plain_body_limits() {
+    let header = "Content-Type: text/plain; format=flowed; delsp=yes\r\n\r\n";
+    let armored = format!("{header}-----BEGIN PGP MES \r\nSAGE-----");
+    assert!(parse(armored.as_bytes()).text.is_none());
+    // Each unstuffed quote gains a separator and each LF becomes CRLF.
+    let mut expanded = header.to_owned();
+    expanded.push_str(&">x\n".repeat(super::MAX_TEXT / 5 + 1));
+    assert!(parse(expanded.as_bytes()).text.is_none());
+}

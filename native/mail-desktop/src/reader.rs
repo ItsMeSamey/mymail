@@ -20,6 +20,11 @@ pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), Str
     check()?;
     match part.kind {
         ReaderKind::Plain => Ok(ReaderDocument::from_plain_owned(decoded)),
+        ReaderKind::Flowed { del_sp } => {
+            let text = crate::flowed::reconstruct(decoded, del_sp);
+            check()?;
+            Ok(ReaderDocument::from_plain_owned(text))
+        }
         ReaderKind::Html => {
             let scene = ReaderDocument::from_html_with_image_label(&decoded, crate::catalog::reader_image_label())
                 .map_err(str::to_owned)?;

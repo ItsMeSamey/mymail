@@ -1,5 +1,6 @@
 //! Conservative inline display projection; the source retains the full MIME message.
 use crate::body_decode::{base64, quoted_printable, Base64Padding, QuotedMode};
+use crate::flowed;
 use std::borrow::Cow;
 
 const MAX_HEADERS: usize = 64 * 1024;
@@ -236,9 +237,14 @@ fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> 
     if data.len() > MAX_TEXT {
         return None;
     }
-    let text = charset(&data, media.charset.as_deref().unwrap_or(""))?;
-    if text.len() > MAX_TEXT || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") {
-        return None;
+    let mut text = charset(&data, media.charset.as_deref().unwrap_or(""))?;
+    let supported = |s: &str| s.len() <= MAX_TEXT && !s.trim_start().starts_with("-----BEGIN PGP MESSAGE-----");
+    if !supported(&text) { return None; }
+    if kind.eq_ignore_ascii_case("text/plain") {
+        if let Some(del_sp) = fields.media.as_deref().and_then(flowed::del_sp) {
+            text = flowed::reconstruct(text, del_sp);
+            if !supported(&text) { return None; }
+        }
     }
     Some(wrap(text))
 }
