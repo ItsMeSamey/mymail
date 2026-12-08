@@ -1014,7 +1014,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
     fixture.exec(
         c"UPDATE message_parts SET header=CAST('From: sender@example.invalid'||char(13,10)||
         'Reply-To: reply@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
-        'Message-ID: <original@windows>'||char(13,10) AS BLOB);
+        'References: <root@thread>'||char(13,10)||'Message-ID: <original@windows>'||char(13,10) AS BLOB);
         ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN to_list TEXT;
         ALTER TABLE messages ADD COLUMN cc_list TEXT;
@@ -1044,7 +1044,8 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert_eq!(rows.len(), 1);
         let edit = drafts.resume(rows[0].key.id).unwrap();
         assert_eq!(edit.fields().body, "\n\n> Fixture body.");
-        assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().as_str(), "<original@windows>");
+        assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@windows>");
+        assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@windows>"));
         assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
         let width = (1600 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
         assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);

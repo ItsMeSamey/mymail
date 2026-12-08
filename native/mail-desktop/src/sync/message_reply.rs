@@ -1,7 +1,7 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
 use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
-use mail_backend::draft::ReplyId;
+use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::ops::Range;
 
 #[derive(Default)]
@@ -67,14 +67,16 @@ pub(in crate::sync) fn announcement_reply(header: &[u8]) -> Option<String> {
     select_reply(header, true, Purpose::Announcement).map(|(address, _)| address)
 }
 
-pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String, Option<ReplyId>)> {
+pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String, Option<ReplyTarget>)> {
     select_reply(header, whole_message, Purpose::Draft)
 }
 
-fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyId>)> {
+fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyTarget>)> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post = FieldSpan::default();
     let mut message_id = FieldSpan::default();
+    let mut references = Vec::new();
+    let mut in_references = false;
     let mut offset = 0;
     let mut slot = None;
     let mut seen = false;
@@ -103,6 +105,8 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             if let Some(i) = slot {
                 if fields[i].replace(String::new()).is_some() { return None }
             }
+            in_references = purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"References");
+            if in_references && !references.is_empty() { references.push(b' '); }
             if name.eq_ignore_ascii_case(b"List-Post") {
                 list_post.begin(start + colon + 1..offset);
             } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Message-ID") {
@@ -110,6 +114,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             }
             &line[colon+1..]
         };
+        if in_references { references.extend_from_slice(value); }
         if let Some(i) = slot {
             let field = fields[i].as_mut()?;
             if field.len().checked_add(value.len())? > MAX_FROM { return None }
@@ -132,7 +137,9 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         }
         (from.len() == 1).then(|| from.pop().unwrap().address)?
     };
-    Some((address, message_id.message_id(header)))
+    let target = message_id.message_id(header).map(|id| ReplyTarget::direct(id,
+        std::str::from_utf8(&references).unwrap_or("")));
+    Some((address, target))
 }
 
 /// A stored route is one already-selected addr-spec, not another header or
@@ -187,12 +194,27 @@ mod tests {
             for (bytes, whole) in [(fields.as_bytes(), false), (raw.as_bytes(), true)] {
                 let (to, parent) = draft_reply(bytes, whole).unwrap();
                 assert_eq!(to, "desk@example.invalid");
-                assert_eq!(parent.as_ref().map(ReplyId::as_str), want);
+                assert_eq!(parent.as_ref().map(ReplyTarget::message_id), want);
             }
             assert!(draft_reply(fields.as_bytes(), true).is_none());
         }
         let (_, id) = draft_reply(b"From: a@b.example\r\nMessage-ID: \xff\r\n\r\n", true).unwrap();
         assert!(id.is_none());
+    }
+
+    #[test]
+    fn draft_ancestry_uses_all_and_only_root_references_in_wire_order() {
+        let fields = b"From: a@b.invalid\r\nReferences: (not <fake@id>)<root@id>\r\nSubject: test\nMessage-ID: <parent@id>\nrEfErEnCeS: <second@id>\n\t<third@id>\r\nIn-Reply-To: <wrong@id>\r\n";
+        let wire = [fields.as_slice(), b"\r\nReferences: <body@id>\r\n"].concat();
+        for (input, whole) in [(fields.as_slice(),false),(wire.as_slice(),true)] {
+            let (to,target) = draft_reply(input,whole).unwrap();
+            assert_eq!(to,"a@b.invalid");
+            assert_eq!(target.unwrap().references().as_deref(),Some("<root@id> <second@id> <third@id> <parent@id>"));
+        }
+        for bad in [b"<valid@id> broken".as_slice(),b"<first@ok>\xff"] {
+            let fields = [b"From: a@b.invalid\nMessage-ID: <p@id>\nReferences: ".as_slice(),bad,b"\n\n"].concat();
+            assert_eq!(draft_reply(&fields,true).unwrap().1.unwrap().references().as_deref(),Some("<p@id>"));
+        }
     }
 
     #[test]

@@ -1,7 +1,7 @@
 //! App-owned drafts live outside imported profiles and disposable mail mirrors.
 use super::{DraftFields, DraftId, DraftKey, Revision};
 use crate::sync::sqlite::{Db, Stmt};
-use mail_backend::draft::ReplyId;
+use mail_backend::draft::ReplyTarget;
 use std::{ffi::CStr, fs, io, path::Path};
 
 type Result<T> = std::result::Result<T, String>;
@@ -23,8 +23,14 @@ const THREADS: &CStr = c"CREATE TABLE thread_targets(
     draft_id INTEGER PRIMARY KEY, message_id TEXT NOT NULL CHECK(typeof(message_id)='text' AND length(message_id)>0)
 )";
 
+// V3 is additive: previous mailto targets keep their exact meaning. A row
+// with empty ancestors represents References consisting only of the parent.
+const ANCESTORS: &CStr = c"CREATE TABLE thread_ancestors(
+    draft_id INTEGER PRIMARY KEY, ancestors TEXT NOT NULL CHECK(typeof(ancestors)='text' AND length(CAST(ancestors AS BLOB))<=985)
+)";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Schema { Plain, Threaded }
+enum Schema { Plain, Threaded, WithReferences }
 
 pub(crate) struct DraftRecord {
     pub key: DraftKey,
@@ -54,11 +60,14 @@ fn verified(db: &Db) -> Result<Schema> {
     let schema = match scalar(db, c"PRAGMA user_version")? {
         1 => Schema::Plain,
         2 => Schema::Threaded,
+        3 => Schema::WithReferences,
         _ => return Err(UNKNOWN.into()),
     };
     // No unexpected triggers or views may participate in a draft operation.
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name COLLATE BINARY")?;
-    for sql in [TABLE, ORDER].into_iter().chain((schema == Schema::Threaded).then_some(THREADS)) {
+    for sql in [TABLE, ORDER].into_iter()
+        .chain((schema == Schema::WithReferences).then_some(ANCESTORS))
+        .chain((schema != Schema::Plain).then_some(THREADS)) {
         if !q.row()? || !q.key_order(0, sql.to_bytes())?.is_eq() {
             return Err(UNKNOWN.into());
         }
@@ -89,7 +98,15 @@ fn changed_one(db: &Db) -> Result<()> {
     }
 }
 
-fn remove_thread(db: &Db, id: DraftId) -> Result<()> {
+fn remove_ancestors(db: &Db, id: DraftId) -> Result<()> {
+    let q = db.prepare(c"DELETE FROM thread_ancestors WHERE draft_id=?")?;
+    q.bind_int(1,id.0)?;
+    q.row()?;
+    Ok(())
+}
+
+fn remove_thread(db: &Db, schema: Schema, id: DraftId) -> Result<()> {
+    if schema == Schema::WithReferences { remove_ancestors(db, id)?; }
     let q = db.prepare(c"DELETE FROM thread_targets WHERE draft_id=?")?;
     q.bind_int(1,id.0)?;
     q.row()?;
@@ -214,15 +231,29 @@ impl DraftStore {
             if let Some(target) = &fields.in_reply_to {
                 if schema == Schema::Plain {
                     db.exec(THREADS)?;
-                    db.exec(c"PRAGMA user_version=2")?;
+                    if target.ancestors().is_none() { db.exec(c"PRAGMA user_version=2")?; }
                 }
                 let set = db.prepare(c"INSERT INTO thread_targets(draft_id,message_id) VALUES(?1,?2)
                     ON CONFLICT(draft_id) DO UPDATE SET message_id=excluded.message_id WHERE message_id<>excluded.message_id")?;
                 set.bind_int(1,key.id.0)?;
-                set.bind_text(2,target.as_str())?;
+                set.bind_text(2,target.message_id())?;
                 set.row()?;
-            } else if prior.is_some() && schema == Schema::Threaded {
-                remove_thread(db,key.id)?;
+                drop(set);
+                if let Some(prior_ids) = target.ancestors() {
+                    if schema != Schema::WithReferences {
+                        db.exec(ANCESTORS)?;
+                        db.exec(c"PRAGMA user_version=3")?;
+                    }
+                    let set = db.prepare(c"INSERT INTO thread_ancestors(draft_id,ancestors) VALUES(?1,?2)
+                        ON CONFLICT(draft_id) DO UPDATE SET ancestors=excluded.ancestors WHERE ancestors<>excluded.ancestors")?;
+                    set.bind_int(1,key.id.0)?;
+                    set.bind_text(2,prior_ids)?;
+                    set.row()?;
+                } else if prior.is_some() && schema == Schema::WithReferences {
+                    remove_ancestors(db,key.id)?;
+                }
+            } else if prior.is_some() && schema != Schema::Plain {
+                remove_thread(db,schema,key.id)?;
             }
             Ok(key)
         })
@@ -234,11 +265,18 @@ impl DraftStore {
             q.bind_blob(1,profile)?;
             q.bind_int(2,id.0)?;
             if !q.row()? { return Err(CONFLICT.into()); }
-            let in_reply_to = if schema == Schema::Threaded {
-                let target = db.prepare(c"SELECT message_id FROM thread_targets WHERE draft_id=?")?;
+            let in_reply_to = if schema != Schema::Plain {
+                let target = db.prepare(if schema == Schema::WithReferences {
+                    c"SELECT t.message_id,a.draft_id IS NOT NULL,a.ancestors FROM thread_targets t
+                        LEFT JOIN thread_ancestors a USING(draft_id) WHERE t.draft_id=?"
+                } else { c"SELECT message_id FROM thread_targets WHERE draft_id=?" })?;
                 target.bind_int(1,id.0)?;
                 if target.row()? {
-                    Some(ReplyId::from_stored(string(&target,0)?).ok_or("Unreadable reply target in this draft.")?)
+                    let ancestors = if schema == Schema::WithReferences && target.integer(1) != 0 {
+                        Some(string(&target,2)?)
+                    } else { None };
+                    Some(ReplyTarget::from_stored(string(&target,0)?, ancestors)
+                        .ok_or("Unreadable reply target in this draft.")?)
                 } else { None }
             } else { None };
             Ok(DraftRecord { key:DraftKey { id, revision:Revision(q.integer(0)) }, autosaved:q.integer(6)!=0, fields:DraftFields {
@@ -271,7 +309,7 @@ impl DraftStore {
             q.bind_int(3, key.revision.0)?;
             q.row()?;
             changed_one(db)?;
-            if schema == Schema::Threaded { remove_thread(db,key.id)?; }
+            if schema != Schema::Plain { remove_thread(db,schema,key.id)?; }
             Ok(())
         })
     }
@@ -305,7 +343,7 @@ mod tests {
         let restored = store.load(profile,first.id).unwrap();
         assert!(restored.autosaved);
         assert_eq!(restored.fields,reply);
-        assert_eq!(restored.fields.in_reply_to.as_ref().unwrap().as_str(),"<a.b.c@domain>");
+        assert_eq!(restored.fields.in_reply_to.as_ref().unwrap().message_id(),"<a.b.c@domain>");
         reply.body = "edited".into();
         let next = store.save(profile,Some(first),&reply,false).unwrap();
         assert!(store.save(profile,Some(first),&plain,false).is_err());
@@ -315,6 +353,66 @@ mod tests {
         store.discard(profile,next,true).unwrap();
         assert_eq!(scalar(&store.0,c"SELECT count(*) FROM thread_targets").unwrap(),1);
         assert_eq!(store.load(profile,copy.id).unwrap().fields,reply);
+    }
+
+    fn direct(ancestry: &str) -> DraftFields {
+        let parent = mail_backend::draft::ReplyId::from_message_id("<p@id>").unwrap();
+        DraftFields { in_reply_to: Some(ReplyTarget::direct(parent,ancestry)), ..Default::default() }
+    }
+
+    #[test]
+    fn direct_reply_upgrade_preserves_old_drafts_and_separates_copy_and_discard() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let db = DraftStore::open(&path).unwrap();
+        let profile = b"local";
+        let plain = DraftFields::default();
+        let link = mail_backend::draft::mailto::parse("mailto:?in-reply-to=%3Cp%40id%3E").unwrap();
+        let plain_key = db.save(profile,None,&plain,false).unwrap();
+        let link_key = db.save(profile,None,&link,false).unwrap();
+        let chain = direct("<root@id> <leaf@id>");
+        assert!(db.save(b"different",Some(link_key),&chain,true).is_err());
+        assert_eq!(scalar(&db.0,c"PRAGMA user_version").unwrap(),2);
+        let first = db.save(profile,None,&chain,true).unwrap();
+        assert_eq!(scalar(&db.0,c"PRAGMA user_version").unwrap(),3);
+        drop(db);
+        let db = DraftStore::open(&path).unwrap();
+        assert_eq!(db.load(profile,plain_key.id).unwrap().fields,plain);
+        assert_eq!(db.load(profile,link_key.id).unwrap().fields,link);
+        let restored = db.load(profile,first.id).unwrap();
+        assert!(restored.autosaved);
+        assert_eq!(restored.fields,chain);
+        let copy = db.save(profile,None,&restored.fields,false).unwrap();
+        let direct_only = direct("");
+        let second = db.save(profile,Some(first),&direct_only,false).unwrap();
+        assert_eq!(db.load(profile,first.id).unwrap().fields,direct_only);
+        assert!(db.save(profile,Some(first),&link,true).is_err());
+        assert!(db.discard(profile,first,true).is_err());
+        let third = db.save(profile,Some(second),&link,false).unwrap();
+        assert_eq!(db.load(profile,first.id).unwrap().fields,link);
+        db.save(profile,Some(third),&plain,false).unwrap();
+        assert_eq!(db.load(profile,copy.id).unwrap().fields,chain);
+        assert_eq!(scalar(&db.0,c"SELECT count(*) FROM thread_ancestors").unwrap(),1);
+        db.discard(profile,copy,true).unwrap();
+        assert_eq!(scalar(&db.0,c"SELECT count(*) FROM thread_ancestors").unwrap(),0);
+        assert_eq!(scalar(&db.0,c"SELECT count(*) FROM thread_targets").unwrap(),1);
+    }
+
+    #[test]
+    fn refused_v3_migration_does_not_advance_a_v2_revision_or_drop_its_target() {
+        let fixture = Fixture::new();
+        let db = DraftStore::open(&fixture.path()).unwrap();
+        let link = mail_backend::draft::mailto::parse("mailto:?in-reply-to=%3Cprevious%40id%3E").unwrap();
+        let old = db.save(b"one",None,&link,false).unwrap();
+        let pages = scalar(&db.0,c"PRAGMA page_count").unwrap();
+        let limit = std::ffi::CString::new(format!("PRAGMA max_page_count={pages}")).unwrap();
+        assert_eq!(scalar(&db.0,&limit).unwrap(),pages);
+        assert!(db.save(b"one",Some(old),&direct("<ancestor@old>"),true).is_err());
+        assert_eq!(scalar(&db.0,c"PRAGMA user_version").unwrap(),2);
+        let saved = db.load(b"one",old.id).unwrap();
+        assert_eq!(saved.key,old);
+        assert_eq!(saved.fields,link);
+        assert!(!saved.autosaved);
     }
 
     #[test]

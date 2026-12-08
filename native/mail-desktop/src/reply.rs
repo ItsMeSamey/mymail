@@ -1,13 +1,13 @@
 //! A direct reply is a new, unsent, profile-local draft. No identity is
 //! inferred from the IMAP login, account label, or the incoming recipient list.
 use crate::{draft::{self, DraftFields, DraftSession}, reader_load::ReadRequest, App};
-use mail_backend::{compose_quote::{prefix_quote, LineRules}, draft::ReplyId};
+use mail_backend::{compose_quote::{prefix_quote, LineRules}, draft::ReplyTarget};
 
 #[derive(PartialEq, Eq)]
 pub(crate) struct Source {
     pub recipient: String,
     pub subject: String,
-    pub parent: Option<ReplyId>,
+    pub parent: Option<ReplyTarget>,
 }
 
 #[derive(PartialEq, Eq)]
@@ -172,6 +172,26 @@ mod tests {
     }
 
     #[test]
+    fn a_drawn_reply_cannot_silently_change_its_ancestor_chain() {
+        let fixture = Fixture::new();
+        fixture.populate();
+        fixture.exec(c"UPDATE message_parts SET header=CAST('From: source@example.invalid'||char(13,10)||
+            'References: <before@id>'||char(13,10)||'Message-ID: <parent@id>'||char(13,10) AS BLOB)");
+        let mut app = App::open(&fixture.path());
+        app.select_message(10);
+        let key = app.reader_header_key().unwrap();
+        let original = app.reply_offer(key).unwrap();
+        let target = original.source.parent.as_ref().unwrap();
+        assert_eq!(target.references().as_deref(),Some("<before@id> <parent@id>"));
+        fixture.exec(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),'<before@id>','<after@id>') AS BLOB)");
+        assert!(app.reply_draft(&original).is_none());
+        app.reload();
+        app.select_message(10);
+        let edit = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(),Some("<after@id> <parent@id>"));
+    }
+
+    #[test]
     fn selected_incoming_reply_stays_local_and_rejects_retired_publications() {
         let f = Fixture::new();
         f.populate();
@@ -186,7 +206,7 @@ mod tests {
         let reply = app.reply_draft(&drawn).unwrap();
         let fields = reply.fields();
         assert_eq!(fields.to, "replies@example.invalid");
-        assert_eq!(fields.in_reply_to.as_ref().unwrap().as_str(), "<orig@offline>");
+        assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<orig@offline>");
         assert!(fields.cc.is_empty() && fields.bcc.is_empty() && reply.key().is_none() && !reply.is_dirty());
         assert_eq!(fields.subject, "Re: Fixture subject");
         assert_eq!(fields.body, "\n\n> Fixture body.");

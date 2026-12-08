@@ -1,6 +1,6 @@
 //! Strict composer IDs: unlike the received-message threading scanner,
 //! an invalid tail invalidates the whole header. Return a slice into the input.
-use alloc::string::String;
+use alloc::{borrow::Cow, string::String};
 
 /// A single canonical message identifier, never an arbitrary header line.
 #[derive(Clone, PartialEq, Eq)]
@@ -21,6 +21,66 @@ impl ReplyId {
     }
 
     pub fn as_str(&self) -> &str { &self.0 }
+}
+
+/// Outgoing threading metadata. A compose link supplies In-Reply-To only;
+/// a reply to an incoming message also supplies References ending in that ID.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReplyTarget {
+    parent: ReplyId,
+    ancestors: Option<String>,
+}
+
+// MimeMessage.setReferences() keeps this many ASCII bytes for the field body.
+const REFERENCES_LIMIT: usize = 985;
+
+impl From<ReplyId> for ReplyTarget {
+    fn from(parent: ReplyId) -> Self { Self { parent, ancestors: None } }
+}
+
+impl ReplyTarget {
+    pub fn direct(parent: ReplyId, original_references: &str) -> Self {
+        if parent.as_str().len() > REFERENCES_LIMIT { return Self::from(parent); }
+        let budget = REFERENCES_LIMIT.saturating_sub(parent.as_str().len() + 1);
+        let mut total = 0usize;
+        let root = visit_ids(original_references, true, |id| total += 1 + id.len());
+        let mut ancestors = String::new();
+        // Only admit a complete list. Budget the root and the newest contiguous
+        // suffix by complete identifiers; delimiters may occur in a domain literal.
+        if let Some(root) = root.filter(|id| id.len() <= budget) {
+            let canonical_len = total - 1;
+            ancestors.reserve(canonical_len.min(budget));
+            ancestors.push_str(root);
+            let mut skip = canonical_len.saturating_sub(budget);
+            let mut first = true;
+            let _ = visit_ids(original_references, true, |id| {
+                if first { first = false; }
+                else if skip != 0 { skip = skip.saturating_sub(1 + id.len()); }
+                else { ancestors.push(' '); ancestors.push_str(id); }
+            });
+        }
+        Self { parent, ancestors: Some(ancestors) }
+    }
+
+    pub fn message_id(&self) -> &str { self.parent.as_str() }
+    /// None for mailto; the empty string means the parent alone is References.
+    pub fn ancestors(&self) -> Option<&str> { self.ancestors.as_deref() }
+
+    pub fn references(&self) -> Option<Cow<'_, str>> {
+        let prior = self.ancestors()?;
+        Some(if prior.is_empty() { Cow::Borrowed(self.message_id()) }
+             else { Cow::Owned(alloc::format!("{prior} {}", self.message_id())) })
+    }
+
+    pub fn from_stored(parent: String, ancestors: Option<String>) -> Option<Self> {
+        let parent = ReplyId::from_stored(parent)?;
+        if let Some(prior) = ancestors.as_deref() {
+            if parent.as_str().len() > REFERENCES_LIMIT ||
+                (!prior.is_empty() && (prior.len() > REFERENCES_LIMIT.saturating_sub(parent.as_str().len() + 1) ||
+                    !prior.split(' ').all(|id| parse_ids(id, false) == Some(id)))) { return None; }
+        }
+        Some(Self { parent, ancestors })
+    }
 }
 
 fn atext(b: u8) -> bool {
@@ -67,6 +127,10 @@ fn cfws(mut src: &[u8]) -> Option<&[u8]> {
 }
 
 fn parse_ids(header: &str, list: bool) -> Option<&str> {
+    visit_ids(header, list, |_| ())
+}
+
+fn visit_ids<'a>(header: &'a str, list: bool, mut visit: impl FnMut(&'a str)) -> Option<&'a str> {
     let mut src = cfws(header.as_bytes())?;
     let mut first = None;
     while !src.is_empty() {
@@ -80,7 +144,9 @@ fn parse_ids(header: &str, list: bool) -> Option<&str> {
             dot_atom(src)?
         };
         src = src.strip_prefix(b">")?;
-        if first.is_none() { first = header.get(start..header.len() - src.len()); }
+        let id = header.get(start..header.len() - src.len())?;
+        visit(id);
+        first.get_or_insert(id);
         src = cfws(src)?;
     }
     first
@@ -120,6 +186,50 @@ mod tests {
         ] {
             assert_eq!(ReplyId::from_message_id(raw).as_ref().map(ReplyId::as_str), expected);
         }
+    }
+
+    #[test]
+    fn direct_replies_and_mailto_have_distinct_wire_contracts() {
+        let id = || ReplyId::from_message_id("<p@id>").unwrap();
+        let link = ReplyTarget::from(id());
+        assert!(link.references().is_none());
+        for (original, expected) in [
+            ("", "<p@id>"), ("(no ancestors)", "<p@id>"),
+            ("<a@b>junk", "<p@id>"), ("<ok@id><bad>", "<p@id>"),
+            ("(ignore <f@id>)<a@[b<c>d]>(x)\r\n\t<dup@id><dup@id>",
+             "<a@[b<c>d]> <dup@id> <dup@id> <p@id>"),
+        ] {
+            let target = ReplyTarget::direct(id(), original);
+            assert_eq!(target.references().as_deref(), Some(expected));
+            let saved = ReplyTarget::from_stored(target.message_id().into(),target.ancestors.clone());
+            assert!(saved.as_ref() == Some(&target));
+        }
+        for bad in [" <a@b>", "<a@b> ", "<a@b>  <c@d>", "<a@b><c@d>", "(x)<a@b>", "<bad>", "<a@b>\0"] {
+            assert!(ReplyTarget::from_stored("<p@id>".into(), Some(bad.into())).is_none());
+        }
+    }
+
+    #[test]
+    fn cap_keeps_whole_root_and_newest_suffix_without_splitting_a_domain_literal() {
+        fn sized(n: usize) -> String { alloc::format!("<{}@x>", "a".repeat(n - 4)) }
+        let parent = || ReplyId::from_message_id("<p@id>").unwrap();
+        for total in [984,985,986] {
+            let root = "<r@id>";
+            let suffix = "<x@[a<b>c]>";
+            let middle = sized(total - root.len() - suffix.len() - 6 - 3);
+            let input = alloc::format!("{root} {middle} {suffix}");
+            let expected = if total <= 985 { alloc::format!("{input} <p@id>") }
+                           else { alloc::format!("{root} {suffix} <p@id>") };
+            assert_eq!(ReplyTarget::direct(parent(), &input).references().as_deref(), Some(expected.as_str()));
+        }
+        let large = sized(986);
+        assert_eq!(ReplyTarget::direct(parent(), &large).references().as_deref(), Some("<p@id>"));
+        assert!(ReplyTarget::from_stored("<p@id>".into(),Some(large.clone())).is_none());
+        let exact = sized(985);
+        assert_eq!(ReplyTarget::direct(ReplyId::from_message_id(&exact).unwrap(), "<x@y>").references().as_deref(), Some(exact.as_str()));
+        let target = ReplyTarget::direct(ReplyId::from_message_id(&large).unwrap(), "<x@y>");
+        assert_eq!(target.message_id(),large);
+        assert!(target.references().is_none());
     }
 
     #[test]

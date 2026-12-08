@@ -489,7 +489,7 @@ mod cli_tests {
         let mut session = draft::DraftSession::unsaved(fields);
         session.set(draft::Field::Body,"notes".into());
         assert_eq!(session.fields().subject, "Review");
-        assert_eq!(session.fields().in_reply_to.as_ref().unwrap().as_str(), "<a@b>");
+        assert_eq!(session.fields().in_reply_to.as_ref().unwrap().message_id(), "<a@b>");
         assert!(session.key().is_none());
     }
 

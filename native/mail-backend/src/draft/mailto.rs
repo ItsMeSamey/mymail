@@ -68,7 +68,7 @@ pub fn parse(link: &str) -> Result<DraftFields, &'static str> {
         } else if name.eq_ignore_ascii_case("in-reply-to") && !saw_thread {
             saw_thread = true;
             let text = decoded(raw)?;
-            result.in_reply_to = ReplyId::from_header(&text);
+            result.in_reply_to = ReplyId::from_header(&text).map(Into::into);
             if result.in_reply_to.is_none() && has_line_control(&text) { return Err(INVALID); }
         }
     }
@@ -114,8 +114,11 @@ mod tests {
     #[test]
     fn keep_the_first_requested_thread_separate_from_editable_fields() {
         let link = parse("mailto:a@example.invalid?In-Reply-To=%3Cthread%40example.invalid%3E&subject=Re%3A%20test&in-reply-to=%3Cother%40example.invalid%3E").unwrap();
-        assert_eq!(link.in_reply_to.as_ref().map(ReplyId::as_str), Some("<thread@example.invalid>"));
+        assert_eq!(link.in_reply_to.as_ref().map(|target| target.message_id()), Some("<thread@example.invalid>"));
         assert_eq!(link.subject, "Re: test");
+        assert!(link.in_reply_to.unwrap().references().is_none());
+        let link = parse("mailto:?in-reply-to=%3Cp%40id%3E&references=%3Cspoof%40id%3E").unwrap();
+        assert!(link.in_reply_to.unwrap().references().is_none());
         assert!(parse("mailto:a?in-reply-to=").unwrap().in_reply_to.is_none());
     }
     #[test]
@@ -128,6 +131,6 @@ mod tests {
             assert_eq!(link.subject, "review");
         }
         let uri = "mailto:?in-reply-to=(ignore%20%3Cx%40y%3E)%0D%0A%09%3Ca.b.c%40%5B%5D%3E%3Cz%40z%3E";
-        assert_eq!(parse(uri).unwrap().in_reply_to.as_ref().map(ReplyId::as_str), Some("<a.b.c@[]>"));
+        assert_eq!(parse(uri).unwrap().in_reply_to.as_ref().map(|target| target.message_id()), Some("<a.b.c@[]>"));
     }
 }

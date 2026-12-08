@@ -4,7 +4,7 @@ use alloc::string::String;
 
 pub mod mailto;
 mod message_id;
-pub use message_id::ReplyId;
+pub use message_id::{ReplyId, ReplyTarget};
 
 /// Seed a new reply from the original subject, not its localized Inbox caption.
 /// A loaded LocalMessage maps a missing subject to the empty string. Android's
@@ -32,7 +32,7 @@ pub struct DraftFields {
     pub bcc: String,
     pub subject: String,
     pub body: String,
-    pub in_reply_to: Option<ReplyId>,
+    pub in_reply_to: Option<ReplyTarget>,
 }
 
 impl core::fmt::Debug for DraftFields {

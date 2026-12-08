@@ -1061,7 +1061,7 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
     if !reader_back::private_child(concat!(module_path!(), "::reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"UPDATE message_parts SET header=CAST('From: Source <source@example.invalid>' || char(13,10) ||
-        'Reply-To: reply@example.invalid' || char(13,10) || 'Message-ID: <original@gtk>' || char(13,10) AS BLOB);
+        'Reply-To: reply@example.invalid' || char(13,10) || 'References: <root@thread>'||char(13,10)||'Message-ID: <original@gtk>' || char(13,10) AS BLOB);
         INSERT INTO messages VALUES(12,1,'Browsed only',0,0,1000,NULL,NULL);");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -1107,7 +1107,8 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             let session = session.as_ref().unwrap();
             assert!(session.key().is_none());
             assert_eq!(session.fields().subject, "Re: Fixture subject");
-            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().as_str(), "<original@gtk>");
+            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@gtk>");
+            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@gtk>"));
             assert_eq!(session.fields().body, "\n\n> Fixture body.");
         }
         assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
@@ -1390,7 +1391,7 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
             let session = editor.session.borrow();
             let session = session.as_ref().unwrap();
             assert_eq!(session.fields().body, "line1\nline2");
-            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().as_str(), "<a.b.c@domain>");
+            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().message_id(), "<a.b.c@domain>");
             assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
             assert!(!session.is_dirty() && session.key().is_none());
         }

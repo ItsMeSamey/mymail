@@ -19,7 +19,7 @@ Launch `email` to open the default local Mail profile. To select an existing per
 email --profile "/path/to/mail.db"
 ```
 
-Run `email --compose` for a new unsent draft, or pass a quoted `mailto:` link on Linux or Windows. For example, `email 'mailto:team@example.invalid?subject=Review'` pre-fills the local editor. To, Cc, Bcc, Subject and Body are editable. A valid In-Reply-To is kept when the unsent draft is edited, saved, or reopened. Existing local draft stores stay at version 1 until the first threaded save; earlier desktop versions cannot open a version 2 store. The Linux application menu offers **New Message** and advertises Mail as a handler for mailto links without changing your default application.
+Run `email --compose` for a new unsent draft, or pass a quoted `mailto:` link on Linux or Windows. For example, `email 'mailto:team@example.invalid?subject=Review'` pre-fills the local editor. To, Cc, Bcc, Subject and Body are editable. A valid In-Reply-To is kept when the unsent draft is edited, saved, or reopened. Plain drafts do not upgrade an existing store. Saving a mailto reply target requires version 2; saving a direct reply with References requires version 3. Older desktop versions cannot open a newer draft store. No account database is upgraded. The Linux application menu offers **New Message** and advertises Mail as a handler for mailto links without changing your default application.
 
 On Linux the default database path is `$XDG_DATA_HOME/app.smallthings.email/mail.db`, falling back to `$HOME/.local/share/app.smallthings.email/mail.db`. On Windows the default is `%LOCALAPPDATA%\app.smallthings.email\mail.db`.
 
@@ -35,7 +35,7 @@ Maildir refresh reads local mail; it doesn't sign in to a provider, send message
 
 For an IMAP server that already admits this desktop client with a verified TLS PREAUTH greeting, register one mailbox using `--imap HOST PORT LABEL MAILBOX` with a **new** desktop profile and run `--sync`. Each request does bounded work and reports if another pass is needed. It checks remote flags and expunges for previously mirrored UIDs without writing to the server. Ordinary password/OAuth sign-in and sending aren't implemented by this adapter.
 
-Drafts composed here are unsent and stored separately from the viewed mailbox. A direct reply from an offline account or a complete cached IMAP message keeps its original Message-ID as the draft’s reply target. As on Android, the first Message-ID field takes precedence; a missing or malformed identifier leaves the reply unthreaded. Maildir mirrors that retain only a reply address do not invent one.
+Drafts composed here are unsent and stored separately from the viewed mailbox. A direct reply from an offline account or a complete cached IMAP message keeps its original Message-ID as the draft’s reply target and preserves its validated References chain through edits and reopening. Long chains retain the root and most recent IDs that fit with the parent; malformed ancestry never replaces a valid parent. As on Android, the first Message-ID field takes precedence; a missing or malformed identifier leaves the reply unthreaded. Maildir mirrors that retain only a reply address do not invent one.
 
 ## Linux application menu
 

@@ -252,7 +252,7 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     fixture.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||
         'Reply-To: contact@example.invalid'||char(13,10)||'To: me@example.invalid'||char(13,10)||
         'Cc: other@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
-        'Message-ID: <source@draft>'||char(13,10) AS BLOB)");
+        'References: <root@draft> <last@draft>'||char(13,10)||'Message-ID: <source@draft>'||char(13,10) AS BLOB)");
     let profile = fixture.path();
     let before = std::fs::read(&profile).unwrap();
     let mut app = App::open(&profile);
@@ -275,7 +275,9 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     assert_eq!(rows.len(), 1);
     let saved = drafts.resume(rows[0].key.id).unwrap();
     assert_eq!(saved.fields().to, "contact@example.invalid");
-    assert_eq!(saved.fields().in_reply_to.as_ref().unwrap().as_str(), "<source@draft>");
+    let target = saved.fields().in_reply_to.as_ref().unwrap();
+    assert_eq!(target.message_id(), "<source@draft>");
+    assert_eq!(target.references().as_deref(), Some("<root@draft> <last@draft> <source@draft>"));
     assert!(saved.fields().cc.is_empty() && saved.fields().bcc.is_empty());
     assert_eq!(saved.fields().body, "\n\n> Fixture body.");
     assert_eq!(blank.fields(), &DraftFields::default());
