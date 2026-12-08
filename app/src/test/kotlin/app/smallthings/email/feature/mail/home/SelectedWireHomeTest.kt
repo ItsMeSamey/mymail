@@ -88,7 +88,6 @@ import org.robolectric.util.ReflectionHelpers
 /** The ordinary app graph opens a private local account. The synthetic transport supplies no messages. */
 class WireReopenApplication : FeatureFlagApplication() {
     override val appName = "email"
-    override val appVersion = "0.1.0"
     override val buildType = "debug"
     override fun provideAppModule() = appModule
 

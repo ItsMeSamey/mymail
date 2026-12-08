@@ -26,23 +26,22 @@ abstract class DataSourceCatalogFeatureFlagProvider internal constructor(
     /**
      * Initializes the feature flag provider with the given context and loads the catalog.
      *
-     * @param initialContext The evaluation context containing targeting key and attributes for flag resolution.
+     * @param initialContext The evaluation context selecting the application and build type.
      */
     override suspend fun initialize(initialContext: FeatureFlagContext) {
-        super.initialize(initialContext)
         try {
             val catalog = loadCatalog()
-            resolve(context, catalog)
+            resolve(initialContext, catalog)
             logger.verbose(TAG) { "$logPrefix Resolved feature flags: ${resolvedFlags()}" }
         } catch (e: CancellationException) {
-            resolve(context, catalog = null)
+            resolve(initialContext, catalog = null)
             throw e
         } catch (e: IOException) {
             logger.error(tag = TAG, throwable = e) { "$logPrefix Failed to read feature flag catalog." }
-            resolve(context, catalog = null)
+            resolve(initialContext, catalog = null)
         } catch (_: SerializationException) {
             logger.error(tag = TAG) { "$logPrefix Failed to parse feature flag catalog." }
-            resolve(context, catalog = null)
+            resolve(initialContext, catalog = null)
         }
     }
 

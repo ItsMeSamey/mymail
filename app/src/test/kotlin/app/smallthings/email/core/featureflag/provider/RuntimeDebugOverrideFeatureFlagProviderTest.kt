@@ -34,7 +34,6 @@ import app.smallthings.email.core.featureflag.model.FlagOverrides
 import app.smallthings.email.core.featureflag.model.FlagRegistry
 import app.smallthings.email.core.featureflag.model.FlagRegistryOverride
 import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext
-import app.smallthings.email.core.featureflag.provider.context.ImmutableFeatureFlagContext
 import app.smallthings.email.core.featureflag.provider.evaluator.DefaultMultiFeatureFlagProviderEvaluator
 
 @OptIn(ExperimentalCoroutinesApi::class, ExperimentalUuidApi::class)
@@ -48,7 +47,7 @@ class RuntimeDebugOverrideFeatureFlagProviderTest {
             logger = logger,
             scope = backgroundScope,
         )
-        testSubject.initialize(initialContext = context())
+        testSubject.initialize(initialContext = FeatureFlagContext())
 
         val messages = logger.events.joinToString { it.message.orEmpty() }
         assertThat(messages).contains("runtime overrides updated")
@@ -209,13 +208,21 @@ class RuntimeDebugOverrideFeatureFlagProviderTest {
         }
 
     @Test
-    fun `data should emit the overrides after each mutation`() = runTest(UnconfinedTestDispatcher()) {
+    fun `published overrides and flag lookups agree after each mutation`() = runTest(UnconfinedTestDispatcher()) {
         // Arrange
         val testSubject = createTestSubject(FakeFeatureFlagConfigStore())
         val emissions = mutableListOf<FlagOverrides>()
-        testSubject.data
-            .onEach { data -> emissions += data.overrides }
-            .launchIn(backgroundScope)
+        testSubject.overrides.onEach { snapshot ->
+            emissions += snapshot
+            for (flag in listOf(MESSAGE_VIEW_ACTION_EXPORT_EML, ARCHIVE_MARKS_AS_READ)) {
+                val expected = when (snapshot[flag.key]) {
+                    true -> FeatureFlagResult.Enabled
+                    false -> FeatureFlagResult.Disabled
+                    null -> FeatureFlagResult.Unavailable
+                }
+                assertThat(testSubject.provide(flag)).isEqualTo(expected)
+            }
+        }.launchIn(backgroundScope)
 
         // Act
         testSubject.setOverride(key = MESSAGE_VIEW_ACTION_EXPORT_EML, enabled = true)
@@ -294,14 +301,11 @@ class RuntimeDebugOverrideFeatureFlagProviderTest {
         logger = TestLogger(),
         scope = backgroundScope,
     ).also { provider ->
-        provider.initialize(initialContext = context())
+        provider.initialize(initialContext = FeatureFlagContext())
     }
 
     private companion object {
-        const val TARGETING_KEY = "targeting-key"
         val TARGETING_UUID: Uuid = Uuid.parse("f2d9a9a0-6d3f-4b5e-9f4a-1d2c3b4a5e6f")
-
-        fun context(): FeatureFlagContext = ImmutableFeatureFlagContext(targetingKey = TARGETING_KEY)
     }
 }
 

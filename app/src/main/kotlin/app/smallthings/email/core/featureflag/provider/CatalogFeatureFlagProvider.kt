@@ -1,6 +1,5 @@
 package app.smallthings.email.core.featureflag.provider
 
-import androidx.annotation.CallSuper
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.update
@@ -60,17 +59,7 @@ abstract class BaseCatalogFeatureFlagProvider internal constructor(
 
     private val catalogFlags = MutableStateFlow<FlagOverrides>(emptyMap())
 
-    protected var context: FeatureFlagContext? = null
-
-    /**
-     * Initializes the feature flag provider with the given context and loads the catalog.
-     *
-     * @param initialContext The evaluation context containing targeting key and attributes for flag resolution.
-     */
-    @CallSuper
-    open suspend fun initialize(initialContext: FeatureFlagContext) {
-        context = initialContext
-    }
+    open suspend fun initialize(initialContext: FeatureFlagContext) = Unit
 
     override fun provide(key: FeatureFlagKey): FeatureFlagResult = when (resolvedFlags.value[key.key]) {
         null -> FeatureFlagResult.Unavailable
@@ -92,8 +81,8 @@ abstract class BaseCatalogFeatureFlagProvider internal constructor(
         val base = catalog.flags.associate { it.key to it.default }
         logger.verbose(TAG) { "$logPrefix base flags: $base" }
 
-        val app = context?.get(key = "app")?.asString()
-        val buildType = context?.get(key = "build_type")?.asString()
+        val app = context?.app
+        val buildType = context?.buildType
         logger.verbose(TAG) { "$logPrefix fetching overrides for '$app/$buildType'" }
         val overrides = if (app != null && buildType != null) {
             catalog.overrides[app]?.get(buildType).orEmpty()

@@ -4,14 +4,10 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
-import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.flow.update
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.core.featureflag.FeatureFlagKey
 import app.smallthings.email.core.featureflag.data.configstore.FeatureFlagConfigData
@@ -30,41 +26,22 @@ class RuntimeDebugOverrideFeatureFlagProvider(
     private val logger: Logger,
     // The dispatcher is inlined here on purpose: as a separate parameter its default would be
     // evaluated even when a scope is supplied, which throws wherever Dispatchers.Main is absent.
-    private val scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
 ) : BaseCatalogFeatureFlagProvider(
     providerName = "runtime_catalog",
     logger = logger,
 ) {
-    private val forcedResolvedFlags = MutableStateFlow<FlagOverrides?>(null)
-
-    /** The current debug overrides (flag key -> enabled), observable by the debug settings UI. */
-    val data: StateFlow<FeatureFlagConfigData> = configStore
-        .config
-        .onEach { data ->
+    override val resolvedFlags: StateFlow<FlagOverrides> = configStore.config
+        .map { data ->
             logger.verbose(TAG) { "$logPrefix runtime overrides updated" }
-            // Keeps flag evaluation in sync with the persisted overrides, so a toggle takes effect
-            // without recreating the provider.
-            forcedResolvedFlags.update { data.overrides }
+            data.overrides
         }
-        .stateIn(
-            scope = scope,
-            started = SharingStarted.Eagerly,
-            initialValue = FeatureFlagConfigData.DEFAULT,
-        )
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
 
-    val overrides: Flow<FlagOverrides> = data.map { it.overrides }
-
-    override val resolvedFlags: StateFlow<FlagOverrides> =
-        combine(overrides, forcedResolvedFlags) { overrides, forced ->
-            overrides + forced.orEmpty()
-        }.stateIn(
-            scope = scope,
-            started = SharingStarted.Eagerly,
-            initialValue = emptyMap(),
-        )
+    /** Debug settings observes the same snapshot used for synchronous flag lookups. */
+    val overrides: Flow<FlagOverrides> get() = resolvedFlags
 
     override suspend fun initialize(initialContext: FeatureFlagContext) {
-        super.initialize(initialContext)
         updateState { CatalogFeatureFlagProvider.State.Resolved }
     }
 

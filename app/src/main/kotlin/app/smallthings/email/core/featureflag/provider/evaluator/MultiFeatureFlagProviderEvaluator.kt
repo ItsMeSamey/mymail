@@ -31,7 +31,7 @@ interface MultiFeatureFlagProviderEvaluator : CatalogFeatureFlagProvider {
     /**
      * Initializes the feature flag provider with the given context and loads the catalog.
      *
-     * @param initialContext The evaluation context containing targeting key and attributes for flag resolution.
+     * @param initialContext The evaluation context selecting the application and build type.
      */
     suspend fun initialize(initialContext: FeatureFlagContext)
 }
@@ -105,7 +105,6 @@ internal class DefaultMultiFeatureFlagProviderEvaluator(
     }
 
     override suspend fun initialize(initialContext: FeatureFlagContext) {
-        super.initialize(initialContext)
         val bundledCatalogProvider =
             checkNotNull(providers.filterIsInstance<BundledCatalogFeatureFlagProvider>().singleOrNull()) {
                 "$logPrefix A MultiFeatureFlagProviderEvaluator requires a one BundledCatalogFeatureFlagProvider"

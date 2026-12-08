@@ -30,8 +30,6 @@ import app.smallthings.email.core.featureflag.model.FlagRegistry
 import app.smallthings.email.core.featureflag.model.FlagRegistryOverride
 import app.smallthings.email.core.featureflag.provider.CatalogFeatureFlagProvider.State
 import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext
-import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext.Value
-import app.smallthings.email.core.featureflag.provider.context.ImmutableFeatureFlagContext
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BundledCatalogFeatureFlagProviderTest {
@@ -210,7 +208,7 @@ class BundledCatalogFeatureFlagProviderTest {
                     emailOverrides = mapOf(DEBUG to mapOf(MESSAGE_VIEW_ACTION_EXPORT_EML.key to true)),
                 ),
             )
-            testSubject.initialize(initialContext = ImmutableFeatureFlagContext(targetingKey = TARGETING_KEY))
+            testSubject.initialize(initialContext = FeatureFlagContext())
 
             // Act
             val result = testSubject.provide(MESSAGE_VIEW_ACTION_EXPORT_EML)
@@ -311,7 +309,6 @@ class BundledCatalogFeatureFlagProviderTest {
 
     private companion object {
         const val CATALOG_VERSION = "2026-07-30.1"
-        const val TARGETING_KEY = "targeting-key"
         const val EMAIL = "email"
         const val LegacyMail = "k9"
         const val DEBUG = "debug"
@@ -336,13 +333,7 @@ class BundledCatalogFeatureFlagProviderTest {
         fun context(
             app: String = EMAIL,
             buildType: String = DEBUG,
-        ): FeatureFlagContext = ImmutableFeatureFlagContext(
-            targetingKey = TARGETING_KEY,
-            attributes = mapOf(
-                "app" to Value.String(app),
-                "build_type" to Value.String(buildType),
-            ),
-        )
+        ): FeatureFlagContext = FeatureFlagContext(app, buildType)
     }
 }
 
