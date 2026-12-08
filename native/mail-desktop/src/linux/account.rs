@@ -43,7 +43,8 @@ pub(super) struct Controls {
     root: Widget,
     pub(super) choose: Widget,
     pub(super) open: Widget,
-    welcome: Cell<bool>,
+    open_offered: Cell<bool>,
+    maildir_offered: Cell<bool>,
     chooser_visit: Cell<u64>,
     opening_generation: Cell<Option<u64>>,
     pub(super) refresh: Widget,
@@ -56,7 +57,7 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    pub(super) unsafe fn new(root: Widget, bar: Widget, missing: bool) -> Self {
+    pub(super) unsafe fn new(root: Widget, bar: Widget) -> Self {
         unsafe fn action(bar: Widget, icon: &CStr, label: &CStr) -> Widget {
             let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
             gtk_style_context_add_class(gtk_widget_get_style_context(b), c"flat".as_ptr());
@@ -66,6 +67,8 @@ impl Controls {
             b
         }
         let choose = action(bar, c"folder-open-symbolic", c"Choose a local Maildir folder");
+        gtk_widget_show_all(choose);
+        gtk_widget_set_no_show_all(choose, 1);
         let open = gtk_button_new();
         let line = gtk_box_new(0, 6);
         gtk_box_pack_start(line, gtk_image_new_from_icon_name(c"document-open-symbolic".as_ptr(), 1), 0, 0, 0);
@@ -86,7 +89,8 @@ impl Controls {
         gtk_widget_set_can_focus(refresh, 0);
         Self {
             root, choose, open, refresh,
-            welcome: Cell::new(missing),
+            open_offered: Cell::new(false),
+            maildir_offered: Cell::new(false),
             chooser_visit: Cell::new(0),
             opening_generation: Cell::new(None),
             dialog: Cell::new(ptr::null_mut()),
@@ -115,17 +119,24 @@ impl Controls {
     }
 
     unsafe fn sensitive(&self, enabled: bool) {
-        gtk_widget_set_sensitive(self.open, i32::from(enabled && self.welcome.get()));
-        gtk_widget_set_sensitive(self.choose, i32::from(enabled));
+        gtk_widget_set_sensitive(self.open, i32::from(enabled && self.open_offered.get()));
+        gtk_widget_set_sensitive(self.choose, i32::from(enabled && self.maildir_offered.get()));
         gtk_widget_set_sensitive(self.refresh, i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
     }
 
-    pub(super) unsafe fn bind_open(&self, missing: bool) {
-        if !missing { self.welcome.set(false); } // Never retarget an established window.
-        let allowed = self.welcome.get();
-        gtk_widget_set_sensitive(self.open, i32::from(allowed && !self.busy.get()));
-        gtk_widget_set_can_focus(self.open, i32::from(allowed));
-        gtk_widget_set_visible(self.open, i32::from(allowed));
+    pub(super) unsafe fn bind_sources(&self, open: bool, maildir: bool) {
+        let move_to_open = open && !maildir && gtk_window_get_focus(self.root) == self.choose;
+        self.open_offered.set(open);
+        self.maildir_offered.set(maildir);
+        for (control, offered) in [(self.open, open), (self.choose, maildir)] {
+            gtk_widget_set_sensitive(control, i32::from(offered && !self.busy.get()));
+            gtk_widget_set_can_focus(control, i32::from(offered));
+            gtk_widget_set_visible(control, i32::from(offered));
+        }
+        if move_to_open {
+            let focus = gtk_window_get_focus(self.root);
+            if focus.is_null() || focus == self.choose { gtk_widget_grab_focus(self.open); }
+        }
     }
 
     pub(super) unsafe fn bind_refresh(&self, available: bool, pending: bool) {
@@ -218,12 +229,17 @@ unsafe fn mapped_modal(root: Widget) -> Widget {
     found
 }
 
+fn can_pick_maildir(s: &Window) -> bool {
+    s.account.maildir_offered.get() && !s.publishing.get() && s.app.try_borrow_mut()
+        .is_ok_and(|a| a.profile_missing || a.store.is_some())
+}
+
 unsafe fn welcome_generation(s: &Window) -> Option<u64> {
-    if !s.account.welcome.get() || s.publishing.get() || s.drafts.has_live_editor()
+    if !s.account.open_offered.get() || s.publishing.get() || s.drafts.has_live_editor()
         || !mapped_modal(s.account.root).is_null() { return None; }
     // Do not publish through a nested GTK notification holding a model borrow.
     let app = s.app.try_borrow_mut().ok()?;
-    app.profile_missing.then_some(app.reader_generation)
+    app.can_choose_initial_account().then_some(app.reader_generation)
 }
 
 unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
@@ -237,7 +253,8 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     let a = &s.account;
     if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
     let generation = match kind {
-        Picker::Maildir => None,
+        Picker::Maildir if can_pick_maildir(s) => None,
+        Picker::Maildir => return,
         Picker::Existing => {
             let Some(visit) = welcome_generation(s) else { return };
             Some(visit)
@@ -286,6 +303,7 @@ unsafe fn finish_picker(d: Widget, id: i32, data: *mut c_void, kind: Picker) {
     if id != -3 || !s.account.alive.load(Ordering::Acquire) || s.account.busy.get()
         || s.account.chooser_visit.get() != visit || !s.account.dialog.get().is_null() { return; }
     match kind {
+        Picker::Maildir if !can_pick_maildir(s) => return,
         Picker::Maildir => match path {
             Some(path) => start(s, Some(path)),
             None => s.set_notice("Choose a folder on the local filesystem."),
@@ -431,6 +449,9 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         return;
     }
     let request = if let Some(path) = source {
+        // Directly emitted GTK signals must not turn an occupied, unopened
+        // profile into a Maildir registration or even submit a worker request.
+        if !can_pick_maildir(s) { return; }
         Request::Choose(path)
     } else {
         match s.account.refresh_action.get() {

@@ -15,7 +15,7 @@ On Linux, run the opt-in GTK tests with their local fixtures on a private Xvfb d
 GDK_BACKEND=x11 xvfb-run -a cargo test --locked -- --ignored --test-threads=1 --skip simultaneous_locales_tailor_folder_order_independently
 ```
 
-Launch `email` to open the default local Mail profile. If there is no account database there, **Open existing mail database** lets you browse a compatible account file in the current window. It opens the file for reading; it does not import it, start sync or change the default profile for the next launch. To open a particular profile directly, pass its file path:
+Launch `email` to open the default local Mail profile. If Mail cannot open an account at startup, **Open existing mail database** lets you choose a compatible offline account in the same window. Mail keeps the startup error visible and does not replace or repair the original file. Choosing a file opens it for reading; it does not import it, start sync or change the next launch’s default. An empty profile location also offers Maildir setup. To open a particular profile directly, pass its file path:
 
 ```sh
 email --profile "/path/to/mail.db"

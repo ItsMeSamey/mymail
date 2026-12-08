@@ -549,13 +549,31 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
 
 #[test]
 fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner() {
+    first_use_account_picker(None);
+}
+
+#[test]
+fn rejected_initial_profile_only_offers_open_file_and_preserves_its_bytes() {
+    first_use_account_picker(Some(b"This is not an account database."));
+}
+
+fn first_use_account_picker(initial: Option<&[u8]>) {
     use super::source::Pick;
     let startup = Fixture::new();
     let account = Fixture::new();
     account.populate();
     account.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
     let profile = startup.path();
+    if let Some(bytes) = initial { std::fs::write(&profile, bytes).unwrap(); }
+    let unchanged = || match initial {
+        Some(bytes) => assert_eq!(std::fs::read(&profile).unwrap().as_slice(), bytes),
+        None => assert!(!profile.exists()),
+    };
     let app = App::open(&profile);
+    let startup_error = app.status.text(&[]).to_owned();
+    let missing = initial.is_none();
+    assert_eq!(app.profile_missing, missing);
+    assert!(app.can_choose_initial_account() && !startup_error.is_empty());
     unsafe {
         let w = Window::new(app);
         w.show_offscreen();
@@ -567,7 +585,36 @@ fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner
             view.message(WM_COMMAND, OPEN_ACCOUNT as usize, file, w.slot.palette.get());
             view.take_modal()
         };
-        assert!(w.visible(OPEN_ACCOUNT) && w.visible(CHOOSE));
+        let check_welcome = || {
+            assert!(w.visible(OPEN_ACCOUNT) && w.visible(STATUS));
+            assert_eq!(w.visible(CHOOSE), missing);
+            assert_eq!(w.mail_enabled(CHOOSE as u32), missing);
+            assert_eq!(GetWindowLongPtrW(w.item(CHOOSE), -16) as u32 & 0x0800_0000 == 0, missing);
+            assert!(!w.mail_enabled(REFRESH as u32));
+            assert!([FEED, RAIL, FOLDERS, BACK, READER].iter().all(|&id| !w.visible(id)));
+            assert_eq!(w.text(STATUS), startup_error);
+        };
+        check_welcome();
+        if !missing {
+            let dpi = GetDpiForWindow(root).max(96) as i32;
+            assert_ne!(SetWindowPos(root, 0, -30_000, -30_000, 1350*dpi/96, 640*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            check_welcome(); // No empty rail, Maildir slot or reader on wide rejected startup.
+            let mut bounds = Rect::default();
+            let mut client = Rect::default();
+            assert_ne!(GetWindowRect(file, &mut bounds), 0);
+            assert_ne!(GetClientRect(root, &mut client), 0);
+            assert_eq!(bounds.right - bounds.left, client.right);
+            for child in [0, w.item(CHOOSE)] { // menu command and stale hidden button
+                let mut view = w.slot.view.borrow_mut();
+                let view = view.as_mut().unwrap();
+                view.message(WM_COMMAND, CHOOSE as usize, child, w.slot.palette.get());
+                assert!(view.take_modal().is_none());
+            }
+            assert!(w.slot.pick_source(root, Pick::Maildir, |_| panic!("opened an unoffered Maildir picker")).is_none());
+            w.show_offscreen();
+        }
+        w.slot.view.borrow().as_ref().unwrap().focus();
+        assert_eq!(GetFocus(), if missing { w.item(CHOOSE) } else { file });
         assert_eq!(w.text(OPEN_ACCOUNT).replace('&', ""), crate::catalog::OPEN_ACCOUNT_FILE);
         assert_ne!(GetWindowLongPtrW(file, -16) as u32 & WS_TABSTOP, 0);
         EnableWindow(root, 0);
@@ -586,18 +633,20 @@ fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner
         assert_eq!(GetFocus(), file);
         let invalid = profile.with_file_name("invalid.db");
         std::fs::write(&invalid, b"Not an account").unwrap();
-        assert!(w.slot.pick_source(root, request, |_| Ok(Some(invalid.clone()))).is_some());
+        assert_eq!(w.slot.pick_source(root, request, |_| Ok(Some(invalid.clone()))).as_deref(),
+            Some(crate::store::NOT_LOCAL_ACCOUNT));
         assert_eq!(std::fs::read(invalid).unwrap().as_slice(), b"Not an account");
-        assert!(w.visible(OPEN_ACCOUNT) && w.visible(CHOOSE));
+        check_welcome();
         assert_eq!(GetFocus(), file);
         assert_eq!(w.text(STATUS), old_status);
-        assert!(!profile.exists());
+        unchanged();
         assert!(w.slot.pick_source(root, request, |_| Ok(Some(account.path()))).is_none());
         assert!(!w.visible(OPEN_ACCOUNT) && !w.visible(CHOOSE) && w.visible(FEED));
         for button in [file, w.item(CHOOSE)] {
             assert!(super::welcome_icons::fixture::binding(button).is_none()); // no stale image on later Retry
         }
-        assert!(!profile.exists());
+        unchanged();
+        assert!(w.mail_enabled(CHOOSE as u32) && w.mail_enabled(REFRESH as u32)); // admitted account
         assert!(offer().is_none()); // delayed BN_CLICKED is no longer offered
         assert!(w.slot.pick_source(root, request, |_| panic!("stale visit reopened")).is_none());
         assert_eq!(GetFocus(), w.item(FEED));
@@ -619,6 +668,7 @@ fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
         w.consume_open();
         w.await_body("Fixture body."); // actual reader must use the selected file, not startup
+        unchanged();
     }
 }
 

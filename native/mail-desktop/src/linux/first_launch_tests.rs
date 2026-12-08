@@ -32,7 +32,7 @@ unsafe fn assert_reader_text(window: &Window, expected: &str) {
     }
 }
 
-unsafe fn assert_refresh_offered(refresh: Widget, offered: bool) {
+pub(super) unsafe fn assert_refresh_offered(refresh: Widget, offered: bool) {
     assert_eq!(gtk_widget_get_mapped(refresh) != 0, offered);
     let set = atk_object_ref_state_set(gtk_widget_get_accessible(refresh));
     for name in [c"visible", c"sensitive", c"focusable"] {
@@ -44,7 +44,7 @@ unsafe fn assert_refresh_offered(refresh: Widget, offered: bool) {
     g_object_unref(set);
 }
 
-unsafe fn described_by_status(window: &Window, widget: Widget) -> bool {
+pub(super) unsafe fn described_by_status(window: &Window, widget: Widget) -> bool {
     let set = atk_object_ref_relation_set(gtk_widget_get_accessible(widget));
     let relation = atk_relation_type_for_name(c"described-by".as_ptr());
     let present = atk_relation_set_contains_target(set, relation, gtk_widget_get_accessible(window.status));
@@ -52,7 +52,7 @@ unsafe fn described_by_status(window: &Window, widget: Widget) -> bool {
     present != 0
 }
 
-unsafe fn resize(root: Widget, window: &Window, width: i32) {
+pub(super) unsafe fn resize(root: Widget, window: &Window, width: i32) {
     gtk_window_resize(root, width, 580);
     let end = Instant::now() + Duration::from_secs(3);
     while window.viewport.get().is_none_or(|v| v.width != width) || window.pending_layout.get() != 0 {
@@ -306,6 +306,8 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         window.refresh_loaded();
         assert!(!window.app.borrow().profile_missing);
         assert!(!described_by_status(&window, window.account.choose));
+        assert_refresh_offered(window.account.choose, false);
+        assert_refresh_offered(window.account.open, false); // Losing an admitted account is not a first-use visit.
         assert!(mapped(window.shell.root()) && mapped(window.status));
         assert!(!window.app.borrow().status.is_empty());
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.text(captions::catalogs()).as_bytes());

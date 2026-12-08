@@ -117,7 +117,6 @@ impl Window {
             gtk_widget_show_all(chooser);
             gtk_widget_set_no_show_all(chooser, 1);
             gtk_box_pack_start(bar, chooser, 0, 0, 0);
-            let missing = app.profile_missing;
             let app = std::rc::Rc::new(RefCell::new(app));
             let account_ref = std::rc::Rc::downgrade(&app);
             let settings = service_ui::button(root, account_ref.clone());
@@ -125,7 +124,7 @@ impl Window {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
-            let account = account::Controls::new(root, bar, missing);
+            let account = account::Controls::new(root, bar);
             let drafts = drafts::Controls::new(root, bar, account_ref);
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
@@ -255,16 +254,20 @@ impl Window {
             usize::try_from(gtk_list_box_row_get_index(selected)).ok()
                 .and_then(|i| self.app.borrow().messages.get(i).map(|row| row.0))
         };
-        let was_missing = self.app.borrow().profile_missing;
+        let (was_missing, was_offer) = {
+            let a = self.app.borrow();
+            (a.profile_missing, a.can_choose_initial_account())
+        };
         let change = reload(&mut self.app.borrow_mut())?;
         // A rejected bound reload must not retire the reader on the old screen.
         self.inline_cids.retire();
         self.async_reader.cancel();
-        let missing = self.app.borrow().profile_missing;
-        if missing != was_missing {
-            self.describe_with_status(self.account.choose, missing);
-            if !missing { self.describe_with_status(self.account.open, false); }
-        }
+        let (missing, offer) = {
+            let a = self.app.borrow();
+            (a.profile_missing, a.can_choose_initial_account())
+        };
+        if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
+        if offer != was_offer { self.describe_with_status(self.account.open, offer); }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
             self.request_reader(id);
@@ -277,6 +280,11 @@ impl Window {
             } else {
                 self.publish(highlighted.filter(|_| change.keeps_folder()));
             }
+        }
+        if missing && !was_missing && !was_offer && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null() {
+            // GTK clears focus when an occupied source withdraws its last
+            // action. Restore the now-available Maildir action, not a new file offer.
+            gtk_widget_grab_focus(self.account.choose);
         }
         Ok(change)
     }
@@ -383,11 +391,12 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
-            let (available, pending, missing) = {
+            let (available, pending, open, maildir) = {
                 let a = self.app.borrow();
-                (a.can_foreground_refresh(), a.maildir_first_scan_pending(), a.profile_missing)
+                (a.can_foreground_refresh(), a.maildir_first_scan_pending(),
+                    a.can_choose_initial_account(), a.profile_missing || a.store.is_some())
             };
-            self.account.bind_open(missing);
+            self.account.bind_sources(open, maildir);
             self.account.bind_refresh(available, pending);
             {
                 let a = self.app.borrow();
@@ -503,30 +512,39 @@ impl Window {
         // Resolve the account's visibility before GTK maps or focuses any child.
         gtk_widget_show_all(self.column);
         self.publish(None);
-        if self.app.borrow().profile_missing {
-            self.describe_with_status(self.account.choose, true);
-            self.describe_with_status(self.account.open, true);
-            gtk_widget_grab_focus(self.account.choose);
+        let (missing, open) = {
+            let a = self.app.borrow();
+            (a.profile_missing, a.can_choose_initial_account())
+        };
+        if missing || open {
+            if missing { self.describe_with_status(self.account.choose, true); }
+            if open { self.describe_with_status(self.account.open, true); }
+            gtk_widget_grab_focus(if missing { self.account.choose } else { self.account.open });
         } else if self.app.borrow().maildir_first_scan_pending() {
             gtk_widget_grab_focus(self.account.refresh);
         }
         gtk_widget_set_visible(root, 1);
         self.layout();
     }
+    fn in_setup(&self) -> bool {
+        let a = self.app.borrow();
+        a.profile_missing || a.can_choose_initial_account()
+    }
+
     unsafe fn layout(&self) {
         unsafe {
-            let missing = self.app.borrow().profile_missing;
+            let setup = self.in_setup();
             let viewport = self.viewport.get();
-            if viewport.is_none() && !missing { return; }
+            if viewport.is_none() && !setup { return; }
             if self.arranging.replace(true) {
                 return;
             }
             let pane = self.single.get();
-            let geo = viewport.filter(|_| !missing).map(|v| self.panes.borrow().layout(v, pane));
+            let geo = viewport.filter(|_| !setup).map(|v| self.panes.borrow().layout(v, pane));
             let split = geo.as_ref().is_some_and(|g| g.split);
             // AT can request focus directly on a child of an unmapped container.
             for w in [self.shell.root(), self.back] {
-                gtk_widget_set_sensitive(w, i32::from(!missing));
+                gtk_widget_set_sensitive(w, i32::from(!setup));
             }
             // Reduce only exterior chrome, never icon targets or text size.
             let tight = viewport.is_none_or(|v| !split && v.width as f32 <= 360.0 * v.font_scale.max(1.0));
@@ -545,11 +563,11 @@ impl Window {
             }
             for (w, visible) in [
                 (self.rail_scroll, split),
-                (self.pager.root(), !missing && (split || pane == SinglePane::Feed)),
-                (self.reader_scroll, !missing && (split || pane == SinglePane::Reader)),
-                (self.back, !missing && !split && pane == SinglePane::Reader),
-                (self.shell.inner(), !missing),
-                (self.shell.root(), !missing),
+                (self.pager.root(), !setup && (split || pane == SinglePane::Feed)),
+                (self.reader_scroll, !setup && (split || pane == SinglePane::Reader)),
+                (self.back, !setup && !split && pane == SinglePane::Reader),
+                (self.shell.inner(), !setup),
+                (self.shell.root(), !setup),
             ] {
                 gtk_widget_set_visible(w, i32::from(visible));
             }
@@ -674,7 +692,7 @@ unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
 unsafe extern "C" fn position_changed(pane: Widget, _: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
-        if s.arranging.get() || s.app.borrow().profile_missing {
+        if s.arranging.get() || s.in_setup() {
             return;
         }
         let Some(v) = s.viewport.get() else { return };

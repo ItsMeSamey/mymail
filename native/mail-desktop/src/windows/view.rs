@@ -74,7 +74,6 @@ pub(super) struct View {
     open_mailbox: Hwnd,
     open_account: Hwnd,
     welcome_icons: super::welcome_icons::WelcomeIcons,
-    initial_missing_visit: Option<u64>,
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
@@ -336,7 +335,6 @@ impl View {
             rows,
             bodies: body::Bodies::new(root, app.profile.clone()),
             loading: false,
-            initial_missing_visit: app.profile_missing.then_some(app.reader_generation),
             app,
             folders,
             feed,
@@ -556,7 +554,7 @@ impl View {
     }
     unsafe fn publish_status(&self, status: &str) {
         let mut text = if self.app.reader_owns_status { "" } else { status };
-        if self.app.profile_missing || self.app.maildir_first_scan_pending() {
+        if self.app.profile_missing || self.app.can_choose_initial_account() || self.app.maildir_first_scan_pending() {
             let busy = self.actions.busy();
             if busy {
                 text = "Refreshing mail…";
@@ -565,8 +563,8 @@ impl View {
                     SetFocus(self.root);
                 }
             }
-            EnableWindow(self.open_mailbox, i32::from(!busy));
-            EnableWindow(self.open_account, i32::from(!busy && self.offers_account()));
+            EnableWindow(self.open_mailbox, i32::from(!busy && (self.app.profile_missing || self.app.maildir_first_scan_pending())));
+            EnableWindow(self.open_account, i32::from(!busy && self.app.can_choose_initial_account()));
         }
         SetWindowTextW(self.status, wide(text).as_ptr());
     }
@@ -616,8 +614,10 @@ impl View {
             split,
             ..
         } = self.pane.layout(viewport, self.single);
-        // A missing profile has no folder or reader to navigate, at any width.
-        let split = split && !self.app.profile_missing;
+        // An initial source error has no folder or reader to navigate, even on a wide screen.
+        let offers_account = self.app.can_choose_initial_account();
+        let welcome = self.app.profile_missing || offers_account;
+        let split = split && !welcome;
         let previous_focus = GetFocus();
         let was_split = self.split;
         self.split = split;
@@ -643,7 +643,6 @@ impl View {
         let choice = self.app.folder_choice_state();
         // Missing-account setup and compact Reader/Back have their own top
         // control; an opened profile with zero visible folders does not.
-        let offers_account = self.offers_account();
         let buttons = [self.open_mailbox, self.open_account];
         let side = ((16. * viewport.scale).round() as i32).clamp(1, 256);
         let pad = (8. * viewport.scale).ceil() as i32;
@@ -660,7 +659,7 @@ impl View {
             }
         }
         let icons = self.welcome_icons.set(buttons, placements, side);
-        let (primary, secondary) = if self.app.profile_missing {
+        let (primary, secondary) = if welcome {
             let height = |button, [before, glyph_height]: [i32; 2]| {
                 let [_, ideal] = super::fonts::button_ideal_size(button, viewport.width);
                 let measured = if ideal > 0 && glyph_height == 0 { ideal } else {
@@ -670,17 +669,17 @@ impl View {
                 };
                 measured.max(bar_height)
             };
-            let a = height(buttons[0], icons[0]);
+            let a = if self.app.profile_missing { height(buttons[0], icons[0]) } else { 0 };
             let b = if offers_account { height(buttons[1], icons[1]) } else { 0 };
             // Keep some status space in a very short window. Shorter captions
             // return any unused space to the other action rather than forcing equal rows.
             let status = super::fonts::wrapped_label_height(self.status, viewport.width, false);
             let reserve = if status > 0 { status } else { bar };
-            let room = viewport.height - reserve.min(viewport.height / if offers_account { 3 } else { 2 });
+            let room = viewport.height - reserve.min(viewport.height / if a > 0 && b > 0 { 3 } else { 2 });
             let first = a.min((room - room / 2).max(room - b));
             (first, b.min(room - first))
         } else { (0, 0) };
-        let top_height = if self.app.profile_missing { primary + secondary }
+        let top_height = if welcome { primary + secondary }
             else if in_feed && choice == FolderChoiceState::Hidden { 0 } else { bar };
         let page = Area { x: 0, y: top_height, width: viewport.width, height: viewport.height - top_height };
         self.folders.place_rail(if split { folders } else { zero });
@@ -781,6 +780,8 @@ impl View {
         let choice = self.app.folder_choice_state();
         let h = if self.app.profile_missing || (self.app.maildir_first_scan_pending() && self.app.messages.is_empty()) {
             if self.actions.busy() { self.root } else { self.open_mailbox }
+        } else if self.app.can_choose_initial_account() {
+            if self.actions.busy() { self.root } else { self.open_account }
         } else if self.single == SinglePane::Reader {
             self.reader.hwnd()
         } else if !self.app.messages.is_empty() {
@@ -994,7 +995,7 @@ impl View {
     unsafe fn mail_status(&self) {
         let busy = self.actions.busy();
         for (id, enabled) in [
-            (CHOOSE, !busy),
+            (CHOOSE, self.can_pick(source::Pick::Maildir)),
             (REFRESH, self.can_refresh(busy)),
             (NEWER, self.app.has_newer()),
             (OLDER, self.app.has_older()),
@@ -1025,13 +1026,12 @@ impl View {
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
-    fn offers_account(&self) -> bool {
-        self.app.profile_missing && self.initial_missing_visit == Some(self.app.reader_generation)
-    }
     pub(super) fn can_pick(&self, request: source::Pick) -> bool {
         !self.actions.busy() && match request {
-            source::Pick::Maildir => true,
-            source::Pick::ExistingAccount { visit } => self.offers_account() && self.app.reader_generation == visit,
+            // The Maildir writer may create a missing profile, or validate one
+            // already admitted in this window. Never offer it an occupied, rejected file.
+            source::Pick::Maildir => self.app.profile_missing || self.app.store.is_some(),
+            source::Pick::ExistingAccount { visit } => self.app.can_choose_initial_account() && self.app.reader_generation == visit,
         }
     }
     pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
@@ -1051,7 +1051,6 @@ impl View {
             self.layout();
             return Err(match restore { Ok(()) => error, Err(other) => format!("{error} {other}") });
         }
-        self.initial_missing_visit = None;
         self.single = SinglePane::Feed;
         self.label_source_button();
         self.mail_status();
@@ -1122,7 +1121,6 @@ impl View {
             Ok(change) => change,
             Err(error) => { self.error = Some(error); return; }
         };
-        self.initial_missing_visit = None; // A later missing/replaced profile is not onboarding.
         self.notice_text = notice;
         self.bodies.cancel();
         self.loading = false;
@@ -1314,11 +1312,11 @@ impl View {
                 (LOCAL_DRAFTS, 0 | 1, 0) => {
                     self.modal = Some(Modal::Drafts(self.app.profile.clone()))
                 }
-                (CHOOSE, 0, h) if !self.actions.busy()
+                (CHOOSE, 0, h) if self.can_pick(source::Pick::Maildir)
                     && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
                     self.modal = Some(Modal::Pick(source::Pick::Maildir))
                 }
-                (OPEN_ACCOUNT, 0, h) if h == self.open_account && self.offers_account() && !self.actions.busy()
+                (OPEN_ACCOUNT, 0, h) if h == self.open_account && self.app.can_choose_initial_account() && !self.actions.busy()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE => {
                     self.modal = Some(Modal::Pick(source::Pick::ExistingAccount { visit: self.app.reader_generation }));

@@ -50,7 +50,7 @@ impl App {
     /// Explicit picker admission only. The startup path may have appeared since
     /// launch; it is not the selection unless the user actually chose that path.
     pub(crate) fn open_existing_account(&self, path: &Path) -> Result<Self, String> {
-        if !self.profile_missing || self.source_file.is_some() || self.store.is_some() {
+        if !self.can_choose_initial_account() {
             return Err("This window is no longer waiting for an account database.".into());
         }
         let invalid = "Choose an existing account database file.";

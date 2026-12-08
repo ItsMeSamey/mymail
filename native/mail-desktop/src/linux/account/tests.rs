@@ -1,6 +1,7 @@
 //! Exercise the actual native dialog signals and the normal account action.
 use super::*;
 use crate::{linux::{async_reader::AsyncReader, reader_back}, tests::Fixture, App};
+use std::time::{Duration, Instant};
 
 unsafe extern "C" {
     fn g_object_ref(object: Widget) -> Widget;
@@ -72,46 +73,46 @@ fn retiring_picker_does_not_consume_a_newer_chooser_or_start_refresh() {
     }
 }
 
+unsafe extern "C" {
+    fn gtk_file_chooser_set_filename(chooser: Widget, name: *const c_char) -> i32;
+    fn gtk_file_chooser_get_action(chooser: Widget) -> i32;
+    fn gtk_dialog_get_widget_for_response(dialog: Widget, id: i32) -> Widget;
+    fn atk_object_get_name(object: Widget) -> *const c_char;
+    fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+}
+unsafe fn until(mut ready: impl FnMut() -> bool) {
+    let end = Instant::now() + Duration::from_secs(8);
+    while !ready() {
+        assert!(Instant::now() < end, "GTK did not publish the expected selection");
+        if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
+    }
+}
+unsafe fn pick(s: &Window, path: &Path, response: i32, republish: bool) {
+    gtk_widget_grab_focus(s.account.open);
+    gtk_button_clicked(s.account.open);
+    assert!(!s.account.dialog.get().is_null());
+    until(|| !mapped_modal(s.account.root).is_null());
+    let dialog = mapped_modal(s.account.root);
+    assert_eq!(gtk_file_chooser_get_action(dialog), 0); // OPEN, not SELECT_FOLDER.
+    let filename = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
+    assert_ne!(gtk_file_chooser_set_filename(dialog, filename.as_ptr()), 0);
+    let button = gtk_dialog_get_widget_for_response(dialog, response);
+    let accept = gtk_dialog_get_widget_for_response(dialog, -3);
+    assert!(!button.is_null() && !accept.is_null());
+    until(|| {
+        let file = gtk_file_chooser_get_filename(dialog);
+        let selected = !file.is_null() && CStr::from_ptr(file) == filename.as_c_str();
+        g_free(file.cast());
+        selected && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(accept) != 0
+    });
+    if republish { s.refresh_loaded(); }
+    gtk_button_clicked(button); // The native chooser issues its own response.
+    until(|| s.account.dialog.get().is_null());
+}
+
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
-    use std::time::{Duration, Instant};
-    unsafe extern "C" {
-        fn gtk_file_chooser_set_filename(chooser: Widget, name: *const c_char) -> i32;
-        fn gtk_file_chooser_get_action(chooser: Widget) -> i32;
-        fn gtk_dialog_get_widget_for_response(dialog: Widget, id: i32) -> Widget;
-        fn atk_object_get_name(object: Widget) -> *const c_char;
-        fn g_main_context_iteration(context: Widget, block: i32) -> i32;
-    }
-    unsafe fn until(mut ready: impl FnMut() -> bool) {
-        let end = Instant::now() + Duration::from_secs(8);
-        while !ready() {
-            assert!(Instant::now() < end, "GTK did not publish the expected selection");
-            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
-        }
-    }
-    unsafe fn pick(s: &Window, path: &Path, response: i32, republish: bool) {
-        gtk_widget_grab_focus(s.account.open);
-        gtk_button_clicked(s.account.open);
-        assert!(!s.account.dialog.get().is_null());
-        until(|| !mapped_modal(s.account.root).is_null());
-        let dialog = mapped_modal(s.account.root);
-        assert_eq!(gtk_file_chooser_get_action(dialog), 0); // OPEN, not SELECT_FOLDER.
-        let filename = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
-        assert_ne!(gtk_file_chooser_set_filename(dialog, filename.as_ptr()), 0);
-        let button = gtk_dialog_get_widget_for_response(dialog, response);
-        let accept = gtk_dialog_get_widget_for_response(dialog, -3);
-        assert!(!button.is_null() && !accept.is_null());
-        until(|| {
-            let file = gtk_file_chooser_get_filename(dialog);
-            let selected = !file.is_null() && CStr::from_ptr(file) == filename.as_c_str();
-            g_free(file.cast());
-            selected && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(accept) != 0
-        });
-        if republish { s.refresh_loaded(); }
-        gtk_button_clicked(button); // The native chooser issues its own response.
-        until(|| s.account.dialog.get().is_null());
-    }
     let startup = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window"), &startup) { return; }
     let selected = Fixture::new();
@@ -161,6 +162,82 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         until(|| s.app.borrow().body_text() == "Fixture body.");
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         assert!(!startup.path().exists());
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
+    use crate::linux::first_launch_tests::{assert_refresh_offered, described_by_status, resize};
+    let startup = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir"), &startup) { return; }
+    let broken = startup.path();
+    let original = b"Retain this occupied, unreadable mail account.";
+    std::fs::write(&broken, original).unwrap();
+    let wrong = broken.with_extension("other-data");
+    std::fs::write(&wrong, b"Not an account").unwrap();
+    let valid = Fixture::new();
+    valid.populate();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 320, 580);
+        let mut s = Box::new(Window::new(App::open(&broken), root, AsyncReader::new(&broken).unwrap()));
+        let diagnostic = s.app.borrow().status.clone();
+        assert!(!diagnostic.is_empty() && !s.app.borrow().profile_missing);
+        let data = ptr::from_mut(&mut *s).cast();
+        connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
+        s.account.connect(data);
+        s.async_reader.connect(data).unwrap();
+        s.present(root);
+        let open = s.account.open;
+        let accessible = gtk_widget_get_accessible(open);
+        for width in [320, 1100] {
+            resize(root, &s, width);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), diagnostic.text(&[]).as_bytes());
+            assert_ne!(gtk_widget_get_mapped(s.status), 0);
+            assert_refresh_offered(open, true);
+            assert_refresh_offered(s.account.choose, false);
+            assert_refresh_offered(s.account.refresh, false);
+            assert!(described_by_status(&s, open) && !described_by_status(&s, s.account.choose));
+            assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)).to_bytes(), crate::catalog::OPEN_ACCOUNT_FILE.as_bytes());
+            assert_eq!(gtk_widget_get_mapped(s.shell.root()), 0);
+            for hidden in [s.account.choose, s.account.refresh, s.reader] {
+                gtk_widget_grab_focus(hidden);
+                assert_eq!(gtk_window_get_focus(root), open);
+            }
+        }
+        gtk_button_clicked(s.account.choose);
+        start(&s, Some(broken.with_extension("Maildir")));
+        assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
+        assert_eq!(s.app.borrow().status, diagnostic);
+        pick(&s, &wrong, -3, false);
+        let failure = s.app.borrow().status.clone();
+        // A refused Open reports the chosen file's problem, not the original
+        // startup diagnostic. Cancel below must leave that current report alone.
+        assert_eq!(failure.text(&[]), crate::store::NOT_LOCAL_ACCOUNT);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), crate::store::NOT_LOCAL_ACCOUNT.as_bytes());
+        assert!(s.app.borrow().can_choose_initial_account());
+        assert_eq!(s.app.borrow().profile, broken);
+        pick(&s, &valid.path(), -6, false);
+        assert_eq!(s.app.borrow().status, failure);
+        assert_eq!(gtk_window_get_focus(root), open);
+        assert_eq!(std::fs::read(&broken).unwrap(), original);
+        pick(&s, &valid.path(), -3, false);
+        assert!(!s.app.borrow().can_choose_initial_account());
+        assert_eq!(s.app.borrow().profile, valid.path());
+        assert_refresh_offered(open, false);
+        assert!(!described_by_status(&s, open));
+        assert_ne!(gtk_widget_get_mapped(s.shell.root()), 0);
+        assert_eq!(gtk_window_get_focus(root), gtk_list_box_get_row_at_index(s.feed, 0));
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+        assert_eq!(std::fs::read(&broken).unwrap(), original);
         s.account.close();
         s.async_reader.close();
         let pending = s.pending_layout.replace(0);

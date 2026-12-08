@@ -65,6 +65,8 @@ pub struct App {
     refresh_source: Option<sync::RefreshSource>,
     pub profile: PathBuf,
     profile_missing: bool,
+    // A later loss of an established mailbox must never reopen the startup chooser.
+    awaiting_initial_account: bool,
     first_scan_source: Option<PathBuf>,
     store: Option<store::Store>,
     // A selected refresh can outlive this App. Share its original handle, not a duplicated fd.
@@ -105,7 +107,13 @@ impl FeedChange {
 }
 
 impl App {
-    pub fn open(path: &Path) -> Self { Self::open_selected(path, None, store::Store::open).0 }
+    pub fn open(path: &Path) -> Self {
+        let mut app = Self::open_selected(path, None, store::Store::open).0;
+        app.awaiting_initial_account = app.store.is_none();
+        app
+    }
+
+    pub(crate) fn can_choose_initial_account(&self) -> bool { self.awaiting_initial_account }
 
     /// Reopen after import without moving the reader when its selection survived.
     pub fn reload(&mut self) {
@@ -119,6 +127,7 @@ impl App {
     }
 
     fn install_reload(&mut self, mut updated: Self, same_source: bool, compare_rows: bool) -> FeedChange {
+        updated.awaiting_initial_account = self.awaiting_initial_account && updated.store.is_none();
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         if same_source && self.folder_id == updated.folder_id {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
@@ -158,7 +167,7 @@ impl App {
     fn empty(path: &Path) -> Self {
         Self {
             refresh_source: None,
-            profile: path.to_owned(), profile_missing: false, first_scan_source: None,
+            profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
             source_file: None, reply: None,
@@ -171,7 +180,9 @@ impl App {
         open_store: impl FnOnce(&Path) -> Result<store::Store, String>,
     ) -> (Self, bool) {
         let mut app = Self::empty(path);
-        if let Err(error) = path.metadata() {
+        // A dangling final symlink still occupies the startup path; the existing
+        // profile preparation code rejects it, rather than offering setup there.
+        if let Err(error) = path.symlink_metadata() {
             app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
             app.status = AppStatus::Notice(if app.profile_missing {
                 "No account database found."
