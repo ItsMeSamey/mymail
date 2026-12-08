@@ -11,7 +11,6 @@ import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
@@ -23,6 +22,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsViewModel
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -76,7 +76,7 @@ class ServerConfigurationRoutesTest {
             idle()
             assertTrue(form.editor(R.string.account_server_settings_password_input_label).isShown)
             assertEquals("995", form.editor(R.string.account_server_settings_port_label).text.toString())
-            vm.event(IncomingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.StartTLS))
+            vm.event(IncomingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED))
             idle()
             assertEquals("110", form.editor(R.string.account_server_settings_port_label).text.toString())
             assertTrue(form.next())
@@ -210,12 +210,12 @@ class ServerConfigurationRoutesTest {
                 val server = form.editor(R.string.account_server_settings_server_label)
                 server.setText("smtp.example.invalid")
                 vm.event(OutgoingServerSettingsContract.Event.AuthenticationTypeChanged(AuthenticationType.None))
-                vm.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.StartTLS))
+                vm.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED))
                 idle()
                 assertEquals("587", form.editor(R.string.account_server_settings_port_label).text.toString())
                 assertFalse(form.editor(R.string.account_server_settings_username_label).isShown)
                 assertFalse(form.editor(R.string.account_server_settings_password_input_label).isShown)
-                vm.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.TLS))
+                vm.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.SSL_TLS_REQUIRED))
                 idle()
                 assertEquals("465", form.editor(R.string.account_server_settings_port_label).text.toString())
                 val back = form.descendants.filterIsInstance<NativeToolbarBackAction>().single()

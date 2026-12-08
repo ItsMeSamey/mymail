@@ -1,12 +1,12 @@
 package app.smallthings.email.compat.feature.account.setup.domain
 
 import app.smallthings.email.compat.autodiscovery.api.AuthenticationType
-import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity
+import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity as DiscoverySecurity
 import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.autodiscovery.api.IncomingServerSettings
 import app.smallthings.email.compat.autodiscovery.api.OutgoingServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -25,7 +25,7 @@ class AutoDiscoveryMapperKtTest {
         val incomingServerSettings = ImapServerSettings(
             hostname = Hostname("imap.example.org"),
             port = Port(993),
-            connectionSecurity = ConnectionSecurity.TLS,
+            connectionSecurity = DiscoverySecurity.TLS,
             authenticationTypes = listOf(AuthenticationType.PasswordCleartext),
             username = "user",
         )
@@ -38,7 +38,7 @@ class AutoDiscoveryMapperKtTest {
                 type = "imap",
                 host = "imap.example.org",
                 port = 993,
-                connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+                connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                 authenticationType = AuthType.PLAIN,
                 username = "user",
                 password = "password",
@@ -67,7 +67,7 @@ class AutoDiscoveryMapperKtTest {
         val outgoingServerSettings = SmtpServerSettings(
             hostname = Hostname("smtp.example.org"),
             port = Port(587),
-            connectionSecurity = ConnectionSecurity.StartTLS,
+            connectionSecurity = DiscoverySecurity.StartTLS,
             authenticationTypes = listOf(AuthenticationType.PasswordCleartext),
             username = "user",
         )
@@ -80,7 +80,7 @@ class AutoDiscoveryMapperKtTest {
                 type = "smtp",
                 host = "smtp.example.org",
                 port = 587,
-                connectionSecurity = MailConnectionSecurity.STARTTLS_REQUIRED,
+                connectionSecurity = ConnectionSecurity.STARTTLS_REQUIRED,
                 authenticationType = AuthType.PLAIN,
                 username = "user",
                 password = "password",

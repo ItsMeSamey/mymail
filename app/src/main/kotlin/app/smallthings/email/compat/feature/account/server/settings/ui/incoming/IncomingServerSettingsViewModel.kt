@@ -2,10 +2,10 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthClientId
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthRedirectUri
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.toDefaultPort

@@ -7,10 +7,9 @@ import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCh
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -51,7 +50,7 @@ class ModifyIncomingServerSettingsViewModelTest {
                 "imap",
                 "imap.example.com",
                 123,
-                MailConnectionSecurity.SSL_TLS_REQUIRED,
+                ConnectionSecurity.SSL_TLS_REQUIRED,
                 AuthType.PLAIN,
                 "username",
                 "password",
@@ -86,7 +85,7 @@ class ModifyIncomingServerSettingsViewModelTest {
             isEqualTo(
                 State(
                     server = StringInputField(value = "imap.example.com"),
-                    security = ConnectionSecurity.TLS,
+                    security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
                     authenticationType = AuthenticationType.PasswordCleartext,
                     username = StringInputField(value = "username"),

@@ -2,11 +2,10 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -17,6 +16,23 @@ import app.smallthings.email.core.validation.input.StringInputField
 import org.junit.Test
 
 class OutgoingServerSettingsStateMapperKtTest {
+
+    @Test
+    fun `editing security preserves the original protocol and a nondefault port`() {
+        val source = SMTP_SERVER_SETTINGS
+        for (stored in ConnectionSecurity.entries) {
+            val settings = source.copy(connectionSecurity = stored, port = 25252)
+            val state = AccountState(outgoingServerSettings = settings).toOutgoingServerSettingsState()
+            assertThat(state.security).isEqualTo(stored)
+            for (selected in ConnectionSecurity.entries) {
+                val saved = state.copy(security = selected).toServerSettings()
+                assertThat(saved.connectionSecurity).isEqualTo(selected)
+                assertThat(saved.type).isEqualTo(settings.type)
+                assertThat(saved.port).isEqualTo(25252)
+            }
+        }
+    }
+
 
     @Suppress("MaxLineLength")
     @Test
@@ -193,7 +209,7 @@ class OutgoingServerSettingsStateMapperKtTest {
         private val OUTGOING_STATE = State(
             server = StringInputField(value = "smtp.example.org"),
             port = NumberInputField(value = 587),
-            security = ConnectionSecurity.TLS,
+            security = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthenticationType.PasswordCleartext,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
@@ -204,7 +220,7 @@ class OutgoingServerSettingsStateMapperKtTest {
             type = "smtp",
             host = "smtp.example.org",
             port = 587,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = "password",
@@ -215,7 +231,7 @@ class OutgoingServerSettingsStateMapperKtTest {
             type = "demo",
             host = "irrelevant",
             port = 23,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "irrelevant",
             password = "irrelevant",
@@ -227,7 +243,7 @@ class OutgoingServerSettingsStateMapperKtTest {
             type = "imap",
             host = "imap.domain.example",
             port = 993,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = INCOMING_SERVER_PASSWORD,

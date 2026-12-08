@@ -1,10 +1,10 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toImapDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.core.validation.input.NumberInputField
@@ -21,8 +21,8 @@ class IncomingServerSettingsStateTest {
             State(
                 protocolType = IncomingProtocolType.IMAP,
                 server = StringInputField(),
-                security = ConnectionSecurity.DEFAULT,
-                port = NumberInputField(value = ConnectionSecurity.DEFAULT.toImapDefaultPort()),
+                security = ConnectionSecurity.SSL_TLS_REQUIRED,
+                port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toImapDefaultPort()),
                 authenticationType = AuthenticationType.PasswordCleartext,
                 username = StringInputField(),
                 password = StringInputField(),

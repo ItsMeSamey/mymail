@@ -2,12 +2,11 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -20,6 +19,24 @@ import app.smallthings.email.core.validation.input.StringInputField
 import org.junit.Test
 
 class IncomingServerSettingsStateMapperKtTest {
+
+    @Test
+    fun `editing security preserves the original protocol and a nondefault port`() {
+        for (source in listOf(IMAP_SERVER_SETTINGS, POP3_SERVER_SETTINGS)) {
+            for (stored in ConnectionSecurity.entries) {
+                val settings = source.copy(connectionSecurity = stored, port = 25252)
+                val state = AccountState(incomingServerSettings = settings).toIncomingServerSettingsState()
+                assertThat(state.security).isEqualTo(stored)
+                for (selected in ConnectionSecurity.entries) {
+                    val saved = state.copy(security = selected).toServerSettings()
+                    assertThat(saved.connectionSecurity).isEqualTo(selected)
+                    assertThat(saved.type).isEqualTo(settings.type)
+                    assertThat(saved.port).isEqualTo(25252)
+                }
+            }
+        }
+    }
+
 
     @Suppress("MaxLineLength")
     @Test
@@ -243,7 +260,7 @@ class IncomingServerSettingsStateMapperKtTest {
             protocolType = IncomingProtocolType.IMAP,
             server = StringInputField(value = "imap.example.org"),
             port = NumberInputField(value = 993),
-            security = ConnectionSecurity.TLS,
+            security = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthenticationType.PasswordCleartext,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
@@ -258,7 +275,7 @@ class IncomingServerSettingsStateMapperKtTest {
             type = "imap",
             host = "imap.example.org",
             port = 993,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = "password",
@@ -276,7 +293,7 @@ class IncomingServerSettingsStateMapperKtTest {
             protocolType = IncomingProtocolType.POP3,
             server = StringInputField(value = "pop3.example.org"),
             port = NumberInputField(value = 995),
-            security = ConnectionSecurity.TLS,
+            security = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthenticationType.PasswordCleartext,
             username = StringInputField(value = "user"),
             password = StringInputField(value = "password"),
@@ -287,7 +304,7 @@ class IncomingServerSettingsStateMapperKtTest {
             type = "pop3",
             host = "pop3.example.org",
             port = 995,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = "password",
@@ -299,7 +316,7 @@ class IncomingServerSettingsStateMapperKtTest {
             type = "demo",
             host = "irrelevant",
             port = 23,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "irrelevant",
             password = "irrelevant",

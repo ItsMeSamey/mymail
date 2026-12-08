@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
@@ -11,6 +10,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Validator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.ViewModel
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 
 open class OutgoingServerSettingsViewModel(
     initialState: State = State(),

@@ -5,8 +5,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.OutgoingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
 import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toConnectionSecurity
-import app.smallthings.email.compat.feature.account.common.domain.entity.toMailConnectionSecurity
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.toInvalidEmailDomain
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
 import app.smallthings.email.core.common.mail.Protocols
@@ -41,7 +39,7 @@ private fun AccountState.getOutgoingServerPassword(outgoingSettings: ServerSetti
 private fun ServerSettings.toOutgoingServerSettingsState(password: String, isPersisted: Boolean): State {
     return State(
         server = StringInputField(value = host),
-        security = connectionSecurity.toConnectionSecurity(),
+        security = connectionSecurity,
         port = NumberInputField(value = port.toLong()),
         authenticationType = authenticationType.toAuthenticationType(),
         username = StringInputField(value = username),
@@ -57,7 +55,7 @@ internal fun State.toServerSettings(): ServerSettings {
         type = "smtp",
         host = server.value.trim(),
         port = checkNotNull(port.value) { "Missing port" }.toInt(),
-        connectionSecurity = security.toMailConnectionSecurity(),
+        connectionSecurity = security,
         authenticationType = authenticationType.toAuthType(),
         username = if (authenticationType.isUsernameRequired) normalizedUsername else "",
         password = if (authenticationType.isPasswordRequired) password.value else null,

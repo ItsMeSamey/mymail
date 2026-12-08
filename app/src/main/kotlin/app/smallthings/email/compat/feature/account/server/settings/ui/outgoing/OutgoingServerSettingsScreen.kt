@@ -5,13 +5,13 @@ import android.content.Context
 import android.text.InputType
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.NativeServerForm
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerEditorRole
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.mapper.toResourceString
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
@@ -33,7 +33,7 @@ fun OutgoingServerSettingsScreen(
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
     val security = form.selector(R.string.account_server_settings_security_label,
-        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
+        { ConnectionSecurity.entries }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val authentication = form.selector(R.string.account_server_settings_authentication_label,
         { viewModel.state.value.availableAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },
@@ -58,7 +58,7 @@ fun OutgoingServerSettingsScreen(
                 val rows = MailServerFormPresentation.outgoing(
                     usernameRequired = state.authenticationType.isUsernameRequired,
                     passwordRequired = state.authenticationType.isPasswordRequired,
-                    secure = state.security != ConnectionSecurity.None,
+                    secure = state.security != ConnectionSecurity.NONE,
                     certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
                 )
                 server.bind(state.server.value, state.server.error?.toResourceString(resources))

@@ -1,9 +1,9 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.core.validation.input.NumberInputField
@@ -19,8 +19,8 @@ class OutgoingServerSettingsStateTest {
         assertThat(state).isEqualTo(
             State(
                 server = StringInputField(),
-                security = ConnectionSecurity.DEFAULT,
-                port = NumberInputField(value = ConnectionSecurity.DEFAULT.toSmtpDefaultPort()),
+                security = ConnectionSecurity.SSL_TLS_REQUIRED,
+                port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toSmtpDefaultPort()),
                 authenticationType = AuthenticationType.PasswordCleartext,
                 username = StringInputField(),
                 password = StringInputField(),

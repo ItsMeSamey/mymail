@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.feature.account.common.domain.entity
 
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -51,8 +52,8 @@ class IncomingProtocolTypeTest {
 
         assertThat(protocolTypeToConnectionSecurity).isEqualTo(
             mapOf(
-                IncomingProtocolType.IMAP to ConnectionSecurity.TLS,
-                IncomingProtocolType.POP3 to ConnectionSecurity.TLS,
+                IncomingProtocolType.IMAP to ConnectionSecurity.SSL_TLS_REQUIRED,
+                IncomingProtocolType.POP3 to ConnectionSecurity.SSL_TLS_REQUIRED,
             ),
         )
     }

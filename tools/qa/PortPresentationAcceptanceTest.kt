@@ -19,7 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
@@ -174,7 +174,7 @@ class PortPresentationAcceptanceTest {
             }
             scenario.onActivity {
                 assertTrue(form.editor(R.string.account_server_settings_client_certificate_label).isFocused)
-                model.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.None))
+                model.event(OutgoingServerSettingsContract.Event.SecurityChanged(ConnectionSecurity.NONE))
             }
             scenario.onActivity {
                 val certificate = form.editor(R.string.account_server_settings_client_certificate_label)

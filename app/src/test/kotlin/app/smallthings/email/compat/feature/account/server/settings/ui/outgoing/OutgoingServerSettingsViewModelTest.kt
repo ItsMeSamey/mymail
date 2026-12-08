@@ -5,14 +5,13 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -71,7 +70,7 @@ class OutgoingServerSettingsViewModelTest {
                 "smtp",
                 "smtp.example.com",
                 123,
-                MailConnectionSecurity.SSL_TLS_REQUIRED,
+                ConnectionSecurity.SSL_TLS_REQUIRED,
                 AuthType.PLAIN,
                 "username",
                 "password",
@@ -98,7 +97,7 @@ class OutgoingServerSettingsViewModelTest {
             isEqualTo(
                 State(
                     server = StringInputField(value = "smtp.example.com"),
-                    security = ConnectionSecurity.TLS,
+                    security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
                     authenticationType = AuthenticationType.PasswordCleartext,
                     username = StringInputField(value = "username"),
@@ -123,10 +122,10 @@ class OutgoingServerSettingsViewModelTest {
         eventStateTest(
             viewModel = createTestSubject(State()),
             initialState = State(),
-            event = Event.SecurityChanged(ConnectionSecurity.StartTLS),
+            event = Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED),
             expectedState = State(
-                security = ConnectionSecurity.StartTLS,
-                port = NumberInputField(value = ConnectionSecurity.StartTLS.toSmtpDefaultPort()),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
+                port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toSmtpDefaultPort()),
             ),
         )
     }
@@ -209,7 +208,7 @@ class OutgoingServerSettingsViewModelTest {
                     type = "smtp",
                     host = "",
                     port = 465,
-                    connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+                    connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                     authenticationType = AuthType.PLAIN,
                     username = "",
                     password = "",
@@ -258,7 +257,7 @@ class OutgoingServerSettingsViewModelTest {
                         type = "smtp",
                         host = "",
                         port = 465,
-                        connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+                        connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                         authenticationType = AuthType.XOAUTH2,
                         username = "",
                         password = null,

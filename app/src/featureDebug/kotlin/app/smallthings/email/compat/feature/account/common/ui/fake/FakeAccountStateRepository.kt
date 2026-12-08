@@ -5,9 +5,9 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountSyncOptions
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderSettings
 import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
 
 @Suppress("TooManyFunctions")
@@ -19,7 +19,7 @@ class FakeAccountStateRepository : AccountDomainContract.AccountStateRepository 
             type = "imap",
             host = "imap.example.com",
             port = 993,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "test",
             password = "password",
@@ -29,7 +29,7 @@ class FakeAccountStateRepository : AccountDomainContract.AccountStateRepository 
             type = "smtp",
             host = "smtp.example.com",
             port = 465,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "test",
             password = "password",

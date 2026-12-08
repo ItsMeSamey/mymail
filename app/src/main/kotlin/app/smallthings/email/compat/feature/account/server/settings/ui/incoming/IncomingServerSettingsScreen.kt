@@ -1,11 +1,11 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
 
 import android.content.Context
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import android.text.InputType
 import android.view.View
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
@@ -84,7 +84,7 @@ fun IncomingServerSettingsScreen(
                     customProfile = state.imapClientIdPresetKey == ClientIdPresets.CUSTOM_KEY,
                     oauth = state.authenticationType == AuthenticationType.OAuth2,
                     passwordRequired = state.authenticationType.isPasswordRequired,
-                    secure = state.security != ConnectionSecurity.None,
+                    secure = state.security != ConnectionSecurity.NONE,
                     certificateAuth = state.authenticationType == AuthenticationType.ClientCertificate,
                 )
                 bindConnection?.invoke(state, rows)
@@ -124,7 +124,7 @@ private fun NativeServerForm.connectionFields(
         viewModel.event(Event.PortChanged(it.toLongOrNull()))
     }
     val security = selector(R.string.account_server_settings_security_label,
-        { ConnectionSecurity.all() }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
+        { ConnectionSecurity.entries }, { it.toResourceString(resources) }, { viewModel.state.value.security }, { viewModel.event(Event.SecurityChanged(it)) })
     val authentication = selector(R.string.account_server_settings_authentication_label,
         { viewModel.state.value.allowedAuthenticationTypes }, { it.toResourceString(resources) },
         { viewModel.state.value.authenticationType },

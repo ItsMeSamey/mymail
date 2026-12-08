@@ -6,7 +6,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountSyncOptions
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.hasMessage
@@ -52,7 +52,7 @@ class GetAccountStateTest {
             type = "imap",
             host = "imap.example.com",
             port = 993,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = "password",
@@ -62,7 +62,7 @@ class GetAccountStateTest {
             type = "smtp",
             host = "smtp.example.com",
             port = 465,
-            connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+            connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
             authenticationType = AuthType.PLAIN,
             username = "user",
             password = "password",

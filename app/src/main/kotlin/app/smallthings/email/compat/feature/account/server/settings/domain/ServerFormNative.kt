@@ -2,10 +2,10 @@ package app.smallthings.email.compat.feature.account.server.settings.domain
 
 import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.core.validation.ValidationOutcome
 import app.smallthings.email.core.validation.ValidationSuccess
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import net.thunderbird.components.core.outcome.Outcome
 
 private const val IMAP_PROTOCOL = 1
@@ -16,7 +16,7 @@ internal enum class ServerProtocol(val wire: Int) {
 
     private val ports = ServerFormNative.defaultPortsV1(wire)
     fun defaultPort(security: ConnectionSecurity): Long =
-        (if (security == ConnectionSecurity.TLS) ports ushr 16 else ports and 0xffff).toLong()
+        (if (security == ConnectionSecurity.SSL_TLS_REQUIRED) ports ushr 16 else ports and 0xffff).toLong()
 }
 
 internal fun String.normalizedServerUsername(original: String?): String =

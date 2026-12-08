@@ -5,15 +5,14 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthenticationType
-import app.smallthings.email.compat.feature.account.common.domain.entity.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
-import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toImapDefaultPort
 import app.smallthings.email.compat.feature.account.common.domain.entity.toPop3DefaultPort
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -142,7 +141,7 @@ class IncomingServerSettingsViewModelTest {
                 "imap",
                 "imap.example.com",
                 123,
-                MailConnectionSecurity.SSL_TLS_REQUIRED,
+                ConnectionSecurity.SSL_TLS_REQUIRED,
                 AuthType.PLAIN,
                 "username",
                 "password",
@@ -175,7 +174,7 @@ class IncomingServerSettingsViewModelTest {
                 State(
                     protocolType = IncomingProtocolType.IMAP,
                     server = StringInputField(value = "imap.example.com"),
-                    security = ConnectionSecurity.TLS,
+                    security = ConnectionSecurity.SSL_TLS_REQUIRED,
                     port = NumberInputField(value = 123L),
                     authenticationType = AuthenticationType.PasswordCleartext,
                     username = StringInputField(value = "username"),
@@ -192,8 +191,8 @@ class IncomingServerSettingsViewModelTest {
     @Test
     fun `should change protocol, security and port when ProtocolTypeChanged event is received`() = runMviTest {
         val initialState = State(
-            security = ConnectionSecurity.StartTLS,
-            port = NumberInputField(value = ConnectionSecurity.StartTLS.toImapDefaultPort()),
+            security = ConnectionSecurity.STARTTLS_REQUIRED,
+            port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toImapDefaultPort()),
         )
         val testSubject = createTestSubject(initialState)
 
@@ -203,8 +202,8 @@ class IncomingServerSettingsViewModelTest {
             event = Event.ProtocolTypeChanged(IncomingProtocolType.POP3),
             expectedState = State(
                 protocolType = IncomingProtocolType.POP3,
-                security = ConnectionSecurity.TLS,
-                port = NumberInputField(value = ConnectionSecurity.TLS.toPop3DefaultPort()),
+                security = ConnectionSecurity.SSL_TLS_REQUIRED,
+                port = NumberInputField(value = ConnectionSecurity.SSL_TLS_REQUIRED.toPop3DefaultPort()),
             ),
         )
     }
@@ -226,10 +225,10 @@ class IncomingServerSettingsViewModelTest {
         eventStateTest(
             viewModel = createTestSubject(initialState),
             initialState = initialState,
-            event = Event.SecurityChanged(ConnectionSecurity.StartTLS),
+            event = Event.SecurityChanged(ConnectionSecurity.STARTTLS_REQUIRED),
             expectedState = State(
-                security = ConnectionSecurity.StartTLS,
-                port = NumberInputField(value = ConnectionSecurity.StartTLS.toImapDefaultPort()),
+                security = ConnectionSecurity.STARTTLS_REQUIRED,
+                port = NumberInputField(value = ConnectionSecurity.STARTTLS_REQUIRED.toImapDefaultPort()),
             ),
         )
     }
@@ -363,7 +362,7 @@ class IncomingServerSettingsViewModelTest {
                     type = "imap",
                     host = "",
                     port = 993,
-                    connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+                    connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                     authenticationType = AuthType.PLAIN,
                     username = "",
                     password = "",
@@ -421,7 +420,7 @@ class IncomingServerSettingsViewModelTest {
                         type = "imap",
                         host = "",
                         port = 993,
-                        connectionSecurity = MailConnectionSecurity.SSL_TLS_REQUIRED,
+                        connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                         authenticationType = AuthType.XOAUTH2,
                         username = "",
                         password = null,

@@ -1,10 +1,13 @@
 package app.smallthings.email.compat.feature.account.common.domain.entity
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+
 enum class OutgoingProtocolType(
     val defaultName: String,
     val defaultConnectionSecurity: ConnectionSecurity,
 ) {
-    SMTP("smtp", ConnectionSecurity.TLS),
+    SMTP("smtp", ConnectionSecurity.SSL_TLS_REQUIRED),
     ;
 
     companion object {
@@ -23,3 +26,5 @@ fun OutgoingProtocolType.toDefaultPort(connectionSecurity: ConnectionSecurity): 
         OutgoingProtocolType.SMTP -> connectionSecurity.toSmtpDefaultPort()
     }
 }
+
+fun ConnectionSecurity.toSmtpDefaultPort(): Long = ServerProtocol.Smtp.defaultPort(this)

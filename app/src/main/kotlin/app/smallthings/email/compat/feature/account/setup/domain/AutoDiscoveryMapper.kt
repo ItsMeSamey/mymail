@@ -6,7 +6,6 @@ import app.smallthings.email.compat.autodiscovery.api.OutgoingServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
 import app.smallthings.email.compat.autodiscovery.demo.DemoServerSettings
 import app.smallthings.email.compat.feature.account.common.domain.entity.toAuthType
-import app.smallthings.email.compat.feature.account.common.domain.entity.toMailConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.domain.entity.toAuthenticationType
 import app.smallthings.email.compat.feature.account.setup.domain.entity.toConnectionSecurity
 import app.smallthings.email.legacy.mail.ServerSettings
@@ -25,7 +24,7 @@ private fun ImapServerSettings.toImapServerSettings(password: String?): ServerSe
         type = "imap",
         host = hostname.value,
         port = port.value,
-        connectionSecurity = connectionSecurity.toConnectionSecurity().toMailConnectionSecurity(),
+        connectionSecurity = connectionSecurity.toConnectionSecurity(),
         authenticationType = authenticationTypes.first().toAuthenticationType().toAuthType(),
         username = username,
         password = password,
@@ -62,7 +61,7 @@ private fun SmtpServerSettings.toSmtpServerSettings(password: String?): ServerSe
         type = "smtp",
         host = hostname.value,
         port = port.value,
-        connectionSecurity = connectionSecurity.toConnectionSecurity().toMailConnectionSecurity(),
+        connectionSecurity = connectionSecurity.toConnectionSecurity(),
         authenticationType = authenticationTypes.first().toAuthenticationType().toAuthType(),
         username = username,
         password = password,
