@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.compose
 
+import android.os.Bundle
+import app.smallthings.email.compat.core.android.common.compat.BundleCompat
 import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.exception.MessagingException
@@ -8,6 +10,7 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.UiTestCoreResourceProvider
+import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
@@ -16,6 +19,7 @@ import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.IdentityField
 import app.smallthings.email.legacy.message.MessageBuilder
+import app.smallthings.email.legacy.message.QuotedTextMode
 import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.message.quote.HtmlQuoteCreator
 import app.smallthings.email.legacy.message.quote.InsertableHtmlContent
@@ -31,6 +35,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.smallthingz.ui.MailComposerForm.QuoteMode
 import org.smallthingz.ui.NativeComposer.Mode
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
@@ -41,6 +46,8 @@ import org.mockito.kotlin.anyOrNull
 import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.clearInvocations
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.annotation.Config
@@ -80,6 +87,25 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     fun tearDown() {
         Locale.setDefault(originalLocale)
         TimeZone.setDefault(originalTimeZone)
+    }
+
+    @Test
+    fun rotationRetainsLegacyQuoteStateAndMissingStateHidesTheQuote() {
+        val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
+        for (mode in QuoteMode.values()) {
+            presenter.showOrHideQuotedText(mode)
+            val saved = Bundle()
+            presenter.onSaveInstanceState(saved)
+            val legacy = QuotedTextMode.valueOf(mode.name)
+            assertEquals(legacy, BundleCompat.getSerializable(saved, "state:quotedTextShown", QuotedTextMode::class.java))
+            presenter.onRestoreInstanceState(saved)
+            verify(view, times(2)).showOrHideQuotedText(mode, null)
+        }
+        presenter.showOrHideQuotedText(QuoteMode.SHOW)
+        clearInvocations(view)
+        presenter.onRestoreInstanceState(Bundle())
+        verify(view).showOrHideQuotedText(QuoteMode.NONE, null)
+        assertFalse(presenter.includeQuotedText())
     }
 
     @Test

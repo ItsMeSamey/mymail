@@ -13,6 +13,7 @@ import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.activity.MessageCompose;
 import org.smallthingz.ui.NativeComposer.Mode;
+import org.smallthingz.ui.MailComposerForm.QuoteMode;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.internet.MessageExtractor;
@@ -47,7 +48,7 @@ public class QuotedMessagePresenter {
     private final QuotedMessageMvpView view;
     private final MessageCompose messageCompose;
 
-    private QuotedTextMode quotedTextMode;
+    private QuoteMode quotedTextMode = QuoteMode.NONE;
     private QuoteStyle quoteStyle;
     private boolean forcePlainText;
 
@@ -67,7 +68,6 @@ public class QuotedMessagePresenter {
         this.view = quotedMessageMvpView;
         onSwitchAccount(account);
 
-        quotedTextMode = QuotedTextMode.NONE;
         quoteStyle = account.getQuoteStyle();
 
         quotedMessageMvpView.setOnClickPresenter(this);
@@ -78,7 +78,7 @@ public class QuotedMessagePresenter {
         refreshGeneratedQuote();
     }
 
-    public void showOrHideQuotedText(QuotedTextMode mode) {
+    public void showOrHideQuotedText(QuoteMode mode) {
         quotedTextMode = mode;
         view.showOrHideQuotedText(mode, quotedTextFormat);
     }
@@ -143,9 +143,9 @@ public class QuotedMessagePresenter {
         generatedQuoteHidesTimeZone = account.isHideTimeZone();
 
         if (showQuotedText) {
-            showOrHideQuotedText(QuotedTextMode.SHOW);
+            showOrHideQuotedText(QuoteMode.SHOW);
         } else {
-            showOrHideQuotedText(QuotedTextMode.HIDE);
+            showOrHideQuotedText(QuoteMode.HIDE);
         }
     }
 
@@ -159,13 +159,28 @@ public class QuotedMessagePresenter {
             return true;
         }
         try {
-            populateUIWithQuotedMessage(generatedQuoteSource, quotedTextMode == QuotedTextMode.SHOW,
+            populateUIWithQuotedMessage(generatedQuoteSource, quotedTextMode == QuoteMode.SHOW,
                     generatedQuoteAction);
             return true;
         } catch (MessagingException exception) {
             Log.e(TAG, "Unable to refresh the quoted date for the selected account");
             return false;
         }
+    }
+
+    // Keep older saved Activities and the draft-message writer on their original wire type.
+    static QuotedTextMode savedQuoteMode(QuoteMode mode) {
+        return QuotedTextMode.valueOf(mode.name());
+    }
+
+    static QuoteMode quoteMode(String storedName) {
+        if ("SHOW".equals(storedName)) return QuoteMode.SHOW;
+        if ("HIDE".equals(storedName)) return QuoteMode.HIDE;
+        return QuoteMode.NONE;
+    }
+
+    static QuoteMode restoreQuoteMode(QuotedTextMode saved) {
+        return saved == null ? QuoteMode.NONE : QuoteMode.valueOf(saved.name());
     }
 
     public boolean builderSetProperties(MessageBuilder builder) {
@@ -175,14 +190,14 @@ public class QuotedMessagePresenter {
         builder.setQuoteStyle(quoteStyle)
                 // TODO avoid using a getter from the view!
                 .setQuotedText(view.getQuotedText())
-                .setQuotedTextMode(quotedTextMode)
+                .setQuotedTextMode(savedQuoteMode(quotedTextMode))
                 .setQuotedHtmlContent(quotedHtmlContent)
                 .setReplyAfterQuote(false);
         return true;
     }
 
     public void onSaveInstanceState(Bundle outState) {
-        outState.putSerializable(STATE_KEY_QUOTED_TEXT_MODE, quotedTextMode);
+        outState.putSerializable(STATE_KEY_QUOTED_TEXT_MODE, savedQuoteMode(quotedTextMode));
         outState.putSerializable(STATE_KEY_HTML_QUOTE, quotedHtmlContent);
         outState.putSerializable(STATE_KEY_QUOTED_TEXT_FORMAT, quotedTextFormat);
         outState.putBoolean(STATE_KEY_FORCE_PLAIN_TEXT, forcePlainText);
@@ -203,13 +218,8 @@ public class QuotedMessagePresenter {
 
         forcePlainText = savedInstanceState.getBoolean(STATE_KEY_FORCE_PLAIN_TEXT);
 
-        showOrHideQuotedText(
-            BundleCompat.getSerializable(
-                savedInstanceState,
-                STATE_KEY_QUOTED_TEXT_MODE,
-                QuotedTextMode.class
-            )
-        );
+        showOrHideQuotedText(restoreQuoteMode(BundleCompat.getSerializable(savedInstanceState,
+                STATE_KEY_QUOTED_TEXT_MODE, QuotedTextMode.class)));
 
         if (quotedHtmlContent != null && quotedHtmlContent.getQuotedContent() != null) {
             // we don't have the part here, but inline-displayed images are cached by the webview
@@ -243,12 +253,7 @@ public class QuotedMessagePresenter {
             }
         }
 
-        String showQuotedTextMode;
-        if (k9identity.containsKey(IdentityField.QUOTED_TEXT_MODE)) {
-            showQuotedTextMode = k9identity.get(IdentityField.QUOTED_TEXT_MODE);
-        } else {
-            showQuotedTextMode = "NONE";
-        }
+        QuoteMode quotedMode = quoteMode(k9identity.get(IdentityField.QUOTED_TEXT_MODE));
 
         int bodyLength = k9identity.get(IdentityField.LENGTH) != null ?
                 Integer.valueOf(k9identity.get(IdentityField.LENGTH)) : UNKNOWN_LENGTH;
@@ -260,13 +265,6 @@ public class QuotedMessagePresenter {
                 Integer.valueOf(k9identity.get(IdentityField.PLAIN_LENGTH)) : null;
         Integer bodyPlainOffset = k9identity.get(IdentityField.PLAIN_OFFSET) != null ?
                 Integer.valueOf(k9identity.get(IdentityField.PLAIN_OFFSET)) : null;
-
-        QuotedTextMode quotedMode;
-        try {
-            quotedMode = QuotedTextMode.valueOf(showQuotedTextMode);
-        } catch (Exception e) {
-            quotedMode = QuotedTextMode.NONE;
-        }
 
         // Always respect the user's current composition format preference, even if the
         // draft was saved in a different format.
@@ -396,13 +394,13 @@ public class QuotedMessagePresenter {
     }
 
     void onClickShowQuotedText() {
-        showOrHideQuotedText(QuotedTextMode.SHOW);
+        showOrHideQuotedText(QuoteMode.SHOW);
         messageCompose.updateMessageFormat();
         messageCompose.saveDraftEventually();
     }
 
     void onClickDeleteQuotedText() {
-        showOrHideQuotedText(QuotedTextMode.HIDE);
+        showOrHideQuotedText(QuoteMode.HIDE);
         messageCompose.updateMessageFormat();
         messageCompose.saveDraftEventually();
     }
@@ -413,7 +411,7 @@ public class QuotedMessagePresenter {
     }
 
     public boolean includeQuotedText() {
-        return quotedTextMode == QuotedTextMode.SHOW;
+        return quotedTextMode == QuoteMode.SHOW;
     }
 
     public boolean isForcePlainText() {

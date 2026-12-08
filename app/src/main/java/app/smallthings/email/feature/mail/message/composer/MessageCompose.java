@@ -132,7 +132,7 @@ import app.smallthings.email.legacy.message.IdentityField;
 import app.smallthings.email.legacy.message.IdentityHeaderParser;
 import app.smallthings.email.legacy.message.MessageBuilder;
 import app.smallthings.email.legacy.message.PgpMessageBuilder;
-import app.smallthings.email.legacy.message.QuotedTextMode;
+import org.smallthingz.ui.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageBuilder;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.android.R;
@@ -553,7 +553,7 @@ public class MessageCompose extends BaseActivity implements
          * needed.
          */
 
-        quotedMessagePresenter.showOrHideQuotedText(QuotedTextMode.NONE);
+        quotedMessagePresenter.showOrHideQuotedText(QuoteMode.NONE);
 
         subjectView.setOnFocusChangeListener(this);
         messageContentView.setOnFocusChangeListener(this);
@@ -822,7 +822,7 @@ public class MessageCompose extends BaseActivity implements
         QuotedMessageMvpView quote = new QuotedMessageMvpView(this);
         quote.setQuotedText("");
         quotedMessagePresenter = new QuotedMessagePresenter(this, quote, account);
-        quotedMessagePresenter.showOrHideQuotedText(QuotedTextMode.NONE);
+        quotedMessagePresenter.showOrHideQuotedText(QuoteMode.NONE);
         for (app.smallthings.email.legacy.activity.misc.Attachment part : attachmentPresenter.createAttachmentList()) {
             if (part.isInternalAttachment()) attachmentPresenter.onClickRemoveAttachment(part.uri);
         }
@@ -2486,7 +2486,7 @@ public class MessageCompose extends BaseActivity implements
                 quotedMessagePresenter.populateUIWithQuotedMessage(messageViewInfo, true, action);
             } catch (MessagingException e) {
                 // Hm, if we couldn't populate the UI after source reprocessing, let's just delete it?
-                quotedMessagePresenter.showOrHideQuotedText(QuotedTextMode.HIDE);
+                quotedMessagePresenter.showOrHideQuotedText(QuoteMode.HIDE);
                 Log.e(TAG, e, "Could not re-process source message; deleting quoted text to be safe.");
             }
             updateMessageFormat();

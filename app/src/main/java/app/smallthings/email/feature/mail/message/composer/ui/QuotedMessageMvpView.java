@@ -15,7 +15,7 @@ import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.activity.MessageCompose;
 import app.smallthings.email.legacy.helper.CrLfConverter;
 import app.smallthings.email.legacy.mailstore.AttachmentResolver;
-import app.smallthings.email.legacy.message.QuotedTextMode;
+import org.smallthingz.ui.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.legacy.message.html.DisplayHtml;
 import app.smallthings.email.android.R;
@@ -82,8 +82,8 @@ public class QuotedMessageMvpView {
         mQuotedText.addTextChangedListener(draftNeedsChangingTextWatcher);
     }
 
-    public void showOrHideQuotedText(QuotedTextMode mode, SimpleMessageFormat quotedTextFormat) {
-        MailComposerForm.bindQuote(MailComposerForm.QuoteMode.valueOf(mode.name()),
+    public void showOrHideQuotedText(QuoteMode mode, SimpleMessageFormat quotedTextFormat) {
+        MailComposerForm.bindQuote(mode,
                 quotedTextFormat == SimpleMessageFormat.HTML,
                 mQuotedTextShow, mQuotedTextBar, mQuotedText, mQuotedHTML, mQuotedTextEdit);
     }
