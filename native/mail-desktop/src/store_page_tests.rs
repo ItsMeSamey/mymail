@@ -26,7 +26,7 @@ fn inbox_attachment_plan_uses_only_visible_stored_android_counts() {
             let attached = row.0 <= 21;
             assert_eq!(row.2.has_attachments, attached);
             for selected in [false, true] {
-                let view = row.inbox_presentation("No subject", "To", selected);
+                let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", selected);
                 assert_eq!(view.plan & ATTACHMENT != 0, attached);
                 assert_eq!(view.plan & SELECT != 0, selected);
                 assert_eq!(view.sender.as_ref(), if packed { "To to@example.org" } else { "" });
@@ -85,8 +85,8 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
     for (folder, outgoing) in [(1, false), (2, false), (3, true), (4, true), (5, true), (6, false), (7, false)] {
         let rows = store.message_page(folder, PageRequest::Newest).unwrap().rows;
         let row = rows.iter().find(|row| row.0 == 100 + folder).unwrap();
-        let expected = if outgoing { "À Ada,two@example.org,Ada" } else { "Author" };
-        let display = row.inbox_presentation("Aucun objet", "À", false);
+        let expected = if outgoing { "À : Ada,two@example.org,Ada" } else { "Author" };
+        let display = row.inbox_presentation("Aucun objet", "À :", "<Destinataire inconnu>", false);
         assert_eq!((display.subject.as_ref(), display.sender.as_ref(), display.separator, display.excerpt),
             ("Topic", expected, " – ", "Excerpt"));
         assert_eq!(display.spoken_summary(), (expected, "Excerpt"));
@@ -97,18 +97,29 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
     assert!(store.message_page(8, PageRequest::Newest).unwrap().rows.is_empty());
     f.exec(c"UPDATE messages SET to_list=CASE folder_id WHEN 3 THEN 'good@example.org,'||char(1)||'broken'
         WHEN 4 THEN NULL WHEN 5 THEN printf('%17000s','huge') END");
-    for folder in [3, 4, 5] {
+    for (folder, expected) in [(3, "Author"), (4, "<Unknown Recipient>"), (5, "Author")] {
         let rows = store.message_page(folder, PageRequest::Newest).unwrap().rows;
-        assert_eq!(rows[0].inbox_presentation("No subject", "To", false).sender, "Author");
+        assert_eq!(rows[0].inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).sender, expected);
+    }
+    f.exec(c"ALTER TABLE messages ADD COLUMN bcc_list TEXT;
+        UPDATE messages SET bcc_list='private@example.org', to_list=CASE folder_id
+            WHEN 4 THEN x'' WHEN 5 THEN ' ' ELSE '' END");
+    for (folder, expected) in [(3, "<Destinataire inconnu>"), (4, "Author"), (5, "Author"), (6, "Author"), (7, "Author")] {
+        let rows = store.message_page(folder, PageRequest::Newest).unwrap().rows;
+        let row = &rows[0];
+        let display = row.inbox_presentation("Aucun objet", "À :", "<Destinataire inconnu>", true);
+        assert_eq!(display.spoken_summary(), (expected, "Excerpt"));
+        assert_eq!(row.2.address, "sender@example.org");
+        assert_eq!(store.reader_envelope(folder, row.0).unwrap().groups[0][0].address, "sender@example.org");
     }
     f.exec(c"ALTER TABLE messages RENAME TO stored_rows;
         CREATE VIEW messages AS SELECT id,folder_id,subject,deleted,empty,date,preview,preview_type,'Mirror author' AS sender_list,
             'visible@example.org' AS to_list FROM stored_rows");
     let updated = store.message_page(3, PageRequest::Newest).unwrap().rows;
-    assert_eq!(updated[0].inbox_presentation("No subject", "To", false).sender, "Mirror author");
+    assert_eq!(updated[0].inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).sender, "Mirror author");
     let mirror = Store::open(&f.path()).unwrap();
     let rows = mirror.message_page(3, PageRequest::Newest).unwrap().rows;
-    assert_eq!(rows[0].inbox_presentation("No subject", "To", false).sender, "Mirror author");
+    assert_eq!(rows[0].inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).sender, "Mirror author");
 }
 
 #[test]
@@ -140,7 +151,7 @@ fn bounded_subject_preserves_presence_and_source_in_each_database_encoding() {
         ] {
             let row = rows.iter().find(|r| r.0 == id).unwrap();
             assert_eq!(row.1, raw);
-            let title = row.inbox_presentation("Aucun objet", "To", false);
+            let title = row.inbox_presentation("Aucun objet", "To:", "<Unknown Recipient>", false);
             assert_eq!(title.subject, shown);
             assert_eq!(title.plan & NO_SUBJECT != 0, raw.is_empty());
         }

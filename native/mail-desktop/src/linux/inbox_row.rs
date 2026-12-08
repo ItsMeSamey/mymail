@@ -1,6 +1,6 @@
 //! Project stored message metadata through the shared InboxRow contract.
 use super::{captions::caption, gtk::*};
-use crate::store::{InboxPresentation, MessageRow};
+use crate::{catalog::StockLabel, store::{InboxPresentation, MessageRow}};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
@@ -8,6 +8,8 @@ use std::sync::OnceLock;
 mod summary;
 mod date;
 mod status;
+#[cfg(test)]
+mod outgoing_tests;
 pub(super) use date::Dates;
 
 #[link(name = "libgtk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
@@ -71,10 +73,7 @@ pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates:
             if CStr::from_ptr(gtk_label_get_text(label)) != text {
                 gtk_label_set_text(label, text.as_ptr());
                 gtk_widget_set_visible(label, i32::from(!text.to_bytes().is_empty()));
-                let presentation = message.inbox_presentation(
-                    super::captions::no_subject(), PaneLabel::DetailsTo.label(super::captions::catalogs()), false,
-                );
-                describe(row, message, &presentation);
+                describe(row, message, &presentation(message, false));
             }
         };
         if dates.with(ms, &update).is_none() { update(c""); }
@@ -115,11 +114,19 @@ unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation
     accessible_description(item, &cstring(&description));
 }
 
+fn presentation(row: &MessageRow, selected: bool) -> InboxPresentation<'_> {
+    // GTK's ordered process catalogs are retained for the application lifetime.
+    static LABELS: OnceLock<(&str, &str, &str)> = OnceLock::new();
+    let &(subject, to, unknown) = LABELS.get_or_init(|| {
+        let ids = super::captions::catalogs();
+        (super::captions::no_subject(), StockLabel::MessageTo.label(ids), StockLabel::UnknownRecipient.label(ids))
+    });
+    row.inbox_presentation(subject, to, unknown, selected)
+}
+
 pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Widget {
     let meta = &row.2;
-    let presented = row.inbox_presentation(
-        super::captions::no_subject(), PaneLabel::DetailsTo.label(super::captions::catalogs()), selected,
-    );
+    let presented = presentation(row, selected);
     let unread = presented.plan & sdk::BOLD != 0;
     unsafe {
         let item = gtk_list_box_row_new(); // GTK supplies the native ATK list-item role and selection.

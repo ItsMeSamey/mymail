@@ -67,7 +67,7 @@ fn complete_attachment_marker_follows_local_id_through_v4_upgrade_epoch_switch_a
     f.page_raw(7, 2, 1, raw).unwrap();
     let store = Store::open(&f.file).unwrap();
     let flags = || store.message_page(1, PageRequest::Newest).unwrap().rows.into_iter().map(|row| {
-        assert_eq!(row.inbox_presentation("No subject", "To", false).plan & ATTACHMENT != 0, row.2.has_attachments);
+        assert_eq!(row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).plan & ATTACHMENT != 0, row.2.has_attachments);
         (row.0, row.2.has_attachments)
     }).collect::<Vec<_>>();
     let db = Db::open(&f.file).unwrap();

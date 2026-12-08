@@ -10,7 +10,7 @@ fn check(store: &Store, expected: bool) -> i64 {
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(row.2.has_attachments, expected);
-    assert_eq!(row.inbox_presentation("No subject", "To", true).plan & ATTACHMENT != 0, expected);
+    assert_eq!(row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", true).plan & ATTACHMENT != 0, expected);
     row.0
 }
 

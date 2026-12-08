@@ -20,6 +20,8 @@ pub(super) struct Catalogs {
     pub(super) sender_copy: [&'static str; 2],
     drafts: &'static str,
     pub(super) no_subject: &'static str,
+    pub(super) message_to: &'static str,
+    pub(super) unknown_recipient: &'static str,
     pub(super) reply: &'static str,
 }
 
@@ -105,6 +107,8 @@ impl Catalogs {
                 .map(|action| crate::catalog::sender_copy_label(action, ids)),
             drafts: DraftLabel::LocalDrafts.label(ids),
             no_subject: DraftLabel::NoSubject.label(ids),
+            message_to: crate::catalog::StockLabel::MessageTo.label(ids),
+            unknown_recipient: crate::catalog::StockLabel::UnknownRecipient.label(ids),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }

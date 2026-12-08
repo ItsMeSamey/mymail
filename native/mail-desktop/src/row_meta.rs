@@ -8,6 +8,7 @@ use std::borrow::Cow;
 pub struct RowMeta {
     pub sender: String,
     pub address: String,
+    // Absent: incoming or unverified. Empty: a verified outgoing row with no To.
     pub(crate) recipients: Option<Box<str>>,
     pub timestamp_ms: Option<i64>,
     pub read: Option<bool>,
@@ -93,13 +94,13 @@ impl MessageRow {
         if self.1.is_empty() { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) }
     }
 
-    pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, selected: bool) -> InboxPresentation<'a> {
+    pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, unknown: &'a str, selected: bool) -> InboxPresentation<'a> {
         let meta = &self.2;
         // Both hosts paint and announce the same correspondent. The reader keeps its From tuple.
-        let sender = if let Some(recipients) = &meta.recipients {
-            Cow::Owned(format!("{to} {recipients}"))
-        } else {
-            inbox_name(&meta.sender, &meta.address)
+        let sender = match meta.recipients.as_deref() {
+            Some("") => Cow::Borrowed(unknown),
+            Some(recipients) => Cow::Owned(format!("{to} {recipients}")),
+            None => inbox_name(&meta.sender, &meta.address),
         };
         let excerpt = meta.preview.trim();
         let mut flags = meta.status.input_flags();
@@ -213,7 +214,7 @@ mod tests {
                 sender: sender.into(), preview: excerpt.into(), read: Some(false), starred: Some(true),
                 ..RowMeta::default()
             });
-            let view = row.inbox_presentation("No subject", "To", true);
+            let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", true);
             assert_eq!((view.sender.as_ref(), view.separator, view.excerpt), (sender, " – ", excerpt));
             assert_eq!(view.spoken_summary(), spoken);
             let expected = sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR | sdk::APPEND_EXCERPT;
@@ -234,7 +235,7 @@ mod tests {
             let row = MessageRow(1, title.into(), RowMeta {
                 sender: name.into(), address: address.into(), preview: preview.into(), ..Default::default()
             });
-            let view = row.inbox_presentation("No subject", "To", false);
+            let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false);
             assert_eq!((view.subject.as_ref(), view.sender.as_ref(), view.separator, view.excerpt),
                 (title, expected, " – ", preview));
             assert_eq!(view.spoken_summary(), spoken);
@@ -252,7 +253,7 @@ mod tests {
             let row = MessageRow(1, String::new(), RowMeta {
                 sender: " ".into(), address: address.into(), preview: preview.into(), ..RowMeta::default()
             });
-            let view = row.inbox_presentation("Aucun objet", "To", false);
+            let view = row.inbox_presentation("Aucun objet", "To:", "<Unknown Recipient>", false);
             assert_eq!(view.subject, "Aucun objet");
             assert_eq!((view.sender.as_ref(), view.separator, view.excerpt), expected);
             assert_eq!(view.plan & (sdk::BOLD | sdk::SELECT | sdk::FILLED_STAR), 0);
@@ -283,7 +284,7 @@ mod tests {
             (25, "No subject", "No subject", ("", "")),
         ] {
             let row = rows.iter().find(|row| row.0 == id).unwrap();
-            let view = row.inbox_presentation("No subject", "To", false);
+            let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false);
             assert_eq!(view.subject, title);
             assert_eq!([view.sender.as_ref(), view.separator, view.excerpt].concat(), summary);
             assert_eq!(view.spoken_summary(), spoken);

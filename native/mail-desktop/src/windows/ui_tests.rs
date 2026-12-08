@@ -670,6 +670,53 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
 }
 
 #[test]
+fn outgoing_feed_paints_and_announces_recipients_but_opens_the_original_sender() {
+    use super::locale::Catalogs;
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN to_list TEXT;
+        INSERT INTO folders VALUES(3,'Sortants','Sent',1,'sent');
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list,to_list) VALUES
+            (31,3,'Addressed',0,0,'from@example.invalid;'||char(1)||'Author',
+                'a@example.invalid;'||char(1)||'Ada,'||char(1)||'b@example.invalid'),
+            (30,3,'No destination',0,0,'from@example.invalid;'||char(1)||'Author',NULL);");
+    let app = App::open(&fixture.path());
+    let index = app.folders.iter().position(|folder| folder.id == 3).unwrap();
+    unsafe {
+        let window = Window::new(app);
+        let rail = window.item(RAIL);
+        SendMessageW(rail, LB_SETCURSEL, index, 0);
+        SendMessageW(window.hwnd, WM_COMMAND, RAIL as usize | ((LBN_SELCHANGE as usize) << 16), rail);
+        let feed = window.item(FEED);
+        assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 2); // LB_GETCOUNT
+        for (language, addressed, unknown) in [
+            ("en", "To: Ada,b@example.invalid", "<Unknown Recipient>"),
+            ("fr", "À : Ada,b@example.invalid", "<Le destinataire est inconnu>"),
+        ] {
+            window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&[language]));
+            let rows = window.slot.rows.borrow();
+            for (i, (subject, correspondent)) in [("Addressed", addressed), ("No destination", unknown)].into_iter().enumerate() {
+                let paint = rows.paint_row(i);
+                assert_eq!(String::from_utf16(paint.subject).unwrap(), subject);
+                assert_eq!(String::from_utf16(paint.summary).unwrap(), correspondent);
+                let len = SendMessageW(feed, 0x18a, i, 0); // LB_GETTEXTLEN
+                assert!((1..512).contains(&len));
+                let mut name = vec![0u16; len as usize + 1];
+                assert_eq!(SendMessageW(feed, 0x189, i, name.as_mut_ptr() as isize), len); // LB_GETTEXT
+                assert_eq!(String::from_utf16(&name[..len as usize]).unwrap(), format!("{subject}, {correspondent}"));
+            }
+        }
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        assert_eq!(window.text(SUBJECT), "Addressed");
+        assert_eq!(window.text(SENDER), "Author");
+        assert_eq!(window.text(SENDER_ADDRESS), "from@example.invalid");
+    }
+}
+
+#[test]
 fn missing_subject_is_localized_in_the_list_and_open_reader() {
     use super::locale::Catalogs;
     use smallthingz_native_ui::mail::draft_labels::DraftLabel;

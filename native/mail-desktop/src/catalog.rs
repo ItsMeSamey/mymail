@@ -1,13 +1,26 @@
 //! Map platform locale preferences to the shared translation catalog IDs.
 
-mod sender_copy {
-    include!(concat!(env!("OUT_DIR"), "/sender_copy_labels.rs"));
+mod stock {
+    include!(concat!(env!("OUT_DIR"), "/stock_labels.rs"));
+}
+
+/// Stock resource slots from the same component checkout as the visible UI.
+#[derive(Clone, Copy)]
+pub(crate) enum StockLabel { CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient }
+
+impl StockLabel {
+    pub(crate) fn label(self, ids: &[&str]) -> &'static str {
+        let slot = self as usize;
+        ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
+    }
 }
 
 pub(crate) fn sender_copy_label(copy: crate::reader_envelope::SenderCopy, ids: &[&str]) -> &'static str {
     use crate::reader_envelope::SenderCopy;
-    let slot = match copy { SenderCopy::Address => 0, SenderCopy::NameAndAddress => 1 };
-    ids.iter().find_map(|id| sender_copy::lookup(id, slot)).unwrap_or(sender_copy::DEFAULT[slot])
+    match copy {
+        SenderCopy::Address => StockLabel::CopyAddress,
+        SenderCopy::NameAndAddress => StockLabel::CopyNameAndAddress,
+    }.label(ids)
 }
 
 /// A static catalog entry; both sync's readability check and native projection
@@ -85,6 +98,21 @@ mod tests {
         assert_eq!(super::sender_copy_label(Address, &["he"]), r#"העתק כתובת דוא"ל"#);
         assert_eq!(super::sender_copy_label(NameAndAddress, &["hr"]), "Copy name and email address");
         assert_eq!(super::sender_copy_label(Address, &["en", "fr"]), "Copy email address");
+    }
+
+    #[test]
+    fn outgoing_row_captions_use_stock_punctuation_and_per_resource_fallback() {
+        use super::StockLabel::{MessageTo, UnknownRecipient};
+        for (ids, prefix, empty) in [
+            (&["fr"][..], "À :", "<Le destinataire est inconnu>"),
+            (&["hr", "de"], "Za:", "<Unbekannter Empfänger>"),
+            (&["en", "de"], "To:", "<Unknown Recipient>"),
+            (&["zh_CN"], "收件人：", "<未知收件人>"),
+            (&["he"], "אל:", "<נמען לא מוכר>"),
+            (&[], "To:", "<Unknown Recipient>"),
+        ] {
+            assert_eq!((MessageTo.label(ids), UnknownRecipient.label(ids)), (prefix, empty));
+        }
     }
 
     #[test]

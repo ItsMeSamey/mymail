@@ -98,7 +98,7 @@ impl Statement<'_> {
 
 /// Only a complete packed To group may replace From in an outgoing folder's row.
 pub(super) fn inbox_recipients(data: &[u8]) -> Option<Box<str>> {
-    if data.is_empty() { return None; }
+    if data.is_empty() { return Some(Box::<str>::default()); }
     let mut people = Vec::new();
     let mut remaining = MAX_PEOPLE;
     if !read_group(data, false, &mut people, &mut remaining) || people.is_empty() { return None; }

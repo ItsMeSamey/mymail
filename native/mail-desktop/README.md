@@ -1,6 +1,6 @@
 # Email for desktop
 
-Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed. The desktop build reads sender-copy captions from the shared Mail XML catalogs in the UI dependency resolved by Cargo, including when using a vendored dependency. It does not download a separate catalog.
+Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed. The desktop build reads sender-copy and outgoing-list captions from the shared Mail XML catalogs in the UI dependency resolved by Cargo, including when using a vendored dependency. It does not download a separate catalog.
 
 ```sh
 cargo build --locked --release

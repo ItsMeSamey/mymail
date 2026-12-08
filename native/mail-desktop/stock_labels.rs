@@ -1,8 +1,12 @@
-//! Project two existing captions from the same Mail component checkout Cargo selected for the UI.
+//! Project stock Mail captions from the same Mail component checkout Cargo selected for the UI.
 use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
-const KEYS: [&str; 2] = ["action_copy_email_address", "action_copy_name_and_email_address"];
+// Order is shared with catalog::StockLabel.
+const KEYS: [&str; 4] = [
+    "action_copy_email_address", "action_copy_name_and_email_address",
+    "message_to_label", "unknown_recipient",
+];
 
 fn catalog_directory() -> PathBuf {
     // Workspace selection and source replacement belong to Cargo (including cargo vendor).
@@ -52,7 +56,7 @@ fn label(node: roxmltree::Node<'_, '_>) -> String {
 
 pub fn generate(out: &Path) {
     println!("cargo:rerun-if-changed=Cargo.toml");
-    println!("cargo:rerun-if-changed=sender_copy_labels.rs");
+    println!("cargo:rerun-if-changed=stock_labels.rs");
     let dir = catalog_directory();
     println!("cargo:rerun-if-changed={}", dir.display());
     let mut rows = BTreeMap::new();
@@ -63,7 +67,7 @@ pub fn generate(out: &Path) {
         let xml = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         let doc = roxmltree::Document::parse(&xml).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
         assert!(doc.root_element().has_tag_name("resources"), "Invalid catalog: {}", file.display());
-        let mut row = [None, None];
+        let mut row: [Option<String>; KEYS.len()] = std::array::from_fn(|_| None);
         for node in doc.root_element().children().filter(|n| n.has_tag_name("string")) {
             if let Some(i) = KEYS.iter().position(|&key| node.attribute("name") == Some(key)) {
                 assert!(row[i].replace(label(node)).is_none(), "Duplicate caption in {}", file.display());
@@ -74,8 +78,8 @@ pub fn generate(out: &Path) {
         }
     }
     let english = rows.get("en").expect("English Mail catalog").each_ref()
-        .map(|label| label.as_deref().expect("English sender copy caption"));
-    let mut rust = format!("pub(super) const DEFAULT: [&str; 2] = {english:?};\n");
+        .map(|label| label.as_deref().expect("English Mail caption"));
+    let mut rust = format!("pub(super) const DEFAULT: [&str; {}] = {english:?};\n", KEYS.len());
     rust.push_str("pub(super) fn lookup(id: &str, slot: usize) -> Option<&'static str> { match id {\n");
     for (id, row) in rows {
         write!(rust, "{id:?}").unwrap();
@@ -88,5 +92,5 @@ pub fn generate(out: &Path) {
         writeln!(rust, " => {row:?}[slot],").unwrap();
     }
     rust.push_str("_ => None,\n} }\n");
-    fs::write(out.join("sender_copy_labels.rs"), rust).unwrap();
+    fs::write(out.join("stock_labels.rs"), rust).unwrap();
 }

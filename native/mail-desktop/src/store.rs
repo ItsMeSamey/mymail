@@ -224,7 +224,7 @@ impl Statement<'_> {
         if let Some(source) = projection {
             meta.preview = self.mirror_preview(id, source).unwrap_or_default();
         }
-        if self._store.2 & PACKED_TO != 0 {
+        if self._store.2 & PACKED_TO != 0 && unsafe { sqlite3_column_type(self.raw, 7) == 3 } {
             meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
         }
         if let Some(col) = attachment_col { meta.has_attachments = flag(col) == Some(true); }
@@ -532,8 +532,8 @@ impl Store {
             write!(sql, ",CASE WHEN EXISTS(SELECT 1 FROM folders f WHERE f.id=?1 AND f.visible=1
                 AND (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2
                 AND upper(f.server_id) IS NOT 'INBOX' AND typeof(f.type)='text' AND length(CAST(f.type AS BLOB))<=12
-                AND lower(f.type) IN ('sent','drafts','outbox')) AND typeof(m.to_list)='text'
-                AND length(CAST(m.to_list AS BLOB))<={} THEN m.to_list END", store_headers::MAX_FIELD).unwrap();
+                AND lower(f.type) IN ('sent','drafts','outbox')) THEN CASE WHEN m.to_list IS NULL THEN ''
+                WHEN typeof(m.to_list)='text' AND length(CAST(m.to_list AS BLOB))<={} THEN m.to_list END END", store_headers::MAX_FIELD).unwrap();
         }
         if author_pin.is_some() {
             sql.push(',');
