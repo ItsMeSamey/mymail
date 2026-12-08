@@ -1,7 +1,11 @@
 package app.smallthings.email.compat.feature.account.setup.ui.specialfolders
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
+
+private val noFolderOptions = SpecialFolderOptions(false, emptyList(), emptyList(), emptyList(), emptyList(), emptyList())
+private val noSuggestion = SpecialFolderOption.None(isAutomatic = true)
 
 interface SpecialFoldersContract {
 
@@ -17,31 +21,26 @@ interface SpecialFoldersContract {
     )
 
     data class FormState(
-        val archiveSpecialFolderOptions: List<SpecialFolderOption> = emptyList(),
-        val draftsSpecialFolderOptions: List<SpecialFolderOption> = emptyList(),
-        val sentSpecialFolderOptions: List<SpecialFolderOption> = emptyList(),
-        val spamSpecialFolderOptions: List<SpecialFolderOption> = emptyList(),
-        val trashSpecialFolderOptions: List<SpecialFolderOption> = emptyList(),
-
-        val selectedArchiveSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
-        val selectedDraftsSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
-        val selectedSentSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
-        val selectedSpamSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
-        val selectedTrashSpecialFolderOption: SpecialFolderOption = SpecialFolderOption.None(true),
+        val options: SpecialFolderOptions = noFolderOptions,
+        val selectedArchiveSpecialFolderOption: SpecialFolderOption = options.archiveSpecialFolderOptions.firstOrNull() ?: noSuggestion,
+        val selectedDraftsSpecialFolderOption: SpecialFolderOption = options.draftsSpecialFolderOptions.firstOrNull() ?: noSuggestion,
+        val selectedSentSpecialFolderOption: SpecialFolderOption = options.sentSpecialFolderOptions.firstOrNull() ?: noSuggestion,
+        val selectedSpamSpecialFolderOption: SpecialFolderOption = options.spamSpecialFolderOptions.firstOrNull() ?: noSuggestion,
+        val selectedTrashSpecialFolderOption: SpecialFolderOption = options.trashSpecialFolderOptions.firstOrNull() ?: noSuggestion,
     ) {
         internal fun select(event: FormEvent): FormState {
             val choice = event.specialFolderOption
             return when (event) {
                 is FormEvent.ArchiveFolderChanged ->
-                    if (choice in archiveSpecialFolderOptions) copy(selectedArchiveSpecialFolderOption = choice) else this
+                    if (choice in options.archiveSpecialFolderOptions) copy(selectedArchiveSpecialFolderOption = choice) else this
                 is FormEvent.DraftsFolderChanged ->
-                    if (choice in draftsSpecialFolderOptions) copy(selectedDraftsSpecialFolderOption = choice) else this
+                    if (choice in options.draftsSpecialFolderOptions) copy(selectedDraftsSpecialFolderOption = choice) else this
                 is FormEvent.SentFolderChanged ->
-                    if (choice in sentSpecialFolderOptions) copy(selectedSentSpecialFolderOption = choice) else this
+                    if (choice in options.sentSpecialFolderOptions) copy(selectedSentSpecialFolderOption = choice) else this
                 is FormEvent.SpamFolderChanged ->
-                    if (choice in spamSpecialFolderOptions) copy(selectedSpamSpecialFolderOption = choice) else this
+                    if (choice in options.spamSpecialFolderOptions) copy(selectedSpamSpecialFolderOption = choice) else this
                 is FormEvent.TrashFolderChanged ->
-                    if (choice in trashSpecialFolderOptions) copy(selectedTrashSpecialFolderOption = choice) else this
+                    if (choice in options.trashSpecialFolderOptions) copy(selectedTrashSpecialFolderOption = choice) else this
             }
         }
     }

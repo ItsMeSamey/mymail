@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui.specialfolders
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormState
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.State
 import assertk.assertThat
@@ -30,12 +31,7 @@ class SpecialFoldersStateTest {
 
         assertThat(formState).isEqualTo(
             FormState(
-                archiveSpecialFolderOptions = emptyList(),
-                draftsSpecialFolderOptions = emptyList(),
-                sentSpecialFolderOptions = emptyList(),
-                spamSpecialFolderOptions = emptyList(),
-                trashSpecialFolderOptions = emptyList(),
-
+                options = SpecialFolderOptions(false, emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
                 selectedArchiveSpecialFolderOption = SpecialFolderOption.None(true),
                 selectedDraftsSpecialFolderOption = SpecialFolderOption.None(true),
                 selectedSentSpecialFolderOption = SpecialFolderOption.None(true),

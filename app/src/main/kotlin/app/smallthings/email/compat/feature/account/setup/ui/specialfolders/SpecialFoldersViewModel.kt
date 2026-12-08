@@ -78,7 +78,7 @@ class SpecialFoldersViewModel(
             val automatic = specialFolderOptions.automaticSelectionComplete
             updateState { state ->
                 state.copy(
-                    formState = specialFolderOptions.toFormState(),
+                    formState = SpecialFoldersContract.FormState(specialFolderOptions),
                     isManualSetup = !automatic,
                     isSuccess = automatic,
                     isLoading = automatic,

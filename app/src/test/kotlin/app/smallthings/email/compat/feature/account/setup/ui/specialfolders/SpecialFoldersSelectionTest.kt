@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui.specialfolders
 
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormEvent
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormState
 import assertk.assertThat
@@ -58,13 +59,14 @@ class SpecialFoldersSelectionTest {
     }
 
     private companion object {
-        val FORM_STATE = FormState(
-            archiveSpecialFolderOptions = listOf(createFolder("archiveFolder")),
-            draftsSpecialFolderOptions = listOf(createFolder("draftsFolder")),
-            sentSpecialFolderOptions = listOf(createFolder("sentFolder")),
-            spamSpecialFolderOptions = listOf(createFolder("spamFolder")),
-            trashSpecialFolderOptions = listOf(createFolder("trashFolder")),
-        )
+        val FORM_STATE = FormState(SpecialFolderOptions(
+            automaticSelectionComplete = false,
+            archiveSpecialFolderOptions = listOf(SpecialFolderOption.None(true), createFolder("archiveFolder")),
+            draftsSpecialFolderOptions = listOf(SpecialFolderOption.None(true), createFolder("draftsFolder")),
+            sentSpecialFolderOptions = listOf(SpecialFolderOption.None(true), createFolder("sentFolder")),
+            spamSpecialFolderOptions = listOf(SpecialFolderOption.None(true), createFolder("spamFolder")),
+            trashSpecialFolderOptions = listOf(SpecialFolderOption.None(true), createFolder("trashFolder")),
+        ))
 
         fun createFolder(folderName: String): SpecialFolderOption {
             return SpecialFolderOption.Regular(

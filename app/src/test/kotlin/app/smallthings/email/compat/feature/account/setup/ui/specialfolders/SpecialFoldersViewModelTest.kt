@@ -73,11 +73,7 @@ class SpecialFoldersViewModelTest {
                 isLoading = false,
                 isSuccess = true,
                 formState = FormState(
-                    archiveSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.archiveSpecialFolderOptions,
-                    draftsSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.draftsSpecialFolderOptions,
-                    sentSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.sentSpecialFolderOptions,
-                    spamSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.spamSpecialFolderOptions,
-                    trashSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.trashSpecialFolderOptions,
+                    options = SPECIAL_FOLDER_OPTIONS,
 
                     selectedArchiveSpecialFolderOption = SPECIAL_FOLDER_ARCHIVE.copy(isAutomatic = true),
                     selectedDraftsSpecialFolderOption = SPECIAL_FOLDER_DRAFTS.copy(isAutomatic = true),
@@ -127,7 +123,7 @@ class SpecialFoldersViewModelTest {
             isManualSetup = true,
             isLoading = false,
             isSuccess = false,
-            formState = MANUAL_FOLDER_OPTIONS.toFormState(),
+            formState = SpecialFoldersContract.FormState(MANUAL_FOLDER_OPTIONS),
         )
 
         turbines.assertThatAndStateTurbineConsumed {
@@ -262,11 +258,7 @@ class SpecialFoldersViewModelTest {
                 isLoading = false,
                 isSuccess = true,
                 formState = FormState(
-                    archiveSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.archiveSpecialFolderOptions,
-                    draftsSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.draftsSpecialFolderOptions,
-                    sentSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.sentSpecialFolderOptions,
-                    spamSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.spamSpecialFolderOptions,
-                    trashSpecialFolderOptions = SPECIAL_FOLDER_OPTIONS.trashSpecialFolderOptions,
+                    options = SPECIAL_FOLDER_OPTIONS,
 
                     selectedArchiveSpecialFolderOption = SPECIAL_FOLDER_ARCHIVE.copy(isAutomatic = true),
                     selectedDraftsSpecialFolderOption = SPECIAL_FOLDER_DRAFTS.copy(isAutomatic = true),

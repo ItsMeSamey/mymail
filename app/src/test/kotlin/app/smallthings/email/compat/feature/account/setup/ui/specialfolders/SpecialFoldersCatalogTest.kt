@@ -10,7 +10,7 @@ import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import kotlin.test.Test
 import kotlinx.coroutines.test.runTest
 
-class SpecialFoldersFormStateMapperKtTest {
+class SpecialFoldersCatalogTest {
 
     @Test
     fun `should map folders to form state and assign selected folders`() = runTest {
@@ -48,15 +48,11 @@ class SpecialFoldersFormStateMapperKtTest {
             ),
         )
 
-        val result = specialOptions.toFormState()
+        val result = SpecialFoldersContract.FormState(specialOptions)
 
         assertThat(result).isEqualTo(
             SpecialFoldersContract.FormState(
-                archiveSpecialFolderOptions = specialOptions.archiveSpecialFolderOptions,
-                draftsSpecialFolderOptions = specialOptions.draftsSpecialFolderOptions,
-                sentSpecialFolderOptions = specialOptions.sentSpecialFolderOptions,
-                spamSpecialFolderOptions = specialOptions.spamSpecialFolderOptions,
-                trashSpecialFolderOptions = specialOptions.trashSpecialFolderOptions,
+                options = specialOptions,
 
                 selectedArchiveSpecialFolderOption = specialOptions.archiveSpecialFolderOptions.first(),
                 selectedDraftsSpecialFolderOption = specialOptions.draftsSpecialFolderOptions.first(),
@@ -78,15 +74,11 @@ class SpecialFoldersFormStateMapperKtTest {
             trashSpecialFolderOptions = createFolderList(SpecialFolderOption.None(isAutomatic = true)),
         )
 
-        val result = specialFolderOptions.toFormState()
+        val result = SpecialFoldersContract.FormState(specialFolderOptions)
 
         assertThat(result).isEqualTo(
             SpecialFoldersContract.FormState(
-                archiveSpecialFolderOptions = specialFolderOptions.archiveSpecialFolderOptions,
-                draftsSpecialFolderOptions = specialFolderOptions.draftsSpecialFolderOptions,
-                sentSpecialFolderOptions = specialFolderOptions.sentSpecialFolderOptions,
-                spamSpecialFolderOptions = specialFolderOptions.spamSpecialFolderOptions,
-                trashSpecialFolderOptions = specialFolderOptions.trashSpecialFolderOptions,
+                options = specialFolderOptions,
 
                 selectedArchiveSpecialFolderOption = specialFolderOptions.archiveSpecialFolderOptions.first(),
                 selectedDraftsSpecialFolderOption = specialFolderOptions.draftsSpecialFolderOptions.first(),
@@ -95,6 +87,18 @@ class SpecialFoldersFormStateMapperKtTest {
                 selectedTrashSpecialFolderOption = specialFolderOptions.trashSpecialFolderOptions.first(),
             ),
         )
+    }
+
+    @Test
+    fun `an incomplete catalog stays attached while only its missing role uses the empty suggestion`() {
+        val available = createFolderList(SpecialFolderOption.Special(true, createRemoteFolder("Sent")))
+        val options = SpecialFolderOptions(false, emptyList(), emptyList(), available, emptyList(), emptyList())
+        val state = SpecialFoldersContract.FormState(options)
+        assertThat(state.options === options).isEqualTo(true)
+        assertThat(state.selectedSentSpecialFolderOption).isEqualTo(available.first())
+        assertThat(state.selectedDraftsSpecialFolderOption).isEqualTo(SpecialFolderOption.None(true))
+        val rejected = state.select(SpecialFoldersContract.FormEvent.DraftsFolderChanged(available.first()))
+        assertThat(rejected === state).isEqualTo(true)
     }
 
     private companion object {
