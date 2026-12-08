@@ -25,6 +25,18 @@ impl Fixture {
 
     pub(crate) fn path(&self) -> PathBuf { self.0.join("mail.db") }
 
+    pub(crate) fn older_inbox(&self) -> App {
+        self.populate();
+        self.exec(c"INSERT INTO messages VALUES(12,1,'Other older row',0,0,1000,NULL,NULL);
+            WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<599)
+            INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            SELECT x,1,'Newer row',0,0,1800000000 FROM n;");
+        let mut app = App::open(&self.path());
+        app.turn_page(true);
+        assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), [10, 12]);
+        app
+    }
+
     pub(crate) fn populate(&self) {
         self.exec(c"CREATE TABLE folders(id INTEGER PRIMARY KEY,name,server_id,visible,type);
             CREATE TABLE messages(id INTEGER PRIMARY KEY,folder_id,subject,deleted,empty,date,message_part_id,encryption_type);
@@ -58,6 +70,27 @@ impl Fixture {
 
 impl Drop for Fixture {
     fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+}
+
+#[test]
+fn reopening_the_current_folder_commits_newest_only_after_a_successful_read() {
+    let fixture = Fixture::new();
+    let mut app = fixture.older_inbox();
+    app.select_message(10);
+    let old = app.reader_header_key().unwrap();
+    assert!(app.select_folder(1));
+    assert_eq!(app.messages.len(), 500);
+    assert!(!app.has_newer() && app.has_older());
+    assert!(app.reader_header_key().is_none() && app.reply.is_none() && app.body_text().is_empty());
+    app.turn_page(true);
+    app.select_message(10);
+    let active = app.reader_header_key().unwrap();
+    assert!(!app.finish_reader(crate::reader_load::ReadResult { request: old, scene: Err("late".into()), reply: None }));
+    fixture.exec(c"DROP TABLE messages");
+    assert!(!app.select_folder(1));
+    assert_eq!(app.reader_header_key(), Some(active));
+    assert_eq!(app.messages.len(), 2);
+    assert!(app.has_newer() && app.body_text().contains("Fixture body."));
 }
 
 #[test]

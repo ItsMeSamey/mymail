@@ -271,6 +271,7 @@ impl View {
         let labels = Catalogs::current();
         rows.borrow_mut().set_labels(&labels);
         let folders = rail::FolderNavigation::new(root, RAIL, FOLDERS, labels.pane(PaneLabel::Folders))?;
+        feed_input::attach_rail(folders.rail())?;
         let feed = control(
             root,
             "LISTBOX",
@@ -417,7 +418,9 @@ impl View {
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
-        self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id)))
+        feed_input::unbind(self.folders.rail());
+        self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id)))?;
+        feed_input::bind(self.folders.rail())
     }
     unsafe fn refresh_dates(&self) -> Result<(), String> {
         self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &rows::Dates::now())
@@ -471,7 +474,7 @@ impl View {
                 ""
             };
             self.reader.set_placeholder(empty, &self.theme, dpi);
-        } else if !self.app.status.is_empty() {
+        } else if self.app.reader_owns_status {
             self.reader
                 .set_placeholder(&self.app.status, &self.theme, dpi);
         } else if self.loading && self.app.reader.text.is_empty() {
@@ -482,7 +485,10 @@ impl View {
         } else {
             self.reader.set_document(&self.app.reader, &self.theme, dpi);
         }
-        let page_notice = self.app.message_id.is_none()
+        self.refresh_notice();
+    }
+    unsafe fn refresh_notice(&mut self) {
+        let page_notice = !self.app.reader_owns_status
             && !self.app.messages.is_empty()
             && !self.app.status.is_empty();
         let note = self
@@ -555,6 +561,9 @@ impl View {
         let previous_focus = GetFocus();
         let was_split = self.split;
         self.split = split;
+        if was_split != split {
+            if let Err(error) = feed_input::bind(self.folders.rail()) { self.error = Some(error); }
+        }
         if was_split && !split {
             self.pane.end_drag();
             if self.changed_by_drag {
@@ -722,9 +731,15 @@ impl View {
         let Some(id) = self.app.folders.get(index).map(|row| row.id) else {
             return;
         };
+        let same = self.app.folder_id == Some(id);
+        if let Err(error) = feed_input::bind(self.folders.rail()) { self.error = Some(error); return; }
+        if !self.app.select_folder(id) && same {
+            self.refresh_notice();
+            self.layout();
+            return;
+        }
         self.bodies.cancel();
         self.loading = false;
-        self.app.select_folder(id);
         self.single = SinglePane::Feed;
         self.folders.select(index);
         if let Err(e) = self.refresh_feed() {
@@ -995,6 +1010,7 @@ impl View {
                     self.layout();
                 }
             }
+            feed_input::ACTIVATE if self.split && feed_input::is_current(self.folders.rail(), w, l) => self.select_folder(w),
             feed_input::ACTIVATE if feed_input::is_current(self.feed, w, l) => self.select_message(w),
             body::READY => self.accept_body(w),
             source::COMPLETED => self.complete(w),
@@ -1023,7 +1039,8 @@ impl View {
                     }
                 }
                 (RAIL, LBN_SELCHANGE, h) if h == self.folders.rail() => {
-                    if let Some(idx) = self.folders.selected() {
+                    if let Some(idx) = self.folders.selected().filter(|&i|
+                        self.app.folders.get(i).is_some_and(|row| Some(row.id) != self.app.folder_id)) {
                         self.select_folder(idx);
                     }
                 }

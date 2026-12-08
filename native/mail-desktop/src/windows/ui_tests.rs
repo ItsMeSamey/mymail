@@ -361,6 +361,53 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
 }
 
 #[test]
+fn explicit_current_folder_activation_resets_the_page_once() {
+    for pointer in [false, true] {
+        let fixture = Fixture::new();
+        let app = fixture.older_inbox();
+        unsafe {
+            let window = Window::new(app);
+            let wide = (2200 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, wide, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            ShowWindow(window.hwnd, SW_SHOW);
+            let feed = window.item(FEED);
+            let rail = window.item(RAIL);
+            let count = || SendMessageW(feed, 0x018b, 0, 0);
+            SendMessageW(feed, LB_SETCURSEL, 0, 0);
+            SendMessageW(feed, WM_KEYDOWN, 13, 1);
+            window.consume_open();
+            SendMessageW(feed, LB_SETCURSEL, 1, 0);
+            SetFocus(rail);
+            SendMessageW(window.hwnd, WM_COMMAND, RAIL as usize | ((LBN_SELCHANGE as usize) << 16), rail);
+            assert_eq!(count(), 2);
+            assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 10);
+            let click = |index, down| {
+                let mut rect = Rect::default();
+                assert_ne!(SendMessageW(rail, 0x0198, index, ptr::from_mut(&mut rect) as isize), -1);
+                let point = (((rect.top + 2) as isize) << 16) | (rect.left + 2) as isize;
+                SendMessageW(rail, down, 1, point);
+                SendMessageW(rail, 0x0202, 0, point);
+            };
+            let inbox = SendMessageW(rail, LB_GETCURSEL, 0, 0) as usize;
+            if pointer { click(inbox, 0x0201); } else { SendMessageW(rail, WM_KEYDOWN, 13, 1); }
+            window.consume_open();
+            assert_eq!(count(), 500);
+            assert!(window.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+            assert_eq!(GetFocus(), rail);
+            let mut extra = Msg::default();
+            if pointer {
+                click(inbox, 0x0203); // Second half of the same double click.
+                click(1 - inbox, 0x0201); // Opening Archive via selection change owns this press.
+                assert_eq!(count(), 0);
+            } else {
+                SendMessageW(rail, WM_KEYDOWN, 13, 1 | (1 << 30));
+            }
+            assert_eq!(PeekMessageW(&mut extra, window.hwnd, feed::ACTIVATE, feed::ACTIVATE, 1), 0);
+        }
+    }
+}
+
+#[test]
 fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
     use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph;
     let fixture = Fixture::new();

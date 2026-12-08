@@ -389,7 +389,7 @@ impl Window {
             self.layout();
         }
     }
-    unsafe fn choose_folder(&self, idx: i32) {
+    unsafe fn choose_folder(&self, idx: i32, activated: bool) {
         unsafe {
             if self.publishing.get() || idx < 0 {
                 return;
@@ -397,18 +397,25 @@ impl Window {
             let selected = self.app.borrow().folders.get(idx as usize).map(|row| row.id);
             if let Some(id) = selected {
                 let changed = self.app.borrow().folder_id != Some(id);
-                self.single.set(SinglePane::Feed);
-                if changed {
-                    self.inline_cids.retire();
-                    self.async_reader.cancel();
-                    self.app.borrow_mut().select_folder(id);
-                    self.publishing.set(true);
-                    self.select_current_folder();
-                    self.publishing.set(false);
-                    self.publish_messages();
-                } else {
+                if !changed && !activated {
+                    self.single.set(SinglePane::Feed);
                     self.layout();
+                    return;
                 }
+                let loaded = self.app.borrow_mut().select_folder(id);
+                if !loaded && !changed {
+                    let a = self.app.borrow();
+                    gtk_label_set_text(self.status, cstring(&a.status).as_ptr());
+                    gtk_widget_set_visible(self.status, i32::from(!a.status.is_empty()));
+                    return;
+                }
+                self.inline_cids.retire();
+                self.async_reader.cancel();
+                self.single.set(SinglePane::Feed);
+                self.publishing.set(true);
+                self.select_current_folder();
+                self.publishing.set(false);
+                self.publish_messages();
             }
         }
     }
@@ -534,12 +541,16 @@ unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
 }
 unsafe extern "C" fn combo_changed(w: Widget, data: *mut c_void) {
     unsafe {
-        (&*data.cast::<Window>()).choose_folder(gtk_combo_box_get_active(w));
+        if gtk_widget_get_mapped(w) != 0 {
+            (&*data.cast::<Window>()).choose_folder(gtk_combo_box_get_active(w), false);
+        }
     }
 }
-unsafe extern "C" fn folder_chosen(_: Widget, row: Widget, data: *mut c_void) {
+unsafe extern "C" fn folder_chosen(rail: Widget, row: Widget, data: *mut c_void) {
     unsafe {
-        (&*data.cast::<Window>()).choose_folder(gtk_list_box_row_get_index(row));
+        if !row.is_null() && gtk_widget_get_mapped(rail) != 0 {
+            (&*data.cast::<Window>()).choose_folder(gtk_list_box_row_get_index(row), true);
+        }
     }
 }
 unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void) {

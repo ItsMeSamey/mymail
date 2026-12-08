@@ -297,6 +297,47 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
 }
 
 #[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn activating_the_current_rail_folder_returns_to_its_newest_page() {
+    use super::{async_reader::AsyncReader, folder_chosen, Platform, Viewport};
+    use crate::tests::Fixture;
+    use std::ptr;
+    unsafe extern "C" {
+        fn g_signal_emit_by_name(object: Widget, name: *const std::ffi::c_char, ...);
+    }
+    let fixture = Fixture::new();
+    if !private_child("activating_the_current_rail_folder_returns_to_its_newest_page", &fixture) { return; }
+    let app = fixture.older_inbox();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut window = Box::new(Window::new(app, root, AsyncReader::new(&fixture.path()).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        let rail = window.folders.rail();
+        super::gtk::connect(rail, c"row-activated", folder_chosen as *const (), data);
+        window.async_reader.connect(data).unwrap();
+        window.viewport.set(Some(Viewport { width: 1100, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop }));
+        window.present(root);
+        assert!(window.open_row(0));
+        let open = window.app.borrow().reader_header_key();
+        gtk_list_box_select_row(window.feed, gtk_list_box_get_row_at_index(window.feed, 1));
+        let inbox = gtk_list_box_get_selected_row(rail);
+        gtk_list_box_select_row(rail, inbox);
+        gtk_widget_grab_focus(inbox);
+        assert_eq!(window.app.borrow().reader_header_key(), open);
+        assert!(window.app.borrow().has_newer());
+        g_signal_emit_by_name(rail, c"row-activated".as_ptr(), inbox);
+        assert_eq!(window.app.borrow().messages.len(), 500);
+        assert!(!window.app.borrow().has_newer() && window.app.borrow().has_older());
+        assert!(window.app.borrow().message_id.is_none() && gtk_list_box_get_selected_row(window.feed).is_null());
+        assert_eq!(gtk_window_get_focus(root), inbox);
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
 pub(super) unsafe fn emit_key(root: Widget, keyval: u32, state: u32) {
     // Fields through keyval in GDK 3's GdkEventKey. GDK owns the full allocation.
     #[repr(C)]

@@ -144,9 +144,9 @@ impl App {
         }
     }
 
-    pub fn select_folder(&mut self, id: i64) {
-        if !self.folders.iter().any(|row| row.id == id) { return; }
-        self.load_page(id, store::PageRequest::Newest);
+    pub fn select_folder(&mut self, id: i64) -> bool {
+        if !self.folders.iter().any(|row| row.id == id) { return false; }
+        self.load_page(id, store::PageRequest::Newest)
     }
     pub fn has_older(&self) -> bool { self.older.is_some() }
     pub fn has_newer(&self) -> bool { self.newer.is_some() }
@@ -156,8 +156,8 @@ impl App {
                       else { self.newer.map(store::PageRequest::Newer) };
         if let Some(request) = request { self.load_page(folder, request); }
     }
-    fn load_page(&mut self, folder: i64, request: store::PageRequest) {
-        let Some(store) = self.store.as_ref() else { return };
+    fn load_page(&mut self, folder: i64, request: store::PageRequest) -> bool {
+        let Some(store) = self.store.as_ref() else { return false };
         let changing_folder = self.folder_id != Some(folder);
         let mut chosen = request;
         let page = store.message_page(folder, request).and_then(|page| {
@@ -165,14 +165,15 @@ impl App {
                 chosen = store::PageRequest::Newest;
                 store.message_page(folder, chosen)
             } else { Ok(page) }
+        }).and_then(|page| {
+            if let Some(file) = &self.source_file { store.check_source(file, &self.profile)?; }
+            Ok(page)
         });
         self.reader_owns_status = false;
         match page {
             Ok(page) => {
+                if self.message_id.is_some() { self.dismiss_reader(); }
                 self.folder_id = Some(folder);
-                self.message_id = None;
-                self.reader = ReaderDocument::default();
-                self.retained_prior_body = false;
                 self.page = chosen;
                 self.older = page.older;
                 self.newer = page.newer;
@@ -180,19 +181,19 @@ impl App {
                     else if self.folder_limit { "Showing the first 2,048 folders.".into() }
                     else { String::new() };
                 self.messages = page.rows;
+                true
             }
             Err(error) => {
                 if changing_folder {
+                    if self.message_id.is_some() { self.dismiss_reader(); }
                     self.folder_id = Some(folder);
-                    self.message_id = None;
-                    self.reader = ReaderDocument::default();
-                    self.retained_prior_body = false;
                     self.messages.clear();
                     self.page = store::PageRequest::Newest;
                     self.older = None;
                     self.newer = None;
                 }
                 self.status = error;
+                false
             }
         }
     }
