@@ -111,8 +111,6 @@ internal class SearchSettingsViewModel(
             is AccountSettingError.NotFound -> logger.error(tag = TAG, message = { error.message })
             is AccountSettingError.StorageError -> logger.error(tag = TAG, message = { error.message })
             is AccountSettingError.UnsupportedFormat -> logger.error(tag = TAG, message = { error.message })
-            is AccountSettingError.UnsupportedMessageFormat -> logger.error(tag = TAG, message = { error.message })
-            is AccountSettingError.UnsupportedQuoteStyle -> logger.error(tag = TAG, message = { error.message })
         }
     }
 }
