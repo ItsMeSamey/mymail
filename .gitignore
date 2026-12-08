@@ -8,9 +8,6 @@ local.properties
 # Python
 __pycache__/
 
-# mdBook
-book/
-
 # Generated folders
 bin/
 build/
