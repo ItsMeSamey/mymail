@@ -42,6 +42,11 @@ impl AsyncReader {
         self.loader.try_borrow_mut().map_err(|_| "The message reader is busy.")?.bind_first_profile(profile)
     }
 
+    pub(super) fn replace_profile(&self, profile: &Path) -> Result<(), String> {
+        self.loader.try_borrow_mut().map_err(|_| "The message reader is busy.")?.replace_profile(profile);
+        Ok(())
+    }
+
     /// The boxed window must outlive this watch; remove it before destroying widgets.
     pub(super) unsafe fn connect(&self, window: *mut c_void) -> Result<(), String> {
         if self.source.get() == 0 {

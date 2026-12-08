@@ -1,6 +1,6 @@
 mod startup_folder;
 use super::{
-    api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
+    api::*, body, GetActiveWindow, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
 use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, InboxSort, PreviewLines, SortField}};
@@ -28,6 +28,7 @@ pub(super) const RETRY: u16 = 112;
 pub(super) const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
 pub(super) const OPEN_ACCOUNT: u16 = 120;
+pub(super) const SWITCH_ACCOUNT: u16 = 257;
 const BS_MULTILINE: u32 = 0x2000;
 const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
@@ -122,6 +123,7 @@ pub(super) struct View {
     status: Hwnd,
     menu: isize,
     worker_action: Option<u16>,
+    worker_toggle: bool,
     preview_menu: isize,
     date_menu: isize,
     order_menu: isize,
@@ -226,7 +228,6 @@ const _: () = assert!(
 #[link(name = "user32")]
 unsafe extern "system" {
     fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
-    fn GetActiveWindow() -> Hwnd;
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
     fn DrawMenuBar(window: Hwnd) -> i32;
 }
@@ -245,6 +246,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
     for (parent, item, position, text) in [
         (mail, REFRESH as u32, 0, labels.refresh_menu()),
         (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
+        (menu, SWITCH_ACCOUNT as u32, 0, super::locale::mnemonic(labels.choose_account, 'o')),
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
         (menu, SHOW_NAMES as u32, 0, menu_caption(labels.show_names, 'n')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
@@ -447,6 +449,7 @@ impl View {
             mail,
             menu,
             worker_action: None,
+            worker_toggle: false,
             preview_menu,
             date_menu,
             order_menu,
@@ -1221,6 +1224,7 @@ impl View {
         self.present_worker_state(state.as_ref().ok());
     }
     pub(super) unsafe fn present_worker_state(&mut self, state: Option<&service::State>) {
+        self.worker_toggle = state.is_some();
         self.worker_action = None; // Withdraw the old permission before any native mutation.
         let enabled = state.is_some_and(|s| s.enabled);
         EnableMenuItem(
@@ -1351,6 +1355,19 @@ impl View {
 
     unsafe fn mail_status(&mut self) {
         let busy = self.actions.busy();
+        let present = GetMenuState(self.menu, SWITCH_ACCOUNT.into(), 0) != u32::MAX;
+        if self.account_switch_source().is_some() {
+            if !present {
+                let title = wide(&super::locale::mnemonic(self.labels.choose_account, 'o'));
+                if InsertMenuW(self.menu, STORAGE.into(), 0, SWITCH_ACCOUNT.into(), title.as_ptr()) == 0 {
+                    self.error.get_or_insert_with(|| last_error("Publish account choice"));
+                }
+            }
+            EnableMenuItem(self.menu, SWITCH_ACCOUNT.into(), if busy { DISABLED } else { 0 });
+        } else if present {
+            EnableMenuItem(self.menu, SWITCH_ACCOUNT.into(), DISABLED);
+            DeleteMenu(self.menu, SWITCH_ACCOUNT.into(), 0);
+        }
         self.startup_menu.enable(self.menu, self.app.startup_folder_available());
         self.sync_order_menu();
         for (id, enabled) in [
@@ -1385,35 +1402,85 @@ impl View {
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
+    #[cfg(test)]
+    pub(super) unsafe fn reserve_source_for_fixture(&mut self) {
+        self.actions.reserve_without_worker();
+        self.mail_status();
+    }
+    pub(super) fn account_switch_source(&self) -> Option<crate::store::AccountSwitchSource> {
+        self.app.account_switch_source()
+    }
     pub(super) fn can_pick(&self, request: source::Pick) -> bool {
         !self.actions.busy() && match request {
             // The Maildir writer may create a missing profile, or validate one
             // already admitted in this window. Never offer it an occupied, rejected file.
             source::Pick::Maildir => self.app.profile_missing || self.app.store.is_some(),
             source::Pick::ExistingAccount { visit } => self.app.can_choose_initial_account() && self.app.reader_generation == visit,
+            source::Pick::SwitchAccount { visit, .. } => self.app.reader_generation == visit && self.account_switch_source().is_some(),
         }
     }
     pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
         let Some(path) = choice? else { return Ok(()); };
-        let mut next = self.app.open_existing_account(&path)?;
+        let next = self.app.open_existing_account(&path)?;
+        self.publish_account(next, None)
+    }
+
+    pub(super) unsafe fn picked_another(&mut self, expected: &crate::store::AccountSwitchSource,
+        choice: Result<Option<std::path::PathBuf>,String>) -> Result<(),String> {
+        let Some(path) = choice? else { return Ok(()); };
+        let Some(next) = self.app.open_another_account(expected, &path)? else { return Ok(()); };
+        self.publish_account(next, Some(expected))
+    }
+
+    unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountSwitchSource>) -> Result<(), String> {
+        let target = next.account_switch_source().ok_or(crate::store::SOURCE_CHANGED)?;
         let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels);
+        let bodies = if expected.is_some() { Some(body::Bodies::for_switch(self.root, next.profile.clone())?) } else { None };
+        let owner = GetWindowLongPtrW(self.root, GWLP_USERDATA);
+        let feed_position = self.feed_position();
+        let (rail,chooser) = (self.folders.rail(),self.folders.chooser());
+        let old_folder_positions = [(rail, LB_SETCURSEL, SendMessageW(rail,LB_GETCURSEL,0,0)),
+            (rail,LB_SETTOPINDEX,SendMessageW(rail,LB_GETTOPINDEX,0,0)),
+            (chooser,CB_SETCURSEL,SendMessageW(chooser,CB_GETCURSEL,0,0)),
+            (chooser,CB_SETTOPINDEX,SendMessageW(chooser,CB_GETTOPINDEX,0,0))];
         let original = std::mem::replace(&mut self.app, next);
-        let note = self.notice_text.take();
-        // Rebind the original, never-started body loader only after the native
-        // controls have accepted the new rows. No worker or wake cookie changes.
-        let staged = self.refresh_folders().and_then(|_| self.refresh_feed(None))
-            .and_then(|_| self.bodies.bind_first_profile(&self.app.profile));
+        // Stage only the folder and feed projections. The old reader, request,
+        // focus, status and scroll/caret stay live until both sources are rechecked.
+        let staged = self.refresh_folders().and_then(|_| self.rows.borrow_mut().populate(self.feed,&self.app.messages,None))
+            .and_then(|_| {
+                if owner == 0 || GetWindowLongPtrW(self.root,GWLP_USERDATA) != owner
+                    || expected.is_some_and(|source| !original.switch_source_current(source))
+                    || !self.app.switch_source_current(&target) {
+                    Err(crate::store::SOURCE_CHANGED.into())
+                } else if bodies.is_none() { self.bodies.bind_first_profile(&self.app.profile) } else { Ok(()) }
+            });
         if let Err(error) = staged {
-            // Roll back both native projection and App, without reopening either database.
             self.app = original;
-            self.notice_text = note;
-            let restore = self.refresh_folders().and_then(|_| self.refresh_feed(None));
-            self.layout();
-            return Err(match restore { Ok(()) => error, Err(other) => format!("{error} {other}") });
+            if owner == 0 || GetWindowLongPtrW(self.root,GWLP_USERDATA) != owner { return Err(error); }
+            let folders = self.refresh_folders();
+            for (hwnd,msg,pos) in old_folder_positions {
+                if pos >= 0 || matches!(msg, LB_SETCURSEL | CB_SETCURSEL) {
+                    SendMessageW(hwnd,msg,pos as usize,0); // -1 restores an unselected list
+                }
+            }
+            let rows = self.reproject_feed(feed_position);
+            return Err(match folders.and(rows) { Ok(()) => error, Err(other) => format!("{error} {other}") });
         }
+        if let Some(bodies) = bodies {
+            self.bodies = bodies; // retire the old callback/queue, even for matching message IDs
+            self.worker_action = None;
+            self.worker_toggle = false;
+            for id in [SERVICE, RETRY, RECHECK] { EnableMenuItem(self.menu, id.into(), DISABLED); }
+            CheckMenuItem(self.menu, SERVICE.into(), 0);
+            ModifyMenuW(self.menu, SERVICE_STATUS.into(), DISABLED, SERVICE_STATUS.into(), wide(self.labels.pane(PaneLabel::Checking)).as_ptr());
+        }
+        self.loading = false;
         self.order_key = order_key;
-        if let Some(error) = order_error { self.error.get_or_insert(error); }
+        self.notice_text = None;
+        self.error = order_error;
         self.single = SinglePane::Feed;
+        self.painted_header = None;
+        self.refresh_reader();
         self.label_source_button();
         self.mail_status();
         self.layout();
@@ -1770,6 +1837,13 @@ impl View {
                     && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
                     self.modal = Some(Modal::Pick(source::Pick::Maildir))
                 }
+                (SWITCH_ACCOUNT, 0, 0) if self.modal.is_none() && !self.actions.busy() && self.account_switch_source().is_some()
+                    && GetMenuState(self.menu, SWITCH_ACCOUNT.into(), 0) & DISABLED == 0
+                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
+                    self.modal = Some(Modal::Pick(source::Pick::SwitchAccount {
+                        visit: self.app.reader_generation, title: self.labels.choose_account,
+                    }));
+                }
                 (OPEN_ACCOUNT, 0, h) if h == self.open_account && self.app.can_choose_initial_account() && !self.actions.busy()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE => {
@@ -1831,7 +1905,7 @@ impl View {
                         self.error = Some(e);
                     }
                 }
-                (SERVICE, 0, 0) => {
+                (SERVICE, 0, 0) if self.worker_toggle && GetMenuState(self.menu, SERVICE.into(), 0) & DISABLED == 0 => {
                     if let Err(e) = service::state(&self.app.profile)
                         .and_then(|state| service::set_enabled(&self.app.profile, !state.enabled))
                     {

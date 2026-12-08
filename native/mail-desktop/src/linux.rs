@@ -139,7 +139,7 @@ impl Window {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
-            let account = account::Controls::new(root, bar);
+            let account = account::Controls::new(root, bar, inbox_settings.switch);
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
             let inbox_cards = inbox_row::Cards::new(root, settings, feed);
@@ -304,6 +304,8 @@ impl Window {
         let mut change = reload(&mut self.app.borrow_mut(), highlighted)?;
         if change == crate::FeedChange::OtherMailbox {
             self.publishing.set(true);
+            // No menu or queued choice may outlive the displayed account.
+            gtk_toggle_button_set_active(self.settings, 0);
             self.inbox_settings.sort_by.dismiss(self);
             gtk_combo_box_popdown(self.inbox_settings.date_order);
         }
@@ -449,12 +451,12 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
-            let (available, pending, open, maildir) = {
+            let (available, pending, open, maildir, switch) = {
                 let a = self.app.borrow();
                 (a.can_foreground_refresh(), a.maildir_first_scan_pending(),
-                    a.can_choose_initial_account(), a.profile_missing || a.store.is_some())
+                    a.can_choose_initial_account(), a.profile_missing || a.store.is_some(), a.account_switch_source().is_some())
             };
-            self.account.bind_sources(open, maildir);
+            self.account.bind_sources(open, maildir, switch);
             self.account.bind_refresh(available, pending);
             {
                 let a = self.app.borrow();

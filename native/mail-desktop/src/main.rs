@@ -206,7 +206,7 @@ impl App {
             return (app, false);
         }
         if let Err(error) = sync::prepare_profile(path) { app.status = AppStatus::Notice(error); return (app, false); }
-        let Ok(source_file) = std::fs::File::open(path) else {
+        let Ok(source_file) = store::open_file_witness(path) else {
             app.status = AppStatus::Notice("Unable to access the account database.".into());
             return (app, false);
         };

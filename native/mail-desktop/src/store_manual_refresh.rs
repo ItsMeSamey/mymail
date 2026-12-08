@@ -1,9 +1,13 @@
 //! Admission and staging for user-selected local accounts and foreground refresh.
 use crate::{sync, App, FeedChange, ForegroundRefresh};
-use std::{fs::File, io::{ErrorKind, Read}, path::Path, sync::Arc};
+use std::{fs::File, io::ErrorKind, path::Path, sync::Arc};
 pub(crate) const NOT_LOCAL_ACCOUNT: &str = "Not a compatible offline account database.";
 
 pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the intended profile.";
+
+/// Retains the original picker admission across the modal UI.
+#[derive(Clone)]
+pub(crate) struct AccountSwitchSource(Arc<File>);
 
 impl super::Store {
     /// With no visible folders, no page query will resolve the required message columns.
@@ -53,12 +57,42 @@ impl App {
         Ok(self.install_reload(next, true, compare_rows))
     }
 
+    pub(crate) fn account_switch_source(&self) -> Option<AccountSwitchSource> {
+        if self.refresh_source != Some(sync::RefreshSource::LocalAccount) || self.store.is_none() { return None; }
+        self.source_file.as_ref().map(|f| AccountSwitchSource(f.clone()))
+    }
+
+    pub(crate) fn switch_source_current(&self, expected: &AccountSwitchSource) -> bool {
+        self.source_file.as_ref().is_some_and(|f| Arc::ptr_eq(f, &expected.0))
+            && matches!(self.foreground_refresh(), Ok(ForegroundRefresh::LocalAccount))
+    }
+
+    /// Stage independently of the current App. An alias of the currently
+    /// held file is a no-op, including a hard link with a different WAL path.
+    pub(crate) fn open_another_account(&self, expected: &AccountSwitchSource, path: &Path) -> Result<Option<Self>, String> {
+        if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
+        let file = Self::open_selected_file(path)?;
+        if crate::draft::same_open_file(&expected.0, &file).map_err(|_| SOURCE_CHANGED)? {
+            if !crate::draft::still_at(&file,path).map_err(|_| SOURCE_CHANGED)? || !self.switch_source_current(expected) {
+                return Err(SOURCE_CHANGED.into());
+            }
+            return Ok(None);
+        }
+        let next = self.stage_chosen_account(path,file)?;
+        if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
+        Ok(Some(next))
+    }
+
     /// Explicit picker admission only. The startup path may have appeared since
     /// launch; it is not the selection unless the user actually chose that path.
     pub(crate) fn open_existing_account(&self, path: &Path) -> Result<Self, String> {
         if !self.can_choose_initial_account() {
             return Err("This window is no longer waiting for an account database.".into());
         }
+        self.stage_chosen_account(path, Self::open_selected_file(path)?)
+    }
+
+    fn open_selected_file(path: &Path) -> Result<File,String> {
         let invalid = "Choose an existing account database file.";
         match std::fs::metadata(path) {
             Ok(meta) if meta.is_file() => (),
@@ -66,26 +100,16 @@ impl App {
             Err(e) if e.kind() == ErrorKind::NotFound => return Err(invalid.into()),
             Err(_) => return Err("Unable to access the selected account database.".into()),
         }
-        let mut opts = File::options();
-        opts.read(true);
-        #[cfg(target_os = "linux")]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            // Don't block the initial open if the regular file was replaced by a FIFO.
-            opts.custom_flags(libc::O_NONBLOCK);
-        }
-        let mut file = opts.open(path).map_err(|_| "Unable to open the selected account database.")?;
+        let file = super::open_file_witness(path).map_err(|_| "Unable to open the selected account database.")?;
         if !file.metadata().map_err(|_| "Unable to inspect the selected account database.")?.is_file() {
             return Err(invalid.into());
         }
-        let mut signature = [0; 16];
-        match file.read_exact(&mut signature) {
-            Ok(()) if &signature == b"SQLite format 3\0" => (),
-            Ok(()) => return Err(NOT_LOCAL_ACCOUNT.into()),
-            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Err(NOT_LOCAL_ACCOUNT.into()),
-            Err(_) => return Err("Unable to read the selected account database.".into()),
-        }
+        Ok(file)
+    }
+
+    fn stage_chosen_account(&self, path: &Path, file: File) -> Result<Self,String> {
         let mut next = Self::stage_local_account(path, Arc::new(file), None)?;
+        next.startup.generation = self.startup.generation.wrapping_add(1);
         next.reader_generation = self.reader_generation.wrapping_add(1);
         Ok(next)
     }
@@ -127,6 +151,97 @@ mod tests {
     use super::*;
     use crate::tests::Fixture;
     use std::fs;
+
+    #[test]
+    fn switch_stages_a_fresh_account_and_rejects_replayed_visits_after_switching_back() {
+        let a=Fixture::new();
+        let b=Fixture::new();
+        a.populate();
+        b.populate();
+        b.exec(c"UPDATE messages SET subject='Second account' WHERE id=10");
+        let mut original=App::open(&a.path());
+        original.select_message(10);
+        let old_reader=original.reader_header_key().unwrap();
+        let old_source=original.source_file.clone();
+        let visit=original.account_switch_source().unwrap();
+        let alias=a.path().with_extension("alias");
+        fs::hard_link(a.path(),&alias).unwrap();
+        assert!(original.open_another_account(&visit,&alias).unwrap().is_none());
+        assert!(original.open_another_account(&visit,&b.path().with_extension("absent")).is_err());
+        assert_eq!(original.reader_header_key(),Some(old_reader));
+        assert!(original.body_text().contains("Fixture body."));
+
+        let mut other=original.open_another_account(&visit,&b.path()).unwrap().unwrap();
+        assert_eq!(other.messages[0].1,"Second account");
+        assert_eq!(other.message_id,None);
+        assert!(other.body_text().is_empty());
+        assert!(other.startup_folder_revision()!=original.startup_folder_revision());
+        assert!(!other.switch_source_current(&visit));
+        let other_reader=other.begin_reader(10).unwrap();
+        assert_ne!(other_reader,old_reader);
+        assert!(!other.finish_reader(crate::reader_load::ReadResult { source:old_source,
+            request:old_reader,scene:Err("retired".into()),reply:None }));
+        let other_visit=other.account_switch_source().unwrap();
+        let returned=other.open_another_account(&other_visit,&a.path()).unwrap().unwrap();
+        assert!(!returned.switch_source_current(&visit));
+        assert!(returned.open_another_account(&visit,&b.path()).is_err());
+        assert!(returned.switch_source_current(&returned.account_switch_source().unwrap()));
+        assert_eq!(original.reader_header_key(),Some(old_reader));
+    }
+
+    #[cfg(target_os="linux")]
+    #[test]
+    fn same_inode_picker_witness_preserves_a_live_sqlite_read_lock() {
+        use std::os::fd::AsRawFd;
+        let a=Fixture::new();
+        a.populate();
+        let alias=a.path().with_extension("link");
+        fs::hard_link(a.path(),&alias).unwrap();
+        let app=App::open(&a.path());
+        let visit=app.account_switch_source().unwrap();
+        // Open the probe before acquiring a SQLite lock and retain it until
+        // after the transaction. An OFD query can see this process's POSIX lock.
+        let probe=File::open(a.path()).unwrap();
+        let store=app.store.as_ref().unwrap();
+        store.begin_feed_snapshot().unwrap();
+        let mut pin=store.prepare(c"SELECT id FROM main.folders LIMIT 1",&[]).unwrap();
+        assert!(pin.next().unwrap());
+        let read_locked=|| {
+            // SQLite's Unix VFS uses a 510-byte shared lock range following
+            // PENDING_BYTE and RESERVED_BYTE.
+            let mut lock:libc::flock=unsafe { std::mem::zeroed() };
+            lock.l_type=libc::F_WRLCK as _;
+            lock.l_whence=libc::SEEK_SET as _;
+            lock.l_start=0x4000_0002;
+            lock.l_len=510;
+            assert_eq!(unsafe { libc::fcntl(probe.as_raw_fd(),libc::F_OFD_GETLK,&mut lock) },0);
+            lock.l_type==libc::F_RDLCK as _
+        };
+        assert!(read_locked());
+        for path in [&a.path(),&alias] {
+            assert!(app.open_another_account(&visit,path).unwrap().is_none());
+            assert!(read_locked());
+        }
+        drop(pin);
+        store.end_feed_snapshot(true).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn switch_rejects_a_replaced_picker_source_and_withdraws_a_replaced_staged_target() {
+        let a=Fixture::new(); let b=Fixture::new(); let replacement=Fixture::new();
+        a.populate(); b.populate(); replacement.populate();
+        let original=App::open(&a.path());
+        let visit=original.account_switch_source().unwrap();
+        let staged=original.open_another_account(&visit,&b.path()).unwrap().unwrap();
+        let target=staged.account_switch_source().unwrap();
+        fs::rename(replacement.path(),b.path()).unwrap();
+        assert!(!staged.switch_source_current(&target));
+        assert!(original.switch_source_current(&visit));
+        fs::rename(b.path(),a.path()).unwrap();
+        assert!(!original.switch_source_current(&visit));
+        assert!(original.open_another_account(&visit,&a.path()).is_err());
+    }
 
     #[test]
     fn opening_an_existing_account_is_an_explicit_new_readonly_presentation() {

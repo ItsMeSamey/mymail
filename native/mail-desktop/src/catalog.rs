@@ -19,6 +19,7 @@ pub(crate) enum StockLabel {
     AutoSelectFolder, NoFolderSelected, FolderNotFound,
     SortBy, SortArrival,
     SortUnread, SortStarred, SortUnreadFirst, SortUnreadLast, SortStarredFirst, SortStarredLast,
+    ChooseAccount,
 }
 
 impl StockLabel {
@@ -211,6 +212,14 @@ mod tests {
         ] {
             assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
         }
+    }
+
+    #[test]
+    fn choose_account_uses_the_localized_stock_picker_title() {
+        use super::StockLabel::ChooseAccount;
+        assert_eq!(ChooseAccount.label(&["pt", "ar"]), "إختر حساب");
+        assert_eq!(ChooseAccount.label(&["en", "de"]), "Choose Account");
+        assert_eq!(ChooseAccount.label(&["he"]), "בחר חשבון");
     }
 
     #[test]

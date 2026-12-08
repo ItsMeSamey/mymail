@@ -332,16 +332,21 @@ impl Window {
         }
     }
 
-    unsafe fn finish_source(&self) -> Option<String> {
-        let completed = super::source::COMPLETED;
+    unsafe fn take_post(&self, kind: u32) -> Msg {
         let mut msg = Msg::default();
         let deadline = Instant::now() + Duration::from_secs(8);
-        while PeekMessageW(&mut msg, self.hwnd, completed, completed, 1) == 0 {
+        while PeekMessageW(&mut msg, self.hwnd, kind, kind, 1) == 0 {
             let left = deadline.saturating_duration_since(Instant::now());
-            assert!(!left.is_zero(), "Mail refresh did not finish");
+            assert!(!left.is_zero(), "Mail window did not receive message {kind}");
             let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
             assert_ne!(wait, u32::MAX);
         }
+        msg
+    }
+
+    unsafe fn finish_source(&self) -> Option<String> {
+        let completed = super::source::COMPLETED;
+        let msg = self.take_post(completed);
         let mut view = self.slot.view.borrow_mut();
         let view = view.as_mut().unwrap();
         assert_eq!(view.message(completed, msg.w_param, msg.l_param, self.slot.palette.get()), Some(0));
@@ -397,6 +402,135 @@ fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
         assert_eq!(window.text(READER), failure);
         assert!(window.text(STATUS).is_empty() && window.text(NOTICE).is_empty());
         assert!(!window.visible(reply));
+    }
+}
+
+#[test]
+fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_source() {
+    use super::{locale, prefs, source::Pick, view::{NEW_DRAFT, RETRY, SWITCH_ACCOUNT}};
+    let a = Fixture::new();
+    let b = Fixture::new();
+    a.populate(); b.populate();
+    a.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES (12,1,'A browse',0,0,1000)");
+    b.exec(c"UPDATE messages SET subject='B same id' WHERE id=10;
+        UPDATE message_parts SET data=CAST('Other account body.' AS BLOB) WHERE id=20;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'B oldest',0,0,1000)");
+    let alias = a.path().with_file_name("alias.db");
+    std::fs::hard_link(a.path(), &alias).unwrap();
+    let invalid = a.path().with_file_name("not-an-account");
+    std::fs::write(&invalid,b"unchanged").unwrap();
+    let ka = crate::profile_path::inbox_order_pref_key(&a.path()).unwrap();
+    let kb = crate::profile_path::inbox_order_pref_key(&b.path()).unwrap();
+    let sort_b = crate::store::InboxSort::default().with_order(crate::store::DateOrder::EarliestFirst);
+    prefs::save_inbox_sort(&kb,sort_b).unwrap();
+    unsafe {
+        let w = Window::new(App::open(&a.path()));
+        w.show_offscreen();
+        let (root,feed,body) = (w.hwnd,w.item(FEED),w.item(READER));
+        let dpi = GetDpiForWindow(root).max(96) as i32;
+        SetWindowPos(root,0,-30000,-30000,2200*dpi/96,480*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+        let modal = |id:u16,l| {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.message(WM_COMMAND,id.into(),l,w.slot.palette.get());
+            view.take_modal()
+        };
+        let offer = || match modal(SWITCH_ACCOUNT,0) {
+            Some(super::Modal::Pick(p @ Pick::SwitchAccount {..})) => Some(p), _ => None,
+        };
+        let visit = || w.slot.view.borrow().as_ref().unwrap().header_key();
+        let open = |idx| {
+            SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,idx,0); SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+        };
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(locale::Catalogs::resolve(&["he"]));
+        let settings = GetSubMenu(GetMenu(root),1);
+        let mut text = [0;128];
+        let n = GetMenuStringW(settings,SWITCH_ACCOUNT.into(),text.as_mut_ptr(),128,0);
+        let label = crate::catalog::StockLabel::ChooseAccount.label(&["he"]);
+        assert!(n>0); assert_eq!(String::from_utf16(&text[..n as usize]).unwrap(),locale::mnemonic(label,'o'));
+        assert!(modal(OPEN_ACCOUNT as u16,w.item(OPEN_ACCOUNT)).is_none()); // not the first-use button
+        open(0);
+        let mut old_wake = w.take_post(body::READY);
+        DispatchMessageW(&mut old_wake);
+        assert!(w.text(READER).contains("Fixture body."));
+        SetFocus(body); SendMessageW(feed,LB_SETCURSEL,1,0); // separately browsed A row
+        let old = visit().unwrap();
+        let a_rows = feed_subjects(&w);
+        let unchanged = || {
+            assert_eq!(visit(),Some(old));
+            assert_eq!(feed_subjects(&w),a_rows);
+            assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),1);
+            assert_eq!(GetFocus(),body);
+            assert!(w.text(READER).contains("Fixture body."));
+        };
+        EnableWindow(root,0); assert!(offer().is_none()); EnableWindow(root,1); SetFocus(body);
+        let request = offer().unwrap();
+        assert!(matches!(request,Pick::SwitchAccount {title,..} if title==label)); // native picker title, not mnemonic
+        assert!(w.slot.pick_source(root,request,|owner| {
+            SendMessageW(owner,WM_COMMAND,NEW_DRAFT.into(),0);
+            assert!(w.slot.pick_source(owner,request,|_| panic!("nested source chooser")).is_none());
+            Ok(None)
+        }).is_none()); unchanged();
+        for path in [a.path(),alias.clone()] {
+            assert!(w.slot.pick_source(root,request,|_| Ok(Some(path))).is_none()); unchanged();
+        }
+        assert_eq!(w.slot.pick_source(root,request,|_| Ok(Some(invalid.clone()))).as_deref(),Some(crate::store::NOT_LOCAL_ACCOUNT));
+        assert_eq!(std::fs::read(&invalid).unwrap().as_slice(), b"unchanged"); unchanged();
+
+        // Inject one real LISTBOX refusal. The following old-page restore is not intercepted.
+        type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
+        #[link(name = "comctl32")]
+        unsafe extern "system" {
+            fn SetWindowSubclass(h:Hwnd, proc:Sub, id:usize, data:usize)->i32;
+            fn RemoveWindowSubclass(h:Hwnd, proc:Sub, id:usize)->i32;
+            fn DefSubclassProc(h:Hwnd,m:u32,w:usize,l:isize)->isize;
+        }
+        unsafe extern "system" fn refuse(h:Hwnd,m:u32,w:usize,l:isize,id:usize,_:usize)->isize {
+            if m == LB_ADDSTRING { RemoveWindowSubclass(h,refuse,id); return -2; }
+            DefSubclassProc(h,m,w,l)
+        }
+        assert_ne!(SetWindowSubclass(feed,refuse,1,0),0);
+        assert_eq!(w.slot.pick_source(root,request,|_| Ok(Some(b.path()))).as_deref(),Some("Unable to display all messages."));
+        unchanged();
+        let old_epoch = GetWindowLongPtrW(feed,GWLP_USERDATA);
+        w.slot.view.borrow_mut().as_mut().unwrap().present_worker_state(Some(&super::service::State {
+            enabled:true,running:false,failed:true,more:false }));
+        assert!(w.slot.pick_source(root,request,|_| Ok(Some(b.path()))).is_none());
+        assert!(visit().is_none() && !w.visible(OPEN_ACCOUNT));
+        assert_eq!(GetFocus(),feed);
+        assert_eq!(feed_subjects(&w),["B oldest","B same id"]);
+        assert_eq!(prefs::inbox_sort(&ka).unwrap(),crate::store::InboxSort::default());
+        assert_eq!(prefs::inbox_sort(&kb).unwrap(),sort_b);
+        assert!(w.slot.pick_source(root,request,|_| panic!("retired A request")).is_none());
+        SendMessageW(root,feed::ACTIVATE,0,old_epoch);
+        assert!(visit().is_none());
+        assert!(!w.slot.view.borrow_mut().as_mut().unwrap().take_worker_action(RETRY));
+        assert!(matches!(modal(NEW_DRAFT,0), Some(super::Modal::Compose(profile,None)) if profile==b.path()));
+        open(1);
+        let mut new_wake = w.take_post(body::READY);
+        assert_ne!(old_wake.w_param,new_wake.w_param);
+        SendMessageW(root,body::READY,old_wake.w_param,0); // cannot even consume B's ready result
+        assert!(!w.text(READER).contains("Other account body."));
+        DispatchMessageW(&mut new_wake);
+        assert!(w.text(READER).contains("Other account body."));
+        assert_eq!(visit().unwrap().id,old.id);
+        let from_b = offer().unwrap();
+        assert!(w.slot.pick_source(root,from_b,|_| {
+            // Simulate a newer *published* local revision arriving during the
+            // nested picker. A callback owned by the old visit cannot switch it.
+            let mut slot = w.slot.view.borrow_mut();
+            slot.as_mut().unwrap().message(WM_COMMAND,REFRESH,0,w.slot.palette.get());
+            Ok(Some(a.path()))
+        }).is_none());
+        assert_eq!(feed_subjects(&w),["B oldest","B same id"]);
+        assert_eq!(visit().unwrap().id,old.id);
+        assert!(w.slot.pick_source(root,offer().unwrap(),|_| Ok(Some(a.path()))).is_none());
+        assert_eq!(feed_subjects(&w),a_rows);
+        assert!(w.slot.pick_source(root,request,|_| panic!("A -> B -> A reused an old offer")).is_none());
+        let fresh = offer().unwrap();
+        w.slot.view.borrow_mut().as_mut().unwrap().reserve_source_for_fixture(); // existing Job slot only
+        assert_ne!(GetMenuState(settings,SWITCH_ACCOUNT.into(),0) & 3,0);
+        assert!(offer().is_none() && w.slot.pick_source(root,fresh,|_| panic!("source operation already in progress")).is_none());
     }
 }
 

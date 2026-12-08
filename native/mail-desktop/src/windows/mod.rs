@@ -56,22 +56,39 @@ impl Slot {
 
     unsafe fn pick_source(&self, root: Hwnd, request: source::Pick, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
         if self.picking_source.get() || GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize
-            || !self.view.borrow().as_ref().is_some_and(|v| v.can_pick(request)) {
-            return None;
-        }
+            || GetWindowLongPtrW(root, -16) as u32 & 0x0800_0000 != 0 { return None; }
+        let original = {
+            let view = self.view.try_borrow().ok()?;
+            let view = view.as_ref()?;
+            if !view.can_pick(request) { return None; }
+            if matches!(request, source::Pick::SwitchAccount { .. }) { Some(view.account_switch_source()?) } else { None }
+        };
+        let initial_focus = GetFocus();
         self.picking_source.set(true);
         let choice = pick(root);
         self.picking_source.set(false);
         // The shell dialog can synchronously close its owner before returning.
-        if GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize { return None; }
-        let mut view = self.view.borrow_mut();
-        let view = view.as_mut()?;
-        if !view.can_pick(request) { return None; }
-        let error = match request {
-            source::Pick::Maildir => { view.picked(choice); None }
-            source::Pick::ExistingAccount { .. } => view.picked_account(choice).err(),
+        if GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize
+            || GetWindowLongPtrW(root,-16) as u32 & 0x0800_0000 != 0 { return None; }
+        let (error, same_visit) = {
+            let mut borrow = self.view.try_borrow_mut().ok()?;
+            let view = borrow.as_mut()?;
+            if !view.can_pick(request) { return None; }
+            let error = match request {
+                source::Pick::Maildir => { view.picked(choice); None }
+                source::Pick::ExistingAccount { .. } => view.picked_account(choice).err(),
+                source::Pick::SwitchAccount { .. } => view.picked_another(original.as_ref()?, choice).err(),
+            };
+            (error.or(view.take_error()), original.is_some() && view.can_pick(request))
         };
-        error.or(view.take_error())
+        // Cancel/refusal may return native focus only to the shell owner. Never
+        // override a different focused child, or restore an old account's input.
+        if same_visit && GetWindowLongPtrW(root,GWLP_USERDATA) == self as *const Slot as isize
+            && matches!(GetFocus(), h if h == 0 || h == root) && GetActiveWindow() == root
+            && IsChild(root,initial_focus) != 0 && GetWindowLongPtrW(initial_focus,-16) as u32 & (WS_VISIBLE | 0x0800_0000) == WS_VISIBLE {
+            SetFocus(initial_focus);
+        }
+        error
     }
 }
 #[link(name = "gdi32")]
@@ -88,6 +105,7 @@ pub(crate) use service::wake;
 extern "system" {
     fn GetKeyState(key: i32) -> i16;
     fn GetCapture() -> Hwnd;
+    fn GetActiveWindow() -> Hwnd;
     fn IsChild(parent: Hwnd, child: Hwnd) -> i32;
     fn LoadIconW(instance: isize, id: *const u16) -> isize;
     fn LoadAcceleratorsW(instance: isize, id: *const u16) -> isize;
@@ -295,7 +313,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
     if let Some(slot) = (GetWindowLongPtrW(w, GWLP_USERDATA) as *const Slot).as_ref() {
         // The shell pumps messages before the selected file or folder is returned.
         // Do not start a picker or refresh beneath it. Close/destruction and paint stay live.
-        if slot.picking_source.get() && matches!(m, WM_COMMAND | 0x126) { return 0; }
+        if slot.picking_source.get() && matches!(m, WM_COMMAND | 0x117 | 0x126 | 0x7b | feed::ACTIVATE) { return 0; }
         if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
             return 0;
         }

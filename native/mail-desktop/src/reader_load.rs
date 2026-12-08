@@ -45,7 +45,7 @@ struct State {
 struct Shared {
     state: Mutex<State>,
     changed: Condvar,
-    notify: Box<dyn Fn() + Send + Sync>,
+    notify: Arc<dyn Fn() + Send + Sync>,
 }
 
 impl Shared {
@@ -147,7 +147,7 @@ impl Opened {
     ) -> Result<T, String> {
         if slot.as_ref().is_some_and(|opened| !opened.current(path)) { *slot = None; }
         if slot.is_none() {
-            let file = File::open(path).map_err(|_| "Unable to open the mail database.".to_owned())?;
+            let file = crate::store::open_file_witness(path).map_err(|_| "Unable to open the mail database.".to_owned())?;
             let opened = Self { store: Store::open(path)?, file: Arc::new(file) };
             opened.store.check_worker_source(&opened.file, path)?;
             *slot = Some(opened);
@@ -189,10 +189,14 @@ impl ReaderLoader {
     /// The notifier only enqueues a payload-free native event; it must not run UI code or wait
     /// for the event thread. A delivery queued before teardown must validate the window incarnation.
     pub fn new(profile: PathBuf, notify: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_notifier(profile, Arc::new(notify))
+    }
+
+    fn with_notifier(profile: PathBuf, notify: Arc<dyn Fn() + Send + Sync>) -> Self {
         Self {
             profile,
             shared: Arc::new(Shared {
-                state: Mutex::default(), changed: Condvar::new(), notify: Box::new(notify),
+                state: Mutex::default(), changed: Condvar::new(), notify,
             }),
             worker: None,
         }
@@ -204,6 +208,12 @@ impl ReaderLoader {
         if self.worker.is_some() { return Err("The message reader already has a profile.".into()); }
         profile.clone_into(&mut self.profile);
         Ok(())
+    }
+
+    /// Retire the complete old queue, including ready bodies and CID state.
+    /// The lazy replacement shares only the native wake target.
+    pub(crate) fn replace_profile(&mut self, profile: &Path) {
+        *self = Self::with_notifier(profile.to_owned(), self.shared.notify.clone());
     }
 
     pub fn request(&mut self, req: ReadRequest) -> Result<(), String> {
@@ -396,6 +406,39 @@ mod tests {
         let worker = loader.worker.take().unwrap();
         drop(loader);
         worker.join().unwrap(); // Release fixture file before temp-dir cleanup on Windows.
+    }
+
+    #[test]
+    fn switching_profiles_retires_an_inflight_worker_before_reading_colliding_ids() {
+        let fixture=crate::tests::Fixture::new();
+        fixture.populate();
+        let (notify,wakes)=mpsc::channel();
+        let mut loader=ReaderLoader::new(PathBuf::new(),move || notify.send(()).unwrap());
+        let old=loader.shared.clone();
+        let (entered,started)=mpsc::channel();
+        let (release,blocked)=mpsc::channel();
+        let (done,closed)=mpsc::channel();
+        loader.worker=Some(thread::spawn(move || {
+            old.run(|_| {
+                entered.send(()).unwrap();
+                next(&blocked);
+                Ok((ReaderDocument::from_plain("old account"),None))
+            });
+            done.send(()).unwrap();
+        }));
+        loader.request(req(10)).unwrap();
+        next(&started);
+        loader.replace_profile(&fixture.path());
+        assert!(loader.worker.is_none() && loader.take().is_none());
+        loader.request(req(10)).unwrap();
+        next(&wakes);
+        assert_eq!(loader.take().unwrap().scene.unwrap().text,"Fixture body.");
+        release.send(()).unwrap();
+        next(&closed);
+        assert!(wakes.try_recv().is_err() && loader.take().is_none());
+        let worker=loader.worker.take().unwrap();
+        drop(loader);
+        worker.join().unwrap();
     }
 
     #[test]

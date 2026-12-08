@@ -77,6 +77,7 @@ unsafe extern "C" {
     fn gtk_file_chooser_set_filename(chooser: Widget, name: *const c_char) -> i32;
     fn gtk_file_chooser_get_action(chooser: Widget) -> i32;
     fn gtk_dialog_get_widget_for_response(dialog: Widget, id: i32) -> Widget;
+    fn gtk_native_dialog_get_title(dialog: Widget) -> *const c_char;
     fn atk_object_get_name(object: Widget) -> *const c_char;
     fn g_main_context_iteration(context: Widget, block: i32) -> i32;
 }
@@ -88,8 +89,11 @@ unsafe fn until(mut ready: impl FnMut() -> bool) {
     }
 }
 unsafe fn pick(s: &Window, path: &Path, response: i32, republish: bool) {
-    gtk_widget_grab_focus(s.account.open);
-    gtk_button_clicked(s.account.open);
+    pick_from(s, s.account.open, path, response, || if republish { s.refresh_loaded(); });
+}
+unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, before_response: impl FnOnce()) {
+    gtk_widget_grab_focus(action);
+    gtk_button_clicked(action);
     assert!(!s.account.dialog.get().is_null());
     until(|| !mapped_modal(s.account.root).is_null());
     let dialog = mapped_modal(s.account.root);
@@ -105,7 +109,10 @@ unsafe fn pick(s: &Window, path: &Path, response: i32, republish: bool) {
         g_free(file.cast());
         selected && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(accept) != 0
     });
-    if republish { s.refresh_loaded(); }
+    let expected = if action == s.account.switch { crate::catalog::StockLabel::ChooseAccount.label(catalogs()) }
+        else { crate::catalog::OPEN_ACCOUNT_FILE };
+    assert_eq!(CStr::from_ptr(gtk_native_dialog_get_title(s.account.dialog.get())).to_bytes(), expected.as_bytes());
+    before_response();
     gtk_button_clicked(button); // The native chooser issues its own response.
     until(|| s.account.dialog.get().is_null());
 }
@@ -162,6 +169,88 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         until(|| s.app.borrow().body_text() == "Fixture body.");
         assert_eq!(std::fs::read(&source).unwrap(), bytes);
         assert!(!startup.path().exists());
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn active_settings_switch_retires_the_reader_only_for_a_different_accepted_local_account() {
+    use crate::linux::{drafts, service_ui::open_settings_without_service};
+    let a = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::active_settings_switch_retires_the_reader_only_for_a_different_accepted_local_account"), &a) { return; }
+    let b = Fixture::new();
+    a.populate(); b.populate();
+    b.exec(c"UPDATE messages SET subject='B subject' WHERE id=10;
+        UPDATE message_parts SET data=CAST('Only the second account.' AS BLOB) WHERE id=20;");
+    let alias = a.path().with_extension("alias");
+    std::fs::hard_link(a.path(), &alias).unwrap();
+    let bad = b.path().with_extension("invalid");
+    std::fs::write(&bad, b"not an account").unwrap();
+    let before = [std::fs::read(a.path()).unwrap(), std::fs::read(b.path()).unwrap()];
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 640);
+        let mut s = Box::new(Window::new(App::open(&a.path()), root, AsyncReader::new(&a.path()).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
+        s.account.connect(data);
+        s.async_reader.connect(data).unwrap();
+        s.present(root);
+        crate::linux::first_launch_tests::resize(root, &s, 1100);
+        let switch = s.account.switch;
+        let field = || {
+            if gtk_widget_get_mapped(switch) == 0 { open_settings_without_service(&s); }
+            until(|| gtk_widget_get_mapped(switch) != 0);
+        };
+        assert_eq!(gtk_widget_get_mapped(s.account.open), 0);
+        gtk_button_clicked(s.account.open);
+        gtk_button_clicked(switch); // the closed Settings menu offers nothing
+        assert!(s.account.dialog.get().is_null());
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+        let key = s.app.borrow().reader_header_key().unwrap();
+        field();
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(switch))).to_bytes(),
+            crate::catalog::StockLabel::ChooseAccount.label(catalogs()).as_bytes());
+        s.account.begin(false);
+        gtk_button_clicked(switch);
+        assert!(s.account.dialog.get().is_null());
+        s.account.finish();
+        assert!(drafts::open_editor(&s.drafts, None));
+        gtk_button_clicked(switch);
+        assert!(s.account.dialog.get().is_null() && s.drafts.has_live_editor());
+        s.drafts.close();
+        for (path, response) in [(&b.path(), -6), (&alias, -3), (&bad, -3)] {
+            field();
+            pick_from(&s, switch, path, response, || {});
+            assert_ne!(gtk_widget_get_mapped(switch), 0);
+            assert_eq!(gtk_window_get_focus(root), switch);
+            assert_eq!(s.app.borrow().profile, a.path());
+            assert_eq!(s.app.borrow().reader_header_key(), Some(key));
+            assert_eq!(s.app.borrow().body_text(), "Fixture body.");
+        }
+        assert!(!s.app.borrow().status.is_empty()); // refusal leaves an actionable A
+        field();
+        pick_from(&s, switch, &b.path(), -3, || { s.refresh_loaded(); });
+        assert_eq!(s.app.borrow().profile, a.path()); // A was republished while chooser was open
+        until(|| s.app.borrow().reader_header_key().is_some());
+        field();
+        pick_from(&s, switch, &b.path(), -3, || {});
+        assert_eq!(s.app.borrow().profile, b.path());
+        assert!(s.app.borrow().message_id.is_none() && s.app.borrow().body_text().is_empty());
+        assert_eq!(s.app.borrow().messages[0].1, "B subject"); // same folder/message IDs as A
+        assert_eq!(gtk_widget_get_toplevel(s.feed), root);
+        assert_eq!(gtk_widget_get_mapped(switch), 0);
+        assert_eq!(gtk_window_get_focus(root), gtk_list_box_get_row_at_index(s.feed, 0));
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Only the second account.");
+        assert_eq!([std::fs::read(a.path()).unwrap(), std::fs::read(b.path()).unwrap()], before);
         s.account.close();
         s.async_reader.close();
         let pending = s.pending_layout.replace(0);

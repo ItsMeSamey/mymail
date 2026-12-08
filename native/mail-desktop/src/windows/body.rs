@@ -62,6 +62,11 @@ impl Bodies {
         Self { loader, wake, expected: Cell::new(None) }
     }
 
+    pub(super) fn for_switch(window: Hwnd, profile: PathBuf) -> Result<Self, String> {
+        let next = Self::new(window, profile); // lazy; no worker starts during account selection
+        if next.wake.cookie == 0 { Err("Message reader is unavailable.".into()) } else { Ok(next) }
+    }
+
     pub(super) fn bind_first_profile(&mut self, profile: &Path) -> Result<(), String> {
         self.loader.bind_first_profile(profile)
     }

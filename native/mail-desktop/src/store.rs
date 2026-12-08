@@ -16,7 +16,7 @@ mod store_preview;
 mod store_headers;
 #[path = "store_manual_refresh.rs"]
 mod store_manual_refresh;
-pub(crate) use store_manual_refresh::{NOT_LOCAL_ACCOUNT, SOURCE_CHANGED};
+pub(crate) use store_manual_refresh::{AccountSwitchSource, NOT_LOCAL_ACCOUNT, SOURCE_CHANGED};
 #[cfg(target_os = "linux")]
 #[path = "folder_collation_linux.rs"]
 mod folder_collation;
@@ -57,6 +57,7 @@ unsafe extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: Handle) -> c_int;
+    fn sqlite3_errcode(db: Handle) -> c_int;
     fn sqlite3_file_control(db: Handle, schema: *const c_char, op: c_int, arg: *mut c_void) -> c_int;
     #[cfg(unix)]
     fn sqlite3_db_filename(db: Handle, schema: *const c_char) -> *const c_char;
@@ -495,6 +496,19 @@ unsafe fn check_vfs_source(raw: *mut c_void, file: &std::fs::File, path: &Path, 
     Ok(())
 }
 
+/// Hold the original inode for identity checks. An ordinary independent
+/// open/close on Linux would release this process's POSIX SQLite locks on
+/// that inode, including locks held through a hard-link alias.
+pub(crate) fn open_file_witness(path: &Path) -> std::io::Result<std::fs::File> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::File::options().read(true).custom_flags(libc::O_PATH).open(path)
+    }
+    #[cfg(not(target_os = "linux"))]
+    { std::fs::File::open(path) }
+}
+
 impl Store {
     pub(crate) fn check_worker_source(&self, file: &std::fs::File, path: &Path) -> Result<()> {
         unsafe { check_vfs_source(self.0, file, path, FileCheck::Worker) }
@@ -532,6 +546,12 @@ impl Store {
         if let Some(file) = original {
             unsafe { check_connection_source(db, file, path, true)?; }
             store.begin_feed_snapshot()?;
+            // Let the SQLite VFS read the format on its managed descriptor.
+            // The retained Linux identity witness is intentionally unreadable.
+            let format = store.prepare(c"PRAGMA schema_version", &[]).and_then(|mut q| q.next());
+            if let Err(error) = format {
+                return Err(if unsafe { sqlite3_errcode(db) } == 26 { NOT_LOCAL_ACCOUNT.into() } else { error });
+            }
         }
         folder_keys::register(db)?;
         // Mirrored desktop profiles and Android account files share the basic

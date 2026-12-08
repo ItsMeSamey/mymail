@@ -96,7 +96,7 @@ fn options(base: u32, account_file: bool) -> u32 {
     one | if account_file { 0x1000 } else { 0x20 } // FILEMUSTEXIST vs PICKFOLDERS
 }
 
-pub(super) fn choose(root: isize, account_file: bool) -> Result<Option<PathBuf>, String> {
+pub(super) fn choose(root: isize, file_title: Option<&str>) -> Result<Option<PathBuf>, String> {
     if root == 0 { return Err("Cannot open the picker without a Mail window.".into()); }
     unsafe {
         require(CoInitializeEx(null_mut(), 2 | 4), "Cannot initialize the Mail picker")?;
@@ -107,9 +107,9 @@ pub(super) fn choose(root: isize, account_file: bool) -> Result<Option<PathBuf>,
         let dialog: Interface<FileDialog> = Interface::take(raw)?;
         let mut base = 0;
         require((dialog.table().get_options)(dialog.raw(), &mut base), "Cannot read picker options")?;
-        require((dialog.table().set_options)(dialog.raw(), options(base, account_file)), "Cannot set picker options")?;
-        if account_file {
-            let title = crate::windows::api::wide(crate::catalog::OPEN_ACCOUNT_FILE);
+        require((dialog.table().set_options)(dialog.raw(), options(base, file_title.is_some())), "Cannot set picker options")?;
+        if let Some(caption) = file_title {
+            let title = crate::windows::api::wide(caption);
             require((dialog.table().set_title)(dialog.raw(), title.as_ptr()), "Cannot label the account file picker")?;
         }
         if !accepted((dialog.table().show)(dialog.raw(), root))? { return Ok(None); }
@@ -147,6 +147,6 @@ mod tests {
     }
     #[test]
     fn never_opens_an_unowned_dialog() {
-        assert!(choose(0, false).is_err() && choose(0, true).is_err());
+        assert!(choose(0, None).is_err() && choose(0, Some(crate::catalog::OPEN_ACCOUNT_FILE)).is_err());
     }
 }

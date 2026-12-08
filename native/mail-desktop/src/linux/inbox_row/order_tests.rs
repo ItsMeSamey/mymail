@@ -255,23 +255,7 @@ fn encrypted_preview_is_localized_in_the_feed_and_removed_from_both_outputs() {
     }
 }
 
-unsafe fn open_settings_without_service(w: &Window) {
-    unsafe extern "C" {
-        fn gtk_menu_button_get_popover(button: Widget) -> Widget;
-        fn gtk_widget_get_type() -> usize;
-        fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
-        fn g_signal_handler_find(instance: Widget, mask: u32, id: u32, detail: u32,
-            closure: Widget, func: Widget, data: Widget) -> std::ffi::c_ulong;
-        fn g_signal_handler_block(instance: Widget, handler: std::ffi::c_ulong);
-    }
-    let pop = gtk_menu_button_get_popover(w.settings);
-    let service = g_object_get_data(pop, c"mail-service-controls".as_ptr());
-    let handler = g_signal_handler_find(pop, 1 | 16, g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type()),
-        0, ptr::null_mut(), ptr::null_mut(), service);
-    assert!(handler != 0);
-    g_signal_handler_block(pop, handler);
-    gtk_toggle_button_set_active(w.settings, 1);
-}
+use crate::linux::service_ui::open_settings_without_service;
 
 #[test]
 #[ignore = "requires a private GTK display"]

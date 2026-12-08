@@ -12,10 +12,14 @@ pub(super) const COMPLETED: u32 = 0x8050;
 unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)->i32; }
 
 #[derive(Clone, Copy)]
-pub(super) enum Pick { Maildir, ExistingAccount { visit: u64 } }
+pub(super) enum Pick { Maildir, ExistingAccount { visit: u64 }, SwitchAccount { visit: u64, title: &'static str } }
 
 pub(super) fn pick(root: isize, request: Pick) -> Result<Option<PathBuf>, String> {
-    picker::choose(root, matches!(request, Pick::ExistingAccount { .. }))
+    picker::choose(root, match request {
+        Pick::Maildir => None,
+        Pick::ExistingAccount { .. } => Some(crate::catalog::OPEN_ACCOUNT_FILE),
+        Pick::SwitchAccount { title, .. } => Some(title),
+    })
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -33,6 +37,9 @@ pub(super) struct Actions(job::Job<Reply>);
 impl Actions {
     pub(super) fn new(root:isize) -> Self { Self(job::Job::new(root)) }
     pub(super) fn busy(&self) -> bool { self.0.busy() }
+    #[cfg(test)]
+    pub(super) fn reserve_without_worker(&self) { assert!(self.0.begin().unwrap().is_some()); }
+
     pub(super) fn retire(&self) { self.0.retire(); }
     pub(super) fn ready_token(&self) -> Option<usize> { self.0.ready() }
     pub(super) fn finish(&self, token:usize) -> Option<Reply> { self.0.take(token) }

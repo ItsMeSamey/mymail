@@ -28,6 +28,8 @@ unsafe extern "C" {
     fn g_object_ref(object: Pointer) -> Pointer;
     fn g_object_unref(object: Pointer);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_menu_button_get_popover(button: Widget) -> Widget;
+    fn g_object_get_data(object: Widget, key: *const c_char) -> Widget;
     fn gtk_combo_box_text_remove_all(combo: Widget);
     fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
     fn gtk_container_remove(container: Widget, child: Widget);
@@ -49,6 +51,12 @@ enum Request {
 // replies. Waiting at shutdown never dispatches callbacks into destroyed UI.
 static CHANGES: Mutex<usize> = Mutex::new(0);
 static FINISHED: Condvar = Condvar::new();
+
+pub(super) unsafe fn changing_service(settings: Widget) -> bool {
+    let popover = gtk_menu_button_get_popover(settings);
+    g_object_get_data(popover, c"mail-service-controls".as_ptr()).cast::<Controls>()
+        .as_ref().is_none_or(|ui| ui.changing.get())
+}
 
 pub(super) fn finish_changes() {
     let pending = CHANGES.lock().unwrap_or_else(|poison| poison.into_inner());
@@ -97,6 +105,7 @@ struct Controls {
     inbox: InboxControls,
     visit: Cell<u64>,
     status: StatusWork,
+    changing: Cell<bool>,
     destroyed: Cell<bool>,
 }
 
@@ -153,6 +162,7 @@ unsafe extern "C" fn finish(_: Pointer, task: Pointer, data: Pointer) {
     let refresh = ui.status.finish(change_error, || visible(&ui), |error| {
         present(&ui, &observed, error);
     });
+    ui.changing.set(false);
     if refresh { submit(ui, None); } // read only: never replay a SET
 }
 
@@ -181,7 +191,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.sort_by.button, ui.inbox.date_order, ui.inbox.startup.button].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.sort_by.button, ui.inbox.date_order, ui.inbox.startup.button, ui.inbox.switch].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -202,6 +212,7 @@ unsafe fn submit(ui: Rc<Controls>, enabled: Option<bool>) {
         None => None,
     };
     if !ui.status.begin(visible(&ui)) { return; }
+    ui.changing.set(enabled.is_some());
     let (message, request) = match change {
         None => (Checking, Request::Read),
         Some((enabled, profile)) => {
@@ -260,7 +271,7 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub sort_by: super::settings_choice::Field, pub date_order: Widget, order_caption: Widget, pub startup: super::settings_choice::Field, scroll: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub sort_by: super::settings_choice::Field, pub date_order: Widget, order_caption: Widget, pub startup: super::settings_choice::Field, pub switch: Widget, scroll: Widget }
 
 impl InboxControls {
     pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
@@ -375,6 +386,9 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
         [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
     gtk_widget_set_no_show_all(order_caption, 1);
     let startup = super::settings_choice::Field::new(actions, StockLabel::AutoSelectFolder);
+    let switch = super::account::open_action(StockLabel::ChooseAccount.label(ids));
+    gtk_widget_set_no_show_all(switch, 1);
+    gtk_box_pack_start(actions, switch, 0, 1, 0);
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));
@@ -394,10 +408,10 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_scrolled_window_set_propagate_natural_height(scroll, 1);
     gtk_container_add(menu.popover, scroll);
     gtk_widget_show_all(scroll);
-    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, sort_by, date_order, order_caption, startup, scroll };
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, sort_by, date_order, order_caption, startup, switch, scroll };
     let ui = Rc::into_raw(Rc::new(Controls {
         account, panel: menu.controls, popover: menu.popover, inbox,
-        visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),
+        visit: Cell::new(1), status: StatusWork::default(), changing: Cell::new(false), destroyed: Cell::new(false),
     })).cast_mut().cast();
     g_object_set_data_full(menu.popover, c"mail-service-controls".as_ptr(), ui, Some(drop_controls));
     connect(menu.popover, c"destroy", destroyed as *const (), ui);
@@ -406,4 +420,22 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     connect(check, c"toggled", toggle as *const (), ui);
     connect(retry, c"clicked", read as *const (), ui);
     (menu.button, inbox)
+}
+
+#[cfg(test)]
+pub(super) unsafe fn open_settings_without_service(w: &super::Window) {
+    unsafe extern "C" {
+        fn gtk_widget_get_type() -> usize;
+        fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
+        fn g_signal_handler_find(instance: Widget, mask: u32, id: u32, detail: u32,
+            closure: Widget, func: Widget, data: Widget) -> std::ffi::c_ulong;
+        fn g_signal_handler_block(instance: Widget, handler: std::ffi::c_ulong);
+    }
+    let pop = gtk_menu_button_get_popover(w.settings);
+    let service = g_object_get_data(pop, c"mail-service-controls".as_ptr());
+    let handler = g_signal_handler_find(pop, 1 | 16, g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type()),
+        0, ptr::null_mut(), ptr::null_mut(), service);
+    assert!(handler != 0);
+    g_signal_handler_block(pop, handler);
+    gtk_toggle_button_set_active(w.settings, 1);
 }
