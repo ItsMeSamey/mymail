@@ -265,7 +265,7 @@ impl Rows {
         let capacity = capacity.filter(|&n| u32::try_from(n).is_ok())
             .ok_or_else(|| "Unable to display all message dates.".to_owned())?;
         let selected = SendMessageW(list, LB_GETCURSEL, 0, 0);
-        let top = SendMessageW(list, 0x018e, 0, 0); // LB_GETTOPINDEX
+        let top = SendMessageW(list, LB_GETTOPINDEX, 0, 0);
         let visible = GetWindowLongPtrW(list, -16) as u32 & WS_VISIBLE != 0;
         if visible { SendMessageW(list, WM_SETREDRAW, 0, 0); }
         let mut name = Vec::new();
@@ -301,7 +301,7 @@ impl Rows {
             self.dates = packed;
         }
         SendMessageW(list, LB_SETCURSEL, selected as usize, 0);
-        if top >= 0 { SendMessageW(list, 0x0197, top as usize, 0); }
+        if top >= 0 { SendMessageW(list, LB_SETTOPINDEX, top as usize, 0); }
         if visible { SendMessageW(list, WM_SETREDRAW, 1, 0); InvalidateRect(list, ptr::null(), 1); }
         if complete { Ok(()) } else { Err("Unable to update all message dates.".into()) }
     }

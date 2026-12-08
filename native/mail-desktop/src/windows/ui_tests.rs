@@ -442,6 +442,27 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         window.await_body("Verify the blue marker. Tide schedule.");
         assert!(window.visible(SUBJECT) && window.visible(SENDER));
         assert_eq!(window.text(SUBJECT), "Tide table for Thursday");
+        let reader_id = window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id;
+        let add = |name: &str, date: &str| {
+            let wire = format!("From: Desk <desk@fixture.invalid>\r\nSubject: {name}\r\nDate: {date}\r\nMessage-ID: <{name}@fixture.invalid>\r\n\r\nA separate message.\r\n");
+            std::fs::write(source.join("new").join(name), wire).unwrap();
+            SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
+            assert!(finish().is_none());
+        };
+        let index_of = |subject: &str| {
+            App::open(&fixture.path()).messages.iter().position(|m| m.1 == subject).unwrap()
+        };
+        add("cursor", "Wed, 9 Dec 2026 07:00:00 +0000");
+        let before = index_of("cursor");
+        SendMessageW(feed, LB_SETCURSEL, before, 0);
+        add("arrival", "Thu, 10 Dec 2026 07:00:00 +0000");
+        let after = index_of("cursor");
+        assert_ne!(before, after);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), after as isize);
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, reader_id);
+        window.await_body("Verify the blue marker. Tide schedule.");
+        std::fs::remove_file(source.join("new/cursor")).unwrap();
+        std::fs::remove_file(source.join("new/arrival")).unwrap();
         std::fs::remove_file(source.join("new/duplicate")).unwrap();
         SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
         assert!(finish().is_none());

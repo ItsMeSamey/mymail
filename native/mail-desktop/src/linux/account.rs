@@ -226,9 +226,9 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 } else {
                     s.account.retry_first_scan.set(false);
                     s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
-                    s.refresh_loaded();
+                    let change = s.refresh_loaded();
                     if let Some(focus) = focus {
-                        focus.restore(s, s.account.refresh);
+                        focus.restore(s, s.account.refresh, change);
                     }
                     if more {
                         s.set_notice(PaneLabel::MoreAvailable.label(catalogs()));

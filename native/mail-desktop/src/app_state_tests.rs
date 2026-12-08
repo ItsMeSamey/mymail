@@ -1,4 +1,4 @@
-use crate::{reader_load::ReadResult, tests::Fixture, App, ReaderDocument};
+use crate::{reader_load::ReadResult, tests::Fixture, App, FeedChange, ReaderDocument};
 
 #[test]
 fn refresh_follows_the_open_500th_message_after_an_arrival() {
@@ -13,7 +13,7 @@ fn refresh_follows_the_open_500th_message_after_an_arrival() {
     let old = app.reader_header_key().unwrap();
     let mut unopened = App::open(&f.path());
     f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(600,1,'New arrival',0,0,1900000000)");
-    assert!(!app.reload_comparing_rows(true));
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     assert_eq!((app.message_id, app.messages[0].0), (Some(10), 10));
     assert!(app.has_newer() && !app.has_older() && app.body_text().contains("Fixture body."));
     assert!(!app.finish_reader(ReadResult { request: old, scene: Err("late".into()), reply: None }));
@@ -21,7 +21,7 @@ fn refresh_follows_the_open_500th_message_after_an_arrival() {
     f.exec(c"UPDATE message_parts SET data=CAST('Changed meanwhile' AS BLOB) WHERE id=20");
     assert!(app.finish_reader(ReadResult { request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
     assert!(app.body_text().is_empty() && app.status.contains("Refresh"));
-    assert!(app.reload_comparing_rows(true)); // The recovered page itself is a valid refresh cursor.
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged); // The recovered page itself is a valid refresh cursor.
     app.turn_page(false);
     unopened.reload();
     assert_eq!(app.messages, unopened.messages);
@@ -82,17 +82,17 @@ fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
     let pending = app.begin_reader(10).unwrap();
     f.exec(c"UPDATE message_parts SET data=CAST('Refreshed body' AS BLOB) WHERE id=20;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(99,1,'Older',0,0,-1);");
-    assert!(app.reload_comparing_rows(true));
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
     assert!(app.has_older());
     assert!(!app.finish_reader(ReadResult { request: pending, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
     app.select_message(10);
     assert_eq!(app.body_text(), "Refreshed body");
 
     f.exec(c"UPDATE messages SET flagged=1 WHERE id=100;");
-    assert!(!app.reload_comparing_rows(true));
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     f.exec(c"UPDATE folders SET name='Filed' WHERE id=2;");
-    assert!(!app.reload_comparing_rows(true));
-    assert!(app.reload_comparing_rows(true));
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
 }
 
 #[cfg(unix)]
@@ -103,9 +103,35 @@ fn identical_unopened_rows_belong_to_their_original_profile() {
     original.populate();
     replacement.populate();
     let mut app = App::open(&original.path());
-    assert!(app.reload_comparing_rows(true));
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
     std::fs::rename(replacement.path(), original.path()).unwrap();
-    assert!(!app.reload_comparing_rows(true));
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change, FeedChange::OtherMailbox);
+    assert_eq!(app.messages[0].0, 10);
+    assert_eq!(change.position(&app.messages, Some(10)), None);
+}
+
+#[test]
+fn cursor_recovery_uses_the_full_id_only_within_the_same_folder() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        VALUES(4294967306,1,'Cursor',0,0,1800000000)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let cursor = Some(app.messages[0].0);
+    assert_eq!(cursor, Some(4294967306)); // Same low 32 bits as the open message.
+    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        VALUES(120,1,'Arrival',0,0,1900000000)");
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change.position(&app.messages, cursor), Some(1));
+    assert_eq!(change.position(&app.messages, app.message_id), Some(2));
+    f.exec(c"UPDATE messages SET folder_id=2 WHERE id=4294967306;
+        UPDATE folders SET visible=0 WHERE id=1;");
+    let change = app.reload_comparing_rows(true);
+    assert_eq!(change, FeedChange::OtherFolder);
+    assert!(app.messages.iter().any(|m| Some(m.0) == cursor));
+    assert_eq!(change.position(&app.messages, cursor), None);
 }
 
 #[test]

@@ -195,7 +195,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let mut window = Box::new(Window::new(App::open(&f.path()), root, AsyncReader::new(&f.path()).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
         window.async_reader.connect(data).unwrap();
-        window.publish();
+        window.publish(None);
         gtk_widget_show_all(root);
         let feed = window.feed;
         let second = || gtk_list_box_get_row_at_index(feed, 1);
@@ -299,6 +299,32 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         window.refresh_loaded();
         assert_eq!(window.app.borrow().folder_id, Some(1));
         check_folder(c"smallthingz-mail-sent-symbolic");
+
+        // Move the keyboard cursor off the open reader. An arrival changes both row indices.
+        let by_id = |id| {
+            let index = window.app.borrow().messages.iter().position(|m| m.0 == id).unwrap();
+            gtk_list_box_get_row_at_index(feed, index as i32)
+        };
+        let cursor = by_id(10);
+        gtk_widget_grab_focus(cursor);
+        gtk_list_box_select_row(feed, cursor);
+        let focus = crate::linux::refresh_focus::RowFocus::capture(&window, root).unwrap();
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            SELECT 4294967401,1,'Latest',0,0,MAX(date)+1000 FROM messages;");
+        let change = window.refresh_loaded();
+        assert_eq!(change, crate::FeedChange::SameFolder);
+        focus.restore(&window, window.account.refresh, change);
+        assert_eq!(gtk_list_box_row_get_index(by_id(10)), 1);
+        assert_eq!(gtk_list_box_get_selected_row(feed), by_id(10));
+        assert_eq!(gtk_window_get_focus(root), by_id(10));
+        assert_eq!(window.app.borrow().message_id, Some(12));
+        assert_eq!(window.open_index.get(), gtk_list_box_row_get_index(by_id(12)));
+
+        // Losing the highlighted row leaves the surviving reader selected.
+        f.exec(c"UPDATE messages SET deleted=1 WHERE id=10;");
+        window.refresh_loaded();
+        assert_eq!(gtk_list_box_get_selected_row(feed), by_id(12));
+        assert_eq!(window.app.borrow().message_id, Some(12));
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

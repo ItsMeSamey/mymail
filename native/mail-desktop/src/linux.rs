@@ -234,11 +234,16 @@ impl Window {
     unsafe fn refresh_dates(&self) {
         inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now());
     }
-    unsafe fn refresh_loaded(&self) {
+    unsafe fn refresh_loaded(&self) -> crate::FeedChange {
         self.inline_cids.retire();
         self.async_reader.cancel();
+        let selected = gtk_list_box_get_selected_row(self.feed);
+        let highlighted = if selected.is_null() { None } else {
+            usize::try_from(gtk_list_box_row_get_index(selected)).ok()
+                .and_then(|i| self.app.borrow().messages.get(i).map(|row| row.0))
+        };
         let was_missing = self.app.borrow().profile_missing;
-        let same_rows = self.app.borrow_mut().reload_comparing_rows(true);
+        let change = self.app.borrow_mut().reload_comparing_rows(true);
         let missing = self.app.borrow().profile_missing;
         if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
         let still_selected = self.app.borrow().message_id;
@@ -246,16 +251,17 @@ impl Window {
             self.request_reader(id);
         }
         unsafe {
-            if same_rows {
+            if change == crate::FeedChange::Unchanged {
                 self.refresh_dates();
                 // Keep the native keyboard selection and ATK relation on the live row.
                 self.publish_feed_state();
             } else {
-                self.publish();
+                self.publish(highlighted.filter(|_| change.keeps_folder()));
             }
         }
+        change
     }
-    unsafe fn publish(&self) {
+    unsafe fn publish(&self, highlight: Option<i64>) {
         unsafe {
             self.publishing.set(true);
             {
@@ -264,7 +270,7 @@ impl Window {
                 self.bind_folder(current);
             }
             self.publishing.set(false);
-            self.publish_messages();
+            self.publish_messages(highlight);
         }
     }
     unsafe fn select_current_folder(&self) {
@@ -312,7 +318,7 @@ impl Window {
             }
         }
     }
-    unsafe fn publish_messages(&self) {
+    unsafe fn publish_messages(&self, highlight: Option<i64>) {
         unsafe {
             self.publishing.set(true);
             self.pending_focus.cancel();
@@ -320,20 +326,21 @@ impl Window {
             clear(self.feed);
             {
                 let a = self.app.borrow();
+                let mut open = ptr::null_mut();
                 let mut selected = ptr::null_mut();
                 let dates = inbox_row::Dates::now();
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
                     let row = inbox_row::new(message, active, &dates);
                     gtk_list_box_insert(self.feed, row, -1);
-                    if active {
-                        selected = row;
-                    }
+                    if active { open = row; }
+                    if Some(message.0) == highlight { selected = row; }
                 }
                 gtk_widget_show_all(self.feed);
-                if !selected.is_null() {
-                    self.mark_open(gtk_list_box_row_get_index(selected));
-                    gtk_list_box_select_row(self.feed, selected);
+                if !open.is_null() { self.mark_open(gtk_list_box_row_get_index(open)); }
+                let cursor = if selected.is_null() { open } else { selected };
+                if !cursor.is_null() {
+                    gtk_list_box_select_row(self.feed, cursor);
                 }
             }
             self.publish_feed_state();
@@ -415,7 +422,7 @@ impl Window {
                 self.publishing.set(true);
                 self.select_current_folder();
                 self.publishing.set(false);
-                self.publish_messages();
+                self.publish_messages(None);
             }
         }
     }
@@ -444,7 +451,7 @@ impl Window {
     unsafe fn present(&self, root: Widget) {
         // Resolve the account's visibility before GTK maps or focuses any child.
         gtk_widget_show_all(self.column);
-        self.publish();
+        self.publish(None);
         if self.app.borrow().profile_missing {
             self.describe_with_status(self.account.choose, true);
             gtk_widget_grab_focus(self.account.choose);
@@ -578,7 +585,7 @@ unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void)
         s.async_reader.cancel();
     }
     s.single.set(SinglePane::Feed);
-    s.publish_messages();
+    s.publish_messages(None);
 }
 
 unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {

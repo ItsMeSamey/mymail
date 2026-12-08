@@ -82,7 +82,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
     }
     window.inline_cids.retire();
     window.single.set(SinglePane::Reader);
-    window.publish_messages();
+    window.publish_messages(None);
     gtk_label_select_region(window.title, 0, 0);
     1
 }
@@ -146,7 +146,7 @@ fn compact_escape_returns_to_the_open_message() {
         let data = ptr::from_mut(&mut *window).cast();
         connect(root, data);
         window.async_reader.connect(data).unwrap();
-        window.publish();
+        window.publish(None);
         gtk_widget_show_all(root);
         let viewport = Viewport { width: 1200, height: 640, scale: 1., font_scale: 1.,
             rtl: false, platform: Platform::Desktop };
@@ -245,7 +245,7 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         let data = ptr::from_mut(&mut *window).cast();
         connect(root, data);
         window.async_reader.connect(data).unwrap();
-        window.publish();
+        window.publish(None);
         gtk_widget_show_all(root);
         let wide = Viewport { width: 1200, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop };
         window.viewport.set(Some(Viewport { width: 320, ..wide }));

@@ -351,7 +351,7 @@ impl View {
         };
         v.refresh_font();
         v.refresh_folders()?;
-        v.refresh_feed()?;
+        v.refresh_feed(None)?;
         Ok(v)
     }
     unsafe fn refresh_font(&mut self) {
@@ -400,7 +400,7 @@ impl View {
         // Preserve both the highlighted row (which can differ from the open
         // message) and the scroll anchor while replacing native accessible names.
         let selected = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
-        let top = SendMessageW(self.feed, 0x018e, 0, 0); // LB_GETTOPINDEX
+        let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
         let selected = usize::try_from(selected)
             .ok()
             .and_then(|i| self.app.messages.get(i))
@@ -411,8 +411,8 @@ impl View {
             self.error = Some(e);
         }
         if top >= 0 {
-            SendMessageW(self.feed, 0x0197, top as usize, 0);
-        } // LB_SETTOPINDEX
+            SendMessageW(self.feed, LB_SETTOPINDEX, top as usize, 0);
+        }
         drop(rows);
         if self.app.message_id.is_none() {
             self.refresh_reader();
@@ -428,11 +428,11 @@ impl View {
     unsafe fn refresh_dates(&self) -> Result<(), String> {
         self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &rows::Dates::now())
     }
-    unsafe fn refresh_feed(&mut self) -> Result<(), String> {
+    unsafe fn refresh_feed(&mut self, highlight: Option<i64>) -> Result<(), String> {
         self.painted_header = None;
         self.rows
             .borrow_mut()
-            .populate(self.feed, &self.app.messages, self.app.message_id)?;
+            .populate(self.feed, &self.app.messages, highlight.or(self.app.message_id))?;
         self.refresh_reader();
         Ok(())
     }
@@ -749,7 +749,7 @@ impl View {
         self.loading = false;
         self.single = SinglePane::Feed;
         self.folders.select(index);
-        if let Err(e) = self.refresh_feed() {
+        if let Err(e) = self.refresh_feed(None) {
             self.app.set_notice(e);
             self.refresh_reader();
         }
@@ -947,7 +947,13 @@ impl View {
             };
             self.bodies.cancel();
             self.loading = false;
-            let same_rows = self.app.reload_comparing_rows(true);
+            let row_at = |index: isize| usize::try_from(index).ok()
+                .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
+            let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
+            let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
+            // A list already at the top should show arrivals there.
+            let anchor = if top > 0 { row_at(top) } else { None };
+            let change = self.app.reload_comparing_rows(true);
             let retry = registered_failure.is_some() && !self.app.profile_missing;
             if let Some(error) = registered_failure.filter(|_| retry) { self.app.set_notice(error); }
             if retry != self.retry_first_scan {
@@ -960,14 +966,24 @@ impl View {
             if self.app.message_id.is_none() {
                 self.single = SinglePane::Feed;
             }
-            let refresh = if same_rows && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
+            let refresh = if change == crate::FeedChange::Unchanged && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
                 // Existing native selection can differ from the open message. Keep it,
                 // the top row, and the list's activation binding on an unchanged page.
                 if self.app.message_id.is_none() { self.refresh_reader(); }
                 self.refresh_dates()
             } else {
                 // Rebind the feed even if folder controls failed.
-                self.refresh_folders().and(self.refresh_feed())
+                let highlight = change.position(&self.app.messages, highlighted).map(|i| self.app.messages[i].0);
+                let folders = self.refresh_folders();
+                let feed = self.refresh_feed(highlight);
+                if feed.is_ok() && change.keeps_folder() {
+                    if top == 0 {
+                        SendMessageW(self.feed, LB_SETTOPINDEX, 0, 0);
+                    } else if let Some(i) = change.position(&self.app.messages, anchor) {
+                        SendMessageW(self.feed, LB_SETTOPINDEX, i, 0);
+                    }
+                }
+                folders.and(feed)
             };
             if let Err(e) = refresh {
                 self.error.get_or_insert(e);
@@ -1121,7 +1137,7 @@ impl View {
                         self.loading = false;
                         self.app.turn_page(older);
                         self.single = SinglePane::Feed;
-                        if let Err(e) = self.refresh_feed() {
+                        if let Err(e) = self.refresh_feed(None) {
                             self.error = Some(e);
                         }
                         self.layout();

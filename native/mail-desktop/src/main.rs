@@ -57,6 +57,21 @@ pub struct App {
     reader_owns_status: bool,
 }
 
+/// Native row IDs belong to one mailbox and folder. A replacement file can reuse all of them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum FeedChange { Unchanged, SameFolder, OtherFolder, OtherMailbox }
+
+impl FeedChange {
+    fn keeps_folder(self) -> bool { matches!(self, Self::Unchanged | Self::SameFolder) }
+
+    #[cfg(any(windows, test))]
+    fn position(self, rows: &[store::MessageRow], id: Option<i64>) -> Option<usize> {
+        let id = id?;
+        if !self.keeps_folder() { return None; }
+        rows.iter().position(|row| row.0 == id)
+    }
+}
+
 impl App {
     pub fn open(path: &Path) -> Self { Self::open_selected(path, None, store::Store::open).0 }
 
@@ -66,7 +81,7 @@ impl App {
     }
 
     /// A retaining view can compare both publications before the old one is dropped.
-    fn reload_comparing_rows(&mut self, compare_rows: bool) -> bool {
+    fn reload_comparing_rows(&mut self, compare_rows: bool) -> FeedChange {
         let (mut updated, same_source) = Self::open_selected(&self.profile, Some(self), store::Store::open);
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         if same_source && self.folder_id == updated.folder_id {
@@ -82,11 +97,18 @@ impl App {
                 }
             }
         }
-        let reusable = compare_rows && same_source && self.folder_id == updated.folder_id
-            && self.message_id == updated.message_id && !updated.messages.is_empty()
-            && self.folders == updated.folders && self.messages == updated.messages;
+        let change = if !same_source {
+            FeedChange::OtherMailbox
+        } else if self.folder_id.is_none() || self.folder_id != updated.folder_id {
+            FeedChange::OtherFolder
+        } else if compare_rows && self.message_id == updated.message_id && !updated.messages.is_empty()
+            && self.folders == updated.folders && self.messages == updated.messages {
+            FeedChange::Unchanged
+        } else {
+            FeedChange::SameFolder
+        };
         *self = updated;
-        reusable
+        change
     }
 
     pub fn body_text(&self) -> &str { &self.reader.text }

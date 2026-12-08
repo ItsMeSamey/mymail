@@ -80,14 +80,17 @@ impl RowFocus {
         Some(Self(Origin::Feed(RowCursor { id: app.messages.get(index)?.0, index })))
     }
 
-    pub(super) unsafe fn restore(&self, window: &Window, fallback: Widget) {
+    pub(super) unsafe fn restore(&self, window: &Window, fallback: Widget, change: crate::FeedChange) {
         let (list, index) = {
             let app = window.app.borrow();
             match &self.0 {
+                Origin::Rail(_) if change == crate::FeedChange::OtherMailbox =>
+                    (window.folders.rail(), app.folders.iter().position(|r| Some(r.id) == app.folder_id)),
                 Origin::Rail(c) => (window.folders.rail(), c.index_in(app.folders.iter().map(|r| r.id))),
+                Origin::Feed(_) if !change.keeps_folder() => (window.feed, (!app.messages.is_empty()).then_some(0)),
                 Origin::Feed(c) => (window.feed, c.index_in(app.messages.iter().map(|r| r.0))),
                 Origin::Back(c) => match c.after_reload(
-                    gtk_widget_get_mapped(window.back) != 0, app.folder_id, app.messages.len()
+                    gtk_widget_get_mapped(window.back) != 0, app.folder_id.filter(|_| change.keeps_folder()), app.messages.len()
                 ) {
                     ReturnTo::KeepBack => return,
                     ReturnTo::Feed(i) => (window.feed, Some(i)),
