@@ -371,17 +371,19 @@ impl Store {
         let server = label("server_id");
         let sql = CString::new(format!("WITH visible_folders AS (
             SELECT id,{name} AS title,{server} AS server_title,
-                CASE WHEN typeof({kind})='text' AND length(CAST({kind} AS BLOB))<=14 THEN lower({kind}) END AS stored_type,CASE
-                WHEN lower({kind})='inbox' THEN 0
-                WHEN upper(server_id)='INBOX' THEN 1
-                WHEN lower({kind})='outbox' THEN 2
-                WHEN lower({kind}) IN ('drafts','sent','trash','spam','archive') THEN 3
-                ELSE 4 END AS role,upper(server_id) IS 'INBOX' AS canonical,{top_group} AS top
-            FROM folders WHERE visible=1)
-            SELECT id,title,server_title,stored_type,canonical FROM visible_folders ORDER BY role,canonical DESC,top DESC,
+                CASE WHEN typeof({kind})='text' AND length(CAST({kind} AS BLOB))<=14 THEN lower({kind}) END AS stored_type,
+                server_id COLLATE NOCASE IS 'INBOX' AS canonical,{top_group} AS top
+            FROM folders WHERE visible=1), classified AS (
+            SELECT *, CASE WHEN stored_type IN ('inbox','outbox','drafts','sent','trash','spam','archive') THEN stored_type
+                WHEN stored_type='regular' AND ?1=0 THEN 'regular'
+                WHEN canonical THEN 'inbox' END AS role FROM visible_folders)
+            SELECT id,title,server_title,role FROM classified ORDER BY
+                CASE WHEN role='inbox' AND stored_type='inbox' THEN 0 WHEN role='inbox' THEN 1
+                     WHEN role='outbox' THEN 2 WHEN role IS NOT NULL AND role!='regular' THEN 3 ELSE 4 END,
+                CASE WHEN role='inbox' THEN canonical END DESC,top DESC,
             mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049"))
             .expect("static SQL fragments contain no NULs");
-        let mut stmt = self.prepare(&sql, &[])?;
+        let mut stmt = self.prepare(&sql, &[i64::from(imap)])?;
         let mut rows = Vec::new();
         while stmt.next()? {
             if rows.len() == 2048 { return Ok((rows, true)); }
@@ -389,11 +391,10 @@ impl Store {
             if name.is_empty() { name = list_title(stmt.bytes(2)?); }
             if name.is_empty() { name.push_str("Unnamed folder"); }
             let role = match stmt.bytes(3)? {
-                b"regular" if !imap => Some(Role::Regular),
+                b"regular" => Some(Role::Regular),
                 b"inbox" => Some(Role::Inbox), b"outbox" => Some(Role::Outbox),
                 b"sent" => Some(Role::Sent), b"drafts" => Some(Role::Drafts),
                 b"trash" => Some(Role::Trash), b"archive" => Some(Role::Archive), b"spam" => Some(Role::Spam),
-                _ if unsafe { sqlite3_column_int64(stmt.raw, 4) } != 0 => Some(Role::Inbox),
                 _ => None,
             };
             rows.push(FolderRow { id: unsafe { sqlite3_column_int64(stmt.raw, 0) }, name, role });

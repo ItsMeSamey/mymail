@@ -59,6 +59,36 @@ fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
 }
 
 #[test]
+fn a_conflicting_server_name_does_not_open_trash_as_the_inbox() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"DELETE FROM folders;
+        INSERT INTO folders VALUES
+            (1,'A Trash','INBOX',1,'trash'),
+            (2,'Custom folder','Inbox',1,'regular'),
+            (3,'Z Inbox','iNbOx',1,NULL),
+            (4,'Local queue',NULL,1,'outbox'),
+            (5,'Hidden','INBOX',0,'inbox');
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            VALUES (41,3,'Inbox message',0,0,1),(42,1,'Trash message',0,0,2)");
+    let mut app = App::open(&f.path());
+    let ids = |app: &App| app.folders.iter().map(|row| row.id).collect::<Vec<_>>();
+    assert_eq!(ids(&app), [3,4,1,2]);
+    assert_eq!(app.folder_id, Some(3));
+    assert_eq!(app.messages[0].0, 41);
+    assert_eq!(app.folders[0].item(app.folder_id).glyph, Glyph::Inbox);
+    assert!(app.select_folder(1));
+    app.reload();
+    assert_eq!(app.folder_id, Some(1));
+    assert_eq!(app.folders[2].item(app.folder_id).glyph, Glyph::Trash);
+
+    f.exec(c"UPDATE folders SET visible=0 WHERE id IN (1,3)");
+    app.reload();
+    assert_eq!(ids(&app), [4,2]);
+    assert_eq!(app.folder_id, Some(4));
+}
+
+#[test]
 fn launch_ranks_declared_roles_and_top_groups_before_the_visible_folder_limit() {
     let fixture = Fixture::new();
     fixture.populate();
