@@ -713,18 +713,17 @@ impl View {
     pub(super) unsafe fn adjacent(&mut self, focus: Hwnd, step: crate::reader_navigation::Step, arrow: bool) -> bool {
         let body = self.reader.hwnd();
         // Horizontal arrows in an EDIT/RichEdit belong to its native text caret.
-        if self.split || self.single != SinglePane::Reader
-            || (focus != self.back_btn && (arrow || focus != body))
-        {
-            return false;
-        }
+        let compact = !self.split && self.single == SinglePane::Reader;
+        let owner = (focus == body && !arrow && (self.split || compact)) || (focus == self.back_btn && compact);
+        if !owner { return false; }
         let (mut start, mut end) = (0u32, 0u32);
         SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
         if start != end { return false; }
+        if usize::try_from(SendMessageW(self.feed, 0x018b, 0, 0)) != Ok(self.app.messages.len()) { return false; } // LB_GETCOUNT
         if let Some(index) = self.app.adjacent_row(step) {
-            let id = self.app.messages[index].0;
+            if !self.app.admit_reader_row(index, |req| self.bodies.request(req).is_ok()) { return false; }
             SendMessageW(self.feed, LB_SETCURSEL, index, 0);
-            self.request_reader(id);
+            self.show_adjacent_reader();
             return true;
         }
         let feed = self.feed;
@@ -750,9 +749,14 @@ impl View {
             if let Some(error) = restored.err().or(draw_error).or(load_error) { self.error = Some(error); }
             return false;
         }
+        self.show_adjacent_reader();
+        true
+    }
+    unsafe fn show_adjacent_reader(&mut self) {
+        self.single = SinglePane::Reader;
         self.loading = true;
         self.refresh_reader();
-        true
+        self.layout();
     }
     unsafe fn select_message(&mut self, index: usize) {
         let Some(id) = self.app.messages.get(index).map(|r| r.0) else {

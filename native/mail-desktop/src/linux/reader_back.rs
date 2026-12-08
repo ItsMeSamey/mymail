@@ -1,4 +1,4 @@
-//! Compact reader shortcuts run only on their native input owners.
+//! Reader shortcuts run only on their native input owners.
 use crate::reader_navigation::Step;
 use super::{back_clicked, gtk::*, SinglePane, Window};
 
@@ -43,8 +43,10 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
         0xff53 => Step::Next,
         _ => match Step::letter(key) { Some(step) => step, None => return 0 },
     };
-    if window.publishing.get() || gtk_widget_is_focus(widget) == 0 || window.single.get() != SinglePane::Reader
-        || gtk_widget_get_mapped(window.back) == 0
+    let wide_body = widget == window.reader && window.viewport.get().is_some_and(|v| v.uses_split());
+    let compact = window.single.get() == SinglePane::Reader && gtk_widget_get_mapped(window.back) != 0;
+    if window.publishing.get() || gtk_widget_is_focus(widget) == 0 || gtk_widget_get_mapped(widget) == 0
+        || !(wide_body || compact)
         || (arrow && widget == window.reader && gtk_text_view_get_cursor_visible(widget) != 0)
         || gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(window.reader)) != 0
     {
@@ -53,11 +55,20 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
     let (mut start, mut end) = (0, 0);
     if gtk_label_get_selection_bounds(window.title, &mut start, &mut end) != 0 { return 0; }
     let row = window.app.borrow().adjacent_row(step);
-    if let Some(index) = row { return i32::from(window.open_row(index)); }
+    if let Some(index) = row {
+        let mounted = gtk_list_box_get_row_at_index(window.feed, index as i32);
+        if mounted.is_null() || !window.app.borrow_mut().admit_reader_row(index, |req| window.async_reader.request(req).is_ok()) {
+            return 0;
+        }
+        window.inline_cids.retire();
+        window.show_open_row(mounted, index);
+        return 1;
+    }
     if window.app.borrow_mut().cross_reader_page(step, |_, _| true, |req| window.async_reader.request(req).is_ok()).is_none() {
         return 0;
     }
     window.inline_cids.retire();
+    window.single.set(SinglePane::Reader);
     window.publish_messages();
     gtk_label_select_region(window.title, 0, 0);
     1
@@ -74,26 +85,30 @@ unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i
 }
 
 #[cfg(test)]
+fn private_child(name: &str, fixture: &crate::tests::Fixture) -> bool {
+    use std::{env, process::Command};
+    const CHILD: &str = "MAIL_GTK_READER_BACK_TEST_CHILD";
+    if env::var_os(CHILD).is_some() { return true; }
+    let module = module_path!().split_once("::").unwrap().1;
+    let test = format!("{module}::{name}");
+    assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
+        .env(CHILD, "1").env("XDG_CONFIG_HOME", fixture.path().with_file_name("config"))
+        .env("XDG_DATA_HOME", fixture.path().with_file_name("data"))
+        .env("XDG_CACHE_HOME", fixture.path().with_file_name("cache"))
+        .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+        .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
+    false
+}
+
+#[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
 fn compact_escape_returns_to_the_open_message() {
     use super::{async_reader::AsyncReader, message_chosen, Platform, Viewport};
     use crate::{tests::Fixture, App};
-    use std::{env, process::Command, ptr};
-
-    const CHILD: &str = "MAIL_GTK_READER_BACK_TEST_CHILD";
+    use std::ptr;
     let fixture = Fixture::new();
-    if env::var_os(CHILD).is_none() {
-        let module = module_path!().split_once("::").unwrap().1;
-        let test = format!("{module}::compact_escape_returns_to_the_open_message");
-        assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
-            .env(CHILD, "1").env("XDG_CONFIG_HOME", fixture.path().with_file_name("config"))
-            .env("XDG_DATA_HOME", fixture.path().with_file_name("data"))
-            .env("XDG_CACHE_HOME", fixture.path().with_file_name("cache"))
-            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
-            .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
-        return;
-    }
+    if !private_child("compact_escape_returns_to_the_open_message", &fixture) { return; }
     fixture.populate();
     fixture.exec(c"INSERT INTO messages VALUES(12,1,'Second row',0,0,1000,NULL,NULL);");
     unsafe {
@@ -180,7 +195,74 @@ fn compact_escape_returns_to_the_open_message() {
 }
 
 #[cfg(test)]
-unsafe fn emit_key(root: Widget, keyval: u32, state: u32) {
+#[test]
+#[ignore = "requires a private GTK display"]
+fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
+    use super::{async_reader::AsyncReader, message_chosen, Platform, Viewport};
+    use crate::{tests::Fixture, App};
+    use std::{ffi::c_char, ptr};
+    unsafe extern "C" {
+        fn gtk_text_view_set_cursor_visible(view: Widget, visible: i32);
+        fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
+        fn g_signal_emit_by_name(object: Widget, name: *const c_char, ...);
+    }
+    let fixture = Fixture::new();
+    if !private_child("split_reader_keys_follow_the_open_message_only_while_the_body_owns_input", &fixture) { return; }
+    fixture.populate();
+    fixture.exec(c"INSERT INTO messages VALUES(12,1,'Middle',0,0,1000,NULL,NULL),(13,1,'Last',0,0,900,NULL,NULL);");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut window = Box::new(Window::new(App::open(&fixture.path()), root, AsyncReader::new(&fixture.path()).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        connect(root, data);
+        window.async_reader.connect(data).unwrap();
+        window.publish();
+        gtk_widget_show_all(root);
+        let wide = Viewport { width: 1200, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop };
+        window.viewport.set(Some(Viewport { width: 320, ..wide }));
+        window.layout();
+        let row = |i| gtk_list_box_get_row_at_index(window.feed, i);
+        message_chosen(window.feed, row(0), data);
+        back_clicked(root, data);
+        window.viewport.set(Some(wide));
+        window.layout();
+        assert_eq!(window.single.get(), SinglePane::Feed);
+        assert_eq!(gtk_widget_get_mapped(window.back), 0);
+        let active = || window.app.borrow().reader_header_key().unwrap();
+        let first = active();
+        gtk_widget_grab_focus(row(2));
+        gtk_list_box_select_row(window.feed, row(2));
+        emit_key(root, u32::from(b'n'), 0);
+        assert_eq!(active(), first);
+        gtk_widget_grab_focus(window.reader);
+        let buffer = gtk_text_view_get_buffer(window.reader);
+        gtk_text_view_set_cursor_visible(window.reader, 1);
+        gtk_text_buffer_set_text(buffer, c"Owned text".as_ptr(), -1);
+        emit_key(root, 0xff53, 0);
+        emit_key(root, u32::from(b'n'), 4);
+        g_signal_emit_by_name(window.reader, c"select-all".as_ptr(), 1i32);
+        assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);
+        emit_key(root, u32::from(b'n'), 0);
+        assert_eq!(active(), first);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
+        g_signal_emit_by_name(window.reader, c"select-all".as_ptr(), 0i32);
+        emit_key(root, u32::from(b'n'), 0);
+        assert_eq!(active().id, 12);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row(1));
+        assert_eq!(gtk_window_get_focus(root), window.reader);
+        gtk_text_view_set_cursor_visible(window.reader, 0);
+        emit_key(root, 0xff51, 0);
+        assert_eq!(active().id, 10);
+        assert_eq!(window.single.get(), SinglePane::Reader);
+        assert_eq!(gtk_window_get_focus(root), window.reader);
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+pub(super) unsafe fn emit_key(root: Widget, keyval: u32, state: u32) {
     // Fields through keyval in GDK 3's GdkEventKey. GDK owns the full allocation.
     #[repr(C)]
     struct Key { kind: i32, window: Widget, sent: i8, time: u32, state: u32, keyval: u32 }

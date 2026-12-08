@@ -984,6 +984,59 @@ fn compact_reader_moves_inside_the_page_without_stealing_text_selection() {
 }
 
 #[test]
+fn wide_reader_shortcuts_keep_focus_and_follow_the_open_message() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES
+            (12,1,'Middle',0,0,1000,'middle@example.invalid;'||char(1)||'Middle sender'),
+            (13,1,'Last',0,0,900,NULL);");
+    unsafe {
+        let window = Window::new(App::open(&f.path()));
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        let body = window.item(READER);
+        let send = |hwnd, message, w_param| super::dispatch_adjacent(&window.slot,
+            &Msg { hwnd, message, w_param, ..Default::default() });
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        window.await_body("Fixture body.");
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        let wide = (2200 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+        assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, wide, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        assert!(!window.visible(BACK));
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 2, 0);
+        let active = || window.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        let first = active();
+        assert!(!send(feed, 0x0102, b'p' as usize));
+        SetFocus(body);
+        assert!(!send(body, WM_KEYDOWN, 0x27)); // native Right
+        SendMessageW(body, 0x00b1, 0, 3); // EM_SETSEL
+        assert!(!send(body, 0x0102, b'n' as usize));
+        assert_eq!(active(), first);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 2);
+        SendMessageW(body, 0x00b1, 0, 0);
+        assert!(send(body, 0x0102, b'n' as usize));
+        assert_eq!(active().id, 12);
+        assert_eq!(GetFocus(), body);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        assert!(window.visible(SENDER_ADDRESS));
+        assert_eq!(window.text(SENDER_ADDRESS), "middle@example.invalid");
+        assert!(send(body, 0x0102, b'j' as usize));
+        let again = active();
+        assert_eq!(again.id, 10);
+        assert!(!window.visible(SENDER_ADDRESS));
+        SendMessageW(feed, 0x0182, 2, 0); // LB_DELETESTRING: the mounted list no longer matches.
+        assert!(!send(body, 0x0102, b'k' as usize));
+        assert_eq!(active(), again);
+        assert_eq!(GetFocus(), body);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+    }
+}
+
+#[test]
 fn adjacent_reader_page_rebinds_the_list_and_retires_queued_activations() {
     let f = Fixture::new();
     f.populate();

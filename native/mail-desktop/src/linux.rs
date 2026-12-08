@@ -213,12 +213,15 @@ impl Window {
         let Some(id) = self.app.borrow().messages.get(index).map(|row| row.0) else { return false };
         let row = gtk_list_box_get_row_at_index(self.feed, index as i32);
         if row.is_null() || !self.request_reader(id) { return false; }
+        self.show_open_row(row, index);
+        true
+    }
+    unsafe fn show_open_row(&self, row: Widget, index: usize) {
         gtk_list_box_select_row(self.feed, row);
         self.mark_open(index as i32);
         self.single.set(SinglePane::Reader);
         self.publish_body();
         gtk_label_select_region(self.title, 0, 0);
-        true
     }
     unsafe fn refresh_dates(&self) {
         inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now());

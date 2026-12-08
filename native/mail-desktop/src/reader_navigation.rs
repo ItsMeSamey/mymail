@@ -23,6 +23,21 @@ impl App {
         (next < self.messages.len()).then_some(next)
     }
 
+    pub(crate) fn admit_reader_row(&mut self, index: usize, admit: impl FnOnce(ReadRequest) -> bool) -> bool {
+        let (Some(folder), Some(row)) = (self.folder_id, self.messages.get(index)) else { return false };
+        let request = self.next_reader_request(folder, row.0);
+        if !self.reader_page_current() { return false; }
+        if !admit(request) { return false; }
+        self.activate_reader(request);
+        self.verify_adjacent_delivery = true;
+        true
+    }
+
+    fn reader_page_current(&self) -> bool {
+        self.store.as_ref().zip(self.source_file.as_ref()).is_some_and(|(store, file)|
+            store.check_source(file, &self.profile).is_ok() && store.check_page_version().is_ok())
+    }
+
     /// Only publish the new page after the host admits its reader request. Checking the
     /// revision and source protects a boundary cursor from folder edits or profile replacement.
     pub(crate) fn cross_reader_page(
@@ -40,8 +55,7 @@ impl App {
         let next = match step { Step::Next => page.rows.first()?, Step::Previous => page.rows.last()? };
         let reader = self.next_reader_request(active.folder, next.0);
         if !prepare(&page.rows, reader) { return None; }
-        store.check_source(self.source_file.as_ref()?, &self.profile).ok()?;
-        store.check_page_version().ok()?;
+        if !self.reader_page_current() { return None; }
         if !admit(reader) { return None; }
         self.page = request;
         self.older = page.older;
@@ -57,6 +71,35 @@ impl App {
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn current_page_shortcuts_keep_the_reader_on_refusal_and_reject_a_replaced_body() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"INSERT INTO messages VALUES(12,1,'Next',0,0,1000,20,NULL);");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let first = app.reader_header_key();
+        assert!(!app.admit_reader_row(1, |_| false));
+        assert_eq!(app.reader_header_key(), first);
+        assert!(app.body_text().contains("Fixture body."));
+        f.exec(c"UPDATE messages SET subject='new title' WHERE id=12;");
+        assert!(!app.admit_reader_row(1, |_| panic!()));
+        assert_eq!(app.reader_header_key(), first);
+        assert!(app.body_text().contains("Fixture body."));
+        app.reload();
+        app.select_message(10);
+        assert!(app.admit_reader_row(1, |_| true));
+        let request = app.reader_header_key().unwrap();
+        assert_eq!(request.id, 12);
+        f.exec(c"DELETE FROM messages WHERE id=12;
+            INSERT INTO messages VALUES(12,1,'replacement',0,0,1000,20,NULL);");
+        assert!(app.finish_reader(crate::reader_load::ReadResult {
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), reply: None,
+        }));
+        assert!(app.body_text().is_empty());
+        assert!(app.status.contains("Refresh"));
+    }
 
     #[test]
     fn adjacency_stays_on_the_published_page_and_requires_the_open_row() {
