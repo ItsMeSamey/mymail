@@ -25,8 +25,6 @@ import app.smallthings.email.legacy.logging.Log
 
 private const val TAG = "RealImapStore"
 
-private const val LAST_ASCII_CODE = 127
-
 internal open class RealImapStore(
     private val serverSettings: ServerSettings,
     override val config: ImapStoreConfig,
@@ -170,7 +168,9 @@ internal open class RealImapStore(
 
             val role = roles[index]
             if (role >= 0) {
-                folderMap[serverId] = FolderListItem(serverId, getFolderDisplayName(serverId), ProviderRole.entries[role].type, pathDelimiter)
+                // The LIST/LSUB parser has already decoded the wire name, or retained negotiated UTF-8.
+                val displayName = serverId.removePrefix(combinedPrefix.orEmpty())
+                folderMap[serverId] = FolderListItem(serverId, displayName, ProviderRole.entries[role].type, pathDelimiter)
             }
         }
 
@@ -178,43 +178,6 @@ internal open class RealImapStore(
             add(FolderListItem(RealImapFolder.INBOX, RealImapFolder.INBOX, FolderType.INBOX, pathDelimiter))
             addAll(folderMap.values)
         }
-    }
-
-    private fun getFolderDisplayName(serverId: String): String {
-        val decodedFolderName = try {
-            if (serverId.all { it.code <= LAST_ASCII_CODE }) {
-                folderNameCodec.decode(serverId)
-            } else {
-                serverId
-            }
-        } catch (e: CharacterCodingException) {
-            Log.w(
-                TAG,
-                e,
-                "Folder name not correctly encoded with the UTF-7 variant as defined by RFC 3501: %s",
-                serverId,
-            )
-            serverId
-        }
-
-        val folderNameWithoutPrefix = removePrefixFromFolderName(decodedFolderName)
-        return folderNameWithoutPrefix ?: decodedFolderName
-    }
-
-    private fun removePrefixFromFolderName(folderName: String): String? {
-        val prefix = combinedPrefix.orEmpty()
-        val prefixLength = prefix.length
-        if (prefixLength == 0) {
-            return folderName
-        }
-
-        if (!folderName.startsWith(prefix)) {
-            // Folder name doesn't start with our configured prefix. But right now when building commands we prefix all
-            // folders except the INBOX with the prefix. So we won't be able to use this folder.
-            return null
-        }
-
-        return folderName.substring(prefixLength)
     }
 
     @Suppress("TooGenericExceptionCaught")

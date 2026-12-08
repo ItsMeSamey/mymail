@@ -1,6 +1,9 @@
 package app.smallthings.email.legacy.mail.store.imap
 
 import app.smallthings.email.core.common.exception.MessagingException
+import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.filter.PeekableInputStream
 import app.smallthings.email.legacy.mail.ssl.TrustedSocketFactory
 import java.io.ByteArrayOutputStream
@@ -25,6 +28,66 @@ class ImapNativeConnectionTest {
         javaClass.getDeclaredField(name).apply { isAccessible = true }.set(this, value)
     }
 
+    private fun memoryConnection(
+        responses: String, wire: ByteArrayOutputStream, capabilities: Set<String> = emptySet(), utf8: Boolean = false,
+    ): RealImapConnection {
+        val codec = FolderNameCodec()
+        val parser = ImapResponseParser(PeekableInputStream(responses.byteInputStream()), codec)
+        parser.setUtf8Accepted(utf8)
+        return connection(codec).apply {
+            bind("open", true)
+            bind("capabilities", capabilities)
+            bind("imapOutputStream", wire)
+            bind("responseParser", parser)
+        }
+    }
+
+    private fun folderNames(
+        responses: String, commands: String, prefix: String? = null, subscribed: Boolean = false, utf8: Boolean = false,
+    ): List<Pair<String, String>> {
+        val wire = ByteArrayOutputStream()
+        val connection = memoryConnection(responses, wire, utf8 = utf8)
+        val settings = ServerSettings(
+            type = "imap", host = "imap.example.invalid", port = 993, connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
+            authenticationType = AuthType.PLAIN, username = "fixture", password = null, clientCertificateAlias = null,
+            extra = ImapStoreSettings.createExtra(autoDetectNamespace = prefix == null, pathPrefix = prefix),
+        )
+        val config = object : ImapStoreConfig by unused<ImapStoreConfig>() {
+            override fun isSubscribedFoldersOnly() = subscribed
+        }
+        val store = object : RealImapStore(settings, config, unused<TrustedSocketFactory>(), null) {
+            override fun createImapConnection(): ImapConnection = connection
+        }
+        val folders = store.getFolders()
+        assertEquals(commands, wire.toString("UTF-8"))
+        return folders.map { it.serverId to it.name }
+    }
+
+    @Test
+    fun subscribedFolderNamesAreDecodedOnceBeforeStrippingTheDisplayPrefix() {
+        val responses = listOf(
+            """* LIST () "/" "Root/Team/Ops &-AMk-"""",
+            """* LIST () "/" "Root/Team/Ops &AMk-"""",
+            """* LIST () "/" "Root/Team/Not subscribed"""",
+            "0 OK listed",
+            """* LSUB () "/" "Root/Team/Ops &-AMk-"""",
+            """* LSUB () "/" "Root/Team/Ops &AMk-"""",
+            "1 OK subscribed",
+        ).joinToString("\r\n", postfix = "\r\n")
+        val folders = folderNames(
+            responses, "0 LIST \"\" \"Root/Team/*\"\r\n1 LSUB \"\" \"Root/Team/*\"\r\n",
+            prefix = "Root/Team/", subscribed = true,
+        )
+        assertEquals(listOf("INBOX" to "INBOX", "Root/Team/Ops &AMk-" to "Ops &AMk-", "Root/Team/Ops É" to "Ops É"), folders)
+    }
+
+    @Test
+    fun negotiatedUtf8ListNamesKeepLiteralModifiedUtf7Spellings() {
+        val responses = "* LIST () \"/\" \"Ops &AMk-\"\r\n* LIST () \"/\" \"Ops É\"\r\n0 OK listed\r\n"
+        val folders = folderNames(responses, "0 LIST \"\" \"*\"\r\n", utf8 = true)
+        assertEquals(listOf("INBOX" to "INBOX", "Ops &AMk-" to "Ops &AMk-", "Ops É" to "Ops É"), folders)
+    }
+
     @Test
     fun ordinaryBatchSendsPlannedCommandsAndCollectsResponses() {
         val ids = (1..5000).map { it * 2L }.toMutableSet().apply { add(3L) }
@@ -32,14 +95,9 @@ class ImapNativeConnectionTest {
         val suffix = "\"Archive\""
         for ((capabilities, limit) in listOf(emptySet<String>() to 980, setOf("CONDSTORE") to 8172)) {
             val expected = ImapCommandSplitter.splitCommand(prefix, suffix, IdGrouper.groupIds(ids), limit)
-            val codec = FolderNameCodec()
-            val connection = connection(codec)
             val wire = ByteArrayOutputStream()
             val responses = expected.indices.joinToString("") { "$it OK completed\r\n" }
-            connection.bind("open", true)
-            connection.bind("capabilities", capabilities)
-            connection.bind("imapOutputStream", wire)
-            connection.bind("responseParser", ImapResponseParser(PeekableInputStream(responses.byteInputStream()), codec))
+            val connection = memoryConnection(responses, wire, capabilities)
             val result = connection.executeCommandWithIdSet(prefix, suffix, ids)
             assertEquals(expected.size, result.size)
             assertEquals(expected.mapIndexed { index, cmd -> "$index $cmd\r\n" }.joinToString(""), wire.toString("UTF-8"))
