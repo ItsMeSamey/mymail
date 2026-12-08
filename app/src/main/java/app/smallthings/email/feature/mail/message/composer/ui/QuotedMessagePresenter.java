@@ -12,7 +12,7 @@ import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.activity.MessageCompose;
-import app.smallthings.email.legacy.activity.MessageCompose.Action;
+import org.smallthingz.ui.NativeComposer.Mode;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Part;
 import app.smallthings.email.legacy.mail.internet.MessageExtractor;
@@ -56,7 +56,7 @@ public class QuotedMessagePresenter {
     private InsertableHtmlContent quotedHtmlContent;
     private LegacyAccount account;
     private MessageViewInfo generatedQuoteSource;
-    private Action generatedQuoteAction;
+    private Mode generatedQuoteAction;
     private String generatedQuoteText;
     private boolean generatedQuoteHidesTimeZone;
 
@@ -89,7 +89,7 @@ public class QuotedMessagePresenter {
      * @param showQuotedText
      *         {@code true} if the quoted text should be shown, {@code false} otherwise.
      */
-    public void populateUIWithQuotedMessage(MessageViewInfo messageViewInfo, boolean showQuotedText, Action action)
+    public void populateUIWithQuotedMessage(MessageViewInfo messageViewInfo, boolean showQuotedText, Mode action)
             throws MessagingException {
         MessageFormat origMessageFormat = account.getMessageFormat();
 
@@ -113,7 +113,7 @@ public class QuotedMessagePresenter {
         if (quotedTextFormat == SimpleMessageFormat.HTML) {
             // Strip signature.
             // closing tags such as </div>, </span>, </table>, </pre> will be cut off.
-            if (account.isStripSignature() && (action == Action.REPLY || action == Action.REPLY_ALL)) {
+            if (account.isStripSignature() && (action == Mode.REPLY || action == Mode.REPLY_ALL)) {
                 content = HtmlSignatureRemover.stripSignature(content);
             }
 
@@ -129,7 +129,7 @@ public class QuotedMessagePresenter {
                     quoteStyle, account.getQuotePrefix(), account.isHideTimeZone()));
 
         } else if (quotedTextFormat == SimpleMessageFormat.TEXT) {
-            if (account.isStripSignature() && (action == Action.REPLY || action == Action.REPLY_ALL)) {
+            if (account.isStripSignature() && (action == Mode.REPLY || action == Mode.REPLY_ALL)) {
                 content = TextSignatureRemover.stripSignature(content);
             }
 
@@ -219,10 +219,10 @@ public class QuotedMessagePresenter {
 
     public void processMessageToForward(MessageViewInfo messageViewInfo) throws MessagingException {
         quoteStyle = QuoteStyle.HEADER;
-        populateUIWithQuotedMessage(messageViewInfo, true, Action.FORWARD);
+        populateUIWithQuotedMessage(messageViewInfo, true, Mode.FORWARD);
     }
 
-    public void initFromReplyToMessage(MessageViewInfo messageViewInfo, Action action)
+    public void initFromReplyToMessage(MessageViewInfo messageViewInfo, Mode action)
             throws MessagingException {
         populateUIWithQuotedMessage(messageViewInfo, account.isDefaultQuotedTextShown(), action);
     }

@@ -8,7 +8,6 @@ import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.UiTestCoreResourceProvider
-import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
@@ -32,6 +31,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import org.smallthingz.ui.NativeComposer.Mode
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 import org.mockito.Answers
@@ -85,7 +85,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     @Test
     fun switchingAccountsReformatsUntouchedPlainQuoteDate() {
         val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
-        presenter.initFromReplyToMessage(source(html = false), MessageCompose.Action.REPLY)
+        presenter.initFromReplyToMessage(source(html = false), Mode.REPLY)
         assertTrue(quotedText.contains("GMT+02:00"))
 
         presenter.onSwitchAccount(account(hidden = true))
@@ -99,7 +99,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     @Test
     fun switchingAccountsReformatsUntouchedHtmlAndPlainAlternatives() {
         val presenter = QuotedMessagePresenter(composer, view, account(hidden = false, html = true))
-        presenter.initFromReplyToMessage(source(html = true), MessageCompose.Action.REPLY)
+        presenter.initFromReplyToMessage(source(html = true), Mode.REPLY)
         assertTrue(quotedHtml.contains("GMT+02:00"))
 
         presenter.onSwitchAccount(account(hidden = true, html = true))
@@ -113,7 +113,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     @Test
     fun switchingAccountsDoesNotOverwriteEditedQuoteText() {
         val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
-        presenter.initFromReplyToMessage(source(html = false), MessageCompose.Action.REPLY)
+        presenter.initFromReplyToMessage(source(html = false), Mode.REPLY)
         quotedText += "\nUser edit"
         val edited = quotedText
 

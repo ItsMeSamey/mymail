@@ -53,7 +53,6 @@ import androidx.annotation.Nullable;
 import app.smallthings.email.legacy.activity.compose.ComposeRecoveryDialog;
 import app.smallthings.email.legacy.mailstore.ComposeAction;
 import java.util.UUID;
-import androidx.annotation.StringRes;
 import androidx.appcompat.app.ActionBar;
 import androidx.core.content.IntentCompat;
 import androidx.core.os.BundleCompat;
@@ -161,6 +160,7 @@ import app.smallthings.email.feature.notification.api.content.SentFolderNotFound
 import app.smallthings.email.feature.notification.api.dismisser.NotificationDismisser;
 import app.smallthings.email.feature.notification.api.dismisser.compat.NotificationDismisserCompat;
 import org.smallthingz.ui.NativeComposer;
+import org.smallthingz.ui.NativeComposer.Mode;
 
 import app.smallthings.email.feature.notification.api.sender.NotificationSender;
 import app.smallthings.email.feature.notification.api.sender.compat.NotificationSenderCompat;
@@ -296,7 +296,7 @@ public class MessageCompose extends BaseActivity implements
     private NativeLegacyDialogSheet sourceRecovery;
 
     private boolean isReply() {
-        return action == Action.REPLY || action == Action.REPLY_ALL;
+        return action == Mode.REPLY || action == Mode.REPLY_ALL;
     }
 
     private void focusInitialEditor(RecipientMvpView recipientMvpView) {
@@ -312,8 +312,24 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
+    static Mode initialMode(@Nullable String action, boolean external) {
+        if (external) return Mode.COMPOSE;
+        return switch (action == null ? "" : action) {
+            case ACTION_COMPOSE -> Mode.COMPOSE;
+            case ACTION_REPLY -> Mode.REPLY;
+            case ACTION_REPLY_ALL -> Mode.REPLY_ALL;
+            case ACTION_FORWARD -> Mode.FORWARD;
+            case ACTION_FORWARD_AS_ATTACHMENT -> Mode.FORWARD_AS_ATTACHMENT;
+            case ACTION_EDIT_DRAFT -> Mode.EDIT_DRAFT;
+            default -> {
+                Log.w(TAG, "MessageCompose was started with an unsupported action");
+                yield Mode.COMPOSE;
+            }
+        };
+    }
+
     private boolean requiresMessageSource() {
-        return isReply() || action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT;
+        return isReply() || action == Mode.FORWARD || action == Mode.FORWARD_AS_ATTACHMENT;
     }
 
     private boolean sourcePending(boolean interactive) {
@@ -337,7 +353,7 @@ public class MessageCompose extends BaseActivity implements
 
     private Long draftMessageId = null;
 
-    private Action action;
+    private Mode action;
 
     private boolean requestReadReceipt = false;
 
@@ -584,32 +600,12 @@ public class MessageCompose extends BaseActivity implements
             recipientPresenter.initFromTrustIdAction(intentData.getTrustId());
         }
 
-        if (intentData.getStartedByExternalIntent()) {
-            action = Action.COMPOSE;
-            changesMadeSinceLastSave = true;
-        } else {
-            String action = intent.getAction();
-            if (ACTION_COMPOSE.equals(action)) {
-                this.action = Action.COMPOSE;
-            } else if (ACTION_REPLY.equals(action)) {
-                this.action = Action.REPLY;
-            } else if (ACTION_REPLY_ALL.equals(action)) {
-                this.action = Action.REPLY_ALL;
-            } else if (ACTION_FORWARD.equals(action)) {
-                this.action = Action.FORWARD;
-            } else if (ACTION_FORWARD_AS_ATTACHMENT.equals(action)) {
-                this.action = Action.FORWARD_AS_ATTACHMENT;
-            } else if (ACTION_EDIT_DRAFT.equals(action)) {
-                this.action = Action.EDIT_DRAFT;
-            } else {
-                // This shouldn't happen
-                Log.w(TAG, "MessageCompose was started with an unsupported action");
-                this.action = Action.COMPOSE;
-            }
-        }
+        boolean external = intentData.getStartedByExternalIntent();
+        action = initialMode(intent.getAction(), external);
+        if (external) changesMadeSinceLastSave = true;
 
         // Let Android restore the active editor, selection and IME on recreation.
-        if (savedInstanceState == null && action == Action.COMPOSE) {
+        if (savedInstanceState == null && action == Mode.COMPOSE) {
             focusInitialEditor(recipientMvpView);
         }
 
@@ -652,16 +648,13 @@ public class MessageCompose extends BaseActivity implements
             composeContent.setVisibility(View.INVISIBLE);
         }
 
-        if (!relatedMessageProcessed) {
-            if (action == Action.REPLY || action == Action.REPLY_ALL ||
-                    action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT) {
-                if (!sourceFailed) startSourceLoad(intent);
-            }
+        if (!relatedMessageProcessed && !sourceFailed && requiresMessageSource()) {
+            startSourceLoad(intent);
         }
 
-        if (action == Action.REPLY || action == Action.REPLY_ALL) {
+        if (isReply()) {
             relatedFlag = Flag.ANSWERED;
-        } else if (action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT) {
+        } else if (action == Mode.FORWARD || action == Mode.FORWARD_AS_ATTACHMENT) {
             relatedFlag = Flag.FORWARDED;
         }
 
@@ -759,7 +752,7 @@ public class MessageCompose extends BaseActivity implements
                 getSupportLoaderManager(), getSupportFragmentManager(), messageLoaderCallbacks);
         internalMessageHandler.sendEmptyMessage(MSG_PROGRESS_ON);
 
-        if (action == Action.FORWARD_AS_ATTACHMENT) {
+        if (action == Mode.FORWARD_AS_ATTACHMENT) {
             messageLoaderHelper.asyncStartOrResumeLoadingMessageMetadata(relatedMessageReference);
         } else {
             Parcelable cachedDecryptionResult = IntentCompat.getParcelableExtra(
@@ -809,7 +802,7 @@ public class MessageCompose extends BaseActivity implements
     private void continueWithoutSource() {
         attachmentPresenter.attachmentProgressDialogCancelled();
         continuedWithoutSource = true;
-        action = Action.COMPOSE;
+        action = Mode.COMPOSE;
         relatedMessageReference = null;
         relatedFlag = null;
         repliedToMessageId = null;
@@ -839,7 +832,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private boolean isDraftInitializationPending() {
-        return action == Action.EDIT_DRAFT && !relatedMessageProcessed;
+        return action == Mode.EDIT_DRAFT && !relatedMessageProcessed;
     }
 
     private boolean failInitialDraftLoad() {
@@ -1086,7 +1079,7 @@ public class MessageCompose extends BaseActivity implements
             draftMessageId = null;
         }
         identity = BundleCompat.getParcelable(savedInstanceState, STATE_IDENTITY, Identity.class);
-        draftIdentitySnapshot = savedInstanceState.getBoolean(STATE_DRAFT_IDENTITY_SNAPSHOT, action == Action.EDIT_DRAFT);
+        draftIdentitySnapshot = savedInstanceState.getBoolean(STATE_DRAFT_IDENTITY_SNAPSHOT, action == Mode.EDIT_DRAFT);
         identityChanged = savedInstanceState.getBoolean(STATE_IDENTITY_CHANGED);
         repliedToMessageId = savedInstanceState.getString(STATE_IN_REPLY_TO);
         referencedMessageIds = savedInstanceState.getString(STATE_REFERENCES);
@@ -1104,12 +1097,18 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void setTitle() {
-        Action heading = action;
-        if (NativeComposer.isAvailable()) {
-            NativeComposer.Mode mode = NativeComposer.Mode.valueOf(action.name());
-            heading = Action.valueOf(NativeComposer.title(mode).name());
-        }
-        setTitle(heading.getTitleResource());
+        setTitle(titleResource(action));
+    }
+
+    @androidx.annotation.StringRes
+    static int titleResource(Mode mode) {
+        return switch (NativeComposer.isAvailable() ? NativeComposer.title(mode) : mode) {
+            case COMPOSE, EDIT_DRAFT -> R.string.compose_title_compose;
+            case REPLY -> R.string.compose_title_reply;
+            case REPLY_ALL -> R.string.compose_title_reply_all;
+            case FORWARD -> R.string.compose_title_forward;
+            case FORWARD_AS_ATTACHMENT -> R.string.compose_title_forward_as_attachment;
+        };
     }
 
     @Nullable
@@ -1205,7 +1204,7 @@ public class MessageCompose extends BaseActivity implements
         if (hasPendingWrite() || isDraftInitializationPending()) {
             return;
         }
-        if (sourcePending(true) || recipientPresenter.hasUnresolvedDraftRecipients(action == Action.REPLY || action == Action.REPLY_ALL, true)) return;
+        if (sourcePending(true) || recipientPresenter.hasUnresolvedDraftRecipients(isReply(), true)) return;
         if (!account.hasDraftsFolder()) {
             Toast.makeText(this, R.string.compose_error_no_draft_folder, Toast.LENGTH_SHORT).show();
             return;
@@ -1241,7 +1240,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void performSaveAfterChecks() {
-        if (hasPendingWrite() || sourcePending(false) || recipientPresenter.hasUnresolvedDraftRecipients(action == Action.REPLY || action == Action.REPLY_ALL, false)) return;
+        if (hasPendingWrite() || sourcePending(false) || recipientPresenter.hasUnresolvedDraftRecipients(isReply(), false)) return;
         currentMessageBuilder = createMessageBuilder(true);
         if (currentMessageBuilder != null) {
             setProgressBarIndeterminateVisibility(true);
@@ -1442,7 +1441,7 @@ public class MessageCompose extends BaseActivity implements
             Log.v(TAG, "Switching account from %s to %s", this.account.getId(), account.getId());
 
             // on draft edit, make sure we don't keep previous message UID
-            if (action == Action.EDIT_DRAFT) {
+            if (action == Mode.EDIT_DRAFT) {
                 relatedMessageReference = null;
             }
 
@@ -1726,7 +1725,7 @@ public class MessageCompose extends BaseActivity implements
             if (draftMessageId == null) {
                 onDiscard();
             } else {
-                if (navigateUp && this.action != Action.EDIT_DRAFT) {
+                if (navigateUp && this.action != Mode.EDIT_DRAFT) {
                     openDefaultFolder();
                 } else {
                     finish();
@@ -1856,7 +1855,7 @@ public class MessageCompose extends BaseActivity implements
                 Toast.makeText(this, R.string.status_invalid_id_error, Toast.LENGTH_SHORT).show();
                 return false;
             }
-            if (action == Action.EDIT_DRAFT) {
+            if (action == Mode.EDIT_DRAFT) {
                 failInitialDraftLoad();
                 return false;
             }
@@ -1887,7 +1886,7 @@ public class MessageCompose extends BaseActivity implements
          * If a reply-to was included with the message use that, otherwise use the from
          * or sender address.
          */
-        boolean isReplyAll = action == Action.REPLY_ALL;
+        boolean isReplyAll = action == Mode.REPLY_ALL;
         recipientPresenter.initFromReplyToMessage(message, isReplyAll);
 
         if (message.getMessageId() != null && message.getMessageId().length() > 0) {
@@ -1907,7 +1906,7 @@ public class MessageCompose extends BaseActivity implements
         // Quote the message and setup the UI.
         quotedMessagePresenter.initFromReplyToMessage(messageViewInfo, action);
 
-        if (action == Action.REPLY || action == Action.REPLY_ALL) {
+        if (isReply()) {
             setIdentityFromMessage(message);
         }
 
@@ -2269,7 +2268,7 @@ public class MessageCompose extends BaseActivity implements
             // plain text in those cases.
             messageFormat = SimpleMessageFormat.TEXT;
         } else if (origMessageFormat == MessageFormat.AUTO) {
-            if (action == Action.COMPOSE || quotedMessagePresenter.isQuotedTextText() ||
+            if (action == Mode.COMPOSE || quotedMessagePresenter.isQuotedTextText() ||
                     !quotedMessagePresenter.includeQuotedText()) {
                 // If the message format is set to "AUTO" we use text/plain whenever possible. That
                 // is, when composing new messages and replying to or forwarding text/plain
@@ -2470,7 +2469,7 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
-    public void loadLocalMessageForDisplay(MessageViewInfo messageViewInfo, Action action) {
+    public void loadLocalMessageForDisplay(MessageViewInfo messageViewInfo, Mode action) {
         if (isDraftInitializationPending() &&
                 (messageViewInfo.isMessageIncomplete || !messageViewInfo.hasDecodedDraftAttachmentList)) {
             failInitialDraftLoad();
@@ -2532,7 +2531,7 @@ public class MessageCompose extends BaseActivity implements
             // here a second time. The draft is already in the editor, and loadLocalMessageForDisplay() would add it
             // once more as quoted text. So only the attachments that just arrived are picked up.
             boolean initializingEditor = !relatedMessageProcessed;
-            if (relatedMessageProcessed && action == Action.EDIT_DRAFT) {
+            if (relatedMessageProcessed && action == Mode.EDIT_DRAFT) {
                 if (!messageViewInfo.hasDecodedDraftAttachmentList) {
                     attachmentPresenter.onCompleteMessageDownloadFailed();
                     return;
@@ -2867,24 +2866,4 @@ public class MessageCompose extends BaseActivity implements
             }
         }
     };
-
-    public enum Action {
-        COMPOSE(R.string.compose_title_compose),
-        REPLY(R.string.compose_title_reply),
-        REPLY_ALL(R.string.compose_title_reply_all),
-        FORWARD(R.string.compose_title_forward),
-        FORWARD_AS_ATTACHMENT(R.string.compose_title_forward_as_attachment),
-        EDIT_DRAFT(R.string.compose_title_compose);
-
-        private final int titleResource;
-
-        Action(@StringRes int titleResource) {
-            this.titleResource = titleResource;
-        }
-
-        @StringRes
-        public int getTitleResource() {
-            return titleResource;
-        }
-    }
 }
