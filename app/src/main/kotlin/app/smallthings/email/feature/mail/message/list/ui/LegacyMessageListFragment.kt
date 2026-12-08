@@ -1203,13 +1203,12 @@ open class LegacyMessageListFragment :
         changeSort(nextSortType)
     }
 
-    private fun onDelete(items: List<MessageListItem>, count: Int) {
+    private fun onDelete(items: List<MessageListItem>) {
         val pending = PendingMessageAction(
             items.map { it.messageReference }, showingThreadedList, items.map { it.databaseId }, items.map { it.uidValidity },
         )
         if (interactionSettings.isConfirmDelete) {
-            activeMessages = pending
-            showDialog(R.id.dialog_confirm_delete, count)
+            confirmMessageAction(R.id.dialog_confirm_delete, items, pending)
         } else {
             stagePendingDelete(pending)
         }
@@ -1264,6 +1263,17 @@ open class LegacyMessageListFragment :
             if (!isSingleFolderMode) return false
             return currentFolder!!.databaseId == account!!.trashFolderId
         }
+
+    private fun confirmMessageAction(dialogId: Int, items: List<MessageListItem>, pending: PendingMessageAction) {
+        val ids = items.mapTo(mutableSetOf()) {
+            if (adapter.getPosition(it) == null) return
+            it.uniqueId
+        }
+        val count = if (ids == adapter.selected) adapter.selectedCount else adapter.selectionOf(ids).messageCount
+        if (count == 0) return
+        activeMessages = pending
+        showDialog(dialogId, count)
+    }
 
     private fun showDialog(dialogId: Int, selectionCount: Int = 1) {
         val dialogFragment = when (dialogId) {
@@ -1817,11 +1827,10 @@ open class LegacyMessageListFragment :
             .toMap()
     }
 
-    private fun onSpam(messages: List<MessageReference>, count: Int) {
+    private fun onSpam(items: List<MessageListItem>) {
+        val messages = items.map { it.messageReference }
         if (interactionSettings.isConfirmSpam) {
-            // remember the message selection for #onCreateDialog(int)
-            activeMessages = PendingMessageAction(messages, showingThreadedList)
-            showDialog(R.id.dialog_confirm_spam, count)
+            confirmMessageAction(R.id.dialog_confirm_spam, items, PendingMessageAction(messages, showingThreadedList))
         } else {
             onSpamConfirmed(messages)
         }
@@ -2076,12 +2085,9 @@ open class LegacyMessageListFragment :
             return bound.takeIf { adapter.getPosition(it) != null }
         }
 
-    private val selectedMessagesCount
-        get() = adapter.selectedCount
-
     fun onDelete() {
         selectedMessageListItem?.let { message ->
-            onDelete(listOf(message), selectedMessagesCount)
+            onDelete(listOf(message))
         }
     }
 
@@ -2503,11 +2509,11 @@ open class LegacyMessageListFragment :
                 }
 
                 SwipeAction.Delete -> {
-                    onDelete(listOf(item), item.threadCount)
+                    onDelete(listOf(item))
                 }
 
                 SwipeAction.Spam -> {
-                    onSpam(listOf(item.messageReference), item.threadCount)
+                    onSpam(listOf(item))
                 }
 
                 SwipeAction.Move -> {
@@ -2783,14 +2789,14 @@ open class LegacyMessageListFragment :
                     plainTarget = rows.single().messageReference
                     clearPressedDocument()
                 }
-                InboxSelection.Action.Delete -> onDelete(rows, selectedMessagesCount)
+                InboxSelection.Action.Delete -> onDelete(rows)
                 InboxSelection.Action.Read -> setFlagForSelected(rows, Flag.SEEN, true)
                 InboxSelection.Action.Unread -> setFlagForSelected(rows, Flag.SEEN, false)
                 InboxSelection.Action.Flag -> setFlagForSelected(rows, Flag.FLAGGED, true)
                 InboxSelection.Action.Unflag -> setFlagForSelected(rows, Flag.FLAGGED, false)
                 InboxSelection.Action.SelectAll -> selectAll()
                 InboxSelection.Action.Archive -> onArchive(references())
-                InboxSelection.Action.Spam -> onSpam(references(), selectedMessagesCount)
+                InboxSelection.Action.Spam -> onSpam(rows)
                 InboxSelection.Action.Move -> onMove(references())
                 InboxSelection.Action.Copy -> onCopy(references())
                 InboxSelection.Action.Drafts -> onMoveToDraftsFolder(references())

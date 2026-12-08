@@ -374,11 +374,13 @@ class MessageListAdapter internal constructor(
         publishSelection(InboxSelection.membership(change, grouped, grouped, candidates, selected, id, find = ::getItemById))
     }
 
-    fun selectAll() {
+    fun selectAll() = publishSelection(selectionOf(messagePositions.idsForSelection(rows)))
+
+    internal fun selectionOf(ids: Set<Long>): InboxSelection.Membership {
         val grouped = committedThreading == true
-        publishSelection(InboxSelection.membership(
-            InboxSelection.Change.All, grouped, grouped, messagePositions.idsForSelection(rows), selected, find = ::getItemById,
-        ))
+        return InboxSelection.membership(
+            InboxSelection.Change.All, grouped, grouped, ids, emptySet(), find = ::getItemById,
+        )
     }
 
     fun clearSelected() = publishSelection(InboxSelection.Membership())

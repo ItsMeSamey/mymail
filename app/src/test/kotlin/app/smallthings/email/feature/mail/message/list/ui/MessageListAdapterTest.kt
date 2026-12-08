@@ -643,6 +643,23 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun prospectiveActionUsesCommittedRowsWithoutChangingContextualSelection() = runTest {
+        val adapter = createAdapter()
+        val target = createMessageListItem(uniqueId = 8, messageUid = "target").copy(threadCount = 0)
+        val other = createMessageListItem(uniqueId = 9, messageUid = "other").copy(threadCount = 5)
+        val ids = setOf(target.uniqueId)
+        val flat = listOf(target, other).map { MessageListViewItem.Message(it) }
+        adapter.submitMessages(flat, Dispatchers.Unconfined, threaded = false)
+        assertThat(adapter.selectionOf(ids).messageCount).isEqualTo(1)
+        val grouped = listOf(target.copy(threadCount = 7), other).map { MessageListViewItem.Message(it) }
+        adapter.submitMessages(grouped, Dispatchers.Unconfined, threaded = true)
+        adapter.selectMessage(other)
+        assertThat(adapter.selectionOf(ids).messageCount).isEqualTo(7)
+        assertThat(adapter.selectedCount).isEqualTo(5)
+        assertThat(adapter.selectedMessages).isEqualTo(listOf(other))
+    }
+
+    @Test
     fun selectedThreadCountUpdatesWhenTheListRefreshes() {
         val adapter = createAdapter()
         val item = createMessageListItem(uniqueId = 8, threadCount = 2)
