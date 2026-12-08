@@ -29,8 +29,13 @@ const ANCESTORS: &CStr = c"CREATE TABLE thread_ancestors(
     draft_id INTEGER PRIMARY KEY, ancestors TEXT NOT NULL CHECK(typeof(ancestors)='text' AND length(CAST(ancestors AS BLOB))<=985)
 )";
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Schema { Plain, Threaded, WithReferences }
+// User-entered Reply-To is independent of the original message's threading headers.
+const REPLY_TO: &CStr = c"CREATE TABLE user_reply_to(
+    draft_id INTEGER PRIMARY KEY, value TEXT NOT NULL CHECK(typeof(value)='text' AND length(CAST(value AS BLOB))>0)
+)";
+
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Schema { Plain, Threaded, WithReferences, WithReplyTo }
 
 pub(crate) struct DraftRecord {
     pub key: DraftKey,
@@ -61,13 +66,15 @@ fn verified(db: &Db) -> Result<Schema> {
         1 => Schema::Plain,
         2 => Schema::Threaded,
         3 => Schema::WithReferences,
+        4 => Schema::WithReplyTo,
         _ => return Err(UNKNOWN.into()),
     };
     // No unexpected triggers or views may participate in a draft operation.
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name COLLATE BINARY")?;
     for sql in [TABLE, ORDER].into_iter()
-        .chain((schema == Schema::WithReferences).then_some(ANCESTORS))
-        .chain((schema != Schema::Plain).then_some(THREADS)) {
+        .chain((schema >= Schema::WithReferences).then_some(ANCESTORS))
+        .chain((schema != Schema::Plain).then_some(THREADS))
+        .chain((schema == Schema::WithReplyTo).then_some(REPLY_TO)) {
         if !q.row()? || !q.key_order(0, sql.to_bytes())?.is_eq() {
             return Err(UNKNOWN.into());
         }
@@ -106,8 +113,15 @@ fn remove_ancestors(db: &Db, id: DraftId) -> Result<()> {
 }
 
 fn remove_thread(db: &Db, schema: Schema, id: DraftId) -> Result<()> {
-    if schema == Schema::WithReferences { remove_ancestors(db, id)?; }
+    if schema >= Schema::WithReferences { remove_ancestors(db, id)?; }
     let q = db.prepare(c"DELETE FROM thread_targets WHERE draft_id=?")?;
+    q.bind_int(1,id.0)?;
+    q.row()?;
+    Ok(())
+}
+
+fn remove_reply_to(db: &Db, id: DraftId) -> Result<()> {
+    let q = db.prepare(c"DELETE FROM user_reply_to WHERE draft_id=?")?;
     q.bind_int(1,id.0)?;
     q.row()?;
     Ok(())
@@ -228,6 +242,23 @@ impl DraftStore {
                 DraftKey { id:DraftId(scalar(db,c"SELECT last_insert_rowid()")?),revision:Revision(1) }
             };
             drop(q);
+            let mut schema = schema;
+            if !fields.reply_to.is_empty() {
+                if schema < Schema::WithReplyTo {
+                    if schema == Schema::Plain { db.exec(THREADS)?; }
+                    if schema < Schema::WithReferences { db.exec(ANCESTORS)?; }
+                    db.exec(REPLY_TO)?;
+                    db.exec(c"PRAGMA user_version=4")?;
+                    schema = Schema::WithReplyTo;
+                }
+                let set = db.prepare(c"INSERT INTO user_reply_to(draft_id,value) VALUES(?1,?2)
+                    ON CONFLICT(draft_id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value")?;
+                set.bind_int(1,key.id.0)?;
+                set.bind_text(2,&fields.reply_to)?;
+                set.row()?;
+            } else if prior.is_some() && schema == Schema::WithReplyTo {
+                remove_reply_to(db,key.id)?;
+            }
             if let Some(target) = &fields.in_reply_to {
                 if schema == Schema::Plain {
                     db.exec(THREADS)?;
@@ -240,7 +271,7 @@ impl DraftStore {
                 set.row()?;
                 drop(set);
                 if let Some(prior_ids) = target.ancestors() {
-                    if schema != Schema::WithReferences {
+                    if schema < Schema::WithReferences {
                         db.exec(ANCESTORS)?;
                         db.exec(c"PRAGMA user_version=3")?;
                     }
@@ -249,7 +280,7 @@ impl DraftStore {
                     set.bind_int(1,key.id.0)?;
                     set.bind_text(2,prior_ids)?;
                     set.row()?;
-                } else if prior.is_some() && schema == Schema::WithReferences {
+                } else if prior.is_some() && schema >= Schema::WithReferences {
                     remove_ancestors(db,key.id)?;
                 }
             } else if prior.is_some() && schema != Schema::Plain {
@@ -266,21 +297,26 @@ impl DraftStore {
             q.bind_int(2,id.0)?;
             if !q.row()? { return Err(CONFLICT.into()); }
             let in_reply_to = if schema != Schema::Plain {
-                let target = db.prepare(if schema == Schema::WithReferences {
+                let target = db.prepare(if schema >= Schema::WithReferences {
                     c"SELECT t.message_id,a.draft_id IS NOT NULL,a.ancestors FROM thread_targets t
                         LEFT JOIN thread_ancestors a USING(draft_id) WHERE t.draft_id=?"
                 } else { c"SELECT message_id FROM thread_targets WHERE draft_id=?" })?;
                 target.bind_int(1,id.0)?;
                 if target.row()? {
-                    let ancestors = if schema == Schema::WithReferences && target.integer(1) != 0 {
+                    let ancestors = if schema >= Schema::WithReferences && target.integer(1) != 0 {
                         Some(string(&target,2)?)
                     } else { None };
                     Some(ReplyTarget::from_stored(string(&target,0)?, ancestors)
                         .ok_or("Unreadable reply target in this draft.")?)
                 } else { None }
             } else { None };
+            let reply_to = if schema == Schema::WithReplyTo {
+                let address = db.prepare(c"SELECT value FROM user_reply_to WHERE draft_id=?")?;
+                address.bind_int(1,id.0)?;
+                if address.row()? { string(&address,0)? } else { String::new() }
+            } else { String::new() };
             Ok(DraftRecord { key:DraftKey { id, revision:Revision(q.integer(0)) }, autosaved:q.integer(6)!=0, fields:DraftFields {
-                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,in_reply_to,
+                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,in_reply_to,reply_to,
             } })
         })
     }
@@ -310,6 +346,7 @@ impl DraftStore {
             q.row()?;
             changed_one(db)?;
             if schema != Schema::Plain { remove_thread(db,schema,key.id)?; }
+            if schema == Schema::WithReplyTo { remove_reply_to(db,key.id)?; }
             Ok(())
         })
     }
@@ -358,6 +395,60 @@ mod tests {
     fn direct(ancestry: &str) -> DraftFields {
         let parent = mail_backend::draft::ReplyId::from_message_id("<p@id>").unwrap();
         DraftFields { in_reply_to: Some(ReplyTarget::direct(parent,ancestry)), ..Default::default() }
+    }
+
+    #[test]
+    fn reply_to_round_trips_partial_input_without_changing_threads_or_other_profiles() {
+        for version in 1..=3 {
+            let fixture = Fixture::new();
+            let path = fixture.path();
+            let store = DraftStore::open(&path).unwrap();
+            let original = match version {
+                1 => DraftFields::default(),
+                2 => mail_backend::draft::mailto::parse("mailto:?in-reply-to=%3Cp%40id%3E").unwrap(),
+                _ => direct("<root@id>"),
+            };
+            let old = store.save(b"one",None,&original,false).unwrap();
+            let other = store.save(b"other",None,&original,false).unwrap();
+            assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),version);
+            let mut fields = store.load(b"one",old.id).unwrap().fields;
+            assert!(fields.reply_to.is_empty());
+            fields.reply_to = " 名字 <unfinished+☃@".into();
+            assert!(store.save(b"other",Some(old),&fields,true).is_err());
+            assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),version);
+            let saved = store.save(b"one",Some(old),&fields,true).unwrap();
+            drop(store);
+            let store = DraftStore::open(&path).unwrap();
+            assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),4);
+            assert_eq!(store.load(b"one",saved.id).unwrap().fields,fields);
+            assert_eq!(store.load(b"other",other.id).unwrap().fields,original);
+            assert!(store.save(b"one",Some(old),&original,false).is_err());
+            let copy = store.save(b"one",None,&fields,false).unwrap();
+            store.save(b"one",Some(saved),&original,false).unwrap();
+            assert_eq!(store.load(b"one",saved.id).unwrap().fields,original);
+            assert_eq!(store.load(b"one",copy.id).unwrap().fields,fields);
+            store.discard(b"one",copy,true).unwrap();
+            assert_eq!(scalar(&store.0,c"SELECT count(*) FROM user_reply_to").unwrap(),0);
+        }
+    }
+
+    #[test]
+    fn failed_reply_to_upgrade_preserves_previous_revision_and_schema() {
+        let f = Fixture::new();
+        let store = DraftStore::open(&f.path()).unwrap();
+        let old = direct("<root@id>");
+        let key = store.save(b"one",None,&old,false).unwrap();
+        let pages = scalar(&store.0,c"PRAGMA page_count").unwrap();
+        let limit = std::ffi::CString::new(format!("PRAGMA max_page_count={pages}")).unwrap();
+        assert_eq!(scalar(&store.0,&limit).unwrap(),pages);
+        let mut changed = old.clone();
+        changed.reply_to = "partial@".into();
+        assert!(store.save(b"one",Some(key),&changed,true).is_err());
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),3);
+        let restored = store.load(b"one",key.id).unwrap();
+        assert_eq!(restored.key,key);
+        assert_eq!(restored.fields,old);
+        assert!(!restored.autosaved);
     }
 
     #[test]

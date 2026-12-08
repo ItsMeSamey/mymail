@@ -34,6 +34,9 @@ STYLE DS_SHELLFONT | DS_MODALFRAME | DS_CENTER | WS_POPUP | WS_CAPTION | WS_SYSM
 CAPTION "Local draft"
 FONT 9, "MS Shell Dlg 2"
 BEGIN
+    LTEXT           "Repl&y to", 218, 7, 10, 36, 11
+    EDITTEXT        205, 46, 7, 205, 14, ES_AUTOHSCROLL
+    CHECKBOX        "&Expand", 219, 255, 7, 18, 14
     LTEXT           "&To", 217, 7, 10, 36, 11
     EDITTEXT        200, 46, 7, 205, 14, ES_AUTOHSCROLL
     PUSHBUTTON      "&Cc / Bcc", 210, 255, 7, 18, 14

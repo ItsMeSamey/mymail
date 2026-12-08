@@ -50,6 +50,8 @@ unsafe extern "system" fn exercise(window: Hwnd, msg: u32, wp: usize, lp: isize)
         // stale pre-change prompt snapshot without inventing a translation.
         next.draft[L::SaveFailed.index()] = CURRENT_SAVE_ERROR;
         edit.relabel(window, next);
+        SendMessageW(GetDlgItem(window, REPLY_MORE as i32), 0xf5, 0, 0);
+        caption(window, REPLY_TO, "pending-reply@");
         caption(window, 203, "Uncommitted subject");
         for step in 0..3 {
             if step == 1 {
@@ -59,6 +61,7 @@ unsafe extern "system" fn exercise(window: Hwnd, msg: u32, wp: usize, lp: isize)
             }
             if edit.busy.get() { break; } // EndDialog was accepted.
             if edit.session.borrow().is_dirty() && read_text(window, 203).as_deref() == Ok("Uncommitted subject")
+                && reply_shown(window) && read_text(window, REPLY_TO).as_deref() == Ok("pending-reply@")
                 && read_text(window, STATUS).as_deref() == Ok(edit.labels.get().get(L::RetrySave))
             {
                 RETAINED.set(RETAINED.get() + 1);

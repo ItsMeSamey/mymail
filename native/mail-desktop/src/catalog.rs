@@ -14,6 +14,7 @@ pub(crate) enum StockLabel {
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
     ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
     DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview, ShowCorrespondentNames,
+    ComposerReplyTo, ExpandReplyTo,
 }
 
 impl StockLabel {
@@ -154,6 +155,14 @@ mod tests {
         assert_eq!(ComposeMessageTo.label(ids), "Rédiger un courriel pour");
         assert_eq!(ComposeMessageTo.label(&["hr"]), "Compose message to");
         assert_eq!(ComposeMessageTo.label(&["en", "fr"]), "Compose message to");
+    }
+
+    #[test]
+    fn outbound_reply_to_and_disclosure_fall_back_independently() {
+        use super::StockLabel::{ComposerReplyTo, ExpandReplyTo};
+        assert_eq!((ComposerReplyTo.label(&[]), ExpandReplyTo.label(&[])), ("Reply to", "Expand"));
+        let ids = &["pt", "fr"];
+        assert_eq!((ComposerReplyTo.label(ids), ExpandReplyTo.label(ids)), ("Répondre à", "Expandir"));
     }
 
     #[test]

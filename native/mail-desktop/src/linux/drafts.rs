@@ -37,6 +37,9 @@ unsafe extern "C" {
     fn gtk_accelerator_get_default_mod_mask() -> u32;
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
     fn gdk_event_get_state(event: Widget, state: *mut u32) -> i32;
+    fn gtk_expander_new(label: *const c_char) -> Widget;
+    fn gtk_expander_get_expanded(expander: Widget) -> i32;
+    fn gtk_expander_set_expanded(expander: Widget, expanded: i32);
     fn gtk_entry_new() -> Widget;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
@@ -76,12 +79,15 @@ unsafe extern "C" {
 // normal close checkpoint shorter bursts; uninterrupted typing requests a
 // checkpoint after this many GTK changes, independent of wall-clock time.
 const EDIT_BATCH: u8 = 32;
-const FIELDS: [Field; 5] = [
+const REPLY_TO: usize = 5;
+const ENTRIES: [usize; 5] = [0, 1, 2, 3, REPLY_TO];
+const FIELDS: [Field; 6] = [
     Field::To,
     Field::Cc,
     Field::Bcc,
     Field::Subject,
     Field::Body,
+    Field::ReplyTo,
 ];
 
 fn label(key: L) -> &'static CStr {
@@ -329,7 +335,8 @@ struct Editor {
     chooser: Widget,
     confirm: Widget,
     status: Widget,
-    inputs: [Widget; 5],
+    inputs: [Widget; FIELDS.len()],
+    reply_to_disclosure: Widget,
     more_recipients: Widget,
     buffer: Widget,
     list: Widget,
@@ -422,12 +429,27 @@ impl Editor {
             gtk_entry_new(),
             gtk_entry_new(),
             gtk_text_view_new(),
+            gtk_entry_new(),
         ];
+        // Android places the optional outbound Reply-To before To. Use one
+        // labelled native disclosure; its entry shares the line when revealed.
+        let reply_to_label = cstring(crate::catalog::StockLabel::ComposerReplyTo.label(catalogs()));
+        let reply_to_disclosure = gtk_expander_new(reply_to_label.as_ptr());
+        let reply_to = inputs[REPLY_TO];
+        accessible_name(reply_to, &reply_to_label);
+        let (disclosure_ax, field_ax) = (gtk_widget_get_accessible(reply_to_disclosure), gtk_widget_get_accessible(reply_to));
+        atk_object_add_relationship(disclosure_ax, atk_relation_type_for_name(c"controller-for".as_ptr()), field_ax);
+        atk_object_add_relationship(field_ax, atk_relation_type_for_name(c"controlled-by".as_ptr()), disclosure_ax);
+        gtk_widget_set_no_show_all(reply_to, 1);
+        let reply_row = gtk_box_new(0, 8);
+        gtk_box_pack_start(reply_row, reply_to_disclosure, 0, 0, 0);
+        gtk_box_pack_start(reply_row, reply_to, 1, 1, 0);
+        gtk_box_pack_start(form, reply_row, 0, 1, 0);
         let more_recipients = recipient_expander(window);
         gtk_widget_show_all(more_recipients);
         gtk_widget_set_no_show_all(more_recipients, 1);
-        for ((input, key), shortcut) in inputs
-            .into_iter()
+        for ((input, key), shortcut) in inputs[..REPLY_TO]
+            .iter().copied()
             .zip([L::To, L::Cc, L::Bcc, L::Subject, L::Message])
             .zip(['t', 'c', 'b', 'u', 'm'])
         {
@@ -499,6 +521,7 @@ impl Editor {
             confirm,
             status,
             inputs,
+            reply_to_disclosure,
             more_recipients,
             buffer,
             list,
@@ -529,7 +552,8 @@ impl Editor {
         for w in [browse, save, discard, open, back, keep, yes, copy, abandon, more_recipients] {
             connect(w, c"clicked", clicked as *const (), data);
         }
-        for w in [inputs[0], inputs[1], inputs[2], inputs[3], buffer] {
+        connect(reply_to_disclosure, c"notify::expanded", reply_to_toggled as *const (), data);
+        for w in [inputs[0], inputs[1], inputs[2], inputs[3], buffer, reply_to] {
             connect(w, c"changed", changed as *const (), data);
         }
         for w in inputs {
@@ -561,6 +585,16 @@ impl Editor {
     fn initial_input(&self, session: &DraftSession) -> Widget {
         let field = session.focus();
         self.inputs[FIELDS.iter().position(|&f| f == field).unwrap_or(0)]
+    }
+
+    unsafe fn show_reply_to(&self, show: bool) {
+        let was_binding = self.binding.replace(true);
+        gtk_expander_set_expanded(self.reply_to_disclosure, i32::from(show));
+        let field = self.inputs[REPLY_TO];
+        gtk_editable_set_editable(field, i32::from(show));
+        gtk_widget_set_sensitive(field, i32::from(show));
+        gtk_widget_set_visible(field, i32::from(show));
+        self.binding.set(was_binding);
     }
 
     unsafe fn show_recipient_fields(&self, fields: &RecipientFields, focus: Option<Widget>) {
@@ -732,9 +766,10 @@ impl Editor {
         // GTK can truncate a stored entry. Until every entry round-trips,
         // leave the body (including its caret), recipient rows and title alone.
         self.binding.set(true);
-        let mut selection = [(0i32, 0i32); 4];
-        for (i, field) in FIELDS[..4].iter().copied().enumerate() {
-            let entry = self.inputs[i];
+        let mut selection = [(0i32, 0i32); ENTRIES.len()];
+        for (i, index) in ENTRIES.into_iter().enumerate() {
+            let field = FIELDS[index];
+            let entry = self.inputs[index];
             if previous.is_some() {
                 let (anchor, cursor) = &mut selection[i];
                 g_object_get(entry, c"selection-bound".as_ptr(), anchor as *mut i32,
@@ -746,9 +781,9 @@ impl Editor {
                 if let Some(old) = previous {
                     // Restore only the affected entries from the still-owned
                     // original session, without copying a second draft body.
-                    for ((j, old_field), &(anchor, cursor)) in FIELDS[..=i].iter().enumerate().zip(&selection) {
+                    for (&j, &(anchor, cursor)) in ENTRIES[..=i].iter().zip(&selection) {
                         let input = self.inputs[j];
-                        gtk_entry_set_text(input, cstring(old.fields().get(*old_field)).as_ptr());
+                        gtk_entry_set_text(input, cstring(old.fields().get(FIELDS[j])).as_ptr());
                         gtk_editable_select_region(input, anchor, cursor);
                     }
                 }
@@ -759,6 +794,7 @@ impl Editor {
         let data = if body_len == 0 { c"".as_ptr() } else { fields.body.as_ptr().cast() };
         gtk_text_buffer_set_text(self.buffer, data, body_len);
         gtk_window_set_title(self.window, cstring(session.title().label(catalogs())).as_ptr());
+        self.show_reply_to(!fields.reply_to.is_empty());
         self.show_recipient_fields(session.recipient_fields(), None);
         super::reader_text::start_cursor(self.buffer);
         self.binding.set(false);
@@ -940,12 +976,34 @@ unsafe extern "C" fn activation(window: Widget, _: Widget, data: Widget) {
         (&*data.cast::<Editor>()).checkpoint();
     }
 }
+unsafe extern "C" fn reply_to_toggled(disclosure: Widget, _: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    if e.binding.get() || !e.alive.load(Ordering::Acquire) { return; }
+    let field = e.inputs[REPLY_TO];
+    let show = gtk_expander_get_expanded(disclosure) != 0;
+    let was_shown = gtk_widget_get_visible(field) != 0;
+    if show == was_shown { return; }
+    // No hidden AT edit, silent deletion, or folding away partial input.
+    if e.screen.get() != Page::Edit || gtk_widget_get_mapped(disclosure) == 0
+        || gtk_widget_is_sensitive(disclosure) == 0 || (!show && *gtk_entry_get_text(field) != 0) {
+        e.show_reply_to(was_shown);
+        return;
+    }
+    let was_focused = gtk_window_get_focus(e.window) == field;
+    e.show_reply_to(show);
+    if show { gtk_widget_grab_focus(field); }
+    else if was_focused && gtk_window_get_focus(e.window).is_null() { gtk_widget_grab_focus(disclosure); }
+}
+
 unsafe extern "C" fn recipient_focus(window: Widget, focus: Widget, data: Widget) {
     let e = &*data.cast::<Editor>();
     if e.screen.get() == Page::Edit && !e.binding.get() && gtk_window_get_focus(window) == focus
         && (focus == e.inputs[3] || focus == e.inputs[4])
     {
         e.recipient_event(RecipientEvent::Leave);
+        if gtk_expander_get_expanded(e.reply_to_disclosure) != 0 && *gtk_entry_get_text(e.inputs[REPLY_TO]) == 0 {
+            e.show_reply_to(false);
+        }
     }
 }
 unsafe extern "C" fn autosave(data: Widget) -> i32 {
@@ -1062,11 +1120,16 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
             to: "must-not-leak@example.invalid".into(), cc: "é".repeat(70_000), subject: "Oversized Cc".into(),
             body: "Rejected body".into(), ..DraftFields::default()
         });
+        let mut bad_reply_to = DraftSession::unsaved(DraftFields {
+            to: "rejected@example.invalid".into(), subject: "Must be rolled back".into(),
+            reply_to: "界".repeat(70_000), ..DraftFields::default()
+        });
         let mut good = DraftSession::unsaved(DraftFields {
             to: "one@example.invalid".into(), subject: "Re: Notes".into(), body: "Draft text\n> Older text".into(),
             ..DraftFields::default()
         });
         db.persist(&mut bad, SaveKind::Explicit).unwrap();
+        db.persist(&mut bad_reply_to, SaveKind::Explicit).unwrap();
         db.persist(&mut good, SaveKind::Explicit).unwrap();
         let bad_id = bad.key().unwrap().id;
         let id = good.key().unwrap().id;
@@ -1110,6 +1173,13 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         g_free(body.cast());
         assert_eq!(editor.edits.get(), 0);
         assert_eq!(db.resume(bad_id).unwrap().fields().cc, bad.fields().cc);
+        open(bad_reply_to.key().unwrap().id); // Last single-line field is refused after To and Subject fit.
+        assert!(editor.screen.get() == Page::Choose);
+        assert_editor_title(&editor, crate::catalog::StockLabel::ReplyTitle);
+        assert_eq!(gtk_expander_get_expanded(editor.reply_to_disclosure), 0);
+        assert!(ENTRIES.into_iter().all(|i| *gtk_entry_get_text(editor.inputs[i]) == 0));
+        assert_eq!(editor.edits.get(), 0);
+        assert_eq!(db.resume(bad_reply_to.key().unwrap().id).unwrap().fields().reply_to, bad_reply_to.fields().reply_to);
         open(id);
         assert_editor_title(&editor, crate::catalog::StockLabel::ComposeTitle);
         assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
@@ -1304,6 +1374,9 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             let session = editor.session.borrow();
             let session = session.as_ref().unwrap();
             assert!(session.key().is_none());
+            // The received Reply-To routes the draft's To; it is not our outgoing Reply-To.
+            assert!(session.fields().reply_to.is_empty());
+            assert_eq!(gtk_widget_get_mapped(editor.inputs[REPLY_TO]), 0);
             assert_eq!(session.fields().subject, "Re: Fixture subject");
             assert_eq!(session.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@gtk>");
             assert_eq!(session.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@gtk>"));
@@ -1416,6 +1489,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         fn gtk_window_mnemonic_activate(window: Widget, keyval: u32, modifiers: u32) -> i32;
         fn gtk_window_close(window: Widget);
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+        fn atk_action_do_action(action: Widget, index: i32) -> i32;
         fn atk_component_grab_focus(component: Widget) -> i32;
         fn atk_editable_text_set_text_contents(edit: Widget, contents: *const c_char);
     }
@@ -1481,6 +1555,27 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let e = current(&host);
         let to = c"\"West, team\" <one@example.invalid>, two@example.invalid";
         assert_recipients(&e, false, false);
+        let disclosure = e.reply_to_disclosure;
+        let field = e.inputs[REPLY_TO];
+        let action = gtk_widget_get_accessible(disclosure);
+        let reply_ax = gtk_widget_get_accessible(field);
+        let caption = crate::catalog::StockLabel::ComposerReplyTo.label(catalogs());
+        assert_eq!(CStr::from_ptr(atk_object_get_name(action)).to_str().unwrap(), caption);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(reply_ax)).to_str().unwrap(), caption);
+        assert_eq!(gtk_widget_get_mapped(field), 0);
+        atk_editable_text_set_text_contents(reply_ax, c"hidden@invalid".as_ptr());
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(field)), c"");
+        assert_ne!(atk_action_do_action(action, 0), 0);
+        wait_for(|| gtk_window_get_focus(e.window) == field);
+        gtk_widget_grab_focus(e.inputs[3]);
+        assert_eq!(gtk_widget_get_mapped(field), 0); // blank deliberate transition
+        assert_ne!(atk_action_do_action(action, 0), 0);
+        wait_for(|| gtk_window_get_focus(e.window) == field);
+        let partial_reply = c"Équipe <unfinished@";
+        gtk_entry_set_text(field, partial_reply.as_ptr());
+        gtk_expander_set_expanded(disclosure, 0);
+        assert_ne!(gtk_expander_get_expanded(disclosure), 0);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(field)), partial_reply);
         let more = e.more_recipients;
         assert!(!gtk_button_get_image(more).is_null());
         let visible_label = gtk_button_get_label(more);
@@ -1541,6 +1636,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         reopen(&host);
         let e = current(&host);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[0])), to);
+        assert_ne!(gtk_widget_get_mapped(e.inputs[REPLY_TO]), 0);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[REPLY_TO])), partial_reply);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[1])), c"pending@");
         assert_recipients(&e, true, false);
         assert_eq!(gtk_window_get_focus(e.window), e.inputs[4]);
@@ -1558,6 +1655,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let mut other = db.resume(id).unwrap();
         assert!(other.was_autosaved());
         assert_eq!(other.fields().subject, "Window checkpoint");
+        assert_eq!(other.fields().reply_to, partial_reply.to_str().unwrap());
         assert_eq!(other.fields().cc, "");
         assert_eq!(other.fields().bcc, "unfinished <bcc@");
 

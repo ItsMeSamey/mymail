@@ -208,6 +208,34 @@ mod tests {
     }
 
     #[test]
+    fn reply_to_only_edits_keep_partial_text_through_detached_save_and_resume() {
+        let mut edit = DraftSession::new();
+        let partial = "  Réponses <rép@";
+        edit.set(Field::ReplyTo, partial.into());
+        edit.reset_empty_unsaved();
+        assert!(edit.is_dirty());
+        assert_eq!(edit.focus(), Field::To);
+        assert!(!edit.recipient_fields().cc && !edit.recipient_fields().bcc);
+        assert!(edit.fields().to.is_empty() && edit.fields().in_reply_to.is_none());
+
+        let ticket = edit.save_ticket();
+        let saved = edit.fields().clone();
+        let complete = "  Réponses <rép@example.invalid>  ";
+        edit.set(Field::ReplyTo, complete.into());
+        assert!(edit.acknowledge_saved(ticket, key(19, 1)));
+        assert!(edit.is_dirty());
+        assert_eq!(edit.fields().reply_to, complete);
+        assert!(edit.mark_saved(key(19, 2)));
+        let mut resumed = DraftSession::resume(key(19, 1), saved);
+        assert_eq!(resumed.fields().reply_to, partial);
+        assert_eq!(resumed.focus(), Field::To);
+        resumed.set(Field::ReplyTo, partial.into());
+        assert!(!resumed.is_dirty());
+        resumed.set(Field::ReplyTo, String::new());
+        assert!(resumed.is_dirty() && resumed.fields().is_empty());
+    }
+
+    #[test]
     fn persisted_autosave_disposition_is_independent_of_dirty_text() {
         let mut edit = DraftSession::resume(key(4, 1), DraftFields::default());
         assert!(!edit.was_autosaved());

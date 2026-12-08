@@ -23,7 +23,11 @@ const TO: i32 = 200;
 const MORE: usize = 210;
 const STATUS: i32 = 215;
 const DISCARD: usize = 216;
-const FIELDS: [Field; 5] = [Field::To, Field::Cc, Field::Bcc, Field::Subject, Field::Body];
+const WS_DISABLED: u32 = 0x0800_0000;
+const REPLY_TO: i32 = 205;
+const REPLY_LABEL: i32 = 218;
+const REPLY_MORE: usize = 219;
+const FIELDS: [Field; 6] = [Field::To, Field::Cc, Field::Bcc, Field::Subject, Field::Body, Field::ReplyTo];
 
 #[link(name = "user32")]
 unsafe extern "system" {
@@ -45,6 +49,9 @@ unsafe extern "system" {
 struct Labels {
     draft: [&'static str; L::ALL.len()],
     editor_title: &'static str,
+    reply_to: &'static str,
+    expand: &'static str,
+    rtl: bool,
 }
 
 impl Labels {
@@ -55,7 +62,9 @@ impl Labels {
     }
 
     fn resolve(title: StockLabel, ids: &[&str]) -> Self {
-        Self { draft: L::ALL.map(|key| key.label(ids)), editor_title: title.label(ids) }
+        Self { draft: L::ALL.map(|key| key.label(ids)), editor_title: title.label(ids),
+            reply_to: StockLabel::ComposerReplyTo.label(ids), expand: StockLabel::ExpandReplyTo.label(ids),
+            rtl: super::prefs::rtl() }
     }
 
     fn get(&self, key: L) -> &'static str {
@@ -247,8 +256,9 @@ impl Edit<'_> {
     unsafe fn relabel(&self, w: Hwnd, labels: Labels) {
         let prior = self.labels.replace(labels);
         labels.controls(w, labels.editor_title, EDITOR);
+        reply_captions(w, labels, reply_shown(w));
         self.set_status(w, self.status.get());
-        if label_width(&prior) != label_width(&labels) { recipients(w, self, false); }
+        if label_width(&prior) != label_width(&labels) || prior.rtl != labels.rtl { recipients(w, self, false); }
     }
 }
 
@@ -268,12 +278,26 @@ fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: Labels) ->
     };
     match modal(owner, 4101, edit_proc, &edit) {
         Some(1) => Ok(()),
+        Some(2) => Err(edit.labels.get().get(L::CannotDisplay).into()),
         _ => Err(edit.labels.get().get(L::OpenFailed).into()),
     }
 }
 
 unsafe fn caption(w: Hwnd, id: i32, value: &str) -> bool {
     SetWindowTextW(GetDlgItem(w, id), wide(value).as_ptr()) != 0
+}
+
+// The store holds length-delimited UTF-8; Win32 EDIT accepts NUL-terminated
+// UTF-16. Confirm what was actually mounted before enabling edits/checkpoints.
+unsafe fn load_field(control: Hwnd, text: &str) -> bool {
+    if control == 0 || text.contains('\0') { return false; }
+    let mut utf16 = wide(text);
+    let n = utf16.len() - 1;
+    if n > 0x7fff_fffe || SetWindowTextW(control, utf16.as_ptr()) == 0
+        || SendMessageW(control, 0x0e, 0, 0) != n as isize { return false; } // WM_GETTEXTLENGTH
+    // Reuse the SETTEXT buffer, even for a large body. This check is initial-load only.
+    SendMessageW(control, 0x0d, utf16.len(), utf16.as_mut_ptr() as isize) == n as isize
+        && utf16[..n].iter().copied().eq(text.encode_utf16())
 }
 
 unsafe fn place(w: Hwnd, id: i32, x: i32, y: i32, width: i32, height: i32) {
@@ -286,24 +310,65 @@ unsafe fn place(w: Hwnd, id: i32, x: i32, y: i32, width: i32, height: i32) {
 fn label_width(labels: &Labels) -> i32 {
     // Keep English compact. Long translated field names, including the
     // fallback shortcut suffix, get a wider column in dialog font units.
-    if [L::To, L::Cc, L::Bcc, L::Subject].iter().any(|&k| labels.get(k) != k.label(&[])) {
+    if labels.reply_to != StockLabel::ComposerReplyTo.label(&[]) || [L::To, L::Cc, L::Bcc, L::Subject].iter().any(|&k| labels.get(k) != k.label(&[])) {
         88
     } else {
         36
     }
 }
 
+unsafe fn reply_shown(w: Hwnd) -> bool {
+    GetWindowLongPtrW(GetDlgItem(w, REPLY_TO), -16) as u32 & WS_VISIBLE != 0
+}
+
+unsafe fn reply_captions(w: Hwnd, labels: Labels, shown: bool) {
+    caption(w, REPLY_LABEL, &mnemonic(labels.reply_to, 'y'));
+    caption(w, REPLY_MORE as i32, &mnemonic(if shown { labels.reply_to } else { labels.expand }, 'r'));
+}
+
+// An independent outbound header, never a recipient disclosure event or a From identity.
+unsafe fn show_reply(w: Hwnd, labels: Labels, shown: bool) {
+    let input = GetDlgItem(w, REPLY_TO);
+    let button = GetDlgItem(w, REPLY_MORE as i32);
+    SendMessageW(input, 0x00cf, usize::from(!shown), 0); // EM_SETREADONLY
+    ShowWindow(input, if shown { SW_SHOW } else { SW_HIDE });
+    EnableWindow(input, i32::from(shown));
+    SendMessageW(button, 0xf1, usize::from(shown), 0); // BM_SETCHECK, native accessible toggle state
+    EnableWindow(button, i32::from(SendMessageW(input, 0x0e, 0, 0) == 0));
+    reply_captions(w, labels, shown);
+}
+
 // A locale-only relayout moves bounds; it must not change edit visibility,
 // read-only state, selection, focus or an active composition.
 unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
-    let label_width = label_width(&e.labels.get());
+    // Map the current client into template font units. This is a modal-frame dialog;
+    // a DPI/size change must move the retained controls, never recreate the edits.
+    let mut unit = Rect { right: 4, bottom: 8, ..Default::default() };
+    let mut client = Rect::default();
+    if MapDialogRect(w, &mut unit) == 0 || GetClientRect(w, &mut client) == 0
+        || unit.right <= 0 || unit.bottom <= 0 { return; }
+    let width = (client.right * 4 + unit.right / 2) / unit.right;
+    let height = (client.bottom * 8 + unit.bottom / 2) / unit.bottom;
+    let labels = e.labels.get();
+    let mirror = labels.rtl != (GetWindowLongPtrW(w, -20) as u32 & 0x0040_0000 != 0);
+    let at = |id, x: i32, y: i32, dx: i32, dy: i32| {
+        let (x, y) = (x.clamp(0, width), y.clamp(0, height));
+        let (dx, dy) = (dx.clamp(0, width-x), dy.clamp(0, height-y));
+        place(w, id, if mirror { width-x-dx } else { x }, y, dx, dy);
+    };
+    let right = width - 7;
+    let label_width = label_width(&labels).min((right / 3).max(0));
     let input_x = 10 + label_width;
-    place(w, 217, 7, 10, label_width, 11);
+    let shown = reply_shown(w);
+    at(REPLY_LABEL, 7, 10, label_width, 11);
+    at(REPLY_MORE as i32, if shown { right - 18 } else { input_x }, 7, 18, 14);
+    if shown { at(REPLY_TO, input_x, 7, right - 22 - input_x, 14); }
+    at(217, 7, 28, label_width, 11);
     let (cc, bcc) = {
         let s = e.session.borrow();
         (s.recipient_fields().cc, s.recipient_fields().bcc)
     };
-    let mut y = 25;
+    let mut y = 43;
     for (visible, label, edit) in [(cc, 211, 201), (bcc, 212, 202)] {
         if disclosure_changed {
             SendMessageW(GetDlgItem(w, edit), 0x00cf, usize::from(!visible), 0); // EM_SETREADONLY
@@ -314,8 +379,8 @@ unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
             }
         }
         if visible {
-            place(w, label, 7, y + 3, label_width, 11);
-            place(w, edit, input_x, y, 273 - input_x, 14);
+            at(label, 7, y + 3, label_width, 11);
+            at(edit, input_x, y, right - input_x, 14);
             y += 18;
         }
     }
@@ -324,11 +389,18 @@ unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
         EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
         ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
     }
-    place(w, TO, input_x, 7, (if all { 273 } else { 251 }) - input_x, 14);
-    place(w, 213, 7, y + 3, label_width, 11);
-    place(w, 203, input_x, y, 273 - input_x, 14);
-    place(w, 214, 7, y + 19, 266, 11);
-    place(w, 204, 7, y + 31, 266, 136 - y);
+    at(TO, input_x, 25, right - (if all { 0 } else { 22 }) - input_x, 14);
+    at(MORE as i32, right - 18, 25, 18, 14);
+    at(213, 7, y + 3, label_width, 11);
+    at(203, input_x, y, right - input_x, 14);
+    at(214, 7, y + 19, right - 7, 11);
+    at(204, 7, y + 31, right - 7, height - 72 - y);
+    at(STATUS, 7, height - 37, right - 7, 10);
+    let third = ((right - 17) / 3).max(0);
+    let (save, close) = (62.min(third), 52.min(third));
+    at(DISCARD as i32, 7, height - 22, 58.min(third), 15);
+    at(OK as i32, right - close - 5 - save, height - 22, save, 15);
+    at(CANCEL as i32, right - close, height - 22, close, 15);
 }
 
 unsafe fn read_text(w: Hwnd, id: i32) -> Result<String> {
@@ -368,7 +440,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
     if let Some(result) = paint(w, msg, wp, &e.colors) {
         return result;
     }
-    if msg == 0x4e && wp == MORE && disclosure::draw(w, lp, e.colors.get().high_contrast) { // WM_NOTIFY
+    if msg == 0x4e && matches!(wp, MORE | REPLY_MORE) && disclosure::draw(w, lp, e.colors.get().high_contrast) { // WM_NOTIFY
         SetWindowLongPtrW(w, 0, 4); // DWLP_MSGRESULT = CDRF_SKIPDEFAULT
         return 1;
     }
@@ -394,7 +466,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             } else {
                 raw
             };
-            if !caption(w, id, text) {
+            if !load_field(GetDlgItem(w, id), text) {
                 EndDialog(w, 2);
                 return 1;
             }
@@ -404,7 +476,9 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             Field::Body => 204,
             _ => TO,
         };
+        let reply = !s.fields().get(Field::ReplyTo).is_empty();
         drop(s);
+        show_reply(w, labels, reply);
         recipients(w, e, true);
         SetFocus(GetDlgItem(w, focus));
         if focus == 204 { SendMessageW(GetDlgItem(w, focus), 0xb1, 0, 0); }
@@ -417,15 +491,35 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
         return 0;
     }
     let mut ending = false;
-    let is_field = (200..205).contains(&id);
+    let is_field = (TO as usize..TO as usize + FIELDS.len()).contains(&id);
     let result = match msg {
+        WM_SIZE => { recipients(w, e, false); 1 }
         WM_COMMAND if is_field && notification == 0x300 => {
             // EN_CHANGE
+            if id == REPLY_TO as usize {
+                let blank = SendMessageW(GetDlgItem(w, REPLY_TO), 0x0e, 0, 0) == 0;
+                let button = GetDlgItem(w, REPLY_MORE as i32);
+                if !blank && !reply_shown(w) {
+                    show_reply(w, e.labels.get(), true);
+                    recipients(w, e, false);
+                } else if (GetWindowLongPtrW(button, -16) as u32 & WS_DISABLED == 0) != blank {
+                    EnableWindow(button, i32::from(blank));
+                }
+            }
             let first = e.changed.get() == 0;
             e.changed.set(e.changed.get() | (1 << (id - 200)));
             if first {
                 e.set_status(w, Some(L::UnsavedChanges));
             }
+            1
+        }
+        WM_COMMAND if id == REPLY_MORE && notification == 0 && lp != 0
+            && lp == GetDlgItem(w, REPLY_MORE as i32)
+            && SendMessageW(GetDlgItem(w, REPLY_TO), 0x0e, 0, 0) == 0 => {
+            let open = !reply_shown(w);
+            show_reply(w, e.labels.get(), open);
+            recipients(w, e, false);
+            SetFocus(if open { GetDlgItem(w, REPLY_TO) } else { lp });
             1
         }
         WM_COMMAND if id == MORE => {
@@ -444,7 +538,9 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             let has_text = |id| SendMessageW(GetDlgItem(w, id), 0x0e, 0, 0) != 0; // WM_GETTEXTLENGTH
             let (cc, bcc) = (has_text(201), has_text(202));
             let changed = e.session.borrow_mut().update_recipient_fields(RecipientEvent::Leave, cc, bcc);
-            if changed {
+            let hide_reply = reply_shown(w) && !has_text(REPLY_TO);
+            if hide_reply { show_reply(w, e.labels.get(), false); }
+            if changed || hide_reply {
                 recipients(w, e, true);
             }
             1
@@ -568,6 +664,38 @@ mod tests {
         pixels
     }
 
+    // Simulate a detached/limited native edit accepting SETTEXT with only a
+    // prefix (or an equal-length substitution). Drive the real INIT and never
+    // wait for user input even if admission unexpectedly succeeds.
+    unsafe extern "system" fn altered_load(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+        type Subclass = unsafe extern "system" fn(Hwnd, u32, usize, isize, usize, usize) -> isize;
+        #[link(name = "comctl32")]
+        unsafe extern "system" {
+            fn SetWindowSubclass(h: Hwnd, proc: Subclass, id: usize, data: usize) -> i32;
+            fn RemoveWindowSubclass(h: Hwnd, proc: Subclass, id: usize) -> i32;
+            fn DefSubclassProc(h: Hwnd, msg: u32, wp: usize, lp: isize) -> isize;
+        }
+        unsafe extern "system" fn prefix(h: Hwnd, msg: u32, wp: usize, lp: isize, id: usize, _: usize) -> isize {
+            if msg == 0x0c { // WM_SETTEXT
+                RemoveWindowSubclass(h, prefix, id);
+                return DefSubclassProc(h, msg, wp, wide("prefix").as_ptr() as isize);
+            }
+            DefSubclassProc(h, msg, wp, lp)
+        }
+        if msg == INIT {
+            let e = &*(lp as *const Edit<'_>);
+            if !e.session.borrow().fields().reply_to.contains('\0')
+                && SetWindowSubclass(GetDlgItem(w, REPLY_TO), prefix, 1, 0) == 0 {
+                EndDialog(w, 9);
+                return 1;
+            }
+            let result = edit_proc(w, msg, wp, lp);
+            if !e.busy.get() { EndDialog(w, 9); } // an erroneously admitted partial editor
+            return result;
+        }
+        edit_proc(w, msg, wp, lp)
+    }
+
     #[test]
     fn native_recipient_edits_retain_partial_text_when_leaving_and_reopening() {
         use crate::tests::Fixture;
@@ -656,9 +784,79 @@ mod tests {
             SetFocus(item(201));
             assert_eq!(GetFocus(), item(204));
             assert_eq!(read_text(w, 202).unwrap(), "unfinished <bcc@");
+
+            let toggle = item(REPLY_MORE as i32);
+            let reply = item(REPLY_TO);
+            assert_eq!(GetWindowLongPtrW(toggle, -16) as u32 & (WS_TABSTOP | 0xf), WS_TABSTOP | 2); // BS_CHECKBOX
+            let checked = || SendMessageW(toggle, 0xf0, 0, 0) != 0; // BM_GETCHECK
+            assert!(!checked() && !shown(REPLY_TO) && readonly(REPLY_TO));
+            assert_eq!(native_text(toggle).unwrap(), mnemonic(labels.expand, 'r'));
+            let mut alt_r = Msg { hwnd: GetFocus(), message: 0x106, w_param: b'r' as usize,
+                l_param: 1 << 29, ..Default::default() };
+            assert_ne!(IsDialogMessageW(w, &mut alt_r), 0);
+            assert!(checked() && shown(REPLY_TO) && !readonly(REPLY_TO));
+            assert_eq!(GetFocus(), reply);
+            SendMessageW(toggle, 0xf5, 0, 0); // explicit collapse while empty
+            assert!(!checked() && !shown(REPLY_TO));
+            assert_eq!(GetFocus(), toggle);
+            SendMessageW(toggle, 0xf5, 0, 0);
+            SetFocus(item(203)); // only a deliberate leave collapses a blank row
+            assert!(!checked() && !shown(REPLY_TO) && GetFocus() == item(203));
+            SendMessageW(toggle, 0xf5, 0, 0);
+            assert!(caption(w, REPLY_TO, "  Desk <partial@  "));
+            assert_ne!(GetWindowLongPtrW(toggle, -16) as u32 & WS_DISABLED, 0);
+            SendMessageW(w, WM_COMMAND, REPLY_MORE, toggle); // stale collapse can't hide nonempty
+            assert!(shown(REPLY_TO) && checked() && GetFocus() == reply);
+            SendMessageW(reply, 0xb1, 3, 8);
+            #[link(name = "user32")]
+            unsafe extern "system" { fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32; }
+            let bounds = |h| { let mut r = Rect::default(); assert_ne!(GetWindowRect(h, &mut r), 0); r };
+            let full = bounds(w);
+            let width = full.right - full.left;
+            for (rtl, dx) in [(false, width*4/5), (true, width*4/5), (false, width)] {
+                let mut current = Labels::resolve(title, &["fr"]);
+                current.rtl = rtl;
+                edit.relabel(w, current);
+                assert_ne!(SetWindowPos(w, 0, 0, 0, dx, full.bottom-full.top, 0x16), 0); // no move/Z/focus
+                let (label, input, arrow) = (bounds(item(REPLY_LABEL)), bounds(reply), bounds(toggle));
+                assert!(input.right > input.left && input.bottom <= bounds(item(TO)).top);
+                assert!(if rtl { arrow.right <= input.left && input.right <= label.left }
+                        else { label.right <= input.left && input.right <= arrow.left });
+                assert!(bounds(item(204)).bottom <= bounds(item(STATUS)).top);
+                assert_eq!(native_text(item(REPLY_LABEL)).unwrap(), mnemonic(current.reply_to, 'y'));
+                assert_eq!(GetFocus(), reply);
+                assert_eq!(SendMessageW(reply, 0xb0, 0, 0), (8 << 16) | 3);
+                assert_eq!(read_text(w, REPLY_TO).unwrap(), "  Desk <partial@  ");
+            }
+            SetFocus(item(204)); // real focus-loss checkpoint
+            assert!(shown(REPLY_TO) && checked());
             DestroyWindow(w);
+
+            edit.session.replace(store.resume(id).unwrap());
+            edit.busy.set(true);
+            let reopened = CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
+            assert_ne!(reopened, 0);
+            assert!(reply_shown(reopened));
+            assert_eq!(read_text(reopened, REPLY_TO).unwrap(), "  Desk <partial@  ");
+            assert_eq!(read_text(reopened, 202).unwrap(), "unfinished <bcc@");
+            assert_eq!(read_text(reopened, TO).unwrap(), "");
+            DestroyWindow(reopened);
+
+            let mut refused = DraftSession::new();
+            for value in ["prefix 📬 suffix", "prEfix", "prefix\0hidden"] {
+                refused.set(Field::ReplyTo, value.into());
+                store.persist(&mut refused, SaveKind::Explicit).unwrap();
+                let key = refused.key().unwrap();
+                edit.session.replace(store.resume(key.id).unwrap());
+                edit.busy.set(true);
+                assert_eq!(modal(0, 4101, altered_load, &edit), Some(2));
+                let saved = store.resume(key.id).unwrap();
+                assert_eq!(saved.key(), Some(key));
+                assert_eq!(saved.fields().reply_to, value); // no load-time autosave or substitution
+            }
         }
         let resumed = store.resume(id).unwrap();
+        assert_eq!(resumed.fields().reply_to, "  Desk <partial@  ");
         assert_eq!(resumed.fields().cc, "");
         assert_eq!(resumed.fields().bcc, "unfinished <bcc@");
         assert!(!resumed.recipient_fields().cc && resumed.recipient_fields().bcc);

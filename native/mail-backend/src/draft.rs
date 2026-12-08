@@ -23,7 +23,7 @@ pub fn reply_subject(mut subject: String) -> String {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Field { To, Cc, Bcc, Subject, Body }
+pub enum Field { To, Cc, Bcc, Subject, Body, ReplyTo }
 
 #[derive(Default, Clone, PartialEq, Eq)]
 pub struct DraftFields {
@@ -32,6 +32,8 @@ pub struct DraftFields {
     pub bcc: String,
     pub subject: String,
     pub body: String,
+    /// Raw editable outbound Reply-To. This is separate from the message's ancestry.
+    pub reply_to: String,
     pub in_reply_to: Option<ReplyTarget>,
 }
 
@@ -43,7 +45,8 @@ impl core::fmt::Debug for DraftFields {
 
 impl DraftFields {
     pub fn is_empty(&self) -> bool {
-        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty() && self.body.is_empty() && self.in_reply_to.is_none()
+        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty()
+            && self.body.is_empty() && self.reply_to.is_empty() && self.in_reply_to.is_none()
     }
 
     pub fn get(&self, field: Field) -> &str {
@@ -53,6 +56,7 @@ impl DraftFields {
             Field::Bcc => &self.bcc,
             Field::Subject => &self.subject,
             Field::Body => &self.body,
+            Field::ReplyTo => &self.reply_to,
         }
     }
 
@@ -63,13 +67,31 @@ impl DraftFields {
             Field::Bcc => &mut self.bcc,
             Field::Subject => &mut self.subject,
             Field::Body => &mut self.body,
+            Field::ReplyTo => &mut self.reply_to,
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::reply_subject;
+    use super::{mailto, reply_subject, DraftFields, Field};
+
+    #[test]
+    fn outbound_reply_to_is_a_separate_editable_field_not_a_mailto_parameter() {
+        assert_eq!([Field::To, Field::Cc, Field::Bcc, Field::Subject, Field::Body, Field::ReplyTo]
+            .map(|field| field as usize), [0, 1, 2, 3, 4, 5]);
+        let mut fields = DraftFields::default();
+        fields.get_mut(Field::ReplyTo).push_str("  未完 <reply@");
+        assert!(!fields.is_empty());
+        assert_eq!(fields.get(Field::ReplyTo), "  未完 <reply@");
+        fields.reply_to.clear();
+        assert!(fields.is_empty());
+
+        let draft = mailto::parse("mailto:to@example.invalid?Reply-To=one@invalid&reply%2Dto=two@invalid&in-reply-to=%3Cthread%40id%3E").unwrap();
+        assert!(draft.reply_to.is_empty());
+        assert_eq!(draft.to, "to@example.invalid");
+        assert_eq!(draft.in_reply_to.unwrap().message_id(), "<thread@id>");
+    }
 
     #[test]
     fn reply_changes_only_the_anchored_marker() {
