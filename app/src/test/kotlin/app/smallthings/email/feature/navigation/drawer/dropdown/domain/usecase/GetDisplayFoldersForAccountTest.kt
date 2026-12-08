@@ -4,25 +4,24 @@ import app.cash.turbine.test
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlin.test.Test
+import kotlin.test.assertSame
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
 import app.smallthings.email.feature.account.UnifiedAccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.FakeData
-import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder as LegacyDisplayFolder
 
 internal class GetDisplayFoldersForAccountTest {
 
     @Test
     fun `should return account folders when account id is regular`() = runTest {
         val accountId = ACCOUNT_ID
-        val legacyDisplayFolderFlow = MutableStateFlow(LEGACY_DISPLAY_FOLDERS)
-        val displayFolderRepository = FakeDisplayFolderRepository(legacyDisplayFolderFlow)
+        val folderFlow = MutableStateFlow(DISPLAY_ACCOUNT_FOLDERS)
+        val displayFolderRepository = FakeDisplayFolderRepository(folderFlow)
         val testSubject = GetDisplayFoldersForAccount(
             displayFolderRepository = displayFolderRepository,
             unifiedFolderRepository = FakeUnifiedFolderRepository(),
@@ -30,14 +29,15 @@ internal class GetDisplayFoldersForAccountTest {
 
         val result = testSubject(accountId).first()
 
-        assertThat(result).isEqualTo(DISPLAY_ACCOUNT_FOLDERS)
+        assertSame(DISPLAY_ACCOUNT_FOLDERS, result)
+        assertThat(result.map { it.folderId }).isEqualTo(listOf("${accountId}_1", "${accountId}_2"))
     }
 
     @Test
     fun `should return all unified folders in drawer order when account id is unified`() = runTest {
         val accountId = UnifiedAccountId
-        val legacyDisplayFolderFlow = MutableStateFlow(LEGACY_DISPLAY_FOLDERS)
-        val displayFolderRepository = FakeDisplayFolderRepository(legacyDisplayFolderFlow)
+        val folderFlow = MutableStateFlow(DISPLAY_ACCOUNT_FOLDERS)
+        val displayFolderRepository = FakeDisplayFolderRepository(folderFlow)
         val unifiedFolderRepository = FakeUnifiedFolderRepository(createUnifiedFolderFlows())
         val testSubject = GetDisplayFoldersForAccount(
             displayFolderRepository = displayFolderRepository,
@@ -62,8 +62,8 @@ internal class GetDisplayFoldersForAccountTest {
     @Test
     fun `should only emit new list when account folders emit new items`() = runTest {
         val accountId = ACCOUNT_ID
-        val legacyDisplayFolderFlow = MutableStateFlow(LEGACY_DISPLAY_FOLDERS)
-        val displayFolderRepository = FakeDisplayFolderRepository(legacyDisplayFolderFlow)
+        val folderFlow = MutableStateFlow(DISPLAY_ACCOUNT_FOLDERS)
+        val displayFolderRepository = FakeDisplayFolderRepository(folderFlow)
         val unifiedFolderFlows = createUnifiedFolderFlows()
         val unifiedFolderRepository = FakeUnifiedFolderRepository(unifiedFolderFlows)
         val testSubject = GetDisplayFoldersForAccount(
@@ -74,7 +74,7 @@ internal class GetDisplayFoldersForAccountTest {
         testSubject(accountId).test {
             assertThat(awaitItem()).isEqualTo(DISPLAY_ACCOUNT_FOLDERS)
 
-            legacyDisplayFolderFlow.emit(LEGACY_DISPLAY_FOLDERS_2)
+            folderFlow.emit(DISPLAY_ACCOUNT_FOLDERS_2)
 
             assertThat(awaitItem()).isEqualTo(DISPLAY_ACCOUNT_FOLDERS_2)
 
@@ -87,8 +87,8 @@ internal class GetDisplayFoldersForAccountTest {
     @Test
     fun `should only emit new list when unified account folders emit new items`() = runTest {
         val accountId = UnifiedAccountId
-        val legacyDisplayFolderFlow = MutableStateFlow(LEGACY_DISPLAY_FOLDERS)
-        val displayFolderRepository = FakeDisplayFolderRepository(legacyDisplayFolderFlow)
+        val folderFlow = MutableStateFlow(DISPLAY_ACCOUNT_FOLDERS)
+        val displayFolderRepository = FakeDisplayFolderRepository(folderFlow)
         val unifiedFolderFlows = createUnifiedFolderFlows()
         val unifiedFolderRepository = FakeUnifiedFolderRepository(unifiedFolderFlows)
         val testSubject = GetDisplayFoldersForAccount(
@@ -100,7 +100,7 @@ internal class GetDisplayFoldersForAccountTest {
         testSubject(accountId).test {
             val initialFolders = awaitItem()
 
-            legacyDisplayFolderFlow.emit(LEGACY_DISPLAY_FOLDERS_2)
+            folderFlow.emit(DISPLAY_ACCOUNT_FOLDERS_2)
             unifiedFolderFlows.getValue(FolderRole.SENT).emit(updatedSentFolder)
 
             assertThat(awaitItem()).isEqualTo(
@@ -125,38 +125,7 @@ internal class GetDisplayFoldersForAccountTest {
     }
 
     private companion object {
-        val LEGACY_DISPLAY_FOLDERS = listOf(
-            LegacyDisplayFolder(
-                folder = FakeData.FOLDER,
-                isInTopGroup = false,
-                unreadMessageCount = 0,
-                starredMessageCount = 0,
-                pathDelimiter = "/",
-            ),
-            LegacyDisplayFolder(
-                folder = FakeData.FOLDER.copy(
-                    id = 2,
-                    name = "Folder 2",
-                ),
-                isInTopGroup = false,
-                unreadMessageCount = 1,
-                starredMessageCount = 0,
-                pathDelimiter = "/",
-            ),
-        )
-
-        val LEGACY_DISPLAY_FOLDERS_2 = LEGACY_DISPLAY_FOLDERS + LegacyDisplayFolder(
-            folder = FakeData.FOLDER.copy(
-                id = 3,
-                name = "Folder 3",
-            ),
-            isInTopGroup = false,
-            unreadMessageCount = 0,
-            starredMessageCount = 0,
-            pathDelimiter = "/",
-        )
-
-        val DISPLAY_ACCOUNT_FOLDERS = listOf<DisplayFolder>(
+        val DISPLAY_ACCOUNT_FOLDERS = listOf(
             MailDisplayFolder(
                 accountId = ACCOUNT_ID,
                 folder = FakeData.FOLDER,

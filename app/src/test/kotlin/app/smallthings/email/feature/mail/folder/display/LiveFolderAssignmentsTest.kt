@@ -8,7 +8,7 @@ import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayFoldersForAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.folderIcon
 import app.smallthings.email.legacy.FakeLegacyAccount
@@ -34,8 +34,8 @@ class LiveFolderAssignmentsTest {
         val account = FakeLegacyAccount.ACCOUNT.copy(trashFolderId = providerFolder.id)
         val accounts = FakeLegacyAccountManager(listOf(account))
         val store = mock<ListenableMessageStore>()
-        whenever(store.getDisplayFolders<DisplayFolder>(eq(false), eq(1L), any())).thenAnswer { invocation ->
-            folders.map(invocation.getArgument<FolderMapper<DisplayFolder>>(2)::map)
+        whenever(store.getDisplayFolders<MailDisplayFolder>(eq(false), eq(1L), any())).thenAnswer { invocation ->
+            folders.map(invocation.getArgument<FolderMapper<MailDisplayFolder>>(2)::map)
         }
         val stores = mock<MessageStoreManager>()
         whenever(stores.getMessageStore(account.id)).thenReturn(store)
@@ -54,7 +54,7 @@ class LiveFolderAssignmentsTest {
             accounts.updateSync(account.id) { it.copy(isNotifySync = !it.isNotifySync) }
             testScheduler.runCurrent()
             expectNoEvents()
-            verify(store).getDisplayFolders<DisplayFolder>(eq(false), eq(1L), any())
+            verify(store).getDisplayFolders<MailDisplayFolder>(eq(false), eq(1L), any())
 
             accounts.updateSync(account.id) {
                 it.copy(trashFolderId = userFolder.id, trashFolderSelection = SpecialFolderSelection.MANUAL)
@@ -77,8 +77,8 @@ class LiveFolderAssignmentsTest {
         val original = mock<ListenableMessageStore>()
         val replacement = mock<ListenableMessageStore>()
         fun bind(store: ListenableMessageStore, outboxId: Long, folderName: String) {
-            whenever(store.getDisplayFolders<DisplayFolder>(eq(false), eq(outboxId), any())).thenAnswer { invocation ->
-                val map = invocation.getArgument<FolderMapper<DisplayFolder>>(2)
+            whenever(store.getDisplayFolders<MailDisplayFolder>(eq(false), eq(outboxId), any())).thenAnswer { invocation ->
+                val map = invocation.getArgument<FolderMapper<MailDisplayFolder>>(2)
                 listOf(map.map(FakeFolderDetailsAccessor(id = 11L, name = folderName)))
             }
         }

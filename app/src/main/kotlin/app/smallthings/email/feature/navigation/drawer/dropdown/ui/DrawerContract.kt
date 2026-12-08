@@ -6,7 +6,7 @@ import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 
 internal interface DrawerContract {
 

@@ -34,7 +34,7 @@ import app.smallthings.email.feature.account.UnifiedAccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.createMailDisplayAccountFolderId
+import app.smallthings.email.feature.mail.folder.display.createMailDisplayAccountFolderId
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract
 import org.koin.androidx.viewmodel.ext.android.getViewModel

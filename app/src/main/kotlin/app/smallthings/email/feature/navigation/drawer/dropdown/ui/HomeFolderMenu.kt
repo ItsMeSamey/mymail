@@ -12,7 +12,7 @@ import androidx.appcompat.view.menu.MenuBuilder
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu

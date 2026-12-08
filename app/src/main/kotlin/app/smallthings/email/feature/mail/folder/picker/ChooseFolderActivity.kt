@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
-import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.nativeui.MailParagraph
@@ -138,7 +138,7 @@ class ChooseFolderActivity : BaseActivity() {
         }
     }
 
-    private fun updateFolderList(displayFolders: List<DisplayFolder>) {
+    private fun updateFolderList(displayFolders: List<MailDisplayFolder>) {
         folders = displayFolders.asSequence()
             .filterNot { it.folder.type == FolderType.OUTBOX }
             .filterNot { it.folder.id == currentFolderId }

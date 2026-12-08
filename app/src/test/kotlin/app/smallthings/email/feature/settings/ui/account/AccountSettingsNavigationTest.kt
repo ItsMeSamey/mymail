@@ -11,7 +11,7 @@ import androidx.activity.BackEventCompat
 import androidx.preference.Preference
 import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.ConcatAdapter
-import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
 import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
@@ -173,8 +173,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             return super.saveOverviewChoiceSync(accountId, field, displayed, value)
         }
     }
-    private val displayCatalog = MutableStateFlow(emptyList<DisplayFolder>())
-    private var displayFolders: List<DisplayFolder>
+    private val displayCatalog = MutableStateFlow(emptyList<MailDisplayFolder>())
+    private var displayFolders: List<MailDisplayFolder>
         get() = displayCatalog.value
         set(value) { displayCatalog.value = value }
     private var moveCapable = true
@@ -1536,7 +1536,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     @Test
     @Config(qualifiers = "w360dp-h360dp")
     fun failedFolderLoadDoesNotJumpADeliberatelyScrolledListToRetry() {
-        displayFolders = (1L..16L).map { DisplayFolder(Folder(it, "Folder $it", FolderType.REGULAR, false), false, 0, 0, "/") }
+        displayFolders = (1L..16L).map { MailDisplayFolder(account.id, Folder(it, "Folder $it", FolderType.REGULAR, false), 0, 0) }
         val folders = openFolderLoading()
         val list = folders.listView
         val layout = list.layoutManager as LinearLayoutManager
@@ -1594,7 +1594,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
 
     @Test
     fun filterShowsOnlyThePhysicalCatalogStatusAndRestoresFailedRoleChoicesOnClear() {
-        displayFolders = listOf(DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/"))
+        displayFolders = listOf(MailDisplayFolder(account.id, Folder(21, "Deleted Items", FolderType.TRASH, false), 0, 0))
         val folders = openFolderLoading()
         failFolderQuery(folders)
         val status = requireNotNull(folders.findPreference<Preference>("folder_list_status"))
@@ -1612,8 +1612,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
     }
 
     private fun openPopulatedTrashFolder(catalog: List<RemoteFolder>, additionalPhysical: Int = 0): AccountSettingsFragment {
-        displayFolders = listOf(DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/")) +
-            List(additionalPhysical) { i -> DisplayFolder(Folder(1000L + i, "Folder $i", FolderType.REGULAR, false), false, 0, 0, "/") }
+        displayFolders = listOf(MailDisplayFolder(account.id, Folder(21, "Deleted Items", FolderType.TRASH, false), 0, 0)) +
+            List(additionalPhysical) { i -> MailDisplayFolder(account.id, Folder(1000L + i, "Folder $i", FolderType.REGULAR, false), 0, 0) }
         accounts.updateSync(account.id) { it.copy(trashFolderId = 21) }
         val folders = openFolderLoading()
         folderResult.complete(Outcome.Success(catalog))
@@ -1755,8 +1755,8 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         try {
             resources.updateConfiguration(Configuration(previous).apply { fontScale = 2f }, resources.displayMetrics)
             displayFolders = listOf(
-                DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/"),
-                DisplayFolder(Folder(22, "Local Outbox", FolderType.OUTBOX, true), false, 0, 0, "/"),
+                MailDisplayFolder(account.id, Folder(21, "Deleted Items", FolderType.TRASH, false), 0, 0),
+                MailDisplayFolder(account.id, Folder(22, "Local Outbox", FolderType.OUTBOX, true), 0, 0),
             )
             accounts.updateSync(account.id) {
                 it.copy(trashFolderId = 21, archiveFolderId = 21, sentFolderId = 21, importedSentFolder = "Pending sent")
@@ -1810,7 +1810,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
 
     @Test
     fun renamedPhysicalFolderKeepsItsRoleSearchAndNavigationIdentity() {
-        val physical = DisplayFolder(Folder(21, "Deleted Items", FolderType.TRASH, false), false, 0, 0, "/")
+        val physical = MailDisplayFolder(account.id, Folder(21, "Deleted Items", FolderType.TRASH, false), 0, 0)
         displayFolders = listOf(physical)
         accounts.updateSync(account.id) { it.copy(trashFolderId = physical.folder.id) }
         val folders = openFolderLoading()

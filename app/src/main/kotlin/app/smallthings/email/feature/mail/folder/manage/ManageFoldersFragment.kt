@@ -16,7 +16,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import app.smallthings.email.legacy.ui.settings.account.FolderCatalogStatus
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment
-import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.specialFolderAssignment
@@ -42,7 +42,7 @@ class ManageFoldersFragment : AccountSettingsFragment() {
     private lateinit var accountId: AccountId
     private val folders by lazy { viewModel.getFolders(accountId) }
     private val folderListAdapter = FolderListAdapter { folder -> openFolderSettings(folder.folderId) }
-    private var physicalFolders: List<DisplayFolder>? = null
+    private var physicalFolders: List<MailDisplayFolder>? = null
     private var assignedRoles = emptyMap<Long, List<FolderRole>>()
     private var assignedTypes: Map<Long, FolderType>? = null
     private var folderItems: List<FolderListItem>? = null

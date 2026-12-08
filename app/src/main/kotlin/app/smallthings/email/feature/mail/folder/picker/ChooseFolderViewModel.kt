@@ -4,7 +4,7 @@ import androidx.lifecycle.LiveData
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
-import app.smallthings.email.compat.legacy.ui.folder.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -25,7 +25,7 @@ class ChooseFolderViewModel(
     var isShowHiddenFolders: Boolean = false
         private set
 
-    fun getFolders(): LiveData<List<DisplayFolder>> {
+    fun getFolders(): LiveData<List<MailDisplayFolder>> {
         return foldersFlow.asLiveData()
     }
 

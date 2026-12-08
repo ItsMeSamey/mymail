@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity
 
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.UnifiedAccountId
 import app.smallthings.email.feature.mail.folder.FolderRole

@@ -15,7 +15,7 @@ import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import kotlin.math.roundToInt
 import kotlinx.collections.immutable.ImmutableList
 import org.smallthingz.ui.NativeWindowBackdrop

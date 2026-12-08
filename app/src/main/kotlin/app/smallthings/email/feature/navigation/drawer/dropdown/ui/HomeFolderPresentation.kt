@@ -7,8 +7,8 @@ import app.smallthings.email.compat.core.ui.legacy.designsystem.atom.icon.Icons
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 
 internal fun unifiedName(role: FolderRole) = when (role) {

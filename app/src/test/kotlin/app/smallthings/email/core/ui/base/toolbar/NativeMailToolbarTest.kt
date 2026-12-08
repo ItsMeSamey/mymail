@@ -61,8 +61,8 @@ import org.robolectric.annotation.ConscryptMode
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount

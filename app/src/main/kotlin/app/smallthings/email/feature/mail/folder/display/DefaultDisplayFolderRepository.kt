@@ -1,5 +1,6 @@
 package app.smallthings.email.compat.legacy.ui.folder
 
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingsChangedListener
 import app.smallthings.email.compat.legacy.mailstore.FolderTypeMapper
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
@@ -38,7 +39,7 @@ class DefaultDisplayFolderRepository(
     private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : DisplayFolderRepository {
     private val sortForDisplay =
-        compareByDescending<DisplayFolder> { it.folder.type == FolderType.INBOX }
+        compareByDescending<MailDisplayFolder> { it.folder.type == FolderType.INBOX }
             .thenByDescending { it.folder.type == FolderType.OUTBOX }
             .thenByDescending { it.folder.type != FolderType.REGULAR }
             .thenByDescending { it.isInTopGroup }
@@ -54,12 +55,13 @@ class DefaultDisplayFolderRepository(
         messageStore: MessageStore,
         outboxFolderId: Long,
         includeHiddenFolders: Boolean,
-    ): List<DisplayFolder> {
+    ): List<MailDisplayFolder> {
         return messageStore.getDisplayFolders(
             includeHiddenFolders = includeHiddenFolders,
             outboxFolderId = outboxFolderId,
         ) { folder ->
-            DisplayFolder(
+            MailDisplayFolder(
+                accountId = account.id,
                 folder = Folder(
                     id = folder.id,
                     name = folder.name,
@@ -70,7 +72,6 @@ class DefaultDisplayFolderRepository(
                 isInTopGroup = folder.isInTopGroup,
                 unreadMessageCount = folder.unreadMessageCount,
                 starredMessageCount = folder.starredMessageCount,
-                pathDelimiter = account.folderPathDelimiter,
             )
         }.sortedWith(sortForDisplay)
     }
@@ -79,13 +80,13 @@ class DefaultDisplayFolderRepository(
     override fun getDisplayFoldersFlow(
         accountId: AccountId,
         includeHiddenFolders: Boolean,
-    ): Flow<List<DisplayFolder>> {
+    ): Flow<List<MailDisplayFolder>> {
         val assignments = accountManager.observeById(accountId).distinctUntilChangedBy { account ->
-            account?.let { it.folderPathDelimiter to FolderRole.entries.map(it::configuredFolderId) }
+            account?.let { FolderRole.entries.map(it::configuredFolderId) }
         }
         return assignments.transformLatest { account ->
             if (account == null) {
-                emit(emptyList<DisplayFolder>())
+                emit(emptyList<MailDisplayFolder>())
                 return@transformLatest
             }
 
@@ -110,9 +111,5 @@ class DefaultDisplayFolderRepository(
             }.buffer(capacity = Channel.CONFLATED)
             emitAll(changes.map { getDisplayFolders(account, messageStore, outboxFolderId, includeHiddenFolders) })
         }.distinctUntilChanged().flowOn(ioDispatcher)
-    }
-
-    override fun getDisplayFoldersFlow(accountId: AccountId): Flow<List<DisplayFolder>> {
-        return getDisplayFoldersFlow(accountId, includeHiddenFolders = false)
     }
 }

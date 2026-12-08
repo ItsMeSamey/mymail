@@ -11,9 +11,9 @@ import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainContract.UseCase
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
+import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
+import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.Effect
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.Event
