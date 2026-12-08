@@ -22,10 +22,10 @@ pub(super) const REPLY: u16 = 0x7311;
 const HEADER_DATE: u16 = 0x7310;
 const SENDER_ADDRESS: u16 = 0x7312;
 const NOTICE: u16 = 108;
-const SERVICE: u16 = 110;
-const SERVICE_STATUS: u16 = 111;
-const RETRY: u16 = 112;
-const RECHECK: u16 = 113;
+pub(super) const SERVICE: u16 = 110;
+pub(super) const SERVICE_STATUS: u16 = 111;
+pub(super) const RETRY: u16 = 112;
+pub(super) const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
 pub(super) const OPEN_ACCOUNT: u16 = 120;
 const BS_MULTILINE: u32 = 0x2000;
@@ -94,6 +94,7 @@ pub(super) struct View {
     painted_header: Option<Option<crate::reader_load::ReadRequest>>,
     status: Hwnd,
     menu: isize,
+    worker_action: Option<u16>,
     preview_menu: isize,
     mail: isize,
     font: MessageFont,
@@ -392,6 +393,7 @@ impl View {
             status,
             mail,
             menu,
+            worker_action: None,
             preview_menu,
             handles,
             pane,
@@ -1012,33 +1014,37 @@ impl View {
             self.refresh_reader();
         }
     }
-    unsafe fn menu_status(&self) {
+    unsafe fn menu_status(&mut self) {
         let state = service::state(&self.app.profile);
-        let enabled = state.as_ref().is_ok_and(|s| s.enabled);
+        self.present_worker_state(state.as_ref().ok());
+    }
+    pub(super) unsafe fn present_worker_state(&mut self, state: Option<&service::State>) {
+        self.worker_action = None; // Withdraw the old permission before any native mutation.
+        let enabled = state.is_some_and(|s| s.enabled);
         EnableMenuItem(
             self.menu,
             SERVICE as u32,
-            if state.is_ok() { 0 } else { DISABLED },
+            if state.is_some() { 0 } else { DISABLED },
         );
         CheckMenuItem(self.menu, SERVICE as u32, if enabled { 8 } else { 0 });
-        let (label, action) = super::locale::worker_menu(state.as_ref().ok());
-        ModifyMenuW(
+        let (label, action) = super::locale::worker_menu(state);
+        let status_ok = ModifyMenuW(
             self.menu,
             SERVICE_STATUS as u32,
             DISABLED,
             SERVICE_STATUS as usize,
             wide(self.labels.pane(label)).as_ptr(),
-        );
-        ModifyMenuW(
+        ) != 0;
+        // Only the action changes identity: a failed read offers a read-only
+        // recheck, never a worker wake. The disabled status has its own ID.
+        let current = if GetMenuState(self.menu, u32::from(RETRY), 0) != u32::MAX { RETRY } else { RECHECK };
+        let next = if state.is_none() { RECHECK } else { RETRY };
+        let actionable = enabled || state.is_none();
+        let action_ok = ModifyMenuW(
             self.menu,
-            2, // command slot after checkbox and status
-            0x400
-                | if enabled || state.is_err() {
-                    0
-                } else {
-                    DISABLED
-                }, // MF_BYPOSITION
-            if state.is_err() { RECHECK } else { RETRY } as usize,
+            u32::from(current),
+            if actionable { 0 } else { DISABLED }, // MF_BYCOMMAND
+            usize::from(next),
             wide(&super::locale::menu_caption(
                 self.labels.pane(action),
                 match action {
@@ -1048,7 +1054,19 @@ impl View {
                 },
             ))
             .as_ptr(),
-        );
+        ) != 0;
+        if status_ok && action_ok {
+            self.worker_action = actionable.then_some(next);
+        } else {
+            // A native failure can leave the old wake visibly enabled. Disabling
+            // it is best effort; permission stays withdrawn even if that fails.
+            EnableMenuItem(self.menu, u32::from(if action_ok { next } else { current }), DISABLED);
+        }
+    }
+    pub(super) fn take_worker_action(&mut self, id: u16) -> bool {
+        if self.worker_action != Some(id) { return false; }
+        self.worker_action = None;
+        true
     }
     unsafe fn can_click_compose(&self, sender: Hwnd) -> bool {
         sender == self.compose && self.app.offers_feed_compose() && (self.split || self.single == SinglePane::Feed)
@@ -1453,13 +1471,13 @@ impl View {
                         self.focus();
                     }
                 }
-                (RECHECK, 0, 0) => {
+                (RECHECK, 0, 0) if self.take_worker_action(RECHECK) => {
                     // Retrying a failed settings read never starts a worker.
                     if let Err(e) = service::state(&self.app.profile) {
                         self.error = Some(e);
                     }
                 }
-                (RETRY, 0, 0) => {
+                (RETRY, 0, 0) if self.take_worker_action(RETRY) => {
                     if let Err(e) = service::wake(&self.app.profile) {
                         self.error = Some(e);
                     }

@@ -143,6 +143,7 @@ unsafe extern "system" {
     pub fn GetSysColorBrush(index: i32) -> isize;
     pub fn GetMenu(window: Hwnd) -> isize;
     pub fn GetMenuItemCount(menu: isize) -> i32;
+    pub fn GetMenuState(menu: isize, id: u32, flags: u32) -> u32;
     pub fn CreateMenu() -> isize;
     pub fn CreatePopupMenu() -> isize;
     pub fn AppendMenuW(menu: isize, flags: u32, id: usize, text: *const u16) -> i32;

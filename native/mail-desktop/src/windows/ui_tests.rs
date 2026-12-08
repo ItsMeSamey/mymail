@@ -24,7 +24,8 @@ extern "system" {
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
     fn GetSubMenu(menu: isize, position: i32) -> isize;
-    fn GetMenuState(menu: isize, id: u32, flags: u32) -> u32;
+    fn DeleteMenu(menu: isize, id: u32, flags: u32) -> i32;
+    fn GetMenuItemID(menu: isize, position: i32) -> u32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
     fn PostMessageW(window: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
@@ -1578,6 +1579,85 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
         radio(reopened.hwnd, 6);
         assert!(reopened.slot.rows.borrow().appearance.sender_first);
         assert_eq!(reopened.slot.rows.borrow().paint_row(0).lines, 6);
+    }
+}
+
+#[test]
+fn settings_status_never_becomes_a_second_retry_or_overwrites_preview() {
+    use super::{locale::{menu_caption, Catalogs}, service::State,
+        view::{PREVIEW_0, PREVIEW_MENU, RECHECK, RETRY, SENDER_FIRST, SERVICE, SERVICE_STATUS}};
+    use smallthingz_native_ui::mail::pane_labels::PaneLabel::*;
+    let f = Fixture::new();
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        let settings = GetSubMenu(GetMenu(w.hwnd), 1);
+        let count = GetMenuItemCount(settings);
+        let flags = |id| GetMenuState(settings, u32::from(id), 0);
+        let caption = |id| {
+            let mut text = [0; 256];
+            let n = GetMenuStringW(settings, u32::from(id), text.as_mut_ptr(), 256, 0);
+            assert!(n > 0);
+            String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        let labels = Catalogs::current();
+        let unchanged = || (flags(SENDER_FIRST), caption(PREVIEW_MENU),
+            std::array::from_fn::<_, 7, _>(|i| flags(PREVIEW_0 + i as u16)));
+        let presentation = unchanged();
+        assert!(presentation.2.iter().all(|&v| v != u32::MAX));
+        assert_eq!(presentation.2.iter().filter(|&&v| v & 8 != 0).count(), 1);
+        let on = State { enabled: true, running: true, failed: false, more: false };
+        let off = State { enabled: false, running: false, failed: false, more: false };
+        let more = State { more: true, ..on };
+        let failed = State { failed: true, ..on };
+        for (state, status, action, mnemonic) in [
+            (Some(&on), OnRunning, SyncNow, 'c'),
+            (Some(&failed), SyncFailure, Retry, 'r'), // wake vs identically captioned read-only retry
+            (None, ReadFailure, Retry, 'r'),
+            (None, ReadFailure, Retry, 'r'),
+            (Some(&off), Off, SyncNow, 'c'),
+            (Some(&more), MoreAvailable, ContinueSync, 'l'),
+        ] {
+            // Exercise production HMENU publication, never read service state
+            // or send either of its commands from this fixture.
+            w.slot.view.borrow_mut().as_mut().unwrap().present_worker_state(state);
+            let live = if state.is_some() { RETRY } else { RECHECK };
+            let absent = if live == RETRY { RECHECK } else { RETRY };
+            let ids = (0..GetMenuItemCount(settings)).map(|i| GetMenuItemID(settings, i)).collect::<Vec<_>>();
+            assert_eq!(ids.len(), count as usize);
+            for (id, expected) in [(SERVICE_STATUS, 1), (live, 1), (absent, 0)] {
+                assert_eq!(ids.iter().filter(|&&v| v == u32::from(id)).count(), expected);
+            }
+            assert_ne!(flags(SERVICE_STATUS) & 3, 0);
+            assert_eq!(caption(SERVICE_STATUS), labels.pane(status));
+            let enabled = state.is_some_and(|s| s.enabled);
+            assert_eq!(flags(SERVICE) & 8 != 0, enabled);
+            assert_eq!(flags(SERVICE) & 3 == 0, state.is_some());
+            assert_eq!(flags(live) & 3 == 0, enabled || state.is_none());
+            let mut view = w.slot.view.borrow_mut();
+            let v = view.as_mut().unwrap();
+            assert!(!v.take_worker_action(absent));
+            if !enabled && state.is_some() { assert!(!v.take_worker_action(live)); }
+            assert_eq!(caption(live), menu_caption(labels.pane(action), mnemonic));
+            assert_eq!(unchanged(), presentation);
+        }
+        // A previously queued RETRY exists, but the command item disappears.
+        // Both the recheck replacement and its best-effort disable now fail.
+        assert_ne!(DeleteMenu(settings, u32::from(RETRY), 0), 0);
+        let mut view = w.slot.view.borrow_mut();
+        let v = view.as_mut().unwrap();
+        v.present_worker_state(None);
+        assert_eq!(caption(SERVICE_STATUS), labels.pane(ReadFailure));
+        assert_eq!(flags(RECHECK), u32::MAX);
+        // Even an old enabled entry appearing again cannot authorize the wake.
+        assert_ne!(AppendMenuW(settings, 0, usize::from(RETRY), wide("Old wake").as_ptr()), 0);
+        assert_eq!(flags(RETRY) & 3, 0);
+        assert!(!v.take_worker_action(RETRY) && !v.take_worker_action(RECHECK));
+        // Only a fresh successful publication may admit its exact choice, once.
+        v.present_worker_state(None);
+        assert!(!v.take_worker_action(RETRY));
+        assert!(v.take_worker_action(RECHECK));
+        assert!(!v.take_worker_action(RECHECK));
+        assert_eq!(unchanged(), presentation);
     }
 }
 
