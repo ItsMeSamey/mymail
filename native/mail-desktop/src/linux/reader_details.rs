@@ -11,7 +11,6 @@ use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
 
 unsafe extern "C" {
     fn gtk_widget_get_visible(w: Widget) -> i32;
-    fn gtk_widget_is_sensitive(w: Widget) -> i32;
     fn gtk_box_reorder_child(parent: Widget, child: Widget, position: i32);
     fn gtk_label_get_layout(label: Widget) -> Widget;
     fn gtk_label_get_text(label: Widget) -> *const c_char;

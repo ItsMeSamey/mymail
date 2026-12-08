@@ -167,7 +167,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         let mapped = |w| gtk_widget_get_mapped(w) != 0;
         let setup = || {
             for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
-                window.reader_scroll, window.back, window.folders.chooser(), window.folder_title] {
+                window.reader_scroll, window.back, window.folders.chooser()] {
                 assert!(!mapped(w));
             }
             assert!(mapped(window.account.choose) && mapped(window.status));
@@ -244,7 +244,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::SyncNow));
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
-            window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
+            window.reader_scroll, window.folders.chooser()] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
         assert!(!described_by_status(&window, window.account.choose));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
@@ -283,11 +283,21 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         gtk_widget_grab_focus(window.account.choose);
         resize(root, &window, 320);
         assert!(mapped(window.folders.chooser()) && mapped(window.pager.root()));
-        assert!(!mapped(window.reader_scroll) && !mapped(window.rail_scroll) && !mapped(window.folder_title));
+        assert!(!mapped(window.reader_scroll) && !mapped(window.rail_scroll));
         assert_eq!(gtk_window_get_focus(root), window.account.choose);
-        gtk_widget_grab_focus(window.folders.chooser());
-        assert!(gtk_window_get_focus(root) == window.folders.chooser()
-            || gtk_widget_is_ancestor(gtk_window_get_focus(root), window.folders.chooser()) != 0);
+        // One Maildir Inbox and no Manage command: read its title/value at
+        // either width, without offering a pointless popup or tab stop.
+        let chooser = window.folders.chooser();
+        let accessible = gtk_widget_get_accessible(chooser);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)), caption(PaneLabel::Folders));
+        assert_eq!(gtk_combo_box_get_active(chooser), 0);
+        assert_eq!(gtk_widget_is_sensitive(chooser), 0);
+        gtk_widget_grab_focus(chooser);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        resize(root, &window, 1100);
+        assert!(mapped(chooser) && mapped(window.rail_scroll));
+        assert_eq!(gtk_combo_box_get_active(chooser), 0);
+        assert_eq!(gtk_widget_is_sensitive(chooser), 0);
 
         fs::rename(&profile, profile.with_extension("saved")).unwrap();
         fs::write(&profile, b"invalid test database").unwrap();
@@ -386,7 +396,9 @@ fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let profile = f.path();
         let root = gtk_window_new(0);
-        let window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        connect(window.column, c"size-allocate", allocated as *const (), data);
         window.present(root);
         let label = gtk_widget_get_accessible(window.status);
         assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(label))), c"label");
@@ -402,11 +414,14 @@ fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_
         let messages = StockLabel::EmptyMessages.label(&["fr"]);
         assert_eq!(window.app.borrow().status, AppStatus::EmptyFolders);
         check(folders);
+        assert_eq!(gtk_widget_get_mapped(window.folders.chooser()), 0);
         f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
         window.refresh_loaded();
         assert_eq!(window.app.borrow().folder_id, Some(2));
         assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
         check(messages);
+        assert_ne!(gtk_widget_get_mapped(window.folders.chooser()), 0);
+        assert_eq!(gtk_widget_is_sensitive(window.folders.chooser()), 0);
         for notice in ["No messages", "This folder is empty."] {
             window.set_notice(notice);
             assert!(matches!(&window.app.borrow().status, AppStatus::Notice(s) if s == notice));
@@ -420,6 +435,30 @@ fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_
         assert!(window.app.borrow().status.is_empty());
         assert_eq!(gtk_widget_get_mapped(window.status), 0);
         assert_eq!(gtk_widget_get_accessible(window.status), label);
+        // An alternative makes the same title actionable. Its keyboard focus
+        // and selected row survive crossing the split breakpoint both ways.
+        let chooser = window.folders.chooser();
+        f.exec(c"UPDATE folders SET visible=1 WHERE id=1");
+        window.refresh_loaded();
+        resize(root, &window, 1100);
+        assert_ne!(gtk_widget_is_sensitive(chooser), 0);
+        gtk_widget_grab_focus(chooser);
+        let focus = gtk_window_get_focus(root);
+        assert!(!focus.is_null() && (focus == chooser || gtk_widget_is_ancestor(focus, chooser) != 0));
+        let selected = gtk_combo_box_get_active(chooser);
+        for width in [320, 1100] {
+            resize(root, &window, width);
+            assert_eq!(gtk_window_get_focus(root), focus);
+            assert_ne!(gtk_widget_get_mapped(chooser), 0);
+            assert_eq!(gtk_combo_box_get_active(chooser), selected);
+            assert_eq!(gtk_widget_get_mapped(window.rail_scroll) != 0, width == 1100);
+        }
+        f.exec(c"UPDATE folders SET visible=0");
+        window.refresh_loaded();
+        assert_eq!(gtk_widget_get_mapped(chooser), 0);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { g_source_remove(pending); }
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

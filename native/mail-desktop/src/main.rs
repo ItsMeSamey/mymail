@@ -35,6 +35,9 @@ mod app_state_tests;
 #[cfg(test)]
 mod maildir_reply_tests;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum FolderChoiceState { Hidden, CurrentOnly, Alternatives }
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum AppStatus { Notice(String), EmptyFolders, EmptyMessages }
 
@@ -207,6 +210,14 @@ impl App {
                 (app, previous.is_some())
             }
             Err(error) => { app.status = AppStatus::Notice(error); (app, false) }
+        }
+    }
+
+    pub(crate) fn folder_choice_state(&self) -> FolderChoiceState {
+        match self.folders.as_slice() {
+            [] => FolderChoiceState::Hidden,
+            [only] if self.folder_id == Some(only.id) => FolderChoiceState::CurrentOnly,
+            _ => FolderChoiceState::Alternatives,
         }
     }
 

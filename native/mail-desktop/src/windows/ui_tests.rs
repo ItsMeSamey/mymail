@@ -545,7 +545,7 @@ fn rejected_first_scan_reloads_the_replacement_without_syncing_it() {
         SendMessageW(retry, 0x00f5, 0, 0);
         assert_eq!(w.finish_source().as_deref(), Some("The selected Maildir registration changed."));
         assert!(!w.visible(CHOOSE)); // Not the stale offer from the original registration.
-        assert!([w.item(FOLDERS), w.item(RAIL)].contains(&GetFocus()));
+        assert_eq!(GetFocus(), if w.visible(RAIL) { w.item(RAIL) } else { w.hwnd });
         assert_eq!(SendMessageW(w.item(FEED), 0x018b, 0, 0), 0); // No automatic scan of replacement.
         let reopened = App::open(&profile);
         assert!(!reopened.maildir_first_scan_pending() && reopened.messages.is_empty());
@@ -755,6 +755,65 @@ fn compact_folder_chooser_requires_acceptance_to_reopen_the_current_folder() {
 }
 
 #[test]
+fn late_commit_from_hidden_multi_folder_chooser_preserves_the_compact_reader() {
+    let f = Fixture::new();
+    f.populate();
+    let mut app = App::open(&f.path());
+    app.select_folder(1);
+    let archive = app.folders.iter().position(|r| r.id == 2).unwrap();
+    unsafe {
+        let window = Window::new(app);
+        window.show_offscreen();
+        let chooser = window.item(FOLDERS);
+        let feed = window.item(FEED);
+        let current = SendMessageW(chooser, 0x147, 0, 0);
+        assert!(current >= 0 && current as usize != archive && window.visible(FOLDERS));
+        assert_eq!(SendMessageW(chooser, 0x14e, archive, 0), archive as isize); // staged, not committed
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        window.await_body("Fixture body.");
+        let key = || window.slot.view.borrow().as_ref().unwrap().header_key();
+        let original = key().unwrap();
+        assert!(!window.visible(FOLDERS) && window.visible(BACK));
+        assert_eq!(GetWindowLongPtrW(chooser, -16) as u32 & 0x0800_0000, 0); // hidden, not disabled
+        SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (9 << 16), chooser);
+        assert_eq!(key(), Some(original));
+        assert!(window.visible(READER) && window.text(READER).contains("Fixture body."));
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        assert!(window.visible(FOLDERS));
+        assert_eq!(SendMessageW(chooser, 0x147, 0, 0), current);
+    }
+}
+
+#[test]
+fn sole_current_folder_name_is_visible_but_cannot_reopen_the_reader() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
+    unsafe {
+        let window = Window::new(App::open(&f.path()));
+        window.show_offscreen();
+        let chooser = window.item(FOLDERS);
+        let width = (2200 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+        for size in [320, width] {
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, size, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            assert!(window.visible(FOLDERS));
+            assert_eq!(window.text(FOLDERS), "Inbox");
+            assert_ne!(GetWindowLongPtrW(chooser, -16) as u32 & 0x0800_0000, 0);
+        }
+        let feed = window.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        let key = || window.slot.view.borrow().as_ref().unwrap().header_key();
+        let original = key().unwrap();
+        SendMessageW(window.hwnd, WM_COMMAND, FOLDERS as usize | (9 << 16), chooser);
+        assert_eq!(key(), Some(original)); // stale delivery does not reopen the same folder
+    }
+}
+
+#[test]
 fn explicit_current_folder_activation_resets_the_page_once() {
     for pointer in [false, true] {
         let fixture = Fixture::new();
@@ -802,7 +861,7 @@ fn explicit_current_folder_activation_resets_the_page_once() {
 }
 
 #[test]
-fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
+fn folder_rail_and_folder_name_chooser_share_labels_but_activate_by_position() {
     use super::locale::Catalogs;
     use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph;
     let fixture = Fixture::new();
@@ -865,14 +924,29 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
         assert_labels(local, MailFolderGlyph::Outbox, "Boîte d’envoi");
         assert_labels(remote, MailFolderGlyph::Folder, "Boîte d’envoi");
         assert_eq!(window.text(FOLDERS), "Boîte d’envoi");
-        for width in [2200, 320] {
+        window.show_offscreen();
+        SetFocus(chooser);
+        for width in [2200, 320, 2200] {
             let pixels = (width * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
             assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, pixels, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
             assert_eq!(window.visible(RAIL), width == 2200);
-            assert_eq!(window.visible(FOLDERS), width == 320);
+            assert!(window.visible(FOLDERS));
+            assert_eq!(GetFocus(), chooser);
             assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
             assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
         }
+        // Click the middle of the selected name, not the arrow. Keep the native
+        // control responsible for popup keyboard navigation and cancellation.
+        assert_ne!(GetWindowLongPtrW(chooser, -16) as u32 & WS_TABSTOP, 0);
+        let mut rc = Rect::default();
+        assert_ne!(GetClientRect(chooser, &mut rc), 0);
+        let center = ((rc.bottom / 2) << 16 | (rc.right / 2)) as isize;
+        SendMessageW(chooser, 0x0201, 1, center);
+        SendMessageW(chooser, 0x0202, 0, center);
+        assert_ne!(SendMessageW(chooser, 0x157, 0, 0), 0); // CB_GETDROPPEDSTATE
+        SendMessageW(chooser, WM_KEYDOWN, 0x1b, 1);
+        assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
         // A new language must not commit a browsed-but-not-accepted choice.
         SendMessageW(chooser, 0x14e, remote, 0);
         language("de");
@@ -889,6 +963,16 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
         assert_eq!(SendMessageW(feed, 0x189, 0, name.as_mut_ptr() as isize), units);
         assert!(String::from_utf16(&name[..units as usize]).unwrap().contains("Remote folder"));
 
+        // Accept through the native wide popup (not a synthetic parent command).
+        SetFocus(chooser);
+        SendMessageW(chooser, WM_KEYDOWN, 0x73, 1); // F4
+        assert_ne!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        let key = if remote != 0 { 0x24 } else { 0x23 }; // Home / End
+        let target = if remote != 0 { 0 } else { SendMessageW(chooser, 0x146, 0, 0) - 1 };
+        SendMessageW(chooser, WM_KEYDOWN, key, 1);
+        SendMessageW(chooser, WM_KEYDOWN, 0x0d, 1);
+        assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), target);
     }
 }
 
@@ -1227,6 +1311,18 @@ fn empty_status_relabels_the_published_state_without_adopting_new_rows_or_rewrit
         if let Some(notice) = notice { app.set_notice(notice.into()); }
         unsafe {
             let w = Window::new(app);
+            w.show_offscreen();
+            let no_folders = matches!(slot, EmptyFolders);
+            assert_eq!(w.visible(FOLDERS), !no_folders);
+            assert!(!w.visible(CHOOSE) && !w.visible(BACK)); // registered profile, not onboarding
+            w.slot.view.borrow().as_ref().unwrap().focus();
+            assert_eq!(GetFocus(), if no_folders { w.hwnd } else { w.item(FOLDERS) });
+            if no_folders {
+                let (mut client, mut status) = (Rect::default(), Rect::default());
+                assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
+                assert_ne!(GetWindowRect(w.item(STATUS), &mut status), 0);
+                assert_eq!(status.bottom - status.top, client.bottom - client.top);
+            }
             // Restore a real message in storage. A language change must not
             // reload the account and replace the already-published empty state.
             f.exec(c"UPDATE folders SET visible=1; UPDATE messages SET deleted=0 WHERE id=10;");
@@ -1289,11 +1385,15 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         for pair in regions.windows(2) {
             assert_eq!(pair[0].1, pair[1].0);
         }
-        assert!(!window.visible(FOLDERS) && !window.visible(BACK));
+        assert!(window.visible(FOLDERS) && !window.visible(BACK));
 
         let feed = window.item(FEED);
         let mut feed_rc = Rect::default();
         assert_ne!(GetWindowRect(feed, &mut feed_rc), 0);
+        let mut chooser_rc = Rect::default();
+        assert_ne!(GetWindowRect(window.item(FOLDERS), &mut chooser_rc), 0);
+        assert_eq!((chooser_rc.left, chooser_rc.right), (feed_rc.left, feed_rc.right));
+        assert!(chooser_rc.top < chooser_rc.bottom && chooser_rc.bottom <= feed_rc.top);
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(
             window.hwnd,

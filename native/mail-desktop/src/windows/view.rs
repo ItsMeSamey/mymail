@@ -2,7 +2,7 @@ use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::App;
+use crate::{App, FolderChoiceState};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -57,6 +57,7 @@ const CB_SETTOPINDEX: u32 = 0x15c;
 const LB_GETCOUNT: u32 = 0x018b;
 const POPUP: u32 = 0x10;
 const DISABLED: u32 = 3;
+const WS_DISABLED: u32 = 0x0800_0000;
 const WM_INITMENUPOPUP: u32 = 0x117;
 
 pub(super) struct View {
@@ -615,23 +616,34 @@ impl View {
             width: viewport.width,
             height: bar,
         };
-        let page = Area {
-            x: 0,
-            y: bar,
-            width: viewport.width,
-            height: viewport.height - bar,
-        };
         let in_feed = self.single == SinglePane::Feed;
+        let choice = self.app.folder_choice_state();
+        // Missing-account setup and compact Reader/Back have their own top
+        // control; an opened profile with zero visible folders does not.
+        let top_height = if in_feed && choice == FolderChoiceState::Hidden && !self.app.profile_missing { 0 } else { bar };
+        let page = Area { x: 0, y: top_height, width: viewport.width, height: viewport.height - top_height };
         self.folders.place_rail(if split { folders } else { zero });
         self.handles.place(
             if split { folder_divider } else { zero },
             if split { feed_divider } else { zero },
         );
-        place(
-            self.folders.chooser(),
-            if !split && in_feed && !self.app.profile_missing { top } else { zero },
-            true,
-        );
+        // The selected folder name is the same native drop-down in both layouts.
+        // In split view keep it in the feed column; neither rail nor reader moves.
+        let chooser = if choice == FolderChoiceState::Hidden {
+            zero
+        } else if split && feed.height > bar {
+            Area { height: bar, ..feed }
+        } else if !split && in_feed {
+            top
+        } else {
+            zero
+        };
+        let actionable = choice == FolderChoiceState::Alternatives;
+        let hwnd = self.folders.chooser();
+        if (GetWindowLongPtrW(hwnd, -16) as u32 & WS_DISABLED == 0) != actionable {
+            EnableWindow(hwnd, i32::from(actionable));
+        }
+        place(hwnd, chooser, true);
         place(self.open_mailbox, if self.app.profile_missing { top } else { retry_row }, false);
         place(
             self.back_btn,
@@ -639,7 +651,7 @@ impl View {
             false,
         );
         let feed = if split {
-            feed
+            Area { y: feed.y + chooser.height, height: feed.height - chooser.height, ..feed }
         } else if in_feed {
             page
         } else {
@@ -694,31 +706,29 @@ impl View {
         place(self.date.hwnd(), parts.date, false);
         place(self.sender_address, parts.address, false);
         place(self.reader.hwnd(), Area { x: rest.x, width: rest.width, ..parts.body }, false);
-        if was_split != split && previous_focus != 0 {
-            let hidden = if split {
-                previous_focus == self.back_btn || previous_focus == self.folders.chooser()
-            } else {
-                previous_focus == self.folders.rail()
-                    || self.handles.contains(previous_focus)
-                    || (!in_feed && previous_focus == self.feed)
-                    || (in_feed && previous_focus == self.reader.hwnd())
-            };
-            if hidden {
-                self.focus();
-            }
-        }
+        let lost_chooser = previous_focus == hwnd && (!actionable || chooser.height == 0);
+        let changed_pane = was_split != split && if split {
+            previous_focus == self.back_btn
+        } else {
+            previous_focus == self.folders.rail() || self.handles.contains(previous_focus)
+                || (!in_feed && previous_focus == self.feed) || (in_feed && previous_focus == self.reader.hwnd())
+        };
+        if previous_focus != 0 && (lost_chooser || changed_pane) { self.focus(); }
     }
     pub(super) unsafe fn focus(&self) {
+        let choice = self.app.folder_choice_state();
         let h = if self.app.profile_missing || (self.app.maildir_first_scan_pending() && self.app.messages.is_empty()) {
             if self.actions.busy() { self.root } else { self.open_mailbox }
         } else if self.single == SinglePane::Reader {
             self.reader.hwnd()
         } else if !self.app.messages.is_empty() {
             self.feed
-        } else if self.split {
+        } else if self.split && choice != FolderChoiceState::Hidden {
             self.folders.rail()
-        } else {
+        } else if choice == FolderChoiceState::Alternatives {
             self.folders.chooser()
+        } else {
+            self.root
         };
         SetFocus(h);
     }
@@ -794,14 +804,12 @@ impl View {
         start == end
     }
     pub(super) unsafe fn compose_shortcut_target(&self, focus: Hwnd) -> Option<Hwnd> {
-        const WS_DISABLED: u32 = 0x0800_0000;
         ((focus == self.feed || self.reader_key_owner(focus, false))
             && GetWindowLongPtrW(focus, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
             && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0).then_some(self.root)
     }
 
     pub(super) unsafe fn reply_shortcut_target(&mut self) -> Option<(Hwnd, Hwnd)> {
-        const WS_DISABLED: u32 = 0x0800_0000;
         let key = self.header_key()?;
         let style = GetWindowLongPtrW(self.reply, -16) as u32;
         if style & (WS_VISIBLE | WS_DISABLED) != WS_VISIBLE || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0
@@ -1175,7 +1183,17 @@ impl View {
                     }
                 }
                 (FOLDERS, 9, h) if h == self.folders.chooser() => {
-                    self.select_folder(SendMessageW(h, CB_GETCURSEL, 0, 0) as usize)
+                    let style = GetWindowLongPtrW(h, -16) as u32;
+                    if style & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
+                        && self.app.folder_choice_state() == FolderChoiceState::Alternatives
+                    {
+                        self.select_folder(SendMessageW(h, CB_GETCURSEL, 0, 0) as usize);
+                    } else {
+                        // A delayed CBN_SELENDOK may carry a staged native choice.
+                        // Keep the published folder when this field reappears.
+                        let active = self.app.folder_id.and_then(|id| self.app.folders.iter().position(|r| r.id == id));
+                        SendMessageW(h, CB_SETCURSEL, active.unwrap_or(usize::MAX), 0);
+                    }
                 }
                 (FEED, LBN_SELCHANGE, h) if h == self.feed && self.split => {
                     self.select_message(SendMessageW(h, LB_GETCURSEL, 0, 0) as usize)

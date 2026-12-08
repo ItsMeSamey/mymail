@@ -1,6 +1,39 @@
 use crate::{reader_load::ReadResult, tests::Fixture, App, FeedChange, ReaderDocument};
 
 #[test]
+fn folder_choice_compares_published_ids_not_display_names() {
+    use crate::FolderChoiceState::{Alternatives, CurrentOnly, Hidden};
+    let f = Fixture::new();
+    let mut app = App::open(&f.path());
+    assert!(app.profile_missing);
+    assert_eq!(app.folder_choice_state(), Hidden);
+
+    f.populate();
+    f.exec(c"UPDATE folders SET name='Same title',visible=0");
+    app.reload();
+    assert!(!app.profile_missing);
+    assert_eq!(app.folder_choice_state(), Hidden);
+
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=1");
+    app.reload();
+    assert_eq!(app.folder_id, Some(1));
+    assert_eq!(app.folder_choice_state(), CurrentOnly);
+    for not_current in [None, Some(2)] {
+        app.folder_id = not_current;
+        assert_eq!(app.folder_choice_state(), Alternatives);
+    }
+    assert!(app.select_folder(1));
+    assert_eq!(app.folder_choice_state(), CurrentOnly);
+
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
+    app.reload();
+    assert_eq!(app.folders[0].name, app.folders[1].name);
+    assert_eq!(app.folder_choice_state(), Alternatives);
+    assert!(app.select_folder(2));
+    assert_eq!(app.folder_choice_state(), Alternatives);
+}
+
+#[test]
 fn refresh_follows_the_open_500th_message_after_an_arrival() {
     let f = Fixture::new();
     f.populate();

@@ -167,7 +167,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates) -> Wid
 #[test]
 #[ignore = "requires a private GTK display"]
 fn window_refresh_retains_selection_until_visible_rows_change() {
-    use super::{async_reader::AsyncReader, message_chosen, Window};
+    use super::{async_reader::AsyncReader, combo_changed, message_chosen, Window};
     use crate::{tests::Fixture, App};
     use std::{env, process::Command, ptr};
     const CHILD: &str = "MAIL_GTK_REFRESH_TEST_CHILD";
@@ -209,6 +209,8 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let mut window = Box::new(Window::new(App::open(&f.path()), root, AsyncReader::new(&f.path()).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
         window.async_reader.connect(data).unwrap();
+        let chooser = window.folders.chooser();
+        connect(chooser, c"changed", combo_changed as *const (), data);
         window.publish(None);
         gtk_widget_show_all(root);
         let feed = window.feed;
@@ -219,6 +221,27 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             let name = atk_object_get_name(gtk_widget_get_accessible(row));
             assert!(!name.is_null());
             CStr::from_ptr(name)
+        };
+        let check_title = |name: &CStr, actionable: bool| {
+            unsafe extern "C" {
+                fn atk_action_get_name(action: Widget, index: i32) -> *const c_char;
+                fn atk_action_do_action(action: Widget, index: i32) -> i32;
+                fn atk_selection_ref_selection(selection: Widget, index: i32) -> Widget;
+            }
+            assert_ne!(gtk_widget_get_mapped(chooser), 0);
+            assert_eq!(gtk_widget_is_sensitive(chooser) != 0, actionable);
+            let a = gtk_widget_get_accessible(chooser);
+            assert_eq!(spoken(chooser), caption(PaneLabel::Folders));
+            let press = atk_action_get_name(a, 0);
+            assert!(!press.is_null());
+            assert_eq!(CStr::from_ptr(press), c"press");
+            if !actionable { assert_eq!(atk_action_do_action(a, 0), 0); }
+            let selected = atk_selection_ref_selection(a, 0);
+            assert!(!selected.is_null());
+            let value = atk_object_get_name(selected);
+            assert!(!value.is_null());
+            assert_eq!(CStr::from_ptr(value), name);
+            g_object_unref(selected);
         };
         let check_folder = |index: i32, name: &CStr, expected_icon: &CStr| {
             #[repr(C)]
@@ -353,14 +376,13 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             (42, "K9MAIL_INTERNAL_OUTBOX", c"smallthingz-mail-outbox-symbolic"),
         ] {
             let index = window.app.borrow().folders.iter().position(|row| row.id == id && row.name == raw).unwrap() as i32;
-            window.choose_folder(index, true);
+            gtk_combo_box_set_active(chooser, index); // through the mapped changed handler, not a text lookup
             let name = c"Boîte d’envoi";
             check_folder(index, name, glyph);
             assert_eq!(window.app.borrow().folder_id, Some(id));
             assert_eq!(gtk_list_box_get_row_at_index(window.folders.rail(), index), gtk_list_box_get_selected_row(window.folders.rail()));
             assert_eq!(gtk_combo_box_get_active(window.folders.chooser()), index);
-            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.folder_title)), name);
-            assert_eq!(spoken(window.folder_title), name);
+            check_title(name, true);
         }
         // The synthetic Maildir mirror, unlike an account's similarly named
         // folder, owns its one Inbox. Full publication must use the same caption.
@@ -368,12 +390,13 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let source = f.path().with_file_name("maildir");
         for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
         crate::sync::configure_maildir(&mirror, &source).unwrap();
+        gtk_widget_grab_focus(chooser);
         std::fs::rename(mirror, f.path()).unwrap();
         window.refresh_loaded();
         let inbox = c"Boîte de réception";
         check_folder(0, inbox, c"smallthingz-mail-inbox-symbolic");
-        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.folder_title)), inbox);
-        assert_eq!(spoken(window.folder_title), inbox);
+        check_title(inbox, false);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

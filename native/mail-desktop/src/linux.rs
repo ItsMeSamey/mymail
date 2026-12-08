@@ -58,7 +58,6 @@ struct Window {
     column: Widget,
     bar: Widget,
     compact_spacing: Cell<bool>,
-    folder_title: Widget,
     back: Widget,
     folders: FolderNavigation,
     rail_scroll: Widget,
@@ -102,14 +101,13 @@ impl Window {
             gtk_widget_set_tooltip_text(back, caption(PaneLabel::BackToList).as_ptr());
             gtk_box_pack_start(bar, back, 0, 0, 0);
             let folders = FolderNavigation::new(caption(PaneLabel::Folders));
-            gtk_box_pack_start(bar, folders.chooser(), 0, 0, 0);
-            let folder_title = gtk_label_new(ptr::null());
-            heading(folder_title);
-            gtk_widget_set_name(folder_title, c"mail-folder-title".as_ptr());
-            gtk_label_set_xalign(folder_title, 0.0);
-            gtk_label_set_ellipsize(folder_title, 3);
-            margins(folder_title, 4, 0);
-            gtk_box_pack_start(bar, folder_title, 1, 1, 0);
+            // The chooser is the title at both widths. Its selected menu item
+            // already exposes the full value to AT; keep the visual tooltip.
+            let chooser = folders.chooser();
+            accessible_description(chooser, c"");
+            gtk_widget_show_all(chooser);
+            gtk_widget_set_no_show_all(chooser, 1);
+            gtk_box_pack_start(bar, chooser, 0, 0, 0);
             let settings = service_ui::button(root, &app.profile);
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
@@ -185,7 +183,6 @@ impl Window {
                 column,
                 bar,
                 compact_spacing: Cell::new(true),
-                folder_title,
                 back,
                 folders,
                 rail_scroll,
@@ -267,6 +264,22 @@ impl Window {
             self.publishing.set(true);
             {
                 let a = self.app.borrow();
+                let chooser = self.folders.chooser();
+                let state = a.folder_choice_state();
+                let visible = state != crate::FolderChoiceState::Hidden;
+                let actionable = state == crate::FolderChoiceState::Alternatives;
+                // Withdraw an open menu before replacing its model. When no
+                // alternatives remain, leave focus on the existing account action.
+                if gtk_widget_get_mapped(chooser) != 0 {
+                    let focus = gtk_window_get_focus(gtk_widget_get_toplevel(chooser));
+                    let redirect = !actionable && !focus.is_null() && (focus == chooser || gtk_widget_is_ancestor(focus, chooser) != 0);
+                    gtk_combo_box_popdown(chooser);
+                    if redirect {
+                        gtk_widget_grab_focus(self.account.choose);
+                    }
+                }
+                gtk_widget_set_sensitive(chooser, i32::from(actionable));
+                gtk_widget_set_visible(chooser, i32::from(visible));
                 let names = captions::folder_names();
                 let current = self.folders.set_rows(a.folders.iter().map(|row| row.item(a.folder_id, names)));
                 self.bind_folder(current);
@@ -285,9 +298,7 @@ impl Window {
     unsafe fn bind_folder(&self, current: Option<(i32, &str)>) {
         unsafe {
             let (idx, title) = current.unwrap_or((-1, ""));
-            let title = cstring(title);
-            gtk_label_set_text(self.folder_title, title.as_ptr());
-            self.folders.select(idx, &title);
+            self.folders.select(idx, &cstring(title));
         }
     }
     // The native selection follows keyboard navigation; this marker follows activation only.
@@ -491,7 +502,7 @@ impl Window {
             let geo = viewport.filter(|_| !missing).map(|v| self.panes.borrow().layout(v, pane));
             let split = geo.as_ref().is_some_and(|g| g.split);
             // AT can request focus directly on a child of an unmapped container.
-            for w in [self.shell.root(), self.back, self.folders.chooser()] {
+            for w in [self.shell.root(), self.back] {
                 gtk_widget_set_sensitive(w, i32::from(!missing));
             }
             // Reduce only exterior chrome, never icon targets or text size.
@@ -502,16 +513,18 @@ impl Window {
                 gtk_widget_set_margin_start(self.bar, gutter);
                 gtk_widget_set_margin_end(self.bar, gutter);
             }
+            if !split && gtk_widget_get_mapped(self.rail_scroll) != 0 && gtk_widget_get_mapped(self.folders.chooser()) != 0 {
+                let focus = gtk_window_get_focus(gtk_widget_get_toplevel(self.bar));
+                if !focus.is_null() && (focus == self.rail_scroll || gtk_widget_is_ancestor(focus, self.rail_scroll) != 0) {
+                    let next = if gtk_widget_is_sensitive(self.folders.chooser()) != 0 { self.folders.chooser() } else { self.account.choose };
+                    gtk_widget_grab_focus(next);
+                }
+            }
             for (w, visible) in [
                 (self.rail_scroll, split),
                 (self.pager.root(), !missing && (split || pane == SinglePane::Feed)),
                 (self.reader_scroll, !missing && (split || pane == SinglePane::Reader)),
                 (self.back, !missing && !split && pane == SinglePane::Reader),
-                (
-                    self.folders.chooser(),
-                    !missing && !split && !self.app.borrow().folders.is_empty(),
-                ),
-                (self.folder_title, split),
                 (self.shell.inner(), !missing),
                 (self.shell.root(), !missing),
             ] {
@@ -580,7 +593,7 @@ unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
 }
 unsafe extern "C" fn combo_changed(w: Widget, data: *mut c_void) {
     unsafe {
-        if gtk_widget_get_mapped(w) != 0 {
+        if gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0 {
             (&*data.cast::<Window>()).choose_folder(gtk_combo_box_get_active(w), false);
         }
     }

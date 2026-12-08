@@ -81,8 +81,6 @@ unsafe extern "C" {
     fn gtk_tree_path_get_indices_with_depth(path: Widget, depth: *mut c_int) -> *const c_int;
     fn gtk_tree_model_get_iter(model: Widget, iter: *mut Iter, path: Widget) -> c_int;
     fn gtk_tree_model_get(model: Widget, iter: *const Iter, ...);
-    fn gtk_widget_get_toplevel(widget: Widget) -> Widget;
-    fn gtk_widget_is_sensitive(widget: Widget) -> c_int;
     fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
     fn gtk_window_has_toplevel_focus(window: Widget) -> c_int;
     fn gdk_event_get_keyval(event: Widget, key: *mut u32) -> c_int;

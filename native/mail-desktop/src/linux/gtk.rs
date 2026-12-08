@@ -35,6 +35,7 @@ unsafe extern "C" {
         fill: c_int,
         padding: c_uint,
     );
+    pub fn gtk_combo_box_popdown(widget: Widget);
     pub fn gtk_combo_box_get_active(widget: Widget) -> c_int;
     pub fn gtk_combo_box_set_active(widget: Widget, index: c_int);
     pub fn gtk_button_new_from_icon_name(name: *const c_char, size: c_int) -> Widget;
@@ -71,6 +72,8 @@ unsafe extern "C" {
     pub fn gtk_widget_set_sensitive(widget: Widget, sensitive: c_int);
     pub fn gtk_list_box_get_selected_row(list: Widget) -> Widget;
     pub fn gtk_widget_grab_focus(widget: Widget);
+    pub fn gtk_widget_get_toplevel(widget: Widget) -> Widget;
+    pub fn gtk_widget_is_sensitive(widget: Widget) -> c_int;
     pub fn gtk_window_get_focus(window: Widget) -> Widget;
     pub fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
     pub fn gtk_widget_get_mapped(widget: Widget) -> c_int;
