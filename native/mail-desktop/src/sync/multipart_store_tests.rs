@@ -1,7 +1,19 @@
 use super::*;
 use std::io::{self, Read, Write};
 
-const RAW: [&[u8]; 7] = [
+// The third part is deliberately inline and has a readable body of its own.
+// A mirror must never select it in place of the report's human explanation.
+macro_rules! report {
+    ($subject:literal, $kind:literal, $human:expr, $machine:literal, $end:literal) => {
+        concat!("Subject: ", $subject, "\r\nContent-Type: multipart/report; boundary=r; report-type=",
+            $kind, "\r\n\r\n--r\r\n", $human, "\r\n--r\r\nContent-Type: ", $machine,
+            "\r\n\r\nFinal-Recipient: rfc822; fixture@example.invalid\r\n--r\r\n",
+            "Content-Type: message/rfc822\r\n\r\nSubject: Returned\r\nContent-Type: text/plain\r\n\r\n",
+            "Original message, not a human report.\r\n", $end).as_bytes()
+    };
+}
+
+const RAW: &[&[u8]] = &[
     concat!(
         "Subject: Alternative\r\nMIME-Version: 1.0\r\n",
         "Content-Type: multipart/alternative; boundary=\"a-1\"\r\n\r\n",
@@ -34,6 +46,17 @@ const RAW: [&[u8]; 7] = [
     b"Subject: Traditional Chinese\r\nContent-Type: text/plain; charset=Big5\r\nContent-Transfer-Encoding: base64\r\n\r\nwWPF6atIpfM=",
     b"Subject: Simplified Chinese\r\nContent-Type: text/plain; charset=GB2312\r\nContent-Transfer-Encoding: base64\r\n\r\n1tDOxMC00MU=",
     b"Subject: Korean letter\r\nContent-Type: text/plain; charset=windows-949\r\nContent-Transfer-Encoding: base64\r\n\r\nx9GxuSDG7cH2",
+    report!("Delivery delayed", "delivery-status", "Content-Type: text/plain\r\n\r\nDelivery is delayed.",
+        "message/delivery-status", "--r--\r\n"),
+    report!("Read receipt", "disposition-notification", concat!("Content-Type: multipart/alternative;boundary=a\r\n\r\n",
+        "--a\r\nContent-Type: text/plain\r\n\r\nPlain receipt.\r\n--a\r\nContent-Type: text/html\r\n\r\n",
+        "<p>Read <b>receipt</b>.</p>\r\n--a--"), "message/disposition-notification", "--r--\r\n"),
+    report!("Vendor report", "x-transport", "Content-Type: text/html\r\n\r\n<p>Transport complete.</p>",
+        "application/x-status-data", "--r--\r\n"),
+    report!("Named report file", "delivery-status", "Content-Type: text/html;name=log.html\r\n\r\n<p>Named file</p>",
+        "message/delivery-status", "--r--\r\n"),
+    report!("Broken report", "delivery-status", "Content-Type: text/plain\r\n\r\nIncomplete envelope.",
+        "message/delivery-status", ""),
 ];
 
 fn check_reader(profile: &Path) {
@@ -58,6 +81,13 @@ fn check_reader(profile: &Path) {
     let plain = read("Plain fallback").unwrap();
     assert_eq!(plain.text, "Use <plain> instead.");
     assert!(read("Attachment only").is_err());
+    assert_eq!(read("Delivery delayed").unwrap().text, "Delivery is delayed.");
+    assert_eq!(read("Vendor report").unwrap().text, "Transport complete.");
+    let receipt = read("Read receipt").unwrap();
+    assert_eq!(receipt.text, "Read receipt.");
+    assert!(receipt.runs().any(|(s, flags)| s.contains("receipt")
+        && flags.contains(mail_reader_document::InlineStyle::BOLD)));
+    for name in ["Named report file", "Broken report"] { assert!(read(name).is_err(), "{name}"); }
 }
 
 fn imported() -> Outcome {
@@ -146,7 +176,8 @@ fn imap_multipart_projection_preserves_complete_literals() {
     let profile = root.0.join("remote.db");
     configure_imap(&profile, "test.invalid", 993, "fixture", "INBOX").unwrap();
     let mailbox = imap_mirror::registered(&profile).unwrap().unwrap();
-    let mut reply = b"* PREAUTH fixture\r\n* 7 EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT 8] next\r\nM1 OK [READ-ONLY] done\r\n".to_vec();
+    let count = RAW.len();
+    let mut reply = format!("* PREAUTH fixture\r\n* {count} EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT {}] next\r\nM1 OK [READ-ONLY] done\r\n", count + 1).into_bytes();
     for (i, &raw) in RAW.iter().enumerate() {
         let uid = i + 1;
         write!(
@@ -167,7 +198,7 @@ fn imap_multipart_projection_preserves_complete_literals() {
         run_imap_pass(&profile, &mailbox, &mut wire, None).unwrap(),
         imported()
     );
-    assert_eq!(wire.sent, b"M1 EXAMINE \"INBOX\"\r\nM2 UID FETCH 1:7 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n");
+    assert_eq!(wire.sent, format!("M1 EXAMINE \"INBOX\"\r\nM2 UID FETCH 1:{count} (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n").as_bytes());
     check_reader(&profile);
     let db = sqlite::Db::open_readonly(&profile).unwrap();
     let q = db

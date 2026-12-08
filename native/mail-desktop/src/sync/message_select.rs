@@ -7,7 +7,7 @@ mod inline;
 use mail_backend::mime_structure::{MAX_DEPTH, MAX_PARTS};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Multipart { Alternative, Mixed, Related, Signed }
+enum Multipart { Alternative, Mixed, Related, Signed, Report }
 
 fn multipart(kind: &str) -> Option<Multipart> {
     if kind.eq_ignore_ascii_case("multipart/alternative") {
@@ -18,6 +18,8 @@ fn multipart(kind: &str) -> Option<Multipart> {
         Some(Multipart::Related)
     } else if kind.eq_ignore_ascii_case("multipart/signed") {
         Some(Multipart::Signed)
+    } else if kind.eq_ignore_ascii_case("multipart/report") {
+        Some(Multipart::Report)
     } else {
         None
     }
@@ -123,6 +125,9 @@ impl<'a> Plan<'a> {
         if depth >= MAX_DEPTH { return Err(()); }
         let parts = framing::children(data, media.boundary.as_deref().ok_or(())?, self.remaining).ok_or(())?;
         self.remaining = self.remaining.checked_sub(parts.len()).ok_or(())?;
+        // A report has human content followed by a machine report. No need to
+        // understand the report-type or open machine data/the returned message.
+        if kind == Multipart::Report && parts.len() < 2 { return Ok(()); }
         let explicit = kind == Multipart::Related && media.start.is_some();
         let start = media.start.as_deref().and_then(content_id);
         let saved = self.candidates.len();
@@ -140,10 +145,9 @@ impl<'a> Plan<'a> {
         } else { inherited_scope };
         let mut has_png = false;
         let mut mixed_root = 0;
-        // In multipart/signed the first entity is the content; the detached
-        // signature is not a representation or a fallback. Count/framing-check
-        // the enclosing parts but never parse the signature as another message.
-        let visible = if kind == Multipart::Signed { 1 } else { parts.len() };
+        // Only the first entity supplies signed content or a report's human
+        // explanation. Frame/count all direct parts, never select a later one.
+        let visible = if matches!(kind, Multipart::Signed | Multipart::Report) { 1 } else { parts.len() };
         for offset in 0..visible {
             let index = if kind == Multipart::Alternative { parts.len() - 1 - offset } else { offset };
             let part = parts[index];
@@ -185,7 +189,7 @@ impl<'a> Plan<'a> {
             }
             if !body_inline || ty.named { continue; }
             let selectable = wanted && eligible;
-            let ignore_empty = skip_empty || kind == Multipart::Alternative;
+            let ignore_empty = skip_empty || matches!(kind, Multipart::Alternative | Multipart::Report);
             if let Some(nested) = multipart(ty.kind) {
                 self.container::<RETAIN>(&child, bytes, &ty, nested, depth + 1, selectable, ignore_empty, scope)?;
             } else if selectable {

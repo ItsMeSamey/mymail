@@ -174,3 +174,17 @@ fn duplicate_id_on_an_ineligible_sibling_still_withholds_the_png() {
         assert!(parts.is_empty());
     }
 }
+
+#[test]
+fn report_only_retains_cid_resources_from_the_human_related_part() {
+    let human = related(&[&html(&["logo", "outside"]), &png("logo", "inside")]);
+    let report = group("report", "r", ";report-type=delivery-status", &[&human,
+        "Content-Type: message/delivery-status\r\n\r\nAction: failed", &png("outside", "not a human resource")]);
+    let (message, images) = parse_maildir(report.as_bytes());
+    assert!(message.html.as_deref().unwrap().contains("cid:logo"));
+    assert_eq!(message.attachment_presence, Some(true));
+    assert_eq!(images.len(), 1);
+    assert_eq!(images[0].cid, "logo");
+    assert_eq!(images[0].wire.as_slice(), b"inside");
+    assert_eq!(super::parse_complete(report.as_bytes()).html, message.html);
+}

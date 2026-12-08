@@ -153,6 +153,23 @@ fn signed_does_not_promote_a_signature_or_a_later_visible_sibling() {
 }
 
 #[test]
+fn only_the_first_inline_report_subtree_can_supply_a_body() {
+    let machine = "Content-Type: message/delivery-status\r\n\r\nAction: delayed";
+    let empty = "Content-Type: text/plain\r\n\r\n ";
+    let opaque = "Content-Type: multipart/x-unknown;boundary=z\r\n\r\n--z\r\n\r\nNot a body\r\n--z--";
+    for first in [ATTACHED, empty, opaque, machine, "Bad header line\r\n\r\nBad headers"] {
+        // Even a later part labeled text/html isn't a fallback for report data.
+        expect(&multipart("report", "r", "", &[first, machine, HTML]), None, None);
+    }
+    expect(&multipart("report", "r", "", &[HTML]), None, None);
+    expect(&multipart("report", "r", ";name=report.eml", &[HTML, machine]), None, None);
+    let invalid_html = "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n*";
+    let alt = multipart("alternative", "a", "", &[PLAIN, invalid_html]);
+    let report = multipart("REPORT", "r", "", &[&alt, machine, HTML]);
+    expect(&multipart("mixed", "m", "", &[&report, HTML]), Some("Plain"), None);
+}
+
+#[test]
 fn multipart_encrypted_does_not_expose_even_a_displayable_child() {
     let params = "; protocol=\"application/pgp-encrypted\"";
     let version = "Content-Type: application/pgp-encrypted\r\n\r\nVersion: 1";
