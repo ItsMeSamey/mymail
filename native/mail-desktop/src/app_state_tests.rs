@@ -1,6 +1,74 @@
 use crate::{reader_load::ReadResult, tests::Fixture, App, ReaderDocument};
 
 #[test]
+fn refresh_follows_the_open_500th_message_after_an_arrival() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<598)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT x,1,'Earlier arrival',0,0,1800000000 FROM n;");
+    let mut app = App::open(&f.path());
+    assert_eq!(app.messages[499].0, 10);
+    app.select_message(10);
+    let old = app.reader_header_key().unwrap();
+    let mut unopened = App::open(&f.path());
+    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(600,1,'New arrival',0,0,1900000000)");
+    assert!(!app.reload_comparing_rows(true));
+    assert_eq!((app.message_id, app.messages[0].0), (Some(10), 10));
+    assert!(app.has_newer() && !app.has_older() && app.body_text().contains("Fixture body."));
+    assert!(!app.finish_reader(ReadResult { request: old, scene: Err("late".into()), reply: None }));
+    let current = app.begin_reader(10).unwrap();
+    f.exec(c"UPDATE message_parts SET data=CAST('Changed meanwhile' AS BLOB) WHERE id=20");
+    assert!(app.finish_reader(ReadResult { request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
+    assert!(app.body_text().is_empty() && app.status.contains("Refresh"));
+    assert!(app.reload_comparing_rows(true)); // The recovered page itself is a valid refresh cursor.
+    app.turn_page(false);
+    unopened.reload();
+    assert_eq!(app.messages, unopened.messages);
+    assert_eq!((app.messages.len(), app.messages[0].0), (500, 600));
+    assert!(app.has_older() && !app.has_newer());
+}
+
+#[test]
+fn recovery_seeks_across_a_burst_of_tied_null_dates_and_requires_a_visible_same_folder_id() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE messages SET date=NULL WHERE id=10");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1299)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT x,1,'Burst',0,0,NULL FROM n;");
+    app.reload();
+    assert_eq!(app.message_id, Some(10));
+    assert_eq!(app.messages[0].0, 10);
+    assert!(app.has_newer());
+    f.exec(c"UPDATE messages SET folder_id=2 WHERE id=10");
+    app.reload();
+    assert_eq!(app.folder_id, Some(1));
+    assert!(app.message_id.is_none() && app.body_text().is_empty());
+    assert_eq!(app.messages[0].0, 1299);
+
+    app.select_message(1299);
+    f.exec(c"UPDATE messages SET deleted=1 WHERE id=1299");
+    app.reload();
+    assert!(app.message_id.is_none());
+    app.select_message(1298);
+    f.exec(c"UPDATE messages SET empty=1 WHERE id=1298");
+    app.reload();
+    assert!(app.message_id.is_none());
+    app.select_message(1297);
+    f.exec(c"DELETE FROM messages WHERE id=1297");
+    app.reload();
+    assert!(app.message_id.is_none());
+    app.select_message(1296);
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=1");
+    app.reload();
+    assert_eq!(app.folder_id, Some(2));
+    assert!(app.message_id.is_none());
+}
+
+#[test]
 fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
     let f = Fixture::new();
     f.populate();

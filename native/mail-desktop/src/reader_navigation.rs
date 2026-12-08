@@ -30,7 +30,7 @@ impl App {
             self.reader_owns_status = false;
         }
         self.retained_prior_body = false;
-        self.verify_adjacent_delivery = false;
+        self.verify_page_on_delivery = false;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = false; }
     }
@@ -48,8 +48,7 @@ impl App {
         let request = self.next_reader_request(folder, row.0);
         if !self.reader_page_current() { return false; }
         if !admit(request) { return false; }
-        self.activate_reader(request);
-        self.verify_adjacent_delivery = true;
+        self.activate_reader(request, true);
         true
     }
 
@@ -81,8 +80,7 @@ impl App {
         self.older = page.older;
         self.newer = page.newer;
         self.messages = page.rows;
-        self.activate_reader(reader);
-        self.verify_adjacent_delivery = true;
+        self.activate_reader(reader, true);
         Some(reader)
     }
 }

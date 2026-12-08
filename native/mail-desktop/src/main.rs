@@ -45,7 +45,7 @@ pub struct App {
     pub reader: ReaderDocument,
     page: store::PageRequest,
     reader_generation: u64,
-    verify_adjacent_delivery: bool,
+    verify_page_on_delivery: bool,
     retained_prior_body: bool,
     // Same-message reloads can retain old text while a newer request is pending.
     #[cfg(target_os = "linux")]
@@ -72,6 +72,7 @@ impl App {
         if same_source && self.folder_id == updated.folder_id {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
                 updated.message_id = Some(id);
+                updated.verify_page_on_delivery |= self.verify_page_on_delivery;
                 let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
                     old.1 == row.1 && old.2.sender == row.2.sender && old.2.address == row.2.address
                         && old.2.timestamp_ms == row.2.timestamp_ms);
@@ -99,7 +100,7 @@ impl App {
             inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
-            reader: ReaderDocument::default(), reader_generation: 0, verify_adjacent_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(), reader_owns_status: false,
+            reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(), reader_owns_status: false,
         };
         let mut app = empty();
         if let Err(error) = path.metadata() {
@@ -128,9 +129,21 @@ impl App {
                     .or_else(|| app.folders.first());
                 if let Some(id) = first.map(|row| row.id) {
                     app.folder_id = Some(id);
-                    let page = previous.filter(|old| old.folder_id == Some(id))
-                        .map_or(store::PageRequest::Newest, |old| old.page);
-                    app.load_page(id, page);
+                    let same_folder = previous.filter(|old| old.folder_id == Some(id));
+                    let page = same_folder.map_or(store::PageRequest::Newest, |old| old.page);
+                    if app.load_page(id, page) && !app.messages.is_empty() {
+                        if let Some(open) = same_folder.and_then(|old| old.message_id)
+                            .filter(|&open| !app.messages.iter().any(|row| row.0 == open)) {
+                            match app.store.as_ref().unwrap().page_at_message(id, open) {
+                                Ok(Some((request, page))) => {
+                                    app.install_page(id, request, page);
+                                    app.verify_page_on_delivery = true;
+                                }
+                                Ok(None) => {}
+                                Err(error) => app.set_notice(error),
+                            }
+                        }
+                    }
                 } else {
                     app.status = "No folders in this account.".into();
                 }
@@ -173,15 +186,7 @@ impl App {
         self.reader_owns_status = false;
         match page {
             Ok(page) => {
-                if self.message_id.is_some() { self.dismiss_reader(); }
-                self.folder_id = Some(folder);
-                self.page = chosen;
-                self.older = page.older;
-                self.newer = page.newer;
-                self.status = if page.rows.is_empty() { "This folder is empty.".into() }
-                    else if self.folder_limit { "Showing the first 2,048 folders.".into() }
-                    else { String::new() };
-                self.messages = page.rows;
+                self.install_page(folder, chosen, page);
                 true
             }
             Err(error) => {
@@ -199,19 +204,31 @@ impl App {
         }
     }
 
+    fn install_page(&mut self, folder: i64, request: store::PageRequest, page: store::MessagePage) {
+        if self.message_id.is_some() { self.dismiss_reader(); }
+        self.folder_id = Some(folder);
+        self.page = request;
+        self.older = page.older;
+        self.newer = page.newer;
+        self.status = if page.rows.is_empty() { "This folder is empty.".into() }
+            else if self.folder_limit { "Showing the first 2,048 folders.".into() }
+            else { String::new() };
+        self.messages = page.rows;
+    }
+
     pub(crate) fn begin_reader(&mut self, id: i64) -> Option<reader_load::ReadRequest> {
         let folder = self.folder_id?;
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
         let request = self.next_reader_request(folder, id);
-        self.activate_reader(request);
+        self.activate_reader(request, self.message_id == Some(id) && self.verify_page_on_delivery);
         Some(request)
     }
     fn next_reader_request(&self, folder: i64, id: i64) -> reader_load::ReadRequest {
         reader_load::ReadRequest { generation: self.reader_generation.wrapping_add(1), folder, id }
     }
-    fn activate_reader(&mut self, request: reader_load::ReadRequest) {
+    fn activate_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
         self.reader_generation = request.generation;
-        self.verify_adjacent_delivery = false;
+        self.verify_page_on_delivery = verify_page;
         self.reply = None;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = false; }
@@ -251,7 +268,7 @@ impl App {
     pub(crate) fn finish_reader(&mut self, mut result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
-        if self.verify_adjacent_delivery && result.scene.is_ok()
+        if self.verify_page_on_delivery && result.scene.is_ok()
             && !self.store.as_ref().is_some_and(|store| store.check_page_version().is_ok()) {
             result.scene = Err("The mailbox changed. Refresh the message list.".into());
             result.reply = None;

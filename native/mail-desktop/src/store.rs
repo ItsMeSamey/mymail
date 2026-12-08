@@ -101,6 +101,44 @@ pub struct MessageRow(pub i64, pub String, pub RowMeta);
 pub struct MessageCursor { date: Option<i64>, id: i64 }
 #[derive(Clone, Copy, Debug)]
 pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
+const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
+    AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)";
+impl PageRequest {
+    fn ranges(self, maildir: bool) -> &'static [(&'static str, &'static str, usize)] {
+        // Use the raw date so the Maildir expression index can stream these ranges.
+        // SQLite sorts NULL dates last in descending order.
+        const DESC: &str = "m.date DESC,m.id DESC";
+        const ASC: &str = "m.date,m.id";
+        match self {
+            // The verified Maildir pin holds one snapshot across these disjoint ranges.
+            // Equal dates seek by ID, then distinct dates stream from the expression index.
+            // Damaged timestamps can yield NULL, which sorts last on the way back.
+            PageRequest::Older(MessageCursor { date: Some(_), .. }) if maildir => &[
+                (" AND m.date=?2 AND m.id<?3", "m.id DESC", 3),
+                (" AND m.date<?2", DESC, 2),
+                (" AND m.date IS NULL", "m.id DESC", 1),
+            ],
+            PageRequest::Newer(MessageCursor { date: Some(_), .. }) if maildir => &[
+                (" AND m.date=?2 AND m.id>?3", "m.id", 3),
+                (" AND m.date>?2", ASC, 2),
+            ],
+            PageRequest::Newest => &[("", DESC, 1)],
+            PageRequest::Older(MessageCursor { date: Some(_), .. }) =>
+                &[(" AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)", DESC, 3)],
+            PageRequest::Newer(MessageCursor { date: Some(_), .. }) =>
+                &[(" AND (m.date,m.id)>(?2,?3)", ASC, 3)],
+            PageRequest::Older(_) => &[(" AND m.date IS NULL AND m.id<?2", DESC, 2)],
+            PageRequest::Newer(_) => &[(" AND (m.date IS NOT NULL OR m.id>?2)", ASC, 2)],
+        }
+    }
+
+    fn bindings(self, folder: i64) -> [i64; 3] {
+        match self {
+            PageRequest::Newest => [folder, 0, 0],
+            PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(c.id), c.id],
+        }
+    }
+}
 pub struct MessagePage {
     pub rows: Vec<MessageRow>,
     pub older: Option<MessageCursor>,
@@ -152,12 +190,17 @@ impl Statement<'_> {
             Ok(std::slice::from_raw_parts(data, count as usize))
         }
     }
+    fn message_cursor(&self, date_column: c_int) -> MessageCursor {
+        unsafe {
+            MessageCursor {
+                id: sqlite3_column_int64(self.raw, 0),
+                date: (sqlite3_column_type(self.raw, date_column) != 5).then(|| sqlite3_column_int64(self.raw, date_column)),
+            }
+        }
+    }
     fn message_row(&self, typed_authors: bool) -> Result<(MessageCursor, MessageRow)> {
-        let id = unsafe { sqlite3_column_int64(self.raw, 0) };
-        let date = unsafe {
-            (sqlite3_column_type(self.raw, 2) != 5).then(|| sqlite3_column_int64(self.raw, 2))
-        };
-        let key = MessageCursor { date, id };
+        let key = self.message_cursor(2);
+        let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
@@ -370,38 +413,43 @@ impl Store {
         Ok((!page.rows.is_empty() && version == self.3.get()).then_some(page))
     }
 
+    /// Recover a still-visible message outside the reloaded window. The ID lookup
+    /// pins a snapshot across the neighbor seek and the ordinary page query.
+    pub(crate) fn page_at_message(&self, folder: i64, id: i64) -> Result<Option<(PageRequest, MessagePage)>> {
+        let mut selected = self.prepare(c"SELECT id,date FROM messages
+            WHERE id=?2 AND folder_id=?1 AND deleted=0 AND empty=0", &[folder, id])?;
+        if !selected.next()? { return Ok(None); }
+        self.check_page_version()?;
+        let newer = PageRequest::Newer(selected.message_cursor(1));
+        let bindings = newer.bindings(folder);
+        let pin = self.author_page_pin(folder)?;
+        let maildir = matches!(pin, Some((_, crate::sync::AuthorMirror::Maildir)));
+        let mut request = PageRequest::Newest;
+        // A real preceding row gives Older its exclusive cursor, including for
+        // tied dates, NULL dates and the extreme signed SQLite IDs.
+        for &(seek, order, count) in newer.ranges(maildir) {
+            let query = format!("SELECT m.id,m.date FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0");
+            let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
+            let mut neighbor = self.prepare(sql, &bindings[..count])?;
+            if neighbor.next()? {
+                request = PageRequest::Older(neighbor.message_cursor(1));
+                break;
+            }
+        }
+        let (page, version) = self.read_pinned_page(folder, request, pin)?;
+        Ok((version == self.3.get() && page.rows.first().is_some_and(|row| row.0 == id))
+            .then_some((request, page)))
+    }
+
     fn read_page(&self, folder: i64, page: PageRequest) -> Result<(MessagePage, i64)> {
-        // Sort by the unmodified date so the Maildir expression index can stream
-        // the page. SQLite sorts NULL dates last in descending order.
-        const DESC: &str = "m.date DESC,m.id DESC";
-        const ASC: &str = "m.date,m.id";
-        let author_pin = self.author_page_pin(folder)?;
+        self.read_pinned_page(folder, page, self.author_page_pin(folder)?)
+    }
+    fn read_pinned_page(&self, folder: i64, page: PageRequest, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
+        -> Result<(MessagePage, i64)>
+    {
         let maildir = matches!(author_pin, Some((_, crate::sync::AuthorMirror::Maildir)));
-        let ranges: &[(&str, &str, usize)] = match page {
-            // The verified Maildir pin holds one snapshot across these disjoint ranges.
-            // Equal dates seek by ID, then distinct dates stream from the expression index.
-            // Damaged timestamps can yield NULL, which sorts last on the way back.
-            PageRequest::Older(MessageCursor { date: Some(_), .. }) if maildir => &[
-                (" AND m.date=?2 AND m.id<?3", "m.id DESC", 3),
-                (" AND m.date<?2", DESC, 2),
-                (" AND m.date IS NULL", "m.id DESC", 1),
-            ],
-            PageRequest::Newer(MessageCursor { date: Some(_), .. }) if maildir => &[
-                (" AND m.date=?2 AND m.id>?3", "m.id", 3),
-                (" AND m.date>?2", ASC, 2),
-            ],
-            PageRequest::Newest => &[("", DESC, 1)],
-            PageRequest::Older(MessageCursor { date: Some(_), .. }) =>
-                &[(" AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)", DESC, 3)],
-            PageRequest::Newer(MessageCursor { date: Some(_), .. }) =>
-                &[(" AND (m.date,m.id)>(?2,?3)", ASC, 3)],
-            PageRequest::Older(_) => &[(" AND m.date IS NULL AND m.id<?2", DESC, 2)],
-            PageRequest::Newer(_) => &[(" AND (m.date IS NOT NULL OR m.id>?2)", ASC, 2)],
-        };
-        let bindings = match page {
-            PageRequest::Newest => [folder, 0, 0],
-            PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(c.id), c.id],
-        };
+        let ranges = page.ranges(maildir);
+        let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         // TEXT substr stops at a NUL. Take a bounded prefix in the database's
         // encoding, then decode it as text so a NUL cannot hide the rest.
@@ -421,8 +469,7 @@ impl Store {
         } else {
             sql.push_str(" FROM messages m");
         }
-        sql.push_str(" WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
-            AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)");
+        sql.push_str(VISIBLE_FOLDER_MESSAGES);
         let prefix = sql.len();
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();
