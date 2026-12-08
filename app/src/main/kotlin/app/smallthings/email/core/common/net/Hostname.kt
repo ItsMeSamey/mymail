@@ -6,7 +6,7 @@ package app.smallthings.email.core.common.net
 @JvmInline
 value class Hostname(val value: String) {
     init {
-        requireNotNull(HostNameUtils.isLegalHostNameOrIP(value)) { "Not a valid domain or IP: '$value'" }
+        require(HostNameUtils.isValidHostNameOrIP(value)) { "Not a valid domain or IP: '$value'" }
     }
 }
 

@@ -9,8 +9,10 @@ import app.smallthings.email.core.validation.ValidationOutcome
 import app.smallthings.email.core.validation.ValidationSuccess
 import net.thunderbird.components.core.outcome.Outcome
 
+private const val IMAP_PROTOCOL = 1
+
 internal enum class ServerProtocol(val wire: Int) {
-    Imap(1), Pop3(2), Smtp(3);
+    Imap(IMAP_PROTOCOL), Pop3(2), Smtp(3);
 
     private val ports = ServerFormNative.defaultPortsV1(wire)
     fun defaultPort(security: ConnectionSecurity): Long =
@@ -26,6 +28,7 @@ internal object ServerFormNative {
     @JvmStatic external fun defaultPortsV1(protocol: Int): Int
     @JvmStatic private external fun submitV1(protocol: Int, auth: Int, server: String, port: Long, facts: Int): Int
 
+    private const val SERVER_ERROR_MASK = 3
     private const val PORT_PRESENT = 1
     private const val USERNAME_BLANK = 2
     private const val PASSWORD_BLANK = 4
@@ -36,9 +39,13 @@ internal object ServerFormNative {
     private const val JAVA_I_FOLD = 128
     private const val USERNAME_LINE_BREAK = 256
 
-    // HostNameUtils uses RegexOption.IGNORE_CASE. The JDK includes dotted and
-    // dotless I in [a-z], while Android ICU includes only the long S and Kelvin sign.
+    // Preserve platform case folding from the original case-insensitive DNS label grammar.
+    // The JDK includes dotted and dotless I, while Android ICU includes only long S and Kelvin sign.
     private val hostCaseFacts = if (Regex("[a-z]", RegexOption.IGNORE_CASE).matches("ı")) JAVA_I_FOLD else 0
+
+    // The low two submit bits describe only the host, independent of the other fields.
+    fun acceptsHost(host: String): Boolean =
+        submitV1(IMAP_PROTOCOL, 0, host, 0L, hostCaseFacts) and SERVER_ERROR_MASK == 0
 
     fun validate(
         protocol: ServerProtocol, authentication: AuthenticationType, server: String,
@@ -63,7 +70,7 @@ internal object ServerFormNative {
         val result = submitV1(protocol.wire, auth, server, port ?: 0L, facts)
         if (result == 0) return allValid
         return ServerFormValidation(
-            server = outcome(result and 3, ValidateServerError.EmptyServer, ValidateServerError.InvalidHostnameOrIpAddress),
+            server = outcome(result and SERVER_ERROR_MASK, ValidateServerError.EmptyServer, ValidateServerError.InvalidHostnameOrIpAddress),
             port = outcome(result ushr 2 and 3, ValidatePortError.EmptyPort, ValidatePortError.InvalidPort),
             username = outcome(
                 result ushr 4 and 3, ValidateUsernameError.EmptyUsername, ValidateUsernameError.ContainsLineBreak,

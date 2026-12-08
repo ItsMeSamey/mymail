@@ -1,5 +1,7 @@
 package app.smallthings.email.core.common.net
 
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
+
 /**
  * Code to check the validity of host names and IP addresses.
  *
@@ -11,22 +13,12 @@ package app.smallthings.email.core.common.net
  */
 @Suppress("MagicNumber", "ReturnCount")
 object HostNameUtils {
-    /**
-     * Check if `hostName` is an IP address or a valid hostname.
-     *
-     * @return Unobscured host name if `hostName` is valid.
-     */
-    fun isLegalHostNameOrIP(hostName: String?): String? {
-        /*
-         RFC 1123:
-         Whenever a user inputs the identity of an Internet host, it SHOULD
-         be possible to enter either (1) a host domain name or (2) an IP
-         address in dotted-decimal ("#.#.#.#") form.  The host SHOULD check
-         the string syntactically for a dotted-decimal number before
-         looking it up in the Domain Name System.
-         */
+    /** Checks the server-name grammar without formatting numeric addresses. */
+    internal fun isValidHostNameOrIP(hostName: String): Boolean = ServerFormNative.acceptsHost(hostName)
 
-        return hostName?.let { isLegalIPAddress(it) ?: isLegalHostName(it) }
+    /** Returns a valid host name or the expanded form of an IPv6 address. */
+    fun isLegalHostNameOrIP(hostName: String?): String? = hostName?.let {
+        if (':' in it) isLegalIPv6Address(it) else isLegalHostName(it)
     }
 
     /**
@@ -180,45 +172,8 @@ object HostNameUtils {
      *
      * @returns The host name if it is valid. Returns `null` if it's not.
      */
-    fun isLegalHostName(hostName: String): String? {
-        /*
-         RFC 952:
-         A "name" (Net, Host, Gateway, or Domain name) is a text string up
-         to 24 characters drawn from the alphabet (A-Z), digits (0-9), minus
-         sign (-), and period (.).  Note that periods are only allowed when
-         they serve to delimit components of "domain style names". (See
-         RFC-921, "Domain Name System Implementation Schedule", for
-         background).  No blank or space characters are permitted as part of a
-         name. No distinction is made between upper and lower case.  The first
-         character must be an alpha character.  The last character must not be
-         a minus sign or period.
-
-         RFC 1123:
-         The syntax of a legal Internet host name was specified in RFC-952
-         [DNS:4].  One aspect of host name syntax is hereby changed: the
-         restriction on the first character is relaxed to allow either a
-         letter or a digit.  Host software MUST support this more liberal
-         syntax.
-
-         Host software MUST handle host names of up to 63 characters and
-         SHOULD handle host names of up to 255 characters.
-
-         RFC 1034:
-         Relative names are either taken relative to a well known origin, or to a
-         list of domains used as a search list.  Relative names appear mostly at
-         the user interface, where their interpretation varies from
-         implementation to implementation, and in master files, where they are
-         relative to a single origin domain name.  The most common interpretation
-         uses the root "." as either the single origin or as one of the members
-         of the search list, so a multi-label relative name is often one where
-         the trailing dot has been omitted to save typing.
-
-         Since a complete domain name ends with the root label, this leads to
-         a printed form which ends in a dot.
-         */
-
-        return hostName.takeIf { hostName.length <= 255 && HOST_PATTERN.matches(hostName) }
-    }
+    fun isLegalHostName(hostName: String): String? =
+        hostName.takeIf { ':' !in it && isValidHostNameOrIP(it) }
 
     /**
      * Clean up the hostname or IP. Usually used to sanitize a value input by the user.
@@ -227,9 +182,6 @@ object HostNameUtils {
     fun cleanUpHostName(hostName: String): String {
         return hostName.trim()
     }
-
-    private const val LDH_LABEL = "([a-z0-9]|[a-z0-9][a-z0-9\\-]{0,61}[a-z0-9])"
-    private val HOST_PATTERN = """($LDH_LABEL\.)*$LDH_LABEL\.?""".toRegex(RegexOption.IGNORE_CASE)
 
     private val IPV4_COMPONENT_PATTERN = "(0|([1-9][0-9]{0,2}))".toRegex()
     private val IPV6_COMPONENT_PATTERN = "[0-9a-f]{1,4}".toRegex()

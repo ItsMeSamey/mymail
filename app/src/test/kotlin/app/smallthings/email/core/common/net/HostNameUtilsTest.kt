@@ -12,6 +12,27 @@ import org.junit.Test
  */
 class HostNameUtilsTest {
     @Test
+    fun `provider domains retain platform case folding and label boundaries`() {
+        for (letter in listOf("ſ", "K", "ı", "İ")) {
+            val name = "mail.$letter.example."
+            val allowed = Regex("[a-z]", RegexOption.IGNORE_CASE).matches(letter)
+            assertThat(HostNameUtils.isLegalHostName(name)).isEqualTo(if (allowed) name else null)
+        }
+        val longest = List(4) { "a".repeat(63) }.joinToString(".")
+        assertThat(HostNameUtils.isValidHostNameOrIP(longest)).isEqualTo(true)
+        assertThat(HostNameUtils.isValidHostNameOrIP("$longest.")).isEqualTo(false)
+    }
+
+    @Test
+    fun `server host accepts IPv6 literals while domain requires DNS labels`() {
+        val literal = "::ffff:192.0.2.128"
+        assertThat(HostNameUtils.isValidHostNameOrIP(literal)).isEqualTo(true)
+        assertThat(HostNameUtils.isLegalHostName(literal)).isNull()
+        assertThat(HostNameUtils.isValidHostNameOrIP("::ffff:0.0.2.128")).isEqualTo(false)
+        assertThat(HostNameUtils.isValidHostNameOrIP("::")).isEqualTo(false)
+    }
+
+    @Test
     fun `valid host names`() {
         assertThat("localhost").isLegalHostName()
         assertThat("some-server").isLegalHostName()

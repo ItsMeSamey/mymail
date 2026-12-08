@@ -303,7 +303,7 @@ private class ClientConfigParser(
 
     private fun String.isValidHostname(): Boolean {
         val cleanUpHostName = HostNameUtils.cleanUpHostName(this)
-        return HostNameUtils.isLegalHostNameOrIP(cleanUpHostName) != null
+        return HostNameUtils.isValidHostNameOrIP(cleanUpHostName)
     }
 
     @Suppress("MagicNumber")
