@@ -110,32 +110,38 @@ class MessageListAdapter internal constructor(
     }
 
     private fun plan(next: List<MessageListViewItem>): MessageListChange {
-        val previous = IntArray(next.size)
         val same = BooleanArray(next.size)
-        var sameOrder = rows.size == next.size
-        if (sameOrder && messagePositions.unambiguous) {
-            // Most publications update flags or text in place. Prove row order while
-            // comparing content, and retain the already built index on that path.
+        if (rows.size == next.size && messagePositions.unambiguous) {
+            // An aligned publication reuses the Rust row index and has an implicit identity mapping.
             var aligned = true
+            var replacements: IntArray? = null
+            var stableCounts = true
+            val grouped = committedThreading == true
             val oldRows = rows.iterator()
             for ((index, row) in next.withIndex()) {
                 val before = oldRows.next()
                 same[index] = before == row
-                if (!same[index] && (before.viewType != row.viewType || before.viewId != row.viewId)) {
+                if (same[index]) continue
+                if (before.viewType != row.viewType || before.viewId != row.viewId) {
                     aligned = false
                     break
                 }
-                previous[index] = index
-                if (!same[index] && row is MessageListViewItem.Message &&
-                    !sameIdentity((before as MessageListViewItem.Message).item, row.item)) {
-                    previous[index] = -1
-                    sameOrder = false
+                if (row is MessageListViewItem.Message) {
+                    val old = (before as MessageListViewItem.Message).item
+                    if (!sameIdentity(old, row.item)) {
+                        if (replacements == null) replacements = IntArray(next.size) { it }
+                        replacements[index] = -1
+                    }
+                    if (grouped && old.threadCount != row.item.threadCount) stableCounts = false
                 }
             }
-            if (aligned) return MessageListChange(rows.size, previous, same, messagePositions, sameOrder)
+            if (aligned) return MessageListChange(
+                rows.size, replacements, same, messagePositions, keepsMembership = replacements == null && stableCounts,
+            )
         }
+        val previous = IntArray(next.size)
         val positions = messagePositions.next(next, previous)
-        sameOrder = rows.size == next.size
+        var sameOrder = rows.size == next.size
         for ((index, row) in next.withIndex()) {
             val oldIndex = previous[index]
             same[index] = oldIndex >= 0 && rows[oldIndex] == row
@@ -145,7 +151,7 @@ class MessageListAdapter internal constructor(
             }
             if (previous[index] != index) sameOrder = false
         }
-        return MessageListChange(rows.size, previous, same, positions, sameOrder)
+        return MessageListChange(rows.size, previous.takeUnless { sameOrder }, same, positions)
     }
 
     private fun applyRows(
@@ -154,7 +160,7 @@ class MessageListAdapter internal constructor(
         val oldSize = rows.size
         rows = next
         messagePositions = change.positions
-        if (selected.isNotEmpty()) {
+        if (selected.isNotEmpty() && (!change.keepsMembership || previousGrouping != committedThreading)) {
             // DiffUtil has already matched the complete live identity, including UIDVALIDITY and grouped root.
             membership = InboxSelection.membership(
                 InboxSelection.Change.Keep, committedThreading == true, previousGrouping, selected, selected,
@@ -406,14 +412,16 @@ class MessageListAdapter internal constructor(
 
 private class MessageListChange(
     private val oldSize: Int,
-    private val previous: IntArray,
+    private val previous: IntArray?,
     private val same: BooleanArray,
     val positions: InboxRowIndex,
-    val sameOrder: Boolean,
+    val keepsMembership: Boolean = false,
 ) {
-    val needsDiff: Boolean get() = !sameOrder && oldSize != 0 && previous.isNotEmpty()
+    val sameOrder: Boolean get() = previous == null
+    val needsDiff: Boolean get() = !sameOrder && oldSize != 0 && same.isNotEmpty()
 
     fun calculate(context: CoroutineContext): DiffUtil.DiffResult {
+        val previous = checkNotNull(previous)
         return DiffUtil.calculateDiff(object : DiffUtil.Callback() {
             private var comparisons = 0
             override fun getOldListSize(): Int = oldSize
@@ -426,7 +434,7 @@ private class MessageListChange(
         })
     }
 
-    fun hasPrevious(position: Int): Boolean = previous[position] >= 0
+    fun hasPrevious(position: Int): Boolean = previous == null || previous[position] >= 0
 
     fun dispatchChangedRows(adapter: MessageListAdapter) {
         var index = 0
