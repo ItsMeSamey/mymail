@@ -11,6 +11,14 @@ pub(crate) use reader_data::{CidPlan, ReaderKind, ReaderPart};
 mod store_authors;
 #[path = "store_headers.rs"]
 mod store_headers;
+#[cfg(target_os = "linux")]
+#[path = "folder_collation_linux.rs"]
+mod folder_collation;
+#[cfg(target_os = "windows")]
+#[path = "folder_collation_windows.rs"]
+mod folder_collation;
+#[path = "store_folder_keys.rs"]
+mod folder_keys;
 #[cfg(test)]
 #[path = "store_folder_tests.rs"]
 mod folder_tests;
@@ -209,6 +217,7 @@ impl Store {
         if result != 0 {
             return Err("Unable to open the mail database.".into());
         }
+        folder_keys::register(db)?;
         // Mirrored desktop profiles and Android account files share the basic
         // list schema but may have different optional metadata.
         store.2 = {
@@ -265,15 +274,25 @@ impl Store {
         // Android account tables may carry the top-group flag. Desktop mirror views omit it.
         let mut column = self.prepare(c"SELECT 1 FROM pragma_table_info('folders')
             WHERE name='top_group' COLLATE NOCASE", &[])?;
-        let top_group = if column.next()? { "(top_group IS 1) DESC," } else { "" };
-        let sql = CString::new(format!("SELECT id,substr(name,1,512),substr(server_id,1,512)
-            FROM folders WHERE visible=1 ORDER BY CASE
+        let top_group = if column.next()? { "top_group IS 1" } else { "0" };
+        // A malformed UTF-8 sequence can count as one SQLite character regardless
+        // of its byte length. Bound TEXT in its database encoding before substr.
+        // A valid 512-character prefix fits 2048 bytes in either UTF-8 or UTF-16.
+        let label = |field: &str| format!("CASE typeof({field}) WHEN 'text' THEN
+            substr(CAST(coalesce(substr(CAST({field} AS BLOB),1,2048),X'') AS TEXT),1,512)
+            ELSE substr({field},1,512) END");
+        let name = label("name");
+        let server = label("server_id");
+        let sql = CString::new(format!("WITH visible_folders AS (
+            SELECT id,{name} AS title,{server} AS server_title,CASE
                 WHEN lower(type)='inbox' THEN 0
                 WHEN upper(server_id)='INBOX' THEN 1
                 WHEN lower(type)='outbox' THEN 2
                 WHEN lower(type) IN ('drafts','sent','trash','spam','archive') THEN 3
-                ELSE 4 END,
-            (upper(server_id) IS 'INBOX') DESC,{top_group}2 COLLATE NOCASE,id LIMIT 2049"))
+                ELSE 4 END AS role,upper(server_id) IS 'INBOX' AS canonical,{top_group} AS top
+            FROM folders WHERE visible=1)
+            SELECT id,title,server_title FROM visible_folders ORDER BY role,canonical DESC,top DESC,
+            mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049"))
             .expect("static SQL fragments contain no NULs");
         let mut stmt = self.prepare(&sql, &[])?;
         let mut rows = Vec::new();

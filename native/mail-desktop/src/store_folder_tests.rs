@@ -12,7 +12,7 @@ fn launch_ranks_declared_roles_and_top_groups_before_the_visible_folder_limit() 
             (3,'Another inbox','local',1,'Inbox',1),(4,'Server inbox','inBOX',1,NULL,0),
             (5,'Ausgang',NULL,1,'OUTBOX',0),(6,'Local queue',NULL,1,'outbox',1),
             (7,'Sent',NULL,1,'sent',0),(8,'ZZZ Archive',NULL,1,'archive',1),
-            (9,'DRAFT',NULL,1,'drafts',1),(10,'draft',NULL,1,'trash',1),
+            (9,'DRAFT',NULL,1,'drafts',1),(10,'DRAFT',NULL,1,'trash',1),
             (11,'AA Spam',NULL,1,'spam',0),(12,'ZZZ Top',NULL,1,'regular',1),
             (13,'000 Unknown',NULL,1,'custom',2),(14,'Hidden queue',NULL,0,'outbox',1);
         WITH RECURSIVE x(n) AS (VALUES(100) UNION ALL SELECT n+1 FROM x WHERE n<2150)
@@ -45,4 +45,45 @@ fn folder_view_without_top_group_still_orders_by_declared_role() {
     let (folders, more) = Store::open(&fixture.path()).unwrap().folder_list().unwrap();
     assert!(!more);
     assert_eq!(folders.iter().map(|row| row.0).collect::<Vec<_>>(), [1,4,3,2]);
+}
+
+#[test]
+fn equivalent_folder_names_use_id_before_the_launch_limit() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"DELETE FROM folders;
+        INSERT INTO folders VALUES(1,'é',NULL,1,'regular');
+        WITH RECURSIVE x(n) AS (VALUES(2) UNION ALL SELECT n+1 FROM x WHERE n<2049)
+        INSERT INTO folders SELECT n,'e' || char(769),NULL,1,'regular' FROM x;");
+    let store = Store::open(&fixture.path()).unwrap();
+    let (folders, more) = store.folder_list().unwrap();
+    assert!(more);
+    assert_eq!(folders.len(), 2048);
+    // Some installations have no usable OS sorting locale. Their SQLite
+    // NOCASE fallback places the decomposed spelling first.
+    let locale_available = super::folder_collation::FolderCollator::new()
+        .and_then(|c| c.sort_key("é")).is_some();
+    let first = if locale_available { 1 } else { 2 };
+    assert!(folders.iter().map(|row| row.0).eq(first..first+2048));
+}
+
+#[test]
+fn malformed_folder_names_remain_visible_with_bounded_titles() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"INSERT INTO folders VALUES
+        (3,CAST(X'FF' || replace(hex(zeroblob(550000)),'0',X'80') AS TEXT),NULL,1,'regular'),
+        (4,'','Empty title',1,'regular'),(5,NULL,'Server title',1,'regular'),
+        (6,X'410042',NULL,1,'regular');");
+    let (rows, more) = Store::open(&fixture.path()).unwrap().folder_list().unwrap();
+    assert!(!more);
+    assert_eq!(rows.len(), 6);
+    let invalid = &rows.iter().find(|row| row.0 == 3).unwrap().1;
+    assert!(invalid.starts_with(char::REPLACEMENT_CHARACTER));
+    assert!(invalid.chars().count() <= 2048);
+    for (id, title) in [(4, "Empty title"), (5, "Server title"), (6, "A B")] {
+        assert!(rows.iter().any(|row| row.0 == id && row.1 == title));
+    }
+    let position = |id| rows.iter().position(|row| row.0 == id).unwrap();
+    assert!(position(5) < position(4)); // A missing name sorts before an empty name.
 }
