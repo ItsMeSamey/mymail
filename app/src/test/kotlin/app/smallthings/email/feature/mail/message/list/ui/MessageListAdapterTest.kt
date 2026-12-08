@@ -90,7 +90,6 @@ import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.contacts.ContactLetterExtractor
 import app.smallthings.email.legacy.contacts.ContactPhotoLoader
-import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.android.R as MessageListR
 import kotlin.time.ExperimentalTime
@@ -1745,7 +1744,6 @@ class MessageListAdapterTest : RobolectricTest() {
         startKoin {
             modules(module {
                 single { ContactImageBitmapDecoderFactory(photos) }
-                single { AccountImageModelLoaderFactory(photos, mock()) }
             })
         }
         try {

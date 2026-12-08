@@ -14,7 +14,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
-import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
 import app.smallthings.email.legacy.ui.compose.OnSetImageDrawableListener
 import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient
@@ -59,7 +58,6 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
         startKoin {
             modules(module {
                 single { ContactImageBitmapDecoderFactory(photos) }
-                single { AccountImageModelLoaderFactory(photos, mock()) }
             })
         }
     }

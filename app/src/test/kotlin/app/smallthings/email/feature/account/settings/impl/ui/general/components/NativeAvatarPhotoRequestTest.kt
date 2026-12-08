@@ -28,7 +28,6 @@ import app.smallthings.email.feature.account.avatar.ui.AvatarSize
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
 import app.smallthings.email.legacy.contacts.ContactImageBitmapDecoderFactory
 import app.smallthings.email.legacy.contacts.ContactPhotoLoader
-import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
 import com.bumptech.glide.Glide
 import com.bumptech.glide.request.Request
 import com.bumptech.glide.request.target.DrawableImageViewTarget
@@ -69,7 +68,6 @@ internal class NativeAvatarPhotoRequestTest {
         startKoin {
             modules(module {
                 single { ContactImageBitmapDecoderFactory(contactPhotos) }
-                single { AccountImageModelLoaderFactory(contactPhotos, mock()) }
             })
         }
     }

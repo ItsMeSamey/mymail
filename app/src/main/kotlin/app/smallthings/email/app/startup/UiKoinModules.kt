@@ -6,7 +6,6 @@ import app.smallthings.email.compat.legacy.ui.folder.uiFolderModule
 import app.smallthings.email.legacy.activity.activityModule
 import app.smallthings.email.legacy.activity.setup.setUpModule
 import app.smallthings.email.legacy.contacts.contactsModule
-import app.smallthings.email.legacy.ui.account.accountUiModule
 import app.smallthings.email.legacy.ui.base.uiBaseModule
 import app.smallthings.email.legacy.ui.choosefolder.chooseFolderUiModule
 import app.smallthings.email.legacy.ui.compose.composeModule
@@ -38,7 +37,6 @@ val legacyUiModules = listOf(
     composeModule,
     viewModule,
     messageSourceModule,
-    accountUiModule,
     messageDetailsUiModule,
     messageViewUiModule,
     identityUiModule,

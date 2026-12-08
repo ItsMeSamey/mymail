@@ -18,7 +18,6 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
-import app.smallthings.email.legacy.ui.account.AccountImageModelLoaderFactory
 import com.bumptech.glide.Glide
 import com.bumptech.glide.load.Options
 import com.bumptech.glide.load.engine.bitmap_recycle.BitmapPoolAdapter
@@ -122,7 +121,6 @@ class NativeContactAvatarDecoderTest : RobolectricTest() {
         startKoin {
             modules(module {
                 single { ContactImageBitmapDecoderFactory(photos) }
-                single { AccountImageModelLoaderFactory(photos, mock()) }
             })
         }
         try {
