@@ -10,6 +10,51 @@ unsafe extern "C" {
     fn g_signal_emit_by_name(object: Widget, name: *const c_char, ...);
 }
 
+// Retain GTK/ATK's actual objects as a delayed native activation or an
+// accessibility client can. Prove the old host handlers are disconnected
+// before delivering any late input; the negative case never needs a worker.
+struct ToolbarOffer([(Widget, Widget, i32); 2]);
+impl ToolbarOffer {
+    unsafe fn position(bar: Widget, w: Widget) -> i32 {
+        unsafe extern "C" { fn gtk_container_child_get(parent: Widget, child: Widget, name: *const c_char, ...); }
+        let mut position: i32 = -1;
+        gtk_container_child_get(bar, w, c"position".as_ptr(), &mut position as *mut i32, ptr::null::<c_char>());
+        assert!(position >= 0);
+        position
+    }
+    unsafe fn retain(s: &Window) -> Self {
+        Self([s.account.choose(), s.account.refresh()].map(|w|
+            (g_object_ref(w), g_object_ref(gtk_widget_get_accessible(w)), Self::position(s.account.bar,w))))
+    }
+    unsafe fn assert_bound(&self, s: &Window, choose_changed: bool, refresh_changed: bool) {
+        unsafe extern "C" {
+            fn g_signal_handler_find(widget: Widget, mask: u32, signal: u32, detail: u32,
+                closure: Widget, callback: Widget, data: Widget) -> std::ffi::c_ulong;
+            fn atk_action_do_action(action: Widget, index: i32) -> i32;
+        }
+        let before = s.app.borrow().status.clone();
+        for (((old, ax, position), live), changed) in self.0.into_iter().zip([s.account.choose(), s.account.refresh()])
+            .zip([choose_changed, refresh_changed]) {
+            assert_eq!(Self::position(s.account.bar, live), position);
+            assert_eq!(old != live, changed);
+            assert_eq!(gtk_widget_get_accessible(live) != ax, changed);
+            let listener = g_signal_handler_find(old, 1 << 4, 0, 0, ptr::null_mut(),
+                ptr::null_mut(), ptr::from_ref(s).cast_mut().cast());
+            assert_eq!(listener == 0, changed);
+            if changed {
+                assert_eq!(gtk_widget_get_mapped(old), 0);
+                assert_eq!(atk_action_do_action(ax, 0), 0);
+                gtk_button_clicked(old);
+            }
+        }
+        assert_eq!(s.app.borrow().status, before);
+        assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
+    }
+}
+impl Drop for ToolbarOffer {
+    fn drop(&mut self) { unsafe { for (w,a,_) in self.0 { g_object_unref(a); g_object_unref(w); } } }
+}
+
 struct Interrupted {
     window: *mut Window,
     replacement: Cell<Widget>,
@@ -21,7 +66,7 @@ unsafe extern "C" fn hidden(dialog: Widget, _: Widget, data: Widget) {
     let p = &*data.cast::<Interrupted>();
     if gtk_native_dialog_get_visible(dialog) == 0 && p.first_hide.replace(false) {
         let account = &(*p.window).account;
-        gtk_button_clicked(account.choose);
+        gtk_button_clicked(account.choose());
         p.replacement.set(account.dialog.get());
         g_signal_emit_by_name(dialog, c"response".as_ptr(), -3i32);
     }
@@ -42,7 +87,7 @@ fn retiring_picker_does_not_consume_a_newer_chooser_or_start_refresh() {
         window.present(root);
         let account = &window.account;
         let before = window.app.borrow().status.clone();
-        gtk_button_clicked(account.choose);
+        gtk_button_clicked(account.choose());
         let first = account.dialog.get();
         assert!(!first.is_null());
         g_object_ref(first);
@@ -52,17 +97,17 @@ fn retiring_picker_does_not_consume_a_newer_chooser_or_start_refresh() {
         let second = probe.replacement.get();
         assert!(!second.is_null() && first != second && gtk_native_dialog_get_visible(second) != 0);
         assert_eq!(account.dialog.get(), second);
-        gtk_button_clicked(account.choose); // An already active modal keeps admission.
+        gtk_button_clicked(account.choose()); // An already active modal keeps admission.
         assert_eq!(account.dialog.get(), second);
         g_object_ref(second);
         g_signal_emit_by_name(second, c"response".as_ptr(), -6i32); // GTK_RESPONSE_CANCEL
         assert!(account.dialog.get().is_null());
         assert_eq!(gtk_native_dialog_get_visible(second), 0);
-        assert_eq!(gtk_window_get_focus(root), account.choose);
+        assert_eq!(gtk_window_get_focus(root), account.choose());
         assert!(!account.busy.get() && !profile.exists());
         assert_eq!(window.app.borrow().status, before);
         account.close();
-        gtk_button_clicked(account.choose);
+        gtk_button_clicked(account.choose());
         assert!(account.dialog.get().is_null());
         g_object_unref(first);
         g_object_unref(second);
@@ -97,7 +142,8 @@ unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, befo
     assert!(!s.account.dialog.get().is_null());
     until(|| !mapped_modal(s.account.root).is_null());
     let dialog = mapped_modal(s.account.root);
-    assert_eq!(gtk_file_chooser_get_action(dialog), 0); // OPEN, not SELECT_FOLDER.
+    let folder = action == s.account.choose();
+    assert_eq!(gtk_file_chooser_get_action(dialog), if folder { 2 } else { 0 });
     let filename = std::ffi::CString::new(path.as_os_str().as_bytes()).unwrap();
     assert_ne!(gtk_file_chooser_set_filename(dialog, filename.as_ptr()), 0);
     let button = gtk_dialog_get_widget_for_response(dialog, response);
@@ -109,7 +155,8 @@ unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, befo
         g_free(file.cast());
         selected && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(accept) != 0
     });
-    let expected = if action == s.account.switch { crate::catalog::StockLabel::ChooseAccount.label(catalogs()) }
+    let expected = if folder { "Choose a local Maildir folder" }
+        else if action == s.account.switch { crate::catalog::StockLabel::ChooseAccount.label(catalogs()) }
         else { crate::catalog::OPEN_ACCOUNT_FILE };
     assert_eq!(CStr::from_ptr(gtk_native_dialog_get_title(s.account.dialog.get())).to_bytes(), expected.as_bytes());
     before_response();
@@ -154,7 +201,9 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         assert!(s.app.borrow().profile_missing && s.app.borrow().status != initial);
         assert_eq!(gtk_window_get_focus(root), open);
         assert_ne!(gtk_widget_get_mapped(open), 0);
+        let welcome = ToolbarOffer::retain(&s);
         pick(&s, &source, -3, false);
+        welcome.assert_bound(&s, true, true);
         assert_eq!(super::super::action_profile(&account).as_deref(), Some(source.as_path()));
         assert_eq!(gtk_widget_get_toplevel(s.feed), root);
         assert_eq!(gtk_widget_get_mapped(open), 0);
@@ -261,6 +310,140 @@ fn active_settings_switch_retires_the_reader_only_for_a_different_accepted_local
 
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_without_scanning() {
+    use crate::linux::service_ui::open_settings_without_service;
+    use std::fs;
+    let physical = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_without_scanning"), &physical) { return; }
+    physical.populate();
+    let mirror = Fixture::new();
+    let maildir = mirror.path().with_file_name("Maildir");
+    for name in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(name)).unwrap(); }
+    fs::write(maildir.join("new/not-scanned"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+    sync::configure_maildir(&mirror.path(), &maildir).unwrap(); // original registration, no first scan
+    let original = fs::read(physical.path()).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 640);
+        let mut s = Box::new(Window::new(App::open(&physical.path()), root, AsyncReader::new(&physical.path()).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
+        s.account.connect(data);
+        s.async_reader.connect(data).unwrap();
+        s.drafts.connect();
+        s.present(root);
+        crate::linux::first_launch_tests::resize(root, &s, 1100);
+        let field = || {
+            if gtk_widget_get_mapped(s.account.switch) == 0 { open_settings_without_service(&s); }
+            until(|| gtk_widget_get_mapped(s.account.switch) != 0);
+        };
+        let pick_account = |path: &Path| { field(); pick_from(&s, s.account.switch, path, -3, || {}); };
+        let refresh_name = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(s.account.refresh())));
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+        let physical_commands = ToolbarOffer::retain(&s);
+        pick_account(&mirror.path());
+        physical_commands.assert_bound(&s, true, true);
+        assert!(s.app.borrow().maildir_first_scan_pending() && s.app.borrow().messages.is_empty());
+        assert_eq!(gtk_widget_get_mapped(s.account.open), 0);
+        assert_eq!(refresh_name(), caption(PaneLabel::Retry));
+        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+        assert_eq!(gtk_widget_get_mapped(s.drafts.feed_button()), 0);
+        assert!(!s.account.busy.get());
+
+        let pending_commands = ToolbarOffer::retain(&s);
+        s.refresh_loaded();
+        pending_commands.assert_bound(&s, false, false);
+        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+
+        // Same held DB, externally replaced registration bytes during a live OPEN.
+        field();
+        pick_from(&s, s.account.switch, &physical.path(), -3, || {
+            mirror.exec(c"UPDATE mirror SET source=CAST(source || '/.' AS BLOB)");
+        });
+        assert_eq!(s.app.borrow().profile, mirror.path());
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        assert_eq!(gtk_window_get_focus(root), s.account.switch);
+        // Publishing that changed registration must withdraw *both* controls
+        // even though the file, visible labels and command roles are unchanged.
+        gtk_toggle_button_set_active(s.settings, 0);
+        until(|| gtk_widget_get_mapped(s.account.switch) == 0);
+        gtk_widget_grab_focus(s.account.refresh());
+        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+        assert_eq!(s.refresh_loaded(), crate::FeedChange::OtherMailbox);
+        pending_commands.assert_bound(&s, true, true);
+        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+        mirror.exec(c"UPDATE mirror SET source=substr(source,1,length(source)-2)");
+        assert_eq!(s.refresh_loaded(), crate::FeedChange::OtherMailbox);
+        // Changing only first-scan evidence retires Retry, not Choose folder.
+        let same_source = ToolbarOffer::retain(&s);
+        mirror.exec(c"UPDATE mirror SET first_scan_pending=0");
+        s.refresh_loaded();
+        same_source.assert_bound(&s, false, true);
+        assert_eq!(refresh_name(), caption(PaneLabel::SyncNow));
+        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+        pick_account(&physical.path());
+        assert_eq!(s.app.borrow().profile, physical.path());
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+
+        // Publish a synthetic pre-existing cached message (not a scan). The actual
+        // registration, owned tables and reader views are the first-run writer's.
+        mirror.exec(c"BEGIN; UPDATE mirror SET first_scan_pending=0;
+            INSERT INTO maildir_messages(id,source_key,flags,modified,nanos,bytes,subject)
+                VALUES(10,X'63',0,100,0,18,'Cached mirror');
+            INSERT INTO maildir_bodies(id,body) VALUES(10,CAST('Mirror body only.' AS BLOB)); COMMIT;");
+        let cached = fs::read(mirror.path()).unwrap();
+        pick_account(&mirror.path());
+        assert!(!s.app.borrow().maildir_first_scan_pending() && s.app.borrow().message_id.is_none());
+        assert_eq!(refresh_name(), caption(PaneLabel::SyncNow));
+        assert_eq!(gtk_window_get_focus(root), gtk_list_box_get_row_at_index(s.feed, 0));
+        assert_eq!(s.app.borrow().messages.len(), 1);
+        assert_eq!(s.app.borrow().messages[0].0, 10); // physical reader used the same ID
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Mirror body only.");
+        let drafts = crate::draft::Drafts::open(&mirror.path()).unwrap();
+        gtk_button_clicked(s.drafts.feed_button());
+        s.drafts.save_subject_for_test(c"Only the mirror draft");
+        until(|| drafts.list().is_ok_and(|v| v.iter().any(|d| !d.autosaved && d.subject == "Only the mirror draft")));
+        s.drafts.close();
+        assert!(crate::draft::Drafts::open(&physical.path()).unwrap().list().unwrap().is_empty());
+
+        // Separate SELECT_FOLDER operation: an identically registered *different
+        // file* cannot receive old input. Select an empty non-Maildir directory
+        // so even a regression cannot contact a service via a valid registration.
+        let replacement = mirror.path().with_extension("same-registration");
+        let retired = mirror.path().with_extension("held");
+        let inert = maildir.with_file_name("ordinary-directory");
+        fs::create_dir(&inert).unwrap();
+        sync::configure_maildir(&replacement, &maildir).unwrap();
+        let other_bytes = fs::read(&replacement).unwrap();
+        pick_from(&s, s.account.choose(), &inert, -3, || {
+            fs::rename(mirror.path(), &retired).unwrap();
+            fs::rename(&replacement, mirror.path()).unwrap();
+        });
+        assert!(!s.account.busy.get());
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        assert_eq!(s.app.borrow().body_text(), "Mirror body only.");
+        assert_eq!(fs::read(mirror.path()).unwrap(), other_bytes);
+        fs::rename(&retired, mirror.path()).unwrap();
+        pick_account(&physical.path());
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+        assert_eq!(fs::read(mirror.path()).unwrap(), cached);
+        assert_eq!(fs::read(physical.path()).unwrap(), original);
+        assert_eq!(fs::read(maildir.join("new/not-scanned")).unwrap(), crate::tests::LINKED_MAILDIR_MESSAGE);
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
     let startup = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir"), &startup) { return; }
@@ -313,18 +496,18 @@ fn assert_occupied_recovery(startup: &Fixture, expected: Option<&str>) {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), diagnostic.text(&[]).as_bytes());
             assert_ne!(gtk_widget_get_mapped(s.status), 0);
             assert_refresh_offered(open, true);
-            assert_refresh_offered(s.account.choose, false);
-            assert_refresh_offered(s.account.refresh, false);
-            assert!(described_by_status(&s, open) && !described_by_status(&s, s.account.choose));
+            assert_refresh_offered(s.account.choose(), false);
+            assert_refresh_offered(s.account.refresh(), false);
+            assert!(described_by_status(&s, open) && !described_by_status(&s, s.account.choose()));
             assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)).to_bytes(), crate::catalog::OPEN_ACCOUNT_FILE.as_bytes());
             assert_eq!(gtk_widget_get_mapped(s.shell.root()), 0);
-            for hidden in [s.account.choose, s.account.refresh, s.reader] {
+            for hidden in [s.account.choose(), s.account.refresh(), s.reader] {
                 gtk_widget_grab_focus(hidden);
                 assert_eq!(gtk_window_get_focus(root), open);
             }
         }
-        gtk_button_clicked(s.account.refresh); // Hidden actions cannot admit a job for the partial account.
-        gtk_button_clicked(s.account.choose);
+        gtk_button_clicked(s.account.refresh()); // Hidden actions cannot admit a job for the partial account.
+        gtk_button_clicked(s.account.choose());
         start(&s, Some(broken.with_extension("Maildir")));
         assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
         assert_eq!(s.app.borrow().status, diagnostic);

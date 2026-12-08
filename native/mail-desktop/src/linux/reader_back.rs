@@ -230,10 +230,10 @@ fn compact_escape_returns_to_the_open_message() {
         window.layout();
         assert_eq!(gtk_window_get_focus(root), window.reader);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
-        gtk_widget_grab_focus(window.account.choose); // A surviving toolbar action keeps its focus.
+        gtk_widget_grab_focus(window.account.choose()); // A surviving toolbar action keeps its focus.
         window.viewport.set(Some(compact));
         window.layout();
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         gtk_widget_grab_focus(window.back);
         emit_key(root, 0xff1b, 1); // Shift
         assert_eq!(window.single.get(), SinglePane::Reader);

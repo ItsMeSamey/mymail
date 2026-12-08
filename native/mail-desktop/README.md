@@ -23,7 +23,7 @@ email --profile "/path/to/mail.db"
 
 In an open account database, **Check mail** rereads the local folder and messages without writing to the account or contacting a server. If another file replaces the one you opened, reopen it explicitly. The separate `--sync` command is for registered desktop mirrors.
 
-To read another offline account, open **Settings → Choose Account** and select its database. It opens in the same window at that account’s startup folder. Canceling, choosing the current file again, or choosing an incompatible file keeps your current message open. Switching accounts does not start sync or change which profile opens next time. This picker is for local account databases, not registered mirrors.
+To switch accounts in the same window, use **Settings → Choose Account**. Select an offline account database or an existing local Maildir mirror. Mail opens the account’s startup folder or the mirror’s cached Inbox; it doesn’t scan the Maildir. If its first scan was pending, **Retry** remains available. Canceling, choosing the current file again, or choosing an incompatible file keeps your current message open. Switching does not change the next launch’s profile. IMAP mirrors and Maildir databases that need an upgrade must still be opened directly.
 
 In **Settings → Auto-select folder**, choose a visible remote folder to open the next time you open this local account database. **None** restores automatic selection: Inbox, then Outbox, then the first visible folder. If the saved folder is hidden, deleted, or no longer matches the stored identity, Mail shows **Folder not found** and uses automatic selection for that launch. The choice is saved outside the read-only database. Changing it does not move the current list or reader.
 

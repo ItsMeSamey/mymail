@@ -302,8 +302,14 @@ impl Window {
             (a.profile_missing, a.can_choose_initial_account())
         };
         let mut change = reload(&mut self.app.borrow_mut(), highlighted)?;
-        if change == crate::FeedChange::OtherMailbox {
-            self.publishing.set(true);
+        self.publishing.set(true);
+        let mailbox = change == crate::FeedChange::OtherMailbox;
+        let (available, pending) = {
+            let a = self.app.borrow();
+            (a.can_foreground_refresh(), a.maildir_first_scan_pending())
+        };
+        let command_focus = self.account.replace_commands(mailbox, available, pending);
+        if mailbox {
             // No menu or queued choice may outlive the displayed account.
             gtk_toggle_button_set_active(self.settings, 0);
             self.inbox_settings.sort_by.dismiss(self);
@@ -316,7 +322,7 @@ impl Window {
             let a = self.app.borrow();
             (a.profile_missing, a.can_choose_initial_account())
         };
-        if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
+        if missing != was_missing || (mailbox && missing) { self.describe_with_status(self.account.choose(), missing); }
         if offer != was_offer { self.describe_with_status(self.account.open, offer); }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
@@ -339,10 +345,11 @@ impl Window {
                 self.publish(highlighted.filter(|_| change.keeps_folder()));
             }
         }
+        self.account.restore_command_focus(command_focus);
         if missing && !was_missing && !was_offer && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null() {
             // GTK clears focus when an occupied source withdraws its last
             // action. Restore the now-available Maildir action, not a new file offer.
-            gtk_widget_grab_focus(self.account.choose);
+            gtk_widget_grab_focus(self.account.choose());
         }
         Ok(change)
     }
@@ -363,7 +370,7 @@ impl Window {
                     let redirect = !actionable && !focus.is_null() && (focus == chooser || gtk_widget_is_ancestor(focus, chooser) != 0);
                     gtk_combo_box_popdown(chooser);
                     if redirect {
-                        gtk_widget_grab_focus(self.account.choose);
+                        gtk_widget_grab_focus(self.account.choose());
                     }
                 }
                 gtk_widget_set_sensitive(chooser, i32::from(actionable));
@@ -579,11 +586,11 @@ impl Window {
             (a.profile_missing, a.can_choose_initial_account())
         };
         if missing || open {
-            if missing { self.describe_with_status(self.account.choose, true); }
+            if missing { self.describe_with_status(self.account.choose(), true); }
             if open { self.describe_with_status(self.account.open, true); }
-            gtk_widget_grab_focus(if missing { self.account.choose } else { self.account.open });
+            gtk_widget_grab_focus(if missing { self.account.choose() } else { self.account.open });
         } else if self.app.borrow().maildir_first_scan_pending() {
-            gtk_widget_grab_focus(self.account.refresh);
+            gtk_widget_grab_focus(self.account.refresh());
         }
         gtk_widget_set_visible(root, 1);
         self.layout();
@@ -609,8 +616,8 @@ impl Window {
             let (compose, fallback) = {
                 let a = self.app.borrow();
                 let admitted = a.offers_feed_compose();
-                let next = if a.profile_missing { self.account.choose } else if a.can_choose_initial_account() { self.account.open }
-                    else if !admitted && a.maildir_first_scan_pending() { self.account.refresh } else { self.back };
+                let next = if a.profile_missing { self.account.choose() } else if a.can_choose_initial_account() { self.account.open }
+                    else if !admitted && a.maildir_first_scan_pending() { self.account.refresh() } else { self.back };
                 (feed && admitted, next)
             };
             let compose_focus = self.drafts.bind_feed(compose);

@@ -7,7 +7,7 @@ pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the 
 
 /// Retains the original picker admission across the modal UI.
 #[derive(Clone)]
-pub(crate) struct AccountSwitchSource(Arc<File>);
+pub(crate) struct AccountSwitchSource { file: Arc<File>, source: sync::RefreshSource }
 
 impl super::Store {
     /// With no visible folders, no page query will resolve the required message columns.
@@ -16,10 +16,10 @@ impl super::Store {
         Ok(())
     }
 
-    pub(crate) fn foreground_source(&self, local_only: bool) -> super::Result<Option<sync::RefreshSource>> {
+    pub(crate) fn foreground_source(&self, scope: sync::SourceScope) -> super::Result<Option<sync::RefreshSource>> {
         let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
         if !pin.next()? { return Ok(None); }
-        unsafe { sync::foreground_source(self.0, local_only) }
+        unsafe { sync::foreground_source(self.0, scope) }
     }
     pub(crate) fn begin_feed_snapshot(&self) -> super::Result<()> {
         self.prepare(c"BEGIN", &[])?.next().map(|_| ())
@@ -41,7 +41,7 @@ impl App {
         let store = self.store.as_ref().ok_or(SOURCE_CHANGED)?;
         let held = self.source_file.as_deref().ok_or(SOURCE_CHANGED)?;
         store.check_foreground_file(held, &self.profile)?;
-        if store.foreground_source(false)?.as_ref() != Some(published) { return Err(SOURCE_CHANGED.into()); }
+        if store.foreground_source(sync::SourceScope::All)?.as_ref() != Some(published) { return Err(SOURCE_CHANGED.into()); }
         store.check_foreground_file(held, &self.profile)?;
         Ok(match published {
             sync::RefreshSource::LocalAccount => ForegroundRefresh::LocalAccount,
@@ -53,18 +53,22 @@ impl App {
         if self.refresh_source.as_ref() != Some(&sync::RefreshSource::LocalAccount) { return Err(SOURCE_CHANGED.into()); }
         let held = self.source_file.clone().ok_or(SOURCE_CHANGED)?;
         self.store.as_ref().ok_or(SOURCE_CHANGED)?.check_foreground_file(&held, &self.profile)?;
-        let next = Self::stage_local_account(&self.profile, held, Some(self))?;
+        let next = Self::stage_local_account(&self.profile, held, Some(self),sync::SourceScope::Offline)?;
         Ok(self.install_reload(next, true, compare_rows))
     }
 
     pub(crate) fn account_switch_source(&self) -> Option<AccountSwitchSource> {
-        if self.refresh_source != Some(sync::RefreshSource::LocalAccount) || self.store.is_none() { return None; }
-        self.source_file.as_ref().map(|f| AccountSwitchSource(f.clone()))
+        let source=self.refresh_source.as_ref()?;
+        if self.store.is_none() || matches!(source,sync::RefreshSource::Imap(..)) { return None; }
+        Some(AccountSwitchSource { file:self.source_file.clone()?, source:source.clone() })
     }
 
     pub(crate) fn switch_source_current(&self, expected: &AccountSwitchSource) -> bool {
-        self.source_file.as_ref().is_some_and(|f| Arc::ptr_eq(f, &expected.0))
-            && matches!(self.foreground_refresh(), Ok(ForegroundRefresh::LocalAccount))
+        let (Some(held),Some(store))=(&self.source_file,&self.store) else { return false };
+        Arc::ptr_eq(held,&expected.file) && self.refresh_source.as_ref()==Some(&expected.source)
+            && store.check_foreground_file(held,&self.profile).is_ok()
+            && store.foreground_source(sync::SourceScope::OfflineOrMaildir).is_ok_and(|now| now.as_ref()==Some(&expected.source))
+            && store.check_foreground_file(held,&self.profile).is_ok()
     }
 
     /// Stage independently of the current App. An alias of the currently
@@ -72,13 +76,13 @@ impl App {
     pub(crate) fn open_another_account(&self, expected: &AccountSwitchSource, path: &Path) -> Result<Option<Self>, String> {
         if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
         let file = Self::open_selected_file(path)?;
-        if crate::draft::same_open_file(&expected.0, &file).map_err(|_| SOURCE_CHANGED)? {
+        if crate::draft::same_open_file(&expected.file, &file).map_err(|_| SOURCE_CHANGED)? {
             if !crate::draft::still_at(&file,path).map_err(|_| SOURCE_CHANGED)? || !self.switch_source_current(expected) {
                 return Err(SOURCE_CHANGED.into());
             }
             return Ok(None);
         }
-        let next = self.stage_chosen_account(path,file)?;
+        let next = self.stage_chosen_account(path,file,sync::SourceScope::OfflineOrMaildir)?;
         if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
         Ok(Some(next))
     }
@@ -89,7 +93,7 @@ impl App {
         if !self.can_choose_initial_account() {
             return Err("This window is no longer waiting for an account database.".into());
         }
-        self.stage_chosen_account(path, Self::open_selected_file(path)?)
+        self.stage_chosen_account(path, Self::open_selected_file(path)?,sync::SourceScope::Offline)
     }
 
     fn open_selected_file(path: &Path) -> Result<File,String> {
@@ -107,17 +111,17 @@ impl App {
         Ok(file)
     }
 
-    fn stage_chosen_account(&self, path: &Path, file: File) -> Result<Self,String> {
-        let mut next = Self::stage_local_account(path, Arc::new(file), None)?;
+    fn stage_chosen_account(&self, path: &Path, file: File, scope: sync::SourceScope) -> Result<Self,String> {
+        let mut next = Self::stage_local_account(path, Arc::new(file), None,scope)?;
         next.startup.generation = self.startup.generation.wrapping_add(1);
         next.reader_generation = self.reader_generation.wrapping_add(1);
         Ok(next)
     }
 
-    fn stage_local_account(path: &Path, file: Arc<File>, previous: Option<&Self>) -> Result<Self, String> {
+    fn stage_local_account(path: &Path, file: Arc<File>, previous: Option<&Self>, scope: sync::SourceScope) -> Result<Self, String> {
         let store = super::Store::open_local_snapshot(path, &file)?;
         let mut next = Self::empty(path);
-        next.read_mailbox(store, previous, &file, true)?;
+        next.read_mailbox(store, previous, &file, scope)?;
         next.source_file = Some(file);
         Ok(next)
     }
@@ -300,7 +304,7 @@ mod tests {
         fs::rename(b.path(), a.path()).unwrap();
         // Replace between held-file acquisition and the actual read-only open.
         // Equal folder and message IDs are not evidence of file identity.
-        assert!(App::stage_local_account(&a.path(), held, None).is_err());
+        assert!(App::stage_local_account(&a.path(), held, None,sync::SourceScope::Offline).is_err());
         assert!(missing.profile_missing && missing.source_file.is_none());
     }
 
@@ -465,6 +469,74 @@ mod tests {
         assert!(app.reload_local_account(true).is_err());
         assert_eq!(fs::read(f.path()).unwrap(),before);
         assert_eq!(app.messages[0].1,"Fixture subject");
+    }
+
+    #[test]
+    fn active_switch_round_trips_a_registered_maildir_without_scanning_or_upgrading_it() {
+        let physical=Fixture::new();
+        physical.populate();
+        let mirror=Fixture::new();
+        let source=mirror.path().with_file_name("Maildir");
+        for part in ["cur","new","tmp"] { fs::create_dir_all(source.join(part)).unwrap(); }
+        // Fixture setup only. The unread source entry makes accidental initial scanning observable.
+        sync::configure_maildir(&mirror.path(),&source).unwrap();
+        fs::write(source.join("new/unscanned"),b"Subject: unscanned\r\n\r\nbody").unwrap();
+        let bytes=fs::read(mirror.path()).unwrap();
+        let welcome=App::open(&physical.path().with_extension("missing"));
+        assert!(welcome.open_existing_account(&mirror.path()).is_err());
+        let account=App::open(&physical.path());
+        let first=account.account_switch_source().unwrap();
+        let mut staged=account.open_another_account(&first,&mirror.path()).unwrap().unwrap();
+        let registration=staged.account_switch_source().unwrap();
+        assert!(staged.switch_source_current(&registration));
+        assert!(staged.maildir_first_scan_pending() && staged.messages.is_empty());
+        assert!(!staged.offers_feed_compose());
+        assert_eq!(staged.foreground_refresh().unwrap(),ForegroundRefresh::Registered);
+        let back=staged.open_another_account(&registration,&physical.path()).unwrap().unwrap();
+        assert_eq!(back.messages[0].1,"Fixture subject");
+        assert_eq!(fs::read(mirror.path()).unwrap(),bytes);
+        assert!(source.join("new/unscanned").is_file());
+        assert!(!back.switch_source_current(&first));
+
+        // An equivalent path spelling still changes the persisted registration.
+        // Path component equality alone would accept this stale picker visit.
+        #[cfg(unix)]
+        mirror.exec(c"UPDATE mirror SET source=CAST(source || x'2f' AS BLOB)");
+        #[cfg(windows)]
+        mirror.exec(c"UPDATE mirror SET source=CAST(source || x'5c00' AS BLOB)");
+        assert!(!staged.switch_source_current(&registration));
+        assert!(staged.open_another_account(&registration,&physical.path()).is_err());
+        assert!(staged.maildir_first_scan_pending());
+        assert!(staged.foreground_refresh().is_err());
+        assert_eq!(staged.reload_comparing_rows(true),FeedChange::OtherMailbox);
+        assert!(staged.maildir_first_scan_pending());
+        assert!(!staged.switch_source_current(&registration));
+        let renewed=staged.account_switch_source().unwrap();
+        assert!(staged.switch_source_current(&renewed));
+        assert_eq!(staged.foreground_refresh().unwrap(),ForegroundRefresh::Registered);
+        assert!(staged.open_another_account(&renewed,&physical.path()).unwrap().is_some());
+    }
+
+    #[test]
+    fn active_picker_excludes_imap_and_forged_maildir_and_reads_cached_rows_with_source_offline() {
+        let physical=Fixture::new(); physical.populate();
+        let account=App::open(&physical.path());
+        let visit=account.account_switch_source().unwrap();
+        let imap=Fixture::new();
+        sync::configure_imap(&imap.path(),"example.invalid",993,"test","INBOX").unwrap();
+        assert!(App::open(&imap.path()).account_switch_source().is_none());
+        assert!(account.open_another_account(&visit,&imap.path()).is_err());
+        let (mirror, _, _, _)=opened_maildir();
+        fs::rename(mirror.path().with_file_name("Maildir"),mirror.path().with_file_name("disconnected")).unwrap();
+        let staged=account.open_another_account(&visit,&mirror.path()).unwrap().unwrap();
+        assert_eq!(staged.messages.len(),2);
+        assert!(!staged.maildir_first_scan_pending());
+        drop(staged);
+        mirror.exec(c"DROP VIEW messages; CREATE VIEW messages AS SELECT 1 AS id");
+        let before=fs::read(mirror.path()).unwrap();
+        assert!(account.open_another_account(&visit,&mirror.path()).is_err());
+        assert_eq!(fs::read(mirror.path()).unwrap(),before);
+        assert!(account.switch_source_current(&visit));
     }
 
     #[test]

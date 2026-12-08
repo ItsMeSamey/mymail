@@ -185,6 +185,21 @@ impl Controls {
     #[cfg(test)]
     pub(super) fn feed_button(&self) -> Widget { self.compose }
 
+    #[cfg(test)]
+    pub(super) unsafe fn save_subject_for_test(&self, subject: &CStr) {
+        let (entry, save, alive) = {
+            let slot = self.editor.borrow();
+            let e = slot.as_ref().expect("Compose opened its editor");
+            assert!(e.alive.load(Ordering::Acquire));
+            (e.inputs[3], e.save, Arc::clone(&e.alive))
+        };
+        gtk_entry_set_text(entry, subject.as_ptr());
+        let current = self.editor.borrow().as_ref().is_some_and(|e| Arc::ptr_eq(&e.alive, &alive) && e.save == save);
+        assert!(current && alive.load(Ordering::Acquire), "subject change retired the draft editor");
+        assert_ne!(gtk_widget_get_mapped(save), 0);
+        gtk_button_clicked(save);
+    }
+
     pub(super) fn has_live_editor(&self) -> bool {
         self.editor.try_borrow().map_or(true, |slot| slot.as_ref().is_some_and(|e| e.alive.load(Ordering::Acquire)))
     }

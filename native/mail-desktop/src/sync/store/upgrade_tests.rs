@@ -39,6 +39,11 @@ fn explicit_offline_account_picker_never_prepares_a_registered_v1_maildir() {
     let bytes = fs::read(&f.profile).unwrap();
     let missing = crate::App::open(&f.root.join("missing.sqlite"));
     assert_eq!(missing.open_existing_account(&f.profile).err().as_deref(), Some(crate::store::NOT_LOCAL_ACCOUNT));
+    let account=crate::tests::Fixture::new();
+    account.populate();
+    let active=crate::App::open(&account.path());
+    let visit=active.account_switch_source().unwrap();
+    assert_eq!(active.open_another_account(&visit,&f.profile).err().as_deref(),Some(crate::store::NOT_LOCAL_ACCOUNT));
     assert_eq!(fs::read(&f.profile).unwrap(),bytes);
     assert_version(&Db::open_readonly(&f.profile).unwrap(),1);
     assert!(!f.root.join("missing.sqlite").exists());

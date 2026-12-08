@@ -34,27 +34,67 @@ unsafe extern "C" {
     fn gtk_native_dialog_destroy(dialog: Widget);
     fn g_free(p: *mut c_void);
     fn g_object_unref(p: Widget);
+    fn g_signal_handlers_disconnect_matched(widget: Widget, mask: u32, id: u32, detail: u32,
+        closure: Widget, callback: Widget, data: Widget) -> u32;
 
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RefreshAction { Hidden, Sync, Retry }
+impl RefreshAction {
+    fn from_state(available: bool, pending: bool) -> Self {
+        if !available { Self::Hidden } else if pending { Self::Retry } else { Self::Sync }
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum Command { Choose, Refresh }
+impl Command {
+    unsafe fn append(self, bar: Widget) -> Widget {
+        let (icon, label) = match self {
+            Self::Choose => (c"folder-open-symbolic", c"Choose a local Maildir folder"),
+            Self::Refresh => (c"view-refresh-symbolic", caption(PaneLabel::SyncNow)),
+        };
+        let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
+        gtk_style_context_add_class(gtk_widget_get_style_context(b), c"flat".as_ptr());
+        accessible_name(b, label);
+        gtk_widget_set_tooltip_text(b, label.as_ptr());
+        let image = gtk_bin_get_child(b);
+        if !image.is_null() { gtk_widget_show_all(image); }
+        gtk_widget_set_no_show_all(b, 1);
+        gtk_widget_set_can_focus(b, 0);
+        gtk_widget_set_sensitive(b, 0);
+        gtk_box_pack_end(bar, b, 0, 0, 0);
+        b
+    }
+    unsafe fn listen(self, button: Widget, window: Widget) {
+        if !window.is_null() {
+            let clicked = match self { Self::Choose => choose as *const (), Self::Refresh => refresh as *const () };
+            connect(button, c"clicked", clicked, window);
+        }
+    }
+    fn widget(self, controls: &Controls) -> Widget {
+        match self { Self::Choose => controls.choose(), Self::Refresh => controls.refresh() }
+    }
+}
 
 pub(super) struct Controls {
     root: Widget,
-    pub(super) choose: Widget,
+    bar: Widget,
+    host: Cell<Widget>,
+    choose: Cell<Widget>,
     pub(super) open: Widget,
     open_offered: Cell<bool>,
     maildir_offered: Cell<bool>,
     chooser_visit: Cell<u64>,
     opening: Cell<Option<Offer>>,
     switch: Widget,
-    pub(super) refresh: Widget,
+    refresh: Cell<Widget>,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
     refresh_action: Cell<RefreshAction>, // Only a published action can be issued.
     pending_disable: Cell<u32>,
-    initiating_focus: Cell<Widget>,
+    initiating_focus: Cell<Option<Command>>,
     alive: Arc<AtomicBool>,
 }
 
@@ -74,28 +114,16 @@ pub(super) unsafe fn open_action(caption: &str) -> Widget {
 
 impl Controls {
     pub(super) unsafe fn new(root: Widget, bar: Widget, switch: Widget) -> Self {
-        unsafe fn action(bar: Widget, icon: &CStr, label: &CStr) -> Widget {
-            let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
-            gtk_style_context_add_class(gtk_widget_get_style_context(b), c"flat".as_ptr());
-            accessible_name(b, label);
-            gtk_widget_set_tooltip_text(b, label.as_ptr());
-            gtk_box_pack_end(bar, b, 0, 0, 0);
-            b
-        }
-        let choose = action(bar, c"folder-open-symbolic", c"Choose a local Maildir folder");
-        gtk_widget_show_all(choose);
-        gtk_widget_set_no_show_all(choose, 1);
+        let choose = Command::Choose.append(bar);
         let open = open_action(crate::catalog::OPEN_ACCOUNT_FILE);
         gtk_widget_set_halign(open, 1); // GTK_ALIGN_START, including RTL.
         gtk_widget_set_margin_start(open, 12);
         gtk_widget_set_margin_end(open, 12);
         gtk_widget_set_no_show_all(open, 1);
-        let refresh = action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow));
-        gtk_widget_set_no_show_all(refresh, 1); // Account publication owns visibility.
-        gtk_widget_set_sensitive(refresh, 0);
-        gtk_widget_set_can_focus(refresh, 0);
+        let refresh = Command::Refresh.append(bar);
         Self {
-            root, choose, open, refresh,
+            root, bar, host: Cell::new(ptr::null_mut()), choose: Cell::new(choose),
+            open, refresh: Cell::new(refresh),
             open_offered: Cell::new(false),
             maildir_offered: Cell::new(false),
             chooser_visit: Cell::new(0),
@@ -104,16 +132,58 @@ impl Controls {
             busy: Cell::new(false),
             refresh_action: Cell::new(RefreshAction::Hidden),
             pending_disable: Cell::new(0),
-            initiating_focus: Cell::new(ptr::null_mut()),
+            initiating_focus: Cell::new(None),
             alive: Arc::new(AtomicBool::new(true)),
         }
     }
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
-        connect(self.choose, c"clicked", choose as *const (), window);
+        self.host.set(window);
+        Command::Choose.listen(self.choose(), window);
         connect(self.open, c"clicked", open_file as *const (), window);
         connect(self.switch, c"clicked", open_file as *const (), window);
-        connect(self.refresh, c"clicked", refresh as *const (), window);
+        Command::Refresh.listen(self.refresh(), window);
+    }
+
+    pub(super) fn choose(&self) -> Widget { self.choose.get() }
+    pub(super) fn refresh(&self) -> Widget { self.refresh.get() }
+
+    fn focused_command(&self, focus: Widget) -> Option<Command> {
+        [Command::Choose, Command::Refresh].into_iter().find(|c| c.widget(self) == focus)
+    }
+
+    // GTK can deliver GtkButton::activate's deferred click *after* a new
+    // account has been published. The widget/ATK object, not just its label,
+    // owns the command. Keep it unchanged on normal same-account repaints.
+    pub(super) unsafe fn replace_commands(&self, mailbox: bool, available: bool, pending: bool) -> Option<Command> {
+        if !mailbox && self.refresh_action.get() == RefreshAction::from_state(available, pending) { return None; }
+        let focus = self.focused_command(gtk_window_get_focus(self.root));
+        // These are the final two pack-end children. Append replacements in
+        // the original order (only Refresh is replaced on a role change).
+        let renew = |command: Command, slot: &Cell<Widget>| {
+            let next = command.append(self.bar);
+            let old = slot.replace(next);
+            let host = self.host.get();
+            if !host.is_null() {
+                const MATCH_DATA: u32 = 1 << 4;
+                g_signal_handlers_disconnect_matched(old, MATCH_DATA, 0, 0, ptr::null_mut(), ptr::null_mut(), host);
+            }
+            gtk_widget_destroy(old);
+            command.listen(next, host);
+        };
+        if mailbox { renew(Command::Choose, &self.choose); }
+        renew(Command::Refresh, &self.refresh);
+        self.refresh_action.set(RefreshAction::Hidden);
+        focus
+    }
+
+    pub(super) unsafe fn restore_command_focus(&self, command: Option<Command>) {
+        let Some(command) = command else { return };
+        if !gtk_window_get_focus(self.root).is_null() { return; }
+        if let Some(widget) = [command.widget(self), self.choose(), self.open].into_iter().find(|&w|
+            gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0) {
+            gtk_widget_grab_focus(widget);
+        }
     }
 
     pub(super) unsafe fn close(&self) {
@@ -130,41 +200,41 @@ impl Controls {
     unsafe fn sensitive(&self, enabled: bool) {
         gtk_widget_set_sensitive(self.open, i32::from(enabled && self.open_offered.get()));
         gtk_widget_set_sensitive(self.switch, i32::from(enabled && gtk_widget_get_visible(self.switch) != 0));
-        gtk_widget_set_sensitive(self.choose, i32::from(enabled && self.maildir_offered.get()));
-        gtk_widget_set_sensitive(self.refresh, i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
+        gtk_widget_set_sensitive(self.choose(), i32::from(enabled && self.maildir_offered.get()));
+        gtk_widget_set_sensitive(self.refresh(), i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
     }
 
     pub(super) unsafe fn bind_sources(&self, open: bool, maildir: bool, switch: bool) {
-        let move_to_open = open && !maildir && gtk_window_get_focus(self.root) == self.choose;
+        let move_to_open = open && !maildir && gtk_window_get_focus(self.root) == self.choose();
         self.open_offered.set(open);
         self.maildir_offered.set(maildir);
-        for (control, offered) in [(self.open, open), (self.choose, maildir), (self.switch, switch)] {
+        for (control, offered) in [(self.open, open), (self.choose(), maildir), (self.switch, switch)] {
             gtk_widget_set_sensitive(control, i32::from(offered && !self.busy.get()));
             gtk_widget_set_can_focus(control, i32::from(offered));
             gtk_widget_set_visible(control, i32::from(offered));
         }
         if move_to_open {
             let focus = gtk_window_get_focus(self.root);
-            if focus.is_null() || focus == self.choose { gtk_widget_grab_focus(self.open); }
+            if focus.is_null() || focus == self.choose() { gtk_widget_grab_focus(self.open); }
         }
     }
 
     pub(super) unsafe fn bind_refresh(&self, available: bool, pending: bool) {
-        let action = if !available { RefreshAction::Hidden } else if pending { RefreshAction::Retry } else { RefreshAction::Sync };
+        let action = RefreshAction::from_state(available, pending);
         if self.refresh_action.replace(action) == action { return; }
-        if !available && gtk_window_get_focus(self.root) == self.refresh {
-            gtk_widget_grab_focus(self.choose);
+        if !available && gtk_window_get_focus(self.root) == self.refresh() {
+            gtk_widget_grab_focus(self.choose());
         }
         if available { self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow }); }
-        gtk_widget_set_can_focus(self.refresh, i32::from(available));
-        gtk_widget_set_sensitive(self.refresh, i32::from(available && !self.busy.get()));
-        gtk_widget_set_visible(self.refresh, i32::from(available));
+        gtk_widget_set_can_focus(self.refresh(), i32::from(available));
+        gtk_widget_set_sensitive(self.refresh(), i32::from(available && !self.busy.get()));
+        gtk_widget_set_visible(self.refresh(), i32::from(available));
     }
 
     unsafe fn label_refresh(&self, action: PaneLabel) {
         let label = caption(action);
-        accessible_name(self.refresh, label);
-        gtk_widget_set_tooltip_text(self.refresh, label.as_ptr());
+        accessible_name(self.refresh(), label);
+        gtk_widget_set_tooltip_text(self.refresh(), label.as_ptr());
     }
 
     unsafe fn cancel_pending_disable(&self) {
@@ -177,7 +247,7 @@ impl Controls {
     unsafe fn begin(&self, from_refresh_button: bool) {
         self.busy.set(true);
         let focus = gtk_window_get_focus(self.root);
-        self.initiating_focus.set(if focus == self.choose || focus == self.refresh { focus } else { ptr::null_mut() });
+        self.initiating_focus.set(self.focused_command(focus));
         if from_refresh_button {
             // Let GtkButton finish release and queued pointer crossings before disabling it.
             // GTK handles input at priority 0 and redraw at 120. Admission is already closed.
@@ -194,10 +264,7 @@ impl Controls {
         self.cancel_pending_disable();
         self.busy.set(false);
         self.sensitive(true);
-        let origin = self.initiating_focus.replace(ptr::null_mut());
-        if !origin.is_null() && gtk_window_get_focus(self.root).is_null() {
-            gtk_widget_grab_focus(origin);
-        }
+        self.restore_command_focus(self.initiating_focus.take());
     }
 }
 
@@ -220,7 +287,11 @@ impl Drop for Controls {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Picker { Maildir, Welcome, Switch }
 
-enum Offer { Maildir, Welcome(u64), Switch(u64, crate::store::AccountSwitchSource) }
+enum Offer {
+    Maildir(u64, Option<crate::store::AccountSwitchSource>),
+    Welcome(u64),
+    Switch(u64, crate::store::AccountSwitchSource),
+}
 
 // A modal Storage dialog owns the account it was opened for. Do not switch
 // beneath it even if a click/response is emitted directly instead of by GTK.
@@ -250,8 +321,8 @@ unsafe fn can_open_file(s: &Window) -> bool {
     !s.publishing.get() && !s.drafts.has_live_editor() && mapped_modal(s.account.root).is_null()
 }
 
-unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
-    show_picker(data, Picker::Maildir);
+unsafe extern "C" fn choose(button: Widget, data: *mut c_void) {
+    if button == (*data.cast::<Window>()).account.choose() { show_picker(data, Picker::Maildir); }
 }
 unsafe extern "C" fn open_file(button: Widget, data: *mut c_void) {
     let s = &*data.cast::<Window>();
@@ -262,7 +333,10 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     let a = &s.account;
     if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
     let offer = match kind {
-        Picker::Maildir if can_pick_maildir(s) => Offer::Maildir,
+        Picker::Maildir if can_pick_maildir(s) => {
+            let app = s.app.borrow();
+            Offer::Maildir(app.reader_generation, app.account_switch_source())
+        }
         Picker::Maildir => return,
         _ if !can_open_file(s) => return,
         _ => {
@@ -316,12 +390,18 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     if id != -3 || !s.account.alive.load(Ordering::Acquire) || s.account.busy.get()
         || s.account.chooser_visit.get() != visit || !s.account.dialog.get().is_null() { return; }
     let Some(offer) = offer else { return };
-    if matches!(offer, Offer::Maildir) {
-        if can_pick_maildir(s) {
-            match path {
-                Some(path) => start(s, Some(path)),
-                None => s.set_notice("Choose a folder on the local filesystem."),
-            }
+    if let Offer::Maildir(generation, source) = &offer {
+        if !can_pick_maildir(s) { return; }
+        // This folder selection belongs to its original account, even when a
+        // replacement mirror happens to register the very same Maildir path.
+        let current = s.app.borrow();
+        if *generation != current.reader_generation { return; }
+        let valid = source.as_ref().is_none_or(|source| current.switch_source_current(source));
+        drop(current);
+        if !valid { s.set_notice(crate::store::SOURCE_CHANGED); return; }
+        match path {
+            Some(path) => start(s, Some(path)),
+            None => s.set_notice("Choose a folder on the local filesystem."),
         }
         return;
     }
@@ -365,7 +445,7 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     if give_focus && s.account.alive.load(Ordering::Acquire) {
         let row = gtk_list_box_get_row_at_index(s.feed, 0);
         let choices = s.folders.chooser();
-        if let Some(next) = [row, choices, s.account.refresh].into_iter().find(|&w|
+        if let Some(next) = [row, choices, s.account.refresh()].into_iter().find(|&w|
             !w.is_null() && gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0)
         { gtk_widget_grab_focus(next); }
     }
@@ -373,8 +453,9 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
 
 fn local_file_required() -> String { "Choose a database on the local filesystem.".into() }
 
-unsafe extern "C" fn refresh(_: Widget, data: *mut c_void) {
-    start(&*data.cast::<Window>(), None);
+unsafe extern "C" fn refresh(button: Widget, data: *mut c_void) {
+    let s = &*data.cast::<Window>();
+    if button == s.account.refresh() { start(s, None); }
 }
 
 enum Request {
@@ -443,7 +524,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                         s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
                     }
                     if let Some(focus) = focus {
-                        focus.restore(s, s.account.refresh, change);
+                        focus.restore(s, s.account.refresh(), change);
                     }
                     if more {
                         s.set_notice(PaneLabel::MoreAvailable.label(catalogs()));
@@ -456,13 +537,13 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                     // Republish the page, never redispatch this request against it.
                     let change = s.refresh_loaded();
                     if let Some(focus) = focus {
-                        let fallback = if s.app.borrow().profile_missing { s.account.choose } else { s.account.refresh };
+                        let fallback = if s.app.borrow().profile_missing { s.account.choose() } else { s.account.refresh() };
                         focus.restore(s, fallback, change);
                     }
                 } else if failure.maildir_registered && s.app.borrow().profile_missing {
                     s.refresh_loaded();
-                    if s.app.borrow().maildir_first_scan_pending() && gtk_window_get_focus(s.account.root) == s.account.choose {
-                        gtk_widget_grab_focus(s.account.refresh);
+                    if s.app.borrow().maildir_first_scan_pending() && gtk_window_get_focus(s.account.root) == s.account.choose() {
+                        gtk_widget_grab_focus(s.account.refresh());
                     }
                 } else {
                     s.refresh_dates();
@@ -513,7 +594,7 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
                         let result = s.refresh_using(|a| a.reload_local_account(true));
                         s.account.finish();
                         match result {
-                            Ok(change) => if let Some(focus) = focus { focus.restore(s, s.account.refresh, change); },
+                            Ok(change) => if let Some(focus) = focus { focus.restore(s, s.account.refresh(), change); },
                             Err(error) => s.set_notice(&error),
                         }
                         return;

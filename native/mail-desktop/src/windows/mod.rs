@@ -228,7 +228,7 @@ unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
     if msg.message != 0x0102 || msg.w_param != usize::from(b'i') || msg.l_param & (1 << 29) != 0
         || slot.picking_source.get() || modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
     let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.reverse_feed_sort(msg.hwnd));
-    let Some((root, direction)) = target else { return false };
+    let Some((root,menu,pos)) = target else { return false };
     // An open input method owns its input, including commits that arrive as WM_CHAR.
     let context = ImmGetContext(msg.hwnd);
     if context != 0 {
@@ -238,7 +238,7 @@ unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
     }
     // Eat auto-repeat in the list, without reversing again or moving its highlight.
     if msg.l_param & (1 << 30) == 0 {
-        SendMessageW(root, WM_COMMAND, usize::from(direction), 0);
+        SendMessageW(root,0x126,pos,menu);
     }
     true
 }
@@ -271,7 +271,8 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
     };
     let Some((root, command, control)) = target else { return false };
     // Opening a modal dialog can reenter the window procedure.
-    SendMessageW(root, WM_COMMAND, usize::from(command), control);
+    let notify = usize::from(command == view::NEW_DRAFT) << 16; // fresh keyboard command, not a menu notification
+    SendMessageW(root, WM_COMMAND, usize::from(command) | notify, control);
     true
 }
 

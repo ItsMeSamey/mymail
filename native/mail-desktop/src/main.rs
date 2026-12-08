@@ -213,7 +213,7 @@ impl App {
         let held = std::sync::Arc::new(source_file);
         let previous = previous.filter(|old| old.source_file.as_deref()
             .is_some_and(|f| draft::same_open_file(f, held.as_ref()).unwrap_or(false)));
-        let same_source = match open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, false)) {
+        let same_source = match open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, sync::SourceScope::All)) {
             Ok(same_source) => same_source,
             // The store and folders may already be staged while reading the first page.
             Err(error) => return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false),
@@ -229,10 +229,10 @@ impl App {
 
     /// Stage the folder list, feed and source admission on one read snapshot.
     fn read_mailbox(&mut self, store: store::Store, previous: Option<&Self>,
-        held: &std::fs::File, local_only: bool) -> Result<bool, String> {
-        if !local_only { store.begin_feed_snapshot()?; }
-        let origin = if local_only { store.foreground_source(true)? } else { store.foreground_source(false).ok().flatten() };
-        if local_only && origin != Some(sync::RefreshSource::LocalAccount) {
+        held: &std::fs::File, scope: sync::SourceScope) -> Result<bool, String> {
+        if scope == sync::SourceScope::All { store.begin_feed_snapshot()?; }
+        let origin = if scope == sync::SourceScope::All { store.foreground_source(scope).ok().flatten() } else { store.foreground_source(scope)? };
+        if scope != sync::SourceScope::All && origin.is_none() {
             return Err(if previous.is_some() { store::SOURCE_CHANGED } else { store::NOT_LOCAL_ACCOUNT }.into());
         }
         // A registered mirror can change its mailbox in place, retaining identical folder IDs.
@@ -263,7 +263,7 @@ impl App {
         let store = self.store.as_ref().unwrap();
         let end = store.end_feed_snapshot(page.is_ok());
         page.and(end)?;
-        if local_only {
+        if scope != sync::SourceScope::All {
             if store.data_version()? != version { return Err("The mailbox changed during refresh. Try again.".into()); }
             store.check_foreground_file(held, &self.profile)?;
         }

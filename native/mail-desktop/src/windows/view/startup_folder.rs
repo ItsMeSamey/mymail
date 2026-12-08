@@ -29,13 +29,15 @@ pub(super) struct Menu {
     offer: Option<Offer>,
 }
 
+pub(super) unsafe fn notify_by_position(menu: isize) -> Result<(),String> {
+    let info = MenuInfo { size: std::mem::size_of::<MenuInfo>() as u32, mask: 0x10, style: 0x0800_0000, ..Default::default() };
+    if SetMenuInfo(menu,&info) != 0 { Ok(()) } else { Err(last_error("Bind Mail menu notifications")) }
+}
+
 unsafe fn blank(labels: &Catalogs) -> Result<isize, String> {
     let menu = CreatePopupMenu();
     if menu == 0 { return Err(last_error("Create folder preference menu")); }
-    // MNS_NOTIFYBYPOS reports (position, actual submenu HWND-independent handle).
-    let info = MenuInfo { size: std::mem::size_of::<MenuInfo>() as u32, mask: 0x10, style: 0x0800_0000, ..Default::default() };
-    if SetMenuInfo(menu, &info) == 0 {
-        let error = last_error("Bind folder preference menu");
+    if let Err(error) = notify_by_position(menu) {
         DestroyMenu(menu);
         return Err(error);
     }

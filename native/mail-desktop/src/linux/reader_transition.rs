@@ -49,7 +49,7 @@ impl Withdrawn {
             (focus != self.1 || gtk_widget_get_mapped(focus) != 0)) { return; }
         let chooser = w.folders.chooser();
         let choices = match self.0 {
-            Owner::Rail => [chooser, w.account.choose, w.settings],
+            Owner::Rail => [chooser, w.account.choose(), w.settings],
             Owner::Pager => [w.back, w.reader, w.settings],
             Owner::Back => [w.reader, chooser, w.settings],
             Owner::Reader => [gtk_list_box_get_selected_row(w.feed), chooser, w.settings],

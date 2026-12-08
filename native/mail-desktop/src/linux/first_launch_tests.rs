@@ -170,13 +170,13 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
                 window.reader_scroll, window.back, window.folders.chooser()] {
                 assert!(!mapped(w));
             }
-            assert!(mapped(window.account.choose) && mapped(window.status));
-            assert!(described_by_status(&window, window.account.choose));
+            assert!(mapped(window.account.choose()) && mapped(window.status));
+            assert!(described_by_status(&window, window.account.choose()));
             assert!(mapped(window.account.open) && described_by_status(&window, window.account.open));
-            assert_refresh_offered(window.account.refresh, false);
-            for hidden in [window.reader, window.back, window.folders.chooser(), window.account.refresh] {
+            assert_refresh_offered(window.account.refresh(), false);
+            for hidden in [window.reader, window.back, window.folders.chooser(), window.account.refresh()] {
                 gtk_widget_grab_focus(hidden);
-                assert_eq!(gtk_window_get_focus(root), window.account.choose);
+                assert_eq!(gtk_window_get_focus(root), window.account.choose());
             }
             assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.text(captions::catalogs()).as_bytes());
             assert!(!profile.exists());
@@ -194,7 +194,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
                 }
             }
         };
-        let refresh_label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
+        let refresh_label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh())));
         // A real, scannable Maildir appeared behind the missing-account page.
         // GTK can still emit clicked on a hidden button; neither it nor a
         // direct invocation can publish a notice, enter busy state or import mail.
@@ -204,22 +204,22 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         crate::sync::configure_maildir(&profile, &raced).unwrap();
         let unchanged = fs::read(&profile).unwrap();
         let notice = window.app.borrow().status.clone();
-        gtk_button_clicked(window.account.refresh);
+        gtk_button_clicked(window.account.refresh());
         assert_eq!(window.app.borrow().status, notice);
         account::start(&window, None);
         assert_eq!(window.app.borrow().status, notice);
         assert!(window.app.borrow().profile_missing && App::open(&profile).maildir_first_scan_pending());
         assert_eq!(fs::read(&profile).unwrap(), unchanged);
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         fs::rename(&profile, profile.with_extension("raced")).unwrap();
         fs::create_dir(&maildir).unwrap();
         fixture.populate(); // Another profile appeared while the picker was open.
         account::start(&window, Some(maildir.clone()));
         finish();
         assert!(window.app.borrow().profile_missing && !mapped(window.shell.root()));
-        assert_refresh_offered(window.account.refresh, false);
+        assert_refresh_offered(window.account.refresh(), false);
         assert_eq!(window.app.borrow().status.text(captions::catalogs()), "Choose a Maildir containing cur, new and tmp directories.");
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         assert_eq!(App::open(&profile).messages[0].1, "Fixture subject");
         fs::rename(&profile, profile.with_extension("unrelated")).unwrap();
         for part in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(part)).unwrap(); }
@@ -230,32 +230,32 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         finish();
         let failed_scan = "Could not read the complete Maildir snapshot.";
         assert_eq!(window.app.borrow().status.text(captions::catalogs()), failed_scan);
-        assert_refresh_offered(window.account.refresh, true);
+        assert_refresh_offered(window.account.refresh(), true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
         assert!(!window.app.borrow().profile_missing && mapped(window.shell.root()));
-        gtk_button_clicked(window.account.refresh);
+        gtk_button_clicked(window.account.refresh());
         finish();
         assert_eq!(window.app.borrow().status.text(captions::catalogs()), failed_scan);
-        assert_refresh_offered(window.account.refresh, true);
+        assert_refresh_offered(window.account.refresh(), true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
         for part in ["new/duplicate", "cur/duplicate!2,S"] { fs::remove_file(maildir.join(part)).unwrap(); }
-        gtk_button_clicked(window.account.refresh);
+        gtk_button_clicked(window.account.refresh());
         finish();
-        assert_refresh_offered(window.account.refresh, true);
+        assert_refresh_offered(window.account.refresh(), true);
         assert_eq!(refresh_label(), caption(PaneLabel::SyncNow));
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folders.chooser()] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
-        assert!(!described_by_status(&window, window.account.choose));
+        assert!(!described_by_status(&window, window.account.choose()));
         assert!(!mapped(window.account.open) && !described_by_status(&window, window.account.open));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
         assert_reader_text(&window, "");
         let wire = maildir.join("new/tide");
         fs::write(&wire, crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
-        gtk_button_clicked(window.account.refresh);
+        gtk_button_clicked(window.account.refresh());
         finish();
         assert_eq!(window.app.borrow().messages.len(), 1);
         assert!(window.app.borrow().message_id.is_none());
@@ -272,21 +272,21 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert_reader_text(&window, "Verify the blue marker. Tide schedule.");
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"Tide table for Thursday");
         fs::remove_file(wire).unwrap();
-        gtk_button_clicked(window.account.refresh);
+        gtk_button_clicked(window.account.refresh());
         finish();
         assert_reader_text(&window, "");
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
         assert!(window.app.borrow().messages.is_empty());
         assert!(!mapped(window.reader_links.button) && !mapped(window.title));
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"");
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
         gtk_widget_grab_focus(window.reader);
         assert_eq!(gtk_window_get_focus(root), window.reader);
-        gtk_widget_grab_focus(window.account.choose);
+        gtk_widget_grab_focus(window.account.choose());
         resize(root, &window, 320);
         assert!(mapped(window.folders.chooser()) && mapped(window.pager.root()));
         assert!(!mapped(window.reader_scroll) && !mapped(window.rail_scroll));
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         // One Maildir Inbox and no Manage command: read its title/value at
         // either width, without offering a pointless popup or tab stop.
         let chooser = window.folders.chooser();
@@ -295,7 +295,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert_eq!(gtk_combo_box_get_active(chooser), 0);
         assert_eq!(gtk_widget_is_sensitive(chooser), 0);
         gtk_widget_grab_focus(chooser);
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         resize(root, &window, 1100);
         assert!(mapped(chooser) && mapped(window.rail_scroll));
         assert_eq!(gtk_combo_box_get_active(chooser), 0);
@@ -305,18 +305,18 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         fs::write(&profile, b"invalid test database").unwrap();
         window.refresh_loaded();
         assert!(!window.app.borrow().profile_missing);
-        assert!(!described_by_status(&window, window.account.choose));
-        assert_refresh_offered(window.account.choose, false);
+        assert!(!described_by_status(&window, window.account.choose()));
+        assert_refresh_offered(window.account.choose(), false);
         assert_refresh_offered(window.account.open, false); // Losing an admitted account is not a first-use visit.
         assert!(mapped(window.shell.root()) && mapped(window.status));
         assert!(!window.app.borrow().status.is_empty());
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.text(captions::catalogs()).as_bytes());
         fs::remove_file(&profile).unwrap();
-        gtk_widget_grab_focus(window.account.refresh);
+        gtk_widget_grab_focus(window.account.refresh());
         window.refresh_loaded();
-        assert_refresh_offered(window.account.refresh, false);
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
-        assert!(described_by_status(&window, window.account.choose));
+        assert_refresh_offered(window.account.refresh(), false);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
+        assert!(described_by_status(&window, window.account.choose()));
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
         window.async_reader.close();
@@ -342,11 +342,11 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         window.account.connect(data);
         window.present(root);
         resize(root, &window, 900);
-        let label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
+        let label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh())));
         assert!(App::open(&profile).maildir_first_scan_pending()); // No scan merely from opening the window.
         assert_eq!(label(), caption(PaneLabel::Retry));
         assert_refresh_offered(window.drafts.feed_button(), false);
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
         assert!(window.app.borrow().messages.is_empty());
         assert_ne!(window.app.borrow().status, AppStatus::EmptyMessages);
 
@@ -355,7 +355,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         crate::sync::run_pending(&profile).unwrap();
         fs::write(maildir.join("new/later"), b"Subject: Later\r\n\r\nNot the first snapshot.").unwrap();
         let retry = || {
-            gtk_button_clicked(window.account.refresh);
+            gtk_button_clicked(window.account.refresh());
             let deadline = Instant::now() + Duration::from_secs(8);
             while window.app.borrow().status.text(captions::catalogs()) == "Refreshing mail…" {
                 assert!(Instant::now() < deadline, "typed first-scan retry did not finish");
@@ -368,7 +368,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         assert_refresh_offered(window.drafts.feed_button(), true);
         assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
         assert!(window.app.borrow().messages.is_empty());
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
 
         // Rebind to a fresh pending registration. Restore the completed file
         // behind its path *after* publication. The issued Retry must fail and
@@ -384,7 +384,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"The selected Maildir profile changed.");
         assert!(!window.app.borrow().maildir_first_scan_pending());
         assert_eq!(label(), caption(PaneLabel::SyncNow));
-        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh());
         assert!(window.app.borrow().messages.is_empty() && App::open(&profile).messages.is_empty());
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
@@ -411,7 +411,7 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
         window.account.connect(data);
         window.async_reader.connect(data).unwrap();
         window.present(root);
-        let check = window.account.refresh;
+        let check = window.account.refresh();
         let accessible = gtk_widget_get_accessible(check);
         assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)), caption(PaneLabel::SyncNow));
         assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
@@ -543,7 +543,7 @@ fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_
         f.exec(c"UPDATE folders SET visible=0");
         window.refresh_loaded();
         assert_eq!(gtk_widget_get_mapped(chooser), 0);
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
         window.async_reader.close();
@@ -605,7 +605,7 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         let first_combo = reference();
         show();
         f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'New arrival',0,0,2000000000)");
-        gtk_button_clicked(w.account.refresh); // real local read-only refresh, no service
+        gtk_button_clicked(w.account.refresh()); // real local read-only refresh, no service
         assert_eq!(w.app.borrow().messages[0].0, 12);
         assert!(shown() && gtk_tree_row_reference_valid(first_combo) != 0);
         assert_eq!(gtk_list_box_get_row_at_index(rail, 0), first);
@@ -618,7 +618,7 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         let selection = gtk_list_box_get_selected_row(rail);
         assert_eq!(gtk_window_get_focus(root), alternate);
         f.exec(c"UPDATE messages SET subject='Revised arrival' WHERE id=12");
-        gtk_button_clicked(w.account.refresh);
+        gtk_button_clicked(w.account.refresh());
         assert_eq!(w.app.borrow().messages[0].1, "Revised arrival");
         assert_eq!(gtk_window_get_focus(root), alternate);
         assert_eq!(gtk_list_box_get_row_at_index(rail, 1), alternate);
@@ -627,7 +627,7 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         resize(root, &w, 320);
         show();
         f.exec(c"UPDATE folders SET name='Renamed Inbox' WHERE id=1");
-        gtk_button_clicked(w.account.refresh);
+        gtk_button_clicked(w.account.refresh());
         assert!(!shown() && gtk_tree_row_reference_valid(first_combo) == 0);
         assert_ne!(gtk_list_box_get_row_at_index(rail, 0), first);
         gtk_tree_row_reference_free(first_combo);
@@ -682,7 +682,7 @@ fn collapsing_a_rail_row_uses_only_a_live_folder_action() {
         w.refresh_loaded();
         assert_eq!(gtk_widget_is_sensitive(combo), 0);
         // Simulate the existing disabled account action without starting a refresh.
-        gtk_widget_set_sensitive(w.account.choose, 0);
+        gtk_widget_set_sensitive(w.account.choose(), 0);
         let only = gtk_list_box_get_row_at_index(rail, 0);
         gtk_widget_grab_focus(only);
         assert_eq!(gtk_window_get_focus(root), only);

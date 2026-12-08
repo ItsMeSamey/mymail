@@ -60,6 +60,9 @@ pub(super) struct WelcomeIcons {
     lists: [Option<IconList>; 2],
 }
 impl WelcomeIcons {
+    pub(super) fn primary_replaced(&mut self) {
+        self.state = None; // bind any existing optional list to the successor HWND on layout
+    }
     pub(super) fn set(&mut self, buttons: [Hwnd; 2], wanted: [Option<u32>; 2], side: i32) -> [[i32; 2]; 2] {
         self.set_with(buttons, wanted, side, IconList::stock)
     }

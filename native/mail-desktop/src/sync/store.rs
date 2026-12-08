@@ -71,8 +71,10 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
     registration_row(db, version_id, selected_reader)
 }
 
-pub(super) fn foreground_registration(db: &Db) -> Result<Option<PathBuf>, String> {
+pub(super) fn foreground_registration(db: &Db, for_picker: bool) -> Result<Option<PathBuf>, String> {
     let version = schema::version(db)?;
+    // V1 needs the ordinary startup migration to expose its cached bodies.
+    if for_picker && version == 1 { return Ok(None); }
     if !schema::owns_foreground_schema(db, version)? || (version >= 3 && !super::author_store::matches_table(db)?) {
         return Ok(None);
     }

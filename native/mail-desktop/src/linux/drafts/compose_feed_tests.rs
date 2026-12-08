@@ -38,7 +38,7 @@ fn one_feed_compose_button_but_explicit_commands_still_work_in_the_reader_and_se
         };
         offered(button, false);
         gtk_button_clicked(button);
-        assert!(!w.drafts.has_live_editor() && gtk_window_get_focus(root) == w.account.choose);
+        assert!(!w.drafts.has_live_editor() && gtk_window_get_focus(root) == w.account.choose());
         ctrl_n();
         assert!(!profile.exists());
 

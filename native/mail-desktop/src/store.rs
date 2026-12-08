@@ -1002,12 +1002,12 @@ impl Store {
     fn account_date_sort(&self, field: SortField) -> Result<bool> {
         if matches!(field, SortField::Unread | SortField::Starred) {
             let needed = if field == SortField::Unread { 8 } else { 16 };
-            if self.foreground_source(true)? != Some(crate::sync::RefreshSource::LocalAccount)
+            if self.foreground_source(crate::sync::SourceScope::Offline)? != Some(crate::sync::RefreshSource::LocalAccount)
                 || self.flag_sort_fields()? & needed == 0 { return Err("Flag order is unavailable for this account.".into()); }
             return Ok(true);
         }
         if field == SortField::Arrival {
-            if self.foreground_source(true)? != Some(crate::sync::RefreshSource::LocalAccount) || !self.has_arrival_column()? {
+            if self.foreground_source(crate::sync::SourceScope::Offline)? != Some(crate::sync::RefreshSource::LocalAccount) || !self.has_arrival_column()? {
                 return Err("Arrival order is unavailable for this account.".into());
             }
             return Ok(true);

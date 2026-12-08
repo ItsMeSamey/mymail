@@ -27,7 +27,6 @@ extern "system" {
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
     fn GetSubMenu(menu: isize, position: i32) -> isize;
-    fn GetMenuItemID(menu: isize, position: i32) -> u32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
     fn PostMessageW(window: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
@@ -405,6 +404,12 @@ fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
     }
 }
 
+unsafe fn menu_leaf(root:Hwnd, id:u16) -> (isize,usize) {
+    (0..2).map(|i| GetSubMenu(GetMenu(root),i)).find_map(|menu|
+        (0..GetMenuItemCount(menu)).find(|&pos| GetMenuItemID(menu,pos) == u32::from(id))
+            .map(|pos| (menu,pos as usize))).expect("missing Mail or Settings command")
+}
+
 #[test]
 fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_source() {
     use super::{locale, prefs, source::Pick, view::{NEW_DRAFT, RETRY, SWITCH_ACCOUNT}};
@@ -432,7 +437,10 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         let modal = |id:u16,l| {
             let mut slot = w.slot.view.borrow_mut();
             let view = slot.as_mut().unwrap();
-            view.message(WM_COMMAND,id.into(),l,w.slot.palette.get());
+            if l == 0 {
+                let (menu,pos) = menu_leaf(root,id);
+                view.message(0x126,pos,menu,w.slot.palette.get());
+            } else { view.message(WM_COMMAND,id.into(),l,w.slot.palette.get()); }
             view.take_modal()
         };
         let offer = || match modal(SWITCH_ACCOUNT,0) {
@@ -519,7 +527,8 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
             // Simulate a newer *published* local revision arriving during the
             // nested picker. A callback owned by the old visit cannot switch it.
             let mut slot = w.slot.view.borrow_mut();
-            slot.as_mut().unwrap().message(WM_COMMAND,REFRESH,0,w.slot.palette.get());
+            let (menu,pos) = menu_leaf(root,REFRESH as u16);
+            slot.as_mut().unwrap().message(0x126,pos,menu,w.slot.palette.get());
             Ok(Some(a.path()))
         }).is_none());
         assert_eq!(feed_subjects(&w),["B oldest","B same id"]);
@@ -529,8 +538,156 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         assert!(w.slot.pick_source(root,request,|_| panic!("A -> B -> A reused an old offer")).is_none());
         let fresh = offer().unwrap();
         w.slot.view.borrow_mut().as_mut().unwrap().reserve_source_for_fixture(); // existing Job slot only
-        assert_ne!(GetMenuState(settings,SWITCH_ACCOUNT.into(),0) & 3,0);
+        let state = GetMenuState(GetSubMenu(GetMenu(root),1),SWITCH_ACCOUNT.into(),0);
+        assert!(state != u32::MAX && state & 3 != 0);
         assert!(offer().is_none() && w.slot.pick_source(root,fresh,|_| panic!("source operation already in progress")).is_none());
+    }
+}
+
+#[test]
+fn welcome_reload_withdraws_old_commands_if_the_new_native_child_cannot_be_created() {
+    thread_local! { static REJECT: Cell<Hwnd> = const { Cell::new(0) }; }
+    #[link(name="user32")]
+    unsafe extern "system" {
+        fn SetWindowsHookExW(kind:i32, hook:unsafe extern "system" fn(i32,usize,isize)->isize, module:isize, thread:u32)->isize;
+        fn CallNextHookEx(hook:isize, code:i32, wp:usize, lp:isize)->isize;
+        fn UnhookWindowsHookEx(hook:isize)->i32;
+    }
+    #[link(name="kernel32")]
+    unsafe extern "system" { fn GetCurrentThreadId()->u32; }
+    unsafe extern "system" fn reject_button(code:i32,wp:usize,lp:isize)->isize {
+        if code == 3 && lp != 0 { // HCBT_CREATEWND: CBT_CREATEWNDW begins with LPCREATESTRUCTW
+            let create = &**(lp as *const *const CreateStruct);
+            if create.menu == CHOOSE as isize && create.parent != 0 && REJECT.get() == create.parent { return 1; }
+        }
+        CallNextHookEx(0,code,wp,lp)
+    }
+    let profile = Fixture::new();
+    let path = profile.path();
+    let source = path.with_file_name("Pending first scan");
+    unsafe {
+        let w = Window::new(App::open(&path));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let old = w.item(CHOOSE);
+        let (mail,pos) = menu_leaf(root,CHOOSE as u16);
+        for dir in ["new","cur","tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+        std::fs::write(source.join("new/not-requested"),crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        crate::sync::configure_maildir(&path,&source).unwrap();
+        let before = std::fs::read(&path).unwrap();
+        REJECT.set(root);
+        let hook = SetWindowsHookExW(5,reject_button,0,GetCurrentThreadId());
+        assert_ne!(hook,0);
+        let mut slot = w.slot.view.borrow_mut();
+        let view = slot.as_mut().unwrap();
+        view.reload_published_profile(); // normal completion publication, without starting a job
+        REJECT.set(0);
+        assert_ne!(UnhookWindowsHookEx(hook),0);
+        assert!(view.take_error().unwrap().starts_with("Create Mail control:"));
+        assert_eq!(old,w.item(CHOOSE));
+        assert!(w.visible(CHOOSE) && GetWindowLongPtrW(old,-16) as u32 & 0x0800_0000 != 0);
+        assert!(!w.mail_enabled(CHOOSE as u32) && !w.mail_enabled(REFRESH as u32));
+        for (m,wp,lp) in [(0x126,pos,mail),(WM_COMMAND,CHOOSE as usize,old),(WM_COMMAND,REFRESH,0),(0x117,mail as usize,0)] {
+            assert!(view.menu_input(m,wp,lp).is_none());
+        }
+        assert!(view.retry_from(old).is_none());
+        view.message(0x212,0,0,w.slot.palette.get()); // natural menu exit can publish, never activate
+        assert!(view.take_error().is_none());
+        let fresh = w.item(CHOOSE);
+        assert_ne!(fresh,old);
+        assert_ne!(mail,GetSubMenu(GetMenu(root),0));
+        assert!(view.menu_input(0x126,pos,mail).is_none() && view.retry_from(old).is_none());
+        assert_eq!(view.retry_from(fresh).unwrap().source,source.canonicalize().unwrap());
+        assert!(w.mail_enabled(REFRESH as u32));
+        assert_eq!(before,std::fs::read(&path).unwrap());
+        assert!(App::open(&path).maildir_first_scan_pending());
+    }
+}
+
+#[test]
+fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accounts_retry() {
+    use super::{source::Pick,view::{RETRY,SERVICE,SWITCH_ACCOUNT}};
+    let physical = Fixture::new();
+    physical.populate();
+    let mirrors = [Fixture::new(),Fixture::new()];
+    let mut sources = Vec::new();
+    let mut bytes = Vec::new();
+    for f in &mirrors {
+        let source = f.path().with_file_name("Existing Maildir");
+        for name in ["cur","new","tmp"] { std::fs::create_dir_all(source.join(name)).unwrap(); }
+        std::fs::write(source.join("new/not-requested"),crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        crate::sync::configure_maildir(&f.path(),&source).unwrap(); // register only; never run the writer
+        sources.push(source.canonicalize().unwrap());
+        bytes.push(std::fs::read(f.path()).unwrap());
+    }
+    // An existing mirror stays readable while its registered mailbox is offline.
+    let offline = sources[1].with_file_name("temporarily offline");
+    std::fs::rename(&sources[1],&offline).unwrap();
+    unsafe {
+        let w = Window::new(App::open(&physical.path()));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let switch = |path| {
+            let (menu,pos) = menu_leaf(root,SWITCH_ACCOUNT);
+            let request = {
+                let mut slot = w.slot.view.borrow_mut();
+                let view = slot.as_mut().unwrap();
+                view.message(0x126,pos,menu,w.slot.palette.get());
+                let Some(super::Modal::Pick(p @ Pick::SwitchAccount {..})) = view.take_modal() else { panic!("no account choice"); };
+                p
+            };
+            assert!(w.slot.pick_source(root,request,|_| Ok(Some(path))).is_none());
+        };
+        let mail = || GetSubMenu(GetMenu(root),0);
+        let settings = || GetSubMenu(GetMenu(root),1);
+        let legacy_mail = mail();
+        switch(mirrors[0].path());
+        let (former_mail,former_settings) = (mail(),settings());
+        let retry_a = w.item(CHOOSE);
+        assert!(w.visible(CHOOSE) && GetFocus()==retry_a && !w.visible(OPEN_ACCOUNT));
+        assert_eq!(w.text(CHOOSE),super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry));
+        let old_pos = menu_leaf(root,REFRESH as u16).1;
+        let former_service = menu_leaf(root,SERVICE).1;
+        {
+            let v = w.slot.view.borrow();
+            assert_eq!(v.as_ref().unwrap().retry_from(retry_a).unwrap().source,sources[0]);
+        }
+        switch(mirrors[1].path());
+        let retry_b = w.item(CHOOSE);
+        assert_ne!(retry_a,retry_b);
+        assert_ne!(former_mail,mail()); assert_ne!(former_settings,settings());
+        assert_eq!(GetFocus(),retry_b);
+        {
+            // Test native admission before the worker/service branches. No producer
+            // is launched, including while checking a genuine enabled Refresh / Retry.
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            assert!(view.retry_from(retry_a).is_none());
+            assert_eq!(view.retry_from(retry_b).unwrap().source,sources[1]);
+            for (msg,wp,lp) in [(WM_COMMAND,REFRESH,0),(0x126,old_pos,former_mail),
+                (0x126,former_service,former_settings),(WM_COMMAND,usize::from(RETRY),0),
+                (0x117,former_settings as usize,0),(0x117,legacy_mail as usize,0)] {
+                assert!(view.menu_input(msg,wp,lp).is_none());
+            }
+            let (live,pos) = menu_leaf(root,REFRESH as u16);
+            assert_eq!(view.menu_input(0x126,pos,live),Some((WM_COMMAND,REFRESH,0)));
+            assert_eq!(view.menu_input(0x117,mail() as usize,0),Some((0x117,mail() as usize,0)));
+            assert_eq!(view.menu_input(0x117,settings() as usize,0),Some((0x117,settings() as usize,0)));
+            assert!(!view.take_worker_action(RETRY));
+        }
+        switch(physical.path());
+        assert!(!w.visible(CHOOSE) && w.visible(FEED));
+        assert_eq!(GetFocus(),w.item(FEED)); assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert!(w.slot.view.borrow().as_ref().unwrap().retry_from(retry_b).is_none());
+        for (i,f) in mirrors.iter().enumerate() {
+            let app = App::open(&f.path());
+            assert!(app.maildir_first_scan_pending() && app.messages.is_empty());
+            assert_eq!(crate::sync::source_path(&f.path()).unwrap().as_ref(),Some(&sources[i]));
+            assert_eq!(std::fs::read(f.path()).unwrap(),bytes[i]);
+            let on_disk = if i == 1 { &offline } else { &sources[i] };
+            assert_eq!(std::fs::read(on_disk.join("new/not-requested")).unwrap().as_slice(),crate::tests::LINKED_MAILDIR_MESSAGE);
+            if i == 1 { assert!(!sources[i].exists()); }
+        }
     }
 }
 
@@ -823,6 +980,8 @@ fn first_use_account_picker(startup: Fixture, expected_error: Option<&str>) {
         SetFocus(file);
         let Some(super::Modal::Pick(request @ Pick::ExistingAccount { .. })) = offer() else { panic!("missing file choice"); };
         let old_status = w.text(STATUS);
+        let old_mail = GetSubMenu(GetMenu(root),0);
+        let old_choose = w.item(CHOOSE);
         assert!(w.slot.pick_source(root, request, |owner| {
             SendMessageW(owner, WM_COMMAND, CHOOSE as usize, 0); // no nested modal
             SendMessageW(owner, WM_COMMAND, OPEN_ACCOUNT as usize, file);
@@ -854,12 +1013,20 @@ fn first_use_account_picker(startup: Fixture, expected_error: Option<&str>) {
         {
             let mut slot = w.slot.view.borrow_mut();
             let view = slot.as_mut().unwrap();
+            assert_ne!(old_mail,GetSubMenu(GetMenu(root),0));
+            assert_ne!(old_choose,w.item(CHOOSE));
+            assert!(view.menu_input(WM_COMMAND,CHOOSE as usize,0).is_none());
+            assert!(view.menu_input(WM_COMMAND,REFRESH,0).is_none());
+            assert!(view.menu_input(0x117,old_mail as usize,0).is_none());
             // Only a notification from the live Compose control may share the menu command.
             view.message(WM_COMMAND, COMPOSE as usize, w.item(FEED), w.slot.palette.get());
             assert!(view.take_modal().is_none());
             assert!(w.visible(COMPOSE));
             for (command, sender) in [(231, 0), (COMPOSE as usize, w.item(COMPOSE)), (COMPOSE as usize, 0), (119, 0)] {
-                view.message(WM_COMMAND, command, sender, w.slot.palette.get());
+                if sender == 0 {
+                    let (h,pos) = menu_leaf(root,command as u16);
+                    view.message(0x126,pos,h,w.slot.palette.get());
+                } else { view.message(WM_COMMAND,command,sender,w.slot.palette.get()); }
                 let path = match view.take_modal().unwrap() {
                     super::Modal::Storage(p) | super::Modal::Compose(p, None) | super::Modal::Drafts(p) => p,
                     _ => panic!("unexpected action"),
@@ -1215,12 +1382,16 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         assert!(window.text(READER).is_empty());
         assert_eq!(window.text(CHOOSE), retry);
         assert!(window.mail_enabled(CHOOSE as u32) && window.mail_enabled(REFRESH as u32));
+        let current = window.item(CHOOSE);
+        assert_ne!(current,open); // new registration owns Retry, not the welcome control
+        let open = current;
         assert_eq!(GetFocus(), open);
         // The Mail menu still offers a separate picker. Cancellation preserves Retry.
         {
             let mut view = window.slot.view.borrow_mut();
             let view = view.as_mut().unwrap();
-            view.message(WM_COMMAND, CHOOSE as usize, 0, window.slot.palette.get());
+            let (h,pos) = menu_leaf(window.hwnd,CHOOSE as u16);
+            view.message(0x126,pos,h,window.slot.palette.get());
             assert!(matches!(view.take_modal(), Some(super::Modal::Pick(super::source::Pick::Maildir))));
             view.picked(Ok(None));
         }
@@ -1257,7 +1428,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         let add = |name: &str, date: &str, file: &str, mime: &str| {
             let wire = format!("From: Desk <desk@fixture.invalid>\r\nSubject: {name}\r\nDate: {date}\r\nMessage-ID: <{name}@fixture.invalid>\r\n{mime}");
             std::fs::write(source.join(file), wire).unwrap();
-            SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
+            { let (h,pos) = menu_leaf(window.hwnd,REFRESH as u16); SendMessageW(window.hwnd,0x126,pos,h); }
             assert!(finish().is_none());
         };
         let index_of = |subject: &str| {
@@ -1287,7 +1458,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         std::fs::remove_file(source.join("cur/cursor!2,PR")).unwrap();
         std::fs::remove_file(source.join("new/arrival")).unwrap();
         std::fs::remove_file(source.join("new/duplicate")).unwrap();
-        SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
+        { let (h,pos) = menu_leaf(window.hwnd,REFRESH as u16); SendMessageW(window.hwnd,0x126,pos,h); }
         assert!(finish().is_none());
         assert_eq!(window.text(STATUS), super::locale::Catalogs::current().empty.messages);
         assert!(window.visible(STATUS) && !window.visible(FEED));

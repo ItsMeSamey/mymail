@@ -131,6 +131,7 @@ pub(super) struct View {
     startup_menu: startup_folder::Menu,
     order_key: Option<String>,
     mail: isize,
+    source_menus: SourceMenus,
     font: MessageFont,
     labels: Catalogs,
     actions: source::Actions,
@@ -282,66 +283,82 @@ unsafe fn preference_submenu(parent: isize, id: u16, title: &str, choices: &[(u1
     Ok(menu)
 }
 
-unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, isize, isize), String> {
-    let bar = CreateMenu();
-    if bar == 0 {
-        return Err(last_error("Create menu bar"));
+// The window owns an attached menu. A candidate owns all of its unattached
+// descendants until SetMenu succeeds, including on native staging failure.
+struct MenuBar(isize);
+impl Drop for MenuBar {
+    fn drop(&mut self) { if self.0 != 0 { unsafe { DestroyMenu(self.0); } } }
+}
+impl MenuBar {
+    unsafe fn attach(mut self, root: Hwnd) -> Result<(),String> {
+        let old = GetMenu(root);
+        if SetMenu(root,self.0) == 0 { return Err(last_error("Attach menu bar")); }
+        self.0 = 0;
+        if old != 0 { DestroyMenu(old); }
+        Ok(())
     }
-    let result = (|| {
-        let [compose, drafts] = labels.draft_menu();
-        let mail = sub_menu(
-            bar,
-            "&Mail",
-            &[
-                (NEW_DRAFT, &compose),
-                (LOCAL_DRAFTS, &drafts),
-                (0, ""),
-                (CHOOSE, OPEN_MAILBOX),
-                (REFRESH, &labels.refresh_menu()),
-                (0, ""),
-                (NEWER, "&Newer messages"),
-                (OLDER, "&Older messages"),
-            ],
-        )?;
-        let settings = sub_menu(
-            bar,
-            &super::locale::menu_caption(labels.pane(PaneLabel::Settings), 's'),
-            &[
-                (STORAGE, &super::locale::menu_caption(labels.storage_title(), 't')),
-                (
-                    SERVICE,
-                    &super::locale::menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
-                ),
-                (SERVICE_STATUS, labels.pane(PaneLabel::Checking)),
-                (
-                    RETRY,
-                    &super::locale::menu_caption(labels.pane(PaneLabel::Retry), 'r'),
-                ),
-                (0, ""),
-                (SHOW_NAMES, &super::locale::menu_caption(labels.show_names, 'n')),
-                (SENDER_FIRST, &super::locale::menu_caption(labels.sender_above_subject, 'a')),
-            ],
-        )?;
-        let digits = ["0", "1", "2", "3", "4", "5", "6"];
-        let choices: [_; 7] = std::array::from_fn(|i| (PREVIEW_0 + i as u16, digits[i]));
-        let preview = preference_submenu(settings, PREVIEW_MENU,
-            &super::locale::menu_caption(labels.preview_lines, 'p'), &choices)?;
-        let date_labels = labels.date_menu();
-        let choices: [_; 3] = std::array::from_fn(|i| (DATE_CONTEXT + i as u16, date_labels[i].as_str()));
-        let dates = preference_submenu(settings, DATE_MENU,
-            &super::locale::menu_caption(labels.date_format, 'd'), &choices)?;
-        let [latest, earliest] = labels.sort_options[0].directions();
-        let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_options[0].name, 'e'),
-            &[(ORDER_LATEST, &latest), (ORDER_EARLIEST, &earliest)])?;
-        if SetMenu(root, bar) == 0 {
-            return Err(last_error("Attach menu bar"));
-        }
-        Ok((mail, settings, preview, dates, order))
-    })();
-    if result.is_err() {
-        DestroyMenu(bar);
+}
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum SourceMenus { Original, Bound, Withdrawn }
+struct NewButton(Hwnd);
+impl Drop for NewButton {
+    fn drop(&mut self) { if self.0 != 0 { unsafe { DestroyWindow(self.0); } } }
+}
+type MenuParts = (isize, isize, isize, isize, isize, startup_folder::Menu);
+unsafe fn menus(labels: &Catalogs, scoped: bool) -> Result<(MenuBar,MenuParts), String> {
+    let owner = MenuBar(CreateMenu());
+    let bar = owner.0;
+    if bar == 0 { return Err(last_error("Create menu bar")); }
+    let [compose, drafts] = labels.draft_menu();
+    let mail = sub_menu(
+        bar,
+        "&Mail",
+        &[
+            (NEW_DRAFT, &compose),
+            (LOCAL_DRAFTS, &drafts),
+            (0, ""),
+            (CHOOSE, OPEN_MAILBOX),
+            (REFRESH, &labels.refresh_menu()),
+            (0, ""),
+            (NEWER, "&Newer messages"),
+            (OLDER, "&Older messages"),
+        ],
+    )?;
+    let settings = sub_menu(
+        bar,
+        &super::locale::menu_caption(labels.pane(PaneLabel::Settings), 's'),
+        &[
+            (STORAGE, &super::locale::menu_caption(labels.storage_title(), 't')),
+            (
+                SERVICE,
+                &super::locale::menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
+            ),
+            (SERVICE_STATUS, labels.pane(PaneLabel::Checking)),
+            (
+                RETRY,
+                &super::locale::menu_caption(labels.pane(PaneLabel::Retry), 'r'),
+            ),
+            (0, ""),
+            (SHOW_NAMES, &super::locale::menu_caption(labels.show_names, 'n')),
+            (SENDER_FIRST, &super::locale::menu_caption(labels.sender_above_subject, 'a')),
+        ],
+    )?;
+    let digits = ["0", "1", "2", "3", "4", "5", "6"];
+    let choices: [_; 7] = std::array::from_fn(|i| (PREVIEW_0 + i as u16, digits[i]));
+    let preview = preference_submenu(settings, PREVIEW_MENU,
+        &super::locale::menu_caption(labels.preview_lines, 'p'), &choices)?;
+    let date_labels = labels.date_menu();
+    let choices: [_; 3] = std::array::from_fn(|i| (DATE_CONTEXT + i as u16, date_labels[i].as_str()));
+    let dates = preference_submenu(settings, DATE_MENU,
+        &super::locale::menu_caption(labels.date_format, 'd'), &choices)?;
+    let [latest, earliest] = labels.sort_options[0].directions();
+    let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_options[0].name, 'e'),
+        &[(ORDER_LATEST, &latest), (ORDER_EARLIEST, &earliest)])?;
+    let startup = startup_folder::Menu::attach(settings,labels)?;
+    if scoped {
+        for menu in [mail,settings,preview,dates,order] { startup_folder::notify_by_position(menu)?; }
     }
-    result
+    Ok((owner,(mail,settings,preview,dates,order,startup)))
 }
 impl View {
     #[cfg(test)]
@@ -399,8 +416,8 @@ impl View {
         let reply = participants::activation::PublishedButton::new(root, REPLY, labels.reply)?;
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (mail, menu, preview_menu, date_menu, order_menu) = menus(root, &labels)?;
-        let startup_menu = startup_folder::Menu::attach(menu, &labels)?;
+        let (bar,(mail,menu,preview_menu,date_menu,order_menu,startup_menu)) = menus(&labels,false)?;
+        bar.attach(root)?;
         let (order_key, order_error) = Self::restore_inbox_prefs(&mut app, &labels);
         let sender_first = prefs::sender_first();
         let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
@@ -447,6 +464,7 @@ impl View {
             painted_header: None,
             status,
             mail,
+            source_menus: SourceMenus::Original,
             menu,
             worker_action: None,
             worker_toggle: false,
@@ -760,7 +778,7 @@ impl View {
                     SetFocus(self.root);
                 }
             }
-            EnableWindow(self.open_mailbox, i32::from(!busy && (self.app.profile_missing || self.app.maildir_first_scan_pending())));
+            EnableWindow(self.open_mailbox, i32::from(self.source_menus != SourceMenus::Withdrawn && !busy && (self.app.profile_missing || self.app.maildir_first_scan_pending())));
             EnableWindow(self.open_account, i32::from(!busy && self.app.can_choose_initial_account()));
         }
         SetWindowTextW(self.status, wide(text).as_ptr());
@@ -1346,14 +1364,23 @@ impl View {
         EnableMenuItem(self.menu, ORDER_MENU as u32, if available && self.order_fields.is_some() { 0 } else { DISABLED });
     }
 
-    pub(super) unsafe fn reverse_feed_sort(&self, focus: Hwnd) -> Option<(Hwnd, u16)> {
+    pub(super) unsafe fn reverse_feed_sort(&self, focus: Hwnd) -> Option<(Hwnd,isize,usize)> {
         if focus != self.feed || !offered(focus) || !self.order_available() || self.order_fields.is_none()
             || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
         let sort = self.app.inbox_sort();
-        Some((self.root, direction_commands(sort.field())[usize::from(sort.order() == DateOrder::LatestFirst)]))
+        let direction = direction_commands(sort.field())[usize::from(sort.order() == DateOrder::LatestFirst)];
+        let pos = (0..GetMenuItemCount(self.order_menu)).find(|&p| GetMenuItemID(self.order_menu,p) == u32::from(direction))?;
+        Some((self.root,self.order_menu,pos as usize))
     }
 
     unsafe fn mail_status(&mut self) {
+        if self.source_menus == SourceMenus::Withdrawn {
+            for menu in [self.mail,self.menu] {
+                for pos in 0..GetMenuItemCount(menu) { EnableMenuItem(menu,pos as u32,0x400 | DISABLED); }
+            }
+            EnableWindow(self.open_mailbox,0);
+            return;
+        }
         let busy = self.actions.busy();
         let present = GetMenuState(self.menu, SWITCH_ACCOUNT.into(), 0) != u32::MAX;
         if self.account_switch_source().is_some() {
@@ -1414,9 +1441,9 @@ impl View {
         !self.actions.busy() && match request {
             // The Maildir writer may create a missing profile, or validate one
             // already admitted in this window. Never offer it an occupied, rejected file.
-            source::Pick::Maildir => self.app.profile_missing || self.app.store.is_some(),
+            source::Pick::Maildir => self.source_menus != SourceMenus::Withdrawn && (self.app.profile_missing || self.app.store.is_some()),
             source::Pick::ExistingAccount { visit } => self.app.can_choose_initial_account() && self.app.reader_generation == visit,
-            source::Pick::SwitchAccount { visit, .. } => self.app.reader_generation == visit && self.account_switch_source().is_some(),
+            source::Pick::SwitchAccount { visit, .. } => self.source_menus != SourceMenus::Withdrawn && self.app.reader_generation == visit && self.account_switch_source().is_some(),
         }
     }
     pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
@@ -1432,10 +1459,43 @@ impl View {
         self.publish_account(next, Some(expected))
     }
 
+    unsafe fn stage_source_commands(&self) -> Result<(MenuBar,MenuParts,NewButton),String> {
+        let (bar,parts) = menus(&self.labels,true)?;
+        let retry = NewButton(control(self.root,"BUTTON",OPEN_MAILBOX,CHOOSE,WS_TABSTOP | BS_MULTILINE)?);
+        let font = SendMessageW(self.open_mailbox,0x31,0,0); // WM_GETFONT
+        SendMessageW(retry.0,WM_SETFONT,font as usize,0);
+        if SetWindowPos(retry.0,self.open_mailbox,0,0,0,0,0x1 | 0x2 | SWP_NOACTIVATE) == 0 {
+            return Err(last_error("Place account action"));
+        }
+        Ok((bar,parts,retry))
+    }
+    unsafe fn install_source_commands(&mut self,(bar,parts,mut retry):(MenuBar,MenuParts,NewButton)) -> Result<(),String> {
+        bar.attach(self.root)?; // no fallible native ownership transfer after this
+        (self.mail,self.menu,self.preview_menu,self.date_menu,self.order_menu,self.startup_menu) = parts;
+        self.source_menus = SourceMenus::Bound;
+        self.order_fields = None;
+        std::mem::swap(&mut self.open_mailbox,&mut retry.0);
+        drop(retry); // old child no longer borrows its image list
+        self.welcome_icons.primary_replaced();
+        let appearance = self.rows.borrow().appearance;
+        CheckMenuItem(self.menu,SHOW_NAMES.into(),if appearance.show_correspondent_names {8} else {0});
+        CheckMenuItem(self.menu,SENDER_FIRST.into(),if appearance.sender_first {8} else {0});
+        check_radio(self.preview_menu,PREVIEW_0,PREVIEW_6,appearance.preview_lines.get());
+        check_radio(self.date_menu,DATE_CONTEXT,DATE_ISO,appearance.date_format.index());
+        self.worker_action = None;
+        self.worker_toggle = false;
+        for id in [SERVICE, RETRY, RECHECK] { EnableMenuItem(self.menu, id.into(), DISABLED); }
+        CheckMenuItem(self.menu, SERVICE.into(), 0);
+        ModifyMenuW(self.menu, SERVICE_STATUS.into(), DISABLED, SERVICE_STATUS.into(), wide(self.labels.pane(PaneLabel::Checking)).as_ptr());
+        self.label_source_button();
+        Ok(())
+    }
+
     unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountSwitchSource>) -> Result<(), String> {
         let target = next.account_switch_source().ok_or(crate::store::SOURCE_CHANGED)?;
         let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels);
-        let bodies = if expected.is_some() { Some(body::Bodies::for_switch(self.root, next.profile.clone())?) } else { None };
+        let commands = self.stage_source_commands()?;
+        let reader = if expected.is_some() { Some(body::Bodies::for_switch(self.root,next.profile.clone())?) } else { None };
         let owner = GetWindowLongPtrW(self.root, GWLP_USERDATA);
         let feed_position = self.feed_position();
         let (rail,chooser) = (self.folders.rail(),self.folders.chooser());
@@ -1451,8 +1511,17 @@ impl View {
                 if owner == 0 || GetWindowLongPtrW(self.root,GWLP_USERDATA) != owner
                     || expected.is_some_and(|source| !original.switch_source_current(source))
                     || !self.app.switch_source_current(&target) {
-                    Err(crate::store::SOURCE_CHANGED.into())
-                } else if bodies.is_none() { self.bodies.bind_first_profile(&self.app.profile) } else { Ok(()) }
+                    Err(String::from(crate::store::SOURCE_CHANGED))
+                } else {
+                    if reader.is_none() { self.bodies.bind_first_profile(&self.app.profile)?; }
+                    if let Err(error) = self.install_source_commands(commands) {
+                        if reader.is_none() {
+                            self.bodies.bind_first_profile(&original.profile).map_err(|e| format!("{error} {e}"))?;
+                        }
+                        return Err(error);
+                    }
+                    Ok(())
+                }
             });
         if let Err(error) = staged {
             self.app = original;
@@ -1466,14 +1535,7 @@ impl View {
             let rows = self.reproject_feed(feed_position);
             return Err(match folders.and(rows) { Ok(()) => error, Err(other) => format!("{error} {other}") });
         }
-        if let Some(bodies) = bodies {
-            self.bodies = bodies; // retire the old callback/queue, even for matching message IDs
-            self.worker_action = None;
-            self.worker_toggle = false;
-            for id in [SERVICE, RETRY, RECHECK] { EnableMenuItem(self.menu, id.into(), DISABLED); }
-            CheckMenuItem(self.menu, SERVICE.into(), 0);
-            ModifyMenuW(self.menu, SERVICE_STATUS.into(), DISABLED, SERVICE_STATUS.into(), wide(self.labels.pane(PaneLabel::Checking)).as_ptr());
-        }
+        if let Some(reader) = reader { self.bodies = reader; }
         self.loading = false;
         self.order_key = order_key;
         self.notice_text = None;
@@ -1481,7 +1543,6 @@ impl View {
         self.single = SinglePane::Feed;
         self.painted_header = None;
         self.refresh_reader();
-        self.label_source_button();
         self.mail_status();
         self.layout();
         self.focus();
@@ -1537,6 +1598,15 @@ impl View {
             self.reload_view(notice, setup_failure, restore_focus, |app, _| Ok(app.reload_comparing_rows(true)));
         }
     }
+    #[cfg(test)]
+    pub(super) unsafe fn reload_published_profile(&mut self) {
+        self.reload_view(None,None,true,|app,_| Ok(app.reload_comparing_rows(true)));
+    }
+    unsafe fn recover_source_commands(&mut self) {
+        if let Err(error) = self.stage_source_commands().and_then(|parts| self.install_source_commands(parts)) {
+            self.error.get_or_insert(error);
+        }
+    }
     unsafe fn reload_view(&mut self, notice: Option<String>, setup_failure: Option<String>, restore_focus: bool,
         reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, String>) {
         let row_at = |index: isize| usize::try_from(index).ok()
@@ -1546,10 +1616,20 @@ impl View {
         // A list already at the top should show arrivals there.
         let anchor = if top > 0 { row_at(top) } else { None };
         let was_pending = self.app.maildir_first_scan_pending();
+        let had_store = self.app.store.is_some();
         let mut change = match reload(&mut self.app, highlighted) {
             Ok(change) => change,
             Err(error) => { self.error = Some(error); return; }
         };
+        if self.source_menus == SourceMenus::Withdrawn
+            || (change == crate::FeedChange::OtherMailbox && (had_store || self.app.store.is_some())) {
+            // The model already accepted a different source. Old native actions
+            // must stay withdrawn even when their replacement cannot be staged.
+            self.source_menus = SourceMenus::Withdrawn;
+            self.worker_action = None;
+            self.worker_toggle = false;
+            self.recover_source_commands();
+        }
         // A newly admitted Maildir/replacement cannot inherit the prior account's
         // check or write key. A failed preference read never blocks mailbox recovery.
         if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
@@ -1611,7 +1691,7 @@ impl View {
         self.mail_status();
         self.layout();
         if restore_focus {
-            if self.app.maildir_first_scan_pending() { SetFocus(self.open_mailbox); } else { self.focus(); }
+            if self.app.maildir_first_scan_pending() && offered(self.open_mailbox) { SetFocus(self.open_mailbox); } else { self.focus(); }
         }
     }
     pub(super) fn retire(&self) {
@@ -1630,6 +1710,35 @@ impl View {
             }
         }
     }
+    pub(super) unsafe fn menu_command(&self, handle: isize, position: usize) -> Option<u16> {
+        if ![self.mail,self.menu,self.preview_menu,self.date_menu,self.order_menu].contains(&handle)
+            || GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED != 0 { return None; }
+        let pos = i32::try_from(position).ok()?;
+        if GetMenuState(handle,pos as u32,0x400) & (DISABLED | POPUP | 0x800) != 0 { return None; }
+        u16::try_from(GetMenuItemID(handle,pos)).ok().filter(|&id| id != 0)
+    }
+
+    pub(super) unsafe fn retry_from(&self, child:Hwnd) -> Option<crate::sync::FirstMaildirScan> {
+        if self.source_menus == SourceMenus::Withdrawn || child != self.open_mailbox || !offered(child) || self.actions.busy()
+            || GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED != 0 { return None; }
+        self.app.first_scan_target()
+    }
+
+    pub(super) unsafe fn menu_input(&self,m:u32,w:usize,l:isize) -> Option<(u32,usize,isize)> {
+        // A receipt-less posted command/popup from the former account must not
+        // query or scan this one. Fresh Menu/AT actions carry the actual HMENU;
+        // Ctrl accelerators carry notification 1, real buttons their own HWND.
+        if self.source_menus == SourceMenus::Withdrawn && (matches!(m, WM_INITMENUPOPUP | 0x126)
+            || m == WM_COMMAND && (l == 0 && w >> 16 == 0 || w as u16 == CHOOSE)) { return None; }
+        if m == 0x126 && l != self.startup_menu.handle {
+            let id = self.menu_command(l,w)?;
+            Some((WM_COMMAND,usize::from(id),0))
+        } else if self.source_menus != SourceMenus::Original && ((m == WM_COMMAND && l == 0 && w >> 16 == 0)
+            || (m == WM_INITMENUPOPUP && ![self.mail,self.menu,self.preview_menu,self.date_menu,
+                self.order_menu,self.startup_menu.handle].contains(&(w as isize)))) { None }
+        else { Some((m,w,l)) }
+    }
+
     pub(super) unsafe fn message(
         &mut self,
         m: u32,
@@ -1637,6 +1746,17 @@ impl View {
         l: isize,
         palette: Theme,
     ) -> Option<isize> {
+        if m == 0x212 && self.source_menus == SourceMenus::Withdrawn { // WM_EXITMENULOOP: natural retry, never a scan
+            let focus = GetFocus();
+            self.recover_source_commands();
+            self.mail_status();
+            self.refresh_notice();
+            self.layout();
+            if self.source_menus == SourceMenus::Bound && focus == self.root && GetActiveWindow() == self.root
+                && GetFocus() == self.root { self.focus(); }
+            return Some(0);
+        }
+        let (m,w,l) = self.menu_input(m,w,l)?;
         // Recover a retained worker result if the native message queue was full.
         if matches!(m, 0x7 | WM_SIZE | WM_COMMAND | WM_INITMENUPOPUP | 0xf) {
             if let Some(cookie) = self.bodies.missed_wake() {
@@ -1849,8 +1969,8 @@ impl View {
                     && GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE => {
                     self.modal = Some(Modal::Pick(source::Pick::ExistingAccount { visit: self.app.reader_generation }));
                 }
-                (CHOOSE, 0, h) if h == self.open_mailbox && !self.actions.busy() => {
-                    if let Some(target) = self.app.first_scan_target() {
+                (CHOOSE, 0, h) if h == self.open_mailbox => {
+                    if let Some(target) = self.retry_from(h) {
                         let result = self.actions.retry(&self.app.profile, target);
                         self.source_started(result);
                     }

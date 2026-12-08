@@ -414,7 +414,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             SELECT 4294967401,1,'Latest',0,0,MAX(date)+1000 FROM messages;");
         let change = window.refresh_loaded();
         assert_eq!(change, crate::FeedChange::SameFolder);
-        focus.restore(&window, window.account.refresh, change);
+        focus.restore(&window, window.account.refresh(), change);
         assert_eq!(gtk_list_box_row_get_index(by_id(10)), 1);
         assert_eq!(gtk_list_box_get_selected_row(feed), by_id(10));
         assert_eq!(gtk_window_get_focus(root), by_id(10));
@@ -461,7 +461,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let inbox = c"Boîte de réception";
         check_folder(0, inbox, c"smallthingz-mail-inbox-symbolic");
         check_title(inbox, false);
-        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose());
         window.async_reader.close();
         gtk_widget_destroy(root);
     }
