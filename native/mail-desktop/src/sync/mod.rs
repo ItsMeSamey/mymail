@@ -37,6 +37,7 @@ pub(crate) unsafe fn preview_prefix(
     unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(table, column, id, limit)) }
 }
 mod store;
+pub(crate) use store::{capture_manual_maildir_target, ManualMaildirTarget};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)
@@ -164,16 +165,20 @@ pub fn configure_imap(
 enum Refresh { Manual, Automatic }
 
 pub fn run_pending(profile: &Path) -> Result<Outcome, String> {
-    run_pass(profile, Refresh::Manual)
+    run_pending_selected(profile, None)
+}
+
+pub(crate) fn run_pending_selected(profile: &Path, target: Option<&ManualMaildirTarget>) -> Result<Outcome, String> {
+    run_pass(profile, Refresh::Manual, target)
 }
 
 pub(crate) fn run_automatic(profile: &Path) -> Result<Outcome, String> {
-    run_pass(profile, Refresh::Automatic)
+    run_pass(profile, Refresh::Automatic, None)
 }
 
-fn run_pass(profile: &Path, refresh: Refresh) -> Result<Outcome, String> {
+fn run_pass(profile: &Path, refresh: Refresh, target: Option<&ManualMaildirTarget>) -> Result<Outcome, String> {
     if let Some(source) = source_path(profile)? {
-        return store::apply_current(profile, &source, refresh);
+        return store::apply_selected(profile, &source, refresh, target);
     }
     let Some(mailbox) = imap_mirror::registered(profile)? else {
         return Ok(Outcome::NotConfigured);

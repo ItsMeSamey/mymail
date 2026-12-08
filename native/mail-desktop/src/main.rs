@@ -37,7 +37,8 @@ pub struct App {
     pub profile: PathBuf,
     profile_missing: bool,
     store: Option<store::Store>,
-    source_file: Option<std::fs::File>,
+    // A selected refresh can outlive this App. Share its original handle, not a duplicated fd.
+    source_file: Option<std::sync::Arc<std::fs::File>>,
     reply: Option<reply::Offer>,
     pub folders: Vec<store::FolderRow>,
     pub messages: Vec<store::MessageRow>,
@@ -142,7 +143,7 @@ impl App {
         };
         match open_store(path).and_then(|store| Ok((store.folder_list()?, store))) {
             Ok(((folders, limited), store)) => {
-                let previous = previous.filter(|old| old.source_file.as_ref()
+                let previous = previous.filter(|old| old.source_file.as_deref()
                     .is_some_and(|f| draft::same_open_file(f, &source_file).unwrap_or(false)));
                 let folder = previous.and_then(|old| old.folder_id);
                 app.folder_limit = limited;
@@ -174,7 +175,7 @@ impl App {
                 if let Err(status) = app.store.as_ref().unwrap().check_source(&source_file, path) {
                     return (Self { status, ..empty() }, false);
                 }
-                app.source_file = Some(source_file);
+                app.source_file = Some(std::sync::Arc::new(source_file));
                 (app, previous.is_some())
             }
             Err(error) => { app.status = error; (app, false) }
@@ -203,7 +204,7 @@ impl App {
                 store.message_page(folder, chosen)
             } else { Ok(page) }
         }).and_then(|page| {
-            if let Some(file) = &self.source_file { store.check_source(file, &self.profile)?; }
+            if let Some(file) = self.source_file.as_deref() { store.check_source(file, &self.profile)?; }
             Ok(page)
         });
         self.reader_owns_status = false;
@@ -278,7 +279,7 @@ impl App {
     #[cfg(target_os = "linux")]
     pub(crate) fn accepts_inline_cids(&self, key: reader_load::ReadRequest) -> bool {
         self.inline_body_applied && self.reader_header_key() == Some(key)
-            && self.source_file.as_ref().is_some_and(|f| draft::still_at(f, &self.profile).unwrap_or(false))
+            && self.source_file.as_deref().is_some_and(|f| draft::still_at(f, &self.profile).unwrap_or(false))
             && self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())
     }
 
@@ -286,7 +287,7 @@ impl App {
     pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
         if self.reader_header_key() != Some(key) { return Err("The selected message changed.".into()); }
         let store = self.store.as_ref().ok_or("No mail store is open.")?;
-        let source = self.source_file.as_ref().ok_or("No mail store is open.")?;
+        let source = self.source_file.as_deref().ok_or("No mail store is open.")?;
         store.check_source(source, &self.profile)?;
         let envelope = store.reader_envelope(key.folder, key.id)?;
         store.check_source(source, &self.profile)?;
@@ -302,7 +303,7 @@ impl App {
             result.reply = None;
         }
         // A successful read can wait in the native event queue across a profile replacement.
-        if result.scene.is_ok() && !self.source_file.as_ref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
+        if result.scene.is_ok() && !self.source_file.as_deref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
             result.scene = Err("The account database changed. Refresh to reopen it.".into());
             result.reply = None;
         }

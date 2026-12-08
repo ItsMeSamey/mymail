@@ -4,6 +4,7 @@ use std::{
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
+    sync::Arc,
 };
 mod changes;
 mod cids;
@@ -50,6 +51,10 @@ struct Registration {
 }
 
 fn binding(db: &Db) -> Result<Option<Registration>, String> {
+    registration_snapshot(db, false)
+}
+
+fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Registration>, String> {
     let id = db.prepare(c"PRAGMA application_id")?;
     if !id.row()? || id.integer(0) != APPLICATION_ID {
         return Ok(None);
@@ -58,7 +63,17 @@ fn binding(db: &Db) -> Result<Option<Registration>, String> {
     if !version.row()? || !matches!(version.integer(0), 1..=9) {
         return Err("Unsupported Maildir profile version.".into());
     }
-    let query = db.prepare(c"SELECT source, typeof(source)='blob' FROM mirror")?;
+    // On explicit reader capture, validate the schema before referencing mirror.
+    // Limit its native path to 64 KiB (also covers Win32 extended-length UTF-16).
+    let version_id = version.integer(0);
+    let query = if selected_reader {
+        if version_id < 4 || !schema::owns_current_schema(db, version_id)?
+            || !super::author_store::matches_table(db)? { return Ok(None); }
+        db.prepare(c"SELECT CASE WHEN typeof(source)='blob' THEN
+            CASE WHEN length(source)<=65536 THEN source END END, typeof(source)='blob' FROM mirror")?
+    } else {
+        db.prepare(c"SELECT source, typeof(source)='blob' FROM mirror")?
+    };
     if !query.row()? || query.integer(1) != 1 {
         return Err("Maildir registration missing.".into());
     }
@@ -66,10 +81,7 @@ fn binding(db: &Db) -> Result<Option<Registration>, String> {
     if !path.is_absolute() || query.row()? {
         return Err("Invalid Maildir registration.".into());
     }
-    Ok(Some(Registration {
-        source: path,
-        version: version.integer(0),
-    }))
+    Ok(Some(Registration { source: path, version: version_id }))
 }
 
 fn registration(profile: &Path) -> Result<Option<Registration>, String> {
@@ -194,28 +206,63 @@ fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
     // together. Dropping this handle rolls back an offline/failed first pass.
     Ok(db)
 }
+// This token originates only from the reader's pinned row. Keep the original
+// profile file alive across dispatch; a path or copied SQLite ID is not enough.
+pub(crate) struct ManualMaildirTarget {
+    profile_file: Arc<fs::File>,
+    source: PathBuf,
+    id: i64,
+    stamp: repair::Stamp,
+}
+
+/// # Safety
+/// The caller pins and exclusively borrows its live selected reader transaction.
+pub(crate) unsafe fn capture_manual_maildir_target(handle: *mut std::ffi::c_void,
+    held: &Arc<fs::File>, profile: &Path, folder: i64, id: i64) -> Result<Option<ManualMaildirTarget>, String> {
+    if folder != 1 || id <= 0 { return Ok(None); }
+    unsafe { Db::with_borrowed(handle, |db| {
+        if !db.matches_selected_file(held, profile) { return Ok(None); }
+        let Some(reg) = registration_snapshot(db, true)? else { return Ok(None); };
+        let Some(stamp) = repair::missing_stamp(db, id)? else { return Ok(None); };
+        Ok(Some(ManualMaildirTarget { profile_file: Arc::clone(held), source: reg.source, id, stamp }))
+    }) }
+}
+
 pub(super) fn apply_current(profile: &Path, src: &Path, refresh: Refresh) -> Result<Outcome, String> {
+    apply_selected(profile, src, refresh, None)
+}
+
+pub(super) fn apply_selected(profile: &Path, src: &Path, refresh: Refresh,
+    target: Option<&ManualMaildirTarget>) -> Result<Outcome, String> {
     // Serialize the scan as well as publication. Concurrent readers see the prior committed snapshot.
     let db = writer(profile, src, refresh)?;
     let entries =
         maildir::scan(src).map_err(|_| "Could not read the complete Maildir snapshot.")?;
-    synchronize(&db, &entries, refresh)
+    let selected = target.filter(|t| refresh == Refresh::Manual && t.source == src)
+        .and_then(|t| repair::selected_entry(&db, profile, t, &entries)
+            .map(|entry| (profile, t, entry)));
+    synchronize(&db, &entries, refresh, selected)
 }
 #[cfg(test)]
 fn apply(profile: &Path, src: &Path, entries: &[maildir::Entry]) -> Result<Outcome, String> {
     let db = writer(profile, src, Refresh::Manual)?;
-    synchronize(&db, entries, Refresh::Manual)
+    synchronize(&db, entries, Refresh::Manual, None)
 }
 
 // After the existing single filesystem scan, collect bounded old metadata, merge
 // ordinary changes, then repair just unmatched projections in the same transaction.
-fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh) -> Result<Outcome, String> {
+fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh,
+    selected: Option<(&Path, &ManualMaildirTarget, &maildir::Entry)>) -> Result<Outcome, String> {
     let plan = repair::plan(db, entries, refresh)?;
     let Outcome::Synced { added, updated, removed } = changes::synchronize(db, entries)? else {
         return Err("Incomplete Maildir change reconciliation.".into());
     };
     let progress = repair::pass(db, entries, plan)?;
-    let updated = updated + progress.updated;
+    let recovered = match selected {
+        Some((profile, target, entry)) => repair::selected_body(db, profile, target, entry)?,
+        None => false,
+    };
+    let updated = updated + progress.updated + usize::from(recovered);
     db.exec(c"COMMIT")?;
     Ok(if progress.more {
         Outcome::MoreAvailable { added, updated, removed }

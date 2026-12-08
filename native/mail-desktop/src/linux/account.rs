@@ -192,11 +192,11 @@ unsafe extern "C" fn refresh(_: Widget, data: *mut c_void) {
     start(&*data.cast::<Window>(), None);
 }
 
-fn run(db: PathBuf, source: Option<PathBuf>) -> Result<sync::Outcome, sync::RefreshError> {
+fn run(db: PathBuf, source: Option<PathBuf>, target: Option<sync::ManualMaildirTarget>) -> Result<sync::Outcome, sync::RefreshError> {
     sync::refresh_selected(&db, source.as_deref(), || {
         match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
             Some(outcome) => Ok(outcome),
-            None => sync::run_pending(&db),
+            None => sync::run_pending_selected(&db, target.as_ref()),
         }
     })
 }
@@ -263,6 +263,9 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         return;
     }
     let db = s.app.borrow().profile.clone();
+    let target = if source.is_none() && !s.account.retry_first_scan.get() {
+        s.app.borrow().manual_refresh_target()
+    } else { None };
     let alive = s.account.alive.clone();
     let window = s as *const Window as usize;
     s.account.begin(source.is_none());
@@ -270,7 +273,7 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
     if let Err(e) = std::thread::Builder::new()
         .name("mail-refresh".into())
         .spawn(move || {
-            let result = run(db, source);
+            let result = run(db, source, target);
             let done = Box::new(Done {
                 window,
                 alive,

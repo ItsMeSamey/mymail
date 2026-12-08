@@ -299,3 +299,102 @@ fn a_full_sixteen_row_window_finishes_when_reconciliation_removed_the_tail() {
     assert_eq!(tracking(&f.profile), None);
     assert_eq!(body_count(&f.profile), 16);
 }
+
+fn reports_without_bodies() -> (Fixture, [String; 2]) {
+    let f = fixture();
+    let raw = ["First", "Second"].map(|name| format!(concat!(
+        "Subject: {0}\r\nFrom: Tester <one@example.invalid>\r\n",
+        "Content-Type: multipart/report; report-type=delivery-status; boundary=r\r\n\r\n",
+        "--r\r\nContent-Type: text/plain\r\n\r\n{0} delivery notice.\r\n",
+        "--r\r\nContent-Type: message/delivery-status\r\n\r\nAction: failed\r\n--r--\r\n"), name));
+    for (name, message) in ["First", "Second"].iter().zip(&raw) {
+        fs::write(f.maildir.join("new").join(name), message).unwrap();
+    }
+    assert_eq!(f.sync(), (2, 0, 0));
+    // Model unreadable projections left by the historical parser after its
+    // checkpoint finished. No later sync may manufacture another repair range.
+    let db = Db::open(&f.profile).unwrap();
+    db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling) VALUES(1,0,2)").unwrap();
+    assert_eq!(f.sync(), (0, 0, 0));
+    assert_eq!(tracking(&f.profile), None);
+    db.exec(c"DELETE FROM maildir_bodies; DELETE FROM maildir_reply").unwrap();
+    (f, raw)
+}
+
+fn target_for(f: &Fixture, name: &str) -> crate::sync::ManualMaildirTarget {
+    let mut app = crate::App::open(&f.profile);
+    let id = app.messages.iter().find(|r| r.1 == name).unwrap().0;
+    app.select_message(id);
+    app.manual_refresh_target().unwrap()
+}
+
+#[test]
+fn explicit_manual_repairs_only_the_open_unchanged_report_after_slot_one() {
+    let (f, raw) = reports_without_bodies();
+    let db = Db::open(&f.profile).unwrap();
+    db.exec(c"CREATE TEMP TABLE old_meta AS SELECT * FROM maildir_messages;
+        CREATE TEMP TABLE old_authors AS SELECT * FROM mail_authors").unwrap();
+    let selected = target_for(&f, "First");
+    assert_eq!(f.sync(), (0, 0, 0)); // Path-only refresh cannot select a row.
+    assert_eq!(body_count(&f.profile), 0);
+    let run = || crate::sync::run_pending_selected(&f.profile, Some(&selected)).unwrap();
+    assert_eq!(run(), Outcome::Synced { added: 0, updated: 1, removed: 0 });
+    assert_eq!(run(), Outcome::Synced { added: 0, updated: 0, removed: 0 });
+    assert_eq!(tracking(&f.profile), None);
+    let (reader, folder) = inbox(&f.profile);
+    for (id, name) in reader.messages(folder).unwrap() {
+        let scene = reader.read_scene(folder, id);
+        if name == "First" { assert_eq!(scene.unwrap().text, "First delivery notice."); }
+        else { assert!(scene.is_err()); }
+    }
+    let q = db.prepare(c"SELECT EXISTS(SELECT * FROM old_meta EXCEPT SELECT * FROM maildir_messages)
+        OR EXISTS(SELECT * FROM maildir_messages EXCEPT SELECT * FROM old_meta)
+        OR EXISTS(SELECT * FROM old_authors EXCEPT SELECT * FROM mail_authors)
+        OR EXISTS(SELECT * FROM mail_authors EXCEPT SELECT * FROM old_authors)
+        OR EXISTS(SELECT * FROM maildir_reply)").unwrap();
+    assert!(q.row().unwrap());
+    assert_eq!(q.integer(0), 0);
+    for (name, original) in ["First", "Second"].iter().zip(&raw) {
+        assert_eq!(fs::read(f.maildir.join("new").join(name)).unwrap(), original.as_bytes());
+    }
+}
+
+#[test]
+fn changed_flags_or_replaced_profile_do_not_authorize_selected_repair() {
+    let (f, raw) = reports_without_bodies();
+    let stale = target_for(&f, "First");
+    let renamed = f.maildir.join("cur/First!2,S");
+    fs::rename(f.maildir.join("new/First"), &renamed).unwrap();
+    assert_eq!(crate::sync::run_pending_selected(&f.profile, Some(&stale)).unwrap(),
+        Outcome::Synced { added: 0, updated: 1, removed: 0 }); // Normal flag reconciliation only.
+    assert_eq!(body_count(&f.profile), 0);
+    let target = target_for(&f, "First");
+    let original_profile = f.root.join("old.db");
+    fs::rename(&f.profile, &original_profile).unwrap();
+    fs::copy(&original_profile, &f.profile).unwrap(); // All DB rows and registration are identical.
+    assert_eq!(crate::sync::run_pending_selected(&f.profile, Some(&target)).unwrap(),
+        Outcome::Synced { added: 0, updated: 0, removed: 0 });
+    assert_eq!(body_count(&f.profile), 0);
+    assert_eq!(body_count(&original_profile), 0);
+    assert_eq!(fs::read(renamed).unwrap(), raw[0].as_bytes());
+    assert_eq!(fs::read(f.maildir.join("new/Second")).unwrap(), raw[1].as_bytes());
+}
+
+#[test]
+fn slot_one_admitted_after_capture_takes_precedence_even_if_it_finishes_this_pass() {
+    let (f, _) = reports_without_bodies();
+    let target = target_for(&f, "First");
+    // Only Second remains in the ordinary bounded range; First must not be
+    // admitted merely because this transaction retires the checkpoint.
+    Db::open(&f.profile).unwrap().exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
+        SELECT 1,id-1,id FROM maildir_messages WHERE subject='Second'").unwrap();
+    assert_eq!(crate::sync::run_pending_selected(&f.profile, Some(&target)).unwrap(),
+        Outcome::Synced { added: 0, updated: 1, removed: 0 });
+    assert_eq!(tracking(&f.profile), None);
+    let (reader, folder) = inbox(&f.profile);
+    for (id, name) in reader.messages(folder).unwrap() {
+        let scene = reader.read_scene(folder, id);
+        if name == "Second" { assert_eq!(scene.unwrap().text, "Second delivery notice."); }
+        else { assert!(scene.is_err()); }
+    }
+}

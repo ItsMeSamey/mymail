@@ -1127,7 +1127,10 @@ impl View {
                 }
                 (REFRESH, 0, 0) | (CHOOSE, 0, _) if !self.actions.busy()
                     && (l == 0 || (self.retry_first_scan && l == self.open_mailbox)) => {
-                    let result = self.actions.refresh(&self.app.profile);
+                    // Sync now acts on the open reader, not the list's keyboard cursor.
+                    // A first-scan retry has no selected message to repair.
+                    let target = if w as u16 == REFRESH { self.app.manual_refresh_target() } else { None };
+                    let result = self.actions.refresh(&self.app.profile, target);
                     self.source_started(result);
                 }
                 (NEWER | OLDER, 0, 0) => {

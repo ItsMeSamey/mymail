@@ -14,6 +14,8 @@ mod store_authors;
 mod store_preview;
 #[path = "store_headers.rs"]
 mod store_headers;
+#[path = "store_manual_refresh.rs"]
+mod store_manual_refresh;
 #[cfg(target_os = "linux")]
 #[path = "folder_collation_linux.rs"]
 mod folder_collation;
@@ -238,56 +240,69 @@ impl Statement<'_> {
     }
 }
 
-impl Store {
-    /// Check the main connection against the held profile file. Older VFSes that
-    /// return SQLITE_NOTFOUND retain the held-file/path check across the SQLite open.
-    pub(crate) fn check_source(&self, file: &std::fs::File, path: &Path) -> Result<()> {
-        const CHANGED: &str = "The account database changed. Refresh to reopen it.";
-        const UNVERIFIED: &str = "Unable to verify the account database. Refresh to reopen it.";
-        const SQLITE_NOTFOUND: c_int = 12;
-        #[cfg(unix)]
-        {
-            use std::os::unix::ffi::OsStrExt;
-            const SQLITE_FCNTL_HAS_MOVED: c_int = 20;
-            let mut moved: c_int = 0;
-            // The main connection is live and the VFS writes one int synchronously.
-            let rc = unsafe { sqlite3_file_control(self.0, c"main".as_ptr(), SQLITE_FCNTL_HAS_MOVED,
-                (&mut moved as *mut c_int).cast()) };
-            match rc {
-                0 if moved != 0 => return Err(CHANGED.into()),
-                0 | SQLITE_NOTFOUND => {}
-                _ => return Err(UNVERIFIED.into()),
-            }
-            // The Unix VFS may resolve a symlink. Verify the name it actually opened, too.
-            let name = unsafe { sqlite3_db_filename(self.0, c"main".as_ptr()) };
-            if name.is_null() { return Err(UNVERIFIED.into()); }
-            let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
-            let opened_path = Path::new(std::ffi::OsStr::from_bytes(bytes));
-            if opened_path != path && !crate::draft::still_at(file, opened_path).map_err(|_| UNVERIFIED)? {
+/// Verify the main connection against the file originally held by the reader.
+/// Read-only consumers retain the path fallback for older VFSes. Selected writes
+/// require an affirmative VFS result and never fall back to a Windows final name.
+/// # Safety
+/// The caller exclusively borrows a live SQLite connection for this check.
+pub(crate) unsafe fn check_connection_source(raw: *mut c_void, file: &std::fs::File, path: &Path,
+    strict: bool) -> Result<()> {
+    const CHANGED: &str = "The account database changed. Refresh to reopen it.";
+    const UNVERIFIED: &str = "Unable to verify the account database. Refresh to reopen it.";
+    const SQLITE_NOTFOUND: c_int = 12;
+    #[cfg(unix)]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        const SQLITE_FCNTL_HAS_MOVED: c_int = 20;
+        let mut moved: c_int = 0;
+        if strict && !crate::draft::still_at(file, path).map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
+        // The main connection is live and the VFS writes one int synchronously.
+        let rc = unsafe { sqlite3_file_control(raw, c"main".as_ptr(), SQLITE_FCNTL_HAS_MOVED,
+            (&mut moved as *mut c_int).cast()) };
+        match rc {
+            0 if moved != 0 => return Err(CHANGED.into()),
+            0 => {}
+            SQLITE_NOTFOUND if !strict => {}
+            _ => return Err(UNVERIFIED.into()),
+        }
+        // The Unix VFS may resolve a symlink. Verify the name it actually opened, too.
+        let name = unsafe { sqlite3_db_filename(raw, c"main".as_ptr()) };
+        if name.is_null() { return Err(UNVERIFIED.into()); }
+        let bytes = unsafe { CStr::from_ptr(name) }.to_bytes();
+        let opened_path = Path::new(std::ffi::OsStr::from_bytes(bytes));
+        if opened_path != path && !crate::draft::still_at(file, opened_path).map_err(|_| UNVERIFIED)? {
+            return Err(CHANGED.into());
+        }
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::io::{BorrowedHandle, RawHandle};
+        // The Win32 VFS supplies the main file HANDLE in place of HAS_MOVED.
+        const SQLITE_FCNTL_WIN32_GET_HANDLE: c_int = 29;
+        let mut handle: RawHandle = ptr::null_mut();
+        let rc = unsafe { sqlite3_file_control(raw, c"main".as_ptr(), SQLITE_FCNTL_WIN32_GET_HANDLE,
+            (&mut handle as *mut RawHandle).cast()) };
+        if rc == 0 {
+            if handle.is_null() || handle as isize == -1 { return Err(UNVERIFIED.into()); }
+            // SQLite owns this handle for the lifetime of the open connection.
+            let handle = unsafe { BorrowedHandle::borrow_raw(handle) };
+            let same = if strict { crate::draft::same_open_file(file, &handle) }
+                else { crate::draft::same_reader_file(file, &handle) };
+            if !same.map_err(|_| UNVERIFIED)? {
                 return Err(CHANGED.into());
             }
+        } else if strict || rc != SQLITE_NOTFOUND {
+            return Err(UNVERIFIED.into());
         }
-        #[cfg(windows)]
-        {
-            use std::os::windows::io::{BorrowedHandle, RawHandle};
-            // The Win32 VFS supplies the main file HANDLE in place of HAS_MOVED.
-            const SQLITE_FCNTL_WIN32_GET_HANDLE: c_int = 29;
-            let mut handle: RawHandle = ptr::null_mut();
-            let rc = unsafe { sqlite3_file_control(self.0, c"main".as_ptr(), SQLITE_FCNTL_WIN32_GET_HANDLE,
-                (&mut handle as *mut RawHandle).cast()) };
-            if rc == 0 {
-                if handle.is_null() || handle as isize == -1 { return Err(UNVERIFIED.into()); }
-                // SQLite owns this handle for the lifetime of the open connection.
-                let handle = unsafe { BorrowedHandle::borrow_raw(handle) };
-                if !crate::draft::same_reader_file(file, &handle).map_err(|_| UNVERIFIED)? {
-                    return Err(CHANGED.into());
-                }
-            } else if rc != SQLITE_NOTFOUND {
-                return Err(UNVERIFIED.into());
-            }
-        }
-        if !crate::draft::reader_still_at(file, path).map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
-        Ok(())
+    }
+    let same = if strict { crate::draft::still_at(file, path) } else { crate::draft::reader_still_at(file, path) };
+    if !same.map_err(|_| UNVERIFIED)? { return Err(CHANGED.into()); }
+    Ok(())
+}
+
+impl Store {
+    pub(crate) fn check_source(&self, file: &std::fs::File, path: &Path) -> Result<()> {
+        unsafe { check_connection_source(self.0, file, path, false) }
     }
 
     pub fn open(path: &Path) -> Result<Self> {

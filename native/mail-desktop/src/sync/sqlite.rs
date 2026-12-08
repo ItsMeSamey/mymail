@@ -128,6 +128,10 @@ fn staging(dir: &Path) -> Result<Staging> {
     }
 }
 impl Db {
+    pub(super) fn matches_selected_file(&self, file: &fs::File, path: &Path) -> bool {
+        unsafe { crate::store::check_connection_source(self.0, file, path, true) }.is_ok()
+    }
+
     pub(super) fn last_inserted_id(&self) -> Result<i64> {
         let id = unsafe { sqlite3_last_insert_rowid(self.0) };
         if id <= 0 { Err("Missing newly stored message identifier.".into()) } else { Ok(id) }

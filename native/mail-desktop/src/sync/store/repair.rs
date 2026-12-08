@@ -1,9 +1,57 @@
 //! Advance over metadata IDs, not just missing bodies: a mailbox with no missing
 //! bodies must still have a bounded pass.
-use super::{maildir::Entry, read, Db, Refresh};
+use super::{maildir, maildir::Entry, read, Db, ManualMaildirTarget, Refresh};
+use std::path::Path;
 const ROW_LIMIT: usize = 16;
 const READ_LIMIT: usize = 4;
 const MAX_BYTES: i64 = 1 << 20;
+#[derive(PartialEq, Eq)]
+pub(super) struct Stamp { key: Vec<u8>, modified: i64, nanos: i64, bytes: i64, flags: i64 }
+
+// The direct primary-key lookup also tests exhaustion *before* the ordinary
+// repair pass. Finishing the last range cannot admit an extra read this pass.
+pub(super) fn missing_stamp(db: &Db, id: i64) -> Result<Option<Stamp>, String> {
+    let q = db.prepare(c"SELECT source_key,modified,nanos,bytes,flags FROM maildir_messages m
+        WHERE id=? AND typeof(source_key)='blob' AND length(source_key) BETWEEN 1 AND 4096
+        AND typeof(modified)='integer' AND typeof(nanos)='integer' AND nanos BETWEEN 0 AND 999999999
+        AND typeof(bytes)='integer' AND bytes BETWEEN 0 AND ?
+        AND typeof(flags)='integer' AND flags BETWEEN 0 AND ? AND (flags & ?)=0
+        AND NOT EXISTS(SELECT 1 FROM maildir_repair WHERE slot=1)
+        AND NOT EXISTS(SELECT 1 FROM maildir_bodies WHERE id=m.id)")?;
+    q.bind_int(1, id)?;
+    q.bind_int(2, MAX_BYTES)?;
+    q.bind_int(3, i64::from(crate::sync::MESSAGE_FLAG_MASK))?;
+    q.bind_int(4, i64::from(maildir::TRASHED))?;
+    if !q.row()? { return Ok(None); }
+    Ok(Some(Stamp { key: q.bytes(0)?, modified: q.integer(1), nanos: q.integer(2),
+        bytes: q.integer(3), flags: q.integer(4) }))
+}
+
+pub(super) fn selected_entry<'e>(db: &Db, profile: &Path, t: &ManualMaildirTarget,
+    entries: &'e [Entry]) -> Option<&'e Entry> {
+    if !db.matches_selected_file(&t.profile_file, profile)
+        || missing_stamp(db, t.id).ok().flatten().as_ref() != Some(&t.stamp) { return None; }
+    let s = &t.stamp;
+    let e = &entries[entries.binary_search_by(|e| e.key().cmp(&s.key)).ok()?];
+    (e.modified == s.modified && i64::from(e.modified_nanos) == s.nanos
+        && e.bytes == s.bytes as u64 && i64::from(e.flags) == s.flags).then_some(e)
+}
+
+pub(super) fn selected_body(db: &Db, profile: &Path, t: &ManualMaildirTarget, entry: &Entry) -> Result<bool, String> {
+    // The transaction excluded ordinary changed rows and slot-1 candidates.
+    // Missing bodies are ineligible for slots 2/3. Never populate a reply,
+    // author, CID, flag or attachment projection on behalf of this one-row read.
+    let body = match read::historical(entry, read::RepairSource::MissingBody) {
+        Ok(read::Historical::Verified(m, _)) => m.text.map(|s| (false, s)).or_else(|| m.html.map(|s| (true, s))),
+        Ok(read::Historical::BodyOnly(html, s)) => Some((html, s)),
+        _ => None, // Offline or changed during the optional read: keep normal sync results.
+    };
+    let Some((html, body)) = body else { return Ok(false); };
+    if !db.matches_selected_file(&t.profile_file, profile) { return Ok(false); }
+    put_body(db, t.id, html, &body)?;
+    Ok(true)
+}
+
 struct Candidate { id: i64, entry: Option<usize>, count_new: bool }
 pub(super) struct Plan { refresh: Refresh, slot: i64, cursor: i64, ceiling: i64, rows: Vec<Candidate> }
 

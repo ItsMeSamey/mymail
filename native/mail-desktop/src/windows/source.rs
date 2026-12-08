@@ -14,6 +14,10 @@ unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)-
 pub(super) fn pick(root:isize) -> Result<Option<PathBuf>,String> { picker::choose(root) }
 
 type Reply = Result<Option<String>,sync::RefreshError>;
+enum Request {
+    Choose(PathBuf),
+    Refresh(Option<sync::ManualMaildirTarget>),
+}
 pub(super) struct Actions(job::Job<Reply>);
 impl Actions {
     pub(super) fn new(root:isize) -> Self { Self(job::Job::new(root)) }
@@ -22,17 +26,17 @@ impl Actions {
     pub(super) fn ready_token(&self) -> Option<usize> { self.0.ready() }
     pub(super) fn finish(&self, token:usize) -> Option<Reply> { self.0.take(token) }
     pub(super) fn choose(&mut self, profile:&Path, selected:PathBuf) -> Result<bool,String> {
-        self.start(profile, Some(selected))
+        self.start(profile, Request::Choose(selected))
     }
-    pub(super) fn refresh(&mut self, profile:&Path) -> Result<bool,String> {
-        self.start(profile, None)
+    pub(super) fn refresh(&mut self, profile:&Path, target:Option<sync::ManualMaildirTarget>) -> Result<bool,String> {
+        self.start(profile, Request::Refresh(target))
     }
-    fn start(&mut self, profile:&Path, selected:Option<PathBuf>) -> Result<bool,String> {
+    fn start(&mut self, profile:&Path, request:Request) -> Result<bool,String> {
         let Some(job) = self.0.begin()? else { return Ok(false) };
         let token = job.token;
         let profile = profile.to_owned();
         let thread = std::thread::Builder::new().name("mail-refresh".into()).spawn(move || {
-            let result = refresh(&profile, selected.as_deref());
+            let result = refresh(&profile, request);
             job.complete(result, |window, token| unsafe {
                 // A full/closed queue cannot leak a payload. A still-live
                 // window can pick up its answer on the next menu interaction.
@@ -46,9 +50,13 @@ impl Actions {
         Ok(true)
     }
 }
-fn refresh(profile:&Path, source:Option<&Path>) -> Reply {
+fn refresh(profile:&Path, request:Request) -> Reply {
+    let source = match &request { Request::Choose(path) => Some(path.as_path()), Request::Refresh(_) => None };
     sync::refresh_selected(profile, source, || {
-        let result = sync::run_pending(profile);
+        let result = match &request {
+            Request::Choose(_) => sync::run_pending(profile),
+            Request::Refresh(target) => sync::run_pending_selected(profile, target.as_ref()),
+        };
         // Rebind an already enabled watcher after registration even if the initial scan failed.
         let wake_failed = source.is_some() && service::wake(profile).is_err();
         let outcome = result?;

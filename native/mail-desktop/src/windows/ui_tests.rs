@@ -285,6 +285,22 @@ impl Window {
         }
     }
 
+    unsafe fn finish_source(&self) -> Option<String> {
+        let completed = super::source::COMPLETED;
+        let mut msg = Msg::default();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while PeekMessageW(&mut msg, self.hwnd, completed, completed, 1) == 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "Mail refresh did not finish");
+            let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
+            assert_ne!(wait, u32::MAX);
+        }
+        let mut view = self.slot.view.borrow_mut();
+        let view = view.as_mut().unwrap();
+        assert_eq!(view.message(completed, msg.w_param, msg.l_param, self.slot.palette.get()), Some(0));
+        view.take_error() // Inspect the error before the native modal opens.
+    }
+
     unsafe fn take_open(&self) -> Msg {
         let mut msg = Msg::default();
         assert_ne!(
@@ -338,6 +354,56 @@ fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
 }
 
 #[test]
+fn explicit_refresh_repairs_the_open_maildir_notice_not_the_highlighted_row() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let source = profile.with_file_name("Maildir");
+    for dir in ["new", "cur", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+    std::fs::write(source.join("new/report"), concat!(
+        "From: Postmaster <postmaster@fixture.invalid>\r\nSubject: Delivery notice\r\n",
+        "MIME-Version: 1.0\r\nContent-Type: multipart/report; report-type=delivery-status; boundary=r\r\n\r\n",
+        "--r\r\nContent-Type: text/plain\r\n\r\nDelivery was delayed.\r\n",
+        "--r\r\nContent-Type: message/delivery-status\r\n\r\nDiagnostic-Code: machine-only\r\n",
+        "--r\r\nContent-Type: message/rfc822\r\n\r\nSubject: Returned original\r\n\r\noriginal-only\r\n--r--\r\n"
+    )).unwrap();
+    std::fs::write(source.join("new/other"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+    crate::sync::configure_maildir(&profile, &source).unwrap();
+    crate::sync::run_pending(&profile).unwrap();
+    // Model a previously indexed profile: unchanged source files, no bodies or remaining checkpoint.
+    fixture.exec(c"DELETE FROM maildir_bodies; DELETE FROM maildir_repair");
+    let app = App::open(&profile);
+    assert_eq!(app.messages.len(), 2);
+    let opened = app.messages.iter().position(|r| r.1 == "Delivery notice").unwrap();
+    let cursor = 1 - opened;
+    unsafe {
+        let window = Window::new(app);
+        let width = (2200 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+        assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, opened, 0);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        window.consume_open();
+        let missing = "No supported offline message body is available.";
+        window.await_body(missing);
+        SendMessageW(feed, LB_SETCURSEL, cursor, 0);
+        SetFocus(feed);
+        SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
+        assert_eq!(window.finish_source(), None);
+        window.await_body("Delivery was delayed.");
+        assert_eq!(window.text(SUBJECT), "Delivery notice");
+        let body = window.text(READER);
+        assert!(!body.contains("machine-only") && !body.contains("original-only"));
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), cursor as isize);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        window.consume_open();
+        window.await_body(missing); // No unrelated body was repaired.
+        assert_eq!(window.text(SUBJECT), "Tide table for Thursday");
+    }
+}
+
+#[test]
 fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
     let fixture = Fixture::new();
     let app = App::open(&fixture.path());
@@ -366,21 +432,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
             assert!(!fixture.path().exists());
         }
 
-        let finish = || {
-            let completed = super::source::COMPLETED;
-            let mut msg = Msg::default();
-            let deadline = Instant::now() + Duration::from_secs(8);
-            while PeekMessageW(&mut msg, window.hwnd, completed, completed, 1) == 0 {
-                let left = deadline.saturating_duration_since(Instant::now());
-                assert!(!left.is_zero(), "Maildir configuration did not finish");
-                let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
-                assert_ne!(wait, u32::MAX);
-            }
-            let mut view = window.slot.view.borrow_mut();
-            let view = view.as_mut().unwrap();
-            assert_eq!(view.message(completed, msg.w_param, msg.l_param, window.slot.palette.get()), Some(0));
-            view.take_error() // Inspect the error before the native modal opens.
-        };
+        let finish = || window.finish_source();
         let pick = |path| window.slot.view.borrow_mut().as_mut().unwrap().picked(Ok(Some(path)));
         let source = fixture.path().with_file_name("Maildir");
         std::fs::create_dir(&source).unwrap();
