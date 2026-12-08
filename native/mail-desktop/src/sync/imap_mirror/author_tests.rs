@@ -194,7 +194,7 @@ fn only_complete_active_inbox_source_can_seed_a_direct_reply() {
     assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<epoch7@source>");
     assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@epoch7> <epoch7@source>"));
     assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
-    assert_eq!(edit.fields().body, "\n\n> Body.");
+    assert_eq!(edit.fields().body, "\n\n>Body.");
     assert!(f.page(8, 2, 1, "Next <next@example.invalid>").unwrap().caught_up);
     assert!(app.reply_draft(drawn).is_none());
     app.reload();
@@ -202,4 +202,31 @@ fn only_complete_active_inbox_source_can_seed_a_direct_reply() {
     let next = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
     assert_eq!(next.fields().to, "next@example.invalid");
     assert!(next.fields().in_reply_to.is_none());
+}
+
+#[test]
+fn active_complete_imap_quotes_all_original_authors_and_only_unambiguous_wire_date() {
+    let f = Profile::new();
+    let source = "From: =?utf-8?Q?=C3=89lodie?= <a@example.invalid>, Field Desk <b@example.invalid>\r\nReply-To: alternate@example.invalid\r\nBcc: private@example.invalid\r\nDate: Thu, 1 Jan 1970 01:00:00 +0100\r\nSubject: Report\r\n\r\nLine";
+    f.page_raw(7,2,1,source).unwrap();
+    let mut app = crate::App::open(&f.file);
+    let id = app.messages[0].0;
+    app.select_message(id);
+    let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |names, ms| {
+        assert_eq!(ms, Some(0)); // Not a row timestamp, filesystem mtime or inferred time zone.
+        assert_eq!(names, "\"Élodie\" <a@example.invalid>, Field Desk <b@example.invalid>");
+        Some(format!("{names} wrote:"))
+    }).unwrap();
+    assert_eq!(edit.fields().to, "alternate@example.invalid");
+    assert_eq!(edit.fields().body, "\n\n\"Élodie\" <a@example.invalid>, Field Desk <b@example.invalid> wrote:\n>Line");
+
+    let ambiguous = source.replace("Subject:", "Date: Fri, 2 Jan 1970 00:00:00 +0000\r\nSubject:");
+    f.page_raw(8,2,1,&ambiguous).unwrap();
+    app.reload();
+    app.select_message(app.messages[0].0);
+    let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |names, ms| {
+        assert_eq!(ms, None);
+        Some(format!("{names}:"))
+    }).unwrap();
+    assert!(edit.fields().body.ends_with("Field Desk <b@example.invalid>:\n>Line"));
 }

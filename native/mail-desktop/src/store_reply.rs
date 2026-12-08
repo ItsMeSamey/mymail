@@ -1,6 +1,6 @@
 //! Look up the selected inbound row only on command disclosure or activation.
 use super::{Result, Store};
-use crate::reply::Source;
+use crate::reply::{Attribution, Source};
 
 impl Store {
     /// Only quote the text the user actually saw. A retained worker can outlive
@@ -22,6 +22,11 @@ impl Store {
     }
 
     pub(crate) fn direct_reply(&self, folder: i64, id: i64, published: bool) -> Result<Option<Source>> {
+        Ok(self.reply_evidence(folder, id, published, false)?.map(|(route, _)| route))
+    }
+
+    pub(crate) fn reply_evidence(&self, folder: i64, id: i64, published: bool, quote: bool)
+        -> Result<Option<(Source, Option<Attribution>)>> {
         // A filed message still has its original routing headers. Use the role
         // published by this mailbox, not the folder's (possibly translated) name.
         // Outgoing roles need identity-aware routing; never treat those as incoming.
@@ -76,6 +81,41 @@ impl Store {
         let Some((recipient, parent)) = target else { return Ok(None); };
         let subject = row.string(0)?;
         if subject.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}')) { return Ok(None); }
-        Ok(Some(Source { recipient, subject, parent }))
+        // Attribution is optional, unlike routing. Keep the original row, source and
+        // active IMAP epoch pinned while selecting the matching authors on activation.
+        let attribution = if quote { self.quote_origin(&row, folder, id, source_kind, bytes).ok().flatten() } else { None };
+        Ok(Some((Source { recipient, subject, parent }, attribution)))
+    }
+
+    fn quote_origin(&self, row: &super::Statement<'_>, folder: i64, id: i64, kind: Option<crate::sync::MirrorReply>, bytes: &[u8])
+        -> Result<Option<Attribution>> {
+        use crate::sync::{HeaderBlock, MirrorReply, original_reply_people};
+        let people = match kind {
+            Some(MirrorReply::IngestedMaildir { .. }) => row.selected_authors(id)?.map(|authors| (authors, None)),
+            Some(MirrorReply::OriginalImap) if unsafe { crate::sync::owns_imap_header_source(self.0)? } =>
+                original_reply_people(HeaderBlock::MessagePrefix(bytes)),
+            Some(MirrorReply::OriginalImap) => None,
+            None => {
+                // LocalMessage.populateFromGetMessageCursor sets From to the first packed
+                // author only. A malformed nonempty tuple cannot promote another author.
+                if self.2 & 1 != 0 {
+                    let mut q = self.prepare(c"SELECT CASE WHEN sender_list IS NULL THEN ''
+                        WHEN typeof(sender_list)='text' AND length(CAST(sender_list AS BLOB))<=?3 THEN sender_list
+                        ELSE x'ff' END FROM main.messages WHERE folder_id=?1 AND id=?2", &[folder,id,super::store_headers::MAX_FIELD as i64])?;
+                    if !q.next()? { return Ok(None); }
+                    let packed = q.bytes(0)?;
+                    if !packed.is_empty() {
+                        return Ok(super::row_meta::typed_first_packed(packed).map(|p| Attribution { authors: p.quote_address(), sent_ms: None }));
+                    }
+                }
+                original_reply_people(HeaderBlock::StoredFields(bytes))
+            }
+        };
+        Ok(people.and_then(|(people, sent_ms)| {
+            let mut people = people.into_iter();
+            let mut authors = people.next()?.quote_address();
+            for author in people { authors.push_str(", "); authors.push_str(&author.quote_address()); }
+            Some(Attribution { authors, sent_ms })
+        }))
     }
 }

@@ -9,6 +9,7 @@ mod reader_load;
 mod reader_navigation;
 mod row_status_icon;
 mod reply;
+mod reply_attribution;
 mod reader_envelope;
 mod catalog;
 mod calendar;

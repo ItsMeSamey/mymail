@@ -175,7 +175,7 @@ mod message_sender;
 pub(super) use message_sender::Author;
 #[path = "message_envelope.rs"]
 mod message_envelope;
-pub(crate) use message_envelope::{disclose_envelope, HeaderBlock};
+pub(crate) use message_envelope::{disclose_envelope, original_reply_people, HeaderBlock};
 #[path = "message_reply.rs"]
 mod message_reply;
 pub(crate) use message_reply::{cached_reply, direct_reply, draft_reply};

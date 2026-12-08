@@ -162,9 +162,22 @@ pub(super) fn typed_author(email: &[u8], label: &[u8]) -> Option<crate::reader_e
 
 // Address.pack records one mailbox per tuple. An embedded comma or angle pair is
 // not an address-list delimiter. Unsupported tuples remain passive source text.
+fn first_packed(group: &[u8]) -> &[u8] {
+    group.windows(2).position(|w| w == b",\x01").map_or(group, |i| &group[..i])
+}
+
+fn packed_tuple(pair: &[u8]) -> (&[u8], &[u8]) {
+    pair.windows(2).position(|w| w == b";\x01")
+        .map_or((pair, &[][..]), |i| (&pair[..i], &pair[i + 2..]))
+}
+
+pub(super) fn typed_first_packed(group: &[u8]) -> Option<crate::reader_envelope::Participant> {
+    let (email, name) = packed_tuple(first_packed(group));
+    typed_author(email, name)
+}
+
 pub(super) fn packed_participant(pair: &[u8]) -> (String, String) {
-    let (email, name) = pair.windows(2).position(|w| w == b";\x01")
-        .map_or((pair, &[][..]), |i| (&pair[..i], &pair[i + 2..]));
+    let (email, name) = packed_tuple(pair);
     if email.contains(&b'\t') || !valid_mailbox(email) { return (list_title(pair), String::new()); }
     let address = list_title(email);
     let name = list_title(name);
@@ -188,8 +201,7 @@ impl RowMeta {
             // name can contain the same punctuation as multiple apparent mailboxes.
             (list_title(sender), String::new())
         } else {
-            let first = sender.windows(2).position(|w| w == b",\x01").map_or(sender, |i| &sender[..i]);
-            packed_participant(first)
+            packed_participant(first_packed(sender))
         };
         if sender.is_empty() { sender.clone_from(&address); }
         let preview = list_title(preview);

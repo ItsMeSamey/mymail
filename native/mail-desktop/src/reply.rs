@@ -10,6 +10,8 @@ pub(crate) struct Source {
     pub parent: Option<ReplyTarget>,
 }
 
+pub(crate) struct Attribution { pub authors: String, pub sent_ms: Option<i64> }
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct Offer {
     key: ReadRequest,
@@ -28,31 +30,51 @@ impl App {
     }
 
     pub(crate) fn reply_offer(&self, key: ReadRequest) -> Option<Offer> {
+        self.reply_evidence(key, false).map(|(offer, _)| offer)
+    }
+
+    fn reply_evidence(&self, key: ReadRequest, quote: bool) -> Option<(Offer, Option<Attribution>)> {
         if self.reader_header_key() != Some(key)
             || !draft::still_at(self.source_file.as_ref()?, &self.profile).ok()? {
             return None;
         }
-        let source = self.store.as_ref()?.direct_reply(key.folder, key.id, true).ok()??;
-        Some(Offer::new(key, source))
+        let (source, origin) = self.store.as_ref()?.reply_evidence(key.folder, key.id, true, quote).ok()??;
+        Some((Offer::new(key, source), origin))
     }
 
+    #[cfg(test)]
     pub(crate) fn reply_draft(&self, drawn: &Offer) -> Option<DraftSession> {
-        let now = self.reply_offer(drawn.key)?;
+        self.reply_draft_with(drawn, |_, _| None)
+    }
+
+    pub(crate) fn reply_draft_with(&self, drawn: &Offer, caption: impl FnOnce(&str, Option<i64>) -> Option<String>)
+        -> Option<DraftSession> {
+        let displayed = self.body_text();
+        let quote = !displayed.is_empty() && displayed.len() <= 64 * 1024 && !displayed.contains('\0');
+        let (now, origin) = self.reply_evidence(drawn.key, quote)?;
         if now != *drawn { return None; }
         let subject = mail_backend::draft::reply_subject(now.source.subject);
         let mut fields = DraftFields { to: now.source.recipient, subject, in_reply_to: now.source.parent, ..DraftFields::default() };
-        // Quote only already displayed text from the current, unencrypted reader.
-        // Never insert the MIME envelope, private header fields, or raw HTML.
-        let text = self.body_text();
-        if !text.is_empty() && text.len() <= 64 * 1024 && !text.contains('\0') {
-            let text = self.store.as_ref()?.confirmed_reply_text(drawn.key.folder, drawn.key.id, text)?;
+        // Re-read the displayed projection (including the signature) before asking
+        // the host to format the original authors. Raw HTML and routing fields stay out.
+        if quote {
+            let text = self.store.as_ref()?.confirmed_reply_text(drawn.key.folder, drawn.key.id, displayed)?;
             let text: Vec<_> = text.encode_utf16().collect();
-            let mut quoted = prefix_quote(&[], &text, &[62,32], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
-            // The shared prefix formatter emits CRLF between attribution and body.
-            quoted[0] = 10; // Two blank lines above the quote; cursor begins at zero.
+            let header = origin.and_then(|a| caption(&a.authors, a.sent_ms))
+                .filter(|s| !s.is_empty() && !s.contains(['\r','\n','\0','\u{2028}','\u{2029}']));
+            let mut intro = Vec::new();
+            if let Some(header) = header {
+                intro.extend([10, 10]); // Editor starts above the attribution.
+                intro.extend(header.encode_utf16());
+            }
+            let mut quoted = prefix_quote(&intro, &text, &[62], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
+            // Only the shared formatter's CRLF separator is normalized to editor LF;
+            // do not alter the original displayed body or its quoted indentation.
+            if intro.is_empty() { quoted[0] = 10; } else { quoted.remove(intro.len()); }
             fields.body = String::from_utf16(&quoted).ok()?;
         }
-        (draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?).then(|| DraftSession::unsaved(fields))
+        (self.reader_page_current() && draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?)
+            .then(|| DraftSession::unsaved(fields))
     }
 }
 
@@ -77,7 +99,7 @@ mod tests {
         let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
         assert_eq!(draft.fields().to, "sender@example.invalid");
         assert_eq!(draft.fields().subject, "Re: Fixture subject");
-        assert_eq!(draft.fields().body, "\n\n> Fixture body.");
+        assert_eq!(draft.fields().body, "\n\n>Fixture body.");
 
         f.exec(c"UPDATE folders SET type='archive' WHERE id=1");
         assert!(app.reply_draft(&offer).is_none());
@@ -146,7 +168,7 @@ mod tests {
             // A second deflow would remove the remaining space before "indented".
             assert_eq!(app.body_text(), "softwrap\n indented\n> older\n-- \nend");
             let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
-            assert_eq!(draft.fields().body, "\n\n> softwrap\n>  indented\n> > older\n");
+            assert_eq!(draft.fields().body, "\n\n>softwrap\n> indented\n>> older\n");
             assert!(app.body_text().ends_with("-- \nend"));
             assert_eq!(draft.fields().to, "source@example.invalid");
             assert!(draft.key().is_none() && !draft.is_dirty());
@@ -182,13 +204,13 @@ mod tests {
         app.select_message(10);
         let drawn = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
         assert_eq!(app.body_text(), "正文\n-- \noriginal");
-        assert_eq!(app.reply_draft(&drawn).unwrap().fields().body, "\n\n> 正文\n");
+        assert_eq!(app.reply_draft(&drawn).unwrap().fields().body, "\n\n>正文\n");
         f.exec(c"UPDATE message_parts SET data=CAST(replace(CAST(data AS TEXT),'original','replaced') AS BLOB) WHERE id=20");
         assert!(app.reply_draft(&drawn).is_none());
         app.reload();
         app.select_message(10);
         assert_eq!(app.body_text(), "正文\n-- \nreplaced");
-        assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().body, "\n\n> 正文\n");
+        assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().body, "\n\n>正文\n");
     }
 
     #[test]
@@ -254,7 +276,7 @@ mod tests {
         assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<orig@offline>");
         assert!(fields.cc.is_empty() && fields.bcc.is_empty() && reply.key().is_none() && !reply.is_dirty());
         assert_eq!(fields.subject, "Re: Fixture subject");
-        assert_eq!(fields.body, "\n\n> Fixture body.");
+        assert_eq!(fields.body, "\n\n>Fixture body.");
         app.select_folder(2);
         assert!(app.reply_draft(&drawn).is_none());
         app.select_folder(1); app.select_message(10);
@@ -280,4 +302,73 @@ fn replaced_profile_and_stale_body_cannot_seed_a_quote() {
     std::fs::rename(f.path(), f.path().with_extension("old")).unwrap();
     f.populate();
     assert!(app.reply_offer(app.reader_header_key().unwrap()).is_none());
+}
+
+#[cfg(test)]
+mod attribution_tests {
+    use super::*;
+    use crate::tests::Fixture;
+
+    fn fixture() -> Fixture {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+            UPDATE messages SET sender_list='first@example.invalid;'||char(1)||'Field, Port,'||char(1)||'second@example.invalid';
+            UPDATE message_parts SET header=CAST('From: Wire <wire@example.invalid>, Other <other@example.invalid>'||char(13,10)||
+                'Reply-To: route@example.invalid'||char(13,10)||'Bcc: private@example.invalid'||char(13,10)||
+                'Date: Thu, 1 Jan 1970 00:00:00 +0000'||char(13,10) AS BLOB),
+                data=CAST('Visible'||char(10)||'-- '||char(10)||'Signature' AS BLOB)");
+        f
+    }
+
+    #[test]
+    fn local_message_quotes_only_first_packed_from_without_leaking_date_route_or_signature() {
+        let f = fixture();
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let offer = app.drawn_reply().unwrap();
+        let edit = app.reply_draft_with(offer, |authors, sent_ms| {
+            assert_eq!(authors, "\"Field, Port\" <first@example.invalid>");
+            assert_eq!(sent_ms, None);
+            Some(format!("{authors} wrote:"))
+        }).unwrap();
+        assert_eq!(edit.fields().to, "route@example.invalid");
+        assert_eq!(edit.fields().body, "\n\n\"Field, Port\" <first@example.invalid> wrote:\n>Visible\n");
+        assert!(edit.fields().cc.is_empty() && edit.fields().bcc.is_empty());
+
+        // With no packed From, read the actual original field (not the reply address).
+        f.exec(c"UPDATE messages SET sender_list=NULL");
+        app.reload();
+        app.select_message(10);
+        let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |authors, sent_ms| {
+            assert_eq!(sent_ms, None);
+            Some(authors.to_owned())
+        }).unwrap();
+        assert_eq!(edit.fields().body, "\n\nWire <wire@example.invalid>, Other <other@example.invalid>\n>Visible\n");
+
+        f.exec(c"UPDATE messages SET sender_list='display only,'||char(1)||'valid@example.invalid'");
+        app.reload();
+        app.select_message(10);
+        let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |_,_| panic!("not a verified first From")).unwrap();
+        assert_eq!(edit.fields().body, "\n\n>Visible\n");
+    }
+
+    #[test]
+    fn stale_during_attribution_cannot_publish_and_a_missing_body_does_not_request_a_caption() {
+        let f = fixture();
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |_,_| {
+            f.exec(c"UPDATE messages SET subject='Replacement subject' WHERE id=10");
+            Some("Old author:".into())
+        });
+        assert!(edit.is_none());
+        f.exec(c"UPDATE message_parts SET data=CAST('' AS BLOB)");
+        app.reload();
+        app.select_message(10);
+        assert!(app.body_text().is_empty());
+        let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+        let edit = app.reply_draft_with(&offer, |_,_| panic!("no displayed text")).unwrap();
+        assert!(edit.fields().body.is_empty());
+    }
 }

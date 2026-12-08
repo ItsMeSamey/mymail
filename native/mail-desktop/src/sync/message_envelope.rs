@@ -14,7 +14,7 @@ pub(crate) enum HeaderBlock<'a> {
     StoredFields(&'a [u8]),
 }
 
-fn envelope_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<Cow<'a, str>>; 7], u8)> {
+fn envelope_fields<'a>(block: HeaderBlock<'a>, wanted: u8, details: bool) -> Option<([Option<Cow<'a, str>>; 7], u8)> {
     let mut raw = match block { HeaderBlock::MessagePrefix(bytes) | HeaderBlock::StoredFields(bytes) => bytes };
     let mut fields: [Option<Cow<'_, str>>; 7] = Default::default();
     let mut seen = 0;
@@ -42,11 +42,11 @@ fn envelope_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<C
         if name.is_empty() || !name.iter().all(u8::is_ascii_graphic) { return None; }
         have_header = true;
         active = NAMES.iter().position(|n| name.eq_ignore_ascii_case(n))
-            .filter(|&i| i == DATE || missing & (1 << i) != 0);
+            .filter(|&i| wanted & (1 << i) != 0);
         if let Some(i) = active {
             let bit = 1 << i;
             // Android's MessageRepository uses the first field of each name.
-            if seen & bit != 0 && (i == DATE || matches!(block, HeaderBlock::StoredFields(_))) {
+            if seen & bit != 0 && ((details && i == DATE) || matches!(block, HeaderBlock::StoredFields(_))) {
                 active = None;
                 continue;
             }
@@ -56,6 +56,28 @@ fn envelope_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<C
             seen |= bit;
         }
     }
+}
+
+fn participants(people: Vec<super::Author>) -> Vec<Participant> {
+    people.into_iter().map(|p| Participant {
+        name: p.label.filter(|n| crate::store::show_name(n, &p.address)).unwrap_or_default(),
+        address: p.address,
+    }).collect()
+}
+
+/// A quote uses original author fields, not the envelope routing groups. Only
+/// a complete IMAP source may supply a date; imported account time-zone policy is unknown.
+pub(crate) fn original_reply_people(block: HeaderBlock<'_>) -> Option<(Vec<Participant>, Option<i64>)> {
+    let imap = matches!(block, HeaderBlock::MessagePrefix(_));
+    let ([from, sender, _, _, _, _, date], seen) = envelope_fields(block, 3 | (u8::from(imap) << DATE), false)?;
+    let chosen = match from.as_deref() {
+        Some(text) if !text.trim_matches([' ', '\t']).is_empty() => text,
+        None if seen & 1 != 0 => return None, // Oversized, invalid, or duplicated original From.
+        _ => sender.as_deref()?,
+    };
+    let authors = participants(mailboxes(chosen, WordField::Display, false)?);
+    let instant = date.and_then(|value| crate::sync::date_header_millis(value.as_bytes()));
+    (!authors.is_empty()).then_some((authors, instant))
 }
 
 /// A complete header is authoritative even when an individual role is empty
@@ -70,7 +92,7 @@ pub(crate) fn disclose_envelope(block: HeaderBlock<'_>, mut missing: u8, mut rem
     };
     // A later field can invalidate an earlier one. Require the complete root
     // header block before publishing any fields.
-    let Some((fields, seen)) = envelope_fields(block, missing) else {
+    let Some((fields, seen)) = envelope_fields(block, missing | (1 << DATE), true) else {
         out.incomplete = true;
         return false;
     };
@@ -92,10 +114,25 @@ pub(crate) fn disclose_envelope(block: HeaderBlock<'_>, mut missing: u8, mut rem
             continue;
         }
         remaining -= people.len();
-        out.groups[i] = people.into_iter().map(|p| Participant {
-            name: p.label.filter(|name| crate::store::show_name(name, &p.address)).unwrap_or_default(),
-            address: p.address,
-        }).collect();
+        out.groups[i] = participants(people);
     }
     true
+}
+
+#[cfg(test)]
+mod reply_origin_tests {
+    use super::*;
+
+    #[test]
+    fn absent_author_may_use_original_sender_but_ambiguous_or_truncated_from_cannot() {
+        let fallback = b"Sender: Origin <origin@example.invalid>\r\nReply-To: route@example.invalid\r\nBcc: private@example.invalid\r\n";
+        let (authors, date) = original_reply_people(HeaderBlock::StoredFields(fallback)).unwrap();
+        assert_eq!(authors.len(), 1);
+        assert_eq!(authors[0].address, "origin@example.invalid");
+        assert_eq!(date, None);
+        assert!(original_reply_people(HeaderBlock::MessagePrefix(fallback)).is_none()); // No terminating blank line.
+        let ambiguous = b"From: first@example.invalid\r\nFrom: second@example.invalid\r\nSender: fallback@example.invalid\r\n\r\n";
+        assert!(original_reply_people(HeaderBlock::MessagePrefix(ambiguous)).is_none());
+        assert!(original_reply_people(HeaderBlock::StoredFields(b"Reply-To: recipient@example.invalid\r\nBcc: other@example.invalid\r\n")).is_none());
+    }
 }

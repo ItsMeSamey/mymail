@@ -1147,7 +1147,15 @@ impl View {
             WM_COMMAND => match ((w & 0xffff) as u16, (w >> 16) as u16, l) {
                 (REPLY, 0, h) if h == self.reply => {
                     if self.reply_press.take().is_some_and(|old| Some(old) != self.header_key()) { return Some(0); }
-                    if let Some(seed) = self.app.drawn_reply().and_then(|drawn| self.app.reply_draft(drawn)) {
+                    if let Some(seed) = self.app.drawn_reply().and_then(|drawn| {
+                        self.app.reply_draft_with(drawn, |author, _sent_ms| {
+                            // Neither Windows reader format is the Android LONG/LONG quote
+                            // date. Use the stock undated attribution instead.
+                            let ids = super::locale::preferred_ids();
+                            let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+                            crate::reply_attribution::caption(&ids, author, None)
+                        })
+                    }) {
                         self.modal = Some(Modal::Compose(self.app.profile.clone(), Some(seed)));
                     } else {
                         self.app.reply = None;

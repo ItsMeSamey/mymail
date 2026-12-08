@@ -8,7 +8,7 @@ mod stock {
 #[derive(Clone, Copy)]
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
-    Inbox, Outbox, EmptyFolders, EmptyMessages,
+    Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
 }
 
 impl StockLabel {

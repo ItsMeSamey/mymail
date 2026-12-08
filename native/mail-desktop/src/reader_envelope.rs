@@ -25,7 +25,7 @@ impl<'a> SenderOffer<'a> {
     }
 }
 
-/// Address.toString() is a human-readable clipboard value, not a MIME header.
+/// Address.toString() is human-readable clipboard/quote text, not a MIME header.
 /// Match Android's quoteAtoms/quoteString; it doesn't escape interior quotes.
 fn name_and_address(name: &str, address: String) -> String {
     if name.trim().is_empty() { return address; }
@@ -33,6 +33,10 @@ fn name_and_address(name: &str, address: String) -> String {
         || "!#$%&'*+-/=?^_`{|}~".contains(c));
     let quoted = name.len() >= 2 && name.starts_with('"') && name.ends_with('"');
     if atom || quoted { format!("{name} <{address}>") } else { format!("\"{name}\" <{address}>") }
+}
+
+impl Participant {
+    pub(crate) fn quote_address(self) -> String { name_and_address(&self.name, self.address) }
 }
 
 impl crate::store::RowMeta {

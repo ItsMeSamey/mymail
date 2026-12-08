@@ -126,7 +126,7 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
                     format!("Re: {subject}")
                 }
             );
-            assert_eq!(draft.fields().body, "\n\n> Only visible text.");
+            assert_eq!(draft.fields().body, "\n\n>Only visible text.");
             if subject == "List" {
                 assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@list>");
             }
@@ -192,7 +192,7 @@ fn maildir_reply_revalidates_after_same_key_replacement_and_removal() {
     assert_eq!(draft.fields().to, "replacement@example.invalid");
     // Address-only mirrors must not fabricate a parent when a local row is reused.
     assert!(draft.fields().in_reply_to.is_none());
-    assert_eq!(draft.fields().body, "\n\n> New publication.");
+    assert_eq!(draft.fields().body, "\n\n>New publication.");
     assert!(draft.key().is_none() && !draft.is_dirty());
     assert_eq!(fs::read(&source).unwrap(), new.as_bytes());
     fs::remove_file(&source).unwrap();
@@ -291,4 +291,34 @@ fn unrelated_route_table_on_a_mirror_is_not_reply_authority() {
     select(&mut app, "Notice");
     assert!(app.drawn_reply().is_none());
     assert!(app.reply_offer(app.reader_header_key().unwrap()).is_none());
+}
+
+#[test]
+fn offline_reply_uses_the_registered_complete_from_group_not_its_mtime_or_reply_route() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let new = register(&profile);
+    fs::write(new.join("attribution"), concat!(
+        "From: \"wrong@example.invalid\" <real@example.invalid>, Second <b@example.invalid>\r\n",
+        "Reply-To: route@example.invalid\r\nBcc: hidden@example.invalid\r\n",
+        "Date: Thu, 1 Jan 1970 00:00:00 +0000\r\nSubject: Offline authors\r\n\r\nLine"
+    )).unwrap();
+    refresh(&profile, 1, 0, 0);
+    fs::remove_file(new.join("attribution")).unwrap(); // Cached authors/body only.
+    let mut app = App::open(&profile);
+    select(&mut app, "Offline authors");
+    let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |authors, sent_ms| {
+        assert_eq!(sent_ms, None);
+        // Details suppresses a spoofed email-looking personal, not its real mailbox.
+        assert_eq!(authors, "real@example.invalid, Second <b@example.invalid>");
+        Some(format!("{authors} wrote:"))
+    }).unwrap();
+    assert_eq!(edit.fields().to, "route@example.invalid");
+    assert_eq!(edit.fields().body, "\n\nreal@example.invalid, Second <b@example.invalid> wrote:\n>Line");
+
+    fixture.exec(c"DELETE FROM mail_authors WHERE position=0"); // No partial group or later-author promotion.
+    app.reload();
+    select(&mut app, "Offline authors");
+    let edit = app.reply_draft_with(app.drawn_reply().unwrap(), |_,_| panic!("non-contiguous author list")).unwrap();
+    assert_eq!(edit.fields().body, "\n\n>Line");
 }

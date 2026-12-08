@@ -283,7 +283,7 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     assert_eq!(target.message_id(), "<source@draft>");
     assert_eq!(target.references().as_deref(), Some("<root@draft> <last@draft> <source@draft>"));
     assert!(saved.fields().cc.is_empty() && saved.fields().bcc.is_empty());
-    assert_eq!(saved.fields().body, "\n\n> Fixture body.\n");
+    assert_eq!(saved.fields().body, "\n\n>Fixture body.\n");
     assert!(app.body_text().ends_with("-- \nFooter"));
     assert_eq!(blank.fields(), &DraftFields::default());
     assert_eq!(std::fs::read(profile).unwrap(), before);

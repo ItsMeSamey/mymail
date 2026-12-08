@@ -1428,15 +1428,20 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         window.await_body("Fixture body.");
         let reply = super::view::REPLY as i32;
         assert!(window.visible(reply));
+        let ids = super::locale::preferred_ids();
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        let attribution = crate::reply_attribution::caption(&ids, "Harbor Desk <sender@example.invalid>", None).unwrap();
+        let quote = format!("\n\n{attribution}\n>Fixture body.");
+        let editor_quote = quote.replace('\n', "\r\n");
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(window.item(reply), WM_KEYDOWN, 13, 1);
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
-            ["reply@example.invalid","","","Re: Fixture subject","\r\n\r\n> Fixture body."]);
+            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
         let drafts = crate::draft::Drafts::open(&fixture.path()).unwrap();
         let rows = drafts.list().unwrap();
         assert_eq!(rows.len(), 1);
         let edit = drafts.resume(rows[0].key.id).unwrap();
-        assert_eq!(edit.fields().body, "\n\n> Fixture body.");
+        assert_eq!(edit.fields().body, quote);
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@windows>");
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@windows>"));
         assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
@@ -1469,7 +1474,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         assert!(key(body, 0x0102, r, 1));
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
-            ["reply@example.invalid","","","Re: Fixture subject","\r\n\r\n> Fixture body."]);
+            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(drafts.list().unwrap().len(), 2);
         // WM_CONTEXTMENU with (-1,-1) is the native Apps-key/Shift+F10 route.

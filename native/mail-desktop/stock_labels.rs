@@ -3,11 +3,12 @@ use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 // Order is shared with catalog::StockLabel.
-const KEYS: [&str; 8] = [
+const KEYS: [&str; 10] = [
     "action_copy_email_address", "action_copy_name_and_email_address",
     "message_to_label", "unknown_recipient",
     "special_mailbox_name_inbox", "special_mailbox_name_outbox",
     "folder_list_empty", "message_list_empty",
+    "message_compose_reply_header_fmt", "message_compose_reply_header_fmt_with_date",
 ];
 
 fn catalog_directory() -> PathBuf {
@@ -38,21 +39,56 @@ fn catalog_directory() -> PathBuf {
 fn label(node: roxmltree::Node<'_, '_>) -> String {
     let raw = node.text().unwrap_or_default();
     let raw = raw.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(raw);
+    assert!(!node.children().any(|n| n.is_element()), "Unsupported markup in {:?}", node.attribute("name"));
     let mut text = String::with_capacity(raw.len());
+    literal(raw, &mut text);
+    validate(&text, node);
+    text
+}
+
+fn literal(raw: &str, text: &mut String) {
     let mut chars = raw.chars();
     while let Some(c) = chars.next() {
         match c {
             '\\' => match chars.next() {
                 Some(quote @ ('\'' | '"')) => text.push(quote),
-                _ => panic!("Unsupported Android escape in {:?}", node.attribute("name")),
+                _ => panic!("Unsupported Android caption escape"),
             },
-            '%' | '"' | '\0'..='\x1f' => panic!("Unsupported Android caption {:?}", node.attribute("name")),
+            '%' | '"' | '\0'..='\x1f' => panic!("Unsupported Android caption character: {c:?}"),
             _ => text.push(c),
         }
     }
-    assert!(!node.children().any(|n| n.is_element()) && !text.is_empty() &&
+}
+
+fn validate(text: &str, node: roxmltree::Node<'_, '_>) {
+    assert!(!text.is_empty() &&
         !text.starts_with(['@', '?']) && text.split_whitespace().collect::<Vec<_>>().join(" ") == text,
         "Unsupported Android caption for {:?}", node.attribute("name"));
+}
+
+// Only these two resources contain Android format arguments. Verify the XLIFF
+// identity against the Formatter argument index before encoding a static token.
+fn reply_template(node: roxmltree::Node<'_, '_>, dated: bool) -> String {
+    const XLIFF: &str = "urn:oasis:names:tc:xliff:document:1.2";
+    let (mut author, mut date) = (false, false);
+    let mut text = String::new();
+    for part in node.children() {
+        if part.is_text() {
+            literal(part.text().unwrap(), &mut text);
+        } else if part.has_tag_name((XLIFF, "g")) {
+            assert!(part.children().count() == 1 && part.first_child().is_some_and(|n| n.is_text()));
+            match (dated, part.attribute("id"), part.text()) {
+                (false, Some("sender"), Some("%s" | "%1$s")) |
+                (true, Some("sender"), Some("%2$s")) if !author => { author = true; text.push_str("%a"); }
+                (true, Some("sent_date"), Some("%1$s")) if !date => { date = true; text.push_str("%d"); }
+                _ => panic!("Unexpected Android reply argument in {:?}", node.attribute("name")),
+            }
+        } else {
+            panic!("Unexpected Android reply markup in {:?}", node.attribute("name"));
+        }
+    }
+    assert!(author && date == dated, "Missing Android reply argument in {:?}", node.attribute("name"));
+    validate(&text, node);
     text
 }
 
@@ -72,7 +108,12 @@ pub fn generate(out: &Path) {
         let mut row: [Option<String>; KEYS.len()] = std::array::from_fn(|_| None);
         for node in doc.root_element().children().filter(|n| n.has_tag_name("string")) {
             if let Some(i) = KEYS.iter().position(|&key| node.attribute("name") == Some(key)) {
-                assert!(row[i].replace(label(node)).is_none(), "Duplicate caption in {}", file.display());
+                let value = match KEYS[i] {
+                    "message_compose_reply_header_fmt" => reply_template(node, false),
+                    "message_compose_reply_header_fmt_with_date" => reply_template(node, true),
+                    _ => label(node),
+                };
+                assert!(row[i].replace(value).is_none(), "Duplicate caption in {}", file.display());
             }
         }
         if row.iter().any(Option::is_some) {

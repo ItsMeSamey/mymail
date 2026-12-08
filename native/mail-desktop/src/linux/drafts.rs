@@ -1064,7 +1064,8 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
     if !reader_back::private_child(concat!(module_path!(), "::reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"UPDATE message_parts SET header=CAST('From: Source <source@example.invalid>' || char(13,10) ||
-        'Reply-To: reply@example.invalid' || char(13,10) || 'References: <root@thread>'||char(13,10)||'Message-ID: <original@gtk>' || char(13,10) AS BLOB);
+        'Reply-To: reply@example.invalid' || char(13,10) || 'Date: Tue, 8 Dec 2026 07:00:00 +0000' || char(13,10) ||
+        'References: <root@thread>'||char(13,10)||'Message-ID: <original@gtk>' || char(13,10) AS BLOB);
         INSERT INTO messages VALUES(12,1,'Browsed only',0,0,1000,NULL,NULL);");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -1115,7 +1116,18 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             assert_eq!(session.fields().subject, "Re: Fixture subject");
             assert_eq!(session.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@gtk>");
             assert_eq!(session.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@gtk>"));
-            assert_eq!(session.fields().body, "\n\n> Fixture body.");
+            let attribution = crate::reply_attribution::caption(catalogs(), "Source <source@example.invalid>", None).unwrap();
+            let expected = format!("\n\n{attribution}\n>Fixture body.");
+            assert_eq!(session.fields().body, expected);
+            let mut body: *mut c_char = ptr::null_mut();
+            g_object_get(editor.buffer, c"text".as_ptr(), &mut body, ptr::null::<c_char>());
+            assert!(!body.is_null());
+            let displayed = CStr::from_ptr(body).to_bytes() == expected.as_bytes();
+            g_free(body.cast());
+            assert!(displayed, "editor must show the original From, not the Reply-To or either timestamp");
+            let mut caret = -1i32;
+            g_object_get(editor.buffer, c"cursor-position".as_ptr(), &mut caret, ptr::null::<c_char>());
+            assert_eq!(caret, 0);
         }
         assert_eq!(gtk_list_box_get_selected_row(window.feed), browsed);
         window.drafts.close();
