@@ -1,6 +1,7 @@
 """Check the archive locale regressions from upstream issue 11893 against current Mail resources."""
 import json
 import os
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -11,7 +12,7 @@ ROOT = Path(__file__).resolve().parents[2]
 DATA = json.loads((ROOT / "docs/verification/upstream-11893-regression.json").read_text())
 RES = ROOT / "app/src/main/res"
 sys.path.insert(0, str(ROOT / "native/android-runtime"))
-from generate import generate_product_resources
+from generate import generate_product_resources, generate_resources
 from ui_source import resolve
 
 def strings(path):
@@ -29,12 +30,15 @@ class ProductLocaleOverlayTest(unittest.TestCase):
 
             key = '<string name="count">catalog</string>'
             plural = '<plurals name="count"><item quantity="other">%1$d <b>items</b>!</item></plurals>'
+            common, product = {}, {}
             for locale in ("en", "pt", "pt-BR"):
-                values(ui / "app/mail/translations" / locale / "strings.xml", key + plural)
-                values(ui / "translations" / locale / "strings.xml", "")
+                product[locale] = ui / "app/mail/translations" / locale / "strings.xml"
+                common[locale] = ui / "translations" / locale / "strings.xml"
+                values(product[locale], key + plural)
+                values(common[locale], "")
             values(mail / "app/src/main/res/values-pt/overlay.xml",
                    '<item type="string" name="count">local</item>')
-            generate_product_resources(ui, mail, out)
+            generate_product_resources(common, product, mail, out)
 
             parent = ET.parse(out / "values-pt/mail_product.xml")
             region = ET.parse(out / "values-pt-rBR/mail_product.xml")
@@ -44,6 +48,51 @@ class ProductLocaleOverlayTest(unittest.TestCase):
                 item = catalog.find("plurals[@name='count']/item[@quantity='other']")
                 self.assertEqual((item.text, item[0].text, item[0].tail), ("%1$d ", "items", "!"))
 
+    def test_sparse_sdk_catalogs_match_full_output_and_missing_blob_preserves_output(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            ui, out = base / "ui", base / "out"
+            ui.mkdir()
+
+            def git(*args):
+                return subprocess.check_output(["git", "-C", ui, *args], text=True).strip()
+
+            def outputs():
+                return {p.relative_to(out): p.read_bytes() for p in out.glob("*/*.xml")}
+
+            git("init", "-q")
+            for locale in ("en", "fr"):
+                for directory, names in (
+                    ("app/mail/translations", ["archive_action"]),
+                    ("translations", ["in_progress", "native_theme_title", "native_theme_system",
+                                      "native_theme_light", "native_theme_dark", "native_dropdown_previous_option"]),
+                ):
+                    path = ui / directory / locale / "strings.xml"
+                    path.parent.mkdir(parents=True)
+                    strings = "".join(f'<string name="{name}">{locale}-{name}</string>' for name in names)
+                    path.write_text(f"<resources>{strings}</resources>", encoding="utf-8")
+            git("add", ".")
+            git("-c", "user.name=Test", "-c", "user.email=test@example.invalid", "commit", "-qm", "catalogs")
+            generate_resources(ui, base, out)
+            expected = outputs()
+            self.assertIn(b"fr-archive_action", expected[Path("values-fr/mail_product.xml")])
+            self.assertIn(b"fr-native_theme_title", expected[Path("values-fr/shared_labels.xml")])
+            git("sparse-checkout", "set", "translations/en", "app/mail/translations/en")
+            skipped = Path("translations/fr/strings.xml")
+            self.assertFalse((ui / skipped).exists())
+            out = base / "sparse-output"
+            generate_resources(ui, base, out)
+            self.assertEqual(expected, outputs())
+            self.assertFalse((ui / skipped).exists())
+            blob = git("rev-parse", f"HEAD:{skipped}")
+            (ui / ".git/objects" / blob[:2] / blob[2:]).unlink()
+            for path in expected:
+                (out / path).write_bytes(b"previous output")
+            previous = outputs()
+            with self.assertRaisesRegex(ValueError, "complete checkout"):
+                generate_resources(ui, base, out)
+            self.assertEqual(previous, outputs())
+
 
 class ArchiveLocaleResourcesTest(unittest.TestCase):
     @classmethod
@@ -51,7 +100,7 @@ class ArchiveLocaleResourcesTest(unittest.TestCase):
         temporary = tempfile.TemporaryDirectory()
         cls.addClassCleanup(temporary.cleanup)
         generated = Path(temporary.name)
-        generate_product_resources(resolve(os.getenv("MAIL_PORTABLE_UI_SOURCE"), offline=True), ROOT, generated)
+        generate_resources(resolve(os.getenv("MAIL_PORTABLE_UI_SOURCE"), offline=True), ROOT, generated)
         qualifiers = {"values"} | {
             Path(case["path"]).parent.name
             for cases in (DATA["incorrect_values"], DATA["preserved_values"])

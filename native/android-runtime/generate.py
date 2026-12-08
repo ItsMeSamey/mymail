@@ -12,15 +12,43 @@ from packaged import LIBRARY, copy_verified, verified
 from ui_source import resolve
 
 
-def generate_shared_labels(ui, out):
+def catalog_paths(ui, scratch):
+    # resolve() verified that this index belongs to a clean checkout at the pin.
+    common, product = {}, {}
+    missing = []
+    env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_ALLOW_PROTOCOL": ""}
+    git = ["git", "-C", ui]
+    files = subprocess.check_output([*git, "ls-files", "-z", "--",
+                                     ":(glob)translations/*/strings.xml",
+                                     ":(glob)app/mail/translations/*/strings.xml"], env=env)
+    for name in files.split(b"\0"):
+        if not name:
+            continue
+        relative = Path(os.fsdecode(name))
+        path = ui / relative
+        if not path.is_file():
+            missing.append(name)
+            path = scratch / relative
+        catalogs = common if relative.parts[0] == "translations" else product
+        catalogs[relative.parent.name] = path
+    if "en" not in product or not product.keys() <= common.keys():
+        raise ValueError("The pinned SDK needs a default Mail catalog and a Common catalog for each Mail locale")
+    if missing:
+        # Read skipped files in one operation without populating the SDK worktree.
+        result = subprocess.run([*git, "checkout-index", "--ignore-skip-worktree-bits",
+                                 f"--prefix={scratch}/", "-z", "--stdin"],
+                                input=b"\0".join(missing) + b"\0", env=env)
+        if result.returncode:
+            raise ValueError(f"Cannot read the pinned translation catalogs from {ui}. "
+                             "Supply a complete checkout of the pinned SDK with --ui-source.")
+    return common, product
+
+
+def generate_shared_labels(common, out):
     keys = {"in_progress", "native_theme_title", "native_theme_system", "native_theme_light", "native_theme_dark", "native_dropdown_previous_option"}
-    catalogs = ui / "translations"
-    if not (catalogs / "en/strings.xml").is_file():
-        raise ValueError("Missing default shared catalog")
     for previous in out.glob("values*/shared_labels.xml"):
         previous.unlink()
-    for catalog in sorted(catalogs.glob("*/strings.xml")):
-        locale = catalog.parent.name
+    for locale, catalog in sorted(common.items()):
         language, _, region = locale.partition("-")
         qualifier = language + ("-r" + region if region else "")
         directory = out / ("values" if locale == "en" else "values-" + qualifier)
@@ -73,14 +101,10 @@ COMMON_ACTION_IDS = {
 }
 
 
-def generate_product_resources(ui, mail, out):
-    catalogs = ui / "app/mail/translations"
-    if not (catalogs / "en/strings.xml").is_file():
-        raise ValueError("Missing default Mail catalog")
+def generate_product_resources(common, product, mail, out):
     ET.register_namespace("xliff", "urn:oasis:names:tc:xliff:document:1.2")
     previous = set(out.glob("values-*/mail_product.xml"))
-    for path in sorted(catalogs.glob("*/strings.xml")):
-        locale = path.parent.name
+    for locale, path in sorted(product.items()):
         # Resource qualifiers use Android's historical language codes (iw, in)
         # and -r for the region, while the SDK catalogs are named en-GB, etc.
         directory = "values" if locale == "en" else "values-" + locale.replace("-", "-r", 1)
@@ -92,8 +116,7 @@ def generate_product_resources(ui, mail, out):
         catalog = ET.parse(path)
         root = catalog.getroot()
         root[:] = [r for r in root if r.tag != "string" or r.get("name") not in COMMON_ACTION_IDS.values()]
-        common = ET.parse(ui / "translations" / locale / "strings.xml")
-        for caption in common.getroot().findall("string"):
+        for caption in ET.parse(common[locale]).getroot().findall("string"):
             resource_id = COMMON_ACTION_IDS.get(caption.get("name"))
             if resource_id is not None:
                 caption.set("name", resource_id)
@@ -116,9 +139,15 @@ def generate_product_resources(ui, mail, out):
         stale.unlink()
 
 
+def generate_resources(ui, mail, out):
+    with tempfile.TemporaryDirectory(prefix="mail-sdk-catalogs-") as scratch:
+        common, product = catalog_paths(ui, Path(scratch))
+        generate_product_resources(common, product, mail, out)
+        generate_shared_labels(common, out)
+
+
 def generate_bindings(ui, engine, mail, out, release):
-    generate_product_resources(ui, mail, out / "res")
-    generate_shared_labels(ui, out / "res")
+    generate_resources(ui, mail, out / "res")
     for destination, entry in release["bindings"].items():
         copy_verified(ui / entry["source"], out / destination, entry["sha256"])
     for source, entry in release["legal"].items():

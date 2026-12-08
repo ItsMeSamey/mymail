@@ -246,7 +246,7 @@
     "native/android-runtime/build.py": "055f733560fcad9f55b08993a61e37bf20fe70f90bcf2d8dd331e0be4937353d",
     "native/android-runtime/components.json": "b674010918e8de2fa409d2710595e0940e70f639264cdf7439fad34095247d4f",
     "native/android-runtime/engine.json": "e48c17c8ff663e93ad25d05913dd1755ba12fb9f4ac1a10dfdde2f9152d6297d",
-    "native/android-runtime/generate.py": "7e147ad29e664b64b773c2a463d408561f9d94a9061009717217ae968024ff10",
+    "native/android-runtime/generate.py": "246d23435d805dff76304dc59772a10b2943d55317ef0df6ca525c3f65ff6783",
     "native/android-runtime/package.gradle": "b1bd749ac39aeb9378bb73fae009d94a81df2a2adf719c8dd3ef3ee813b65f10",
     "native/android-runtime/packaged.py": "a191b8d928617d9c38fcd171650fdb1ba1974d40c5e91898ddd080a500939b93",
     "native/android-runtime/source.json": "94f786cd2b0a6a91accffe2f6147cb4e018c59a4015336347bad657a2d5e7154",
