@@ -55,7 +55,7 @@ impl Fixture {
     }
 
     fn sync_outcome(&self) -> Outcome {
-        super::apply_current(&self.profile, &self.maildir).unwrap()
+        super::apply_current(&self.profile, &self.maildir, crate::sync::Refresh::Manual).unwrap()
     }
 
     fn sync(&self) -> (usize, usize, usize) {

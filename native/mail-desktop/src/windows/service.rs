@@ -159,7 +159,7 @@ pub fn background(path: &Path) -> Result<(), String> {
         }
         // Arm before scanning so a change during reconciliation queues another pass.
         // Unconfigured workers sleep on the control event until a setting changes.
-        let outcome = crate::sync::run_pending(&p.path);
+        let outcome = crate::sync::run_automatic(&p.path);
         let sync_failed = outcome.is_err() || observation_failed;
         let needs_continuation = matches!(outcome, Ok(crate::sync::Outcome::MoreAvailable { .. }));
         if sync_failed != failed.is_some() || needs_continuation != more.is_some() {

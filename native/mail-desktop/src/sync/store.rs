@@ -1,5 +1,5 @@
 //! Disposable, read-only-to-source desktop mirror. Never adopt an existing account database.
-use super::{maildir, message, sqlite::Db, Outcome};
+use super::{maildir, message, sqlite::Db, Outcome, Refresh};
 use std::{
     ffi::OsString,
     fs, io,
@@ -55,7 +55,7 @@ fn binding(db: &Db) -> Result<Option<Registration>, String> {
         return Ok(None);
     }
     let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? || !matches!(version.integer(0), 1..=6) {
+    if !version.row()? || !matches!(version.integer(0), 1..=7) {
         return Err("Unsupported Maildir profile version.".into());
     }
     let query = db.prepare(c"SELECT source, typeof(source)='blob' FROM mirror")?;
@@ -111,7 +111,7 @@ pub(super) fn owns_author_schema(db: &Db) -> Result<bool, String> {
 /// not a foreign account which happens to have a similarly named table.
 pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if !matches!(registration.version, 5 | 6) || !schema::owns_current_schema(db, registration.version)? {
+    if !matches!(registration.version, 5..=7) || !schema::owns_current_schema(db, registration.version)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -119,7 +119,7 @@ pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
 
 pub(super) fn owns_cid_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if registration.version != 6 || !schema::owns_current_schema(db, 6)? {
+    if !matches!(registration.version, 6 | 7) || !schema::owns_current_schema(db, registration.version)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -155,14 +155,15 @@ pub(super) fn register(profile: &Path, src: &Path) -> Result<(), String> {
         already_registered(profile, src)
     }
 }
-fn writer(profile: &Path, src: &Path) -> Result<Db, String> {
+fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
     if !registration(profile)?.is_some_and(|r| r.source == src) {
         return Err("Maildir source does not match this profile.".into());
     }
     let db = Db::open(profile)?;
     db.exec(c"BEGIN IMMEDIATE")?;
     let current = bound_to(&db, src)?;
-    if current.version == 6 && (!schema::owns_current_schema(&db, 6)?
+    if (current.version == 7 || (current.version == 6 && refresh == Refresh::Automatic))
+        && (!schema::owns_current_schema(&db, current.version)?
         || !crate::sync::author_store::matches_table(&db)?) {
         return Err("Unrecognized current Maildir schema; the profile was not changed.".into());
     }
@@ -181,27 +182,30 @@ fn writer(profile: &Path, src: &Path) -> Result<Db, String> {
     if current.version <= 5 {
         schema::upgrade_v5(&db)?;
     }
+    if current.version <= 6 && refresh == Refresh::Manual {
+        schema::upgrade_v6(&db)?;
+    }
     // The first successful sync commits migration, cursor and projections
     // together. Dropping this handle rolls back an offline/failed first pass.
     Ok(db)
 }
-pub(crate) fn apply_current(profile: &Path, src: &Path) -> Result<Outcome, String> {
+pub(super) fn apply_current(profile: &Path, src: &Path, refresh: Refresh) -> Result<Outcome, String> {
     // Serialize the scan as well as publication. Concurrent readers see the prior committed snapshot.
-    let db = writer(profile, src)?;
+    let db = writer(profile, src, refresh)?;
     let entries =
         maildir::scan(src).map_err(|_| "Could not read the complete Maildir snapshot.")?;
-    synchronize(&db, &entries)
+    synchronize(&db, &entries, refresh)
 }
 #[cfg(test)]
 fn apply(profile: &Path, src: &Path, entries: &[maildir::Entry]) -> Result<Outcome, String> {
-    let db = writer(profile, src)?;
-    synchronize(&db, entries)
+    let db = writer(profile, src, Refresh::Manual)?;
+    synchronize(&db, entries, Refresh::Manual)
 }
 
 // After the existing single filesystem scan, collect bounded old metadata, merge
 // ordinary changes, then repair just unmatched projections in the same transaction.
-fn synchronize(db: &Db, entries: &[maildir::Entry]) -> Result<Outcome, String> {
-    let plan = repair::plan(db, entries)?;
+fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh) -> Result<Outcome, String> {
+    let plan = repair::plan(db, entries, refresh)?;
     let Outcome::Synced { added, updated, removed } = changes::synchronize(db, entries)? else {
         return Err("Incomplete Maildir change reconciliation.".into());
     };

@@ -41,8 +41,10 @@ const VERSION_3: &CStr = c"PRAGMA user_version=3";
 const VERSION_4: &CStr = c"PRAGMA user_version=4";
 const VERSION_5: &CStr = c"PRAGMA user_version=5";
 const VERSION_6: &CStr = c"PRAGMA user_version=6";
+const VERSION_7: &CStr = c"PRAGMA user_version=7";
 const REPAIR_V4: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot=1),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
 const REPAIR_V5: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
+const REPAIR_V7: &CStr = c"CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2,3)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor))";
 const REPLY: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT)";
 const CIDS: &CStr = c"CREATE TABLE maildir_cids(message_id INTEGER NOT NULL,cid TEXT NOT NULL,encoding TEXT NOT NULL,wire BLOB NOT NULL,PRIMARY KEY(message_id,cid)) WITHOUT ROWID";
 const CID_USAGE: &CStr = c"CREATE TABLE maildir_cid_usage(slot INTEGER PRIMARY KEY CHECK(slot=1),wire_bytes INTEGER NOT NULL CHECK(wire_bytes BETWEEN 0 AND 33554432),records INTEGER NOT NULL CHECK(records BETWEEN 0 AND 2048))";
@@ -52,6 +54,7 @@ const V2: [&CStr; 7] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGE
 const V4: [&CStr; 8] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V4, PARTS_V2, MESSAGES_V2, MIRROR];
 const V5: [&CStr; 9] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V5, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 const V6: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V5, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
+const V7: [&CStr; 11] = [FOLDERS, BODIES_V2, CID_USAGE, CIDS, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY, PARTS_V2, MESSAGES_V2, MIRROR];
 
 fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
     let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
@@ -74,6 +77,7 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         4 => matches_base(db, &V4, true),
         5 => matches_base(db, &V5, true),
         6 => matches_base(db, &V6, true),
+        7 => matches_base(db, &V7, true),
         _ => Ok(false),
     }
 }
@@ -89,13 +93,14 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         FOLDERS,
         MESSAGES_V2,
         PARTS_V2,
-        REPAIR_V5,
+        REPAIR_V7,
         REPLY,
     ] {
         db.exec(sql)?;
     }
     crate::sync::author_store::initialize(db)?;
-    add_cids(db)
+    add_cids(db)?;
+    db.exec(VERSION_7)
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -155,8 +160,7 @@ pub(super) fn upgrade_v4(db: &Db) -> Result<(), String> {
 fn add_cids(db: &Db) -> Result<(), String> {
     db.exec(CIDS)?;
     db.exec(CID_USAGE)?;
-    db.exec(c"INSERT INTO maildir_cid_usage(slot,wire_bytes,records) VALUES(1,0,0)")?;
-    db.exec(VERSION_6)
+    db.exec(c"INSERT INTO maildir_cid_usage(slot,wire_bytes,records) VALUES(1,0,0)")
 }
 
 /// Older profiles remain readable; only an explicit write transaction upgrades.
@@ -164,5 +168,21 @@ pub(super) fn upgrade_v5(db: &Db) -> Result<(), String> {
     if !owns_current_schema(db, 5)? || !crate::sync::author_store::matches_table(db)? {
         return Err("Unrecognized v5 Maildir schema; the profile was not upgraded.".into());
     }
-    add_cids(db)
+    add_cids(db)?;
+    db.exec(VERSION_6)
+}
+
+/// Preserve in-flight work and take an indexed upper bound on previously examined
+/// routes. Only an explicit sync opens original files, within the usual repair budget.
+pub(super) fn upgrade_v6(db: &Db) -> Result<(), String> {
+    if !owns_current_schema(db, 6)? || !crate::sync::author_store::matches_table(db)? {
+        return Err("Unrecognized v6 Maildir schema; the profile was not upgraded.".into());
+    }
+    db.exec(c"ALTER TABLE maildir_repair RENAME TO maildir_repair_v6")?;
+    db.exec(REPAIR_V7)?;
+    db.exec(c"INSERT INTO maildir_repair SELECT slot,cursor,ceiling FROM maildir_repair_v6")?;
+    db.exec(c"DROP TABLE maildir_repair_v6")?;
+    db.exec(c"INSERT INTO maildir_repair(slot,cursor,ceiling)
+        SELECT 3,0,id FROM maildir_reply WHERE id>0 ORDER BY id DESC LIMIT 1")?;
+    db.exec(VERSION_7)
 }

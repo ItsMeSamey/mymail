@@ -18,7 +18,9 @@ mod reconcile_lock;
 pub(crate) mod sqlite;
 mod store;
 #[cfg(target_os = "linux")]
-pub(crate) use store::apply_current as sync_watched_maildir;
+pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
+    store::apply_current(profile, source, Refresh::Automatic)
+}
 mod tls;
 
 use std::fs;
@@ -122,9 +124,20 @@ pub fn configure_imap(
     )
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refresh { Manual, Automatic }
+
 pub fn run_pending(profile: &Path) -> Result<Outcome, String> {
+    run_pass(profile, Refresh::Manual)
+}
+
+pub(crate) fn run_automatic(profile: &Path) -> Result<Outcome, String> {
+    run_pass(profile, Refresh::Automatic)
+}
+
+fn run_pass(profile: &Path, refresh: Refresh) -> Result<Outcome, String> {
     if let Some(source) = source_path(profile)? {
-        return store::apply_current(profile, &source);
+        return store::apply_current(profile, &source, refresh);
     }
     let Some(mailbox) = imap_mirror::registered(profile)? else {
         return Ok(Outcome::NotConfigured);

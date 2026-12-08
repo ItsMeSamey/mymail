@@ -128,14 +128,22 @@ pub(super) enum Historical {
     Unavailable,
 }
 
-fn historical_projection(bytes: &[u8], missing_body: bool) -> Historical {
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum RepairSource { MissingBody, MissingReply, Announcement }
+
+fn historical_projection(bytes: &[u8], source: RepairSource) -> Historical {
+    let announcement = if source == RepairSource::Announcement {
+        let Some(address) = message::announcement_reply(bytes) else { return Historical::Unavailable; };
+        Some(address)
+    } else { None };
     let message = message::parse(bytes);
     if message.text.is_some() || message.html.is_some() {
-        return Historical::Verified(message, crate::sync::direct_reply(bytes, true));
+        let reply = announcement.or_else(|| message::direct_reply(bytes, true));
+        return Historical::Verified(message, reply);
     }
     // A malformed envelope can coexist with valid MIME. Recover its body,
     // never a reply address, and only when a body is actually missing.
-    if missing_body {
+    if source == RepairSource::MissingBody {
         if let Some((html, body)) = message::project(bytes) {
             return Historical::BodyOnly(html, body);
         }
@@ -143,11 +151,11 @@ fn historical_projection(bytes: &[u8], missing_body: bool) -> Historical {
     Historical::Unavailable
 }
 
-pub(super) fn historical(entry: &Entry, missing_body: bool) -> Result<Historical, String> {
+pub(super) fn historical(entry: &Entry, source: RepairSource) -> Result<Historical, String> {
     if entry.bytes > WHOLE_MESSAGE {
         return Ok(Historical::Unavailable);
     }
-    Ok(historical_projection(&read(entry)?, missing_body))
+    Ok(historical_projection(&read(entry)?, source))
 }
 
 #[cfg(test)]
@@ -163,8 +171,8 @@ mod tests {
     #[test]
     fn malformed_subject_does_not_discard_a_repairable_body_or_supply_a_reply() {
         let raw = b"From: author@example.invalid\r\nReply-To: reply@example.invalid\r\nSubject: invalid \xff\r\nContent-Type: text/plain\r\n\r\nReadable";
-        assert!(matches!(historical_projection(raw, true), Historical::BodyOnly(false, s) if s == "Readable"));
-        assert!(matches!(historical_projection(raw, false), Historical::Unavailable));
+        assert!(matches!(historical_projection(raw, RepairSource::MissingBody), Historical::BodyOnly(false, s) if s == "Readable"));
+        assert!(matches!(historical_projection(raw, RepairSource::MissingReply), Historical::Unavailable));
     }
 
     #[test]

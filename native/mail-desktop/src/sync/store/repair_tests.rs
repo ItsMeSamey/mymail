@@ -28,7 +28,7 @@ fn v3(f: &Fixture, missing: &std::ffi::CStr) {
 // slot-1 cases. The end-to-end v3 case below drains both slots without intervention.
 fn body_only(f: &Fixture, missing: &std::ffi::CStr) {
     v3(f, missing);
-    let db = super::super::writer(&f.profile, &f.maildir).unwrap();
+    let db = super::super::writer(&f.profile, &f.maildir, crate::sync::Refresh::Manual).unwrap();
     db.exec(c"DELETE FROM maildir_repair WHERE slot=2; COMMIT").unwrap();
 }
 
@@ -139,8 +139,8 @@ fn attempts_include_present_trashed_and_exactly_one_mib_but_skip_missing_and_ove
     body_only(&f, c"DELETE FROM maildir_bodies");
     fs::remove_file(f.maildir.join("new/removed")).unwrap();
     let entries = maildir::scan(&f.maildir).unwrap();
-    let db = super::super::writer(&f.profile, &f.maildir).unwrap();
-    let plan = repair::plan(&db, &entries).unwrap();
+    let db = super::super::writer(&f.profile, &f.maildir, crate::sync::Refresh::Manual).unwrap();
+    let plan = repair::plan(&db, &entries, crate::sync::Refresh::Manual).unwrap();
     let mut attempted = Vec::new();
     let progress = repair::pass_with(&db, &entries, plan, |entry| {
         attempted.push(entry.key().to_vec());
@@ -171,7 +171,7 @@ fn failed_second_body_insert_rolls_back_both_projection_and_checkpoint() {
         let db = Db::open(&f.profile).unwrap();
         db.exec(c"CREATE TEMP TRIGGER fail_body BEFORE INSERT ON main.maildir_bodies WHEN NEW.id=2
             BEGIN SELECT RAISE(ABORT,'injected body storage error'); END; BEGIN IMMEDIATE").unwrap();
-        let plan = repair::plan(&db, &entries).unwrap();
+        let plan = repair::plan(&db, &entries, crate::sync::Refresh::Manual).unwrap();
         let mut attempts = 0;
         let result = repair::pass_with(&db, &entries, plan, |_| {
             attempts += 1;

@@ -67,7 +67,9 @@ fn v5_explicit_migration_preserves_mail_publication_and_external_drafts() {
     let db = Db::open(&f.profile).unwrap();
     let letter = id(&db,"Historical");
     let text = id(&db,"No image");
-    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; PRAGMA user_version=5; COMMIT").unwrap();
+    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_repair;
+        CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
+        PRAGMA user_version=5; COMMIT").unwrap();
     let data = f.root.join("draft-app-data");
     let verify_drafts = crate::draft::saved_before_mirror_upgrade(&data,&f.profile);
     let check_mail = || {
@@ -96,7 +98,7 @@ fn v5_explicit_migration_preserves_mail_publication_and_external_drafts() {
     check_mail();
     assert_eq!(fs::read(&f.profile).unwrap(),before,"passive v5 open wrote to mirror");
     pass(&f,0,0,0);
-    assert_eq!(scalar(&db,c"PRAGMA user_version"),6);
+    assert_eq!(scalar(&db,c"PRAGMA user_version"),7);
     check_mail();
     usage(&db,0); // An unchanged historical message is not re-read for optional images.
     let version = scalar(&db,c"PRAGMA data_version");
@@ -185,7 +187,7 @@ fn failed_asset_insert_rolls_back_metadata_prior_assets_and_usage() {
     {
         // Fault only this connection after validating the real schema. FAIL keeps
         // the trigger's marker until the writer drops and rolls back the whole pass.
-        let writer = super::super::writer(&f.profile,&f.maildir).unwrap();
+        let writer = super::super::writer(&f.profile,&f.maildir,crate::sync::Refresh::Manual).unwrap();
         writer.exec(c"CREATE TEMP TABLE reached(id INTEGER);
             CREATE TEMP TRIGGER fail_second BEFORE INSERT ON main.maildir_cids
             WHEN NEW.cid='new1@local' BEGIN INSERT INTO reached VALUES(NEW.message_id);

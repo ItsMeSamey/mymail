@@ -86,7 +86,7 @@ pub fn serve(profile: &Path, mut run: impl FnMut() -> Result<Outcome, String>) -
     let server = Server::bind(&dir, &profile).map_err(|e| e.to_string())?;
     let mut source = crate::sync::source_path(&profile).ok().flatten();
     let mut watch = observe(source.as_deref());
-    if run().is_err() { eprintln!("Email: initial background refresh failed"); }
+    if crate::sync::run_automatic(&profile).is_err() { eprintln!("Email: initial background refresh failed"); }
     loop {
         match maildir_watch::wait(&server.listener, watch.as_mut()).map_err(|e| e.to_string())? {
             Wake::Request(stream) => {

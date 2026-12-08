@@ -25,6 +25,14 @@ fn posting_disabled(value: &[u8]) -> bool {
 }
 
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
+    select_reply(header, whole_message, false)
+}
+
+pub(in crate::sync) fn announcement_reply(header: &[u8]) -> Option<String> {
+    select_reply(header, true, true)
+}
+
+fn select_reply(header: &[u8], whole_message: bool, announcement_only: bool) -> Option<String> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post: Option<std::ops::Range<usize>> = None;
     let mut repeated_list_post = false;
@@ -74,10 +82,11 @@ pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String>
     let mut from = authors(fields[0].as_deref()?)?;
     // A verified Reply-To is unambiguous even for multiple authors.
     if let Some(raw) = &fields[1] {
+        if announcement_only { return None; }
         let mut people = authors(raw)?;
         return (people.len() == 1).then(|| people.pop().unwrap().address);
     }
-    if repeated_list_post || list_post.is_some_and(|range| !posting_disabled(&header[range])) {
+    if (announcement_only && list_post.is_none()) || repeated_list_post || list_post.is_some_and(|range| !posting_disabled(&header[range])) {
         return None;
     }
     (from.len() == 1).then(|| from.pop().unwrap().address)

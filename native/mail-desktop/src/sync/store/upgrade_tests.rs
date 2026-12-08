@@ -202,7 +202,7 @@ fn migrated_v1_repairs_uncached_html_once_without_replacing_the_message() {
     assert_passive_v2(&db);
 
     assert_eq!(f.sync_outcome(), crate::sync::Outcome::MoreAvailable { added: 0, updated: 1, removed: 0 });
-    assert_version(&db, 6);
+    assert_version(&db, 7);
     assert_eq!(reader.messages(folder).unwrap(), rows);
     assert_eq!(
         reader.read_scene(folder, id).unwrap().text.trim(),

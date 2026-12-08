@@ -1,22 +1,24 @@
 //! Advance over metadata IDs, not just missing bodies: a mailbox with no missing
 //! bodies must still have a bounded pass.
-use super::{maildir::Entry, read, Db};
+use super::{maildir::Entry, read, Db, Refresh};
 const ROW_LIMIT: usize = 16;
 const READ_LIMIT: usize = 4;
 const MAX_BYTES: i64 = 1 << 20;
 struct Candidate { id: i64, entry: Option<usize>, count_new: bool }
-pub(super) struct Plan { slot: i64, cursor: i64, ceiling: i64, rows: Vec<Candidate> }
+pub(super) struct Plan { refresh: Refresh, slot: i64, cursor: i64, ceiling: i64, rows: Vec<Candidate> }
 
 /// Capture original fingerprints before the normal merge; changed and newly added
 /// files will be projected by the normal sync and must not be read a second time.
-pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
-    let q = db.prepare(c"SELECT cursor,ceiling,slot FROM maildir_repair ORDER BY slot LIMIT 1")?;
+pub(super) fn plan(db: &Db, entries: &[Entry], refresh: Refresh) -> Result<Option<Plan>, String> {
+    let q = db.prepare(c"SELECT cursor,ceiling,slot FROM maildir_repair
+        WHERE slot<>3 OR ? ORDER BY slot=3 DESC,slot LIMIT 1")?;
+    q.bind_int(1, i64::from(refresh == Refresh::Manual))?;
     if !q.row()? { return Ok(None); }
     let cursor = q.integer(0);
     let ceiling = q.integer(1);
     let slot = q.integer(2);
-    if !(1..=2).contains(&slot) || cursor < 0 || ceiling < cursor { return Err("Invalid Maildir repair progress.".into()); }
-    let q = db.prepare(c"SELECT m.id,m.source_key,m.modified,m.nanos,m.bytes,m.flags,b.id IS NULL,r.id IS NULL
+    if !(1..=3).contains(&slot) || cursor < 0 || ceiling < cursor { return Err("Invalid Maildir repair progress.".into()); }
+    let q = db.prepare(c"SELECT m.id,m.source_key,m.modified,m.nanos,m.bytes,m.flags,b.id IS NULL,r.id IS NULL,r.address IS NULL
         FROM maildir_messages m LEFT JOIN maildir_bodies b ON b.id=m.id
         LEFT JOIN maildir_reply r ON r.id=m.id
         WHERE m.id>? AND m.id<=? ORDER BY m.id LIMIT ?")?;
@@ -28,7 +30,12 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
         let mut candidate = Candidate { id: q.integer(0), entry: None, count_new: false };
         let size = q.integer(4);
         let missing_body = q.integer(6) != 0;
-        let eligible = if slot == 1 { missing_body } else { !missing_body && q.integer(7) != 0 };
+        let missing_reply = q.integer(7) != 0;
+        let eligible = match slot {
+            1 => missing_body,
+            2 => !missing_body && missing_reply,
+            _ => !missing_body && !missing_reply && q.integer(8) != 0,
+        };
         if eligible && (0..=MAX_BYTES).contains(&size) {
             let key = q.bytes(1)?;
             if let Ok(i) = entries.binary_search_by(|e| e.key().cmp(&key)) {
@@ -45,7 +52,7 @@ pub(super) fn plan(db: &Db, entries: &[Entry]) -> Result<Option<Plan>, String> {
         }
         rows.push(candidate);
     }
-    Ok(Some(Plan { slot, cursor, ceiling, rows }))
+    Ok(Some(Plan { refresh, slot, cursor, ceiling, rows }))
 }
 
 #[derive(Debug, Default, PartialEq, Eq)]
@@ -57,8 +64,13 @@ pub(super) struct Progress {
 pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Progress, String> {
     let Some(plan) = plan else { return Ok(Progress::default()); };
     let slot = plan.slot;
+    let source = match slot {
+        1 => read::RepairSource::MissingBody,
+        2 => read::RepairSource::MissingReply,
+        _ => read::RepairSource::Announcement,
+    };
     walk(db, entries, Some(plan), |id, entry| {
-        let (message, reply) = match read::historical(entry, slot == 1)? {
+        let (message, reply) = match read::historical(entry, source)? {
             read::Historical::Verified(message, reply) => (message, reply),
             read::Historical::BodyOnly(html, body) => {
                 // An independently readable MIME body is not envelope evidence.
@@ -71,7 +83,7 @@ pub(super) fn pass(db: &Db, entries: &[Entry], plan: Option<Plan>) -> Result<Pro
             .or_else(|| message.html.as_ref().map(|s| (true, s)))
         else { return Ok(false); };
         if slot == 1 { put_body(db, id, html, body)?; }
-        let installed = verified_reply(db, id, &message, html, body, reply.as_deref())?;
+        let installed = verified_reply(db, id, &message, html, body, reply.as_deref(), slot == 3)?;
         Ok(slot == 1 || installed)
     })
 }
@@ -149,19 +161,16 @@ fn walk(
         clear.row()?;
     }
     let mut more = more;
-    if !more && plan.slot == 1 {
-        // The route checkpoint may have lost its entire range in the normal merge.
-        // Do not request a second pass merely to delete an empty checkpoint.
-        let live = {
-            let next = db.prepare(c"SELECT EXISTS(SELECT 1 FROM maildir_messages m
-                WHERE m.id>r.cursor AND m.id<=r.ceiling LIMIT 1) FROM maildir_repair r WHERE r.slot=2")?;
-            if next.row()? { Some(next.integer(0) != 0) } else { None }
-        };
-        match live {
-            Some(true) => more = true,
-            Some(false) => db.exec(c"DELETE FROM maildir_repair WHERE slot=2")?,
-            None => {}
-        }
+    if !more {
+        // Discard only empty ranges. Each remaining checkpoint costs one indexed seek.
+        let manual = i64::from(plan.refresh == Refresh::Manual);
+        let clear = db.prepare(c"DELETE FROM maildir_repair WHERE (slot<>3 OR ?)
+            AND NOT EXISTS(SELECT 1 FROM maildir_messages m WHERE m.id>maildir_repair.cursor AND m.id<=maildir_repair.ceiling)")?;
+        clear.bind_int(1, manual)?;
+        clear.row()?;
+        let next = db.prepare(c"SELECT 1 FROM maildir_repair WHERE slot<>3 OR ? LIMIT 1")?;
+        next.bind_int(1, manual)?;
+        more = next.row()?;
     }
     Ok(Progress { updated, more })
 }
@@ -169,22 +178,35 @@ fn walk(
 // A key, size and timestamp alone do not identify the displayed content. Match
 // the complete visible projection before attaching a historical reply address.
 fn verified_reply(db: &Db, id: i64, message: &super::message::Parsed, html: bool,
-    body: &str, reply: Option<&str>) -> Result<bool, String> {
+    body: &str, reply: Option<&str>, announcement: bool) -> Result<bool, String> {
+    if announcement {
+        let Some(address) = reply else { return Ok(false) };
+        // A changed hidden header cannot redirect an old negative. Only the sole
+        // originally indexed From mailbox may receive an announcement reply.
+        let q = db.prepare(c"SELECT 1 FROM mail_authors WHERE message_id=?1 AND position=0 AND address=?2 COLLATE BINARY
+            AND NOT EXISTS(SELECT 1 FROM mail_authors WHERE message_id=?1 AND position<>0)")?;
+        q.bind_int(1, id)?;
+        q.bind_text(2, address)?;
+        if !q.row()? { return Ok(false); }
+    }
     {
         let q = db.prepare(c"SELECT b.body FROM maildir_messages m JOIN maildir_bodies b ON b.id=m.id
+            LEFT JOIN maildir_reply r ON r.id=m.id
             WHERE m.id=? AND typeof(m.subject)='text' AND m.subject=? COLLATE BINARY
             AND (m.sender IS NULL OR typeof(m.sender)='text') AND m.sender IS ? COLLATE BINARY
             AND b.html=? AND typeof(b.body)='blob' AND length(b.body)=?
-            AND NOT EXISTS(SELECT 1 FROM maildir_reply r WHERE r.id=m.id)")?;
+            AND r.address IS NULL AND (r.id IS NOT NULL)=?")?;
         q.bind_int(1, id)?;
         q.bind_text(2, &message.subject)?;
         if let Some(sender) = message.sender.as_deref() { q.bind_text(3, sender)?; }
         else { q.bind_null(3)?; }
         q.bind_int(4, i64::from(html))?;
         q.bind_int(5, i64::try_from(body.len()).map_err(|_| "Maildir body too large.")?)?;
+        q.bind_int(6, i64::from(announcement))?;
         if !q.row()? || !q.key_order(0, body.as_bytes())?.is_eq() { return Ok(false); }
     }
-    let q = db.prepare(c"INSERT INTO maildir_reply(id,address) VALUES(?,?)")?;
+    let q = db.prepare(if announcement { c"UPDATE maildir_reply SET address=?2 WHERE id=?1 AND address IS NULL" }
+        else { c"INSERT INTO maildir_reply(id,address) VALUES(?,?)" })?;
     q.bind_int(1, id)?;
     if let Some(addr) = reply { q.bind_text(2, addr)?; } else { q.bind_null(2)?; }
     q.row()?;

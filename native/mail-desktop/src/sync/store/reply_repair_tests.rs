@@ -93,7 +93,7 @@ fn passive_v4_open_does_not_write_and_upgrade_preserves_inflight_body_range() {
 
     {
         // Observe the real writer before its first pass; dropping it rolls back.
-        let pending = super::super::writer(&f.profile, &f.maildir).unwrap();
+        let pending = super::super::writer(&f.profile, &f.maildir, crate::sync::Refresh::Manual).unwrap();
         assert_eq!(cursors(&pending), [(1,1,3),(2,0,3)]);
     }
     assert_eq!(f.sync_outcome(), Outcome::MoreAvailable { added:0, updated:1, removed:0 });
@@ -182,4 +182,86 @@ fn mismatching_historical_subject_null_sender_or_body_kind_is_not_route_evidence
     assert_eq!(f.sync(),(0,0,0));
     assert!(cursors(&db).is_empty());
     for id in 1..=3 { assert_eq!(route(&db,id), None); }
+}
+
+#[test]
+fn v6_negative_routes_are_reconsidered_once_on_explicit_bounded_sync() {
+    let f = fixture();
+    let announcement = "From: author@example.invalid\r\nList-Post: NO (announcements)";
+    for key in ["new/a","new/b","new/c","new/d","new/e","new/f","new/g","new/h"] {
+        mail(&f, key, announcement, "Original.");
+    }
+    mail(&f, "new/i", "From: author@example.invalid\r\nList-Post: <mailto:list@example.invalid>", "Original.");
+    mail(&f, "new/j", "From: author@example.invalid\r\nReply-To: desk@example.invalid", "Original.");
+    assert_eq!(f.sync(),(10,0,0));
+    let db = Db::open(&f.profile).unwrap();
+    // Last two old negatives cannot prove the original body / sole typed author.
+    db.exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_repair;
+        CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
+        UPDATE maildir_reply SET address=NULL WHERE id<=9;
+        UPDATE maildir_bodies SET body=CAST('Different' AS BLOB) WHERE id=7;
+        UPDATE mail_authors SET address='different@example.invalid' WHERE message_id=8;
+        PRAGMA user_version=6; COMMIT").unwrap();
+
+    let before = fs::read(&f.profile).unwrap();
+    crate::sync::prepare_profile(&f.profile).unwrap();
+    let automatic = || crate::sync::run_automatic(&f.profile).unwrap();
+    assert_eq!(automatic(), Outcome::Synced { added:0, updated:0, removed:0 });
+    assert_eq!(fs::read(&f.profile).unwrap(), before);
+    let offline = f.root.join("unavailable");
+    fs::rename(&f.maildir, &offline).unwrap();
+    assert!(crate::sync::run_pending(&f.profile).is_err());
+    assert_eq!(fs::read(&f.profile).unwrap(), before);
+    fs::rename(offline, &f.maildir).unwrap();
+
+    assert_eq!(f.sync_outcome(), Outcome::MoreAvailable { added:0, updated:4, removed:0 });
+    assert_eq!(cursors(&db), [(3,4,10)]);
+    // Directory notifications still import new files without advancing this manual repair.
+    mail(&f, "new/k", announcement, "New delivery.");
+    assert_eq!(automatic(), Outcome::Synced { added:1, updated:0, removed:0 });
+    assert_eq!(cursors(&db), [(3,4,10)]);
+    assert_eq!(route(&db,11),Some(Some("author@example.invalid".into())));
+    assert_eq!(route(&db,5),Some(None));
+    // Lose the sixth file after scanning. The staged fifth route and cursor roll back together.
+    let scanned = crate::sync::maildir::scan(&f.maildir).unwrap();
+    let path = f.maildir.join("new/f");
+    let held = f.root.join("held");
+    fs::rename(&path, &held).unwrap();
+    assert!(super::super::apply(&f.profile, &f.maildir, &scanned).is_err());
+    assert_eq!(cursors(&db), [(3,4,10)]);
+    assert_eq!(route(&db,5),Some(None));
+    fs::rename(held, path).unwrap();
+    assert_eq!(f.sync_outcome(), Outcome::MoreAvailable { added:0, updated:2, removed:0 });
+    assert_eq!(cursors(&db), [(3,8,10)]);
+    assert_eq!(f.sync(),(0,0,0));
+    for id in 1..=6 {
+        assert_eq!(route(&db,id),Some(Some("author@example.invalid".into())));
+    }
+    for id in 7..=9 { assert_eq!(route(&db,id),Some(None)); }
+    assert_eq!(route(&db,10),Some(Some("desk@example.invalid".into())));
+    assert!(cursors(&db).is_empty());
+    let (store, folder) = inbox(&f.profile);
+    assert_eq!(store.messages(folder).unwrap().len(),11);
+    assert_eq!(store.direct_reply(folder,1,true).unwrap().unwrap().0,"author@example.invalid");
+    assert!(store.direct_reply(folder,7,true).unwrap().is_none());
+    let after = fs::read(&f.profile).unwrap();
+    assert_eq!(f.sync(),(0,0,0));
+    assert_eq!(fs::read(&f.profile).unwrap(),after);
+}
+
+#[test]
+fn announcement_repair_cannot_install_a_new_explicit_or_ordinary_route() {
+    let f = fixture();
+    mail(&f, "new/a", "From: author@example.invalid", "Visible.");
+    mail(&f, "new/b", "From: author@example.invalid\r\nList-Post: NO\r\nReply-To: author@example.invalid", "Visible.");
+    mail(&f, "new/c", "From: author@example.invalid\r\nList-Post: NO", "Visible.");
+    assert_eq!(f.sync(),(3,0,0));
+    let db = Db::open(&f.profile).unwrap();
+    db.exec(c"UPDATE maildir_reply SET address=NULL WHERE id<=2;
+        INSERT INTO maildir_repair VALUES(1,1,3),(2,2,3),(3,0,3)").unwrap();
+    assert_eq!(f.sync_outcome(),Outcome::MoreAvailable { added:0,updated:0,removed:0 });
+    assert_eq!(cursors(&db),[(1,1,3),(2,2,3)]);
+    assert_eq!(route(&db,1),Some(None));
+    assert_eq!(route(&db,2),Some(None));
+    assert_eq!(route(&db,3),Some(Some("author@example.invalid".into())));
 }
