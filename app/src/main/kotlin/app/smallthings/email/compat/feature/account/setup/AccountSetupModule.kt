@@ -25,6 +25,8 @@ import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.Spec
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.store.imap.ImapFolderFetcher
 import okhttp3.OkHttpClient
+import android.content.Context
+import app.smallthings.email.android.R
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -116,6 +118,7 @@ val featureAccountSetupModule: Module = module {
     viewModel {
         SyncOptionsViewModel(
             accountStateRepository = get(),
+            intervals = get<Context>().resources.getStringArray(R.array.check_frequency_values).map(String::toInt),
         )
     }
 

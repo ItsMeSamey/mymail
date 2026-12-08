@@ -3,10 +3,8 @@ package app.smallthings.email.compat.feature.account.setup.ui.options.sync
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountSyncOptions
-import app.smallthings.email.compat.feature.account.setup.domain.entity.EmailCheckFrequency
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.Effect
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.Event
-import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract.State
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlin.test.AfterTest
@@ -35,17 +33,19 @@ class SyncOptionsViewModelTest {
         mainDispatcher.tearDown()
     }
 
+    private val intervals = listOf(-1, 15, 30, 60, 120, 180, 360, 720, 1440)
     private val testSubject = SyncOptionsViewModel(
         accountStateRepository = InMemoryAccountStateRepository(),
+        intervals = intervals,
     )
 
     @Test
     fun `should change state when OnCheckFrequencyChanged event is received`() = runMviTest {
         eventStateTest(
             viewModel = testSubject,
-            initialState = State(),
-            event = Event.OnCheckFrequencyChanged(EmailCheckFrequency.EVERY_12_HOURS),
-            expectedState = State(checkFrequency = EmailCheckFrequency.EVERY_12_HOURS),
+            initialState = AccountSyncOptions(),
+            event = Event.OnCheckFrequencyChanged(720),
+            expectedState = AccountSyncOptions(checkFrequencyInMinutes = 720),
         )
     }
 
@@ -53,9 +53,9 @@ class SyncOptionsViewModelTest {
     fun `should change state when OnShowNotificationChanged event is received`() = runMviTest {
         eventStateTest(
             viewModel = testSubject,
-            initialState = State(),
+            initialState = AccountSyncOptions(),
             event = Event.OnShowNotificationChanged(false),
-            expectedState = State(showNotification = false),
+            expectedState = AccountSyncOptions(showNotification = false),
         )
     }
 
@@ -63,13 +63,14 @@ class SyncOptionsViewModelTest {
     fun `should store state and emit NavigateNext effect when OnNextClicked event received and input valid`() =
         runMviTest {
             val accountStateRepository = InMemoryAccountStateRepository()
-            val initialState = State(
-                checkFrequency = EmailCheckFrequency.EVERY_HOUR,
+            val initialState = AccountSyncOptions(
+                checkFrequencyInMinutes = 60,
                 showNotification = true,
             )
+            accountStateRepository.setSyncOptions(initialState)
             val viewModel = SyncOptionsViewModel(
                 accountStateRepository = accountStateRepository,
-                initialState = initialState,
+                intervals = intervals,
             )
             val turbines = turbinesWithInitialStateCheck(
                 viewModel = viewModel,
@@ -93,9 +94,36 @@ class SyncOptionsViewModelTest {
         }
 
     @Test
+    fun `restored choice and notification remain the same object through submit`() {
+        for (minutes in intervals) {
+            val repository = InMemoryAccountStateRepository()
+            val original = AccountSyncOptions(minutes, false)
+            repository.setSyncOptions(original)
+            val vm = SyncOptionsViewModel(repository, intervals)
+            kotlin.test.assertSame(original, vm.state.value)
+            vm.event(Event.OnCheckFrequencyChanged(61)) // not offered by this chooser
+            vm.event(Event.OnNextClicked)
+            kotlin.test.assertSame(original, repository.getState().syncOptions)
+        }
+    }
+
+    @Test
+    fun `unsupported stored minutes use the default without enabling notifications`() {
+        val repository = InMemoryAccountStateRepository()
+        repository.setSyncOptions(AccountSyncOptions(61, false))
+        val vm = SyncOptionsViewModel(repository, intervals)
+        assertThat(vm.state.value).isEqualTo(AccountSyncOptions(15, false))
+        assertThat(repository.getState().syncOptions).isEqualTo(AccountSyncOptions(61, false))
+        vm.event(Event.OnBackClicked)
+        assertThat(repository.getState().syncOptions).isEqualTo(AccountSyncOptions(61, false))
+        vm.event(Event.OnNextClicked)
+        kotlin.test.assertSame(vm.state.value, repository.getState().syncOptions)
+    }
+
+    @Test
     fun `should emit NavigateBack effect when OnBackClicked event received`() = runMviTest {
         val viewModel = testSubject
-        val turbines = turbinesWithInitialStateCheck(viewModel, State())
+        val turbines = turbinesWithInitialStateCheck(viewModel, AccountSyncOptions())
 
         viewModel.event(Event.OnBackClicked)
 

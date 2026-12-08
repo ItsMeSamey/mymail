@@ -12,7 +12,6 @@ import app.smallthings.email.compat.feature.account.server.validation.ui.ServerV
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountContract
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract
-import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsContract
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract
 import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 import org.junit.Test
@@ -34,7 +33,6 @@ class AccountSetupModuleKtTest : KoinTest {
                 IncomingServerSettingsContract.State::class,
                 OutgoingServerSettingsContract.State::class,
                 DisplayOptionsContract.State::class,
-                SyncOptionsContract.State::class,
                 AccountState::class,
                 ServerCertificateErrorContract.State::class,
                 AuthStateStorage::class,
