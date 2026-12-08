@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.storage.messages
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.compat.legacy.mailstore.SaveMessageData
-import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Body
 import app.smallthings.email.legacy.mail.BoundaryGenerator
@@ -17,7 +16,6 @@ import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
 import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.legacy.mail.internet.SizeAware
-import app.smallthings.email.legacy.mailstore.DatabasePreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.message.extractors.BasicPartInfoExtractor
 import java.io.ByteArrayOutputStream
@@ -440,7 +438,7 @@ internal class SaveMessageOperations(
             put("encryption_type", messageData.encryptionType)
 
             val previewResult = messageData.previewResult
-            put("preview_type", previewResult.previewType.toDatabaseValue())
+            put("preview_type", previewResult.previewType.databaseValue)
             if (previewResult.isPreviewTextAvailable) {
                 put("preview", previewResult.previewText)
             } else {
@@ -557,9 +555,6 @@ private fun Set<Flag>.toDatabaseValue(): String {
 
 private fun Boolean.toDatabaseValue() = if (this) 1 else 0
 
-private fun PreviewType.toDatabaseValue(): String {
-    return DatabasePreviewType.fromPreviewType(this).databaseValue
-}
 
 // Note: The contents of the 'message_parts' table depend on these values.
 // TODO: currently unused, might be used for caching at a later point

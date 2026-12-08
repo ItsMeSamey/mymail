@@ -119,9 +119,12 @@ public class LocalMessage extends MimeMessage {
         this.setInternalDate(new Date(cursor.getLong(LocalStore.MSG_INDEX_INTERNAL_DATE)));
         this.setMessageId(cursor.getString(LocalStore.MSG_INDEX_MESSAGE_ID_HEADER));
 
-        String previewTypeString = cursor.getString(LocalStore.MSG_INDEX_PREVIEW_TYPE);
-        DatabasePreviewType databasePreviewType = DatabasePreviewType.fromDatabaseValue(previewTypeString);
-        previewType = databasePreviewType.previewType;
+        String previewTypeString = cursor.getType(LocalStore.MSG_INDEX_PREVIEW_TYPE) == Cursor.FIELD_TYPE_STRING
+                ? cursor.getString(LocalStore.MSG_INDEX_PREVIEW_TYPE) : null;
+        previewType = PreviewType.fromDatabaseValue(previewTypeString);
+        if (previewType == PreviewType.TEXT && cursor.getType(LocalStore.MSG_INDEX_PREVIEW) != Cursor.FIELD_TYPE_STRING) {
+            previewType = PreviewType.ERROR;
+        }
         if (previewType == PreviewType.TEXT) {
             preview = cursor.getString(LocalStore.MSG_INDEX_PREVIEW);
         } else {
@@ -338,7 +341,7 @@ public class LocalMessage extends MimeMessage {
             public Void doDbWork(final SQLiteDatabase db) throws MessagingException {
                 ContentValues cv = new ContentValues();
                 cv.put("deleted", 1);
-                cv.put("preview_type", DatabasePreviewType.fromPreviewType(PreviewType.NONE).databaseValue);
+                cv.put("preview_type", PreviewType.NONE.databaseValue);
                 cv.put("read", 0);
                 cv.put("flagged", 0);
                 cv.put("answered", 0);

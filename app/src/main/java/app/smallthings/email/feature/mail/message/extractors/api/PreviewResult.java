@@ -48,9 +48,21 @@ public class PreviewResult {
 
 
     public enum PreviewType {
-        NONE,
-        TEXT,
-        ENCRYPTED,
-        ERROR
+        NONE("none"), TEXT("text"), ENCRYPTED("encrypted"), ERROR("error");
+
+        public final String databaseValue;
+        private static final PreviewType[] STORED = values();
+
+        PreviewType(String databaseValue) {
+            this.databaseValue = databaseValue;
+        }
+
+        /** Unknown or incomplete cached metadata cannot make stale text visible. */
+        public static PreviewType fromDatabaseValue(String value) {
+            for (PreviewType type : STORED) {
+                if (type.databaseValue.equals(value)) return type;
+            }
+            return ERROR;
+        }
     }
 }

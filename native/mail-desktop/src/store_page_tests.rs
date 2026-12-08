@@ -126,3 +126,23 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
     assert!(tail.older.is_none());
     assert!(store.message_page(2, before_dates).unwrap().rows.is_empty());
 }
+
+#[test]
+fn only_an_exact_stored_text_state_can_supply_an_inbox_excerpt() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN preview_type TEXT COLLATE NOCASE;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        WITH states(id,kind,body) AS (VALUES (30,'text','actual'),(31,'encrypted','old'),
+            (32,'none','old'),(33,'error','old'),(34,'future','old'),(35,NULL,'old'),
+            (36,'TEXT','old'),(37,'text'||char(0)||'other','old'),(38,'text',x'7374616c65'),
+            (39,CAST('text' AS BLOB),'old'),(40,'text',NULL))
+        INSERT INTO messages(id,folder_id,subject,empty,deleted,preview_type,preview)
+        SELECT id,1,'Fixture',0,0,kind,body FROM states");
+    let rows = Store::open(&f.path()).unwrap().message_page(1, PageRequest::Newest).unwrap().rows;
+    let rows = rows.iter().filter(|r| (30..=40).contains(&r.0));
+    assert_eq!(rows.clone().count(), 11);
+    for row in rows {
+        assert_eq!(row.2.preview, if row.0 == 30 { "actual" } else { "" }, "row {}", row.0);
+    }
+}

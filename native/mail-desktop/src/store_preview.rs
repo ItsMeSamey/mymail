@@ -3,6 +3,11 @@
 use super::{sqlite3_column_int64, sqlite3_column_type, Statement};
 use mail_reader_document::ReaderDocument;
 
+// Offline account files can retain stale data beside a non-text state. Do the
+// exact, case-sensitive type check before copying anything from that column.
+pub(super) const STORED: &str = ",CASE WHEN typeof(m.preview_type)='text'
+    AND m.preview_type COLLATE BINARY='text' AND typeof(m.preview)='text' THEN substr(m.preview,1,256) END";
+
 // Verified by author_page_pin in the very same read snapshot. Keep the normal
 // short body in the page query. Never put a large body in an SQLite result
 // register merely to truncate it in Rust. Do not parse a partial HTML document.
@@ -13,11 +18,11 @@ const LIMIT: usize = 8192;
 
 impl Statement<'_> {
     pub(super) fn maildir_preview(&self, id: i64) -> Option<String> {
-        if unsafe { sqlite3_column_type(self.raw, 10) } != 1 { return None; }
-        let kind = unsafe { sqlite3_column_int64(self.raw, 10) };
+        if unsafe { sqlite3_column_type(self.raw, 9) } != 1 { return None; }
+        let kind = unsafe { sqlite3_column_int64(self.raw, 9) };
         let prefix;
         let bytes = match kind {
-            0 | 1 => self.bytes(11).ok()?,
+            0 | 1 => self.bytes(10).ok()?,
             2 => {
                 // The page statement is still on this row. Borrow its live DB
                 // handle to read only this prefix, even for a 1 MiB body.

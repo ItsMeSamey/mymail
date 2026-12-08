@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mailstore
 
+import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType
 import android.database.MatrixCursor
 import android.os.Bundle
 import android.os.Looper
@@ -136,7 +137,7 @@ class SelectedProjectionBackTest : LegacyMailRobolectricTest() {
                 fields[LocalStore.MSG_INDEX_FOLDER_ID] = reference.folderId
                 fields[LocalStore.MSG_INDEX_MESSAGE_PART_ID] = 54L
                 fields[LocalStore.MSG_INDEX_MIME_TYPE] = "text/html"
-                fields[LocalStore.MSG_INDEX_PREVIEW_TYPE] = DatabasePreviewType.NONE.databaseValue
+                fields[LocalStore.MSG_INDEX_PREVIEW_TYPE] = PreviewType.NONE.databaseValue
                 cursor.addRow(fields)
                 check(cursor.moveToFirst())
                 local.populateFromGetMessageCursor(cursor)

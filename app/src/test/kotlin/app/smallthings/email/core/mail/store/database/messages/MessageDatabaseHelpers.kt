@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.storage.messages
 
+import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType
 import android.content.ContentValues
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.core.preference.GeneralSettings
@@ -9,7 +10,6 @@ import app.smallthings.email.compat.core.android.common.database.getIntOrNull
 import app.smallthings.email.compat.core.android.common.database.getLongOrNull
 import app.smallthings.email.compat.core.android.common.database.getStringOrNull
 import app.smallthings.email.compat.core.android.common.database.map
-import app.smallthings.email.legacy.mailstore.DatabasePreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.storage.LegacyMailSchemaDefinitionFactory
 import java.io.File
@@ -71,7 +71,7 @@ fun SQLiteDatabase.createMessage(
     attachmentCount: Int = 0,
     internalDate: Long = 0L,
     messageIdHeader: String? = null,
-    previewType: DatabasePreviewType = DatabasePreviewType.NONE,
+    previewType: PreviewType = PreviewType.NONE,
     preview: String = "",
     mimeType: String = "text/plain",
     normalizedSubjectHash: Long = 0L,

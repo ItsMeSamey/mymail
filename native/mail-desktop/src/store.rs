@@ -210,15 +210,15 @@ impl Statement<'_> {
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
         };
-        let author = if mirror.is_some() { self.author_at(8)? } else { None };
+        let author = if mirror.is_some() { self.author_at(7)? } else { None };
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
-        let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, self.bytes(5)?, date, flag(6), flag(7));
+        let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, date, flag(5), flag(6));
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
         if mirror == Some(crate::sync::AuthorMirror::Maildir) {
             meta.preview = self.maildir_preview(id).unwrap_or_default();
         }
         if self._store.2 & PACKED_TO != 0 {
-            meta.recipients = store_headers::inbox_recipients(self.bytes(8)?);
+            meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
         }
         Ok((key, MessageRow(id, subject, meta)))
     }
@@ -478,12 +478,12 @@ impl Store {
         sql.push_str("SELECT m.id,CASE typeof(m.subject) WHEN 'text' THEN
             CAST(substr(CAST(m.subject AS BLOB),1,4096) AS TEXT)
             ELSE substr(m.subject,1,1024) END,m.date");
-        for (bit, expression) in [
-            (1, ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"), (2,",substr(m.preview,1,256)"),
-            (4,",substr(m.preview_type,1,32)"), (8,",m.read"), (16,",m.flagged"),
-        ] {
-            sql.push_str(if self.2 & bit != 0 { expression } else { ",NULL" });
-        }
+        sql.push_str(if self.2 & 1 != 0 {
+            ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"
+        } else { ",NULL" });
+        sql.push_str(if self.2 & 6 == 6 { store_preview::STORED } else { ",NULL" });
+        sql.push_str(if self.2 & 8 != 0 { ",m.read" } else { ",NULL" });
+        sql.push_str(if self.2 & 16 != 0 { ",m.flagged" } else { ",NULL" });
         if self.2 & PACKED_TO != 0 {
             // The uncorrelated folder lookup is constant for the selected page. Folder names and
             // remote mirror display strings are not evidence that these are outgoing messages.

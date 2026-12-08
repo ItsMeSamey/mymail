@@ -145,7 +145,6 @@ impl RowMeta {
         mirror: bool,
         sender: &[u8],
         preview: &[u8],
-        preview_type: &[u8],
         timestamp_ms: Option<i64>,
         read: Option<bool>,
         starred: Option<bool>,
@@ -161,7 +160,7 @@ impl RowMeta {
             packed_participant(first)
         };
         if sender.is_empty() { sender.clone_from(&address); }
-        let preview = if preview_type == b"text" { list_title(preview) } else { String::new() };
+        let preview = list_title(preview);
         Self { sender, address, recipients: None, timestamp_ms, read, starred, preview }
     }
 }
@@ -265,7 +264,6 @@ mod tests {
         let meta = RowMeta::from_source(false,
             b"\"one,two\"@example.org;\x01Team, \"East\";\r\nOffice,\x01other@example.org;\x01Other",
             "One\u{2028}line".as_bytes(),
-            b"text",
             Some(0),
             Some(false),
             Some(true),
@@ -284,7 +282,7 @@ mod tests {
             "Single <single@example.org>",
             "a@example.org",
         ] {
-            let meta = RowMeta::from_source(true, from.as_bytes(), b"", b"", None, None, None);
+            let meta = RowMeta::from_source(true, from.as_bytes(), b"", None, None, None);
             assert_eq!(meta.sender, from);
             assert!(meta.address.is_empty());
         }
@@ -293,7 +291,7 @@ mod tests {
     #[test]
     fn incomplete_or_nonpacked_table_text_never_invents_a_first_sender() {
         for data in [b"name <first@example.org>, other@example.org".as_slice(), b"apparent@example.org\0hidden"] {
-            assert!(RowMeta::from_source(false, data, b"", b"", None,None,None).address.is_empty());
+            assert!(RowMeta::from_source(false, data, b"", None,None,None).address.is_empty());
         }
     }
 
@@ -303,16 +301,9 @@ mod tests {
             b"a@example.org,\x01other@example.org;\x01Other".as_slice(),
             b"a@example.org;\x01wrong@example.org",
         ] {
-            let meta = RowMeta::from_source(false, from, b"", b"none", None, None, None);
+            let meta = RowMeta::from_source(false, from, b"", None, None, None);
             assert_eq!(meta.sender, "a@example.org");
             assert_eq!(meta.address, meta.sender);
-        }
-    }
-
-    #[test]
-    fn non_text_types_never_expose_stale_previews() {
-        for kind in [b"none".as_slice(), b"encrypted", b"error", b"unknown", b""] {
-            assert_eq!(RowMeta::from_source(false, b"", b"stale", kind, None, None, None), RowMeta::default());
         }
     }
 }

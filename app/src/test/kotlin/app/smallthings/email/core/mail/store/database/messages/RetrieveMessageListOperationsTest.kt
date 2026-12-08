@@ -10,7 +10,6 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.Address
-import app.smallthings.email.legacy.mailstore.DatabasePreviewType
 import app.smallthings.email.legacy.storage.RobolectricTest
 import app.smallthings.email.legacy.logging.Log
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -33,6 +32,30 @@ class RetrieveMessageListOperationsTest : RobolectricTest() {
     @After
     fun tearDown() {
         sqliteDatabase.close()
+    }
+
+    @Test
+    fun `a missing or unrecognized snippet never drops the message row`() {
+        val folder = sqliteDatabase.createFolder()
+        val id = sqliteDatabase.createMessage(folder, uid = "synthetic", preview = "stale text")
+        sqliteDatabase.createThread(id)
+        for ((stored, text, expected) in listOf<Triple<Any?, Any?, PreviewType>>(
+            Triple(null, "stale text", PreviewType.ERROR),
+            Triple(byteArrayOf(116, 101, 120, 116), "stale text", PreviewType.ERROR),
+            Triple("text", byteArrayOf(65), PreviewType.ERROR),
+            Triple("future", "stale text", PreviewType.ERROR),
+            Triple("TEXT", "stale text", PreviewType.ERROR),
+            Triple("encrypted", "stale text", PreviewType.ENCRYPTED),
+            Triple("none", "stale text", PreviewType.NONE),
+            Triple("text", null, PreviewType.ERROR),
+            Triple("text", "", PreviewType.TEXT),
+        )) {
+            sqliteDatabase.execSQL("UPDATE messages SET preview_type=?,preview=? WHERE id=?", arrayOf(stored, text, id))
+            val read = getMessagesFromFolder(folder) { row -> row.id to row.preview }.single()
+            assertThat(read.first).isEqualTo(id)
+            assertThat(read.second.previewType).isEqualTo(expected)
+            assertThat(read.second.isPreviewTextAvailable).isEqualTo(expected == PreviewType.TEXT)
+        }
     }
 
     @Test
@@ -86,7 +109,7 @@ class RetrieveMessageListOperationsTest : RobolectricTest() {
             ccList = Address.pack(Address.parse("cc1@domain.example, cc2@domain.example")),
             attachmentCount = 1,
             internalDate = 456L,
-            previewType = DatabasePreviewType.TEXT,
+            previewType = PreviewType.TEXT,
             preview = "preview",
             read = true,
             flagged = true,
@@ -203,7 +226,7 @@ class RetrieveMessageListOperationsTest : RobolectricTest() {
             ccList = Address.pack(Address.parse("cc1@domain.example, cc2@domain.example")),
             attachmentCount = 1,
             internalDate = 456L,
-            previewType = DatabasePreviewType.TEXT,
+            previewType = PreviewType.TEXT,
             preview = "preview",
             read = true,
             flagged = true,

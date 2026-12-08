@@ -8,7 +8,7 @@ import app.smallthings.email.compat.legacy.message.extractors.PreviewResult
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FolderType
 import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
-import app.smallthings.email.legacy.mailstore.DatabasePreviewType
+import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.feature.search.sql.SqlWhereClause
 
@@ -229,11 +229,16 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
         get() = cursor.getString(8)
     override val preview: PreviewResult
         get() {
-            return when (DatabasePreviewType.fromDatabaseValue(cursor.getString(9))) {
-                DatabasePreviewType.NONE -> PreviewResult.none()
-                DatabasePreviewType.TEXT -> PreviewResult.text(cursor.getString(10))
-                DatabasePreviewType.ENCRYPTED -> PreviewResult.encrypted()
-                DatabasePreviewType.ERROR -> PreviewResult.error()
+            if (cursor.getType(9) != Cursor.FIELD_TYPE_STRING) return PreviewResult.error()
+            return when (PreviewType.fromDatabaseValue(cursor.getString(9))) {
+                PreviewType.NONE -> PreviewResult.none()
+                PreviewType.TEXT -> if (cursor.getType(10) == Cursor.FIELD_TYPE_STRING) {
+                    PreviewResult.text(cursor.getString(10))
+                } else {
+                    PreviewResult.error()
+                }
+                PreviewType.ENCRYPTED -> PreviewResult.encrypted()
+                PreviewType.ERROR -> PreviewResult.error()
             }
         }
     override val isRead: Boolean
