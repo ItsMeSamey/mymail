@@ -3,6 +3,7 @@ package app.smallthings.email.app.common.account
 import android.content.Context
 import androidx.annotation.VisibleForTesting
 import app.smallthings.email.compat.feature.account.common.domain.entity.Account
+import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderSettings
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract
@@ -10,7 +11,6 @@ import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalCo
 import app.smallthings.email.compat.legacy.mailstore.domain.GetFolderIdsForTypeUseCase
 import app.smallthings.email.compat.legacy.mailstore.domain.SetPushForFolderUseCase
 import app.smallthings.email.legacy.Core
-import app.smallthings.email.legacy.account.DeletePolicyProvider
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.FolderType
@@ -55,7 +55,6 @@ internal class AccountCreator(
     private val context: Context,
     private val messagingController: MessagingController,
     private val backendManager: BackendManager,
-    private val deletePolicyProvider: DeletePolicyProvider,
     private val avatarMonogramCreator: AvatarMonogramCreator,
     private val accountDefaultsProvider: AccountDefaultsProvider,
     private val featureFlagProvider: FeatureFlagProvider,
@@ -123,11 +122,11 @@ internal class AccountCreator(
     }
 
     private suspend fun create(account: Account): AccountId {
-        val newAccount = createLegacyAccount(account)
-        val accountWithDeletePolicy = newAccount.copy(
-            deletePolicy = deletePolicyProvider.getDeletePolicy(newAccount.incomingServerSettings.type),
-        )
-        val preparedAccount = localFoldersCreator.prepareNewAccount(accountWithDeletePolicy)
+        val incomingProtocol = account.incomingServerSettings.type
+        if (incomingProtocol != "demo" && IncomingProtocolType.fromNameOrNull(incomingProtocol) == null) {
+            throw AssertionError("Unhandled case: $incomingProtocol")
+        }
+        val preparedAccount = localFoldersCreator.prepareNewAccount(createLegacyAccount(account))
         val configuredAccount = account.specialFolderSettings?.let { preparedAccount.setSpecialFolders(it) }
             ?: preparedAccount
         accountManager.createSync(configuredAccount.copy(isFinishedSetup = true))

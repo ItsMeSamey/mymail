@@ -8,9 +8,9 @@ import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isGreaterThan
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
 import app.smallthings.email.legacy.CoreResourceProvider
-import app.smallthings.email.legacy.account.DeletePolicyProvider
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
 import app.smallthings.email.legacy.controller.MessagingController
@@ -31,6 +31,7 @@ import app.smallthings.email.core.android.account.AccountDefaultsProvider.Compan
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
@@ -39,6 +40,7 @@ import org.mockito.kotlin.doAnswer
 import org.mockito.kotlin.doReturn
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoInteractions
 import org.mockito.kotlin.whenever
 
 class AccountCreatorTest {
@@ -64,9 +66,6 @@ class AccountCreatorTest {
         context = mock(),
         messagingController = mock<MessagingController>(),
         backendManager = backendManager,
-        deletePolicyProvider = mock<DeletePolicyProvider> {
-            on { getDeletePolicy(any()) } doReturn DeletePolicy.NEVER
-        },
         avatarMonogramCreator = { _, _ -> "AB" },
         accountDefaultsProvider = accountDefaultsProvider,
         featureFlagProvider = { FeatureFlagResult.Disabled },
@@ -194,6 +193,39 @@ class AccountCreatorTest {
     }
 
     @Test
+    fun `setup persists the canonical delete policy for each supported incoming protocol`() = runTest {
+        whenever(localFoldersCreator.prepareNewAccount(any())).thenAnswer {
+            it.getArgument<LegacyAccount>(0).also { prepared ->
+                assertThat(prepared.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
+            }
+        }
+
+        for (protocol in listOf(Protocols.IMAP, Protocols.POP3, "demo")) {
+            val account = setupAccount(protocol)
+            whenever(backendManager.getBackend(account.id)).thenReturn(backend)
+
+            assertThat(testSubject.createAccount(account)).isEqualTo(AccountCreatorResult.Success(account.id))
+            val saved = requireNotNull(accountManager.findById(account.id))
+            assertThat(saved.incomingServerSettings.type).isEqualTo(protocol)
+            assertThat(saved.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
+        }
+    }
+
+    @Test
+    fun `setup rejects unsupported incoming protocols before preparing folders or persisting an account`() = runTest {
+        for (protocol in listOf(Protocols.SMTP, "unsupported")) {
+            val account = setupAccount(protocol)
+
+            val failure = runCatching { testSubject.createAccount(account) }.exceptionOrNull()
+
+            assertThat(failure).isInstanceOf<AssertionError>()
+            assertThat(failure?.message).isEqualTo("Unhandled case: $protocol")
+            assertThat(accountManager.findById(account.id)).isNull()
+        }
+        verifyNoInteractions(localFoldersCreator, backendManager)
+    }
+
+    @Test
     fun `local folder failure does not publish unfinished account and setup can retry`() = runTest {
         ensureLogger()
         val firstAttempt = setupAccount()
@@ -232,10 +264,10 @@ class AccountCreatorTest {
         assertThat(requireNotNull(accountManager.findById(account.id)).sentFolderId).isEqualTo(43L)
     }
 
-    private fun setupAccount() = Account(
+    private fun setupAccount(incomingProtocol: String = Protocols.IMAP) = Account(
         id = AccountIdFactory.create(),
         emailAddress = "setup@example.invalid",
-        incomingServerSettings = createServerSettings("imap"),
+        incomingServerSettings = createServerSettings(incomingProtocol),
         outgoingServerSettings = createServerSettings("smtp"),
         authorizationState = null,
         specialFolderSettings = null,

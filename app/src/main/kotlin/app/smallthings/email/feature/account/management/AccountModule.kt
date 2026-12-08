@@ -34,6 +34,4 @@ val newAccountModule = module {
             messagingController = get(),
         )
     }
-
-    factory<DeletePolicyProvider> { DefaultDeletePolicyProvider() }
 }

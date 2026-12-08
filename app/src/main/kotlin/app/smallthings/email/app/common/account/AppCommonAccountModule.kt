@@ -122,7 +122,6 @@ internal val appCommonAccountModule = module {
             context = androidApplication(),
             messagingController = get(),
             backendManager = get(),
-            deletePolicyProvider = get(),
             avatarMonogramCreator = get(),
             accountDefaultsProvider = get(),
             featureFlagProvider = get(),
