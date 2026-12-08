@@ -19,10 +19,12 @@ package app.smallthings.email.legacy.mail.helper;
 
 import java.util.ArrayList;
 
+import app.smallthings.email.legacy.mail.Address;
+
 /** Tokenizes a user-entered address list, tolerating incomplete mailbox syntax. */
 public class Rfc822Tokenizer {
-    public static Rfc822Token[] tokenize(CharSequence text) {
-        ArrayList<Rfc822Token> out = new ArrayList<>();
+    public static Address[] tokenize(CharSequence text) {
+        ArrayList<Address> out = new ArrayList<>();
         StringBuilder name = new StringBuilder();
         StringBuilder address = new StringBuilder();
 
@@ -42,9 +44,9 @@ public class Rfc822Tokenizer {
                 crunch(name);
 
                 if (address.length() > 0) {
-                    out.add(new Rfc822Token(name.toString(), address.toString()));
+                    out.add(new Address(address.toString(), name.toString(), false));
                 } else if (name.length() > 0) {
-                    out.add(new Rfc822Token(null, name.toString()));
+                    out.add(new Address(name.toString(), null, false));
                 }
 
                 name.setLength(0);
@@ -113,11 +115,11 @@ public class Rfc822Tokenizer {
         crunch(name);
 
         if (address.length() > 0) {
-            out.add(new Rfc822Token(name.toString(), address.toString()));
+            out.add(new Address(address.toString(), name.toString(), false));
         } else if (name.length() > 0) {
-            out.add(new Rfc822Token(null, name.toString()));
+            out.add(new Address(name.toString(), null, false));
         }
-        return out.toArray(new Rfc822Token[out.size()]);
+        return out.toArray(new Address[out.size()]);
     }
 
     private static void crunch(StringBuilder sb) {

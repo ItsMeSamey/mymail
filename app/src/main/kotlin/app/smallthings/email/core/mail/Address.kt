@@ -30,13 +30,10 @@ class Address @JvmOverloads constructor(
 
     init {
         if (parse) {
-            val tokens = Rfc822Tokenizer.tokenize(address)
-            if (tokens.isNotEmpty()) {
-                val token = tokens[0]
-                this.address = requireNotNull(token.address) {
-                    "token.getAddress()"
-                }
-                val name = token.name
+            val parsed = Rfc822Tokenizer.tokenize(address).firstOrNull()
+            if (parsed != null) {
+                this.address = parsed.address
+                val name = parsed.personal
                 this.personal = if (name.isNullOrEmpty()) {
                     /*
                      * Don't use the "personal" argument if "address" is of the form:
@@ -131,10 +128,8 @@ class Address @JvmOverloads constructor(
         fun parseUnencoded(addressList: String?): Array<Address> {
             if (isEmpty(addressList)) return EMPTY_ADDRESS_ARRAY
 
-            val tokens = Rfc822Tokenizer.tokenize(addressList)
-            return tokens
-                .filterNot { it.address.isNullOrBlank() }
-                .map { Address(requireNotNull(it.address), it.name, false) }
+            return Rfc822Tokenizer.tokenize(addressList)
+                .filterNot { it.address.isBlank() }
                 .toTypedArray()
         }
 
