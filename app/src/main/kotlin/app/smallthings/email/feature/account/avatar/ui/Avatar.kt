@@ -20,7 +20,6 @@ import android.widget.FrameLayout
 import android.widget.ImageView
 import android.widget.TextView
 import androidx.core.graphics.ColorUtils
-import androidx.core.graphics.PathParser
 import com.bumptech.glide.Glide
 import com.bumptech.glide.RequestManager
 import kotlin.math.roundToInt
@@ -29,12 +28,10 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.avatar.Avatar
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIconCatalog
 import app.smallthings.email.feature.account.avatar.DefaultAvatarIcons
-import app.smallthings.email.feature.account.avatar.AvatarPathDrawable
 import org.smallthingz.ui.NativeSemanticPalette
 
 /**
- * Optional host palette for an avatar embedded in a reskinned surface.
- * The account color still supplies the monogram, outline and selection marker.
+ * Host surface and icon tint used to paint an account avatar.
  */
 data class AvatarColors(
     val monogramSurface: Int,
@@ -58,23 +55,9 @@ internal fun NativeAvatarView.bindChoice(
     ))
 }
 
-/** Creates a native avatar. Retain the result and call [NativeAvatarView.bind] for state changes. */
-@Suppress("FunctionNaming")
-fun Avatar(
-    context: Context,
-    avatar: Avatar,
-    color: Int,
-    size: AvatarSize,
-    onClick: (() -> Unit)? = null,
-    selected: Boolean = false,
-    colors: AvatarColors? = null,
-): NativeAvatarView = NativeAvatarView(context).apply {
-    bind(avatar, color, size, onClick, selected, colors)
-}
-
 /**
  * Retained avatar with the original 48/64dp geometry, 2dp border, monogram
- * typography, icon paths and selection marker. Rebinding preserves the root,
+ * typography and icon paths. Rebinding preserves the root,
  * focused click target and compatible content views.
  */
 class NativeAvatarView private constructor(
@@ -87,7 +70,6 @@ class NativeAvatarView private constructor(
     private val circle = AvatarCircle(context, density * 2f, clipContent = choicePresentation)
     private var contentView: View? = null
     private var clickAction: (() -> Unit)? = null
-    private var selectionBadge: AvatarSelectionBadge? = null
 
     init {
         circle.setOnClickListener { clickAction?.invoke() }
@@ -98,9 +80,8 @@ class NativeAvatarView private constructor(
         avatar: Avatar,
         color: Int,
         size: AvatarSize,
+        colors: AvatarColors,
         onClick: (() -> Unit)? = null,
-        selected: Boolean = false,
-        colors: AvatarColors? = null,
     ) {
         val large = size == AvatarSize.LARGE
         val compact = size == AvatarSize.COMPACT
@@ -109,16 +90,7 @@ class NativeAvatarView private constructor(
             AvatarSize.MEDIUM -> 48f
             AvatarSize.LARGE -> 64f
         })
-        val surfaceColor: Int
-        val preferredIconTint: Int
-        if (colors == null) {
-            val palette = context.nativeSemanticPalette()
-            surfaceColor = palette.surfaceContainerHigh
-            preferredIconTint = palette.onSecondary
-        } else {
-            surfaceColor = colors.monogramSurface
-            preferredIconTint = colors.iconTint
-        }
+        val surfaceColor = colors.monogramSurface
         val backgroundColor = if (avatar is Avatar.Monogram) {
             ColorUtils.compositeColors(
                 ColorUtils.setAlphaComponent(color, 51),
@@ -127,11 +99,6 @@ class NativeAvatarView private constructor(
         } else {
             color
         }
-        val iconTint = if (colors != null) preferredIconTint else accountAvatarIconTint(
-            accountColor = backgroundColor,
-            surfaceColor = surfaceColor,
-            preferredColor = preferredIconTint,
-        )
         val ownLayout = layoutParams
         if (ownLayout == null) {
             layoutParams = LayoutParams(diameter, diameter)
@@ -145,7 +112,6 @@ class NativeAvatarView private constructor(
         circle.isClickable = onClick != null
         circle.isFocusable = onClick != null
         circle.bind(color, backgroundColor, onClick != null, density * if (compact) 1f else 2f)
-        isSelected = selected
 
         when (avatar) {
             is Avatar.Monogram -> {
@@ -171,7 +137,7 @@ class NativeAvatarView private constructor(
                 val iconView = contentView as? AvatarGlyphView ?: AvatarGlyphView(context, ::iconDrawable).also {
                     replaceContent(it, diameter)
                 }
-                iconView.bind(avatar.name, iconTint)
+                iconView.bind(avatar.name, colors.iconTint)
                 val iconSize = dp(when (size) {
                     AvatarSize.COMPACT -> 16f
                     AvatarSize.MEDIUM -> 32f
@@ -188,17 +154,10 @@ class NativeAvatarView private constructor(
                     AvatarSize.MEDIUM -> 8f
                     AvatarSize.LARGE -> 16f
                 }
-                imageView.bind(avatar.uri, diameter, iconTint, dp(inset))
+                imageView.bind(avatar.uri, diameter, colors.iconTint, dp(inset))
                 imageView.resize(diameter, diameter)
             }
         }
-
-        if (selected && selectionBadge == null) {
-            val badge = AvatarSelectionBadge(context, density)
-            selectionBadge = badge
-            addView(badge, LayoutParams(dp(16f), dp(16f), Gravity.TOP or Gravity.START))
-        }
-        selectionBadge?.bind(color, backgroundColor, selected)
     }
 
     private fun replaceContent(view: View, diameter: Int) {
@@ -216,31 +175,6 @@ class NativeAvatarView private constructor(
 
     companion object {
         internal fun forChoice(context: Context): NativeAvatarView = NativeAvatarView(context, choicePresentation = true)
-    }
-}
-
-private class AvatarSelectionBadge(context: Context, density: Float) : FrameLayout(context) {
-    private val fill = GradientDrawable().apply { shape = GradientDrawable.OVAL }
-    private val check = ImageView(context).apply {
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        scaleType = ImageView.ScaleType.FIT_CENTER
-        setImageDrawable(AvatarPathDrawable(requireNotNull(PathParser.createPathFromPathData(
-            "M9,16.17L4.83,12l-1.42,1.41L9,19L21,7l-1.41,-1.41z",
-        )), density))
-    }
-
-    init {
-        background = fill
-        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-        visibility = View.GONE
-        val checkSize = (13.5f * density).roundToInt()
-        addView(check, LayoutParams(checkSize, checkSize, Gravity.CENTER))
-    }
-
-    fun bind(color: Int, checkColor: Int, selected: Boolean) {
-        fill.setColor(color)
-        check.drawable.setTint(checkColor)
-        visibility = if (selected) View.VISIBLE else View.GONE
     }
 }
 

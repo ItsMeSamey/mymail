@@ -7,6 +7,8 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
+import android.widget.ImageView
+import android.widget.TextView
 import androidx.core.view.ViewCompat
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.android.R
@@ -206,6 +208,10 @@ class HomeDropdownWindowTest {
                     .single { it.isSelected }
                 val avatar = (0 until selected.childCount).map(selected::getChildAt).filterIsInstance<NativeAvatarView>().single()
                 assertThat(avatar.width > 0 && selected.width > anchor.width).isTrue()
+                val circle = avatar.getChildAt(0) as ViewGroup
+                assertThat(avatar.childCount).isEqualTo(1)
+                assertThat(circle.getChildAt(0) is ImageView).isTrue()
+                assertThat(avatar.importantForAccessibility).isEqualTo(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS)
                 val mark = selected.getChildAt(selected.childCount - 1)
                 assertThat(mark.visibility).isEqualTo(View.GONE)
                 assertThat(mark.measuredWidth).isEqualTo(0)
@@ -214,9 +220,15 @@ class HomeDropdownWindowTest {
                 recordHomeDropdownFrame(activity.window.decorView, "home-account-default-360dp")
                 browse()
                 assertThat(events.isEmpty()).isTrue()
-                state = state.copy(accounts = persistentListOf(first.copy(unreadMessageCount = 9), second))
+                val refreshed = first.copy(avatar = Avatar.Monogram(firstId, "P"), unreadMessageCount = 9)
+                state = state.copy(accounts = persistentListOf(refreshed, second))
                 menu.bind(state)
                 assertThat(avatar.parent).isSameAs(selected)
+                assertThat(avatar.childCount).isEqualTo(1)
+                assertThat(avatar.getChildAt(0)).isSameAs(circle)
+                assertThat(circle.childCount).isEqualTo(1)
+                assertThat((circle.getChildAt(0) as TextView).text.toString()).isEqualTo("P")
+                assertThat(mark.visibility).isEqualTo(View.GONE)
                 assertThat(ViewCompat.getStateDescription(selected)).isEqualTo("9 unread, 2 starred")
                 activity.onBackPressedDispatcher.onBackPressed()
                 assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAccountClick(second)))

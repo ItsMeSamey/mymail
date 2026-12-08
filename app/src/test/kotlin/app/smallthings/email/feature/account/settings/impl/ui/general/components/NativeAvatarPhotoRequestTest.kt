@@ -12,7 +12,6 @@ import android.graphics.drawable.RippleDrawable
 import android.net.Uri
 import android.os.Looper
 import android.view.ContextThemeWrapper
-import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
@@ -184,60 +183,6 @@ internal class NativeAvatarPhotoRequestTest {
             assertTrue(circle.isFocusable)
             circle.performClick()
             assertEquals(listOf(1, 2), clicks)
-        } finally {
-            controller.pause().stop().destroy()
-        }
-    }
-
-    @Test
-    fun selectionBadgeIsCreatedOnFirstSelectionAndRetainsItsGlyphAcrossRebinding() {
-        val controller = Robolectric.buildActivity(ComponentActivity::class.java).setup()
-        try {
-            val activity = controller.get()
-            val avatar = NativeAvatarView(activity)
-            val monogram = Avatar.Monogram(AccountIdFactory.create(), "QA")
-            val density = activity.resources.displayMetrics.density
-            fun dp(value: Float) = (density * value).roundToInt()
-            fun bind(color: Int, selected: Boolean) {
-                avatar.bind(monogram, color, AvatarSize.LARGE, selected = selected, colors = AvatarColors(Color.WHITE, Color.BLACK))
-                val size = dp(64f)
-                val exact = View.MeasureSpec.makeMeasureSpec(size, View.MeasureSpec.EXACTLY)
-                avatar.measure(exact, exact)
-                avatar.layout(0, 0, size, size)
-            }
-
-            activity.setContentView(FrameLayout(activity).apply { addView(avatar) })
-            controller.visible()
-            bind(Color.RED, selected = false)
-            assertEquals(1, avatar.childCount)
-            val circle = avatar.getChildAt(0)
-
-            bind(Color.BLUE, selected = true)
-            assertEquals(2, avatar.childCount)
-            val badge = avatar.getChildAt(1) as FrameLayout
-            val check = badge.getChildAt(0)
-            fun assertMarker(color: Int) {
-                assertSame(circle, avatar.getChildAt(0))
-                assertSame(badge, avatar.getChildAt(1))
-                assertSame(check, badge.getChildAt(0))
-                assertEquals(View.VISIBLE, badge.visibility)
-                assertEquals(color, (badge.background as GradientDrawable).color?.defaultColor)
-                val expected = ColorUtils.compositeColors(ColorUtils.setAlphaComponent(color, 51), Color.WHITE)
-                assertTrue(expected in imagePixels(check))
-            }
-            assertMarker(Color.BLUE)
-            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, badge.importantForAccessibility)
-            assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO, check.importantForAccessibility)
-            assertEquals(dp(16f) to dp(16f), badge.width to badge.height)
-            assertEquals(dp(13.5f) to dp(13.5f), check.width to check.height)
-            assertEquals(Gravity.TOP or Gravity.START, (badge.layoutParams as FrameLayout.LayoutParams).gravity)
-            assertEquals(Gravity.CENTER, (check.layoutParams as FrameLayout.LayoutParams).gravity)
-
-            bind(Color.GREEN, selected = false)
-            assertSame(badge, avatar.getChildAt(1))
-            assertEquals(View.GONE, badge.visibility)
-            bind(Color.RED, selected = true)
-            assertMarker(Color.RED)
         } finally {
             controller.pause().stop().destroy()
         }
