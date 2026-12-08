@@ -379,7 +379,7 @@ fn arguments(mut args: impl Iterator<Item = OsString>) -> Result<(Option<PathBuf
                 },
                 Some("--compose") => Action::Compose(draft::DraftFields::default()),
                 Some(link) if link.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:")) =>
-                    Action::Compose(draft::mailto::fields(link)?),
+                    Action::Compose(draft::mailto::parse(link)?),
                 Some("--help" | "-h") => Action::Help,
                 Some("--version") => Action::Version,
                 _ => return Err("Unknown option. Use email --help.".into()),
@@ -479,6 +479,18 @@ mod cli_tests {
             &["mailto:a?subject=one%0Atwo"]] {
             assert!(parse(args).is_err());
         }
+    }
+
+    #[test]
+    fn threaded_link_launches_the_existing_editor_without_turning_the_id_into_visible_text() {
+        let (_, Action::Compose(fields)) = arguments(
+            ["mailto:a@example.invalid?subject=Review&in-reply-to=%3Ca%40b%3E%3Cz%40t%3E".into()].into_iter()
+        ).unwrap() else { panic!("expected a compose launch") };
+        let mut session = draft::DraftSession::unsaved(fields);
+        session.set(draft::Field::Body,"notes".into());
+        assert_eq!(session.fields().subject, "Review");
+        assert_eq!(session.fields().in_reply_to.as_ref().unwrap().as_str(), "<a@b>");
+        assert!(session.key().is_none());
     }
 
     #[test]

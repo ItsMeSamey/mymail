@@ -1,6 +1,6 @@
 //! Local, unsent desktop drafts. The viewed mailbox is never writable here.
 mod file_identity;
-pub(crate) mod mailto;
+pub(crate) use mail_backend::draft::mailto;
 mod model;
 mod recipients;
 mod store;

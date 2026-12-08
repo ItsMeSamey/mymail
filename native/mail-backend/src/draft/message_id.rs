@@ -1,5 +1,23 @@
 //! Strict compose-link IDs: unlike the received-message threading scanner,
 //! an invalid tail invalidates the whole header. Return a slice into the input.
+use alloc::string::String;
+
+/// A single canonical message identifier, never an arbitrary header line.
+#[derive(Clone, PartialEq, Eq)]
+pub struct ReplyId(String);
+
+impl ReplyId {
+    pub(super) fn from_header(header: &str) -> Option<Self> {
+        first_in_list(header).map(|id| Self(String::from(id)))
+    }
+
+    pub fn from_stored(id: String) -> Option<Self> {
+        (first_in_list(&id) == Some(id.as_str())).then_some(Self(id))
+    }
+
+    pub fn as_str(&self) -> &str { &self.0 }
+}
+
 fn atext(b: u8) -> bool {
     b.is_ascii_alphanumeric() || b"!#$%&'*+-/=?^_`{|}~".contains(&b)
 }
@@ -78,6 +96,14 @@ mod tests {
             "(\\\n)<x@y>", "(unterminated<x@y>", "<x(comment)@y>", "<\"x\"@y>"] {
             assert_eq!(first_in_list(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn persisted_target_must_be_exactly_one_canonical_identifier() {
+        for bad in ["", " <x@y>", "<x@y> ", "<x@y><z@t>", "(hidden)<x@y>", "<x@y>\0"] {
+            assert!(ReplyId::from_stored(String::from(bad)).is_none());
+        }
+        assert_eq!(ReplyId::from_stored(String::from("<x@[]>")).unwrap().as_str(), "<x@[]>");
     }
 
     #[test]

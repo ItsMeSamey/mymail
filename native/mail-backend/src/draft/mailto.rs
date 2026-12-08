@@ -1,5 +1,5 @@
 //! Decode a compose link into its editable fields before the host chooses how to open it.
-use super::{message_id::first_in_list, DraftFields};
+use super::{DraftFields, ReplyId};
 use alloc::{borrow::Cow, string::String, vec::Vec};
 
 const INVALID: &str = "Invalid mailto link.";
@@ -35,13 +35,7 @@ fn one_line(raw: &str) -> Result<Cow<'_, str>, &'static str> {
     Ok(text)
 }
 
-/// A validated threading target is separate from editable message fields.
-pub struct Mailto {
-    pub fields: DraftFields,
-    pub in_reply_to: Option<String>,
-}
-
-pub fn parse(link: &str) -> Result<Mailto, &'static str> {
+pub fn parse(link: &str) -> Result<DraftFields, &'static str> {
     let (scheme, rest) = link.split_once(':').ok_or(INVALID)?;
     if !scheme.eq_ignore_ascii_case("mailto") || rest.starts_with("//") || link.contains(char::is_control) {
         return Err(INVALID);
@@ -51,7 +45,6 @@ pub fn parse(link: &str) -> Result<Mailto, &'static str> {
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let mut result = DraftFields { to: one_line(path)?.into_owned(), ..DraftFields::default() };
     let (mut subject, mut body) = (false, false);
-    let mut in_reply_to = None;
     let mut saw_thread = false;
     for pair in query.split('&') {
         let (name, raw) = pair.split_once('=').unwrap_or((pair, ""));
@@ -75,24 +68,20 @@ pub fn parse(link: &str) -> Result<Mailto, &'static str> {
         } else if name.eq_ignore_ascii_case("in-reply-to") && !saw_thread {
             saw_thread = true;
             let text = decoded(raw)?;
-            in_reply_to = first_in_list(&text).map(String::from);
-            if in_reply_to.is_none() && has_line_control(&text) { return Err(INVALID); }
+            result.in_reply_to = ReplyId::from_header(&text);
+            if result.in_reply_to.is_none() && has_line_control(&text) { return Err(INVALID); }
         }
     }
-    Ok(Mailto { fields: result, in_reply_to })
+    Ok(result)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    fn fields(link: &str) -> Result<DraftFields, &'static str> {
-        parse(link).map(|link| link.fields)
-    }
-
     #[test]
     fn new_message_preserves_all_editable_fields() {
-        let draft = fields("MAILTO:one+tag@example.invalid?to=two@example.invalid&CC=a%2Bb%40example.invalid&cc=c@example.invalid&BcC=hidden@example.invalid&%73ubject=%C3%89%26%3F&body=one%0D%0Atwo%09%2526&subject=second&body=second#ignored").unwrap();
+        let draft = parse("MAILTO:one+tag@example.invalid?to=two@example.invalid&CC=a%2Bb%40example.invalid&cc=c@example.invalid&BcC=hidden@example.invalid&%73ubject=%C3%89%26%3F&body=one%0D%0Atwo%09%2526&subject=second&body=second#ignored").unwrap();
         assert_eq!(draft.to, "one+tag@example.invalid, two@example.invalid");
         assert_eq!(draft.cc, "a+b@example.invalid, c@example.invalid");
         assert_eq!(draft.bcc, "hidden@example.invalid");
@@ -102,12 +91,12 @@ mod tests {
 
     #[test]
     fn empty_and_repeated_fields_do_not_invent_recipients_or_subjects() {
-        assert!(fields("mailto:").unwrap().is_empty());
-        let draft = fields("mailto:?cc=&cc=x@example.invalid&subject=&subject=later&attach=file&from=someone&body=a+b").unwrap();
+        assert!(parse("mailto:").unwrap().is_empty());
+        let draft = parse("mailto:?cc=&cc=x@example.invalid&subject=&subject=later&attach=file&from=someone&body=a+b").unwrap();
         assert!(draft.to.is_empty() && draft.subject.is_empty());
         assert_eq!(draft.cc, "x@example.invalid");
         assert_eq!(draft.body, "a+b");
-        let draft = fields("mailto:team%3Ftag%252B@example.invalid?subject=Review").unwrap();
+        let draft = parse("mailto:team%3Ftag%252B@example.invalid?subject=Review").unwrap();
         assert_eq!(draft.to, "team?tag%2B@example.invalid");
         assert_eq!(draft.subject, "Review");
     }
@@ -118,15 +107,15 @@ mod tests {
             "mailto:%AB", "mailto:%A", "mailto:a?body=%GG", "mailto:a?body=%00",
             "mailto:a?subject=one%0Atwo", "mailto:a%0D?cc=b", "mailto:a?to=b%00c",
             "mailto:a?cc=b%E2%80%A8c", "mailto:a?in-reply-to=one%0Atwo"] {
-            assert!(fields(link).is_err());
+            assert!(parse(link).is_err());
         }
     }
 
     #[test]
     fn keep_the_first_requested_thread_separate_from_editable_fields() {
         let link = parse("mailto:a@example.invalid?In-Reply-To=%3Cthread%40example.invalid%3E&subject=Re%3A%20test&in-reply-to=%3Cother%40example.invalid%3E").unwrap();
-        assert_eq!(link.in_reply_to.as_deref(), Some("<thread@example.invalid>"));
-        assert_eq!(link.fields.subject, "Re: test");
+        assert_eq!(link.in_reply_to.as_ref().map(ReplyId::as_str), Some("<thread@example.invalid>"));
+        assert_eq!(link.subject, "Re: test");
         assert!(parse("mailto:a?in-reply-to=").unwrap().in_reply_to.is_none());
     }
     #[test]
@@ -135,10 +124,10 @@ mod tests {
             "in-reply-to=%3Ca%40b%3Ejunk", "in-reply-to=(%3Cignored%40x%3E)"] {
             let uri = alloc::format!("mailto:a@b?{first}&In-Reply-To=%3Cmore%40x%3E&subject=review");
             let link = parse(&uri).unwrap();
-            assert_eq!(link.in_reply_to, None, "{first}");
-            assert_eq!(link.fields.subject, "review");
+            assert!(link.in_reply_to.is_none(), "{first}");
+            assert_eq!(link.subject, "review");
         }
         let uri = "mailto:?in-reply-to=(ignore%20%3Cx%40y%3E)%0D%0A%09%3Ca.b.c%40%5B%5D%3E%3Cz%40z%3E";
-        assert_eq!(parse(uri).unwrap().in_reply_to.as_deref(), Some("<a.b.c@[]>"));
+        assert_eq!(parse(uri).unwrap().in_reply_to.as_ref().map(ReplyId::as_str), Some("<a.b.c@[]>"));
     }
 }

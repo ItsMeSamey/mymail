@@ -19,7 +19,7 @@ Launch `email` to open the default local Mail profile. To select an existing per
 email --profile "/path/to/mail.db"
 ```
 
-Run `email --compose` for a new unsent draft, or pass a quoted `mailto:` link on Linux or Windows. For example, `email 'mailto:team@example.invalid?subject=Review'` pre-fills the local editor. To, Cc, Bcc, Subject and Body are editable. A link requesting an In-Reply-To message ID is declined because desktop drafts do not store threading headers yet. The Linux application menu offers **New Message** and advertises Mail as a handler for mailto links without changing your default application.
+Run `email --compose` for a new unsent draft, or pass a quoted `mailto:` link on Linux or Windows. For example, `email 'mailto:team@example.invalid?subject=Review'` pre-fills the local editor. To, Cc, Bcc, Subject and Body are editable. A valid In-Reply-To is kept when the unsent draft is edited, saved, or reopened. Existing local draft stores stay at version 1 until the first threaded save; earlier desktop versions cannot open a version 2 store. The Linux application menu offers **New Message** and advertises Mail as a handler for mailto links without changing your default application.
 
 On Linux the default database path is `$XDG_DATA_HOME/app.smallthings.email/mail.db`, falling back to `$HOME/.local/share/app.smallthings.email/mail.db`. On Windows the default is `%LOCALAPPDATA%\app.smallthings.email\mail.db`.
 

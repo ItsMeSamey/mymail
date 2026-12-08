@@ -184,7 +184,7 @@ mod tests {
         ] {
             let fields = DraftFields {
                 to: to.into(), cc: "copy@example.org".into(), bcc: "hidden@example.org".into(),
-                subject: subject.into(), body: "Unsent".into(),
+                subject: subject.into(), body: "Unsent".into(), ..Default::default()
             };
             let saved = key(19, 4);
             let session = DraftSession::resume(saved, fields.clone());

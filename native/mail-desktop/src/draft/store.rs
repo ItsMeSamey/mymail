@@ -1,6 +1,7 @@
 //! App-owned drafts live outside imported profiles and disposable mail mirrors.
 use super::{DraftFields, DraftId, DraftKey, Revision};
 use crate::sync::sqlite::{Db, Stmt};
+use mail_backend::draft::ReplyId;
 use std::{ffi::CStr, fs, io, path::Path};
 
 type Result<T> = std::result::Result<T, String>;
@@ -16,6 +17,14 @@ const TABLE: &CStr = c"CREATE TABLE drafts(
     recipients TEXT NOT NULL, cc TEXT NOT NULL, bcc TEXT NOT NULL, subject TEXT NOT NULL, body TEXT NOT NULL
 )";
 const ORDER: &CStr = c"CREATE UNIQUE INDEX drafts_changed ON drafts(profile,changed)";
+
+// Only the first save with threading metadata upgrades a registered v1 file.
+const THREADS: &CStr = c"CREATE TABLE thread_targets(
+    draft_id INTEGER PRIMARY KEY, message_id TEXT NOT NULL CHECK(typeof(message_id)='text' AND length(message_id)>0)
+)";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Schema { Plain, Threaded }
 
 pub(crate) struct DraftRecord {
     pub key: DraftKey,
@@ -40,15 +49,16 @@ fn scalar(db: &Db, sql: &CStr) -> Result<i64> {
     Ok(q.integer(0))
 }
 
-fn verified(db: &Db) -> Result<()> {
-    if scalar(db, c"PRAGMA application_id")? != 0x534d4452
-        || scalar(db, c"PRAGMA user_version")? != 1
-    {
-        return Err(UNKNOWN.into());
-    }
+fn verified(db: &Db) -> Result<Schema> {
+    if scalar(db, c"PRAGMA application_id")? != 0x534d4452 { return Err(UNKNOWN.into()); }
+    let schema = match scalar(db, c"PRAGMA user_version")? {
+        1 => Schema::Plain,
+        2 => Schema::Threaded,
+        _ => return Err(UNKNOWN.into()),
+    };
     // No unexpected triggers or views may participate in a draft operation.
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE name NOT GLOB 'sqlite_*' ORDER BY name COLLATE BINARY")?;
-    for sql in [TABLE, ORDER] {
+    for sql in [TABLE, ORDER].into_iter().chain((schema == Schema::Threaded).then_some(THREADS)) {
         if !q.row()? || !q.key_order(0, sql.to_bytes())?.is_eq() {
             return Err(UNKNOWN.into());
         }
@@ -56,7 +66,15 @@ fn verified(db: &Db) -> Result<()> {
     if q.row()? {
         return Err(UNKNOWN.into());
     }
-    Ok(())
+    Ok(schema)
+}
+
+// Version and sqlite_master must come from the same snapshot during an upgrade.
+// These are fresh connections; dropping them also rolls back on a read error.
+fn verify_open(db: &Db) -> Result<()> {
+    db.exec(c"BEGIN")?;
+    verified(db)?;
+    db.exec(c"COMMIT")
 }
 
 fn string(q: &Stmt<'_>, col: i32) -> Result<String> {
@@ -69,6 +87,13 @@ fn changed_one(db: &Db) -> Result<()> {
     } else {
         Err(CONFLICT.into())
     }
+}
+
+fn remove_thread(db: &Db, id: DraftId) -> Result<()> {
+    let q = db.prepare(c"DELETE FROM thread_targets WHERE draft_id=?")?;
+    q.bind_int(1,id.0)?;
+    q.row()?;
+    Ok(())
 }
 
 impl DraftStore {
@@ -102,7 +127,7 @@ impl DraftStore {
         }
         if !registered {
             // Never adopt or recover a database we cannot first verify read-only.
-            verified(&Db::open_readonly(path)?)?;
+            verify_open(&Db::open_readonly(path)?)?;
             match fs::hard_link(path, &receipt) {
                 Ok(()) => {
                     #[cfg(unix)]
@@ -126,7 +151,7 @@ impl DraftStore {
         // rollback. Failure is reported; unknown schemas are not repaired/reset.
         let db = Db::open(path)?;
         db.exec(c"PRAGMA trusted_schema=OFF")?;
-        verified(&db)?;
+        verify_open(&db)?;
         Ok(Self(db))
     }
 
@@ -134,14 +159,14 @@ impl DraftStore {
         &self,
         write: bool,
         profile: &[u8],
-        operation: impl FnOnce(&Db) -> Result<T>,
+        operation: impl FnOnce(&Db, Schema) -> Result<T>,
     ) -> Result<T> {
         if profile.is_empty() {
             return Err("Missing draft profile.".into());
         }
         let db = &self.0;
         db.exec(if write { c"BEGIN IMMEDIATE" } else { c"BEGIN" })?;
-        let result = verified(db).and_then(|()| operation(db)).and_then(|value| {
+        let result = verified(db).and_then(|schema| operation(db, schema)).and_then(|value| {
             db.exec(c"COMMIT")?;
             Ok(value)
         });
@@ -158,7 +183,7 @@ impl DraftStore {
         fields: &DraftFields,
         autosaved: bool,
     ) -> Result<DraftKey> {
-        self.transaction(true, profile, |db| {
+        self.transaction(true, profile, |db, schema| {
             // Monotonic within this profile without trusting wall clock order. The index
             // serves both the maximum lookup and a newest-first list without a sort.
             let q = db.prepare(if prior.is_some() {
@@ -180,28 +205,50 @@ impl DraftStore {
             }
             q.row()?;
             changed_one(db)?;
-            if let Some(key) = prior {
-                Ok(DraftKey { id:key.id,revision:Revision(key.revision.0.checked_add(1).ok_or("Draft revision exhausted.")?) })
+            let key = if let Some(key) = prior {
+                DraftKey { id:key.id,revision:Revision(key.revision.0.checked_add(1).ok_or("Draft revision exhausted.")?) }
             } else {
-                Ok(DraftKey { id:DraftId(scalar(db,c"SELECT last_insert_rowid()")?),revision:Revision(1) })
+                DraftKey { id:DraftId(scalar(db,c"SELECT last_insert_rowid()")?),revision:Revision(1) }
+            };
+            drop(q);
+            if let Some(target) = &fields.in_reply_to {
+                if schema == Schema::Plain {
+                    db.exec(THREADS)?;
+                    db.exec(c"PRAGMA user_version=2")?;
+                }
+                let set = db.prepare(c"INSERT INTO thread_targets(draft_id,message_id) VALUES(?1,?2)
+                    ON CONFLICT(draft_id) DO UPDATE SET message_id=excluded.message_id WHERE message_id<>excluded.message_id")?;
+                set.bind_int(1,key.id.0)?;
+                set.bind_text(2,target.as_str())?;
+                set.row()?;
+            } else if prior.is_some() && schema == Schema::Threaded {
+                remove_thread(db,key.id)?;
             }
+            Ok(key)
         })
     }
 
     pub(crate) fn load(&self, profile: &[u8], id: DraftId) -> Result<DraftRecord> {
-        self.transaction(false, profile, |db| {
+        self.transaction(false, profile, |db, schema| {
             let q = db.prepare(c"SELECT revision,recipients,cc,bcc,subject,body,autosaved FROM drafts WHERE profile=? AND id=?")?;
             q.bind_blob(1,profile)?;
             q.bind_int(2,id.0)?;
             if !q.row()? { return Err(CONFLICT.into()); }
+            let in_reply_to = if schema == Schema::Threaded {
+                let target = db.prepare(c"SELECT message_id FROM thread_targets WHERE draft_id=?")?;
+                target.bind_int(1,id.0)?;
+                if target.row()? {
+                    Some(ReplyId::from_stored(string(&target,0)?).ok_or("Unreadable reply target in this draft.")?)
+                } else { None }
+            } else { None };
             Ok(DraftRecord { key:DraftKey { id, revision:Revision(q.integer(0)) }, autosaved:q.integer(6)!=0, fields:DraftFields {
-                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,
+                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,in_reply_to,
             } })
         })
     }
 
     pub(crate) fn list(&self, profile: &[u8]) -> Result<Vec<DraftSummary>> {
-        self.transaction(false, profile, |db| {
+        self.transaction(false, profile, |db, _| {
             let q = db.prepare(c"SELECT id,revision,subject,recipients,autosaved FROM drafts WHERE profile=? ORDER BY changed DESC")?;
             q.bind_blob(1,profile)?;
             let mut rows = Vec::new();
@@ -217,13 +264,15 @@ impl DraftStore {
         if !confirmed {
             return Err("Discard was not confirmed.".into());
         }
-        self.transaction(true, profile, |db| {
+        self.transaction(true, profile, |db, schema| {
             let q = db.prepare(c"DELETE FROM drafts WHERE profile=? AND id=? AND revision=?")?;
             q.bind_blob(1, profile)?;
             q.bind_int(2, key.id.0)?;
             q.bind_int(3, key.revision.0)?;
             q.row()?;
-            changed_one(db)
+            changed_one(db)?;
+            if schema == Schema::Threaded { remove_thread(db,key.id)?; }
+            Ok(())
         })
     }
 }
@@ -232,6 +281,60 @@ impl DraftStore {
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn threaded_launch_survives_save_reopen_and_conflict_without_rewriting_plain_drafts() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let profile = b"one";
+        let store = DraftStore::open(&path).unwrap();
+        let plain = DraftFields { subject: "plain".into(), ..Default::default() };
+        let original = store.save(profile, None, &plain, false).unwrap();
+        let mut reply = mail_backend::draft::mailto::parse(
+            "mailto:a@example.invalid?in-reply-to=(ignore)%3Ca.b.c%40domain%3E%3Csecond%40id%3E&subject=Re%3A%20note"
+        ).unwrap();
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),1);
+        assert!(store.save(b"other",Some(original),&reply,false).is_err());
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),1);
+        let first = store.save(profile,None,&reply,true).unwrap();
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),2);
+        drop(store);
+        let store = DraftStore::open(&path).unwrap();
+        assert_eq!(store.load(profile,original.id).unwrap().fields,plain);
+        assert!(store.load(b"other",first.id).is_err());
+        let restored = store.load(profile,first.id).unwrap();
+        assert!(restored.autosaved);
+        assert_eq!(restored.fields,reply);
+        assert_eq!(restored.fields.in_reply_to.as_ref().unwrap().as_str(),"<a.b.c@domain>");
+        reply.body = "edited".into();
+        let next = store.save(profile,Some(first),&reply,false).unwrap();
+        assert!(store.save(profile,Some(first),&plain,false).is_err());
+        assert!(store.discard(profile,first,true).is_err());
+        assert_eq!(store.load(profile,next.id).unwrap().fields,reply);
+        let copy = store.save(profile,None,&reply,false).unwrap();
+        store.discard(profile,next,true).unwrap();
+        assert_eq!(scalar(&store.0,c"SELECT count(*) FROM thread_targets").unwrap(),1);
+        assert_eq!(store.load(profile,copy.id).unwrap().fields,reply);
+    }
+
+    #[test]
+    fn first_thread_save_rolls_back_the_new_draft_and_schema_on_full_storage() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let store = DraftStore::open(&path).unwrap();
+        let legacy = DraftFields { subject: "still here".into(), ..Default::default() };
+        let old = store.save(b"profile",None,&legacy,false).unwrap();
+        let count = scalar(&store.0,c"PRAGMA page_count").unwrap();
+        assert_eq!(scalar(&store.0,c"PRAGMA freelist_count").unwrap(),0);
+        let limit = std::ffi::CString::new(format!("PRAGMA max_page_count={count}")).unwrap();
+        assert_eq!(scalar(&store.0,&limit).unwrap(),count);
+        let reply = mail_backend::draft::mailto::parse("mailto:?in-reply-to=%3Ctarget%40id%3E").unwrap();
+        assert!(!reply.is_empty());
+        assert!(store.save(b"profile",None,&reply,false).is_err());
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),1);
+        assert_eq!(store.list(b"profile").unwrap().len(),1);
+        assert_eq!(store.load(b"profile",old.id).unwrap().fields,legacy);
+    }
 
     #[test]
     fn reopen_recovers_raw_fields_and_stale_editors_cannot_write_or_discard() {
@@ -245,6 +348,7 @@ mod tests {
             bcc: "hidden".into(),
             subject: "notes\0☃".into(),
             body: "one\r\ntwo\n".into(),
+            ..DraftFields::default()
         };
         let initial = DraftStore::open(&path)
             .unwrap()

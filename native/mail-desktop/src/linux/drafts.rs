@@ -1369,7 +1369,7 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
 
     let fixture = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients"), &fixture) { return; }
-    let uri = "mailto:one+tag@example.invalid?cc=c@example.invalid&bcc=b@example.invalid&subject=Re%3A%20fixture&body=line1%0D%0Aline2";
+    let uri = "mailto:one+tag@example.invalid?cc=c@example.invalid&bcc=b@example.invalid&subject=Re%3A%20fixture&body=line1%0D%0Aline2&in-reply-to=%3Ca.b.c%40domain%3E";
     let (_, Action::Compose(fields)) = arguments([uri.into()].into_iter()).unwrap() else { panic!("expected compose") };
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -1389,6 +1389,7 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
             let session = editor.session.borrow();
             let session = session.as_ref().unwrap();
             assert_eq!(session.fields().body, "line1\nline2");
+            assert_eq!(session.fields().in_reply_to.as_ref().unwrap().as_str(), "<a.b.c@domain>");
             assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
             assert!(!session.is_dirty() && session.key().is_none());
         }

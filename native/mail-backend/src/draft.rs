@@ -4,6 +4,7 @@ use alloc::string::String;
 
 pub mod mailto;
 mod message_id;
+pub use message_id::ReplyId;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { To, Cc, Bcc, Subject, Body }
@@ -15,6 +16,7 @@ pub struct DraftFields {
     pub bcc: String,
     pub subject: String,
     pub body: String,
+    pub in_reply_to: Option<ReplyId>,
 }
 
 impl core::fmt::Debug for DraftFields {
@@ -25,7 +27,7 @@ impl core::fmt::Debug for DraftFields {
 
 impl DraftFields {
     pub fn is_empty(&self) -> bool {
-        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty() && self.body.is_empty()
+        self.to.is_empty() && self.cc.is_empty() && self.bcc.is_empty() && self.subject.is_empty() && self.body.is_empty() && self.in_reply_to.is_none()
     }
 
     pub fn get(&self, field: Field) -> &str {
