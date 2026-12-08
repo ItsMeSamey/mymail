@@ -262,7 +262,12 @@ impl App {
     /// Read participants only when the user opens details for this selected publication.
     pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
         if self.reader_header_key() != Some(key) { return Err("The selected message changed.".into()); }
-        self.store.as_ref().ok_or("No mail store is open.")?.reader_envelope(key.folder, key.id)
+        let store = self.store.as_ref().ok_or("No mail store is open.")?;
+        let source = self.source_file.as_ref().ok_or("No mail store is open.")?;
+        store.check_source(source, &self.profile)?;
+        let envelope = store.reader_envelope(key.folder, key.id)?;
+        store.check_source(source, &self.profile)?;
+        Ok(envelope)
     }
 
     pub(crate) fn finish_reader(&mut self, mut result: reader_load::ReadResult) -> bool {

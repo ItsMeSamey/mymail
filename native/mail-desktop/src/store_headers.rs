@@ -1,6 +1,7 @@
 //! Decode stored envelope fields for reader details and outgoing-list correspondents.
 use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Statement, Store};
 use crate::reader_envelope::{Envelope, Participant};
+use crate::sync::{disclose_recipients, HeaderBlock};
 use std::ffi::CString;
 
 pub(super) const MAX_FIELD: usize = 16 * 1024;
@@ -11,10 +12,12 @@ const COLUMNS: [&str; 6] = ["sender_list", "", "reply_to_list", "to_list", "cc_l
 impl Store {
     pub(crate) fn reader_envelope(&self, folder: i64, id: i64) -> Result<Envelope> {
         let mut available = 0u8;
+        let mut has_root_id = false;
         {
             let mut schema = self.prepare(c"PRAGMA table_info(messages)", &[])?;
             while schema.next()? {
                 let name = schema.bytes(1)?;
+                has_root_id |= name.eq_ignore_ascii_case(b"message_part_id");
                 if let Some(i) = COLUMNS.iter().position(|c| !c.is_empty() && name.eq_ignore_ascii_case(c.as_bytes())) {
                     available |= 1 << i;
                 }
@@ -50,12 +53,33 @@ impl Store {
         }
         if self.is_mirror() {
             q.disclose_imap_recipients(folder, id, !available & 0b11_1110, remaining, &mut out)?;
+        } else if has_root_id {
+            q.disclose_stored_headers(folder, id, !available, remaining, &mut out)?;
         }
         Ok(out)
     }
 }
 
 impl Statement<'_> {
+    fn disclose_stored_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
+        out: &mut Envelope) -> Result<()> {
+        // Older offline profiles can contain the list columns alone. Keep those
+        // details available even when the original MIME headers weren't retained.
+        let mut shape = self._store.prepare(c"SELECT 1 FROM main.sqlite_master
+            WHERE name='message_parts' COLLATE NOCASE AND type='table'
+            AND (SELECT count(*) FROM pragma_table_info('message_parts','main')
+                WHERE name COLLATE NOCASE IN ('id','root','parent','header'))=4", &[])?;
+        if !shape.next()? { return Ok(()); }
+        let mut root = self._store.prepare(c"SELECT CASE WHEN typeof(p.header)='blob' AND length(p.header)<=65536
+                THEN p.header ELSE x'ff' END FROM main.messages m JOIN main.message_parts p ON p.id=m.message_part_id
+            WHERE m.folder_id=?1 AND m.id=?2 AND p.root=p.id AND p.parent=-1 AND p.header IS NOT NULL",
+            &[folder, id])?;
+        if root.next()? {
+            disclose_recipients(HeaderBlock::StoredFields(root.bytes(0)?), missing, remaining, out);
+        }
+        Ok(())
+    }
+
     fn disclose_imap_recipients(&self, folder: i64, id: i64, missing: u8, remaining: usize,
         out: &mut Envelope) -> Result<()> {
         // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
@@ -66,7 +90,7 @@ impl Statement<'_> {
             WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
                 AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])?;
         if wire.next()? {
-            crate::sync::disclose_recipients(wire.bytes(0)?, missing, remaining, out);
+            disclose_recipients(HeaderBlock::MessagePrefix(wire.bytes(0)?), missing, remaining, out);
         }
         Ok(())
     }
@@ -114,6 +138,90 @@ fn read_group(data: &[u8], mirror: bool, group: &mut Vec<Participant>, remaining
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn offline_details_fill_missing_roles_from_the_selected_android_root() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE messages ADD COLUMN to_list TEXT;
+            UPDATE messages SET to_list='packed@example.invalid' WHERE id=10;
+            UPDATE message_parts SET header=CAST(replace('From: Author <author@example.invalid>
+Sender: Agent <agent@example.invalid>, second@example.invalid
+Reply-To: Replies <replies@example.invalid>
+Reply-To: later@example.invalid
+To: other@example.invalid
+Cc: one@example.invalid,
+ two@example.invalid
+Bcc: blind@example.invalid
+',char(10),char(13,10)) AS BLOB) WHERE id=20;
+            INSERT INTO message_parts(id,root,parent,header) VALUES(42,20,20,CAST('Sender: child@example.invalid
+' AS BLOB))");
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let details = store.reader_envelope(1, 10).unwrap();
+        assert!(!details.incomplete);
+        let addresses = details.groups.each_ref().map(|g| g.iter().map(|p| p.address.as_str()).collect::<Vec<_>>());
+        assert_eq!(addresses, [vec!["author@example.invalid"], vec!["agent@example.invalid"],
+            vec!["replies@example.invalid"], vec!["packed@example.invalid"],
+            vec!["one@example.invalid", "two@example.invalid"], vec!["blind@example.invalid"]]);
+        assert_eq!(details.groups[0][0].name, "Author");
+        assert_eq!(details.groups[1][0].name, "Agent");
+        assert!(store.reader_envelope(2, 10).is_err());
+        f.exec(c"UPDATE messages SET message_part_id=42 WHERE id=10");
+        assert!(store.reader_envelope(1, 10).is_err());
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let child = store.reader_envelope(1, 10).unwrap();
+        assert!(child.groups[1].is_empty());
+        assert_eq!(child.groups[3][0].address, "packed@example.invalid");
+    }
+
+    #[test]
+    fn offline_header_failure_preserves_packed_details_and_older_schemas() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+            UPDATE messages SET sender_list='packed@example.invalid' WHERE id=10");
+        let store = Store::open(&f.path()).unwrap();
+        for sql in [
+            c"UPDATE message_parts SET header=zeroblob(65537)",
+            c"UPDATE message_parts SET header='Sender: wrong-type@example.invalid'",
+            c"UPDATE message_parts SET header=CAST('Sender: truncated@example.invalid' AS BLOB)",
+        ] {
+            f.exec(sql);
+            store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+            let details = store.reader_envelope(1, 10).unwrap();
+            assert!(details.incomplete && details.groups[1].is_empty());
+            assert_eq!(details.groups[0][0].address, "packed@example.invalid");
+        }
+        f.exec(c"ALTER TABLE message_parts RENAME TO old_parts");
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        let details = store.reader_envelope(1, 10).unwrap();
+        assert!(!details.incomplete && details.groups[1].is_empty());
+        assert_eq!(details.groups[0][0].address, "packed@example.invalid");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn details_from_an_old_window_cannot_follow_a_replaced_offline_profile() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET header=CAST('Sender: original@example.invalid
+' AS BLOB)");
+        let mut app = crate::App::open(&f.path());
+        app.select_message(10);
+        let drawn = app.reader_header_key().unwrap();
+        assert_eq!(app.reader_details(drawn).unwrap().groups[1][0].address, "original@example.invalid");
+        std::fs::rename(f.path(), f.path().with_extension("old")).unwrap();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET header=CAST('Sender: replacement@example.invalid
+' AS BLOB)");
+        assert!(app.reader_details(drawn).is_err());
+        app.reload();
+        app.select_message(10);
+        assert!(app.reader_details(drawn).is_err());
+        assert_eq!(app.reader_details(app.reader_header_key().unwrap()).unwrap().groups[1][0].address,
+            "replacement@example.invalid");
+    }
 
     #[test]
     fn expands_only_the_selected_visible_row_and_groups_stored_addresses_once() {

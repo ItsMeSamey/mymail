@@ -3,16 +3,25 @@ use super::{address_chunk, header_line, message_sender::mailboxes, WordField, MA
 use crate::reader_envelope::{Envelope, Participant};
 use std::borrow::Cow;
 
-// Group zero is From, which the selected store already owns.
-const NAMES: [&[u8]; 5] = [b"Sender", b"Reply-To", b"To", b"Cc", b"Bcc"];
+const NAMES: [&[u8]; 6] = [b"From", b"Sender", b"Reply-To", b"To", b"Cc", b"Bcc"];
 
-fn recipient_fields(mut raw: &[u8], missing: u8) -> Option<([Option<Cow<'_, str>>; 5], u8)> {
-    let mut fields: [Option<Cow<'_, str>>; 5] = Default::default();
+/// An IMAP prefix requires a blank line to prove the header is complete. Android's
+/// writeHeaderTo stores only the fields, each with its own terminating newline.
+#[derive(Clone, Copy)]
+pub(crate) enum HeaderBlock<'a> {
+    MessagePrefix(&'a [u8]),
+    StoredFields(&'a [u8]),
+}
+
+fn recipient_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<Cow<'a, str>>; 6], u8)> {
+    let mut raw = match block { HeaderBlock::MessagePrefix(bytes) | HeaderBlock::StoredFields(bytes) => bytes };
+    let mut fields: [Option<Cow<'_, str>>; 6] = Default::default();
     let mut seen = 0;
     let mut active: Option<usize> = None;
     let mut have_header = false;
     let mut budget = MAX_HEADERS;
     loop {
+        if raw.is_empty() && matches!(block, HeaderBlock::StoredFields(_)) { return Some((fields, seen)); }
         let line = header_line(&mut raw, &mut budget)?;
         if line.is_empty() { return Some((fields, seen)); }
         if matches!(line.first(), Some(b' ' | b'\t')) {
@@ -32,9 +41,14 @@ fn recipient_fields(mut raw: &[u8], missing: u8) -> Option<([Option<Cow<'_, str>
         if name.is_empty() || !name.iter().all(u8::is_ascii_graphic) { return None; }
         have_header = true;
         active = NAMES.iter().position(|n| name.eq_ignore_ascii_case(n))
-            .filter(|&i| missing & (2 << i) != 0);
+            .filter(|&i| missing & (1 << i) != 0);
         if let Some(i) = active {
-            let bit = 2 << i;
+            let bit = 1 << i;
+            // Android's MessageRepository uses the first field of each name.
+            if seen & bit != 0 && matches!(block, HeaderBlock::StoredFields(_)) {
+                active = None;
+                continue;
+            }
             fields[i] = if seen & bit != 0 { None } else {
                 address_chunk(&line[colon + 1..], 0).map(Cow::Borrowed)
             };
@@ -43,29 +57,37 @@ fn recipient_fields(mut raw: &[u8], missing: u8) -> Option<([Option<Cow<'_, str>
     }
 }
 
-pub(crate) fn disclose_recipients(raw: &[u8], mut missing: u8, mut remaining: usize, out: &mut Envelope) {
+pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut remaining: usize, out: &mut Envelope) {
     for (i, group) in out.groups.iter().enumerate() {
         if !group.is_empty() { missing &= !(1 << i); }
     }
-    if missing & 0x3e == 0 { return; }
+    missing &= match block {
+        HeaderBlock::MessagePrefix(_) => 0b11_1110, // The mirror owns From separately.
+        HeaderBlock::StoredFields(_) => 0b11_1111,
+    };
+    if missing == 0 { return; }
     // A later field can invalidate an earlier one. Require the complete root
     // header block before publishing any participants.
-    let Some((fields, seen)) = recipient_fields(raw, missing) else {
+    let Some((fields, seen)) = recipient_fields(block, missing) else {
         out.incomplete = true;
         return;
     };
     for (i, value) in fields.into_iter().enumerate() {
-        if seen & (2 << i) == 0 { continue; }
-        if i == 4 && value.as_deref().is_some_and(|s| s.trim_matches([' ', '\t']).is_empty()) {
+        if seen & (1 << i) == 0 { continue; }
+        if i == 5 && value.as_deref().is_some_and(|s| s.trim_matches([' ', '\t']).is_empty()) {
             continue; // An empty Bcc is valid.
         }
-        let Some(people) = value.as_deref().and_then(|s| mailboxes(s, WordField::Display, i != 0))
-            .filter(|p| p.len() <= remaining && (i != 0 || p.len() == 1)) else {
+        let Some(mut people) = value.as_deref().and_then(|s| mailboxes(s, WordField::Display, i >= 2)) else {
             out.incomplete = true;
             continue;
         };
+        if i == 1 && matches!(block, HeaderBlock::StoredFields(_)) { people.truncate(1); }
+        if people.len() > remaining || (i == 1 && people.len() != 1) {
+            out.incomplete = true;
+            continue;
+        }
         remaining -= people.len();
-        out.groups[i + 1] = people.into_iter().map(|p| Participant {
+        out.groups[i] = people.into_iter().map(|p| Participant {
             name: p.label.filter(|name| crate::store::show_name(name, &p.address)).unwrap_or_default(),
             address: p.address,
         }).collect();

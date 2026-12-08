@@ -10,7 +10,7 @@ mod imap_mirror;
 pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, owns_imap_header_source, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 mod message;
-pub(crate) use message::{cached_reply, direct_reply, disclose_recipients};
+pub(crate) use message::{cached_reply, direct_reply, disclose_recipients, HeaderBlock};
 mod message_date;
 #[cfg(test)]
 mod multipart_store_tests;
