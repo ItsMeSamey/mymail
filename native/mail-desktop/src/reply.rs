@@ -74,7 +74,7 @@ impl App {
             fields.body = String::from_utf16(&quoted).ok()?;
         }
         (self.reader_page_current() && draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?)
-            .then(|| DraftSession::unsaved(fields))
+            .then(|| DraftSession::reply(fields))
     }
 }
 
@@ -97,9 +97,15 @@ mod tests {
         app.select_message(10);
         let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
         let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        // No Message-ID in the selected source: only the actual Reply action names the editor.
+        assert!(draft.fields().in_reply_to.is_none());
+        assert!(matches!(draft.title(), crate::catalog::StockLabel::ReplyTitle));
         assert_eq!(draft.fields().to, "sender@example.invalid");
         assert_eq!(draft.fields().subject, "Re: Fixture subject");
         assert_eq!(draft.fields().body, "\n\n>Fixture body.");
+        let compose = app.sender_draft(app.reader_header_key().unwrap(), "sender@example.invalid").unwrap();
+        assert_eq!(compose.fields().to, draft.fields().to);
+        assert!(matches!(compose.title(), crate::catalog::StockLabel::ComposeTitle));
 
         f.exec(c"UPDATE folders SET type='archive' WHERE id=1");
         assert!(app.reply_draft(&offer).is_none());

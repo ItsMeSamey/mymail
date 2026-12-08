@@ -24,7 +24,14 @@ pub struct SaveTicket {
     base: Option<DraftKey>,
 }
 
+// NativeComposer.Mode wire ordinals for the editor entries desktop actually offers.
+// This describes the live editor, not a property of its fields or saved revision.
+#[repr(u32)]
+#[derive(Clone, Copy)]
+enum EditorOrigin { Compose = 0, Reply = 1, EditDraft = 5 }
+
 pub struct DraftSession {
+    origin: EditorOrigin,
     fields: DraftFields,
     key: Option<DraftKey>,
     rows: RecipientFields,
@@ -37,15 +44,38 @@ pub struct DraftSession {
 impl DraftSession {
     pub fn new() -> Self { Self::unsaved(DraftFields::default()) }
     /// Initial contents are not a user edit or a previous storage revision.
-    pub(crate) fn unsaved(fields: DraftFields) -> Self { Self::open(None, fields) }
+    pub(crate) fn unsaved(fields: DraftFields) -> Self { Self::open(EditorOrigin::Compose, None, fields) }
+    pub(crate) fn reply(fields: DraftFields) -> Self { Self::open(EditorOrigin::Reply, None, fields) }
     pub fn resume(key: DraftKey, fields: DraftFields) -> Self {
-        Self::open(Some(key), fields)
+        Self::open(EditorOrigin::EditDraft, Some(key), fields)
     }
 
-    fn open(key: Option<DraftKey>, fields: DraftFields) -> Self {
+    fn open(origin: EditorOrigin, key: Option<DraftKey>, fields: DraftFields) -> Self {
         let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
             !fields.cc.is_empty(), !fields.bcc.is_empty());
-        Self { fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+        Self { origin, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+    }
+
+    pub(crate) fn title(&self) -> crate::catalog::StockLabel {
+        use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
+        match composer::stui_mail_composer_project(4, self.origin as u32) {
+            1 => ReplyTitle,
+            _ => ComposeTitle,
+        }
+    }
+
+    /// Ignore a cleared, never-saved edit without changing the action that opened it.
+    #[cfg(any(target_os = "linux", test))]
+    pub(crate) fn reset_empty_unsaved(&mut self) {
+        if self.key.is_none() && self.is_dirty() && self.fields.is_empty() {
+            *self = Self::open(self.origin, None, DraftFields::default());
+        }
+    }
+
+    /// A conflict copy has a new persisted identity and invalidates outstanding
+    /// receipts, but the user is still in the editor opened by the same action.
+    pub(super) fn accept_saved_copy(&mut self, key: DraftKey) {
+        *self = Self::open(self.origin, Some(key), std::mem::take(&mut self.fields));
     }
 
     pub fn key(&self) -> Option<DraftKey> { self.key }
@@ -124,6 +154,35 @@ mod tests {
 
     fn key(id: i64, rev: i64) -> DraftKey {
         DraftKey { id: DraftId(id), revision: Revision(rev) }
+    }
+
+    #[test]
+    fn title_tracks_editor_origin_not_recipients_subject_thread_or_storage_key() {
+        use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
+        let fields = mail_backend::draft::mailto::parse(
+            "mailto:sender@example.invalid?subject=Re%3A%20Letter&in-reply-to=%3Coriginal%40id%3E"
+        ).unwrap();
+        assert!(fields.in_reply_to.is_some());
+        assert!(matches!(DraftSession::new().title(), ComposeTitle));
+        assert!(matches!(DraftSession::unsaved(fields.clone()).title(), ComposeTitle));
+        let mut reply = DraftSession::reply(fields.clone());
+        assert!(matches!(reply.title(), ReplyTitle));
+        assert!(!reply.is_dirty() && reply.key().is_none());
+        assert!(reply.mark_saved(key(42, 1)));
+        reply.reset_empty_unsaved();
+        assert!(matches!(reply.title(), ReplyTitle));
+        assert_eq!(reply.key(), Some(key(42, 1)));
+        let restored = DraftSession::resume(reply.key().unwrap(), reply.fields().clone());
+        assert!(matches!(restored.title(), ComposeTitle));
+        assert_eq!(restored.fields(), &fields);
+
+        let mut cleared = DraftSession::reply(DraftFields { to: "sender@example.invalid".into(), ..Default::default() });
+        let old = cleared.save_ticket();
+        cleared.set(Field::To, String::new());
+        cleared.reset_empty_unsaved();
+        assert!(matches!(cleared.title(), ReplyTitle));
+        assert!(cleared.fields().is_empty() && !cleared.is_dirty() && cleared.key().is_none());
+        assert!(!cleared.acknowledge_saved(old, key(43, 1)));
     }
 
     #[test]

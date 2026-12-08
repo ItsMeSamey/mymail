@@ -17,9 +17,11 @@ unsafe extern "system" { fn GetCurrentThreadId() -> u32; }
 thread_local! {
     static OWNER: Cell<Hwnd> = const { Cell::new(0) };
     static PROMPTS: Cell<usize> = const { Cell::new(0) };
+    static UPDATED_TITLES: Cell<usize> = const { Cell::new(0) };
     static RETAINED: Cell<usize> = const { Cell::new(0) };
 }
 const EXERCISE: u32 = 0x8001;
+const CURRENT_SAVE_ERROR: &str = "fixture: newly selected save error";
 
 // Answer only native message boxes owned by this test's editor on its GUI thread.
 unsafe extern "system" fn answer(code: i32, wp: usize, lp: isize) -> isize {
@@ -27,6 +29,9 @@ unsafe extern "system" fn answer(code: i32, wp: usize, lp: isize) -> isize {
     if code == 5 && OWNER.get() != 0 && GetWindow(prompt, 4) == OWNER.get() { // HCBT_ACTIVATE, GW_OWNER
         let step = PROMPTS.get();
         PROMPTS.set(step + 1);
+        if native_text(prompt).as_deref() == Ok(CURRENT_SAVE_ERROR) {
+            UPDATED_TITLES.set(UPDATED_TITLES.get() + 1);
+        }
         match step {
             0 => { PostMessageW(prompt, WM_KEYDOWN, 0x1b, 1); } // Escape
             1 => { PostMessageW(prompt, WM_KEYDOWN, 0x0d, 1); } // default choice
@@ -39,6 +44,12 @@ unsafe extern "system" fn answer(code: i32, wp: usize, lp: isize) -> isize {
 unsafe extern "system" fn exercise(window: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
     if msg == EXERCISE {
         let edit = state::<Edit<'_>>(window, msg, lp).unwrap();
+        let key = edit.session.borrow().title();
+        let mut next = Labels::resolve(key, &["fr"]);
+        // SaveFailed currently falls back across these locales. Distinguish a
+        // stale pre-change prompt snapshot without inventing a translation.
+        next.draft[L::SaveFailed.index()] = CURRENT_SAVE_ERROR;
+        edit.relabel(window, next);
         caption(window, 203, "Uncommitted subject");
         for step in 0..3 {
             if step == 1 {
@@ -48,7 +59,7 @@ unsafe extern "system" fn exercise(window: Hwnd, msg: u32, wp: usize, lp: isize)
             }
             if edit.busy.get() { break; } // EndDialog was accepted.
             if edit.session.borrow().is_dirty() && read_text(window, 203).as_deref() == Ok("Uncommitted subject")
-                && read_text(window, STATUS).as_deref() == Ok(edit.labels.get(L::RetrySave))
+                && read_text(window, STATUS).as_deref() == Ok(edit.labels.get().get(L::RetrySave))
             {
                 RETAINED.set(RETAINED.get() + 1);
             }
@@ -104,8 +115,8 @@ fn stale_draft_close_keeps_edits_until_explicit_abandonment() {
     let mut winner = other.resume(id).unwrap();
     winner.set(Field::Subject, "Separately saved subject".into());
     other.persist(&mut winner, SaveKind::Explicit).unwrap();
-    let labels = Labels::current();
-    let edit = Edit { store: &store, labels: &labels, session: RefCell::new(stale),
+    let labels = Labels::current(stale.title());
+    let edit = Edit { store: &store, labels: Cell::new(labels), status: Cell::new(None), session: RefCell::new(stale),
         colors: Cell::new(Theme::read()), changed: Cell::new(0), busy: Cell::new(true) };
     unsafe {
         let hook = SetWindowsHookExW(5, answer, 0, GetCurrentThreadId()); // thread-local WH_CBT
@@ -115,7 +126,7 @@ fn stale_draft_close_keeps_edits_until_explicit_abandonment() {
         UnhookWindowsHookEx(hook);
         assert_eq!(result, Some(1));
     }
-    assert_eq!((PROMPTS.get(), RETAINED.get()), (3, 2));
+    assert_eq!((PROMPTS.get(), UPDATED_TITLES.get(), RETAINED.get()), (3, 3, 2));
     let reopened = store.resume(id).unwrap();
     assert_eq!(reopened.key(), winner.key());
     assert_eq!(reopened.fields(), winner.fields());

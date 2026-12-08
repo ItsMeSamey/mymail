@@ -9,6 +9,7 @@ mod stock {
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
+    ComposeTitle, ReplyTitle,
 }
 
 impl StockLabel {
@@ -116,6 +117,16 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn compose_and_reply_editor_titles_are_not_the_menu_commands() {
+        use super::StockLabel::{ComposeTitle, ReplyTitle};
+        use smallthingz_native_ui::mail::draft_labels::DraftLabel;
+        let ids = &["x-missing", "ru"];
+        assert_eq!(DraftLabel::Compose.label(ids), "Создать");
+        assert_eq!((ComposeTitle.label(ids), ReplyTitle.label(ids)), ("Новое", "Ответ"));
+        assert_eq!((ComposeTitle.label(&[]), ReplyTitle.label(&[])), ("Compose", "Reply"));
+    }
 
     #[test]
     fn sender_copy_uses_the_requested_caption_and_ordered_locale_fallback() {

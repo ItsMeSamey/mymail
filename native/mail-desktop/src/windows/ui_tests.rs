@@ -60,6 +60,8 @@ thread_local! {
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
     static DETAILS_KEY: Cell<DetailsKey> = const { Cell::new(DetailsKey::Off) };
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
+    static RESUME_ONLY_DRAFT: Cell<Hwnd> = const { Cell::new(0) };
+    static EDITOR_TITLE: RefCell<Option<(Option<String>, Option<String>, bool)>> = const { RefCell::new(None) };
     static OBSERVE_SENDER_MENU: Cell<Option<(Hwnd, Option<usize>)>> = const { Cell::new(None) };
     static SENDER_ITEMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static REPLY_FIELDS: RefCell<Option<[Option<String>; 5]>> = const { RefCell::new(None) };
@@ -100,8 +102,17 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
             } else { PostMessageW(h, WM_KEYDOWN, 0x1b, 1); }
         }
     }
+    if m == 0x0121 && w == 0 && l != 0 && RESUME_ONLY_DRAFT.get() == h && GetDlgItem(l, 100) != 0 {
+        RESUME_ONLY_DRAFT.set(0);
+        SendMessageW(GetDlgItem(l, 1), 0xf5, 0, 0); // chooser's Resume
+        return 0;
+    }
     if m == 0x0121 && w == 0 && l != 0 && OBSERVE_REPLY.get() == h && GetDlgItem(l, 204) != 0 {
         OBSERVE_REPLY.set(0);
+        let (before, focus) = (control_text(l), GetFocus());
+        SetWindowTextW(l, wide("fixture: stale title").as_ptr());
+        SendMessageW(l, WM_SETTINGCHANGE, 0, 0);
+        EDITOR_TITLE.replace(Some((before, control_text(l), GetFocus() == focus)));
         REPLY_FIELDS.replace(Some([200,201,202,203,204].map(|id| control_text(GetDlgItem(l, id)))));
         SendMessageW(GetDlgItem(l,1), 0xf5, 0, 0); // stock Save and close button
         return 0;
@@ -1533,10 +1544,18 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let attribution = crate::reply_attribution::caption(&ids, "Harbor Desk <sender@example.invalid>", None).unwrap();
         let quote = format!("\n\n{attribution}\n>Fixture body.");
         let editor_quote = quote.replace('\n', "\r\n");
+        use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
+        let check_title = |key: crate::catalog::StockLabel| {
+            let (initial, relabeled, same_focus) = EDITOR_TITLE.take().unwrap();
+            assert_eq!(initial.as_deref(), Some(key.label(&ids)));
+            assert_eq!(initial, relabeled);
+            assert!(same_focus);
+        };
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(window.item(reply), WM_KEYDOWN, 13, 1);
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
+        check_title(ReplyTitle);
         let drafts = crate::draft::Drafts::open(&fixture.path()).unwrap();
         let rows = drafts.list().unwrap();
         assert_eq!(rows.len(), 1);
@@ -1545,6 +1564,13 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@windows>");
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@windows>"));
         assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
+        // Edit Draft is Compose, even for this exact reply with a saved parent.
+        RESUME_ONLY_DRAFT.set(window.hwnd);
+        OBSERVE_REPLY.set(window.hwnd);
+        super::drafts::drafts(window.hwnd, &fixture.path()).unwrap();
+        check_title(ComposeTitle);
+        assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
+            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
         let width = (1600 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
         assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
         ShowWindow(window.hwnd, SW_SHOW);
@@ -1560,6 +1586,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         assert!(key(feed, 0x0102, b'c' as usize, 1));
         assert!(REPLY_FIELDS.take().unwrap().iter().all(|value| value.as_deref() == Some("")));
+        check_title(ComposeTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         SetFocus(body);
         assert!(!key(body, WM_KEYDOWN, b'R' as usize, 1)); // Physical key cannot activate Reply.
@@ -1575,6 +1602,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert!(key(body, 0x0102, r, 1));
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
+        check_title(ReplyTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(drafts.list().unwrap().len(), 2);
         // WM_CONTEXTMENU with (-1,-1) is the native Apps-key/Shift+F10 route.
@@ -1589,6 +1617,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert_eq!(SENDER_ITEMS.take().as_slice(), captions.as_slice());
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["sender@example.invalid","","","",""]);
+        check_title(ComposeTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(GetFocus(), sender);
         // Snapshot a secondary click on the separate address line. Reusing its

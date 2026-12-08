@@ -115,9 +115,8 @@ impl Drafts {
     }
     /// Explicit recovery: a stale editor never overwrites the newer draft.
     pub(crate) fn save_copy(&self, session: &mut DraftSession) -> Result<(), String> {
-        let fields = session.fields();
-        let key = self.store.save(&self.profile, None, fields, false)?;
-        *session = DraftSession::resume(key, fields.clone());
+        let key = self.store.save(&self.profile, None, session.fields(), false)?;
+        session.accept_saved_copy(key);
         Ok(())
     }
     pub(crate) fn discard(&self, session: &mut DraftSession, confirmed: bool) -> Result<(), String> {
@@ -177,10 +176,11 @@ mod tests {
 
     #[test]
     fn unchanged_explicit_save_does_not_invalidate_another_editor_and_conflict_can_save_a_copy() {
+        use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
         let fixture = Fixture::new();
         let profile = fixture.path();
         let drafts = Drafts::in_app_data(profile.parent().unwrap(), &profile).unwrap();
-        let mut first = DraftSession::new();
+        let mut first = DraftSession::reply(DraftFields::default());
         first.set(Field::Subject, "start".into());
         drafts.persist(&mut first, SaveKind::Automatic).unwrap();
         let first_key = first.key().unwrap();
@@ -192,13 +192,21 @@ mod tests {
         assert_eq!(promoted.key(), Some(key));
         other.set(Field::Subject, "newer".into());
         drafts.persist(&mut other, SaveKind::Explicit).unwrap();
-        promoted.set(Field::Subject, "my changes".into());
-        assert!(drafts.persist(&mut promoted, SaveKind::Explicit).is_err());
-        assert!(promoted.is_dirty());
-        drafts.save_copy(&mut promoted).unwrap();
-        assert_ne!(promoted.key().unwrap().id, key.id);
+        let old_ticket = first.save_ticket();
+        first.set(Field::Subject, "my changes".into());
+        assert!(drafts.persist(&mut first, SaveKind::Explicit).is_err());
+        assert!(first.is_dirty());
+        drafts.save_copy(&mut first).unwrap();
+        let copy = first.key().unwrap();
+        assert_ne!(copy.id, key.id);
+        assert_eq!(copy.revision, Revision(1));
+        assert!(!first.is_dirty() && !first.was_autosaved());
+        assert!(matches!(first.title(), ReplyTitle));
+        assert!(!first.acknowledge_saved(old_ticket, DraftKey { id:copy.id, revision:Revision(2) }));
         assert_eq!(drafts.resume(key.id).unwrap().fields().subject,"newer");
-        assert_eq!(drafts.resume(promoted.key().unwrap().id).unwrap().fields().subject,"my changes");
+        let reopened = drafts.resume(copy.id).unwrap();
+        assert_eq!(reopened.fields().subject, "my changes");
+        assert!(matches!(reopened.title(), ComposeTitle));
         assert_eq!(drafts.list().unwrap().len(),2);
     }
 

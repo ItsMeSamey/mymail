@@ -40,6 +40,7 @@ unsafe extern "C" {
     fn gtk_entry_new() -> Widget;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
+    fn gtk_editable_select_region(entry: Widget, start: i32, end: i32);
     fn gtk_editable_set_editable(entry: Widget, editable: i32);
     fn gtk_text_view_new() -> Widget;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
@@ -191,16 +192,8 @@ unsafe extern "C" fn compose(_: Widget, data: Widget) {
 pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) -> bool {
     if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return false; }
     let (tx, rx) = mpsc::sync_channel(1);
-    let editor = Editor::new(host.root, tx);
-    let mut focus = editor.inputs[0];
-    if let Some(session) = seed {
-        if !editor.bind(&session) {
-            gtk_widget_destroy(editor.window);
-            return false;
-        }
-        focus = editor.initial_input(&session);
-        *editor.session.borrow_mut() = Some(session);
-    }
+    let Some((editor, focus)) = Editor::new(host.root, tx, seed.unwrap_or_else(DraftSession::new))
+        else { return false };
     let target = ptr::from_ref(&*editor) as usize;
     let alive = editor.alive.clone();
     let profile = host.profile.clone();
@@ -238,11 +231,31 @@ struct Job {
     session: DraftSession,
 }
 
+enum StorageResult {
+    Written,
+    Rows(Vec<DraftSummary>),
+    Candidate(DraftSession),
+}
+
+impl Job {
+    fn run(&mut self, db: &Drafts) -> Result<StorageResult, String> {
+        match self.op {
+            Op::List => return db.list().map(StorageResult::Rows),
+            Op::Resume(id) => return db.resume(id).map(StorageResult::Candidate),
+            Op::Discard => db.discard(&mut self.session, true)?,
+            Op::Auto => db.persist(&mut self.session, SaveKind::Automatic)?,
+            Op::Copy => db.save_copy(&mut self.session)?,
+            Op::Save => db.persist(&mut self.session, SaveKind::Explicit)?,
+        }
+        Ok(StorageResult::Written)
+    }
+}
+
 struct Done {
     target: usize,
     alive: Arc<AtomicBool>,
     job: Job,
-    result: Result<Vec<DraftSummary>, String>,
+    result: Result<StorageResult, String>,
 }
 
 fn worker(profile: PathBuf, rx: mpsc::Receiver<Job>, target: usize, alive: Arc<AtomicBool>) {
@@ -252,16 +265,7 @@ fn worker(profile: PathBuf, rx: mpsc::Receiver<Job>, target: usize, alive: Arc<A
             if db.is_none() {
                 db = Some(Drafts::open(&profile)?);
             }
-            let db = db.as_ref().unwrap();
-            match job.op {
-                Op::List => return db.list(),
-                Op::Resume(id) => job.session = db.resume(id)?,
-                Op::Discard => db.discard(&mut job.session, true)?,
-                Op::Auto => db.persist(&mut job.session, SaveKind::Automatic)?,
-                Op::Copy => db.save_copy(&mut job.session)?,
-                Op::Save => db.persist(&mut job.session, SaveKind::Explicit)?,
-            }
-            Ok(vec![])
+            job.run(db.as_ref().unwrap())
         })();
         let done = Box::new(Some(Done {
             job,
@@ -363,10 +367,9 @@ unsafe fn action_row(parent: Widget, buttons: &[Widget]) {
 }
 
 impl Editor {
-    unsafe fn new(root: Widget, tx: mpsc::SyncSender<Job>) -> Box<Self> {
+    unsafe fn new(root: Widget, tx: mpsc::SyncSender<Job>, session: DraftSession) -> Option<(Box<Self>, Widget)> {
         let window = gtk_window_new(0);
         gtk_widget_set_name(window, c"smallthingz-mail".as_ptr());
-        gtk_window_set_title(window, label(L::Compose).as_ptr());
         gtk_window_set_transient_for(window, root);
         gtk_window_set_modal(window, 1);
         gtk_window_set_default_size(window, 540, 450);
@@ -480,7 +483,7 @@ impl Editor {
             copy,
             abandon,
             rows: RefCell::new(vec![]),
-            session: RefCell::new(Some(DraftSession::new())),
+            session: RefCell::new(None),
             tx: RefCell::new(Some(tx)),
             alive: Arc::new(true.into()),
             screen: Cell::new(Page::Edit),
@@ -516,7 +519,13 @@ impl Editor {
         );
         connect(window, c"delete-event", editor_close as *const (), data);
         connect(window, c"destroy", destroyed as *const (), data);
-        e
+        if !e.bind(&session, None) {
+            gtk_widget_destroy(window);
+            return None;
+        }
+        let focus = e.initial_input(&session);
+        *e.session.borrow_mut() = Some(session);
+        Some((e, focus))
     }
 
     fn initial_input(&self, session: &DraftSession) -> Widget {
@@ -656,12 +665,7 @@ impl Editor {
             return;
         };
         self.capture(&mut session);
-        if session.key().is_none()
-            && session.is_dirty()
-            && session.fields().is_empty()
-        {
-            session = DraftSession::new();
-        }
+        session.reset_empty_unsaved();
         if op == Op::Auto && !session.is_dirty() {
             self.note(if session.key().is_some() {
                 label(L::SavedLocally)
@@ -690,46 +694,48 @@ impl Editor {
         }
     }
 
-    unsafe fn bind(&self, session: &DraftSession) -> bool {
-        // GtkEntry has a platform length limit. Never let a GTK-normalized or
-        // truncated field overwrite an existing draft.
-        if FIELDS
-            .iter()
-            .any(|f| session.fields().get(*f).contains('\0'))
-        {
-            return false;
-        }
+    unsafe fn bind(&self, session: &DraftSession, previous: Option<&DraftSession>) -> bool {
+        let fields = session.fields();
+        let Ok(body_len) = i32::try_from(fields.body.len()) else { return false };
+        if FIELDS.iter().any(|&f| fields.get(f).contains('\0')) { return false; }
+
+        // GTK can truncate a stored entry. Until every entry round-trips,
+        // leave the body (including its caret), recipient rows and title alone.
         self.binding.set(true);
-        let mut exact = true;
-        for (i, field) in FIELDS.into_iter().enumerate() {
-            let text = session.fields().get(field);
-            if field == Field::Body {
-                if let Ok(n) = i32::try_from(text.len()) {
-                    let data = if n == 0 {
-                        c"".as_ptr()
-                    } else {
-                        text.as_ptr().cast()
-                    };
-                    gtk_text_buffer_set_text(self.buffer, data, n);
-                } else {
-                    exact = false;
+        let mut selection = [(0i32, 0i32); 4];
+        for (i, field) in FIELDS[..4].iter().copied().enumerate() {
+            let entry = self.inputs[i];
+            if previous.is_some() {
+                let (anchor, cursor) = &mut selection[i];
+                g_object_get(entry, c"selection-bound".as_ptr(), anchor as *mut i32,
+                    c"cursor-position".as_ptr(), cursor as *mut i32, ptr::null::<c_char>());
+            }
+            let text = fields.get(field);
+            gtk_entry_set_text(entry, cstring(text).as_ptr());
+            if CStr::from_ptr(gtk_entry_get_text(entry)).to_bytes() != text.as_bytes() {
+                if let Some(old) = previous {
+                    // Restore only the affected entries from the still-owned
+                    // original session, without copying a second draft body.
+                    for ((j, old_field), &(anchor, cursor)) in FIELDS[..=i].iter().enumerate().zip(&selection) {
+                        let input = self.inputs[j];
+                        gtk_entry_set_text(input, cstring(old.fields().get(*old_field)).as_ptr());
+                        gtk_editable_select_region(input, anchor, cursor);
+                    }
                 }
-            } else {
-                gtk_entry_set_text(self.inputs[i], cstring(text).as_ptr());
-                exact &= CStr::from_ptr(gtk_entry_get_text(self.inputs[i])).to_bytes()
-                    == text.as_bytes();
+                self.binding.set(false);
+                return false;
             }
         }
-        if exact {
-            self.show_recipient_fields(session.recipient_fields(), None);
-            // Local drafts have no saved caret. Begin above any previously quoted text.
-            super::reader_text::start_cursor(self.buffer);
-        }
+        let data = if body_len == 0 { c"".as_ptr() } else { fields.body.as_ptr().cast() };
+        gtk_text_buffer_set_text(self.buffer, data, body_len);
+        gtk_window_set_title(self.window, cstring(session.title().label(catalogs())).as_ptr());
+        self.show_recipient_fields(session.recipient_fields(), None);
+        super::reader_text::start_cursor(self.buffer);
         self.binding.set(false);
-        exact
+        true
     }
 
-    unsafe fn complete(&self, job: Job, result: Result<Vec<DraftSummary>, String>) {
+    unsafe fn complete(&self, job: Job, result: Result<StorageResult, String>) {
         let Job { op, mut session } = job;
         // A closing write disabled the form and removed GTK keyboard focus. Only
         // restore it for that transition; a background save must not move a caret.
@@ -751,10 +757,10 @@ impl Editor {
                     Op::Auto | Op::Save => label(L::RetrySave),
                 });
             }
-            Ok(rows) => {
+            Ok(output) => {
                 self.failed.set(None);
-                match op {
-                    Op::List => {
+                match output {
+                    StorageResult::Rows(rows) => {
                         gtk_combo_box_text_remove_all(self.list);
                         let mut ids = self.rows.borrow_mut();
                         ids.clear();
@@ -795,22 +801,21 @@ impl Editor {
                             label(L::ChooseDraft)
                         });
                     }
-                    Op::Resume(_) => {
-                        if self.bind(&session) {
+                    StorageResult::Candidate(candidate) => {
+                        if self.bind(&candidate, Some(&session)) {
+                            session = candidate;
                             self.page(Page::Edit);
                             gtk_widget_grab_focus(self.initial_input(&session));
                             self.note(label(L::LocalDraft));
                         } else {
-                            session = DraftSession::new();
-                            self.bind(&session);
                             self.note(label(L::CannotDisplay));
                         }
                     }
-                    Op::Discard | Op::Save | Op::Copy => {
+                    StorageResult::Written if op != Op::Auto => {
                         gtk_widget_destroy(self.window);
                         return;
                     }
-                    Op::Auto => self.note(if self.edits.get() == 0 {
+                    StorageResult::Written => self.note(if self.edits.get() == 0 {
                         label(L::SavedLocally)
                     } else {
                         label(L::UnsavedChanges)
@@ -828,7 +833,9 @@ impl Editor {
             self.request(Op::Auto);
         } else if self.edit_count.get() >= EDIT_BATCH && self.failed.get().is_none() {
             self.checkpoint();
-        } else if op == Op::List && self.screen.get() == Page::Choose {
+        } else if self.screen.get() == Page::Choose
+            && (op == Op::List || (matches!(op, Op::Resume(_)) && self.failed.get().is_none()))
+        {
             // GtkComboBoxText delegates focus to its internal toggle. Land on
             // the real action for the selected row; Shift+Tab reaches the picker.
             let target = if self.rows.borrow().is_empty() {
@@ -1004,7 +1011,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
 }
 
 #[cfg(test)]
-fn check_resumed_body_caret() {
+fn check_resumed_body_caret(profile: &Path) {
     use crate::draft::{DraftFields, DraftKey, Revision};
     unsafe extern "C" {
         fn gtk_text_buffer_insert_at_cursor(buffer: Widget, text: *const c_char, len: i32);
@@ -1018,18 +1025,63 @@ fn check_resumed_body_caret() {
     unsafe {
         let root = gtk_window_new(0);
         let (tx, rx) = mpsc::sync_channel(1);
-        let editor = Editor::new(root, tx);
-        gtk_widget_show_all(root);
-        gtk_widget_show_all(editor.window);
-        editor.page(Page::Choose);
-        let id = DraftId(42);
-        editor.request(Op::Resume(id));
-        let mut resume = rx.try_recv().unwrap();
-        resume.session = DraftSession::resume(DraftKey { id, revision: Revision(1) }, DraftFields {
+        // Use the real private store and the same job dispatch as the worker.
+        // No extra GTK worker or timer is needed to order the completions.
+        let db = Drafts::open(profile).unwrap();
+        let mut bad = DraftSession::unsaved(DraftFields {
+            to: "must-not-leak@example.invalid".into(), cc: "é".repeat(70_000), subject: "Oversized Cc".into(),
+            body: "Rejected body".into(), ..DraftFields::default()
+        });
+        let mut good = DraftSession::unsaved(DraftFields {
             to: "one@example.invalid".into(), subject: "Re: Notes".into(), body: "Draft text\n> Older text".into(),
             ..DraftFields::default()
         });
-        editor.complete(resume, Ok(vec![]));
+        db.persist(&mut bad, SaveKind::Explicit).unwrap();
+        db.persist(&mut good, SaveKind::Explicit).unwrap();
+        let bad_id = bad.key().unwrap().id;
+        let id = good.key().unwrap().id;
+        let (editor, _) = Editor::new(root, tx, DraftSession::reply(DraftFields {
+            to: "clear-me@example.invalid".into(), ..DraftFields::default()
+        })).unwrap();
+        gtk_widget_show_all(root);
+        gtk_widget_show_all(editor.window);
+        editor.page(Page::Edit);
+        gtk_entry_set_text(editor.inputs[0], c"".as_ptr());
+        editor.request(Op::Auto);
+        assert!(rx.try_recv().is_err()); // Normalized empty Reply, no stored identity.
+        assert_editor_title(&editor, crate::catalog::StockLabel::ReplyTitle);
+        let finish = || {
+            let mut job = rx.try_recv().unwrap();
+            let result = job.run(&db);
+            editor.complete(job, result);
+        };
+        gtk_button_clicked(editor.browse);
+        finish();
+        let open = |id| {
+            let index = editor.rows.borrow().iter().position(|&row| row == id).unwrap() as i32;
+            gtk_combo_box_set_active(editor.list, index);
+            gtk_button_clicked(editor.open);
+            finish();
+        };
+        open(bad_id); // To fits, but GTK truncates Cc partway through bind.
+        assert!(editor.screen.get() == Page::Choose);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(editor.status)), label(L::CannotDisplay));
+        assert_eq!(gtk_window_get_focus(editor.window), editor.open);
+        assert_editor_title(&editor, crate::catalog::StockLabel::ReplyTitle);
+        {
+            let live = editor.session.borrow();
+            let live = live.as_ref().unwrap();
+            assert!(live.fields().is_empty() && live.key().is_none() && !live.is_dirty());
+        }
+        assert!(editor.inputs[..4].iter().all(|&w| CStr::from_ptr(gtk_entry_get_text(w)).to_bytes().is_empty()));
+        let mut body: *mut c_char = ptr::null_mut();
+        g_object_get(editor.buffer, c"text".as_ptr(), &mut body, ptr::null::<c_char>());
+        assert!(!body.is_null() && *body == 0);
+        g_free(body.cast());
+        assert_eq!(editor.edits.get(), 0);
+        assert_eq!(db.resume(bad_id).unwrap().fields().cc, bad.fields().cc);
+        open(id);
+        assert_editor_title(&editor, crate::catalog::StockLabel::ComposeTitle);
         assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
         assert_eq!(caret(editor.buffer), 0);
         assert_eq!(gtk_text_buffer_get_has_selection(editor.buffer), 0);
@@ -1039,13 +1091,26 @@ fn check_resumed_body_caret() {
         assert_eq!(save.session.fields().body, "Hi Draft text\n> Older text");
         assert!(save.session.mark_saved(DraftKey { id, revision: Revision(2) }));
         gtk_text_buffer_insert_at_cursor(editor.buffer, c"é".as_ptr(), -1);
-        editor.complete(save, Ok(vec![]));
+        editor.complete(save, Ok(StorageResult::Written));
         assert_eq!(caret(editor.buffer), 4);
         editor.request(Op::Auto);
         let next = rx.try_recv().unwrap();
         assert_eq!(next.session.fields().body, "Hi éDraft text\n> Older text");
         gtk_widget_destroy(editor.window);
         gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+unsafe fn assert_editor_title(editor: &Editor, expected: crate::catalog::StockLabel) {
+    unsafe extern "C" {
+        fn gtk_window_get_title(window: Widget) -> *const c_char;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+    }
+    let expected = expected.label(catalogs()).as_bytes();
+    for ptr in [gtk_window_get_title(editor.window), atk_object_get_name(gtk_widget_get_accessible(editor.window))] {
+        assert!(!ptr.is_null());
+        assert_eq!(CStr::from_ptr(ptr).to_bytes(), expected);
     }
 }
 
@@ -1109,6 +1174,7 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
         {
             let editors = window.drafts.editor.borrow();
             let editor = editors.as_ref().unwrap();
+            assert_editor_title(editor, crate::catalog::StockLabel::ReplyTitle);
             assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"reply@example.invalid");
             let session = editor.session.borrow();
             let session = session.as_ref().unwrap();
@@ -1276,7 +1342,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     let before = std::fs::read(&profile).unwrap();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
-        check_resumed_body_caret();
+        check_resumed_body_caret(&fixture.path().with_file_name("resume-check.db"));
         let root = gtk_window_new(0);
         let bar = gtk_box_new(0, 0);
         gtk_container_add(root, bar);
@@ -1422,6 +1488,7 @@ fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
             let editor = window.drafts.editor.borrow();
             let editor = editor.as_ref().unwrap();
             assert_ne!(gtk_widget_get_mapped(editor.window), 0);
+            assert_editor_title(editor, crate::catalog::StockLabel::ComposeTitle);
             for (idx, value) in ["one+tag@example.invalid", "c@example.invalid", "b@example.invalid", "Re: fixture"].into_iter().enumerate() {
                 assert_ne!(gtk_widget_get_mapped(editor.inputs[idx]), 0);
                 assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[idx])).to_bytes(), value.as_bytes());

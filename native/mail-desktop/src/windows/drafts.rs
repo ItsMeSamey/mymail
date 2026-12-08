@@ -3,6 +3,7 @@ mod disclosure;
 #[cfg(test)]
 mod failed_close_tests;
 use super::{api::*, locale::{self, mnemonic}, theme::Theme};
+use crate::catalog::StockLabel;
 use crate::draft::{DraftSession, DraftSummary, Drafts, Field, SaveKind};
 use smallthingz_native_ui::{composer::RecipientEvent, mail::draft_labels::DraftLabel as L};
 use std::{
@@ -39,23 +40,30 @@ unsafe extern "system" {
     fn MapDialogRect(dialog: Hwnd, rect: *mut Rect) -> i32;
 }
 
-// Resolve the ordered Windows display languages once per invocation; editing
-// and accessibility share the same snapshot, with per-caption SDK fallback.
-struct Labels([&'static str; L::ALL.len()]);
+// One ordered display-language snapshot for the complete native editor chrome.
+#[derive(Clone, Copy)]
+struct Labels {
+    draft: [&'static str; L::ALL.len()],
+    editor_title: &'static str,
+}
 
 impl Labels {
-    fn current() -> Self {
+    fn current(title: StockLabel) -> Self {
         let ids = locale::preferred_ids();
         let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-        Self(L::ALL.map(|key| key.label(&ids)))
+        Self::resolve(title, &ids)
+    }
+
+    fn resolve(title: StockLabel, ids: &[&str]) -> Self {
+        Self { draft: L::ALL.map(|key| key.label(ids)), editor_title: title.label(ids) }
     }
 
     fn get(&self, key: L) -> &'static str {
-        self.0[key.index()]
+        self.draft[key.index()]
     }
 
-    unsafe fn controls(&self, w: Hwnd, title: L, items: &[(i32, L, char)]) {
-        SetWindowTextW(w, wide(self.get(title)).as_ptr());
+    unsafe fn controls(&self, w: Hwnd, title: &str, items: &[(i32, L, char)]) {
+        SetWindowTextW(w, wide(title).as_ptr());
         for &(id, key, shortcut) in items {
             caption(w, id, &mnemonic(self.get(key), shortcut));
         }
@@ -125,13 +133,14 @@ unsafe fn paint(w: Hwnd, msg: u32, wp: usize, colors: &Cell<Theme>) -> Option<is
 }
 
 pub(super) fn compose(owner: Hwnd, profile: &Path, seed: Option<DraftSession>) -> Result<()> {
-    let labels = Labels::current();
+    let session = seed.unwrap_or_else(DraftSession::new);
+    let labels = Labels::current(session.title());
     let store = Drafts::open(profile).map_err(|_| labels.get(L::OpenFailed))?;
-    editor(owner, &store, seed.unwrap_or_else(DraftSession::new), &labels)
+    editor(owner, &store, session, labels)
 }
 
 pub(super) fn drafts(owner: Hwnd, profile: &Path) -> Result<()> {
-    let labels = Labels::current();
+    let labels = Labels::current(StockLabel::ComposeTitle);
     let failed = labels.get(L::OpenFailed);
     let store = Drafts::open(profile).map_err(|_| failed)?;
     let chooser = Chooser {
@@ -147,7 +156,8 @@ pub(super) fn drafts(owner: Hwnd, profile: &Path) -> Result<()> {
         i => store.resume(chooser.rows.get((i - 4) as usize).ok_or(failed)?.key.id).map_err(|_| failed)?,
     };
     drop(chooser);
-    editor(owner, &store, session, &labels)
+    let labels = Labels::current(session.title());
+    editor(owner, &store, session, labels)
 }
 
 struct Chooser<'a> {
@@ -164,7 +174,7 @@ unsafe extern "system" fn choose(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isi
     let id = wp & 0xffff;
     match msg {
         INIT => {
-            s.labels.controls(w, L::LocalDrafts, CHOOSER);
+            s.labels.controls(w, s.labels.get(L::LocalDrafts), CHOOSER);
             let list = GetDlgItem(w, LIST);
             for row in &s.rows {
                 // Do not disclose Bcc or body in the list. A listbox item is
@@ -219,7 +229,8 @@ unsafe extern "system" fn choose(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isi
 }
 
 struct Edit<'a> {
-    labels: &'a Labels,
+    labels: Cell<Labels>,
+    status: Cell<Option<L>>,
     store: &'a Drafts,
     session: RefCell<DraftSession>,
     colors: Cell<Theme>,
@@ -227,13 +238,28 @@ struct Edit<'a> {
     busy: Cell<bool>,
 }
 
-fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: &Labels) -> Result<()> {
+impl Edit<'_> {
+    unsafe fn set_status(&self, w: Hwnd, status: Option<L>) {
+        self.status.set(status);
+        caption(w, STATUS, status.map_or("", |key| self.labels.get().get(key)));
+    }
+
+    unsafe fn relabel(&self, w: Hwnd, labels: Labels) {
+        let prior = self.labels.replace(labels);
+        labels.controls(w, labels.editor_title, EDITOR);
+        self.set_status(w, self.status.get());
+        if label_width(&prior) != label_width(&labels) { recipients(w, self, false); }
+    }
+}
+
+fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: Labels) -> Result<()> {
     if FIELDS.iter().any(|&field| session.fields().get(field).contains('\0')) {
         // Win32 EDIT cannot represent embedded NUL. Never silently truncate it.
         return Err(labels.get(L::CannotDisplay).into());
     }
     let edit = Edit {
-        labels,
+        labels: Cell::new(labels),
+        status: Cell::new(None),
         store,
         session: RefCell::new(session),
         colors: Cell::new(Theme::read()),
@@ -242,7 +268,7 @@ fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: &Labels) -
     };
     match modal(owner, 4101, edit_proc, &edit) {
         Some(1) => Ok(()),
-        _ => Err(labels.get(L::OpenFailed).into()),
+        _ => Err(edit.labels.get().get(L::OpenFailed).into()),
     }
 }
 
@@ -257,25 +283,35 @@ unsafe fn place(w: Hwnd, id: i32, x: i32, y: i32, width: i32, height: i32) {
     }
 }
 
-// Collapse absent optional recipients into more room for the message.
-unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
+fn label_width(labels: &Labels) -> i32 {
     // Keep English compact. Long translated field names, including the
     // fallback shortcut suffix, get a wider column in dialog font units.
-    let label_width = if [L::To, L::Cc, L::Bcc, L::Subject].iter().any(|&k| labels.get(k) != k.label(&[])) {
+    if [L::To, L::Cc, L::Bcc, L::Subject].iter().any(|&k| labels.get(k) != k.label(&[])) {
         88
     } else {
         36
-    };
+    }
+}
+
+// A locale-only relayout moves bounds; it must not change edit visibility,
+// read-only state, selection, focus or an active composition.
+unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
+    let label_width = label_width(&e.labels.get());
     let input_x = 10 + label_width;
     place(w, 217, 7, 10, label_width, 11);
-    let rows = s.recipient_fields();
+    let (cc, bcc) = {
+        let s = e.session.borrow();
+        (s.recipient_fields().cc, s.recipient_fields().bcc)
+    };
     let mut y = 25;
-    for (visible, label, edit) in [(rows.cc, 211, 201), (rows.bcc, 212, 202)] {
-        SendMessageW(GetDlgItem(w, edit), 0x00cf, usize::from(!visible), 0); // EM_SETREADONLY
-        for id in [label, edit] {
-            let child = GetDlgItem(w, id);
-            EnableWindow(child, i32::from(visible));
-            ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
+    for (visible, label, edit) in [(cc, 211, 201), (bcc, 212, 202)] {
+        if disclosure_changed {
+            SendMessageW(GetDlgItem(w, edit), 0x00cf, usize::from(!visible), 0); // EM_SETREADONLY
+            for id in [label, edit] {
+                let child = GetDlgItem(w, id);
+                EnableWindow(child, i32::from(visible));
+                ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
+            }
         }
         if visible {
             place(w, label, 7, y + 3, label_width, 11);
@@ -283,9 +319,11 @@ unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
             y += 18;
         }
     }
-    let all = rows.cc && rows.bcc;
-    EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
-    ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
+    let all = cc && bcc;
+    if disclosure_changed {
+        EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
+        ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
+    }
     place(w, TO, input_x, 7, (if all { 273 } else { 251 }) - input_x, 14);
     place(w, 213, 7, y + 3, label_width, 11);
     place(w, 203, input_x, y, 273 - input_x, 14);
@@ -294,10 +332,11 @@ unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
 }
 
 unsafe fn read_text(w: Hwnd, id: i32) -> Result<String> {
-    let edit = GetDlgItem(w, id);
-    if edit == 0 {
-        return Err("Draft field unavailable.".into());
-    }
+    native_text(GetDlgItem(w, id))
+}
+
+unsafe fn native_text(edit: Hwnd) -> Result<String> {
+    if edit == 0 { return Err("Draft field unavailable.".into()); }
     let n = SendMessageW(edit, 0x0e, 0, 0); // WM_GETTEXTLENGTH
     let len = usize::try_from(n).map_err(|_| "Cannot read draft text.")?;
     let mut buf = vec![0; len + 1];
@@ -309,7 +348,6 @@ unsafe fn read_text(w: Hwnd, id: i32) -> Result<String> {
 }
 
 unsafe fn checkpoint(w: Hwnd, edit: &Edit<'_>, kind: SaveKind) -> Result<()> {
-    let mut session = edit.session.borrow_mut();
     for (i, field) in FIELDS.into_iter().enumerate() {
         let bit = 1 << i;
         if edit.changed.get() & bit == 0 {
@@ -319,10 +357,10 @@ unsafe fn checkpoint(w: Hwnd, edit: &Edit<'_>, kind: SaveKind) -> Result<()> {
         if field == Field::Body && text.contains("\r\n") {
             text = text.replace("\r\n", "\n");
         }
-        session.set(field, text);
+        edit.session.borrow_mut().set(field, text);
         edit.changed.set(edit.changed.get() & !bit);
     }
-    edit.store.persist(&mut session, kind)
+    edit.store.persist(&mut edit.session.borrow_mut(), kind)
 }
 
 unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
@@ -336,8 +374,14 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
     }
     let id = wp & 0xffff;
     let notification = wp >> 16;
+    if msg == WM_SETTINGCHANGE {
+        let key = e.session.borrow().title();
+        e.relabel(w, Labels::current(key));
+        return 1;
+    }
     if msg == INIT {
-        e.labels.controls(w, L::LocalDraft, EDITOR);
+        let labels = e.labels.get();
+        labels.controls(w, labels.editor_title, EDITOR);
         let s = e.session.borrow();
         for (i, field) in FIELDS.into_iter().enumerate() {
             let id = TO + i as i32;
@@ -355,12 +399,13 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                 return 1;
             }
         }
-        recipients(w, &s, e.labels);
         let focus = match s.focus() {
             Field::Subject => 203,
             Field::Body => 204,
             _ => TO,
         };
+        drop(s);
+        recipients(w, e, true);
         SetFocus(GetDlgItem(w, focus));
         if focus == 204 { SendMessageW(GetDlgItem(w, focus), 0xb1, 0, 0); }
         e.busy.set(false);
@@ -379,30 +424,34 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             let first = e.changed.get() == 0;
             e.changed.set(e.changed.get() | (1 << (id - 200)));
             if first {
-                caption(w, STATUS, e.labels.get(L::UnsavedChanges));
+                e.set_status(w, Some(L::UnsavedChanges));
             }
             1
         }
         WM_COMMAND if id == MORE => {
-            let mut s = e.session.borrow_mut();
-            let target = if s.recipient_fields().cc { 202 } else { 201 };
-            s.update_recipient_fields(RecipientEvent::Expand, false, false);
-            recipients(w, &s, e.labels);
+            let target = {
+                let mut s = e.session.borrow_mut();
+                let target = if s.recipient_fields().cc { 202 } else { 201 };
+                s.update_recipient_fields(RecipientEvent::Expand, false, false);
+                target
+            };
+            recipients(w, e, true);
             SetFocus(GetDlgItem(w, target));
             1
         }
         WM_COMMAND if matches!(id, 203 | 204) && notification == 0x100 => { // EN_SETFOCUS
             // Pending text lives in the native edits even when a previous checkpoint failed.
             let has_text = |id| SendMessageW(GetDlgItem(w, id), 0x0e, 0, 0) != 0; // WM_GETTEXTLENGTH
-            let mut s = e.session.borrow_mut();
-            if s.update_recipient_fields(RecipientEvent::Leave, has_text(201), has_text(202)) {
-                recipients(w, &s, e.labels);
+            let (cc, bcc) = (has_text(201), has_text(202));
+            let changed = e.session.borrow_mut().update_recipient_fields(RecipientEvent::Leave, cc, bcc);
+            if changed {
+                recipients(w, e, true);
             }
             1
         }
         WM_COMMAND if id == DISCARD => {
             // Default to No; Escape or dismissing the prompt keeps the draft.
-            if e.labels.prompt(w, L::ConfirmDiscard, L::DiscardDraft, 0x124) == 6 {
+            if e.labels.get().prompt(w, L::ConfirmDiscard, L::DiscardDraft, 0x124) == 6 {
                 let result = e.store.discard(&mut e.session.borrow_mut(), true);
                 match result {
                     Ok(()) => {
@@ -410,7 +459,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                         EndDialog(w, 1);
                     }
                     Err(_) => {
-                        e.labels.prompt(w, L::DiscardFailed, L::DiscardDraft, 0x10);
+                        e.labels.get().prompt(w, L::DiscardFailed, L::DiscardDraft, 0x10);
                     }
                 }
             }
@@ -424,10 +473,10 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                     EndDialog(w, 1);
                 }
                 Err(_) if !explicit => {
-                    caption(w, STATUS, e.labels.get(L::RetrySave));
+                    e.set_status(w, Some(L::RetrySave));
                     // MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2. Only OK abandons
                     // this editor; the committed draft does not change.
-                    if e.labels.prompt(w, L::ConfirmCloseWithoutSaving, L::SaveFailed, 0x131) == OK as i32 {
+                    if e.labels.get().prompt(w, L::ConfirmCloseWithoutSaving, L::SaveFailed, 0x131) == OK as i32 {
                         ending = true;
                         EndDialog(w, 1);
                     }
@@ -435,7 +484,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                 // A stale row belongs to its latest writer. Only an explicit
                 // user decision may create a new row from this editor.
                 Err(_) if e.changed.get() == 0 && e.session.borrow().key().is_some() => {
-                    if e.labels.prompt(w, L::ConfirmSaveAsNew, L::SaveFailed, 0x134) == 6 {
+                    if e.labels.get().prompt(w, L::ConfirmSaveAsNew, L::SaveFailed, 0x134) == 6 {
                         let copied = e.store.save_copy(&mut e.session.borrow_mut());
                         match copied {
                             Ok(()) => {
@@ -443,13 +492,13 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                                 EndDialog(w, 1);
                             }
                             Err(_) => {
-                                e.labels.prompt(w, L::CopyFailed, L::SaveAsNew, 0x10);
+                                e.labels.get().prompt(w, L::CopyFailed, L::SaveAsNew, 0x10);
                             }
                         }
                     }
                 }
                 Err(_) => {
-                    e.labels.prompt(w, L::StorageUnavailable, L::SaveFailed, 0x10);
+                    e.labels.get().prompt(w, L::StorageUnavailable, L::SaveFailed, 0x10);
                 }
             }
             1
@@ -461,13 +510,13 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             if e.changed.get() != 0 || e.session.borrow().is_dirty() {
                 match checkpoint(w, e, SaveKind::Automatic) {
                     Ok(()) if e.session.borrow().key().is_some() => {
-                        caption(w, STATUS, e.labels.get(L::SavedLocally));
+                        e.set_status(w, Some(L::SavedLocally));
                     }
                     Ok(()) => {
-                        caption(w, STATUS, "");
+                        e.set_status(w, None);
                     }
                     Err(_) => {
-                        caption(w, STATUS, e.labels.get(L::RetrySave));
+                        e.set_status(w, Some(L::RetrySave));
                     }
                 }
             }
@@ -535,12 +584,12 @@ mod tests {
         }
         fixture.populate();
         let store = Drafts::open(&fixture.path()).unwrap();
-        let labels = Labels::current();
+        let labels = Labels::current(StockLabel::ComposeTitle);
         let mut draft = DraftSession::new();
         draft.set(Field::Cc, "pending@".into());
         store.persist(&mut draft, SaveKind::Explicit).unwrap();
         let id = draft.key().unwrap().id;
-        let edit = Edit { store: &store, labels: &labels, session: RefCell::new(store.resume(id).unwrap()),
+        let edit = Edit { store: &store, labels: Cell::new(labels), status: Cell::new(None), session: RefCell::new(store.resume(id).unwrap()),
             colors: Cell::new(Theme::read()), changed: Cell::new(0), busy: Cell::new(true) };
         unsafe {
             let w = CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
@@ -552,6 +601,32 @@ mod tests {
             assert!(shown(201) && !shown(202) && shown(MORE as i32));
             assert!(!readonly(201) && readonly(202));
             assert_eq!(read_text(w, 201).unwrap(), "pending@");
+            let input = item(201);
+            SetFocus(input);
+            assert!(caption(w, 201, "still@unfinished"));
+            SendMessageW(input, 0xb1, 2, 5); // EM_SETSEL
+            let title = edit.session.borrow().title();
+            for id in ["en", "ru", "fr", "de"] {
+                let ids = [id];
+                edit.relabel(w, Labels::resolve(title, &ids));
+                assert_eq!(native_text(w).unwrap(), title.label(&ids));
+                assert_eq!(read_text(w, 213).unwrap(), mnemonic(L::Subject.label(&ids), 's'));
+                assert_eq!(read_text(w, 217).unwrap(), mnemonic(L::To.label(&ids), 't'));
+                assert_eq!(read_text(w, OK as i32).unwrap(), mnemonic(L::SaveAndClose.label(&ids), 'a'));
+                assert_eq!(read_text(w, STATUS).unwrap(), L::UnsavedChanges.label(&ids));
+                assert_eq!(GetFocus(), input);
+                assert_eq!(item(201), input);
+                assert_eq!(SendMessageW(input, 0xb0, 0, 0), (5 << 16) | 2); // EM_GETSEL
+                assert_eq!(native_text(input).unwrap(), "still@unfinished");
+                assert!(shown(201) && !readonly(201) && !shown(202) && readonly(202));
+            }
+            // Exercise the real broadcast path even if the host uses German.
+            assert!(caption(w, 213, "fixture: stale field caption"));
+            SendMessageW(w, WM_SETTINGCHANGE, 0, 0);
+            assert_eq!(native_text(w).unwrap(), labels.editor_title);
+            assert_eq!(read_text(w, 213).unwrap(), mnemonic(labels.get(L::Subject), 's'));
+            assert_eq!(GetFocus(), input);
+            assert!(caption(w, 201, "pending@"));
             let more = item(MORE as i32);
             let pixels = button_pixels(more);
             assert!(pixels.windows(2).any(|pair| pair[0] != pair[1]));
