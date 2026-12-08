@@ -984,6 +984,45 @@ fn compact_reader_moves_inside_the_page_without_stealing_text_selection() {
 }
 
 #[test]
+fn adjacent_reader_page_rebinds_the_list_and_retires_queued_activations() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<599)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,message_part_id)
+        SELECT x,1,'edge',0,0,20 FROM n;");
+    unsafe {
+        let window = Window::new(App::open(&f.path()));
+        ShowWindow(window.hwnd, SW_SHOW);
+        let feed = window.item(FEED);
+        let body = window.item(READER);
+        SendMessageW(feed, LB_SETCURSEL, 499, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        let active = || window.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        let old_generation = GetWindowLongPtrW(feed, GWLP_USERDATA);
+        assert_eq!(active().id, 101);
+        SetFocus(body);
+        let send = |letter: u8| super::dispatch_adjacent(&window.slot,
+            &Msg { hwnd: body, message: 0x0102, w_param: letter.into(), ..Default::default() });
+        assert!(send(b'n'));
+        let last = active();
+        assert_eq!(last.id, 100);
+        assert_eq!(GetFocus(), body);
+        assert_eq!(SendMessageW(feed, 0x018b, 0, 0), 1); // LB_GETCOUNT
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+        SendMessageW(window.hwnd, feed::ACTIVATE, 0, old_generation);
+        assert_eq!(active(), last);
+        assert!(!send(b'n'));
+        assert!(send(b'p'));
+        assert_eq!(active().id, 101);
+        assert_eq!(GetFocus(), body);
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 499);
+    }
+}
+
+#[test]
 fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
     let fixture = Fixture::new();
     fixture.populate();

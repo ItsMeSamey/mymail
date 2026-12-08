@@ -358,6 +358,19 @@ impl Store {
     }
 
     pub fn message_page(&self, folder: i64, page: PageRequest) -> Result<MessagePage> {
+        let (rows, version) = self.read_page(folder, page)?;
+        self.3.set(version);
+        Ok(rows)
+    }
+
+    /// Stage a neighboring page from the same revision as the currently drawn reader.
+    /// An empty or superseded result must not retire the published page's revision.
+    pub(crate) fn adjacent_page(&self, folder: i64, request: PageRequest) -> Result<Option<MessagePage>> {
+        let (page, version) = self.read_page(folder, request)?;
+        Ok((!page.rows.is_empty() && version == self.3.get()).then_some(page))
+    }
+
+    fn read_page(&self, folder: i64, page: PageRequest) -> Result<(MessagePage, i64)> {
         // Sort by the unmodified date so the Maildir expression index can stream
         // the page. SQLite sorts NULL dates last in descending order.
         const DESC: &str = "m.date DESC,m.id DESC";
@@ -437,8 +450,7 @@ impl Store {
             PageRequest::Older(c) => (last.filter(|_| more), first.or(Some(c))),
             PageRequest::Newer(c) => { rows.reverse(); (first.or(Some(c)), last.filter(|_| more)) }
         };
-        self.3.set(page_version);
-        Ok(MessagePage {rows,older,newer})
+        Ok((MessagePage {rows,older,newer}, page_version))
     }
 
     pub fn read_scene(&self, folder: i64, id: i64) -> Result<mail_reader_document::ReaderDocument> {

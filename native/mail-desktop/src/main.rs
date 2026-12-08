@@ -44,6 +44,7 @@ pub struct App {
     pub reader: ReaderDocument,
     page: store::PageRequest,
     reader_generation: u64,
+    verify_adjacent_delivery: bool,
     retained_prior_body: bool,
     // Same-message reloads can retain old text while a newer request is pending.
     #[cfg(target_os = "linux")]
@@ -96,7 +97,7 @@ impl App {
             inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
-            reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
+            reader: ReaderDocument::default(), reader_generation: 0, verify_adjacent_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
         };
         let mut app = empty();
         if let Err(error) = path.metadata() {
@@ -197,14 +198,22 @@ impl App {
     pub(crate) fn begin_reader(&mut self, id: i64) -> Option<reader_load::ReadRequest> {
         let folder = self.folder_id?;
         if !self.messages.iter().any(|row| row.0 == id) { return None; }
-        self.reader_generation = self.reader_generation.wrapping_add(1);
+        let request = self.next_reader_request(folder, id);
+        self.activate_reader(request);
+        Some(request)
+    }
+    fn next_reader_request(&self, folder: i64, id: i64) -> reader_load::ReadRequest {
+        reader_load::ReadRequest { generation: self.reader_generation.wrapping_add(1), folder, id }
+    }
+    fn activate_reader(&mut self, request: reader_load::ReadRequest) {
+        self.reader_generation = request.generation;
+        self.verify_adjacent_delivery = false;
         self.reply = None;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = false; }
-        if self.message_id != Some(id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
+        if self.message_id != Some(request.id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
-        self.message_id = Some(id);
-        Some(reader_load::ReadRequest { generation: self.reader_generation, folder, id })
+        self.message_id = Some(request.id);
     }
 
     pub(crate) fn reader_header_key(&self) -> Option<reader_load::ReadRequest> {
@@ -232,6 +241,11 @@ impl App {
     pub(crate) fn finish_reader(&mut self, mut result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
+        if self.verify_adjacent_delivery && result.scene.is_ok()
+            && !self.store.as_ref().is_some_and(|store| store.check_page_version().is_ok()) {
+            result.scene = Err("The mailbox changed. Refresh the message list.".into());
+            result.reply = None;
+        }
         // A successful read can wait in the native event queue across a profile replacement.
         if result.scene.is_ok() && !self.source_file.as_ref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
             result.scene = Err("The account database changed. Refresh to reopen it.".into());

@@ -43,7 +43,7 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
         0xff53 => Step::Next,
         _ => match Step::letter(key) { Some(step) => step, None => return 0 },
     };
-    if gtk_widget_is_focus(widget) == 0 || window.single.get() != SinglePane::Reader
+    if window.publishing.get() || gtk_widget_is_focus(widget) == 0 || window.single.get() != SinglePane::Reader
         || gtk_widget_get_mapped(window.back) == 0
         || (arrow && widget == window.reader && gtk_text_view_get_cursor_visible(widget) != 0)
         || gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(window.reader)) != 0
@@ -53,7 +53,14 @@ unsafe extern "C" fn adjacent(widget: Widget, event: Widget, data: Widget) -> i3
     let (mut start, mut end) = (0, 0);
     if gtk_label_get_selection_bounds(window.title, &mut start, &mut end) != 0 { return 0; }
     let row = window.app.borrow().adjacent_row(step);
-    i32::from(row.is_some_and(|index| window.open_row(index)))
+    if let Some(index) = row { return i32::from(window.open_row(index)); }
+    if window.app.borrow_mut().cross_reader_page(step, |_, _| true, |req| window.async_reader.request(req).is_ok()).is_none() {
+        return 0;
+    }
+    window.inline_cids.retire();
+    window.publish_messages();
+    gtk_label_select_region(window.title, 0, 0);
+    1
 }
 
 unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i32 {
@@ -150,6 +157,23 @@ fn compact_escape_returns_to_the_open_message() {
         assert_eq!(active().id, second.id);
         emit_key(root, 0xff51, 0); // Left
         assert_eq!(active().id, first.id);
+        fixture.exec(c"PRAGMA busy_timeout=5000;
+            WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<599)
+            INSERT INTO messages(id,folder_id,subject,deleted,empty) SELECT x,1,'edge',0,0 FROM n;");
+        window.refresh_loaded();
+        let edge = gtk_list_box_get_row_at_index(window.feed, 499);
+        message_chosen(window.feed, edge, data);
+        assert_eq!(active().id, 102);
+        emit_key(root, u32::from(b'n'), 0);
+        assert_eq!(active().id, 101);
+        assert_eq!(gtk_window_get_focus(root), window.back);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), gtk_list_box_get_row_at_index(window.feed, 0));
+        emit_key(root, u32::from(b'p'), 0);
+        assert_eq!(active().id, 102);
+        emit_key(root, 0xff1b, 0);
+        let returned = gtk_list_box_get_row_at_index(window.feed, 499);
+        assert_eq!(gtk_window_get_focus(root), returned);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), returned);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

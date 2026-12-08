@@ -721,10 +721,37 @@ impl View {
         let (mut start, mut end) = (0u32, 0u32);
         SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
         if start != end { return false; }
-        let Some(index) = self.app.adjacent_row(step) else { return false };
-        let id = self.app.messages[index].0;
-        SendMessageW(self.feed, LB_SETCURSEL, index, 0);
-        self.request_reader(id);
+        if let Some(index) = self.app.adjacent_row(step) {
+            let id = self.app.messages[index].0;
+            SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+            self.request_reader(id);
+            return true;
+        }
+        let feed = self.feed;
+        let mut cursor = None;
+        let (mut draw_error, mut load_error) = (None, None);
+        let moved = self.app.cross_reader_page(step, |page, req| {
+            cursor = Some((SendMessageW(feed, LB_GETCURSEL, 0, 0), SendMessageW(feed, 0x018e, 0, 0)));
+            draw_error = self.rows.borrow_mut().populate(feed, page, Some(req.id)).err();
+            draw_error.is_none()
+        }, |req| {
+            load_error = self.bodies.request(req).err();
+            load_error.is_none()
+        });
+        if moved.is_none() {
+            let Some((selected, top)) = cursor else { return false };
+            // Native list publication is fallible. Restore the drawn page and rebind its
+            // activation generation before returning control to the still-open reader.
+            let restored = self.rows.borrow_mut().populate(feed, &self.app.messages, self.app.message_id);
+            if restored.is_ok() {
+                SendMessageW(feed, LB_SETCURSEL, selected as usize, 0);
+                SendMessageW(feed, 0x0197, top as usize, 0); // LB_SETTOPINDEX
+            }
+            if let Some(error) = restored.err().or(draw_error).or(load_error) { self.error = Some(error); }
+            return false;
+        }
+        self.loading = true;
+        self.refresh_reader();
         true
     }
     unsafe fn select_message(&mut self, index: usize) {

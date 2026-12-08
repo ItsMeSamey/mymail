@@ -1,5 +1,5 @@
-//! Navigation uses the active message's position in the published page.
-use crate::App;
+//! Reader navigation follows the published folder's local keyset order.
+use crate::{App, reader_load::ReadRequest, store::{MessageRow, PageRequest}};
 
 #[derive(Clone, Copy)]
 pub(crate) enum Step { Previous, Next }
@@ -21,6 +21,35 @@ impl App {
         let offset = match step { Step::Previous => -1, Step::Next => 1 };
         let next = current.checked_add_signed(offset)?;
         (next < self.messages.len()).then_some(next)
+    }
+
+    /// Only publish the new page after the host admits its reader request. Checking the
+    /// revision and source protects a boundary cursor from folder edits or profile replacement.
+    pub(crate) fn cross_reader_page(
+        &mut self, step: Step, prepare: impl FnOnce(&[MessageRow], ReadRequest) -> bool,
+        admit: impl FnOnce(ReadRequest) -> bool,
+    ) -> Option<ReadRequest> {
+        let active = self.reader_header_key()?;
+        let (edge, request) = match step {
+            Step::Next => (self.messages.last()?, PageRequest::Older(self.older?)),
+            Step::Previous => (self.messages.first()?, PageRequest::Newer(self.newer?)),
+        };
+        if edge.0 != active.id { return None; }
+        let store = self.store.as_ref()?;
+        let page = store.adjacent_page(active.folder, request).ok()??;
+        let next = match step { Step::Next => page.rows.first()?, Step::Previous => page.rows.last()? };
+        let reader = self.next_reader_request(active.folder, next.0);
+        if !prepare(&page.rows, reader) { return None; }
+        store.check_source(self.source_file.as_ref()?, &self.profile).ok()?;
+        store.check_page_version().ok()?;
+        if !admit(reader) { return None; }
+        self.page = request;
+        self.older = page.older;
+        self.newer = page.newer;
+        self.messages = page.rows;
+        self.activate_reader(reader);
+        self.verify_adjacent_delivery = true;
+        Some(reader)
     }
 }
 
@@ -49,5 +78,65 @@ mod tests {
         app.messages.pop();
         assert_eq!(app.adjacent_row(Step::Previous), None);
         assert_eq!(app.adjacent_row(Step::Next), None);
+    }
+
+    #[test]
+    fn shortcuts_cross_tied_and_null_date_pages_only_after_admission() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"DELETE FROM messages;
+            WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1003)
+            INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+            SELECT x,1,'letters',0,0,CASE WHEN x>500 THEN 9 END,20 FROM n;
+            INSERT INTO messages VALUES(1004,1,'deleted',1,0,9,20,NULL),
+                (1005,2,'other folder',0,0,9,20,NULL),(1006,1,'empty',0,1,NULL,20,NULL);");
+        let mut app = App::open(&f.path());
+        app.select_message(1003);
+        assert_eq!(app.cross_reader_page(Step::Previous, |_, _| panic!(), |_| panic!()), None);
+        assert_eq!(app.cross_reader_page(Step::Next, |_, _| panic!(), |_| panic!()), None);
+        app.select_message(504);
+        let first = app.reader_header_key().unwrap();
+        assert!(app.body_text().contains("Fixture body."));
+        assert!(app.cross_reader_page(Step::Next, |page, req| {
+            assert_eq!((page.len(), req.folder, req.id), (500, 1, 503));
+            true
+        }, |_| false).is_none());
+        assert_eq!(app.reader_header_key(), Some(first));
+        assert_eq!(app.messages.last().unwrap().0, 504);
+        assert!(app.body_text().contains("Fixture body."));
+        let next = app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap();
+        assert_eq!((next.id, next.generation), (503, first.generation + 1));
+        assert!(app.body_text().is_empty());
+        assert!(!app.finish_reader(crate::reader_load::ReadResult {
+            request: first, scene: Err("retired read".into()), reply: None,
+        }));
+        assert_eq!(app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap().id, 504);
+        assert_eq!(app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap().id, 503);
+        app.begin_reader(4).unwrap();
+        assert_eq!(app.cross_reader_page(Step::Next, |p, _| p.len() == 3, |_| true).unwrap().id, 3);
+        app.begin_reader(1).unwrap();
+        assert_eq!(app.cross_reader_page(Step::Next, |_, _| panic!(), |_| panic!()), None);
+        app.begin_reader(3).unwrap();
+        assert_eq!(app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap().id, 4);
+        assert_eq!(app.messages.first().unwrap().0, 503);
+        app.select_message(4);
+        let active = app.reader_header_key();
+        assert_eq!(app.cross_reader_page(Step::Next, |_, _| {
+            f.exec(c"UPDATE messages SET subject='edited while staging' WHERE id=3;");
+            true
+        }, |_| panic!()), None);
+        assert_eq!(app.cross_reader_page(Step::Next, |_, _| panic!(), |_| panic!()), None);
+        assert_eq!(app.reader_header_key(), active);
+        assert!(app.body_text().contains("Fixture body."));
+        assert_eq!(app.messages.last().unwrap().0, 4);
+        app.reload();
+        app.select_message(4);
+        let request = app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap();
+        f.exec(c"UPDATE messages SET subject='edited while loading' WHERE id=3;");
+        assert!(app.finish_reader(crate::reader_load::ReadResult {
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), reply: None,
+        }));
+        assert!(app.body_text().is_empty());
+        assert!(app.status.contains("Refresh"));
     }
 }

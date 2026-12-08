@@ -63,7 +63,6 @@ impl Bodies {
     }
 
     pub(super) fn request(&mut self, request: ReadRequest) -> Result<(), String> {
-        self.expected.set(None);
         if self.wake.cookie == 0 || *self.wake.window.lock().unwrap_or_else(|e| e.into_inner()) == 0 {
             return Err("Message reader is unavailable.".into());
         }
