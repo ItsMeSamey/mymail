@@ -249,7 +249,8 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     use crate::{tests::Fixture, App};
     let fixture = Fixture::new();
     fixture.populate();
-    fixture.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||
+    fixture.exec(c"UPDATE message_parts SET data=CAST('Fixture body.'||char(13,10)||'-- '||char(13,10)||'Footer' AS BLOB),
+        header=CAST('From: author@example.invalid'||char(13,10)||
         'Reply-To: contact@example.invalid'||char(13,10)||'To: me@example.invalid'||char(13,10)||
         'Cc: other@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
         'References: <root@draft> <last@draft>'||char(13,10)||'Message-ID: <source@draft>'||char(13,10) AS BLOB)");
@@ -257,7 +258,8 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     let before = std::fs::read(&profile).unwrap();
     let mut app = App::open(&profile);
     app.select_message(10);
-    let drafts = Drafts::in_app_data(&profile.with_file_name("synthetic-app-data"), &profile).unwrap();
+    let data = profile.with_file_name("synthetic-app-data");
+    let drafts = Drafts::in_app_data(&data, &profile).unwrap();
     let mut seeded = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
     let mut blank = DraftSession::new();
     assert_eq!(blank.fields(), &DraftFields::default());
@@ -273,13 +275,16 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     drafts.persist(&mut seeded, SaveKind::Explicit).unwrap();
     let rows = drafts.list().unwrap();
     assert_eq!(rows.len(), 1);
-    let saved = drafts.resume(rows[0].key.id).unwrap();
+    drop(drafts);
+    let reopened = Drafts::in_app_data(&data, &profile).unwrap();
+    let saved = reopened.resume(rows[0].key.id).unwrap();
     assert_eq!(saved.fields().to, "contact@example.invalid");
     let target = saved.fields().in_reply_to.as_ref().unwrap();
     assert_eq!(target.message_id(), "<source@draft>");
     assert_eq!(target.references().as_deref(), Some("<root@draft> <last@draft> <source@draft>"));
     assert!(saved.fields().cc.is_empty() && saved.fields().bcc.is_empty());
-    assert_eq!(saved.fields().body, "\n\n> Fixture body.");
+    assert_eq!(saved.fields().body, "\n\n> Fixture body.\n");
+    assert!(app.body_text().ends_with("-- \nFooter"));
     assert_eq!(blank.fields(), &DraftFields::default());
     assert_eq!(std::fs::read(profile).unwrap(), before);
 }

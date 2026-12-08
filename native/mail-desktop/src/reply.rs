@@ -62,7 +62,7 @@ mod tests {
     use crate::tests::Fixture;
 
     #[test]
-    fn reply_uses_the_folder_role_shown_in_the_inbox() {
+    fn filed_messages_keep_their_reply_but_stale_visits_and_outgoing_roles_do_not() {
         use mail_backend::folder_roles::Role;
 
         let f = Fixture::new();
@@ -85,7 +85,32 @@ mod tests {
         app.select_folder(1);
         app.select_message(10);
         assert!(app.folders.iter().any(|row| row.id == 1 && row.role == Some(Role::Archive)));
-        assert!(app.drawn_reply().is_none());
+        let archived = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        assert_eq!(archived.fields(), draft.fields());
+        assert!(app.reply_draft(&offer).is_none());
+
+        // File the same message into each known destination, with a misleading
+        // localized title. Refiling cannot keep yesterday's command actionable.
+        for (role, admitted) in [
+            ("regular", true), ("spam", true), ("trash", true),
+            ("sent", false), ("drafts", false), ("outbox", false), ("unknown", false),
+        ] {
+            let old = app.reader_header_key().and_then(|key| app.reply_offer(key));
+            let update = std::ffi::CString::new(format!(
+                "UPDATE folders SET type='{role}',name='Posteingang',server_id='Filed' WHERE id=2;
+                 UPDATE messages SET folder_id=2 WHERE id=10"
+            )).unwrap();
+            f.exec(&update);
+            if let Some(old) = old { assert!(app.reply_draft(&old).is_none()); }
+            app.reload();
+            app.select_folder(2);
+            app.select_message(10);
+            assert_eq!(app.drawn_reply().is_some(), admitted, "{role}");
+            if let Some(reply) = app.drawn_reply() {
+                assert_eq!(app.reply_draft(reply).unwrap().fields(), draft.fields(), "{role}");
+            }
+        }
+        f.exec(c"UPDATE messages SET folder_id=1 WHERE id=10");
 
         drop(app);
         f.exec(c"ALTER TABLE folders RENAME TO old_folders;

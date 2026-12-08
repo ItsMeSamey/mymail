@@ -1079,13 +1079,16 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
         gtk_widget_grab_focus(window.reader);
         reply();
         assert!(window.drafts.editor.borrow().is_none()); // No delivered reply offer yet.
-        let deadline = Instant::now() + Duration::from_secs(5);
-        while window.app.borrow().drawn_reply().is_none() {
-            assert!(Instant::now() < deadline, "reader did not publish Reply");
-            if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
-                std::thread::sleep(Duration::from_millis(2));
+        let await_reply = || {
+            let deadline = Instant::now() + Duration::from_secs(5);
+            while window.app.borrow().drawn_reply().is_none() {
+                assert!(Instant::now() < deadline, "reader did not publish Reply");
+                if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
+                    std::thread::sleep(Duration::from_millis(2));
+                }
             }
-        }
+        };
+        await_reply();
         let browsed = gtk_list_box_get_row_at_index(window.feed, 1);
         gtk_widget_grab_focus(browsed);
         gtk_list_box_select_row(window.feed, browsed);
@@ -1125,6 +1128,26 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
         fixture.exec(c"UPDATE messages SET subject='New header' WHERE id=10");
         reply();
         assert!(window.drafts.editor.borrow().is_none());
+        // Follow the filed message through the real folder chooser. The stale
+        // Inbox shortcut above must not be reused for the new reader visit.
+        fixture.exec(c"UPDATE folders SET type='archive' WHERE id=2;
+            UPDATE messages SET folder_id=2 WHERE id=10");
+        window.refresh_loaded();
+        let archive = window.app.borrow().folders.iter().position(|f| f.id == 2).unwrap();
+        window.choose_folder(archive as i32, true);
+        assert!(window.open_row(0));
+        await_reply();
+        gtk_widget_grab_focus(window.reader);
+        reply();
+        {
+            let editors = window.drafts.editor.borrow();
+            let editor = editors.as_ref().expect("filed Reply did not open Compose");
+            let session = editor.session.borrow();
+            let fields = session.as_ref().unwrap().fields();
+            assert_eq!((&*fields.to, &*fields.subject), ("reply@example.invalid", "Re: New header"));
+            assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<original@gtk>");
+        }
+        window.drafts.close();
         let pending = window.pending_layout.replace(0);
         if pending != 0 { super::g_source_remove(pending); }
         window.async_reader.close();
