@@ -91,7 +91,6 @@ class RecipientPresenter @JvmOverloads constructor(
         RecipientLoader(context, provider, *addresses)
     },
 ) {
-    private var isToAddressAdded: Boolean = false
     private lateinit var account: LegacyAccount
     private val automaticBccAddresses = mutableSetOf<Address>()
     private val removedBccDefaults = mutableSetOf<String>()
@@ -325,10 +324,7 @@ class RecipientPresenter @JvmOverloads constructor(
 
     private fun addToAddresses(vararg toAddresses: Address) {
         addRecipientsFromAddresses(RecipientType.TO, *toAddresses)
-        isToAddressAdded = true
     }
-
-    fun isToAddressAdded() = isToAddressAdded
 
     private fun addCcAddresses(vararg ccAddresses: Address) {
         if (ccAddresses.isNotEmpty()) {

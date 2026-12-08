@@ -299,6 +299,19 @@ public class MessageCompose extends BaseActivity implements
         return action == Action.REPLY || action == Action.REPLY_ALL;
     }
 
+    private void focusInitialEditor(RecipientMvpView recipientMvpView) {
+        boolean toAdded = !recipientMvpView.getToRecipients().isEmpty();
+        boolean hasSubject = subjectView.length() != 0;
+        NativeComposer.Focus field = NativeComposer.isAvailable()
+                ? NativeComposer.editorFocus(toAdded, hasSubject)
+                : !toAdded ? NativeComposer.Focus.TO : !hasSubject ? NativeComposer.Focus.SUBJECT : NativeComposer.Focus.BODY;
+        switch (field) {
+            case TO: recipientMvpView.requestFocusOnToField(); break;
+            case SUBJECT: subjectView.requestFocus(); break;
+            case BODY: messageContentView.requestFocus(); break;
+        }
+    }
+
     private boolean requiresMessageSource() {
         return isReply() || action == Action.FORWARD || action == Action.FORWARD_AS_ATTACHMENT;
     }
@@ -578,7 +591,6 @@ public class MessageCompose extends BaseActivity implements
             String action = intent.getAction();
             if (ACTION_COMPOSE.equals(action)) {
                 this.action = Action.COMPOSE;
-                recipientMvpView.requestFocusOnToField();
             } else if (ACTION_REPLY.equals(action)) {
                 this.action = Action.REPLY;
             } else if (ACTION_REPLY_ALL.equals(action)) {
@@ -594,6 +606,11 @@ public class MessageCompose extends BaseActivity implements
                 Log.w(TAG, "MessageCompose was started with an unsupported action");
                 this.action = Action.COMPOSE;
             }
+        }
+
+        // Let Android restore the active editor, selection and IME on recreation.
+        if (savedInstanceState == null && action == Action.COMPOSE) {
+            focusInitialEditor(recipientMvpView);
         }
 
         if (savedInstanceState != null && requiresMessageSource()) {
@@ -2533,19 +2550,7 @@ public class MessageCompose extends BaseActivity implements
 
             if (!initializingEditor) return;
 
-            if (NativeComposer.isAvailable()) {
-                switch (NativeComposer.editorFocus(recipientPresenter.isToAddressAdded(), subjectView.length() != 0)) {
-                    case TO: recipientMvpView.requestFocusOnToField(); break;
-                    case SUBJECT: subjectView.requestFocus(); break;
-                    case BODY: messageContentView.requestFocus(); break;
-                }
-            } else if (!recipientPresenter.isToAddressAdded()) {
-                recipientMvpView.requestFocusOnToField();
-            } else if (subjectView.getText().length() == 0) {
-                subjectView.requestFocus();
-            } else {
-                messageContentView.requestFocus();
-            }
+            focusInitialEditor(recipientMvpView);
         }
 
         @Override

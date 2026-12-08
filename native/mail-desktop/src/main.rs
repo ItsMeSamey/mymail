@@ -482,6 +482,20 @@ mod cli_tests {
     }
 
     #[test]
+    fn compose_link_focus_uses_the_recipient_that_was_actually_added() {
+        use draft::Field::{Body, Subject, To};
+        for (link, expected) in [
+            ("mailto:", To), ("mailto:?subject=Review&cc=copy@example.invalid", To),
+            ("mailto:?bcc=hidden@example.invalid&body=text", To),
+            ("mailto:?to=team%2Btag@example.invalid", Subject),
+            ("mailto:team%3Ftag%252B@example.invalid?subject=Review", Body),
+        ] {
+            let (_, Action::Compose(fields)) = parse(&[link]).unwrap() else { panic!("not a draft") };
+            assert_eq!(draft::DraftSession::unsaved(fields).focus(), expected);
+        }
+    }
+
+    #[test]
     fn keep_service_profile_in_both_orders() {
         let expected = (Some(PathBuf::from("A B.db")), Action::Background);
         assert_eq!(parse(&["--profile", "A B.db", "--background"]).unwrap(), expected);
