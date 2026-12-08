@@ -8,7 +8,7 @@ import androidx.core.content.IntentCompat
 import androidx.core.os.BundleCompat
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
-import app.smallthings.email.legacy.EmailAddressValidator
+import app.smallthings.email.core.common.mail.MailboxNative
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
@@ -20,7 +20,6 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import org.koin.android.ext.android.inject
 
 class EditIdentity : BaseActivity() {
-    private val emailAddressValidator: EmailAddressValidator by inject()
     private val legacyIdentitySignatureWebViewConfigurator: LegacyIdentitySignatureWebViewConfigurator by inject()
 
     private val accountManager: LegacyAccountManager by inject()
@@ -142,7 +141,7 @@ class EditIdentity : BaseActivity() {
     }
 
     private fun isValidEmailAddress(textView: EditText): Boolean {
-        return emailAddressValidator.isValidAddressOnly(textView.text.trim())
+        return MailboxNative.isValidAddressOnly(textView.text.trim())
     }
 
     private fun saveIdentity() {

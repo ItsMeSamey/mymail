@@ -64,5 +64,4 @@ val legacyCoreModule = module {
     single { TrustManagerFactory.createInstance(get()) }
     single { LocalKeyStoreManager(get()) }
     single<TrustedSocketFactory> { DefaultTrustedSocketFactory(get(), get()) }
-    factory { EmailAddressValidator() }
 }

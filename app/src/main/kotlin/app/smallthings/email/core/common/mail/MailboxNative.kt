@@ -55,6 +55,21 @@ internal object MailboxNative {
     @JvmStatic private external fun account(input: String): Int
     @JvmStatic private external fun recipient(input: String): Int
 
+    private val platformQuotedCharacters by lazy { Regex("""[\p{Graph}\p{Blank}&&[^\x00-\x7f]]+""") }
+
+    @JvmStatic
+    fun isValidAddressOnly(text: CharSequence): Boolean {
+        val input = text.toString()
+        // Android and the host JVM use different Unicode tables for POSIX Graph and Blank.
+        // A colon is legal only inside a quoted local part, including after an escape.
+        val portableInput = if (input.startsWith('"') && input.any { it.code > 127 }) {
+            platformQuotedCharacters.replace(input, ":")
+        } else {
+            input
+        }
+        return validIdentity(portableInput)
+    }
+
     // Setup accepts a narrower mailbox syntax than incoming message recipients.
     fun validateAccount(input: String): ValidationOutcome = when (account(input)) {
         0 -> ValidationSuccess

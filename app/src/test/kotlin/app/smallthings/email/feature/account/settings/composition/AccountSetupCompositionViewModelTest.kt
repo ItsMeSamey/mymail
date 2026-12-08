@@ -7,7 +7,6 @@ import assertk.assertions.isFalse
 import assertk.assertions.isNotNull
 import assertk.assertions.isTrue
 import assertk.assertions.prop
-import app.smallthings.email.legacy.EmailAddressValidator
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Event
@@ -139,7 +138,6 @@ class AccountSetupCompositionViewModelTest {
     ) = AccountSetupCompositionViewModel(
         legacyAccountManager = accountManager,
         resources = FakeStringsResourceManager(),
-        emailAddressValidator = EmailAddressValidator(),
         legacyIdentitySignatureWebViewConfigurator = configurator,
         accountUuid = account.id.toString(),
     )

@@ -1,6 +1,5 @@
 package app.smallthings.email.core.common.mail
 
-import app.smallthings.email.legacy.EmailAddressValidator
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -67,13 +66,12 @@ class MailboxCompatibilityTest {
 
     @Test
     fun `identity profile preserves platform quoted character classes`() {
-        val validator = EmailAddressValidator()
         val quotedCharacter = Regex("""[\p{Graph}\p{Blank}]""")
         for (symbol in listOf("é", "😀", "\u00a0", "\u200b", "\uD800")) {
-            assertEquals(quotedCharacter.matches(symbol), validator.isValidAddressOnly("\"x\\$symbol\"@host"))
-            assertFalse(validator.isValidAddressOnly("x$symbol@host"))
+            assertEquals(quotedCharacter.matches(symbol), MailboxNative.isValidAddressOnly("\"x\\$symbol\"@host"))
+            assertFalse(MailboxNative.isValidAddressOnly("x$symbol@host"))
         }
-        assertTrue(validator.isValidAddressOnly("\"\t\"@under_score.invalid"))
+        assertTrue(MailboxNative.isValidAddressOnly("\"\t\"@under_score.invalid"))
         assertEquals(null, "\"\t\"@under_score.invalid".toEmailAddressOrNull())
     }
 }

@@ -7,7 +7,7 @@ import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.TreeMap;
 
-import app.smallthings.email.legacy.EmailAddressValidator;
+import app.smallthings.email.core.common.mail.MailboxNative;
 import app.smallthings.email.legacy.preferences.Settings.BooleanSetting;
 import app.smallthings.email.legacy.preferences.Settings.InvalidSettingValueException;
 import app.smallthings.email.legacy.preferences.Settings.SettingsDescription;
@@ -52,21 +52,14 @@ class IdentitySettingsDescriptions {
         return Settings.validate(version, SETTINGS, importedSettings, useDefaultValues);
     }
 
-    static boolean isEmailAddressValid(String email) {
-        return new EmailAddressValidator().isValidAddressOnly(email);
-    }
-
     private static class OptionalEmailAddressSetting extends SettingsDescription<String> {
-        private EmailAddressValidator validator;
-
         OptionalEmailAddressSetting() {
             super(null);
-            validator = new EmailAddressValidator();
         }
 
         @Override
         public String fromString(String value) throws InvalidSettingValueException {
-            if (value != null && !validator.isValidAddressOnly(value)) {
+            if (value != null && !MailboxNative.isValidAddressOnly(value)) {
                 throw new InvalidSettingValueException();
             }
             return value;

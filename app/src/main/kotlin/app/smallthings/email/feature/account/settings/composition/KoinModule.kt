@@ -18,7 +18,6 @@ val setUpModule = module {
             legacyAccountManager = get(),
             accountUuid = accountId,
             resources = get(),
-            emailAddressValidator = get(),
             legacyIdentitySignatureWebViewConfigurator = get(),
         )
     }

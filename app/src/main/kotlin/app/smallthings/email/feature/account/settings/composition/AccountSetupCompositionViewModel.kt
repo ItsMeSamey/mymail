@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.activity.setup
 
-import app.smallthings.email.legacy.EmailAddressValidator
+import app.smallthings.email.core.common.mail.MailboxNative
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect
 import app.smallthings.email.legacy.activity.setup.AccountSetupCompositionContract.Effect.Back
@@ -19,7 +19,6 @@ import app.smallthings.email.feature.account.AccountIdFactory
 internal class AccountSetupCompositionViewModel(
     private val legacyAccountManager: LegacyAccountManager,
     private val resources: StringsResourceManager,
-    private val emailAddressValidator: EmailAddressValidator,
     private val legacyIdentitySignatureWebViewConfigurator: LegacyIdentitySignatureWebViewConfigurator,
     accountUuid: String,
 ) : BaseViewModel<State, Event, Effect>(initialState = State.EMPTY, durableEffects = true) {
@@ -44,7 +43,7 @@ internal class AccountSetupCompositionViewModel(
 
             is Event.SenderEmailChange -> updateState { state ->
                 account = account.copy(email = event.email)
-                state.copy(senderEmail = account.email, isSenderEmailValid = emailAddressValidator.isValidAddressOnly(account.email))
+                state.copy(senderEmail = account.email, isSenderEmailValid = MailboxNative.isValidAddressOnly(account.email))
             }
 
             is Event.BccEmailChange -> updateState { state ->
@@ -96,7 +95,7 @@ internal class AccountSetupCompositionViewModel(
             state.copy(
                 senderName = account.senderName ?: "",
                 senderEmail = account.email,
-                isSenderEmailValid = emailAddressValidator.isValidAddressOnly(account.email),
+                isSenderEmailValid = MailboxNative.isValidAddressOnly(account.email),
                 bccEmail = account.alwaysBcc ?: "",
                 useSignature = account.signatureUse,
                 signature = account.signature ?: "",

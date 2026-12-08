@@ -1,11 +1,13 @@
 package app.smallthings.email.legacy.preferences
 
+import app.smallthings.email.core.common.mail.MailboxNative
 import app.smallthings.email.legacy.preferences.Settings.InvalidSettingValueException
 
 internal class IdentitySettingsValidator {
     fun validate(contentVersion: Int, identity: SettingsFile.Identity): ValidatedSettings.Identity {
-        if (!IdentitySettingsDescriptions.isEmailAddressValid(identity.email)) {
-            throw InvalidSettingValueException("Invalid email address: " + identity.email)
+        val email = identity.email
+        if (email == null || !MailboxNative.isValidAddressOnly(email)) {
+            throw InvalidSettingValueException("Invalid email address: " + email)
         }
 
         val validatedSettings = IdentitySettingsDescriptions.validate(
@@ -16,7 +18,7 @@ internal class IdentitySettingsValidator {
 
         return ValidatedSettings.Identity(
             name = identity.name.orEmpty(),
-            email = identity.email!!,
+            email = email,
             description = identity.description,
             settings = validatedSettings,
         )
