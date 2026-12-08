@@ -84,16 +84,6 @@ class ListResponse {
         return attributes;
     }
 
-    public boolean hasAttribute(String attribute) {
-        for (String attributeInResponse : attributes) {
-            if (attributeInResponse.equalsIgnoreCase(attribute)) {
-                return true;
-            }
-        }
-
-        return false;
-    }
-
     @Nullable
     public String getHierarchyDelimiter() {
         return hierarchyDelimiter;
