@@ -476,11 +476,7 @@ class RecipientPresenter @JvmOverloads constructor(
         removedBccDefaults.clear()
         this.account = account
 
-        if (isAlwaysShowCcBcc()) {
-            recipientMvpView.setCcVisibility(true)
-            recipientMvpView.setBccVisibility(true)
-            updateRecipientExpanderVisibility()
-        }
+        if (isAlwaysShowCcBcc()) expandRecipientFields()
 
         val openPgpProvider = account.openPgpProvider
         recipientMvpView.setCryptoProvider(openPgpProvider)
@@ -508,7 +504,7 @@ class RecipientPresenter @JvmOverloads constructor(
         recipientMvpView.requestFocusOnBccField()
     }
 
-    fun onClickRecipientExpander() {
+    fun expandRecipientFields() {
         if (bindNativeRecipientFields(expand = true)) return
         recipientMvpView.setCcVisibility(true)
         recipientMvpView.setBccVisibility(true)

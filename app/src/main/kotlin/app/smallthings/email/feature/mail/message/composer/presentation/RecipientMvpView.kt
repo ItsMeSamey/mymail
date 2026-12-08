@@ -405,7 +405,7 @@ class RecipientMvpView(private val activity: MessageCompose) : View.OnFocusChang
             R.id.to_label -> presenter.onClickToLabel()
             R.id.cc_label -> presenter.onClickCcLabel()
             R.id.bcc_label -> presenter.onClickBccLabel()
-            R.id.recipient_expander -> presenter.onClickRecipientExpander()
+            R.id.recipient_expander -> presenter.expandRecipientFields()
             R.id.crypto_status -> presenter.onClickCryptoStatus()
             R.id.crypto_special_mode -> presenter.onClickCryptoSpecialModeIndicator()
         }

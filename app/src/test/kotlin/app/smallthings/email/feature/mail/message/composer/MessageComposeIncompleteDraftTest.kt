@@ -1612,6 +1612,25 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun alwaysShowCcBccOpensEmptyRecipientFieldsWithoutMovingFocusOrSaving() {
+        whenever(accounts.findById(accountId)).thenReturn(account.copy(isAlwaysShowCcBcc = true))
+        val context = ApplicationProvider.getApplicationContext<Application>()
+        val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
+            .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
+        val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
+        try {
+            val activity = controller.get()
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.cc_wrapper).visibility)
+            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.bcc_wrapper).visibility)
+            assertEquals(1, activity.findViewById<android.widget.ViewAnimator>(R.id.recipient_expander_container).displayedChild)
+            assertTrue(activity.findViewById<View>(R.id.to).hasFocus())
+            assertNoWrites()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun pendingInitialSaveSurvivesRotationAndSendUsesAcknowledgedDraftId() {
         scheduleRecoveryOnTestWorker()
         val context = ApplicationProvider.getApplicationContext<Application>()
