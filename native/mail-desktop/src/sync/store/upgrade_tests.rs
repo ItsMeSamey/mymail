@@ -4,7 +4,7 @@ use std::{fs, path::Path};
 
 // Keep the literal from the originally shipped v1 schema, not the current migration code.
 fn downgrade(profile: &Path) {
-    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; DROP TABLE mail_authors;
+    Db::open(profile).unwrap().exec(c"BEGIN IMMEDIATE; ALTER TABLE mirror DROP COLUMN first_scan_pending; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; DROP TABLE mail_authors;
 DROP VIEW messages; DROP INDEX maildir_messages_date;
 ALTER TABLE maildir_messages RENAME TO fixture_messages;
 CREATE TABLE maildir_messages(

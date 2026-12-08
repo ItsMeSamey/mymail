@@ -349,6 +349,8 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
+            let pending = self.app.borrow().maildir_first_scan_pending();
+            self.account.bind_first_scan(pending);
             {
                 let a = self.app.borrow();
                 self.pager.update(a.has_newer(), a.has_older());
@@ -465,6 +467,8 @@ impl Window {
         if self.app.borrow().profile_missing {
             self.describe_with_status(self.account.choose, true);
             gtk_widget_grab_focus(self.account.choose);
+        } else if self.app.borrow().maildir_first_scan_pending() {
+            gtk_widget_grab_focus(self.account.refresh);
         }
         gtk_widget_set_visible(root, 1);
         self.layout();

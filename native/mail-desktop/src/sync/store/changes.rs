@@ -113,7 +113,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry]) -> Result<Outcome, String>
         let version = db.prepare(c"PRAGMA user_version")?;
         if !version.row()? { return Err("Missing Maildir schema version.".into()); }
         let threads = version.integer(0) >= 8;
-        let attachments = version.integer(0) == 9;
+        let attachments = version.integer(0) >= 9;
         drop(version);
         let insert = db.prepare(if attachments {
             c"INSERT INTO maildir_messages(flags,modified,nanos,bytes,subject,sender,source_key,has_attachments)

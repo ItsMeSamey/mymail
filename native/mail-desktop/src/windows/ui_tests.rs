@@ -254,6 +254,11 @@ impl Window {
         child
     }
 
+    unsafe fn show_offscreen(&self) {
+        assert_ne!(SetWindowPos(self.hwnd, 0, -30_000, -30_000, 320, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        ShowWindow(self.hwnd, SW_SHOW);
+    }
+
     unsafe fn visible(&self, id: i32) -> bool {
         // Inspect the layout's child visibility even when a test hides the root.
         GetWindowLongPtrW(self.item(id), -16) as u32 & WS_VISIBLE != 0
@@ -419,6 +424,124 @@ fn explicit_refresh_repairs_the_open_maildir_notice_not_the_highlighted_row() {
         window.consume_open();
         window.await_body(missing); // No unrelated body was repaired.
         assert_eq!(window.text(SUBJECT), "Tide table for Thursday");
+    }
+}
+
+#[test]
+fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner_close() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let app = App::open(&profile);
+    let status = app.status.clone();
+    unsafe {
+        let mut window = Window::new(app);
+        let root = window.hwnd;
+        let open = window.item(CHOOSE);
+        window.show_offscreen();
+        SetFocus(open);
+        // Supply just IFileDialog::Show's outcome. The nested WM_COMMAND,
+        // WM_CLOSE, window ownership cookie and result consumer are real.
+        assert!(window.slot.pick_source(root, |owner| {
+            SendMessageW(owner, WM_COMMAND, REFRESH, 0);
+            assert_eq!(window.text(STATUS), status);
+            Ok(None)
+        }).is_none());
+        assert_eq!(GetFocus(), open);
+        assert!(window.visible(CHOOSE) && !profile.exists());
+        let mut view = window.slot.view.borrow_mut();
+        let pending = view.as_mut().unwrap();
+        pending.message(WM_COMMAND, CHOOSE as usize, open, window.slot.palette.get());
+        assert!(matches!(pending.take_modal(), Some(super::Modal::Pick)));
+        drop(view);
+
+        let source = profile.with_file_name("Chosen after close");
+        for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+        for choice in [Ok(Some(source)), Err("Late shell failure".to_owned())] {
+            if window.hwnd == 0 { window = Window::new(App::open(&profile)); }
+            let root = window.hwnd;
+            assert!(window.slot.pick_source(root, |owner| {
+                SendMessageW(owner, WM_CLOSE, 0, 0);
+                choice
+            }).is_none()); // Neither an accepted path nor an error targets a retired owner.
+            assert_eq!(GetWindowLongPtrW(root, GWLP_USERDATA), 0);
+            assert!(!profile.exists());
+            window.hwnd = 0; // WM_CLOSE already destroyed this test window.
+            let mut msg = Msg::default();
+            assert_ne!(PeekMessageW(&mut msg, 0, 0x12, 0x12, 1), 0); // Consume WM_QUIT.
+        }
+    }
+}
+
+#[test]
+fn restarted_first_scan_retries_the_registered_maildir_and_completed_empty_stays_empty() {
+    use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let source = profile.with_file_name("Registered first scan");
+    for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
+    for name in ["cur/same!2,S", "new/same"] {
+        std::fs::write(source.join(name), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+    }
+    crate::sync::configure_maildir(&profile, &source).unwrap();
+    assert!(crate::sync::run_pending(&profile).is_err());
+    unsafe {
+        let app = App::open(&profile);
+        assert!(app.maildir_first_scan_pending());
+        let w = Window::new(app);
+        w.show_offscreen();
+        let retry = w.item(CHOOSE);
+        assert_eq!(w.text(CHOOSE), super::locale::Catalogs::current().pane(PaneLabel::Retry));
+        w.slot.view.borrow().as_ref().unwrap().focus();
+        assert!(w.visible(CHOOSE) && GetFocus() == retry);
+        // An empty source can complete successfully and must not prompt on the next launch.
+        for name in ["cur/same!2,S", "new/same"] { std::fs::remove_file(source.join(name)).unwrap(); }
+        SendMessageW(retry, 0x00f5, 0, 0); // BM_CLICK; no picker and no selected repair.
+        assert!(w.finish_source().is_none());
+        assert!(!w.visible(CHOOSE));
+        drop(w);
+        let reopened = App::open(&profile);
+        assert!(!reopened.maildir_first_scan_pending() && reopened.messages.is_empty());
+        let w = Window::new(reopened);
+        assert!(!w.visible(CHOOSE));
+        assert_eq!(crate::sync::source_path(&profile).unwrap(), Some(source.canonicalize().unwrap()));
+    }
+}
+
+#[test]
+fn rejected_first_scan_reloads_the_replacement_without_syncing_it() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let original = profile.with_file_name("Original Maildir");
+    let replacement = profile.with_file_name("Replacement Maildir");
+    let replacement_db = profile.with_file_name("replacement.db");
+    for path in [&original, &replacement] {
+        for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(path.join(dir)).unwrap(); }
+    }
+    crate::sync::configure_maildir(&profile, &original).unwrap();
+    crate::sync::configure_maildir(&replacement_db, &replacement).unwrap();
+    crate::sync::run_pending(&replacement_db).unwrap(); // The replacement is already initialized.
+    std::fs::write(replacement.join("new/not-imported"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+    unsafe {
+        let w = Window::new(App::open(&profile));
+        w.show_offscreen();
+        let retry = w.item(CHOOSE);
+        SetFocus(retry);
+        assert!(w.visible(CHOOSE));
+        // Supersede only the published registration; the UI still holds the
+        // original offer. Copy real writer-produced path bytes, not a display name.
+        fixture.exec(&std::ffi::CString::new(format!(
+            "ATTACH DATABASE '{}' AS newer; UPDATE mirror SET source=(SELECT source FROM newer.mirror),
+             first_scan_pending=(SELECT first_scan_pending FROM newer.mirror); DETACH DATABASE newer;",
+            replacement_db.to_str().unwrap().replace("'", "''")
+        )).unwrap());
+        SendMessageW(retry, 0x00f5, 0, 0);
+        assert_eq!(w.finish_source().as_deref(), Some("The selected Maildir registration changed."));
+        assert!(!w.visible(CHOOSE)); // Not the stale offer from the original registration.
+        assert!([w.item(FOLDERS), w.item(RAIL)].contains(&GetFocus()));
+        assert_eq!(SendMessageW(w.item(FEED), 0x018b, 0, 0), 0); // No automatic scan of replacement.
+        let reopened = App::open(&profile);
+        assert!(!reopened.maildir_first_scan_pending() && reopened.messages.is_empty());
+        assert_eq!(crate::sync::source_path(&profile).unwrap(), Some(replacement.canonicalize().unwrap()));
     }
 }
 

@@ -19,7 +19,7 @@ fn multipart(f: &Fixture, subpath: &str) {
 // Removing a projection models the old parser declining a MIME body.
 fn v3(f: &Fixture, missing: &std::ffi::CStr) {
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_messages DROP COLUMN has_attachments; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_reply; DROP TABLE maildir_repair; PRAGMA user_version=3").unwrap();
     db.exec(missing).unwrap();
     db.exec(c"COMMIT").unwrap();
 }

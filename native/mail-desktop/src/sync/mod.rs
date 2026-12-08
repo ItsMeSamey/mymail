@@ -37,7 +37,7 @@ pub(crate) unsafe fn preview_prefix(
     unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(table, column, id, limit)) }
 }
 mod store;
-pub(crate) use store::{capture_manual_maildir_target, ManualMaildirTarget};
+pub(crate) use store::{capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)

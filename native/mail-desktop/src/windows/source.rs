@@ -13,9 +13,15 @@ unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)-
 
 pub(super) fn pick(root:isize) -> Result<Option<PathBuf>,String> { picker::choose(root) }
 
-type Reply = Result<Option<String>,sync::RefreshError>;
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Kind { Choose, Retry, Refresh }
+pub(super) struct Reply {
+    pub(super) kind: Kind,
+    pub(super) result: Result<Option<String>,sync::RefreshError>,
+}
 enum Request {
     Choose(PathBuf),
+    Retry(sync::FirstMaildirScan),
     Refresh(Option<sync::ManualMaildirTarget>),
 }
 pub(super) struct Actions(job::Job<Reply>);
@@ -27,6 +33,9 @@ impl Actions {
     pub(super) fn finish(&self, token:usize) -> Option<Reply> { self.0.take(token) }
     pub(super) fn choose(&mut self, profile:&Path, selected:PathBuf) -> Result<bool,String> {
         self.start(profile, Request::Choose(selected))
+    }
+    pub(super) fn retry(&mut self, profile:&Path, target:sync::FirstMaildirScan) -> Result<bool,String> {
+        self.start(profile, Request::Retry(target))
     }
     pub(super) fn refresh(&mut self, profile:&Path, target:Option<sync::ManualMaildirTarget>) -> Result<bool,String> {
         self.start(profile, Request::Refresh(target))
@@ -51,10 +60,15 @@ impl Actions {
     }
 }
 fn refresh(profile:&Path, request:Request) -> Reply {
-    let source = match &request { Request::Choose(path) => Some(path.as_path()), Request::Refresh(_) => None };
-    sync::refresh_selected(profile, source, || {
+    let (kind, source) = match &request {
+        Request::Choose(path) => (Kind::Choose, Some(path.as_path())),
+        Request::Retry(_) => (Kind::Retry, None),
+        Request::Refresh(_) => (Kind::Refresh, None),
+    };
+    let result = sync::refresh_selected(profile, source, || {
         let result = match &request {
             Request::Choose(_) => sync::run_pending(profile),
+            Request::Retry(target) => sync::retry_first_maildir_scan(profile, target),
             Request::Refresh(target) => sync::run_pending_selected(profile, target.as_ref()),
         };
         // Rebind an already enabled watcher after registration even if the initial scan failed.
@@ -64,5 +78,6 @@ fn refresh(profile:&Path, request:Request) -> Reply {
         if wake_failed { return Ok(Some("Background sync needs attention.".into())); }
         if matches!(outcome, Outcome::Synced { .. }) { Ok(None) }
         else { Ok(Some("More messages are available. Refresh to continue.".into())) }
-    })
+    });
+    Reply { kind, result }
 }

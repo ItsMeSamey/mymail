@@ -265,3 +265,68 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         gtk_widget_destroy(root);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_registration() {
+    let fixture = Fixture::new();
+    if !private_display_test("reopened_registered_maildir_offers_retry_without_rescanning_a_completed_registration", &fixture) { return; }
+    let profile = fixture.path();
+    let maildir = profile.with_file_name("maildir");
+    for part in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(part)).unwrap(); }
+    crate::sync::configure_maildir(&profile, &maildir).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        window.account.connect(data);
+        window.present(root);
+        let label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
+        assert!(App::open(&profile).maildir_first_scan_pending()); // No scan merely from opening the window.
+        assert_eq!(label(), caption(PaneLabel::Retry));
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert!(window.app.borrow().messages.is_empty());
+        assert_ne!(window.app.borrow().status, "This folder is empty.");
+
+        // Another writer completed even this empty first scan. A file arriving
+        // afterwards must not turn a click on the stale Retry into an ordinary sync.
+        crate::sync::run_pending(&profile).unwrap();
+        fs::write(maildir.join("new/later"), b"Subject: Later\r\n\r\nNot the first snapshot.").unwrap();
+        let retry = || {
+            gtk_button_clicked(window.account.refresh);
+            let deadline = Instant::now() + Duration::from_secs(8);
+            while window.app.borrow().status == "Refreshing mail…" {
+                assert!(Instant::now() < deadline, "typed first-scan retry did not finish");
+                if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
+            }
+        };
+        retry();
+        assert!(!window.app.borrow().maildir_first_scan_pending());
+        assert_eq!(label(), caption(PaneLabel::SyncNow));
+        assert_eq!(window.app.borrow().status, "This folder is empty.");
+        assert!(window.app.borrow().messages.is_empty());
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+
+        // Rebind to a fresh pending registration. Restore the completed file
+        // behind its path *after* publication. The issued Retry must fail and
+        // refresh just the display: in particular it must not ingest new/later.
+        let completed = profile.with_extension("completed");
+        fs::rename(&profile, &completed).unwrap();
+        crate::sync::configure_maildir(&profile, &maildir).unwrap();
+        window.refresh_loaded();
+        assert_eq!(label(), caption(PaneLabel::Retry));
+        fs::rename(&completed, &profile).unwrap();
+        retry();
+        assert_eq!(window.app.borrow().status, "The selected Maildir profile changed.");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"The selected Maildir profile changed.");
+        assert!(!window.app.borrow().maildir_first_scan_pending());
+        assert_eq!(label(), caption(PaneLabel::SyncNow));
+        assert_eq!(gtk_window_get_focus(root), window.account.refresh);
+        assert!(window.app.borrow().messages.is_empty() && App::open(&profile).messages.is_empty());
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { g_source_remove(pending); }
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}

@@ -36,7 +36,7 @@ pub(super) struct Controls {
     pub(super) refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
-    retry_first_scan: Cell<bool>,
+    retry_first_scan: Cell<bool>, // The action presented by the refresh button.
     pending_disable: Cell<u32>,
     initiating_focus: Cell<Widget>,
     alive: Arc<AtomicBool>,
@@ -87,6 +87,12 @@ impl Controls {
     unsafe fn sensitive(&self, enabled: bool) {
         for b in [self.choose, self.refresh] {
             gtk_widget_set_sensitive(b, i32::from(enabled));
+        }
+    }
+
+    pub(super) unsafe fn bind_first_scan(&self, pending: bool) {
+        if self.retry_first_scan.replace(pending) != pending {
+            self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow });
         }
     }
 
@@ -149,7 +155,7 @@ impl Drop for Controls {
 unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
     let s = &*data.cast::<Window>();
     let a = &s.account;
-    if a.busy.get() || !a.dialog.get().is_null() {
+    if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() {
         return;
     }
     let d = gtk_file_chooser_native_new(
@@ -167,9 +173,10 @@ unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
 
 unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     let s = &*data.cast::<Window>();
-    if s.account.dialog.replace(ptr::null_mut()) != d {
-        return;
-    }
+    // Destroy/hide notifies GTK observers before the old response handler is
+    // disconnected. A nested response from that dialog must not consume a new one.
+    if s.account.dialog.get() != d { return; }
+    s.account.dialog.set(ptr::null_mut());
     let file = if id == -3 {
         gtk_file_chooser_get_filename(d)
     } else {
@@ -181,6 +188,7 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     g_free(file.cast());
     gtk_native_dialog_destroy(d);
     g_object_unref(d);
+    if !s.account.alive.load(Ordering::Acquire) || !s.account.dialog.get().is_null() { return; }
     if let Some(path) = path {
         start(s, Some(path));
     } else if id == -3 {
@@ -192,7 +200,21 @@ unsafe extern "C" fn refresh(_: Widget, data: *mut c_void) {
     start(&*data.cast::<Window>(), None);
 }
 
-fn run(db: PathBuf, source: Option<PathBuf>, target: Option<sync::ManualMaildirTarget>) -> Result<sync::Outcome, sync::RefreshError> {
+enum Request {
+    Choose(PathBuf),
+    Sync(Option<sync::ManualMaildirTarget>),
+    Retry(sync::FirstMaildirScan),
+}
+
+fn run(db: PathBuf, request: Request) -> Result<sync::Outcome, sync::RefreshError> {
+    let (source, target) = match request {
+        // This typed retry is bound to its original registration. Never send it
+        // as a generic path-only sync or fall through to the ordinary worker.
+        Request::Retry(target) => return sync::retry_first_maildir_scan(&db, &target)
+            .map_err(|message| sync::RefreshError { message, maildir_registered: false }),
+        Request::Choose(path) => (Some(path), None),
+        Request::Sync(target) => (None, target),
+    };
     sync::refresh_selected(&db, source.as_deref(), || {
         match worker::request_sync(&db).map_err(|e| format!("Mail refresh failed: {e}"))? {
             Some(outcome) => Ok(outcome),
@@ -206,6 +228,7 @@ fn run(db: PathBuf, source: Option<PathBuf>, target: Option<sync::ManualMaildirT
 struct Done {
     window: usize,
     alive: Arc<AtomicBool>,
+    first_scan_retry: bool,
     result: Result<sync::Outcome, sync::RefreshError>,
 }
 
@@ -220,13 +243,14 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
             Ok(outcome) => {
                 let more = matches!(outcome, sync::Outcome::MoreAvailable { .. });
                 if matches!(outcome, sync::Outcome::NotConfigured) {
-                    if !s.account.retry_first_scan.get() { s.account.label_refresh(PaneLabel::SyncNow); }
+                    if !s.app.borrow().maildir_first_scan_pending() { s.account.label_refresh(PaneLabel::SyncNow); }
                     s.refresh_dates();
                     s.set_notice("Choose a local Maildir folder before refreshing.");
                 } else {
-                    s.account.retry_first_scan.set(false);
-                    s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
                     let change = s.refresh_loaded();
+                    if !s.app.borrow().maildir_first_scan_pending() {
+                        s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
+                    }
                     if let Some(focus) = focus {
                         focus.restore(s, s.account.refresh, change);
                     }
@@ -236,14 +260,18 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 }
             }
             Err(failure) => {
-                if failure.maildir_registered && s.app.borrow().profile_missing {
+                if done.first_scan_retry {
+                    // The retained registration may have been withdrawn or replaced.
+                    // Republish the page, never redispatch this request against it.
+                    let change = s.refresh_loaded();
+                    if let Some(focus) = focus {
+                        let fallback = if s.app.borrow().profile_missing { s.account.choose } else { s.account.refresh };
+                        focus.restore(s, fallback, change);
+                    }
+                } else if failure.maildir_registered && s.app.borrow().profile_missing {
                     s.refresh_loaded();
-                    if !s.app.borrow().profile_missing {
-                        s.account.retry_first_scan.set(true);
-                        s.account.label_refresh(PaneLabel::Retry);
-                        if gtk_window_get_focus(s.account.root) == s.account.choose {
-                            gtk_widget_grab_focus(s.account.refresh);
-                        }
+                    if s.app.borrow().maildir_first_scan_pending() && gtk_window_get_focus(s.account.root) == s.account.choose {
+                        gtk_widget_grab_focus(s.account.refresh);
                     }
                 } else {
                     s.refresh_dates();
@@ -263,20 +291,33 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         return;
     }
     let db = s.app.borrow().profile.clone();
-    let target = if source.is_none() && !s.account.retry_first_scan.get() {
-        s.app.borrow().manual_refresh_target()
-    } else { None };
+    let from_refresh = source.is_none();
+    let request = if let Some(path) = source {
+        Request::Choose(path)
+    } else if s.account.retry_first_scan.get() {
+        let target = s.app.borrow().first_scan_target();
+        let Some(target) = target else {
+            s.refresh_loaded();
+            s.set_notice(PaneLabel::SyncFailure.label(catalogs()));
+            return;
+        };
+        Request::Retry(target)
+    } else {
+        Request::Sync(s.app.borrow().manual_refresh_target())
+    };
     let alive = s.account.alive.clone();
     let window = s as *const Window as usize;
-    s.account.begin(source.is_none());
+    s.account.begin(from_refresh);
     s.set_notice("Refreshing mail…");
     if let Err(e) = std::thread::Builder::new()
         .name("mail-refresh".into())
         .spawn(move || {
-            let result = run(db, source, target);
+            let first_scan_retry = matches!(&request, Request::Retry(_));
+            let result = run(db, request);
             let done = Box::new(Done {
                 window,
                 alive,
+                first_scan_retry,
                 result,
             });
             super::g_idle_add_full(0, complete, Box::into_raw(done).cast(), Some(release));
@@ -286,3 +327,6 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         s.set_notice(&format!("Could not start mail refresh: {e}"));
     }
 }
+
+#[cfg(test)]
+mod tests;

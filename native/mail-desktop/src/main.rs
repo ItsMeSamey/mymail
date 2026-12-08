@@ -36,6 +36,7 @@ mod maildir_reply_tests;
 pub struct App {
     pub profile: PathBuf,
     profile_missing: bool,
+    first_scan_source: Option<PathBuf>,
     store: Option<store::Store>,
     // A selected refresh can outlive this App. Share its original handle, not a duplicated fd.
     source_file: Option<std::sync::Arc<std::fs::File>>,
@@ -113,13 +114,19 @@ impl App {
         change
     }
 
+    pub(crate) fn maildir_first_scan_pending(&self) -> bool { self.first_scan_source.is_some() }
+
+    pub(crate) fn first_scan_target(&self) -> Option<sync::FirstMaildirScan> {
+        Some(sync::FirstMaildirScan { source: self.first_scan_source.clone()?, file: self.source_file.clone()? })
+    }
+
     pub fn body_text(&self) -> &str { &self.reader.text }
 
     fn open_selected(path: &Path, previous: Option<&Self>,
         open_store: impl FnOnce(&Path) -> Result<store::Store, String>,
     ) -> (Self, bool) {
         let empty = || Self {
-            profile: path.to_owned(), profile_missing: false,
+            profile: path.to_owned(), profile_missing: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
             source_file: None, reply: None,
@@ -218,6 +225,7 @@ impl App {
                     if self.message_id.is_some() { self.dismiss_reader(); }
                     self.folder_id = Some(folder);
                     self.messages.clear();
+                    self.first_scan_source = None;
                     self.page = store::PageRequest::Newest;
                     self.older = None;
                     self.newer = None;
@@ -234,7 +242,8 @@ impl App {
         self.page = request;
         self.older = page.older;
         self.newer = page.newer;
-        self.status = if page.rows.is_empty() { "This folder is empty.".into() }
+        self.first_scan_source = page.first_scan_source;
+        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() { "This folder is empty.".into() }
             else if self.folder_limit { "Showing the first 2,048 folders.".into() }
             else { String::new() };
         self.messages = page.rows;

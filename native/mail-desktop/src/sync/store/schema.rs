@@ -3,6 +3,7 @@ use super::Db;
 use std::ffi::CStr;
 
 const MIRROR: &CStr = c"CREATE TABLE mirror(source BLOB NOT NULL)";
+const MIRROR_V10: &CStr = c"CREATE TABLE mirror(source BLOB NOT NULL, first_scan_pending INTEGER NOT NULL DEFAULT 1 CHECK(first_scan_pending IN (0,1)))";
 const MAILDIR_MESSAGES: &CStr = c"CREATE TABLE maildir_messages(
     id INTEGER PRIMARY KEY AUTOINCREMENT,
     source_key BLOB NOT NULL UNIQUE,
@@ -95,6 +96,11 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
         9 => matches_base(db, &V9, true),
+        10 => {
+            let mut v10 = V9;
+            v10[10] = MIRROR_V10;
+            matches_base(db, &v10, true)
+        }
         _ => Ok(false),
     }
 }
@@ -103,7 +109,7 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
 pub(super) fn initialize(db: &Db) -> Result<(), String> {
     for sql in [
         c"PRAGMA application_id=0x534d444d",
-        MIRROR,
+        MIRROR_V10,
         MAILDIR_MESSAGES_V9,
         BODIES_V2,
         MAILDIR_MESSAGES_DATE,
@@ -117,7 +123,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
-    db.exec(VERSION_9)
+    db.exec(c"PRAGMA user_version=10")
 }
 
 /// The caller has checked the registration, application ID and version under

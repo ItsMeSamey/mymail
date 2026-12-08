@@ -67,7 +67,7 @@ fn v5_explicit_migration_preserves_mail_publication_and_external_drafts() {
     let db = Db::open(&f.profile).unwrap();
     let letter = id(&db,"Historical");
     let text = id(&db,"No image");
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_repair;
+    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         PRAGMA user_version=5; COMMIT").unwrap();
     let data = f.root.join("draft-app-data");
@@ -193,7 +193,7 @@ fn failed_asset_insert_rolls_back_metadata_prior_assets_and_usage() {
             WHEN NEW.cid='new1@local' BEGIN INSERT INTO reached VALUES(NEW.message_id);
             SELECT RAISE(FAIL,'synthetic asset failure'); END").unwrap();
         let entries = sync::maildir::scan(&f.maildir).unwrap();
-        assert!(super::super::synchronize(&writer, &entries, sync::Refresh::Manual).is_err());
+        assert!(super::super::synchronize(&writer, &entries, sync::Refresh::Manual, None).is_err());
         assert_eq!(scalar(&writer,c"SELECT id FROM reached"),letter);
     }
     assert_eq!(scalar(&db,c"PRAGMA data_version"),version);

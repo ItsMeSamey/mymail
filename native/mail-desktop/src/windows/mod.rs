@@ -36,6 +36,7 @@ struct Slot {
     rows: std::rc::Rc<RefCell<rows::Rows>>,
     rtl: Cell<bool>,
     detail_key: Cell<Option<crate::reader_load::ReadRequest>>,
+    picking_source: Cell<bool>,
 }
 impl Slot {
     fn new() -> Self {
@@ -47,7 +48,20 @@ impl Slot {
             rows: Default::default(),
             rtl: Cell::new(prefs::rtl()),
             detail_key: Cell::new(None),
+            picking_source: Cell::new(false),
         }
+    }
+
+    unsafe fn pick_source(&self, root: Hwnd, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
+        self.picking_source.set(true);
+        let choice = pick(root);
+        self.picking_source.set(false);
+        // The shell dialog can synchronously close its owner before returning.
+        if GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize { return None; }
+        let mut view = self.view.borrow_mut();
+        let view = view.as_mut()?;
+        view.picked(choice);
+        view.take_error()
     }
 }
 #[link(name = "gdi32")]
@@ -242,6 +256,10 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         _ => {}
     }
     if let Some(slot) = (GetWindowLongPtrW(w, GWLP_USERDATA) as *const Slot).as_ref() {
+        // The shell pumps messages before a directory is accepted and a sync
+        // job becomes busy. A queued owner command must not start another
+        // picker or refresh underneath it. Keep close/destruction and paint live.
+        if slot.picking_source.get() && m == WM_COMMAND { return 0; }
         if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
             return 0;
         }
@@ -302,16 +320,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
             // DialogBoxParamW and the shell picker run nested message loops.
             // All view borrows must end first; native dialogs restore owner focus.
             let error = match modal {
-                Some(Modal::Pick) => {
-                    let choice = source::pick(w);
-                    if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {
-                        return 0;
-                    }
-                    slot.view.borrow_mut().as_mut().and_then(|v| {
-                        v.picked(choice);
-                        v.take_error()
-                    })
-                }
+                Some(Modal::Pick) => slot.pick_source(w, source::pick),
                 Some(Modal::Storage(profile)) => storage::show(w, &profile).err(),
                 Some(Modal::Participants(snapshot)) if slot.detail_key.get().is_none() => {
                     slot.detail_key.set(Some(snapshot.key));

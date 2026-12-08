@@ -66,7 +66,6 @@ pub(super) struct View {
     reader: ReaderControl,
     back_btn: Hwnd,
     open_mailbox: Hwnd,
-    retry_first_scan: bool,
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
@@ -322,7 +321,6 @@ impl View {
             reader,
             back_btn,
             open_mailbox,
-            retry_first_scan: false,
             subject,
             sender,
             sender_address,
@@ -353,6 +351,7 @@ impl View {
             theme,
             error: None,
         };
+        if v.app.maildir_first_scan_pending() { v.label_source_button(); }
         v.refresh_font();
         v.refresh_folders()?;
         v.refresh_feed(None)?;
@@ -504,12 +503,12 @@ impl View {
         self.publish_status();
     }
     unsafe fn label_source_button(&self) {
-        let label = if self.retry_first_scan { self.labels.pane(PaneLabel::Retry) } else { OPEN_MAILBOX };
+        let label = if self.app.maildir_first_scan_pending() { self.labels.pane(PaneLabel::Retry) } else { OPEN_MAILBOX };
         SetWindowTextW(self.open_mailbox, wide(label).as_ptr());
     }
     unsafe fn publish_status(&self) {
         let mut text = if self.app.reader_owns_status { "" } else { self.app.status.as_str() };
-        if self.app.profile_missing || self.retry_first_scan {
+        if self.app.profile_missing || self.app.maildir_first_scan_pending() {
             let busy = self.actions.busy();
             if busy {
                 text = "Refreshing mail…";
@@ -540,7 +539,7 @@ impl View {
             return;
         }
         let bar_height = ((32. * self.scale_text * viewport.scale).ceil() as i32).max(28);
-        let retry_height = if self.retry_first_scan { bar_height.min(viewport.height / 3) } else { 0 };
+        let retry_height = if self.app.maildir_first_scan_pending() { bar_height.min(viewport.height / 3) } else { 0 };
         viewport.height -= retry_height;
         let retry_row = Area { x: 0, y: viewport.height, width: viewport.width, height: retry_height };
         let notice_h = if self.show_notice {
@@ -685,7 +684,7 @@ impl View {
         }
     }
     pub(super) unsafe fn focus(&self) {
-        let h = if self.app.profile_missing {
+        let h = if self.app.profile_missing || (self.app.maildir_first_scan_pending() && self.app.messages.is_empty()) {
             if self.actions.busy() { self.root } else { self.open_mailbox }
         } else if self.single == SinglePane::Reader {
             self.reader.hwnd()
@@ -934,24 +933,26 @@ impl View {
     }
     unsafe fn source_started(&mut self, result: Result<bool, String>) {
         match result {
-            Ok(true) if self.app.profile_missing || self.retry_first_scan => self.publish_status(),
+            Ok(true) if self.app.profile_missing || self.app.maildir_first_scan_pending() => self.publish_status(),
             Err(e) => self.error = Some(e),
             _ => {}
         }
     }
     unsafe fn complete(&mut self, token: usize) {
-        if let Some(result) = self.actions.finish(token) {
-            let restore_focus = (self.app.profile_missing || self.retry_first_scan) && GetFocus() == self.root;
-            let registered_failure = result.as_ref().err()
-                .filter(|e| self.app.profile_missing && e.maildir_registered)
+        if let Some(source::Reply { kind, result }) = self.actions.finish(token) {
+            let restore_focus = (self.app.profile_missing || self.app.maildir_first_scan_pending()) && GetFocus() == self.root;
+            // A failed bound retry can mean the registration has changed. Reload
+            // the current proof once without issuing work against its replacement.
+            let setup_failure = result.as_ref().err()
+                .filter(|e| kind == source::Kind::Retry || (self.app.profile_missing && e.maildir_registered))
                 .map(|e| e.message.clone());
             self.notice_text = match result {
                 Ok(note) => note,
                 Err(failure) => {
                     let e = failure.message;
-                    if !self.app.profile_missing || !failure.maildir_registered {
+                    if setup_failure.is_none() {
                         let error = match self.refresh_dates() { Ok(()) => e, Err(labels) => format!("{e} {labels}") };
-                        if self.retry_first_scan {
+                        if self.app.maildir_first_scan_pending() {
                             self.app.set_notice(error.clone());
                             self.refresh_notice();
                             self.layout();
@@ -974,13 +975,12 @@ impl View {
             let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
             // A list already at the top should show arrivals there.
             let anchor = if top > 0 { row_at(top) } else { None };
+            let was_pending = self.app.maildir_first_scan_pending();
             let change = self.app.reload_comparing_rows(true);
-            let retry = registered_failure.is_some() && !self.app.profile_missing;
-            if let Some(error) = registered_failure.filter(|_| retry) { self.app.set_notice(error); }
-            if retry != self.retry_first_scan {
-                self.retry_first_scan = retry;
-                self.label_source_button();
+            if self.app.maildir_first_scan_pending() {
+                if let Some(error) = setup_failure { self.app.set_notice(error); }
             }
+            if self.app.maildir_first_scan_pending() != was_pending { self.label_source_button(); }
             if let Some(id) = self.app.message_id {
                 self.request_reader(id);
             }
@@ -1011,7 +1011,7 @@ impl View {
             }
             self.layout();
             if restore_focus {
-                if self.retry_first_scan { SetFocus(self.open_mailbox); } else { self.focus(); }
+                if self.app.maildir_first_scan_pending() { SetFocus(self.open_mailbox); } else { self.focus(); }
             }
         }
     }
@@ -1152,12 +1152,14 @@ impl View {
                     && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
                     self.modal = Some(Modal::Pick)
                 }
-                (REFRESH, 0, 0) | (CHOOSE, 0, _) if !self.actions.busy()
-                    && (l == 0 || (self.retry_first_scan && l == self.open_mailbox)) => {
-                    // Sync now acts on the open reader, not the list's keyboard cursor.
-                    // A first-scan retry has no selected message to repair.
-                    let target = if w as u16 == REFRESH { self.app.manual_refresh_target() } else { None };
-                    let result = self.actions.refresh(&self.app.profile, target);
+                (CHOOSE, 0, h) if h == self.open_mailbox && !self.actions.busy() => {
+                    if let Some(target) = self.app.first_scan_target() {
+                        let result = self.actions.retry(&self.app.profile, target);
+                        self.source_started(result);
+                    }
+                }
+                (REFRESH, 0, 0) if !self.actions.busy() => {
+                    let result = self.actions.refresh(&self.app.profile, self.app.manual_refresh_target());
                     self.source_started(result);
                 }
                 (NEWER | OLDER, 0, 0) => {

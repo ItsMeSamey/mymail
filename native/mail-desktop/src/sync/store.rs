@@ -60,7 +60,7 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
         return Ok(None);
     }
     let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? || !matches!(version.integer(0), 1..=9) {
+    if !version.row()? || !matches!(version.integer(0), 1..=10) {
         return Err("Unsupported Maildir profile version.".into());
     }
     // On explicit reader capture, validate the schema before referencing mirror.
@@ -123,14 +123,14 @@ pub(super) fn verified_author_version(db: &Db) -> Result<Option<i64>, String> {
 /// not a foreign account which happens to have a similarly named table.
 pub(super) fn reply_schema(db: &Db) -> Result<Option<super::MirrorReply>, String> {
     let Some(registration) = binding(db)? else { return Ok(None); };
-    if !matches!(registration.version, 5..=9) || !schema::owns_current_schema(db, registration.version)?
+    if !matches!(registration.version, 5..=10) || !schema::owns_current_schema(db, registration.version)?
         || !crate::sync::author_store::matches_table(db)? { return Ok(None); }
     Ok(Some(super::MirrorReply::IngestedMaildir { threads: registration.version >= 8 }))
 }
 
 pub(super) fn owns_cid_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if !matches!(registration.version, 6..=9) || !schema::owns_current_schema(db, registration.version)? {
+    if !matches!(registration.version, 6..=10) || !schema::owns_current_schema(db, registration.version)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -167,13 +167,27 @@ pub(super) fn register(profile: &Path, src: &Path) -> Result<(), String> {
     }
 }
 fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
-    if !registration(profile)?.is_some_and(|r| r.source == src) {
+    bound_writer(profile, src, refresh, None)
+}
+
+fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, retry: Option<&FirstMaildirScan>) -> Result<Db, String> {
+    if retry.is_none() && !registration(profile)?.is_some_and(|r| r.source == src) {
         return Err("Maildir source does not match this profile.".into());
     }
     let db = Db::open(profile)?;
+    if retry.is_some_and(|t| !db.matches_selected_file(&t.file, profile)) {
+        return Err("The selected Maildir profile changed.".into());
+    }
     db.exec(c"BEGIN IMMEDIATE")?;
+    if let Some(t) = retry {
+        if !db.matches_selected_file(&t.file, profile) || !registration_snapshot(&db, true)?
+            .is_some_and(|r| r.version == 10 && r.source == src) {
+            return Err("The selected Maildir registration changed.".into());
+        }
+        return Ok(db);
+    }
     let current = bound_to(&db, src)?;
-    if (current.version == 9 || (matches!(current.version, 6..=8) && refresh == Refresh::Automatic))
+    if (current.version >= 9 || (matches!(current.version, 6..=8) && refresh == Refresh::Automatic))
         && (!schema::owns_current_schema(&db, current.version)?
         || !crate::sync::author_store::matches_table(&db)?) {
         return Err("Unrecognized current Maildir schema; the profile was not changed.".into());
@@ -206,6 +220,39 @@ fn writer(profile: &Path, src: &Path, refresh: Refresh) -> Result<Db, String> {
     // together. Dropping this handle rolls back an offline/failed first pass.
     Ok(db)
 }
+// A first-scan offer names the published registration, never a path-only refresh.
+pub(crate) struct FirstMaildirScan {
+    pub(crate) file: Arc<fs::File>,
+    pub(crate) source: PathBuf,
+}
+
+/// Read only inside the reader's existing folder transaction, after validation of the exact v10 schema.
+pub(crate) unsafe fn first_scan_source(handle: *mut std::ffi::c_void) -> Result<Option<PathBuf>, String> {
+    unsafe { Db::with_borrowed(handle, |db| {
+        let q = db.prepare(c"SELECT CASE WHEN typeof(source)='blob' AND length(source)<=65536 THEN source END
+            FROM main.mirror WHERE typeof(first_scan_pending)='integer' AND first_scan_pending=1")?;
+        if !q.row()? { return Ok(None); }
+        let source = decode_path(q.bytes(0)?)?;
+        if !source.is_absolute() { return Err("Invalid Maildir registration.".into()); }
+        Ok(Some(source))
+    }) }
+}
+
+pub(crate) fn retry_first_maildir_scan(profile: &Path, target: &FirstMaildirScan) -> Result<Outcome, String> {
+    let db = bound_writer(profile, &target.source, Refresh::Manual, Some(target))?;
+    let pending = db.prepare(c"SELECT first_scan_pending FROM main.mirror WHERE typeof(first_scan_pending)='integer'")?;
+    if !pending.row()? { return Err("Maildir registration missing.".into()); }
+    match pending.integer(0) {
+        // Another pass committed even an empty source. Never scan it a second time.
+        0 if db.matches_selected_file(&target.file, profile) =>
+            return Ok(Outcome::Synced { added: 0, updated: 0, removed: 0 }),
+        1 => (),
+        _ => return Err("Invalid Maildir registration.".into()),
+    }
+    drop(pending);
+    scan_and_apply(&db, profile, &target.source, Refresh::Manual, None, Some(target))
+}
+
 // This token originates only from the reader's pinned row. Keep the original
 // profile file alive across dispatch; a path or copied SQLite ID is not enough.
 pub(crate) struct ManualMaildirTarget {
@@ -236,17 +283,29 @@ pub(super) fn apply_selected(profile: &Path, src: &Path, refresh: Refresh,
     target: Option<&ManualMaildirTarget>) -> Result<Outcome, String> {
     // Serialize the scan as well as publication. Concurrent readers see the prior committed snapshot.
     let db = writer(profile, src, refresh)?;
+    scan_and_apply(&db, profile, src, refresh, target, None)
+}
+
+fn scan_and_apply(db: &Db, profile: &Path, src: &Path, refresh: Refresh,
+    target: Option<&ManualMaildirTarget>, retry: Option<&FirstMaildirScan>) -> Result<Outcome, String> {
     let entries =
         maildir::scan(src).map_err(|_| "Could not read the complete Maildir snapshot.")?;
     let selected = target.filter(|t| refresh == Refresh::Manual && t.source == src)
-        .and_then(|t| repair::selected_entry(&db, profile, t, &entries)
+        .and_then(|t| repair::selected_entry(db, profile, t, &entries)
             .map(|entry| (profile, t, entry)));
-    synchronize(&db, &entries, refresh, selected)
+    let outcome = synchronize(db, &entries, refresh, selected)?;
+    if retry.is_some_and(|target| !db.matches_selected_file(&target.file, profile)) {
+        return Err("The selected Maildir profile changed.".into());
+    }
+    db.exec(c"COMMIT")?;
+    Ok(outcome)
 }
 #[cfg(test)]
 fn apply(profile: &Path, src: &Path, entries: &[maildir::Entry]) -> Result<Outcome, String> {
     let db = writer(profile, src, Refresh::Manual)?;
-    synchronize(&db, entries, Refresh::Manual, None)
+    let outcome = synchronize(&db, entries, Refresh::Manual, None)?;
+    db.exec(c"COMMIT")?;
+    Ok(outcome)
 }
 
 // After the existing single filesystem scan, collect bounded old metadata, merge
@@ -263,7 +322,11 @@ fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh,
         None => false,
     };
     let updated = updated + progress.updated + usize::from(recovered);
-    db.exec(c"COMMIT")?;
+    let version = db.prepare(c"PRAGMA user_version")?;
+    if !version.row()? { return Err("Missing Maildir schema version.".into()); }
+    if version.integer(0) == 10 {
+        db.exec(c"UPDATE main.mirror SET first_scan_pending=0 WHERE first_scan_pending=1")?;
+    }
     Ok(if progress.more {
         Outcome::MoreAvailable { added, updated, removed }
     } else {
