@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 
 import android.content.res.Resources
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoveryConnectionSecurity
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
@@ -32,7 +32,7 @@ internal fun ValidationError.toAutoDiscoveryValidationErrorString(resources: Res
     return when (this) {
         is ValidateEmailAddress.ValidateEmailAddressError -> toEmailAddressErrorString(resources)
 
-        is ValidatePassword.ValidatePasswordError -> toPasswordErrorString(resources)
+        is ValidatePasswordError -> toPasswordErrorString(resources)
 
         is ValidateConfigurationApproval.ValidateConfigurationApprovalError -> toConfigurationApprovalErrorString(
             resources,
@@ -62,12 +62,12 @@ private fun ValidateEmailAddress.ValidateEmailAddressError.toEmailAddressErrorSt
     }
 }
 
-private fun ValidatePassword.ValidatePasswordError.toPasswordErrorString(resources: Resources): String {
+private fun ValidatePasswordError.toPasswordErrorString(resources: Resources): String {
     return when (this) {
-        ValidatePassword.ValidatePasswordError.EmptyPassword -> resources.getString(
+        ValidatePasswordError.EmptyPassword -> resources.getString(
             R.string.account_setup_auto_discovery_validation_error_password_required,
         )
-        ValidatePassword.ValidatePasswordError.ContainsLineBreak -> resources.getString(
+        ValidatePasswordError.ContainsLineBreak -> resources.getString(
             ServerSettingsR.string.account_server_settings_validation_error_password_line_break,
         )
     }

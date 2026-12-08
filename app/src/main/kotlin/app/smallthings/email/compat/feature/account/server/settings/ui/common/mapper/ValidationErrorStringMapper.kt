@@ -3,7 +3,7 @@ package app.smallthings.email.compat.feature.account.server.settings.ui.common.m
 import android.content.res.Resources
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateImapPrefixError
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword.ValidatePasswordError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePortError
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateServerError
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError

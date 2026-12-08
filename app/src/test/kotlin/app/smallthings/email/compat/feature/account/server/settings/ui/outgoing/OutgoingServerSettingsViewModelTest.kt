@@ -9,7 +9,7 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Connect
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.MailConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.toSmtpDefaultPort
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
@@ -372,7 +372,7 @@ class OutgoingServerSettingsViewModelTest {
             actual = turbines.awaitStateItem().password.error,
             turbines = turbines,
         ) {
-            isEqualTo(ValidatePassword.ValidatePasswordError.ContainsLineBreak)
+            isEqualTo(ValidatePasswordError.ContainsLineBreak)
         }
         assertThat(repository.getState().outgoingServerSettings).isNull()
     }

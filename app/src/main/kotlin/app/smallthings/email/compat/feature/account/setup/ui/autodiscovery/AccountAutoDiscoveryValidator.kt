@@ -1,15 +1,13 @@
 package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 
-import app.smallthings.email.compat.feature.account.server.settings.domain.usecase.ValidatePassword
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateEmailAddress
 import app.smallthings.email.core.validation.ValidationOutcome
-import app.smallthings.email.compat.feature.account.server.settings.domain.ServerSettingsDomainContract.UseCase as ServerSettingsUseCase
 
 internal class AccountAutoDiscoveryValidator(
     private val emailAddressValidator: UseCase.ValidateEmailAddress = ValidateEmailAddress(),
-    private val passwordValidator: ServerSettingsUseCase.ValidatePassword = ValidatePassword(),
     private val configurationApprovalValidator: UseCase.ValidateConfigurationApproval = ValidateConfigurationApproval(),
 ) : AccountAutoDiscoveryContract.Validator {
 
@@ -18,7 +16,7 @@ internal class AccountAutoDiscoveryValidator(
     }
 
     override fun validatePassword(password: String): ValidationOutcome {
-        return passwordValidator.execute(password)
+        return ServerFormNative.validatePassword(password)
     }
 
     override fun validateConfigurationApproval(
