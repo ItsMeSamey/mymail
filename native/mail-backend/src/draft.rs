@@ -3,6 +3,7 @@
 use alloc::string::String;
 
 pub mod mailto;
+mod message_id;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { To, Cc, Bcc, Subject, Body }

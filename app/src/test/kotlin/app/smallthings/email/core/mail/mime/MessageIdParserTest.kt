@@ -14,6 +14,16 @@ class MessageIdParserTest {
     }
 
     @Test
+    fun `consecutive one-character dot atoms are valid on either side`() {
+        assertMessageIdValid("<a.b.c@x.y.z>")
+    }
+
+    @Test(expected = MimeHeaderParserException::class)
+    fun `empty dot atom after a one-character segment still invalidates the list`() {
+        MessageIdParser.parseList("<first@example> <a.b..c@example>")
+    }
+
+    @Test
     fun `message identifier with domain literal`() {
         assertMessageIdValid("<left-side@[dtext]>")
     }

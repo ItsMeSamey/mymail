@@ -1,5 +1,5 @@
 //! Decode a compose link into its editable fields before the host chooses how to open it.
-use super::DraftFields;
+use super::{message_id::first_in_list, DraftFields};
 use alloc::{borrow::Cow, string::String, vec::Vec};
 
 const INVALID: &str = "Invalid mailto link.";
@@ -23,19 +23,22 @@ fn address(field: &mut String, value: &str) {
     field.push_str(value);
 }
 
+fn has_line_control(text: &str) -> bool {
+    text.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))
+}
+
 fn one_line(raw: &str) -> Result<Cow<'_, str>, &'static str> {
     let text = decoded(raw)?;
-    if text.contains(|c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+    if has_line_control(&text) {
         return Err(INVALID);
     }
     Ok(text)
 }
 
-/// The unfolded threading header is input for the host's normal message-ID
-/// parser; it is not a validated ID or permission to reply.
+/// A validated threading target is separate from editable message fields.
 pub struct Mailto {
     pub fields: DraftFields,
-    pub in_reply_to_header: Option<String>,
+    pub in_reply_to: Option<String>,
 }
 
 pub fn parse(link: &str) -> Result<Mailto, &'static str> {
@@ -48,9 +51,10 @@ pub fn parse(link: &str) -> Result<Mailto, &'static str> {
     let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
     let mut result = DraftFields { to: one_line(path)?.into_owned(), ..DraftFields::default() };
     let (mut subject, mut body) = (false, false);
-    let mut in_reply_to_header = None;
+    let mut in_reply_to = None;
+    let mut saw_thread = false;
     for pair in query.split('&') {
-        let Some((name, raw)) = pair.split_once('=') else { continue };
+        let (name, raw) = pair.split_once('=').unwrap_or((pair, ""));
         let name = decoded(name)?;
         if name.eq_ignore_ascii_case("to") {
             address(&mut result.to, &one_line(raw)?);
@@ -68,11 +72,14 @@ pub fn parse(link: &str) -> Result<Mailto, &'static str> {
             }
             result.body = text.replace("\r\n", "\n").replace('\r', "\n");
             body = true;
-        } else if name.eq_ignore_ascii_case("in-reply-to") && in_reply_to_header.is_none() && !raw.is_empty() {
-            in_reply_to_header = Some(one_line(raw)?.into_owned());
+        } else if name.eq_ignore_ascii_case("in-reply-to") && !saw_thread {
+            saw_thread = true;
+            let text = decoded(raw)?;
+            in_reply_to = first_in_list(&text).map(String::from);
+            if in_reply_to.is_none() && has_line_control(&text) { return Err(INVALID); }
         }
     }
-    Ok(Mailto { fields: result, in_reply_to_header })
+    Ok(Mailto { fields: result, in_reply_to })
 }
 
 #[cfg(test)]
@@ -118,8 +125,20 @@ mod tests {
     #[test]
     fn keep_the_first_requested_thread_separate_from_editable_fields() {
         let link = parse("mailto:a@example.invalid?In-Reply-To=%3Cthread%40example.invalid%3E&subject=Re%3A%20test&in-reply-to=%3Cother%40example.invalid%3E").unwrap();
-        assert_eq!(link.in_reply_to_header.as_deref(), Some("<thread@example.invalid>"));
+        assert_eq!(link.in_reply_to.as_deref(), Some("<thread@example.invalid>"));
         assert_eq!(link.fields.subject, "Re: test");
-        assert!(parse("mailto:a?in-reply-to=").unwrap().in_reply_to_header.is_none());
+        assert!(parse("mailto:a?in-reply-to=").unwrap().in_reply_to.is_none());
+    }
+    #[test]
+    fn thread_parameter_is_first_wins_even_when_empty_or_invalid() {
+        for first in ["in-reply-to", "in-reply-to=", "in-reply-to=junk",
+            "in-reply-to=%3Ca%40b%3Ejunk", "in-reply-to=(%3Cignored%40x%3E)"] {
+            let uri = alloc::format!("mailto:a@b?{first}&In-Reply-To=%3Cmore%40x%3E&subject=review");
+            let link = parse(&uri).unwrap();
+            assert_eq!(link.in_reply_to, None, "{first}");
+            assert_eq!(link.fields.subject, "review");
+        }
+        let uri = "mailto:?in-reply-to=(ignore%20%3Cx%40y%3E)%0D%0A%09%3Ca.b.c%40%5B%5D%3E%3Cz%40z%3E";
+        assert_eq!(parse(uri).unwrap().in_reply_to.as_deref(), Some("<a.b.c@[]>"));
     }
 }

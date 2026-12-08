@@ -75,13 +75,17 @@ class MessageIdParser private constructor(private val input: String) {
     private fun readDotAtom(): String {
         val startIndex = currentIndex
 
-        do {
-            expect("atext") { it.isAText() }
-            if (peek() == '.') {
-                expect('.')
-                expect("atext") { it.isAText() }
+        expect("atext") { it.isAText() }
+        while (!endReached()) {
+            when {
+                peek().isAText() -> skip()
+                peek() == '.' -> {
+                    skip()
+                    expect("atext") { it.isAText() }
+                }
+                else -> break
             }
-        } while (peek().isAText())
+        }
 
         return input.substring(startIndex, currentIndex)
     }
