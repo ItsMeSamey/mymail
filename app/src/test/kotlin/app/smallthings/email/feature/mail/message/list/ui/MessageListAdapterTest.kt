@@ -48,6 +48,7 @@ import app.smallthings.email.feature.mail.message.list.ui.component.organism.Nat
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
+import org.smallthingz.ui.NativeInboxRow
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.Spanned
@@ -1496,36 +1497,41 @@ class MessageListAdapterTest : RobolectricTest() {
             hasAttachments = false, starred = false, answered = false,
             forwarded = false, selected = false,
         )
-        val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {})
+        val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {},
+            initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
+        )
+        fun bind(state: MessageItemUi, preferences: MessageListPreferences = prefs) {
+            row.bindProjected(state, preferences, null, null, context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
+        }
         val root = FrameLayout(context).apply { addView(row) }
         withAttachedRow(root) {
             val image = row.findViewById<ImageView>(MessageListR.id.message_list_avatar_image)
             assertTrue(image.isAttachedToWindow)
             val target = DrawableImageViewTarget(image)
             val original = requireNotNull(target.request)
-            row.bind(first.copy(starred = true), prefs, null, null)
+            bind(first.copy(starred = true))
             assertSame(original, target.request)
             assertFalse(original.isCleared)
             val next = first.copy(senders = first.senders.copy(avatar = Avatar.ImageRequest(nextBitmap)))
-            row.bind(next, prefs, null, null)
+            bind(next)
             val replacement = requireNotNull(target.request)
             assertNotSame(original, replacement)
             assertTrue(original.isCleared)
             // A cleared equal-model request must retry; only running/completed work is reusable.
             replacement.clear()
-            row.bind(next, prefs, null, null)
+            bind(next)
             val retry = requireNotNull(target.request)
             assertNotSame(replacement, retry)
             assertFalse(retry.isCleared)
-            row.bind(next.copy(selected = true), prefs, null, null)
+            bind(next.copy(selected = true))
             assertTrue(retry.isCleared)
             assertNull(target.request)
-            row.bind(next, prefs, null, null)
+            bind(next)
             val resumed = requireNotNull(target.request)
-            row.bind(next, prefs.copy(showMessageAvatar = false), null, null)
+            bind(next, prefs.copy(showMessageAvatar = false))
             assertTrue(resumed.isCleared)
             assertNull(target.request)
-            row.bind(next, prefs, null, null)
+            bind(next)
             val beforeRecycle = requireNotNull(target.request)
             row.unbind()
             assertTrue(beforeRecycle.isCleared)
@@ -1536,7 +1542,7 @@ class MessageListAdapterTest : RobolectricTest() {
             root.addView(row)
             assertSame(image, row.findViewById<ImageView>(MessageListR.id.message_list_avatar_image))
             assertNull(target.request)
-            row.bind(first, prefs, null, null)
+            bind(first)
             val beforeDetach = requireNotNull(target.request)
             root.removeView(row)
             assertFalse(image.isAttachedToWindow)

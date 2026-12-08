@@ -65,22 +65,6 @@ class NativeMessageItemView internal constructor(
     initialPlan: Long,
     private val projection: Row?,
 ) : FrameLayout(context) {
-    constructor(
-        context: Context,
-        state: MessageItemUi,
-        preferences: MessageListPreferences,
-        accountIndicator: MessageItemAccountIndicator?,
-        onClick: () -> Unit,
-        onLongClick: () -> Unit,
-        onAvatarClick: () -> Unit,
-        onFavouriteChange: (Boolean) -> Unit,
-        firstLineContentDescription: CharSequence? = null,
-        resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
-    ) : this(
-        context, state, preferences, accountIndicator, onClick, onLongClick, onAvatarClick,
-        onFavouriteChange, firstLineContentDescription, resolveColors, resolveColors(context), Row.UNAVAILABLE, null,
-    )
-
     internal val boundPreferences: MessageListPreferences get() = preferences
     private var plan = initialPlan
     private var colors = initialColors
@@ -254,13 +238,6 @@ class NativeMessageItemView internal constructor(
     }
 
     /** Updates retained controls without replacing the row or its accessible hit targets. */
-    fun bind(
-        state: MessageItemUi,
-        preferences: MessageListPreferences,
-        accountIndicator: MessageItemAccountIndicator?,
-        firstLineContentDescription: CharSequence?,
-    ) = bindProjected(state, preferences, accountIndicator, firstLineContentDescription, resolveColors(context), Row.UNAVAILABLE)
-
     internal fun bindProjected(
         state: MessageItemUi,
         preferences: MessageListPreferences,

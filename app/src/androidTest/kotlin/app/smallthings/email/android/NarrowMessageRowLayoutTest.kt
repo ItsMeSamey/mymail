@@ -7,6 +7,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
@@ -14,6 +15,7 @@ import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import org.junit.Test
 import org.junit.runner.RunWith
+import org.smallthingz.ui.NativeInboxRow
 import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
@@ -54,6 +56,7 @@ class NarrowMessageRowLayoutTest {
                 val row = NativeMessageItemView(
                     context, message, preferences, null, { calls += "open" }, { calls += "hold" },
                     { calls += "avatar" }, { calls += "star" }, "full row",
+                    initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
                 )
                 val first = row.findViewById<TextView>(R.id.message_list_first_line)
                 val date = row.findViewById<TextView>(R.id.message_list_date)
@@ -68,7 +71,8 @@ class NarrowMessageRowLayoutTest {
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                     row.layoutDirection = direction
                     for (senderFirst in listOf(false, true)) {
-                        row.bind(message, preferences.copy(senderAboveSubject = senderFirst), null, "full row")
+                        row.bindProjected(message, preferences.copy(senderAboveSubject = senderFirst), null, "full row",
+                            context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
                         layout(224)
                         date.requestLayout()
                         layout(224)
