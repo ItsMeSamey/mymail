@@ -8,13 +8,16 @@ import app.smallthings.email.compat.feature.account.common.domain.AccountDomainC
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
 import app.smallthings.email.compat.feature.account.setup.domain.entity.AutoDiscoverySettingsFixture
+import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval.ValidateConfigurationApprovalError.ApprovalRequired
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.AutoDiscoveryUiResult
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ConfigStep
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Effect
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Error
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.State
+import app.smallthings.email.core.common.mail.AccountMailboxError
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlin.test.AfterTest
@@ -23,14 +26,12 @@ import kotlin.test.Test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndMviTurbinesConsumed
 import app.smallthings.email.core.android.testing.mvi.advanceUntilIdle
 import app.smallthings.email.core.android.testing.mvi.eventStateTest
 import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
-import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.core.validation.input.BooleanInputField
 import app.smallthings.email.core.validation.input.StringInputField
 
@@ -100,10 +101,9 @@ class AccountAutoDiscoveryViewModelTest {
             val autoDiscoverySettings = AutoDiscoverySettingsFixture.settings
             val initialState = State(
                 configStep = ConfigStep.EMAIL_ADDRESS,
-                emailAddress = StringInputField(value = "email"),
+                emailAddress = StringInputField(value = "user@example.test"),
             )
             val testSubject = AccountAutoDiscoveryViewModel(
-                validator = FakeAccountAutoDiscoveryValidator(),
                 getAutoDiscovery = {
                     delay(50)
                     autoDiscoverySettings
@@ -118,7 +118,7 @@ class AccountAutoDiscoveryViewModelTest {
 
             val validatedState = initialState.copy(
                 emailAddress = StringInputField(
-                    value = "email",
+                    value = "user@example.test",
                     error = null,
                     isValid = true,
                 ),
@@ -148,11 +148,10 @@ class AccountAutoDiscoveryViewModelTest {
         runMviTest {
             val initialState = State(
                 configStep = ConfigStep.EMAIL_ADDRESS,
-                emailAddress = StringInputField(value = "email"),
+                emailAddress = StringInputField(value = "user@example.test"),
             )
             val discoveryError = Exception("discovery error")
             val testSubject = AccountAutoDiscoveryViewModel(
-                validator = FakeAccountAutoDiscoveryValidator(),
                 getAutoDiscovery = {
                     delay(50)
                     AutoDiscoveryResult.UnexpectedException(discoveryError)
@@ -167,7 +166,7 @@ class AccountAutoDiscoveryViewModelTest {
 
             val validatedState = initialState.copy(
                 emailAddress = StringInputField(
-                    value = "email",
+                    value = "user@example.test",
                     error = null,
                     isValid = true,
                 ),
@@ -227,7 +226,6 @@ class AccountAutoDiscoveryViewModelTest {
         val oauth = FakeAccountOAuthViewModel()
         val address = "setup@example.test"
         val subject = AccountAutoDiscoveryViewModel(
-            validator = FakeAccountAutoDiscoveryValidator(),
             getAutoDiscovery = {
                 defaults.copy(incomingServerSettings = incoming.copy(authenticationTypes = listOf(AuthenticationType.OAuth2)))
             },
@@ -255,7 +253,6 @@ class AccountAutoDiscoveryViewModelTest {
         val initial = State(emailAddress = StringInputField(value = "user@example.test"), error = Error.NetworkError)
         val settings = AutoDiscoverySettingsFixture.settings
         val subject = AccountAutoDiscoveryViewModel(
-            validator = FakeAccountAutoDiscoveryValidator(),
             getAutoDiscovery = { address ->
                 assertThat(address).isEqualTo(initial.emailAddress.value)
                 settings
@@ -280,10 +277,7 @@ class AccountAutoDiscoveryViewModelTest {
                 emailAddress = StringInputField(value = "invalid email"),
             )
             val testSubject = AccountAutoDiscoveryViewModel(
-                validator = FakeAccountAutoDiscoveryValidator(
-                    emailAddressAnswer = Outcome.Failure(TestError),
-                ),
-                getAutoDiscovery = { AutoDiscoveryResult.NoUsableSettingsFound },
+                getAutoDiscovery = { error("Discovery must not run with an invalid account address") },
                 oAuthViewModel = FakeAccountOAuthViewModel(),
                 accountStateRepository = InMemoryAccountStateRepository(),
                 initialState = initialState,
@@ -297,7 +291,7 @@ class AccountAutoDiscoveryViewModelTest {
                     configStep = ConfigStep.EMAIL_ADDRESS,
                     emailAddress = StringInputField(
                         value = "invalid email",
-                        error = TestError,
+                        error = AccountMailboxError.Invalid,
                         isValid = false,
                     ),
                 ),
@@ -309,7 +303,7 @@ class AccountAutoDiscoveryViewModelTest {
         runMviTest {
             val initialState = State(
                 configStep = ConfigStep.PASSWORD,
-                emailAddress = StringInputField(value = "email"),
+                emailAddress = StringInputField(value = "user@example.test"),
                 password = StringInputField(value = "password"),
             )
             val repository = InMemoryAccountStateRepository()
@@ -325,7 +319,7 @@ class AccountAutoDiscoveryViewModelTest {
                 State(
                     configStep = ConfigStep.PASSWORD,
                     emailAddress = StringInputField(
-                        value = "email",
+                        value = "user@example.test",
                         error = null,
                         isValid = true,
                     ),
@@ -359,7 +353,7 @@ class AccountAutoDiscoveryViewModelTest {
 
             assertThat(repository.getState()).isEqualTo(
                 AccountState(
-                    emailAddress = "email",
+                    emailAddress = "user@example.test",
                     incomingServerSettings = null,
                     outgoingServerSettings = null,
                     authorizationState = null,
@@ -374,13 +368,10 @@ class AccountAutoDiscoveryViewModelTest {
         runMviTest {
             val initialState = State(
                 configStep = ConfigStep.PASSWORD,
-                emailAddress = StringInputField(value = "email"),
-                password = StringInputField(value = "password"),
+                emailAddress = StringInputField(value = "user@example.test"),
+                password = StringInputField(value = "line\nbreak"),
             )
             val viewModel = AccountAutoDiscoveryViewModel(
-                validator = FakeAccountAutoDiscoveryValidator(
-                    passwordAnswer = Outcome.Failure(TestError),
-                ),
                 getAutoDiscovery = { AutoDiscoveryResult.NoUsableSettingsFound },
                 oAuthViewModel = FakeAccountOAuthViewModel(),
                 accountStateRepository = InMemoryAccountStateRepository(),
@@ -398,13 +389,13 @@ class AccountAutoDiscoveryViewModelTest {
                     State(
                         configStep = ConfigStep.PASSWORD,
                         emailAddress = StringInputField(
-                            value = "email",
+                            value = "user@example.test",
                             error = null,
                             isValid = true,
                         ),
                         password = StringInputField(
-                            value = "password",
-                            error = TestError,
+                            value = "line\nbreak",
+                            error = ValidatePasswordError.ContainsLineBreak,
                             isValid = false,
                         ),
                         configurationApproved = BooleanInputField(
@@ -416,6 +407,29 @@ class AccountAutoDiscoveryViewModelTest {
                 )
             }
         }
+
+    @Test
+    fun `password submission waits for approval of an untrusted discovered configuration`() = runMviTest {
+        val initial = State(
+            configStep = ConfigStep.PASSWORD,
+            emailAddress = StringInputField(value = "user@example.test"),
+            password = StringInputField(value = "fixture password"),
+            autoDiscoverySettings = AutoDiscoverySettingsFixture.settings.copy(isTrusted = false),
+        )
+        val repo = InMemoryAccountStateRepository()
+        val subject = createTestSubject(initial, repo)
+
+        subject.event(Event.OnNextClicked)
+        assertThat(subject.state.value.emailAddress.isValid).isEqualTo(true)
+        assertThat(subject.state.value.password.isValid).isEqualTo(true)
+        assertThat(subject.state.value.configurationApproved.error).isEqualTo(ApprovalRequired)
+        assertThat(repo.getState()).isEqualTo(AccountState())
+
+        subject.event(Event.ResultApprovalChanged(true))
+        subject.event(Event.OnNextClicked)
+        assertThat(subject.state.value.configurationApproved.isValid).isEqualTo(true)
+        assertThat(repo.getState().emailAddress).isEqualTo(initial.emailAddress.value)
+    }
 
     @Test
     fun `Back during lookup returns to the entered address and Next can start a new lookup`() = runMviTest {
@@ -532,15 +546,12 @@ class AccountAutoDiscoveryViewModelTest {
         }
     }
 
-    private object TestError : ValidationError
-
     private companion object {
         fun createTestSubject(
             initialState: State = State(),
             repository: AccountDomainContract.AccountStateRepository = InMemoryAccountStateRepository(),
         ): AccountAutoDiscoveryViewModel {
             return AccountAutoDiscoveryViewModel(
-                validator = FakeAccountAutoDiscoveryValidator(),
                 getAutoDiscovery = {
                     delay(50)
                     AutoDiscoveryResult.NoUsableSettingsFound

@@ -6,7 +6,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
-import app.smallthings.email.core.validation.ValidationOutcome
 import app.smallthings.email.core.validation.input.BooleanInputField
 import app.smallthings.email.core.validation.input.StringInputField
 
@@ -60,12 +59,6 @@ interface AccountAutoDiscoveryContract {
         ) : Effect()
 
         data class NavigateBack(override val configurationGeneration: Long = 0) : Effect()
-    }
-
-    interface Validator {
-        fun validateEmailAddress(emailAddress: String): ValidationOutcome
-        fun validatePassword(password: String): ValidationOutcome
-        fun validateConfigurationApproval(isApproved: Boolean?, isAutoDiscoveryTrusted: Boolean?): ValidationOutcome
     }
 
     sealed interface Error {

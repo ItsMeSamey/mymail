@@ -282,7 +282,6 @@ class AccountAutoDiscoveryOAuthAttemptTest {
             logger = TestLogger(),
         )
         val setup = AccountAutoDiscoveryViewModel(
-            validator = FakeAccountAutoDiscoveryValidator(),
             getAutoDiscovery = { discovery(it) },
             accountStateRepository = repository,
             oAuthViewModel = oauth,

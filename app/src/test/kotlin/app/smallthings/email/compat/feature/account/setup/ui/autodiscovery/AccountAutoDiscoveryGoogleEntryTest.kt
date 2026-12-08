@@ -147,7 +147,6 @@ class AccountAutoDiscoveryGoogleEntryTest {
             logger = TestLogger(),
         )
         val setup = AccountAutoDiscoveryViewModel(
-            validator = FakeAccountAutoDiscoveryValidator(),
             getAutoDiscovery = { discover(it) },
             accountStateRepository = repository,
             oAuthViewModel = oauth,

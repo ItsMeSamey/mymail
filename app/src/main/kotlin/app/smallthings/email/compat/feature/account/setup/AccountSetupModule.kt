@@ -13,8 +13,6 @@ import app.smallthings.email.compat.feature.account.setup.domain.DomainContract
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.CreateAccount
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetAutoDiscovery
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetSpecialFolderOptions
-import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
-import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryValidator
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsContract
@@ -72,12 +70,10 @@ val featureAccountSetupModule: Module = module {
         )
     }
 
-    factory<AccountAutoDiscoveryContract.Validator> { AccountAutoDiscoveryValidator() }
     factory<DisplayOptionsContract.Validator> { DisplayOptionsValidator() }
 
     viewModel {
         AccountAutoDiscoveryViewModel(
-            validator = get(),
             getAutoDiscovery = get(),
             accountStateRepository = get(),
             oAuthViewModel = get(),

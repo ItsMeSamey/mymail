@@ -8,7 +8,6 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.oauth.ui.FakeAccountOAuthViewModel
-import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryValidator
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.createaccount.CreateAccountViewModel
 import app.smallthings.email.core.common.provider.BrandNameProvider
@@ -44,7 +43,6 @@ class AccountSetupNavHostTest {
                 single<BrandNameProvider> { object : BrandNameProvider { override val brandName = "Email" } }
                 factory {
                     AccountAutoDiscoveryViewModel(
-                        validator = AccountAutoDiscoveryValidator(),
                         getAutoDiscovery = { error("Discovery should not run without input") },
                         accountStateRepository = stage,
                         oAuthViewModel = FakeAccountOAuthViewModel(),

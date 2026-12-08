@@ -9,7 +9,9 @@ import app.smallthings.email.compat.feature.account.common.domain.AccountDomainC
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.OAuthResult
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
+import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
 import app.smallthings.email.compat.autodiscovery.api.AuthenticationType
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.AutoDiscoveryUiResult
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.ConfigStep
@@ -17,7 +19,7 @@ import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.Accou
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Error
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Event
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.State
-import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract.Validator
+import app.smallthings.email.core.common.mail.MailboxNative
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.ensureActive
@@ -29,7 +31,6 @@ import app.smallthings.email.core.validation.input.StringInputField
 @Suppress("TooManyFunctions")
 internal class AccountAutoDiscoveryViewModel(
     initialState: State = State(),
-    private val validator: Validator,
     private val getAutoDiscovery: UseCase.GetAutoDiscovery,
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
     override val oAuthViewModel: AccountOAuthContract.ViewModel,
@@ -37,6 +38,7 @@ internal class AccountAutoDiscoveryViewModel(
 
     internal var configurationGeneration = 0L
         private set
+    private val configurationApprovalValidator = ValidateConfigurationApproval()
     private var discoveryJob: Job? = null
     private var pendingConsentOperation: AccountDomainContract.ServerOperation? = null
     private var publishedConsentOperation: AccountDomainContract.ServerOperation? = null
@@ -157,7 +159,7 @@ internal class AccountAutoDiscoveryViewModel(
 
     private fun submitEmail() {
         with(state.value) {
-            val emailValidationResult = validator.validateEmailAddress(emailAddress.value)
+            val emailValidationResult = MailboxNative.validateAccount(emailAddress.value)
             val hasError = emailValidationResult is Outcome.Failure
 
             updateState {
@@ -251,9 +253,9 @@ internal class AccountAutoDiscoveryViewModel(
 
     private fun submitPassword() {
         with(state.value) {
-            val emailValidationResult = validator.validateEmailAddress(emailAddress.value)
-            val passwordValidationResult = validator.validatePassword(password.value)
-            val configurationApprovalValidationResult = validator.validateConfigurationApproval(
+            val emailValidationResult = MailboxNative.validateAccount(emailAddress.value)
+            val passwordValidationResult = ServerFormNative.validatePassword(password.value)
+            val configurationApprovalValidationResult = configurationApprovalValidator.execute(
                 isApproved = configurationApproved.value,
                 isAutoDiscoveryTrusted = autoDiscoverySettings?.isTrusted,
             )
