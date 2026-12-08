@@ -433,35 +433,6 @@ class RecipientPresenter @JvmOverloads constructor(
         return true
     }
 
-    fun onPrepareOptionsMenu(menu: Menu) {
-        val currentCryptoStatus = currentCachedCryptoStatus
-
-        if (currentCryptoStatus != null && currentCryptoStatus.isProviderStateOk()) {
-            val isEncrypting = currentCryptoStatus.isEncryptionEnabled
-            menu.findItem(R.id.openpgp_encrypt_enable).isVisible = !isEncrypting
-            menu.findItem(R.id.openpgp_encrypt_disable).isVisible = isEncrypting
-
-            val showSignOnly = !account.isOpenPgpHideSignOnly
-            val isSignOnly = currentCryptoStatus.isSignOnly
-            menu.findItem(R.id.openpgp_sign_only).isVisible = showSignOnly && !isSignOnly
-            menu.findItem(R.id.openpgp_sign_only_disable).isVisible = showSignOnly && isSignOnly
-
-            val pgpInlineModeEnabled = currentCryptoStatus.isPgpInlineModeEnabled
-            val showPgpInlineEnable = (isEncrypting || isSignOnly) && !pgpInlineModeEnabled
-            menu.findItem(R.id.openpgp_inline_enable).isVisible = showPgpInlineEnable
-            menu.findItem(R.id.openpgp_inline_disable).isVisible = pgpInlineModeEnabled
-        } else {
-            menu.findItem(R.id.openpgp_inline_enable).isVisible = false
-            menu.findItem(R.id.openpgp_inline_disable).isVisible = false
-            menu.findItem(R.id.openpgp_encrypt_enable).isVisible = false
-            menu.findItem(R.id.openpgp_encrypt_disable).isVisible = false
-            menu.findItem(R.id.openpgp_sign_only).isVisible = false
-            menu.findItem(R.id.openpgp_sign_only_disable).isVisible = false
-        }
-
-        menu.findItem(R.id.add_from_contacts).isVisible = hasContactPermission() && hasContactPicker()
-    }
-
     fun onSwitchAccount(account: LegacyAccount) = changeCryptoInputs {
         cancelRecipientMetadataLookup()
         if (this::account.isInitialized && (this.account.id != account.id ||

@@ -301,10 +301,7 @@ public class MessageCompose extends BaseActivity implements
     private void focusInitialEditor(RecipientMvpView recipientMvpView) {
         boolean toAdded = !recipientMvpView.getToRecipients().isEmpty();
         boolean hasSubject = subjectView.length() != 0;
-        NativeComposer.Focus field = NativeComposer.isAvailable()
-                ? NativeComposer.editorFocus(toAdded, hasSubject)
-                : !toAdded ? NativeComposer.Focus.TO : !hasSubject ? NativeComposer.Focus.SUBJECT : NativeComposer.Focus.BODY;
-        switch (field) {
+        switch (NativeComposer.editorFocus(toAdded, hasSubject)) {
             case TO: recipientMvpView.requestFocusOnToField(); break;
             case SUBJECT: subjectView.requestFocus(); break;
             case BODY: messageContentView.requestFocus(); break;
@@ -1651,7 +1648,7 @@ public class MessageCompose extends BaseActivity implements
     public boolean onCreateOptionsMenu(Menu menu) {
         super.onCreateOptionsMenu(menu);
 
-        if (isFinishing()) {
+        if (isFinishing() || isDestroyed() || recipientPresenter == null) {
             return false;
         }
 
@@ -1662,7 +1659,6 @@ public class MessageCompose extends BaseActivity implements
             menu.findItem(R.id.save).setEnabled(false);
         }
 
-        bindNativeComposerMenu(menu);
         return true;
     }
 
@@ -1670,19 +1666,14 @@ public class MessageCompose extends BaseActivity implements
     public boolean onPrepareOptionsMenu(Menu menu) {
         // A queued framework callback can prepare an empty menu after creation was
         // declined while finishing. Do not update presenters or native UI on exit.
-        if (isFinishing() || isDestroyed()) {
+        if (isFinishing() || isDestroyed() || recipientPresenter == null) {
             return false;
         }
         super.onPrepareOptionsMenu(menu);
 
-        boolean projected = recipientPresenter.bindNativeMenu(menu, isDraftInitializationPending() || hasPendingWrite());
-        if (!projected) recipientPresenter.onPrepareOptionsMenu(menu);
-        if (!projected && isDraftInitializationPending()) {
-            for (int index = 0; index < menu.size(); index++) {
-                menu.getItem(index).setEnabled(false);
-            }
+        if (!recipientPresenter.bindNativeMenu(menu, isDraftInitializationPending() || hasPendingWrite())) {
+            return false;
         }
-
         bindNativeComposerMenu(menu);
         return true;
     }
@@ -2750,9 +2741,8 @@ public class MessageCompose extends BaseActivity implements
             boolean metadata = attachment.getState() != Attachment.LoadingState.URI_ONLY;
             boolean complete = attachment.getState() == Attachment.LoadingState.COMPLETE;
             boolean image = complete && attachment.isSupportedImage();
-            NativeComposer.AttachmentRow row = NativeComposer.isAvailable()
-                    ? NativeComposer.attachment(metadata, complete, image) : null;
-            if (row != null ? row.named : metadata) {
+            NativeComposer.AttachmentRow row = NativeComposer.attachment(metadata, complete, image);
+            if (row.named) {
                 nameView.setText(attachment.getName());
             } else {
                 nameView.setText(R.string.loading_attachment);
@@ -2766,14 +2756,12 @@ public class MessageCompose extends BaseActivity implements
             }
 
             View progressBar = view.findViewById(R.id.progressBar);
-            boolean loading = row != null ? row.loading : !complete;
-            progressBar.setVisibility(loading ? View.VISIBLE : View.GONE);
-            boolean previewVisible = row != null ? row.preview : image;
+            progressBar.setVisibility(row.loading ? View.VISIBLE : View.GONE);
             ImageView preview = view.findViewById(R.id.attachment_preview);
-            preview.setVisibility(previewVisible ? View.VISIBLE : View.GONE);
+            preview.setVisibility(row.preview ? View.VISIBLE : View.GONE);
             ImageView type = view.findViewById(R.id.attachment_type);
-            type.setImageResource(previewVisible ? R.drawable.ic_image : R.drawable.ic_draft);
-            if (previewVisible) {
+            type.setImageResource(row.preview ? R.drawable.ic_image : R.drawable.ic_draft);
+            if (row.preview) {
                 Glide.with(MessageCompose.this)
                         .load(new File(attachment.getFileName()))
                         .centerCrop()
