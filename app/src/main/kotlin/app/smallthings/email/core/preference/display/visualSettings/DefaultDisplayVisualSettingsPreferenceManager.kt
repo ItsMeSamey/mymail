@@ -1,5 +1,6 @@
 package app.smallthings.email.core.preference.display.visualSettings
 
+import app.smallthings.email.core.preference.AnimationPreference
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 
 import kotlinx.coroutines.CoroutineDispatcher
@@ -80,7 +81,7 @@ class DefaultDisplayVisualSettingsPreferenceManager(
     private fun normalize(value: DisplayVisualSettings): DisplayVisualSettings = FixedSettingsPolicy.normalize(value)
 
     private fun encode(storageEditor: StorageEditor, config: DisplayVisualSettings) {
-        storageEditor.putEnum(DisplayVisualSettingKey.Animation.value, config.animationPreference)
+        storageEditor.putEnum(DisplayVisualSettingKey.Animation.value, AnimationPreference.FOLLOW_SYSTEM)
         storageEditor.putBoolean(
             DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
             config.isUseMessageViewFixedWidthFont,
@@ -102,10 +103,6 @@ class DefaultDisplayVisualSettingsPreferenceManager(
         isAutoFitWidth = storage.getBoolean(
             DisplayVisualSettingKey.AutoFitWidth.value,
             DISPLAY_SETTINGS_DEFAULT_IS_AUTO_FIT_WIDTH,
-        ),
-        animationPreference = storage.getEnumOrDefault(
-            DisplayVisualSettingKey.Animation.value,
-            DISPLAY_SETTINGS_DEFAULT_ANIMATION_PREFERENCE,
         ),
         bodyContentType = storage.getEnumOrDefault(
             DisplayVisualSettingKey.MessageViewBodyContentType.value,

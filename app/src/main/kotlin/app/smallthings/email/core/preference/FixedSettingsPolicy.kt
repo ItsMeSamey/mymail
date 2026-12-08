@@ -7,7 +7,6 @@ import app.smallthings.email.core.preference.display.visualSettings.DisplayVisua
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
-import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.network.NetworkSettings
 import app.smallthings.email.core.preference.notification.NotificationPreference
 
@@ -26,7 +25,6 @@ object FixedSettingsPolicy {
     )
 
     fun normalize(settings: DisplayVisualSettings): DisplayVisualSettings = settings.copy(
-        animationPreference = AnimationPreference.FOLLOW_SYSTEM,
         isUseMessageViewFixedWidthFont = false,
         bodyContentType = BodyContentType.TEXT_HTML,
         messageListSettings = normalize(settings.messageListSettings),
@@ -36,8 +34,6 @@ object FixedSettingsPolicy {
         settings.copy(uiDensity = UiDensity.Compact)
 
     fun normalize(settings: NetworkSettings): NetworkSettings = settings.copy(backgroundOps = BackgroundOps.ALWAYS)
-
-    fun normalize(settings: InteractionSettings): InteractionSettings = settings.copy(useVolumeKeysForNavigation = false)
 
     fun normalize(settings: NotificationPreference): NotificationPreference = settings.copy(
         isQuietTimeEnabled = false,

@@ -46,6 +46,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
                     "threadedView" to "true",
                     "useBackgroundAsUnreadIndicator" to "false",
                     "isUseBackgroundAsUnreadIndicator" to "false",
+                    "useVolumeKeysForNavigation" to "true",
                     "unlisted.synthetic.secret" to "not-exportable",
                 ),
                 mock(),
@@ -80,6 +81,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         }
         aliasedKeys.keys.forEach { assertThat(exported[it]).isNull() }
         assertThat(exported["useBackgroundAsUnreadIndicator"]).isEqualTo("true")
+        assertThat(exported["useVolumeKeysForNavigation"]).isEqualTo("false")
         assertThat(exported["unlisted.synthetic.secret"]).isNull()
 
         // The source is a separate snapshot; erase only this isolated Robolectric destination.
@@ -112,6 +114,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
             <value key="readerReplyForwardMode">Menu</value>
             <value key="threadedView">true</value>
             <value key="useBackgroundAsUnreadIndicator">false</value>
+            <value key="useVolumeKeysForNavigation">true</value>
             """.trimIndent(),
         )
 
@@ -127,6 +130,7 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         assertThat(stored.getStringOrNull("threadedView")).isNull()
         assertThat(stored.getString("isUseBackgroundAsUnreadIndicator")).isEqualTo("true")
         assertThat(stored.getStringOrNull("useBackgroundAsUnreadIndicator")).isNull()
+        assertThat(stored.getString("useVolumeKeysForNavigation")).isEqualTo("false")
         assertThat(inbox.getConfig().isThreadedViewEnabled).isTrue()
         assertThat(interaction.getConfig().messageViewPostMarkAsUnreadNavigation)
             .isEqualTo(PostMarkAsUnreadNavigation.ReturnToMessageList)

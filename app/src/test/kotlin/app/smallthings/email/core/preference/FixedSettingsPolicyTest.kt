@@ -93,6 +93,29 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
+    fun `visual settings ignore legacy animation values and repair them on an unchanged save`() = runTest {
+        val provider = TestStorageProvider(mapOf("autofitWidth" to "false", "animations" to "OFF"))
+        val logger = TestLogger()
+        val broker = DefaultPreferenceChangeBroker()
+        val dispatcher = StandardTestDispatcher(testScheduler)
+        val list = DefaultMessageListPreferencesManager(logger, provider, broker, dispatcher, backgroundScope)
+        val manager = DefaultDisplayVisualSettingsPreferenceManager(logger, provider, list, dispatcher, backgroundScope, broker)
+        val supported = manager.getConfig()
+        assertFalse(supported.isAutoFitWidth)
+
+        for (old in listOf("OFF", "ON", "true", "unknown")) {
+            provider.values["animations"] = old
+            manager.receive(PreferenceScope.DISPLAY_VISUAL)
+            assertEquals(supported, manager.getConfig())
+            manager.saveVisualSettingsChanges(supported, supported)
+            assertEquals(old, provider.values["animations"])
+            testScheduler.runCurrent()
+            assertEquals("FOLLOW_SYSTEM", provider.values["animations"])
+            assertEquals("false", provider.values["autofitWidth"])
+        }
+    }
+
+    @Test
     fun `reader keeps proportional fonts and prefers HTML despite old settings`() = runTest {
         val provider = TestStorageProvider(
             mapOf("messageViewFixedWidthFont" to "true", "messageViewBodyContentType" to "TEXT_PLAIN"),
@@ -261,7 +284,7 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
-    fun `master sync and volume policy survives direct saves without changing account scheduling`() = runTest {
+    fun `legacy master sync and volume keys normalize without changing account scheduling`() = runTest {
         val provider = TestStorageProvider(
             mapOf(
                 "backgroundOperations" to "NEVER",
@@ -274,10 +297,17 @@ class FixedSettingsPolicyTest {
         val network = DefaultNetworkSettingsPreferenceManager(TestLogger(), provider, dispatcher, this, broker)
         val interaction = DefaultInteractionSettingsPreferenceManager(TestLogger(), provider, dispatcher, this, broker)
         assertEquals(BackgroundOps.ALWAYS, network.getConfig().backgroundOps)
-        assertFalse(interaction.getConfig().useVolumeKeysForNavigation)
+        val initial = interaction.getConfig()
+        assertEquals(InteractionSettings(), initial)
+        assertEquals("true", provider.values["useVolumeKeysForNavigation"])
+        assertEquals(PreferenceScope.INTERACTION, getPreferenceScope("useVolumeKeysForNavigation"))
+
+        interaction.saveChanges(initial, initial)
+        testScheduler.runCurrent()
+        assertEquals("false", provider.values["useVolumeKeysForNavigation"])
 
         network.save(NetworkSettings(backgroundOps = BackgroundOps.NEVER))
-        interaction.save(InteractionSettings(useVolumeKeysForNavigation = true, isConfirmDelete = true))
+        interaction.save(initial.copy(isConfirmDelete = true))
         testScheduler.runCurrent()
         assertEquals("ALWAYS", provider.values["backgroundOperations"])
         assertEquals("false", provider.values["useVolumeKeysForNavigation"])

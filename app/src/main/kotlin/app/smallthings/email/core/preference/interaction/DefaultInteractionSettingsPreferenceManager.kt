@@ -49,7 +49,7 @@ class DefaultInteractionSettingsPreferenceManager(
         synchronized(admissionLock) { admit(previous, next) }
 
     private fun admit(previous: InteractionSettings, next: InteractionSettings) {
-        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        writes.admit(previous, next, ::encode, policyKeys)
         configState.value = loadConfig()
         writes.scheduleFlush(scope, ioDispatcher)
     }
@@ -68,13 +68,8 @@ class DefaultInteractionSettingsPreferenceManager(
         writes.scheduleFlush(scope, ioDispatcher)
     }
 
-    private fun normalize(value: InteractionSettings): InteractionSettings = FixedSettingsPolicy.normalize(value)
-
     private fun encode(storageEditor: StorageEditor, config: InteractionSettings) {
-        storageEditor.putBoolean(
-            InteractionSettingKey.UseVolumeKeysForNavigation.value,
-            config.useVolumeKeysForNavigation,
-        )
+        storageEditor.putBoolean(InteractionSettingKey.UseVolumeKeysForNavigation.value, false)
         storageEditor.putString(
             InteractionSettingKey.MessageViewPostDeleteAction.value,
             config.messageViewPostRemoveNavigation,
@@ -103,10 +98,6 @@ class DefaultInteractionSettingsPreferenceManager(
     }
 
     private fun loadConfig(storage: Storage = writes.snapshot()): InteractionSettings = InteractionSettings(
-        useVolumeKeysForNavigation = storage.getBoolean(
-            InteractionSettingKey.UseVolumeKeysForNavigation.value,
-            INTERACTION_SETTINGS_DEFAULT_USE_VOLUME_KEYS_NAVIGATION,
-        ),
         messageViewPostRemoveNavigation = storage.getStringOrDefault(
             InteractionSettingKey.MessageViewPostDeleteAction.value,
             INTERACTION_SETTINGS_DEFAULT_MESSAGE_VIEW_POST_REMOVE_NAVIGATION,
@@ -149,7 +140,7 @@ class DefaultInteractionSettingsPreferenceManager(
             InteractionSettingKey.ConfirmMarkAllRead.value,
             INTERACTION_SETTINGS_DEFAULT_CONFIRM_MARK_ALL_READ,
         ),
-    ).let { FixedSettingsPolicy.normalize(it) }
+    )
 
     override fun receive(scope: PreferenceScope) {
         if (scope != PreferenceScope.ALL && scope != PreferenceScope.INTERACTION) return
