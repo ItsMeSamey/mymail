@@ -115,6 +115,13 @@ fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentTy
             }
             &mut result.boundary
         } else if base.eq_ignore_ascii_case("charset") {
+            // A repeated Content-Type charset can still identify one decoder.
+            // Compare the unquoted labels, not aliases or trimmed values.
+            if media && !extended && result.charset.as_deref().is_some_and(|first| {
+                first.eq_ignore_ascii_case(&v) && v.bytes().all(token)
+            }) {
+                continue;
+            }
             &mut result.charset
         } else if base.eq_ignore_ascii_case("start") {
             &mut result.start
@@ -217,6 +224,30 @@ mod tests {
         assert_eq!(d.kind, "attachment");
         assert!(!d.named);
         assert!(disposition("inline;filename=a;filename*=utf-8''b").is_none());
+    }
+
+    #[test]
+    fn repeated_ordinary_charsets_must_identify_one_label() {
+        for params in [
+            "charset=utf-8; charset=utf-8",
+            r#"Charset="utf-8"; CHARSET=UTF-8; charset="UTF\-8""#,
+        ] {
+            let field = format!("text/html;{params}");
+            assert_eq!(content_type(&field).unwrap().charset.as_deref(), Some("utf-8"));
+        }
+        for params in [
+            "charset=utf-8;charset=utf-8;charset=us-ascii",
+            "charset=utf-8;charset=utf8", // No decoder-specific alias folding.
+            "charset=utf-8;charset*0=utf-8",
+            "charset*=utf-8''utf-8;charset=utf-8",
+            r#"charset="utf-8 ";charset="utf-8 ""#,
+        ] {
+            let field = format!("text/plain;{params}");
+            assert!(content_type(&field).is_none());
+            assert!(structural_type(&field).unwrap().charset.is_none());
+        }
+        assert!(disposition("inline;charset=a;charset=a").is_none());
+        assert!(content_type("multipart/related;start=x;start=x").is_none());
     }
 
     #[test]

@@ -46,6 +46,16 @@ const RAW: &[&[u8]] = &[
     b"Subject: Traditional Chinese\r\nContent-Type: text/plain; charset=Big5\r\nContent-Transfer-Encoding: base64\r\n\r\nwWPF6atIpfM=",
     b"Subject: Simplified Chinese\r\nContent-Type: text/plain; charset=GB2312\r\nContent-Transfer-Encoding: base64\r\n\r\n1tDOxMC00MU=",
     b"Subject: Korean letter\r\nContent-Type: text/plain; charset=windows-949\r\nContent-Transfer-Encoding: base64\r\n\r\nx9GxuSDG7cH2",
+    b"Subject: Newsletter\r\nContent-Type: multipart/alternative;boundary=a\r\n\r\n\
+      --a\r\nContent-Type: text/plain\r\n\r\nPlain newsletter.\r\n\
+      --a\r\nContent-Type: text/html; charset=windows-1252;\r\n CHARSET=\"Windows\\-1252\"\r\n\
+      Content-Transfer-Encoding: 8bit\r\n\r\n<p>Offer: <b>\x805</b>.</p>\r\n--a--\r\n",
+    b"Subject: Newsletter fallback\r\nContent-Type: multipart/alternative;boundary=a\r\n\r\n\
+      --a\r\nContent-Type: text/plain; charset=\"ISO-8859-1\"; charset=iso-8859-1\r\n\
+      Content-Transfer-Encoding: 8bit\r\n\r\nCaf\xe9.\r\n\
+      --a\r\nContent-Type: text/html; charset=windows-1252; charset=iso-8859-1\r\n\r\n\
+      <p>Do not choose either decoder.</p>\r\n--a--\r\n",
+    b"Subject: Conflicting charset\r\nContent-Type: text/plain; charset=utf-8; charset=us-ascii\r\n\r\nAmbiguous.",
     report!("Delivery delayed", "delivery-status", "Content-Type: text/plain\r\n\r\nDelivery is delayed.",
         "message/delivery-status", "--r--\r\n"),
     report!("Read receipt", "disposition-notification", concat!("Content-Type: multipart/alternative;boundary=a\r\n\r\n",
@@ -80,6 +90,12 @@ fn check_reader(profile: &Path) {
             && flags.contains(mail_reader_document::InlineStyle::BOLD)));
     let plain = read("Plain fallback").unwrap();
     assert_eq!(plain.text, "Use <plain> instead.");
+    let newsletter = read("Newsletter").unwrap();
+    assert_eq!(newsletter.text, "Offer: €5.");
+    assert!(newsletter.runs().any(|(s, flags)| s.contains("€5")
+        && flags.contains(mail_reader_document::InlineStyle::BOLD)));
+    assert_eq!(read("Newsletter fallback").unwrap().text, "Café.");
+    assert!(read("Conflicting charset").is_err());
     assert!(read("Attachment only").is_err());
     assert_eq!(read("Delivery delayed").unwrap().text, "Delivery is delayed.");
     assert_eq!(read("Vendor report").unwrap().text, "Transport complete.");
