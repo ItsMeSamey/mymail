@@ -19,8 +19,11 @@ use std::{
 unsafe extern "C" {
     fn gtk_accel_group_new() -> Widget;
     fn gtk_window_add_accel_group(root: Widget, group: Widget);
-    fn gtk_widget_add_accelerator(button: Widget, signal: *const c_char, group: Widget, key: u32, mods: u32, flags: u32);
+    fn gtk_accel_group_connect(group: Widget, key: u32, mods: u32, flags: u32, closure: Widget);
+    fn g_cclosure_new(callback: unsafe extern "C" fn(Widget, Widget, u32, u32, Widget) -> i32, data: Widget,
+        notify: Option<unsafe extern "C" fn(Widget, Widget)>) -> Widget;
     fn g_object_unref(object: Widget);
+    #[cfg(test)]
     fn gtk_button_clicked(button: Widget);
     fn gtk_combo_box_text_new() -> Widget;
     fn gtk_combo_box_text_append_text(combo: Widget, text: *const c_char);
@@ -118,40 +121,65 @@ fn compose_caption() -> &'static CStr { label(L::Compose) }
 pub(super) struct Controls {
     root: Widget,
     compose: Widget,
+    feed_action: Cell<bool>,
     account: super::AccountRef,
     editor: RefCell<Option<Box<Editor>>>,
 }
 
 impl Controls {
     pub(super) unsafe fn new(root: Widget, bar: Widget, account: super::AccountRef) -> Self {
-        let compose = gtk_button_new_from_icon_name(COMPOSE_ICON.as_ptr(), 1);
+        let compose = gtk_button_new();
+        gtk_button_set_image(compose, super::inbox_row::compose_icon());
+        gtk_button_set_always_show_image(compose, 1);
+        gtk_widget_show_all(compose);
+        gtk_widget_set_no_show_all(compose, 1);
+        gtk_widget_set_can_focus(compose, 0);
+        gtk_widget_set_sensitive(compose, 0);
+        gtk_widget_set_visible(compose, 0);
         accessible_name(compose, compose_caption());
         gtk_widget_set_tooltip_text(compose, compose_caption().as_ptr());
-        gtk_box_pack_end(bar, compose, 0, 0, 0);
-        let accelerators = gtk_accel_group_new();
-        gtk_window_add_accel_group(root, accelerators);
-        gtk_widget_add_accelerator(compose, c"clicked".as_ptr(), accelerators, u32::from(b'n'), 4, 1); // Ctrl+N
-        g_object_unref(accelerators); // The window owns the group.
+        gtk_box_pack_start(bar, compose, 0, 0, 0);
         Self {
             root,
             compose,
+            feed_action: Cell::new(false),
             account,
             editor: RefCell::new(None),
         }
     }
 
+    /// Let layout transfer focus to a newly mapped destination only when the
+    /// disappearing action owned it.
+    pub(super) unsafe fn bind_feed(&self, offered: bool) -> bool {
+        if self.feed_action.replace(offered) == offered { return false; }
+        let withdrawing = !offered && gtk_window_get_focus(self.root) == self.compose;
+        gtk_widget_set_can_focus(self.compose, i32::from(offered));
+        gtk_widget_set_sensitive(self.compose, i32::from(offered));
+        gtk_widget_set_visible(self.compose, i32::from(offered));
+        withdrawing
+    }
+
     pub(super) unsafe fn compose_from_shortcut(&self) -> bool {
-        if gtk_widget_get_mapped(self.compose) == 0 || gtk_widget_is_sensitive(self.compose) == 0 { return false; }
-        gtk_button_clicked(self.compose);
-        true
+        if gtk_widget_get_mapped(self.root) == 0 || gtk_widget_is_sensitive(self.root) == 0
+            || !gtk_grab_get_current().is_null() { return false; }
+        open_editor(self, None)
     }
 
     /// Install only after the host Window has reached its final boxed address.
     pub(super) unsafe fn connect(&self) {
         let data = ptr::from_ref(self).cast_mut().cast();
+        let accelerators = gtk_accel_group_new();
+        // Ctrl+N is a window command, not a synthetic click on a hidden button.
+        let command = g_cclosure_new(new_message, data, None);
+        gtk_accel_group_connect(accelerators, u32::from(b'n'), 4, 1, command);
+        gtk_window_add_accel_group(self.root, accelerators);
+        g_object_unref(accelerators); // The window owns the group and its closure.
         connect(self.compose, c"clicked", compose as *const (), data);
         connect(self.root, c"delete-event", parent_close as *const (), data);
     }
+
+    #[cfg(test)]
+    pub(super) fn feed_button(&self) -> Widget { self.compose }
 
     pub(super) fn has_live_editor(&self) -> bool {
         self.editor.try_borrow().map_or(true, |slot| slot.as_ref().is_some_and(|e| e.alive.load(Ordering::Acquire)))
@@ -180,9 +208,18 @@ unsafe extern "C" fn parent_close(_: Widget, _: Widget, data: Widget) -> i32 {
     0
 }
 
-unsafe extern "C" fn compose(_: Widget, data: Widget) {
+unsafe extern "C" fn new_message(_: Widget, owner: Widget, _: u32, _: u32, data: Widget) -> i32 {
     let host = &*data.cast::<Controls>();
-    open_editor(host, None);
+    i32::from(owner == host.root && host.compose_from_shortcut())
+}
+
+unsafe extern "C" fn compose(button: Widget, data: Widget) {
+    let host = &*data.cast::<Controls>();
+    if button == host.compose && host.feed_action.get() && gtk_widget_get_mapped(button) != 0
+        && gtk_widget_is_sensitive(button) != 0
+        && host.account.upgrade().is_some_and(|a| a.try_borrow().is_ok_and(|a| a.offers_feed_compose())) {
+        open_editor(host, None);
+    }
 }
 
 pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) -> bool {
@@ -1345,6 +1382,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let app = std::rc::Rc::new(RefCell::new(crate::App::open(&profile)));
         let host = Controls::new(root, bar, std::rc::Rc::downgrade(&app));
         host.connect();
+        host.bind_feed(true);
         gtk_widget_show_all(root);
         assert_eq!(gtk_accel_groups_activate(root, u32::from(b'n'), 0), 0);
         assert_ne!(gtk_accel_groups_activate(root, u32::from(b'n'), 4), 0);
@@ -1697,3 +1735,6 @@ fn selected_sender_copy_writes_only_the_private_clipboard_and_never_opens_an_edi
         gtk_widget_destroy(root);
     }
 }
+
+#[cfg(test)]
+mod compose_feed_tests;

@@ -356,7 +356,17 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                         }
                     }
                 }
-                Some(Modal::Compose(profile, seed)) => drafts::compose(w, &profile, seed).err(),
+                Some(Modal::Compose(profile, seed)) => {
+                    let from_button = m == WM_COMMAND && wp == usize::from(view::NEW_DRAFT) && lp != 0 && GetFocus() == lp;
+                    let result = drafts::compose(w, &profile, seed).err();
+                    // DialogBox can return focus to its owner rather than the child that
+                    // opened it. Don't override a new focus, view, or retired window.
+                    if from_button && GetWindowLongPtrW(w, GWLP_USERDATA) == slot as *const Slot as isize
+                        && slot.view.borrow().as_ref().is_some_and(|view| view.should_restore_compose_focus(lp)) {
+                        SetFocus(lp);
+                    }
+                    result
+                }
                 Some(Modal::Drafts(profile)) => drafts::drafts(w, &profile).err(),
                 None => None,
             }

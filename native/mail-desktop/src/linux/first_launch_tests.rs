@@ -338,11 +338,14 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         let root = gtk_window_new(0);
         let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
+        connect(window.column, c"size-allocate", allocated as *const (), data);
         window.account.connect(data);
         window.present(root);
+        resize(root, &window, 900);
         let label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
         assert!(App::open(&profile).maildir_first_scan_pending()); // No scan merely from opening the window.
         assert_eq!(label(), caption(PaneLabel::Retry));
+        assert_refresh_offered(window.drafts.feed_button(), false);
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         assert!(window.app.borrow().messages.is_empty());
         assert_ne!(window.app.borrow().status, AppStatus::EmptyMessages);
@@ -362,6 +365,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         retry();
         assert!(!window.app.borrow().maildir_first_scan_pending());
         assert_eq!(label(), caption(PaneLabel::SyncNow));
+        assert_refresh_offered(window.drafts.feed_button(), true);
         assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
         assert!(window.app.borrow().messages.is_empty());
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);

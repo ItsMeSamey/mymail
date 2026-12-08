@@ -42,6 +42,7 @@ const SENDER: i32 = 107;
 const SENDER_ADDRESS: i32 = 0x7312;
 const NOTICE: i32 = 108;
 const CHOOSE: i32 = 114;
+const COMPOSE: i32 = super::view::NEW_DRAFT as i32;
 const OPEN_ACCOUNT: i32 = super::view::OPEN_ACCOUNT as i32;
 const REFRESH: usize = 115;
 const FOLDER_DIVIDER: i32 = 0x7300;
@@ -591,7 +592,7 @@ fn first_use_account_picker(initial: Option<&[u8]>) {
             assert_eq!(w.mail_enabled(CHOOSE as u32), missing);
             assert_eq!(GetWindowLongPtrW(w.item(CHOOSE), -16) as u32 & 0x0800_0000 == 0, missing);
             assert!(!w.mail_enabled(REFRESH as u32));
-            assert!([FEED, RAIL, FOLDERS, BACK, READER].iter().all(|&id| !w.visible(id)));
+            assert!([FEED, RAIL, FOLDERS, BACK, READER, COMPOSE].iter().all(|&id| !w.visible(id)));
             assert_eq!(w.text(STATUS), startup_error);
         };
         check_welcome();
@@ -654,8 +655,12 @@ fn first_use_account_picker(initial: Option<&[u8]>) {
         {
             let mut slot = w.slot.view.borrow_mut();
             let view = slot.as_mut().unwrap();
-            for command in [231, super::view::NEW_DRAFT as usize, 119] {
-                view.message(WM_COMMAND, command, 0, w.slot.palette.get());
+            // Only a notification from the live Compose control may share the menu command.
+            view.message(WM_COMMAND, COMPOSE as usize, w.item(FEED), w.slot.palette.get());
+            assert!(view.take_modal().is_none());
+            assert!(w.visible(COMPOSE));
+            for (command, sender) in [(231, 0), (COMPOSE as usize, w.item(COMPOSE)), (COMPOSE as usize, 0), (119, 0)] {
+                view.message(WM_COMMAND, command, sender, w.slot.palette.get());
                 let path = match view.take_modal().unwrap() {
                     super::Modal::Storage(p) | super::Modal::Compose(p, None) | super::Modal::Drafts(p) => p,
                     _ => panic!("unexpected action"),
@@ -1005,7 +1010,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         let failed_scan = "Could not read the complete Maildir snapshot.";
         assert_eq!(finish().as_deref(), Some(failed_scan));
         let retry = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry);
-        assert!(window.visible(CHOOSE) && !window.visible(OPEN_ACCOUNT)
+        assert!(window.visible(CHOOSE) && !window.visible(OPEN_ACCOUNT) && !window.visible(COMPOSE)
             && window.visible(RAIL) && window.visible(STATUS) && !window.visible(FEED));
         assert_eq!(window.text(STATUS), failed_scan);
         assert!(window.text(READER).is_empty());
@@ -1540,6 +1545,7 @@ fn compact_list_activation_and_reopening_the_same_message() {
         let window = Window::new(app);
         let feed = window.item(FEED);
         assert!(window.visible(FEED) && window.visible(FOLDERS) && !window.visible(READER));
+        assert!(window.visible(COMPOSE));
         assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 1); // LB_GETCOUNT
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(
@@ -1569,13 +1575,20 @@ fn compact_list_activation_and_reopening_the_same_message() {
         }
         window.consume_open();
         assert!(window.visible(READER) && window.visible(BACK) && !window.visible(FEED));
+        assert!(!window.visible(COMPOSE));
+        {
+            let mut borrowed = window.slot.view.borrow_mut();
+            let view = borrowed.as_mut().unwrap();
+            view.message(WM_COMMAND, COMPOSE as usize, window.item(COMPOSE), window.slot.palette.get());
+            assert!(view.take_modal().is_none()); // delayed click from the now-hidden toolbar
+        }
         assert!(window.visible(SENDER) && window.is_header_button());
         assert_eq!(window.text(SENDER), "Fixture subject");
         assert!(!window.visible(SUBJECT) && window.text(SUBJECT).is_empty());
         window.await_body("Fixture body.");
 
         SendMessageW(window.item(BACK), 0x00f5, 0, 0); // BM_CLICK
-        assert!(window.visible(FEED) && !window.visible(READER));
+        assert!(window.visible(FEED) && !window.visible(READER) && window.visible(COMPOSE));
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
         let mut row = Rect::default();
         assert!(SendMessageW(feed, 0x0198, 0, (&mut row as *mut Rect) as isize) >= 0);
@@ -1679,7 +1692,11 @@ fn empty_status_relabels_the_published_state_without_adopting_new_rows_or_rewrit
                 let (mut client, mut status) = (Rect::default(), Rect::default());
                 assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
                 assert_ne!(GetWindowRect(w.item(STATUS), &mut status), 0);
-                assert_eq!(status.bottom - status.top, client.bottom - client.top);
+                assert!(w.visible(COMPOSE));
+                let mut compose = Rect::default();
+                assert_ne!(GetWindowRect(w.item(COMPOSE), &mut compose), 0);
+                assert_eq!(compose.bottom, status.top);
+                assert_eq!(status.bottom - compose.top, client.bottom - client.top);
             }
             // Restore a real message in storage. A language change must not
             // reload the account and replace the already-published empty state.
@@ -1750,7 +1767,12 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         assert_ne!(GetWindowRect(feed, &mut feed_rc), 0);
         let mut chooser_rc = Rect::default();
         assert_ne!(GetWindowRect(window.item(FOLDERS), &mut chooser_rc), 0);
-        assert_eq!((chooser_rc.left, chooser_rc.right), (feed_rc.left, feed_rc.right));
+        assert!(window.visible(COMPOSE));
+        let mut compose_rc = Rect::default();
+        assert_ne!(GetWindowRect(window.item(COMPOSE), &mut compose_rc), 0);
+        let (first, last) = if super::prefs::rtl() { (compose_rc, chooser_rc) } else { (chooser_rc, compose_rc) };
+        assert_eq!((first.left, first.right, last.right), (feed_rc.left, last.left, feed_rc.right));
+        assert_eq!((compose_rc.top, compose_rc.bottom), (chooser_rc.top, feed_rc.top));
         assert!(chooser_rc.top < chooser_rc.bottom && chooser_rc.bottom <= feed_rc.top);
         SendMessageW(feed, LB_SETCURSEL, 0, 0);
         SendMessageW(
@@ -1935,6 +1957,38 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert!(REPLY_FIELDS.take().unwrap().iter().all(|value| value.as_deref() == Some("")));
         check_title(ComposeTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
+        let compose = window.item(COMPOSE);
+        assert!(window.visible(COMPOSE));
+        assert_ne!(GetWindowLongPtrW(compose, -16) as u32 & WS_TABSTOP, 0);
+        let mut bounds = Rect::default();
+        assert_ne!(GetClientRect(compose, &mut bounds), 0);
+        let dpi = GetDpiForWindow(compose).max(96) as i32;
+        let side = ((24 * dpi + 48) / 96).min(bounds.right).min(bounds.bottom);
+        let pixel = |x, y| (((bounds.bottom - side)/2 + y*side/24)*bounds.right
+            + (bounds.right - side)/2 + x*side/24) as usize;
+        let painted = super::drafts::button_pixels(compose);
+        let ink = window.slot.palette.get().text;
+        assert_eq!(painted[pixel(4,19)], ink); // original pencil's bottom-left tip
+        assert_ne!(painted[pixel(19,19)], ink);
+        let original_label = window.text(COMPOSE);
+        let rtl = window.slot.rtl.get();
+        window.slot.rtl.set(!rtl);
+        SetWindowTextW(compose, wide("long fixture caption, not a painted glyph").as_ptr());
+        assert_eq!(super::drafts::button_pixels(compose), painted); // ic_edit never mirrors
+        SetWindowTextW(compose, wide(&original_label).as_ptr());
+        window.slot.rtl.set(rtl);
+        let active = window.slot.view.borrow().as_ref().unwrap().header_key();
+        let active_sender = window.text(SENDER);
+        assert!(active_sender.contains("Harbor Desk"));
+        SetFocus(compose);
+        OBSERVE_REPLY.set(window.hwnd);
+        SendMessageW(compose, WM_KEYDOWN, 13, 1); // actual push button; native BM_CLICK dispatch
+        assert!(REPLY_FIELDS.take().unwrap().iter().all(|s| s.as_deref() == Some("")));
+        check_title(ComposeTitle);
+        assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), active);
+        assert_eq!(window.text(SENDER), active_sender);
+        assert_eq!(GetFocus(), compose);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         SetFocus(body);
         assert!(!key(body, WM_KEYDOWN, b'R' as usize, 1)); // Physical key cannot activate Reply.
         assert!(!key(body, 0x0102, b'R' as usize, 1));
@@ -1959,6 +2013,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
             main_caption.as_mut_ptr(), main_caption.len() as i32, 0);
         assert!(count > 0);
         assert_eq!(String::from_utf16(&main_caption[..count as usize]).unwrap(), "&Rédiger…\tCtrl+N");
+        assert_eq!(window.text(COMPOSE), "Rédiger"); // accessible caption, not a text icon
         // WM_CONTEXTMENU with (-1,-1) is the native Apps-key/Shift+F10 route.
         let sender = window.item(SENDER);
         SetFocus(sender);

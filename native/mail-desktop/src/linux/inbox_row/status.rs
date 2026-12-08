@@ -1,6 +1,6 @@
 //! The Android row's decorative reply/forward mark, in its logical leading slot.
 use crate::linux::gtk::*;
-use crate::row_status_icon::{path, Segment, VIEWPORT};
+use crate::row_status_icon::{path, Segment, COMPOSE, VIEWPORT};
 use crate::store::RowStatus;
 
 unsafe extern "C" {
@@ -28,12 +28,19 @@ unsafe extern "C" {
 
 unsafe extern "C" fn draw(icon: Widget, cr: Widget, data: Widget) -> i32 {
     // Signal data is the projected scalar, not an address or a borrow of the mail row.
-    let shape = path(RowStatus::from_plan(data as usize as u32));
+    paint(icon, cr, path(RowStatus::from_plan(data as usize as u32)), true)
+}
+
+unsafe extern "C" fn draw_compose(icon: Widget, cr: Widget, _: Widget) -> i32 {
+    paint(icon, cr, COMPOSE, false)
+}
+
+unsafe fn paint(icon: Widget, cr: Widget, shape: &[Segment], auto_mirrored: bool) -> i32 {
     let w = f64::from(gtk_widget_get_allocated_width(icon));
     let h = f64::from(gtk_widget_get_allocated_height(icon));
     let s = w.min(h);
     if s <= 0.0 { return 0; }
-    let rtl = gtk_widget_get_direction(icon) == 2;
+    let rtl = auto_mirrored && gtk_widget_get_direction(icon) == 2;
     let scale = s / f64::from(VIEWPORT);
     let mut ink = [0.0; 4];
     gtk_style_context_get_color(gtk_widget_get_style_context(icon), gtk_widget_get_state_flags(icon), &mut ink);
@@ -54,6 +61,19 @@ unsafe extern "C" fn draw(icon: Widget, cr: Widget, data: Widget) -> i32 {
     0
 }
 
+unsafe fn icon(width: i32, height: i32, draw: *const (), data: Widget) -> Widget {
+    let area = gtk_drawing_area_new();
+    gtk_widget_set_size_request(area, width, height);
+    gtk_widget_set_valign(area, 3); // GTK_ALIGN_CENTER
+    accessible_role(area, c"redundant object");
+    connect(area, c"draw", draw, data);
+    area
+}
+
+pub(in crate::linux) unsafe fn compose_icon() -> Widget {
+    icon(24, 24, draw_compose as *const (), std::ptr::null_mut())
+}
+
 pub(super) unsafe fn pack_title(headline: Widget, title: Widget, plan: u32) {
     let leading = if RowStatus::from_plan(plan) == RowStatus::None {
         headline // Neutral rows keep their existing widget tree and reserve no status space.
@@ -61,12 +81,7 @@ pub(super) unsafe fn pack_title(headline: Widget, title: Widget, plan: u32) {
         // Use Android's 18×20 status slot and 2px logical gap without changing date/clip spacing.
         let group = gtk_box_new(0, 2);
         gtk_box_pack_start(headline, group, 1, 1, 0);
-        let icon = gtk_drawing_area_new();
-        gtk_widget_set_size_request(icon, 18, 20);
-        gtk_widget_set_valign(icon, 3); // GTK_ALIGN_CENTER
-        accessible_role(icon, c"redundant object");
-        connect(icon, c"draw", draw as *const (), plan as usize as Widget);
-        gtk_box_pack_start(group, icon, 0, 0, 0);
+        gtk_box_pack_start(group, icon(18, 20, draw as *const (), plan as usize as Widget), 0, 0, 0);
         group
     };
     gtk_box_pack_start(leading, title, 1, 1, 0);

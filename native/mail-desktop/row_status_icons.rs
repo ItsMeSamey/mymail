@@ -1,13 +1,18 @@
-// Build-time adapter for Mail's three existing Android message-list status drawables.
-// Deliberately accept only their single, filled, auto-mirrored 960-unit path.
+// Build-time adapter for Mail's original Inbox status and Home Compose vector paths.
 use std::{fmt::Write, fs, path::Path};
 
 pub fn generate(out: &Path) {
     println!("cargo:rerun-if-changed=row_status_icons.rs");
     let mut source = String::new();
     let mut max_points = 0;
-    for (role, asset) in [("ANSWERED", "reply"), ("FORWARDED", "forward"), ("BOTH", "compare_arrows")] {
-        let file = format!("../../app/src/main/res/drawable/message_list_{asset}.xml");
+    let mirrored = ("android:autoMirrored", "true");
+    for (role, asset, appearance) in [
+        ("ANSWERED", "message_list_reply", mirrored),
+        ("FORWARDED", "message_list_forward", mirrored),
+        ("BOTH", "message_list_compare_arrows", mirrored),
+        ("EDIT", "ic_edit", ("android:tint", "?attr/colorControlNormal")),
+    ] {
+        let file = format!("../../app/src/main/res/drawable/{asset}.xml");
         println!("cargo:rerun-if-changed={file}");
         let xml = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{file}: {e}"));
         let (vector, tail) = xml.trim().strip_prefix("<vector").and_then(|s| s.split_once('>')).expect("expected <vector>");
@@ -29,7 +34,7 @@ pub fn generate(out: &Path) {
         };
         attrs(vector, &[("xmlns:android", "http://schemas.android.com/apk/res/android"),
             ("android:width", "24dp"), ("android:height", "24dp"), ("android:viewportWidth", "960"),
-            ("android:viewportHeight", "960"), ("android:autoMirrored", "true")]);
+            ("android:viewportHeight", "960"), appearance]);
         attrs(path, &[("android:fillColor", "@android:color/white"), ("android:pathData", "")]);
         let path = path.split_once("android:pathData").unwrap().1.trim_start().strip_prefix('=').unwrap()
             .trim_start().strip_prefix('"').unwrap().split_once('"').unwrap().0;
@@ -72,5 +77,5 @@ pub fn generate(out: &Path) {
         source.push_str("];\n");
     }
     writeln!(source, "#[cfg_attr(not(windows), allow(dead_code))] pub(crate) const MAX_PATH_POINTS: usize = {max_points};").unwrap();
-    fs::write(out.join("row_status_icons.rs"), source).expect("write Inbox status contours");
+    fs::write(out.join("row_status_icons.rs"), source).expect("write Mail icon contours");
 }

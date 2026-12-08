@@ -8,6 +8,7 @@ use std::sync::OnceLock;
 mod summary;
 mod date;
 mod status;
+pub(super) use status::compose_icon;
 #[cfg(test)]
 mod outgoing_tests;
 pub(super) use date::Dates;

@@ -261,6 +261,12 @@ impl App {
         Ok(())
     }
 
+    /// Compose belongs to an admitted feed, including an empty account. A
+    /// registered but unscanned empty Maildir still presents Retry instead.
+    pub(crate) fn offers_feed_compose(&self) -> bool {
+        self.store.is_some() && !(self.maildir_first_scan_pending() && self.messages.is_empty())
+    }
+
     pub(crate) fn folder_choice_state(&self) -> FolderChoiceState {
         match self.folders.as_slice() {
             [] => FolderChoiceState::Hidden,

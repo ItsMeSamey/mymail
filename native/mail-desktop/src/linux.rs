@@ -119,13 +119,15 @@ impl Window {
             gtk_box_pack_start(bar, chooser, 0, 0, 0);
             let app = std::rc::Rc::new(RefCell::new(app));
             let account_ref = std::rc::Rc::downgrade(&app);
-            let settings = service_ui::button(root, account_ref.clone());
+            // Compose follows the current folder in logical order, even when
+            // a wide reader shares the window. Account actions stay at the end.
+            let drafts = drafts::Controls::new(root, bar, account_ref.clone());
+            let settings = service_ui::button(root, account_ref);
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
             let account = account::Controls::new(root, bar);
-            let drafts = drafts::Controls::new(root, bar, account_ref);
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
             accessible_name(feed, caption(PaneLabel::Messages));
@@ -542,6 +544,15 @@ impl Window {
             let pane = self.single.get();
             let geo = viewport.filter(|_| !setup).map(|v| self.panes.borrow().layout(v, pane));
             let split = geo.as_ref().is_some_and(|g| g.split);
+            let feed = !setup && (split || pane == SinglePane::Feed);
+            let (compose, fallback) = {
+                let a = self.app.borrow();
+                let admitted = a.offers_feed_compose();
+                let next = if a.profile_missing { self.account.choose } else if a.can_choose_initial_account() { self.account.open }
+                    else if !admitted && a.maildir_first_scan_pending() { self.account.refresh } else { self.back };
+                (feed && admitted, next)
+            };
+            let compose_focus = self.drafts.bind_feed(compose);
             // AT can request focus directly on a child of an unmapped container.
             for w in [self.shell.root(), self.back] {
                 gtk_widget_set_sensitive(w, i32::from(!setup));
@@ -563,13 +574,17 @@ impl Window {
             }
             for (w, visible) in [
                 (self.rail_scroll, split),
-                (self.pager.root(), !setup && (split || pane == SinglePane::Feed)),
+                (self.pager.root(), feed),
                 (self.reader_scroll, !setup && (split || pane == SinglePane::Reader)),
                 (self.back, !setup && !split && pane == SinglePane::Reader),
                 (self.shell.inner(), !setup),
                 (self.shell.root(), !setup),
             ] {
                 gtk_widget_set_visible(w, i32::from(visible));
+            }
+            if compose_focus && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null()
+                && gtk_widget_get_mapped(fallback) != 0 && gtk_widget_is_sensitive(fallback) != 0 {
+                gtk_widget_grab_focus(fallback);
             }
             if let Some(geo) = geo.filter(|g| g.split) {
                 for (p, w) in [

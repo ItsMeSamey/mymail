@@ -18,7 +18,7 @@ pub(super) struct Catalogs {
     pub(super) folder_names: crate::catalog::FolderNames,
     pub(super) empty: crate::catalog::EmptyLabels,
     storage: &'static str,
-    compose: &'static str,
+    pub(super) compose: &'static str,
     pub(super) sender_actions: [&'static str; 3],
     drafts: &'static str,
     pub(super) no_subject: &'static str,

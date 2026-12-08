@@ -265,16 +265,20 @@ fn paperclip(dc: isize, r: Rect) {
 }
 
 fn paint_status(dc: isize, rect: Rect, role: RowStatus, rtl: bool) {
-    use crate::row_status_icon::{path, Segment, MAX_PATH_POINTS, VIEWPORT};
+    paint_icon_path(dc, rect, crate::row_status_icon::path(role), rtl);
+}
+
+pub(in crate::windows) fn paint_icon_path(dc: isize, rect: Rect, path: &[crate::row_status_icon::Segment], mirror: bool) {
+    use crate::row_status_icon::{Segment, MAX_PATH_POINTS, VIEWPORT};
     let mut points = [Point::default(); MAX_PATH_POINTS];
     let mut types = [0; MAX_PATH_POINTS];
     let size = rect.right - rect.left;
     let scale = |n| (i32::from(n) * size + VIEWPORT / 2) / VIEWPORT;
     let mut used = 0;
-    for &segment in path(role) {
+    for &segment in path {
         let mut add = |kind, x, y| {
             points[used] = Point {
-                x: if rtl { rect.right - scale(x) } else { rect.left + scale(x) },
+                x: if mirror { rect.right - scale(x) } else { rect.left + scale(x) },
                 y: rect.top + scale(y),
             };
             types[used] = kind;

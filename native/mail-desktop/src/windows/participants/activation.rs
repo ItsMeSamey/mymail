@@ -1,5 +1,5 @@
 //! Real push buttons keep the native accessible action and caption. Only their
-//! paint changes: the reader header shows text on its own surface, not a card.
+//! paint changes: the reader header and feed actions use their stock art or caption.
 use crate::windows::{
     api::*, surface::{Role, Surfaces}, theme::Theme,
 };
@@ -31,9 +31,9 @@ pub(crate) unsafe fn create(root: Hwnd, id: u16) -> Result<Hwnd, String> {
     let button = CreateWindowExW(0, wide("BUTTON").as_ptr(), wide("").as_ptr(),
         WS_CHILD | WS_TABSTOP | 0xb /* BS_OWNERDRAW */, 0, 0, 1, 1, root, id as isize,
         GetModuleHandleW(ptr::null()), ptr::null_mut());
-    if button == 0 { return Err(last_error("Create message header button")); }
+    if button == 0 { return Err(last_error("Create Mail action button")); }
     if SetWindowSubclass(button, input, 1, usize::from(id)) == 0 {
-        let error = last_error("Attach message header input");
+        let error = last_error("Attach Mail action button input");
         DestroyWindow(button);
         return Err(error);
     }
@@ -93,7 +93,8 @@ unsafe fn paint_caption(button: Hwnd, dc: isize, area: &mut Rect, rtl: bool) {
 pub(crate) unsafe fn draw_item(l: isize,
                               theme: &Theme, surfaces: &Surfaces, rtl: bool) -> bool {
     let Some(item) = (l as *const DrawItem).as_ref() else { return false; };
-    let icon = item.id == u32::from(crate::windows::view::REPLY);
+    let compose = item.id == u32::from(crate::windows::view::NEW_DRAFT);
+    let icon = compose || item.id == u32::from(crate::windows::view::REPLY);
     if item.kind != 4 || (!icon && item.id != u32::from(crate::windows::view::SENDER)) {
         return false;
     }
@@ -116,15 +117,24 @@ pub(crate) unsafe fn draw_item(l: isize,
         let top = (rect.top + rect.bottom - side) / 2;
         let previous = crate::windows::SetDCBrushColor(item.dc, if pressed {theme.accent_text} else {theme.text});
         let brush = GetStockObject(18); // DC_BRUSH
-        for (y, mut row) in smallthingz_native_ui::reader_actions::direct_reply::ICON.into_iter().enumerate() {
-            while row != 0 {
-                let x = row.trailing_zeros();
-                let n = (row >> x).trailing_ones();
-                let start = if rtl { 24 - x - n } else { x } as i32;
-                let y = y as i32;
-                FillRect(item.dc, &Rect { left: left + side * start / 24, top: top + side * y / 24,
-                    right: left + side * (start + n as i32) / 24, bottom: top + side * (y + 1) / 24 }, brush);
-                row &= !(((1 << n) - 1) << x);
+        if compose {
+            let old = SelectObject(item.dc, brush);
+            if old != 0 && old != -1 {
+                crate::windows::rows::paint_icon_path(item.dc, Rect { left, top, right: left + side, bottom: top + side },
+                    crate::row_status_icon::COMPOSE, false); // ic_edit is not autoMirrored.
+                SelectObject(item.dc, old);
+            }
+        } else {
+            for (y, mut row) in smallthingz_native_ui::reader_actions::direct_reply::ICON.into_iter().enumerate() {
+                while row != 0 {
+                    let x = row.trailing_zeros();
+                    let n = (row >> x).trailing_ones();
+                    let start = if rtl { 24 - x - n } else { x } as i32;
+                    let y = y as i32;
+                    FillRect(item.dc, &Rect { left: left + side * start / 24, top: top + side * y / 24,
+                        right: left + side * (start + n as i32) / 24, bottom: top + side * (y + 1) / 24 }, brush);
+                    row &= !(((1 << n) - 1) << x);
+                }
             }
         }
         crate::windows::SetDCBrushColor(item.dc, previous);

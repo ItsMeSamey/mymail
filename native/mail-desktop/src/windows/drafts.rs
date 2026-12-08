@@ -529,10 +529,13 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
 }
 
 #[cfg(test)]
+pub(super) use tests::button_pixels;
+
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    unsafe fn button_pixels(button: Hwnd) -> Vec<u32> {
+    pub(in crate::windows) unsafe fn button_pixels(button: Hwnd) -> Vec<u32> {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn GetDC(window: Hwnd) -> isize;

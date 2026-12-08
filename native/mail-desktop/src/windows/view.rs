@@ -69,6 +69,7 @@ pub(super) struct View {
     loading: bool,
     folders: rail::FolderNavigation,
     feed: Hwnd,
+    compose: Hwnd,
     reader: ReaderControl,
     back_btn: Hwnd,
     open_mailbox: Hwnd,
@@ -292,6 +293,8 @@ impl View {
         rows.borrow_mut().set_labels(&labels);
         let folders = rail::FolderNavigation::new(root, RAIL, FOLDERS, labels.pane(PaneLabel::Folders))?;
         feed_input::attach_rail(folders.rail())?;
+        let compose = participants::activation::create(root, NEW_DRAFT)?;
+        SetWindowTextW(compose, wide(labels.compose).as_ptr());
         let feed = control(
             root,
             "LISTBOX",
@@ -338,6 +341,7 @@ impl View {
             app,
             folders,
             feed,
+            compose,
             reader,
             back_btn,
             open_mailbox,
@@ -424,6 +428,7 @@ impl View {
         let label = |key| self.labels.pane(key);
         use PaneLabel::*;
         SetWindowTextW(self.back_btn, wide(label(BackToList)).as_ptr());
+        SetWindowTextW(self.compose, wide(self.labels.compose).as_ptr());
         self.folders.set_label(label(Folders));
         SetWindowTextW(self.reply, wide(self.labels.reply).as_ptr());
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
@@ -641,8 +646,8 @@ impl View {
         };
         let in_feed = self.single == SinglePane::Feed;
         let choice = self.app.folder_choice_state();
-        // Missing-account setup and compact Reader/Back have their own top
-        // control; an opened profile with zero visible folders does not.
+        // Welcome and compact Reader/Back own their own top row; Compose
+        // belongs to the feed column, including an admitted empty account.
         let buttons = [self.open_mailbox, self.open_account];
         let side = ((16. * viewport.scale).round() as i32).clamp(1, 256);
         let pad = (8. * viewport.scale).ceil() as i32;
@@ -679,8 +684,13 @@ impl View {
             let first = a.min((room - room / 2).max(room - b));
             (first, b.min(room - first))
         } else { (0, 0) };
-        let top_height = if welcome { primary + secondary }
-            else if in_feed && choice == FolderChoiceState::Hidden { 0 } else { bar };
+        let compose_offered = self.app.offers_feed_compose();
+        let toolbar = if !welcome && (compose_offered || choice != FolderChoiceState::Hidden) {
+            if split && feed.height > bar { Area { height: bar, ..feed } }
+            else if !split && in_feed && (choice != FolderChoiceState::Hidden || viewport.height > bar) { top }
+            else { zero }
+        } else { zero };
+        let top_height = if welcome { primary + secondary } else if in_feed { toolbar.height } else { bar };
         let page = Area { x: 0, y: top_height, width: viewport.width, height: viewport.height - top_height };
         self.folders.place_rail(if split { folders } else { zero });
         self.handles.place(
@@ -689,15 +699,15 @@ impl View {
         );
         // The selected folder name is the same native drop-down in both layouts.
         // In split view keep it in the feed column; neither rail nor reader moves.
-        let chooser = if choice == FolderChoiceState::Hidden {
-            zero
-        } else if split && feed.height > bar {
-            Area { height: bar, ..feed }
-        } else if !split && in_feed {
-            top
-        } else {
-            zero
+        let slot = if compose_offered {
+            toolbar.height.min(if choice == FolderChoiceState::Hidden { toolbar.width } else { toolbar.width / 2 })
+        } else { 0 };
+        let compose = Area { x: toolbar.x + if self.rtl { 0 } else { toolbar.width - slot },
+            width: slot, ..toolbar };
+        let chooser = if choice == FolderChoiceState::Hidden { zero } else {
+            Area { x: toolbar.x + if self.rtl { slot } else { 0 }, width: toolbar.width - slot, ..toolbar }
         };
+        place(self.compose, compose, false);
         let actionable = choice == FolderChoiceState::Alternatives;
         let hwnd = self.folders.chooser();
         if (GetWindowLongPtrW(hwnd, -16) as u32 & WS_DISABLED == 0) != actionable {
@@ -712,7 +722,7 @@ impl View {
             false,
         );
         let feed = if split {
-            Area { y: feed.y + chooser.height, height: feed.height - chooser.height, ..feed }
+            Area { y: feed.y + toolbar.height, height: feed.height - toolbar.height, ..feed }
         } else if in_feed {
             page
         } else {
@@ -774,7 +784,8 @@ impl View {
             previous_focus == self.folders.rail() || self.handles.contains(previous_focus)
                 || (!in_feed && previous_focus == self.feed) || (in_feed && previous_focus == self.reader.hwnd())
         };
-        if previous_focus != 0 && (lost_chooser || changed_pane) { self.focus(); }
+        let lost_compose = previous_focus == self.compose && (compose.width == 0 || compose.height == 0);
+        if previous_focus != 0 && (lost_chooser || lost_compose || changed_pane) { self.focus(); }
     }
     pub(super) unsafe fn focus(&self) {
         let choice = self.app.folder_choice_state();
@@ -986,6 +997,15 @@ impl View {
             ))
             .as_ptr(),
         );
+    }
+    unsafe fn can_click_compose(&self, sender: Hwnd) -> bool {
+        sender == self.compose && self.app.offers_feed_compose() && (self.split || self.single == SinglePane::Feed)
+            && GetWindowLongPtrW(sender, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
+            && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
+    }
+    pub(super) unsafe fn should_restore_compose_focus(&self, sender: Hwnd) -> bool {
+        let now = GetFocus();
+        (now == self.root || now == 0) && GetActiveWindow() == self.root && self.can_click_compose(sender)
     }
     fn can_refresh(&self, busy: bool) -> bool {
         // Act on the published Mail view. A database appearing at its path
@@ -1209,6 +1229,7 @@ impl View {
                 self.feed,
                 self.reader.hwnd(),
                 self.folders.chooser(),
+                self.compose,
                 self.open_mailbox,
                 self.open_account,
                 self.subject,
@@ -1305,7 +1326,8 @@ impl View {
                 (BACK, 0, h) if h == self.back_btn => {
                     self.back();
                 }
-                (NEW_DRAFT, 0 | 1, 0) => {
+                (NEW_DRAFT, notify, h) if (h == 0 && matches!(notify, 0 | 1))
+                    || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
                 (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),

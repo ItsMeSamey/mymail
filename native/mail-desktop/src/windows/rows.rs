@@ -3,6 +3,7 @@
 mod date;
 pub(super) use date::{detail as detail_date, local as full_date, Dates};
 mod draw;
+pub(super) use draw::paint_icon_path;
 
 use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
 use crate::store::{InboxPresentation, MessageRow};
