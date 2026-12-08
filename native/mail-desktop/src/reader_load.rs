@@ -1,7 +1,7 @@
 //! One lazy, read-only worker per window. Its single pending slot follows the latest selection.
 use crate::store::Store;
 use mail_reader_document::ReaderDocument;
-use std::path::PathBuf;
+use std::{fs::File, path::{Path, PathBuf}};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
 #[cfg(target_os = "linux")]
@@ -129,6 +129,53 @@ impl Drop for PostGuard<'_> {
     }
 }
 
+struct Opened {
+    store: Store,
+    file: File,
+}
+
+impl Opened {
+    fn current(&self, path: &Path) -> bool {
+        crate::draft::reader_still_at(&self.file, path).unwrap_or(false)
+    }
+    fn read_current<T>(
+        slot: &mut Option<Self>, path: &Path, read: impl FnOnce(&Store) -> Result<T, String>,
+    ) -> Result<T, String> {
+        if slot.as_ref().is_some_and(|opened| !opened.current(path)) { *slot = None; }
+        if slot.is_none() {
+            let file = File::open(path).map_err(|_| "Unable to open the mail database.".to_owned())?;
+            let opened = Self { store: Store::open(path)?, file };
+            opened.store.check_source(&opened.file, path)?;
+            *slot = Some(opened);
+        }
+        let opened = slot.as_ref().unwrap();
+        let result = read(&opened.store);
+        // Discard the whole result if the source changed during the read.
+        if !opened.current(path) {
+            *slot = None;
+            return Err("The account database changed. Refresh to reopen it.".into());
+        }
+        result
+    }
+}
+
+#[cfg(any(test, not(target_os = "linux")))]
+fn run_body(shared: &Shared, path: &Path) {
+    let mut opened = None;
+    shared.run(|req| Opened::read_current(&mut opened, path, |s| {
+        let check = || shared.check_active();
+        let doc = s.read_body_while(req.folder, req.id, check, |part|
+            crate::reader::project_while(part, check))?;
+        // This is only a presentation hint. Activation checks the published
+        // feed's SQLite revision, open file identity, and exact offered route.
+        let reply = shared.hint_if_active(|| {
+            s.direct_reply(req.folder, req.id, false).ok().flatten()
+                .map(|pair| crate::reply::Offer::new(req, pair))
+        });
+        Ok((doc, reply))
+    }));
+}
+
 pub(crate) struct ReaderLoader {
     profile: PathBuf,
     shared: Arc<Shared>,
@@ -158,25 +205,7 @@ impl ReaderLoader {
                 #[cfg(target_os = "linux")]
                 cid::run(&shared, &path);
                 #[cfg(not(target_os = "linux"))]
-                {
-                    let mut store = None;
-                    shared.run(|req| {
-                        let s = match &mut store {
-                            Some(s) => s,
-                            empty => empty.insert(Store::open(&path)?),
-                        };
-                        let check = || shared.check_active();
-                        let doc = s.read_body_while(req.folder, req.id, check, |part|
-                            crate::reader::project_while(part, check))?;
-                        // This is only a presentation hint. Activation checks the published
-                        // feed's SQLite revision, open file identity, and exact offered route.
-                        let reply = shared.hint_if_active(|| {
-                            s.direct_reply(req.folder, req.id, false).ok().flatten()
-                                .map(|pair| crate::reply::Offer::new(req, pair))
-                        });
-                        Ok((doc, reply))
-                    });
-                }
+                run_body(&shared, &path);
             }).map_err(|_| "Unable to start the message reader.".to_owned())?);
         }
         let old = {
@@ -250,6 +279,50 @@ mod tests {
     pub(super) fn req(id: i64) -> ReadRequest { ReadRequest { generation: id as u64, folder: 1, id } }
 
     pub(super) fn next<T>(rx: &Receiver<T>) -> T { rx.recv_timeout(Duration::from_secs(8)).expect("worker signal") }
+
+    #[cfg(unix)] // Replace an open SQLite database atomically at its original pathname.
+    #[test]
+    fn body_worker_reads_the_reloaded_file_on_the_first_matching_selection() {
+        let original = crate::tests::Fixture::new();
+        original.populate();
+        original.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10) AS BLOB)");
+        let replacement = crate::tests::Fixture::new();
+        replacement.populate();
+        replacement.exec(c"UPDATE message_parts SET data=CAST('Replacement body.' AS BLOB) WHERE id=20");
+        let path = original.path();
+        let mut app = crate::App::open(&path);
+        let (tx, rx) = mpsc::channel();
+        let mut loader = ReaderLoader::new(path.clone(), move || tx.send(()).unwrap());
+        let shared = Arc::clone(&loader.shared);
+        // Exercise the Windows body worker even on hosts with the GTK CID worker.
+        loader.worker = Some(thread::spawn(move || run_body(&shared, &path)));
+        let first = app.begin_reader(10).unwrap();
+        loader.request(first).unwrap();
+        next(&rx);
+        assert!(app.finish_reader(loader.take().unwrap()));
+        assert_eq!(app.body_text(), "Fixture body.");
+        assert!(app.drawn_reply().is_some());
+
+        loader.request(app.begin_reader(10).unwrap()).unwrap();
+        next(&rx); // The worker has queued the successful read; the UI has not consumed it.
+        std::fs::rename(replacement.path(), original.path()).unwrap();
+        let queued = loader.take().unwrap();
+        assert_eq!(queued.scene.as_ref().unwrap().text, "Fixture body.");
+        assert!(queued.reply.is_some());
+        assert!(app.finish_reader(queued));
+        assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
+        assert_eq!(app.status, "The account database changed. Refresh to reopen it.");
+        app.reload();
+        let second = app.begin_reader(10).unwrap();
+        assert_eq!((first.folder, first.id), (second.folder, second.id));
+        loader.request(second).unwrap();
+        next(&rx);
+        assert!(app.finish_reader(loader.take().unwrap()));
+        assert_eq!(app.body_text(), "Replacement body.");
+        let worker = loader.worker.take().unwrap();
+        drop(loader);
+        worker.join().unwrap();
+    }
 
     #[test]
     fn failed_open_can_recover_and_folder_is_rechecked_in_worker() {

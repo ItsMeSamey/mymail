@@ -5,7 +5,11 @@ mod store;
 mod usage;
 #[cfg(windows)]
 pub(crate) use file_identity::part_id_if_linked;
-pub(crate) use file_identity::{file_id_for_storage, still_at, StorageFileId};
+#[cfg(windows)]
+pub(crate) use file_identity::{reader_still_at, same_reader_file};
+#[cfg(unix)]
+pub(crate) use file_identity::still_at as reader_still_at;
+pub(crate) use file_identity::{file_id_for_storage, same_open_file, still_at, StorageFileId};
 pub(crate) use usage::registered_for_storage;
 pub(crate) use model::{DraftFields, DraftId, DraftKey, DraftSession, Field, Revision};
 pub(crate) use store::DraftSummary;

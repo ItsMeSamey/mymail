@@ -1,6 +1,46 @@
 use crate::{reader_load::ReadResult, tests::Fixture, App, ReaderDocument};
 
 #[test]
+fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN flagged INTEGER;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<598)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT x,1,'Extra',0,0,0 FROM n;");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    assert!(!app.has_older());
+    let pending = app.begin_reader(10).unwrap();
+    f.exec(c"UPDATE message_parts SET data=CAST('Refreshed body' AS BLOB) WHERE id=20;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(99,1,'Older',0,0,-1);");
+    assert!(app.reload_comparing_rows(true));
+    assert!(app.has_older());
+    assert!(!app.finish_reader(ReadResult { request: pending, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
+    app.select_message(10);
+    assert_eq!(app.body_text(), "Refreshed body");
+
+    f.exec(c"UPDATE messages SET flagged=1 WHERE id=100;");
+    assert!(!app.reload_comparing_rows(true));
+    f.exec(c"UPDATE folders SET name='Filed' WHERE id=2;");
+    assert!(!app.reload_comparing_rows(true));
+    assert!(app.reload_comparing_rows(true));
+}
+
+#[cfg(unix)]
+#[test]
+fn identical_unopened_rows_belong_to_their_original_profile() {
+    let original = Fixture::new();
+    let replacement = Fixture::new();
+    original.populate();
+    replacement.populate();
+    let mut app = App::open(&original.path());
+    assert!(app.reload_comparing_rows(true));
+    std::fs::rename(replacement.path(), original.path()).unwrap();
+    assert!(!app.reload_comparing_rows(true));
+}
+
+#[test]
 fn failed_page_change_keeps_rows_cursor_and_reader_for_retry() {
     let fixture = Fixture::new();
     fixture.populate();
@@ -56,6 +96,79 @@ fn refreshed_header_never_pairs_with_an_old_message_body() {
     assert!(!app.finish_reader(ReadResult { reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
     app.select_message(10);
     assert_eq!(app.body_text(),"Changed body");
+}
+
+#[cfg(unix)]
+#[test]
+fn replacing_profile_with_matching_headers_resets_reader_folder_and_page() {
+    let original = Fixture::new();
+    let replacement = Fixture::new();
+    for fixture in [&original, &replacement] {
+        fixture.populate();
+        fixture.exec(c"WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<600)
+            INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            SELECT x,2,'Archived',0,0,x FROM n");
+    }
+    replacement.exec(c"UPDATE message_parts SET data=CAST('Replacement body.' AS BLOB) WHERE id=20");
+    let mut inbox = App::open(&original.path());
+    inbox.select_message(10);
+    let pending = inbox.begin_reader(10).unwrap();
+    assert_eq!(inbox.body_text(), "Fixture body.");
+    let mut archive = App::open(&original.path());
+    archive.select_folder(2);
+    archive.turn_page(true);
+    assert!(archive.has_newer());
+
+    std::fs::rename(replacement.path(), original.path()).unwrap();
+    inbox.reload();
+    assert_eq!((inbox.folder_id, inbox.messages[0].0), (Some(1), 10));
+    assert!(inbox.message_id.is_none() && inbox.body_text().is_empty());
+    assert!(!inbox.finish_reader(ReadResult { request: pending, scene: Ok(ReaderDocument::from_plain("stale")), reply: None }));
+    inbox.select_message(10);
+    assert_eq!(inbox.body_text(), "Replacement body.");
+    archive.reload();
+    assert_eq!(archive.folder_id, Some(1));
+    assert!(!archive.has_newer());
+}
+
+#[test]
+fn reload_without_a_prior_file_handle_starts_at_the_default_folder() {
+    let fixture = Fixture::new();
+    fixture.populate();
+    let mut app = App::open(&fixture.path());
+    app.select_folder(2);
+    app.source_file = None;
+    app.reload();
+    assert_eq!((app.folder_id, app.messages[0].0), (Some(1), 10));
+    assert!(app.message_id.is_none());
+}
+
+#[cfg(unix)]
+#[test]
+fn profile_change_during_sqlite_open_publishes_no_rows_until_retry() {
+    for restore_name in [false, true] {
+        let first = Fixture::new();
+        let other = Fixture::new();
+        first.populate();
+        other.populate();
+        let (mut app, retained) = App::open_selected(&first.path(), None, |path| {
+            let saved = path.with_file_name("saved.db");
+            std::fs::rename(path, &saved).unwrap(); // App holds the first file.
+            std::fs::rename(other.path(), path).unwrap();
+            let store = crate::store::Store::open(path)?;
+            if restore_name {
+                // Only SQLite now points at a different file from the profile path.
+                std::fs::rename(path, other.path()).unwrap();
+                std::fs::rename(saved, path).unwrap();
+            }
+            Ok(store)
+        });
+        assert!(!retained && !app.status.is_empty());
+        assert!(app.source_file.is_none() && app.store.is_none());
+        assert!(app.folders.is_empty() && app.messages.is_empty() && app.body_text().is_empty());
+        app.reload();
+        assert_eq!((app.folder_id, app.messages[0].0), (Some(1), 10));
+    }
 }
 
 #[test]

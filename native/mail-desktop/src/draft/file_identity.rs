@@ -19,9 +19,19 @@ fn if_present<T>(result: io::Result<T>) -> io::Result<Option<T>> {
 }
 
 #[cfg(unix)]
-pub(crate) fn file_id_for_storage(_: &Path, meta: &Metadata) -> io::Result<StorageFileId> {
+fn unix_file_id(meta: &Metadata) -> StorageFileId {
     use std::os::unix::fs::MetadataExt;
-    Ok(StorageFileId { volume: meta.dev(), id: meta.ino() })
+    StorageFileId { volume: meta.dev(), id: meta.ino() }
+}
+
+#[cfg(unix)]
+pub(crate) fn file_id_for_storage(_: &Path, meta: &Metadata) -> io::Result<StorageFileId> {
+    Ok(unix_file_id(meta))
+}
+
+#[cfg(unix)]
+fn file_id(file: &std::fs::File) -> io::Result<StorageFileId> {
+    Ok(unix_file_id(&file.metadata()?))
 }
 
 #[cfg(unix)]
@@ -96,8 +106,8 @@ pub(crate) fn is_same_file(store: &Path, source: &Path) -> io::Result<bool> {
 }
 
 #[cfg(windows)]
-fn file_id(file: &std::fs::File) -> io::Result<StorageFileId> {
-    use std::os::windows::io::{AsRawHandle, RawHandle};
+fn file_id(file: &impl std::os::windows::io::AsRawHandle) -> io::Result<StorageFileId> {
+    use std::os::windows::io::RawHandle;
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn GetFileInformationByHandleEx(handle: RawHandle, class: i32, info: *mut StorageFileId, size: u32) -> i32;
@@ -142,13 +152,64 @@ mod tests {
     }
 }
 
+#[cfg(unix)]
+pub(crate) fn same_open_file(a: &std::fs::File, b: &std::fs::File) -> io::Result<bool> {
+    Ok(file_id(a)? == file_id(b)?)
+}
+
+#[cfg(windows)]
+pub(crate) fn same_open_file(
+    a: &std::fs::File, b: &impl std::os::windows::io::AsRawHandle,
+) -> io::Result<bool> {
+    Ok(file_id(a)? == file_id(b)?)
+}
+
+#[cfg(windows)]
+pub(crate) fn same_reader_file(
+    a: &std::fs::File, b: &impl std::os::windows::io::AsRawHandle,
+) -> io::Result<bool> {
+    match same_open_file(a, b) {
+        // INVALID_FUNCTION, NOT_SUPPORTED, INVALID_PARAMETER, or INVALID_LEVEL:
+        // FAT and some network filesystems do not implement this information class.
+        Err(e) if matches!(e.raw_os_error(), Some(1 | 50 | 87 | 124)) => {
+            Ok(final_handle_path(a)? == final_handle_path(b)?)
+        }
+        result => result,
+    }
+}
+
+#[cfg(windows)]
+fn final_handle_path(file: &impl std::os::windows::io::AsRawHandle) -> io::Result<Vec<u16>> {
+    use std::os::windows::io::RawHandle;
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn GetFinalPathNameByHandleW(file: RawHandle, name: *mut u16, size: u32, flags: u32) -> u32;
+    }
+    // Compare the normalized device path of the open file, including its volume.
+    const VOLUME_NAME_NT: u32 = 2;
+    let file = file.as_raw_handle();
+    let size = unsafe { GetFinalPathNameByHandleW(file, std::ptr::null_mut(), 0, VOLUME_NAME_NT) };
+    if size == 0 { return Err(io::Error::last_os_error()); }
+    let mut name = vec![0; size as usize];
+    let len = unsafe { GetFinalPathNameByHandleW(file, name.as_mut_ptr(), size, VOLUME_NAME_NT) };
+    if len == 0 { return Err(io::Error::last_os_error()); }
+    if len >= size { return Err(io::ErrorKind::WouldBlock.into()); }
+    name.truncate(len as usize);
+    Ok(name)
+}
+
+#[cfg(windows)]
+pub(crate) fn reader_still_at(file: &std::fs::File, path: &Path) -> io::Result<bool> {
+    same_reader_file(file, &open_for_id(path, 0)?)
+}
+
 /// Compare a handle held since publication, rather than reopening both names
 /// after a mailbox path was replaced.
 pub(crate) fn still_at(file: &std::fs::File, path: &Path) -> io::Result<bool> {
     #[cfg(unix)] {
-        Ok(file_id_for_storage(path, &file.metadata()?)? == file_id_for_storage(path, &std::fs::metadata(path)?)?)
+        Ok(file_id(file)? == unix_file_id(&std::fs::metadata(path)?))
     }
     #[cfg(windows)] {
-        Ok(file_id(file)? == file_id(&open_for_id(path, 0)?)?)
+        same_open_file(file, &open_for_id(path, 0)?)
     }
 }

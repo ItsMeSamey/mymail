@@ -1,40 +1,11 @@
 //! Deferred, local-only CID image reads. A single worker owns both this Store and its plan.
-use super::{Paint, ReadRequest, ReadResult, ReaderLoader, Shared, Store};
+use super::{Opened, Paint, ReadRequest, ReadResult, ReaderLoader, Shared};
 use smallthingz_native_ui::mail::linux::reader_body::{decode_inline_png, InlineRaster};
-use std::{borrow::Cow, fs::File, path::Path};
+use std::{borrow::Cow, path::Path};
 
 pub(crate) struct CidResult {
     pub request: ReadRequest,
     pub images: Vec<(String, InlineRaster)>,
-}
-
-struct Opened {
-    store: Store,
-    file: File,
-}
-
-impl Opened {
-    fn current(&self, path: &Path) -> bool {
-        crate::draft::still_at(&self.file, path).unwrap_or(false)
-    }
-    fn read_current<T>(
-        slot: &mut Option<Self>, path: &Path, read: impl FnOnce(&Store) -> Result<T, String>,
-    ) -> Result<T, String> {
-        if slot.is_none() {
-            let file = File::open(path).map_err(|_| "Unable to open the mail database.".to_owned())?;
-            let opened = Self { store: Store::open(path)?, file };
-            if !opened.current(path) { return Err("The account database changed.".into()); }
-            *slot = Some(opened);
-        }
-        let opened = slot.as_ref().unwrap();
-        let result = read(&opened.store);
-        // One closing check for a retained handle, even for unillustrated mail and read failures.
-        if !opened.current(path) {
-            *slot = None;
-            return Err("The account database changed.".into());
-        }
-        result
-    }
 }
 
 impl ReaderLoader {

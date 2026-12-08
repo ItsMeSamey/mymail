@@ -210,13 +210,18 @@ impl Window {
     unsafe fn refresh_loaded(&self) {
         self.inline_cids.retire();
         self.async_reader.cancel();
-        self.app.borrow_mut().reload();
+        let same_rows = self.app.borrow_mut().reload_comparing_rows(true);
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
             self.request_reader(id);
         }
         unsafe {
-            self.publish();
+            if same_rows && inbox_row::dates_match(self.feed, &self.app.borrow().messages) {
+                // Keep the native keyboard selection and ATK relation on the live row.
+                self.publish_feed_state();
+            } else {
+                self.publish();
+            }
         }
     }
     unsafe fn publish(&self) {
@@ -285,7 +290,6 @@ impl Window {
             clear(self.feed);
             {
                 let a = self.app.borrow();
-                self.pager.update(a.has_newer(), a.has_older());
                 let mut selected = ptr::null_mut();
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
@@ -299,9 +303,18 @@ impl Window {
                 if !selected.is_null() {
                     self.mark_open(gtk_list_box_row_get_index(selected));
                     gtk_list_box_select_row(self.feed, selected);
-                } else {
-                    self.single.set(SinglePane::Feed);
                 }
+            }
+            self.publish_feed_state();
+        }
+    }
+    unsafe fn publish_feed_state(&self) {
+        unsafe {
+            self.publishing.set(true);
+            {
+                let a = self.app.borrow();
+                self.pager.update(a.has_newer(), a.has_older());
+                if a.message_id.is_none() { self.single.set(SinglePane::Feed); }
             }
             self.publishing.set(false);
             self.publish_body();

@@ -53,13 +53,18 @@ pub struct App {
 }
 
 impl App {
-    pub fn open(path: &Path) -> Self { Self::open_selected(path, None, store::PageRequest::Newest) }
+    pub fn open(path: &Path) -> Self { Self::open_selected(path, None, store::Store::open).0 }
 
     /// Reopen after import without moving the reader when its selection survived.
     pub fn reload(&mut self) {
-        let mut updated = Self::open_selected(&self.profile, self.folder_id, self.page);
+        self.reload_comparing_rows(false);
+    }
+
+    /// A retaining view can compare both publications before the old one is dropped.
+    fn reload_comparing_rows(&mut self, compare_rows: bool) -> bool {
+        let (mut updated, same_source) = Self::open_selected(&self.profile, Some(self), store::Store::open);
         updated.reader_generation = self.reader_generation.wrapping_add(1);
-        if self.folder_id == updated.folder_id {
+        if same_source && self.folder_id == updated.folder_id {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
                 updated.message_id = Some(id);
                 let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
@@ -71,13 +76,19 @@ impl App {
                 }
             }
         }
+        let reusable = compare_rows && same_source && self.folder_id == updated.folder_id
+            && self.message_id == updated.message_id && !updated.messages.is_empty()
+            && self.folders == updated.folders && self.messages == updated.messages;
         *self = updated;
+        reusable
     }
 
     pub fn body_text(&self) -> &str { &self.reader.text }
 
-    fn open_selected(path: &Path, folder: Option<i64>, page: store::PageRequest) -> Self {
-        let mut app = Self {
+    fn open_selected(path: &Path, previous: Option<&Self>,
+        open_store: impl FnOnce(&Path) -> Result<store::Store, String>,
+    ) -> (Self, bool) {
+        let empty = || Self {
             profile: path.to_owned(), profile_missing: false,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -85,6 +96,7 @@ impl App {
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
         };
+        let mut app = empty();
         if let Err(error) = path.metadata() {
             app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
             app.status = if app.profile_missing {
@@ -92,12 +104,18 @@ impl App {
             } else {
                 "Unable to access the account database.".into()
             };
-            return app;
+            return (app, false);
         }
-        if let Err(error) = sync::prepare_profile(path) { app.status = error; return app; }
-        app.source_file = std::fs::File::open(path).ok();
-        match store::Store::open(path).and_then(|store| Ok((store.folder_list()?, store))) {
+        if let Err(error) = sync::prepare_profile(path) { app.status = error; return (app, false); }
+        let Ok(source_file) = std::fs::File::open(path) else {
+            app.status = "Unable to access the account database.".into();
+            return (app, false);
+        };
+        match open_store(path).and_then(|store| Ok((store.folder_list()?, store))) {
             Ok(((folders, limited), store)) => {
+                let previous = previous.filter(|old| old.source_file.as_ref()
+                    .is_some_and(|f| draft::same_open_file(f, &source_file).unwrap_or(false)));
+                let folder = previous.and_then(|old| old.folder_id);
                 app.folder_limit = limited;
                 app.store = Some(store);
                 app.folders = folders;
@@ -105,14 +123,21 @@ impl App {
                     .or_else(|| app.folders.first());
                 if let Some(&(id, _)) = first {
                     app.folder_id = Some(id);
-                    app.load_page(id, if Some(id) == folder { page } else { store::PageRequest::Newest });
+                    let page = previous.filter(|old| old.folder_id == Some(id))
+                        .map_or(store::PageRequest::Newest, |old| old.page);
+                    app.load_page(id, page);
                 } else {
                     app.status = "No folders in this account.".into();
                 }
+                // Publish the folders and page only after verifying their open connection.
+                if let Err(status) = app.store.as_ref().unwrap().check_source(&source_file, path) {
+                    return (Self { status, ..empty() }, false);
+                }
+                app.source_file = Some(source_file);
+                (app, previous.is_some())
             }
-            Err(error) => app.status = error,
+            Err(error) => { app.status = error; (app, false) }
         }
-        app
     }
 
     pub fn select_folder(&mut self, id: i64) {
@@ -202,9 +227,14 @@ impl App {
         self.store.as_ref().ok_or("No mail store is open.")?.reader_envelope(key.folder, key.id)
     }
 
-    pub(crate) fn finish_reader(&mut self, result: reader_load::ReadResult) -> bool {
+    pub(crate) fn finish_reader(&mut self, mut result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
+        // A successful read can wait in the native event queue across a profile replacement.
+        if result.scene.is_ok() && !self.source_file.as_ref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
+            result.scene = Err("The account database changed. Refresh to reopen it.".into());
+            result.reply = None;
+        }
         self.retained_prior_body = false;
         self.reply = result.reply;
         #[cfg(target_os = "linux")]
