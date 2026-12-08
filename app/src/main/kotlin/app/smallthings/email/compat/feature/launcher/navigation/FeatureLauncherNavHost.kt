@@ -11,7 +11,6 @@ import app.smallthings.email.compat.feature.launcher.ACCOUNT_SETUP_URI
 import app.smallthings.email.compat.feature.launcher.ONBOARDING_URI
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountManageIdentitiesLauncher
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountSetupCompositionLauncher
-import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.MessageListLauncher
 import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingNavHost
 import app.smallthings.email.core.ui.navigation.NativeNavigationHost
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
@@ -19,6 +18,7 @@ import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigat
 import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsNavigation
 import app.smallthings.email.feature.debug.settings.navigation.SecretDebugSettingsRoute
+import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity
 import org.koin.core.context.GlobalContext
 
@@ -28,11 +28,15 @@ fun FeatureLauncherNavHost(
 ): NativeNavigationHost? {
     val koin = GlobalContext.get()
     val routes = NativeRouteRegistry()
-    val messages = koin.get<MessageListLauncher>()
     lateinit var host: NativeNavigationHost
     val back = { if (!host.popBackStack()) activity.finish() }
     fun openMessages(accountId: String?) {
-        messages.launch(accountId)
+        val context = activity.application
+        if (accountId != null) {
+            MessageHomeActivity.launch(context, accountId)
+        } else {
+            MessageHomeActivity.launch(context)
+        }
         activity.finish()
     }
     routes.register(ONBOARDING_URI) { scope ->
