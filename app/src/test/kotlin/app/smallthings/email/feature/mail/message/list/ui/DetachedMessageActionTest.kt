@@ -395,8 +395,10 @@ class DetachedMessageActionTest : RobolectricTest() {
             whenever(account.draftsFolderId).thenReturn(null)
             callback.onPrepareActionMode(mode, menu)
             assertk.assertThat(callback.onActionItemClicked(mode, command)).isTrue()
-            verify(mode).finish()
-            verify(listener).openMessageAsPlainText(message)
+            org.mockito.kotlin.inOrder(mode, listener).apply {
+                verify(mode).finish()
+                verify(listener).openMessageAsPlainText(message)
+            }
             verify(listener, never()).openMessage(message)
         } finally {
             owner.pause().stop().destroy()

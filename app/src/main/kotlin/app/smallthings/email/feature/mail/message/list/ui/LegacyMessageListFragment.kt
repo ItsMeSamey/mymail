@@ -2777,13 +2777,11 @@ open class LegacyMessageListFragment :
             if (mask and action.bit == 0) return false
 
             fun references() = rows.map { it.messageReference }
+            var plainTarget: MessageReference? = null
             when (action) {
                 InboxSelection.Action.Plain -> {
-                    val target = rows.single().messageReference
+                    plainTarget = rows.single().messageReference
                     clearPressedDocument()
-                    mode.finish()
-                    fragmentListener.openMessageAsPlainText(target)
-                    return true
                 }
                 InboxSelection.Action.Delete -> onDelete(rows, selectedMessagesCount)
                 InboxSelection.Action.Read -> setFlagForSelected(rows, Flag.SEEN, true)
@@ -2798,6 +2796,7 @@ open class LegacyMessageListFragment :
                 InboxSelection.Action.Drafts -> onMoveToDraftsFolder(references())
             }
             if (mask and (action.bit shl 12) != 0) mode.finish()
+            plainTarget?.let { fragmentListener.openMessageAsPlainText(it) }
             return true
         }
     }
