@@ -236,3 +236,76 @@ fn flowed_import_checks_the_result_against_the_plain_body_limits() {
     expanded.push_str(&">x\n".repeat(super::MAX_TEXT / 5 + 1));
     assert!(parse(expanded.as_bytes()).text.is_none());
 }
+
+#[test]
+fn explicit_body_charsets_decode_without_widening_header_word_policy() {
+    for (label, wire, expected) in [
+        ("Shift_JIS", "k/qWe4zqgsyO6I6G", "日本語の手紙"),
+        ("CP932", "+kA=", "ⅰ"),
+        ("windows-1251", "z/Do4uXy", "Привет"),
+        ("CP1251", "77u/Qg==", "п»їB"),
+        ("KOI8-R", "8MnT2M3P", "Письмо"),
+        ("Big5-HKSCS", "rbu05KtIpfM=", "香港信件"),
+        ("GBK", "1tDOxMC00MU=", "中文来信"),
+        ("EUC-KR", "vK2/7w==", "서울"),
+        ("ISO-2022-JP", "GyRCRnxLXDhsGyhC", "日本語"),
+        ("UTF-16", "//5BAD7Y7d3lZQ==", "A🧭日"),
+        ("UTF-16", "/v8AQdg+3e1l5Q==", "A🧭日"),
+        ("UTF-16", "AEHYPt3tZeU=", "A🧭日"),
+        ("UTF-16LE", "QQA+2O3d5WU=", "A🧭日"),
+        ("UTF-16LE", "//5BAD7Y7d3lZQ==", "\u{feff}A🧭日"),
+        ("UTF-16BE", "/v8AQdg+3e1l5Q==", "\u{feff}A🧭日"),
+        ("UTF-16LE", "77u/ZQ==", "믯斿"),
+        ("UTF-16BE", "AEHYPt3tZeU=", "A🧭日"),
+    ] {
+        let word = format!("=?{label}?B?{wire}?=");
+        let raw = format!("Subject: {word}\r\nFrom: {word} <sender@example.invalid>\r\n\
+            Content-Type: text/plain; charset={label}\r\nContent-Transfer-Encoding: base64\r\n\r\n{wire}");
+        let message = parse(raw.as_bytes());
+        assert_eq!(message.text.as_deref(), Some(expected), "{label}");
+        assert_eq!(message.subject, word);
+        assert_eq!(message.authors[0].label.as_deref(), Some(word.as_str()));
+    }
+}
+
+#[test]
+fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
+    for (label, payload) in [
+        ("CP932", &[0x82][..]),                     // Truncated double-byte character.
+        ("UTF-16", &[0xfe, 0xff, 0xd8, 0x00]),      // Unpaired surrogate.
+        ("UTF-16LE", &[0x41]),                      // Odd number of bytes.
+        ("UTF-16BE", &[0xff, 0xfe, 0x41, 0x00]),    // Conflicting byte order.
+        ("CP1251", &[0x00]),                        // Forbidden decoded control.
+        ("Big5", &[0xa4]),                          // Missing trailing byte.
+        ("GBK", &[0xb0]),
+        ("EUC-KR", &[0xb0]),
+        ("ASCII", &[0x80]),                         // Never reinterpret ASCII as Windows-1252.
+        ("ANSI_X3.4-1968", &[0x80]),
+        ("iso-8859-9", &[0x80]),                    // Web lookup otherwise yields a Euro.
+        ("tis-620", &[0x80]),
+        ("iso-2022-kr", b"ASCII"),                  // WHATWG replacement encoding.
+        ("x-user-defined", &[0x80]),
+        ("unspecified-encoding", b"plain ASCII"),   // No guessing unknown labels.
+    ] {
+        let mut raw = format!("Content-Type: multipart/alternative; boundary=m\r\n\r\n\
+            --m\r\nContent-Type: text/plain\r\n\r\nFallback\r\n\
+            --m\r\nContent-Type: text/html; charset={label}\r\n\r\n").into_bytes();
+        raw.extend_from_slice(payload);
+        raw.extend_from_slice(b"\r\n--m--");
+        let message = parse(&raw);
+        assert_eq!(message.text.as_deref(), Some("Fallback"), "{label}");
+        assert!(message.html.is_none());
+    }
+
+    let html = parse(b"Content-Type: text/html; charset=windows-1251\r\n\
+        Content-Transfer-Encoding: base64\r\n\r\nPHA+z+jx/OzuPC9wPg==");
+    assert_eq!(html.html.as_deref(), Some("<p>Письмо</p>"));
+    let mut armored = b"Content-Type: text/plain; charset=utf-16be\r\n\r\n\xfe\xff".to_vec();
+    for unit in "-----BEGIN PGP MESSAGE-----".encode_utf16() {
+        armored.extend_from_slice(&unit.to_be_bytes());
+    }
+    assert!(parse(&armored).text.is_none());
+    let mut large = b"Content-Type: text/plain; charset=windows-1251\r\n\r\n".to_vec();
+    large.resize(large.len() + super::MAX_TEXT / 2 + 1, 0xcf);
+    assert!(parse(&large).text.is_none());
+}

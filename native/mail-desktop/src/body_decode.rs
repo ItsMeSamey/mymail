@@ -29,6 +29,12 @@ pub fn decode_owned(encoding: &str, charset: &str, bytes: Vec<u8>) -> Result<Str
     decode_input(encoding, charset, Cow::Owned(bytes))
 }
 
+// Mail uses CP932 as a MIME alias for Shift_JIS.
+pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
+    if label.eq_ignore_ascii_case("cp932") { Some(encoding_rs::SHIFT_JIS) }
+    else { Encoding::for_label_no_replacement(label.as_bytes()) }
+}
+
 fn decode_input(
     encoding: &str,
     charset: &str,
@@ -41,13 +47,7 @@ fn decode_input(
     let label = charset.trim().trim_matches('"');
     let assume = label.is_empty() || label == "0" || label.eq_ignore_ascii_case("us-ascii")
         || label.eq_ignore_ascii_case("ascii");
-    let enc = if assume {
-        None
-    } else if label.eq_ignore_ascii_case("cp932") {
-        Some(encoding_rs::SHIFT_JIS)
-    } else {
-        Encoding::for_label_no_replacement(label.as_bytes())
-    };
+    let enc = if assume { None } else { declared_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
         return Ok(enc.decode_without_bom_handling(&body).0.into_owned());
     }

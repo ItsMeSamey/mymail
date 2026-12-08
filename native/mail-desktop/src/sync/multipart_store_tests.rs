@@ -1,7 +1,7 @@
 use super::*;
 use std::io::{self, Read, Write};
 
-const RAW: [&[u8]; 3] = [
+const RAW: [&[u8]; 7] = [
     concat!(
         "Subject: Alternative\r\nMIME-Version: 1.0\r\n",
         "Content-Type: multipart/alternative; boundary=\"a-1\"\r\n\r\n",
@@ -27,6 +27,13 @@ const RAW: [&[u8]; 3] = [
         "<b>Never display this attachment.</b>\r\n--c--\r\n"
     )
     .as_bytes(),
+    concat!(
+        "Subject: Japanese letter\r\nContent-Type: text/plain; charset=CP932\r\n",
+        "Content-Transfer-Encoding: base64\r\n\r\nk/qWe4zqgsyO6I6G"
+    ).as_bytes(),
+    b"Subject: Traditional Chinese\r\nContent-Type: text/plain; charset=Big5\r\nContent-Transfer-Encoding: base64\r\n\r\nwWPF6atIpfM=",
+    b"Subject: Simplified Chinese\r\nContent-Type: text/plain; charset=GB2312\r\nContent-Transfer-Encoding: base64\r\n\r\n1tDOxMC00MU=",
+    b"Subject: Korean letter\r\nContent-Type: text/plain; charset=windows-949\r\nContent-Transfer-Encoding: base64\r\n\r\nx9GxuSDG7cH2",
 ];
 
 fn check_reader(profile: &Path) {
@@ -38,6 +45,10 @@ fn check_reader(profile: &Path) {
         let id = rows.iter().find(|(_, s)| s == subject).unwrap().0;
         ui.read_scene(folder, id)
     };
+    for (subject, text) in [("Japanese letter", "日本語の手紙"), ("Traditional Chinese", "繁體信件"),
+        ("Simplified Chinese", "中文来信"), ("Korean letter", "한국 편지")] {
+        assert_eq!(read(subject).unwrap().text, text);
+    }
     let styled = read("Alternative").unwrap();
     assert_eq!(styled.text, "Read café.");
     assert!(styled
@@ -135,7 +146,7 @@ fn imap_multipart_projection_preserves_complete_literals() {
     let profile = root.0.join("remote.db");
     configure_imap(&profile, "test.invalid", 993, "fixture", "INBOX").unwrap();
     let mailbox = imap_mirror::registered(&profile).unwrap().unwrap();
-    let mut reply = b"* PREAUTH fixture\r\n* 3 EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT 4] next\r\nM1 OK [READ-ONLY] done\r\n".to_vec();
+    let mut reply = b"* PREAUTH fixture\r\n* 7 EXISTS\r\n* OK [UIDVALIDITY 17] stable\r\n* OK [UIDNEXT 8] next\r\nM1 OK [READ-ONLY] done\r\n".to_vec();
     for (i, &raw) in RAW.iter().enumerate() {
         let uid = i + 1;
         write!(
@@ -156,7 +167,7 @@ fn imap_multipart_projection_preserves_complete_literals() {
         run_imap_pass(&profile, &mailbox, &mut wire, None).unwrap(),
         imported()
     );
-    assert_eq!(wire.sent, b"M1 EXAMINE \"INBOX\"\r\nM2 UID FETCH 1:3 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n");
+    assert_eq!(wire.sent, b"M1 EXAMINE \"INBOX\"\r\nM2 UID FETCH 1:7 (UID FLAGS INTERNALDATE BODY.PEEK[]<0.1048577>)\r\n");
     check_reader(&profile);
     let db = sqlite::Db::open_readonly(&profile).unwrap();
     let q = db
