@@ -3,7 +3,7 @@
 mod date;
 mod draw;
 
-use super::{api::*, surface::Surfaces, theme::Theme};
+use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
 use crate::store::MessageRow;
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use std::ptr;
@@ -38,6 +38,7 @@ pub(super) struct Rows {
     rows: Vec<Row>,
     painter: draw::Painter,
     labels: StateLabels,
+    no_subject: Vec<u16>,
 }
 struct StateLabels([&'static str; 3]);
 impl Default for StateLabels {
@@ -128,13 +129,14 @@ pub(super) unsafe fn measure_item(lp: isize, id: u16) -> bool {
     true
 }
 impl Rows {
-    pub(super) fn set_labels(
-        &mut self,
-        read: &'static str,
-        unread: &'static str,
-        starred: &'static str,
-    ) {
-        self.labels = StateLabels([read, unread, starred]);
+    pub(super) fn set_labels(&mut self, labels: &Catalogs) {
+        use smallthingz_native_ui::mail::pane_labels::PaneLabel::{Read, Unread, Starred};
+        self.labels = StateLabels([labels.pane(Read), labels.pane(Unread), labels.pane(Starred)]);
+        self.no_subject.clear();
+        self.no_subject.extend(labels.no_subject.encode_utf16());
+    }
+    fn display_subject<'a>(&'a self, title: &'a [u16]) -> &'a [u16] {
+        if title.is_empty() { &self.no_subject } else { title }
     }
     pub(super) fn font_changed(&mut self, list: Hwnd) {
         self.painter
@@ -179,7 +181,7 @@ impl Rows {
                         &meta.sender
                     },
                 );
-                if self.text[start..subject_end as usize] == self.text[subject_end as usize..] {
+                if self.display_subject(&self.text[start..subject_end as usize]) == &self.text[subject_end as usize..] {
                     self.text.truncate(subject_end as usize);
                 }
                 let sender_end = mark(&self.text)?;
@@ -190,7 +192,7 @@ impl Rows {
                 let title = &self.text[start..subject_end as usize];
                 accessible(
                     &mut name,
-                    title,
+                    self.display_subject(title),
                     &self.text[subject_end as usize..sender_end as usize],
                     &self.text[sender_end as usize..],
                     meta.read,
@@ -260,7 +262,7 @@ impl Rows {
                     .checked_sub(1)
                     .map_or(0, |prev| self.rows[prev].date_end as usize);
                 (
-                    &self.text[start..r.subject_end as usize],
+                    self.display_subject(&self.text[start..r.subject_end as usize]),
                     &self.text[r.subject_end as usize..r.sender_end as usize],
                     &self.text[r.sender_end as usize..r.date_end as usize],
                     r.flags,
@@ -328,6 +330,23 @@ mod tests {
             &labels,
         );
         assert_eq!(out, text("Rapport, Non lu, Suivi\0"));
+    }
+    #[test]
+    fn translated_paint_caption_keeps_absence_distinct_from_a_literal_subject() {
+        let labels = Catalogs::resolve(&["fr"]);
+        let mut rows = Rows::default();
+        rows.set_labels(&labels);
+        let literal = text("(No subject)");
+        let fallback = text(labels.no_subject);
+        for (raw, painted, missing) in [
+            (&[][..], fallback.as_slice(), true),
+            (literal.as_slice(), literal.as_slice(), false),
+        ] {
+            assert_eq!(rows.display_subject(raw), painted);
+            let plan = sdk::stui_mail_inbox_row_v1_project(flags(raw, None, None), 1, 0) as u32;
+            assert_eq!(plan & sdk::NO_SUBJECT != 0, missing);
+            assert_eq!(plan & (sdk::BOLD | sdk::FILLED_STAR), 0);
+        }
     }
     #[test]
     fn unknown_read_is_neutral_and_only_real_star_is_filled() {

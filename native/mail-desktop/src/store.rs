@@ -122,8 +122,7 @@ impl Statement<'_> {
             (sqlite3_column_type(self.raw, 2) != 5).then(|| sqlite3_column_int64(self.raw, 2))
         };
         let key = MessageCursor { date, id };
-        let mut title = list_title(self.bytes(1)?);
-        if title.is_empty() { title.push_str("(No subject)"); }
+        let title = list_title(self.bytes(1)?);
         let flag = |column| unsafe {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
         };

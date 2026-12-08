@@ -55,3 +55,7 @@ pub(super) fn caption(key: PaneLabel) -> &'static CStr {
         PaneLabel::ALL.map(|key| CString::new(key.label(ids)).expect("NUL in pane translation"))
     })[key.index()]
 }
+
+pub(super) fn no_subject() -> &'static str {
+    smallthingz_native_ui::mail::draft_labels::DraftLabel::NoSubject.label(catalogs())
+}

@@ -116,7 +116,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         | flag(meta.starred == Some(true), sdk::STARRED)
         | flag(!title.is_empty(), sdk::HAS_SUBJECT)
         | flag(
-            !preview.is_empty() && preview != title && preview != sender,
+            !preview.is_empty() && preview != sender,
             sdk::HAS_PREVIEW,
         );
     let plan = sdk::stui_mail_inbox_row_v1_project(flags, 1, 1) as u32;
@@ -133,11 +133,12 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         let headline = gtk_box_new(0, 6);
         gtk_box_pack_start(content, headline, 0, 0, 0);
         let subject = if plan & sdk::NO_SUBJECT != 0 {
-            "(No subject)"
+            super::captions::no_subject()
         } else {
             title
         };
-        let title_widget = label(&cstring(subject), false);
+        let subject_text = cstring(subject);
+        let title_widget = label(&subject_text, false);
         gtk_box_pack_start(headline, title_widget, 1, 1, 0);
         if plan & sdk::BOLD != 0 {
             gtk_style_context_add_class(style, c"mail-unread".as_ptr());
@@ -158,10 +159,10 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool) -> Widget {
         if !sender.is_empty() && sender != subject {
             gtk_box_pack_start(content, label(&cstring(sender), false), 0, 0, 0);
         }
-        if plan & sdk::APPEND_EXCERPT != 0 {
+        if plan & sdk::APPEND_EXCERPT != 0 && preview != subject {
             gtk_box_pack_start(content, label(&cstring(preview), true), 0, 0, 0);
         }
-        accessible_name(item, &cstring(subject));
+        accessible_name(item, &subject_text);
         if let Some(description) = status_description(meta.read, plan & sdk::FILLED_STAR != 0) {
             accessible_description(item, description);
         }
@@ -189,6 +190,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             .env("XDG_CACHE_HOME", base.with_file_name("cache"))
             .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
             .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1")
+            .env("LANGUAGE", "fr")
             .status().unwrap();
         assert!(status.success());
         return;
@@ -196,11 +198,13 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
     unsafe extern "C" {
         fn g_object_ref(object: Widget) -> Widget;
         fn g_object_unref(object: Widget);
+        fn atk_object_get_name(object: Widget) -> *const c_char;
     }
     let f = Fixture::new();
     f.populate();
-    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
-        VALUES(12,1,'Second',0,0,1000);");
+    f.exec(c"UPDATE messages SET subject=NULL WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        VALUES(12,1,'(No subject)',0,0,1000);");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -212,7 +216,18 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let feed = window.feed;
         let second = || gtk_list_box_get_row_at_index(feed, 1);
         assert_ne!(gtk_widget_get_mapped(second()), 0);
-        message_chosen(feed, gtk_list_box_get_row_at_index(feed, 0), data);
+        let first = gtk_list_box_get_row_at_index(feed, 0);
+        let spoken = |row| {
+            let name = atk_object_get_name(gtk_widget_get_accessible(row));
+            assert!(!name.is_null());
+            CStr::from_ptr(name)
+        };
+        let fallback = smallthingz_native_ui::mail::draft_labels::DraftLabel::NoSubject.label(&["fr"]);
+        assert_ne!(fallback, "(No subject)");
+        assert_eq!(spoken(first).to_bytes(), fallback.as_bytes());
+        assert_eq!(spoken(second()), c"(No subject)");
+        message_chosen(feed, first, data);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)).to_bytes(), fallback.as_bytes());
         // Hold each row across rebuild so its address cannot be recycled.
         let before = g_object_ref(second());
         gtk_widget_grab_focus(before);
@@ -231,6 +246,8 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         assert_ne!(rebound, before);
         g_object_unref(before);
         assert!(dates_match(feed, &window.app.borrow().messages));
+        message_chosen(feed, rebound, data);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"(No subject)");
 
         f.exec(c"PRAGMA busy_timeout=5000; UPDATE messages SET subject='Updated' WHERE id=12;");
         window.refresh_loaded();

@@ -205,11 +205,6 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
     DrawMenuBar(window);
 }
 
-fn set_row_labels(rows: &mut rows::Rows, labels: &Catalogs) {
-    use PaneLabel::*;
-    rows.set_labels(labels.pane(Read), labels.pane(Unread), labels.pane(Starred));
-}
-
 unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String> {
     let bar = CreateMenu();
     if bar == 0 {
@@ -269,7 +264,7 @@ impl View {
         rows: std::rc::Rc<std::cell::RefCell<rows::Rows>>,
     ) -> Result<Self, String> {
         let labels = Catalogs::current();
-        set_row_labels(&mut rows.borrow_mut(), &labels);
+        rows.borrow_mut().set_labels(&labels);
         let folders = rail::FolderNavigation::new(root, RAIL, FOLDERS, labels.pane(PaneLabel::Folders))?;
         let feed = control(
             root,
@@ -374,8 +369,7 @@ impl View {
         self.reader
             .set_presentation(&self.theme, dpi, self.scale_text);
     }
-    unsafe fn refresh_labels(&mut self) {
-        let labels = Catalogs::current();
+    pub(super) unsafe fn refresh_labels(&mut self, labels: Catalogs) {
         if labels == self.labels {
             return;
         }
@@ -399,7 +393,7 @@ impl View {
             .and_then(|i| self.app.messages.get(i))
             .map(|m| m.0);
         let mut rows = self.rows.borrow_mut();
-        set_row_labels(&mut rows, &self.labels);
+        rows.set_labels(&self.labels);
         if let Err(e) = rows.populate(self.feed, &self.app.messages, selected) {
             self.error = Some(e);
         }
@@ -409,6 +403,8 @@ impl View {
         drop(rows);
         if self.app.message_id.is_none() {
             self.refresh_reader();
+        } else {
+            self.refresh_header();
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -423,8 +419,7 @@ impl View {
         self.refresh_reader();
         Ok(())
     }
-    unsafe fn refresh_reader(&mut self) {
-        let dpi = GetDpiForWindow(self.root).max(96);
+    unsafe fn refresh_header(&mut self) {
         // Body completion cannot change the envelope. Don't scan the page,
         // rebuild native strings, or remeasure the date for the same header.
         let current = self.header_key();
@@ -434,23 +429,17 @@ impl View {
                 .message_id
                 .and_then(|id| self.app.messages.iter().position(|row| row.0 == id));
             let row = selected.map(|index| &self.app.messages[index]);
-            let subject = row.map_or("", |r| r.1.as_str());
+            let subject = row.map_or("", |r| {
+                if r.1.is_empty() { self.labels.no_subject } else { r.1.as_str() }
+            });
             let sender =
                 row.map(|r| smallthingz_native_ui::mail::desktop_details::compact_sender(&r.2.sender, &r.2.address));
             let sender = sender.as_deref().unwrap_or("");
             self.show_sender = !sender.is_empty();
-            self.show_title = row.is_some() && (!self.show_sender || !subject.trim().is_empty());
+            self.show_title = row.is_some();
             // A single real button opens details from the sender, or from the
             // subject when no sender was stored. Never repeat the visible title.
-            let button = if self.show_sender {
-                sender
-            } else if !subject.is_empty() {
-                subject
-            } else if row.is_some() {
-                self.labels.pane(PaneLabel::DetailsTitle)
-            } else {
-                ""
-            };
+            let button = if self.show_sender { sender } else { subject };
             SetWindowTextW(
                 self.subject,
                 wide(if self.show_sender { subject } else { "" }).as_ptr(),
@@ -462,6 +451,10 @@ impl View {
             drop(cache);
             self.painted_header = Some(current);
         }
+    }
+    unsafe fn refresh_reader(&mut self) {
+        self.refresh_header();
+        let dpi = GetDpiForWindow(self.root).max(96);
         if self.app.message_id.is_none() {
             let empty = if self.app.status.is_empty() || !self.app.messages.is_empty() {
                 self.labels.pane(PaneLabel::SelectMessage)
@@ -860,7 +853,7 @@ impl View {
         // WM_SETTINGCHANGE includes the OS display-language preference. Most
         // such broadcasts leave the resolved catalog unchanged.
         if m == 0x001a {
-            self.refresh_labels();
+            self.refresh_labels(Catalogs::current());
         }
         if Theme::is_change_message(m) {
             self.theme = palette;

@@ -18,6 +18,7 @@ pub(super) struct Catalogs {
     storage: &'static str,
     compose: &'static str,
     drafts: &'static str,
+    pub(super) no_subject: &'static str,
     pub(super) reply: &'static str,
 }
 
@@ -99,13 +100,14 @@ impl Catalogs {
         Self::resolve(&refs)
     }
 
-    fn resolve(ids: &[&str]) -> Self {
+    pub(super) fn resolve(ids: &[&str]) -> Self {
         use smallthingz_native_ui::mail::{draft_labels::DraftLabel, storage_labels::StorageLabel};
         Self {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
             drafts: DraftLabel::LocalDrafts.label(ids),
+            no_subject: DraftLabel::NoSubject.label(ids),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }

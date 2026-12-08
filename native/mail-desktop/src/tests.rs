@@ -192,7 +192,31 @@ fn unreadable_row_label_does_not_hide_a_folder_or_other_messages() {
     let s = super::store::Store::open(&f.path()).unwrap();
     assert_eq!(s.folders().unwrap(),[(1,"Inbox".into()),(2,"Unnamed folder".into())]);
     assert_eq!(s.messages(1).unwrap(),[(23,"Folded subject".into()),(21,"Ω�".into()),
-        (22,"(No subject)".into()),(10,"Fixture subject".into())]);
+        (22,String::new()),(10,"Fixture subject".into())]);
+}
+
+#[test]
+fn missing_and_literal_subjects_remain_distinct_across_reader_reload_and_reply() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE messages SET subject=NULL WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: Sender <sender@example.invalid>' || char(13,10) AS BLOB);");
+    let mut app = App::open(&f.path());
+    assert_eq!(app.messages[0].1, "");
+    app.select_message(10);
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().subject, "Re:");
+    assert_eq!(draft.fields().to, "sender@example.invalid");
+    assert_eq!(app.body_text(), "Fixture body.");
+
+    f.exec(c"UPDATE messages SET subject='(No subject)' WHERE id=10;");
+    app.reload();
+    assert_eq!(app.messages[0].1, "(No subject)");
+    assert!(app.body_text().is_empty());
+    app.select_message(10);
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().subject, "Re: (No subject)");
+    assert_eq!(draft.fields().to, "sender@example.invalid");
 }
 
 #[test]

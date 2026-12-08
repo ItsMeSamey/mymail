@@ -404,6 +404,58 @@ fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
 }
 
 #[test]
+fn missing_subject_is_localized_in_the_list_and_open_reader() {
+    use super::locale::Catalogs;
+    use smallthingz_native_ui::mail::draft_labels::DraftLabel;
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET subject=NULL, date=NULL,
+            sender_list='sender@example.invalid;' || char(1) || 'Sender' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list) VALUES
+            (9,1,'(No subject)',0,0,NULL), (8,1,NULL,0,0,'(No subject)');");
+    let app = App::open(&fixture.path());
+    unsafe {
+        let window = Window::new(app);
+        let feed = window.item(FEED);
+        let apply_language = |id| {
+            window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&[id]));
+        };
+        let name = |index| {
+            let len = SendMessageW(feed, 0x18a, index, 0); // LB_GETTEXTLEN
+            assert!((1..512).contains(&len));
+            let mut text = vec![0; len as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, index, text.as_mut_ptr() as isize), len); // LB_GETTEXT
+            String::from_utf16(&text[..len as usize]).unwrap()
+        };
+        let french = DraftLabel::NoSubject.label(&["fr"]);
+        assert_ne!(french, "(No subject)");
+        apply_language("fr");
+        assert_eq!(name(0), format!("{french}, Sender"));
+        assert_eq!(name(1), "(No subject)");
+        assert_eq!(name(2), format!("{french}, (No subject)"));
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        assert!(window.visible(SUBJECT));
+        assert_eq!(window.text(SUBJECT), french);
+        window.await_body("Fixture body.");
+        apply_language("en");
+        assert_eq!(window.text(SUBJECT), DraftLabel::NoSubject.label(&["en"]));
+        assert_eq!(name(2), "(No subject)");
+        assert!(window.text(READER).contains("Fixture body."));
+
+        apply_language("fr");
+        SendMessageW(window.item(BACK), 0x00f5, 0, 0);
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        window.consume_open();
+        assert!(window.visible(SENDER) && !window.visible(SUBJECT));
+        assert_eq!(window.text(SENDER), "(No subject)");
+    }
+}
+
+#[test]
 fn compact_list_activation_and_reopening_the_same_message() {
     let fixture = Fixture::new();
     fixture.populate();

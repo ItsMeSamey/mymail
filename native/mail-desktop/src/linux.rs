@@ -332,7 +332,7 @@ impl Window {
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
-                    .map(|r| r.1.as_str());
+                    .map(|r| if r.1.is_empty() { captions::no_subject() } else { r.1.as_str() });
                 if let Some(subject) = subject {
                     let subject = cstring(subject);
                     // Async body publication must not reset a deliberate heading selection.
