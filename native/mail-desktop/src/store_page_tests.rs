@@ -287,14 +287,14 @@ fn unregistered_date_storage_classes_use_the_same_nullable_integer_for_order_and
             expected.sort_by(|a,b| if order == EarliestFirst { key(a).cmp(&key(b)) } else { key(b).cmp(&key(a)) });
             let mut request = PageRequest::Newest;
             for (index, batch) in expected.chunks(500).enumerate() {
-                let page = store.ordered_page(1, request, order).unwrap();
+                let page = store.ordered_page(1, request, super::InboxSort::default().with_order(order)).unwrap();
                 assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), batch);
                 if let Some(cursor) = page.newer {
-                    let prior = store.adjacent_page(1, PageRequest::Newer(cursor), order).unwrap().unwrap();
+                    let prior = store.adjacent_page(1, PageRequest::Newer(cursor), super::InboxSort::default().with_order(order)).unwrap().unwrap();
                     assert_eq!(prior.rows.iter().map(|r| r.0).collect::<Vec<_>>(), &expected[(index-1)*500..index*500]);
                 }
                 let id = batch[0];
-                let (_, recovered) = store.page_at_message(1,id,order).unwrap().unwrap();
+                let (_, recovered) = store.page_at_message(1,id,super::InboxSort::default().with_order(order)).unwrap().unwrap();
                 assert_eq!(recovered.rows[0].0,id);
                 if let Some(cursor) = page.older { request = PageRequest::Older(cursor); }
             }
@@ -320,14 +320,14 @@ fn registered_maildir_real_date_cursors_survive_boundary_deletion() {
             let rank = match id%3 { 0 => 0, 2 => 1, _ => 2 };
             if order == LatestFirst { -rank } else { rank }
         });
-        let page = store.ordered_page(1, PageRequest::Newest, order).unwrap();
+        let page = store.ordered_page(1, PageRequest::Newest, super::InboxSort::default().with_order(order)).unwrap();
         let cursor = page.older.unwrap();
         assert!(cursor.real_bits.is_some());
         assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[..500]);
         f.exec(&std::ffi::CString::new(format!("UPDATE maildir_messages SET flags=8 WHERE id={}", cursor.id)).unwrap());
-        let page = store.ordered_page(1, PageRequest::Older(cursor), order).unwrap();
+        let page = store.ordered_page(1, PageRequest::Older(cursor), super::InboxSort::default().with_order(order)).unwrap();
         assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[500..1000]);
-        let back = store.ordered_page(1, PageRequest::Newer(page.newer.unwrap()), order).unwrap();
+        let back = store.ordered_page(1, PageRequest::Newer(page.newer.unwrap()), super::InboxSort::default().with_order(order)).unwrap();
         assert_eq!(back.rows.iter().map(|r| r.0).collect::<Vec<_>>(), expected[..499]);
         f.exec(c"UPDATE maildir_messages SET flags=0 WHERE flags=8");
     }

@@ -175,7 +175,7 @@ pub fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), 
                         if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
                             continue;
                         }
-                        if dispatch_back(&slot, window, &msg) || dispatch_reader_key(&slot, &msg) {
+                        if dispatch_back(&slot, window, &msg) || dispatch_sort_key(&slot, &msg) || dispatch_reader_key(&slot, &msg) {
                             continue;
                         }
                         if IsDialogMessageW(window, &mut msg) == 0 {
@@ -196,6 +196,33 @@ pub fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), 
 
 unsafe fn modified_key() -> bool {
     [0x10, 0x11, 0x12, 0x5b, 0x5c].iter().any(|&key| GetKeyState(key) < 0)
+}
+
+#[link(name = "imm32")]
+unsafe extern "system" {
+    fn ImmGetContext(hwnd: Hwnd) -> isize;
+    fn ImmGetOpenStatus(context: isize) -> i32;
+    fn ImmReleaseContext(hwnd: Hwnd, context: isize) -> i32;
+}
+
+unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
+    // Interpret the translated character, never the VK_I key or IME result messages.
+    if msg.message != 0x0102 || msg.w_param != usize::from(b'i') || msg.l_param & (1 << 29) != 0
+        || slot.picking_source.get() || modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
+    let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.reverse_feed_sort(msg.hwnd));
+    let Some((root, direction)) = target else { return false };
+    // An open input method owns its input, including commits that arrive as WM_CHAR.
+    let context = ImmGetContext(msg.hwnd);
+    if context != 0 {
+        let open = ImmGetOpenStatus(context) != 0;
+        ImmReleaseContext(msg.hwnd, context);
+        if open { return false; }
+    }
+    // Eat auto-repeat in the list, without reversing again or moving its highlight.
+    if msg.l_param & (1 << 30) == 0 {
+        SendMessageW(root, WM_COMMAND, usize::from(direction), 0);
+    }
+    true
 }
 
 unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {

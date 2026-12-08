@@ -310,3 +310,22 @@ pub(super) unsafe fn accessible_role(widget: Widget, name: &CStr) {
 pub(super) unsafe fn heading(widget: Widget) {
     unsafe { accessible_role(widget, c"heading") };
 }
+
+#[derive(Clone, Copy, Default)]
+pub(super) enum KeyLatch {
+    #[default]
+    Ready,
+    Held,
+    Released(u32),
+}
+impl KeyLatch {
+    pub(super) fn press(self, time: u32) -> (Self, bool) {
+        // X11 may report key repeat as release+press with the same server time.
+        let fresh = match self {
+            Self::Held => false,
+            Self::Released(t) => t != time,
+            Self::Ready => true,
+        };
+        (Self::Held, fresh)
+    }
+}

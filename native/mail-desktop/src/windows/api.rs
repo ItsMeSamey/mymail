@@ -158,6 +158,8 @@ unsafe extern "system" {
     pub fn GetMenuState(menu: isize, id: u32, flags: u32) -> u32;
     pub fn CreateMenu() -> isize;
     pub fn CreatePopupMenu() -> isize;
+    pub fn InsertMenuW(menu: isize, at: u32, flags: u32, id: usize, text: *const u16) -> i32;
+    pub fn DeleteMenu(menu: isize, item: u32, flags: u32) -> i32;
     pub fn AppendMenuW(menu: isize, flags: u32, id: usize, text: *const u16) -> i32;
     pub fn TrackPopupMenuEx(menu: isize, flags: u32, x: i32, y: i32, owner: Hwnd, params: *const c_void) -> i32;
     pub fn SetMenu(window: Hwnd, menu: isize) -> i32;

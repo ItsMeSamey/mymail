@@ -1,6 +1,6 @@
 //! Deliberate inline link activation; an unmodified gesture stays entirely with GtkTextView.
 use super::{
-    gtk::{self, Widget},
+    gtk::{self, KeyLatch, Widget},
     reader_links,
     reader_text::Iter,
     Window,
@@ -91,25 +91,6 @@ struct Press {
 pub(super) struct Hit {
     pointer: Cell<Option<Press>>,
     enter: Cell<KeyLatch>,
-}
-
-#[derive(Clone, Copy, Default)]
-enum KeyLatch {
-    #[default]
-    Ready,
-    Held,
-    Released(u32),
-}
-impl KeyLatch {
-    fn press(self, time: u32) -> (Self, bool) {
-        // X11 may report key repeat as release+press with the same server time.
-        let fresh = match self {
-            Self::Held => false,
-            Self::Released(t) => t != time,
-            Self::Ready => true,
-        };
-        (Self::Held, fresh)
-    }
 }
 
 /// Call only after the Window Box has its final address. All callbacks belong to this child widget.

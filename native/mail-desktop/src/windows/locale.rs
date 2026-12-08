@@ -33,6 +33,8 @@ pub(super) struct Catalogs {
     pub(super) auto_folder: &'static str,
     pub(super) no_folder: &'static str,
     pub(super) missing_folder: &'static str,
+    pub(super) sort_by: &'static str,
+    pub(super) sort_arrival: &'static str,
     pub(super) sort_date: &'static str,
     sort_choices: [&'static str; 2],
     date_modes: [&'static str; 3],
@@ -138,6 +140,8 @@ impl Catalogs {
             auto_folder: crate::catalog::StockLabel::AutoSelectFolder.label(ids),
             no_folder: crate::catalog::StockLabel::NoFolderSelected.label(ids),
             missing_folder: crate::catalog::StockLabel::FolderNotFound.label(ids),
+            sort_by: crate::catalog::StockLabel::SortBy.label(ids),
+            sort_arrival: crate::catalog::StockLabel::SortArrival.label(ids),
             sort_date: crate::catalog::StockLabel::SortDate.label(ids),
             sort_choices: [crate::catalog::StockLabel::SortLatest, crate::catalog::StockLabel::SortEarliest]
                 .map(|key| key.label(ids)),

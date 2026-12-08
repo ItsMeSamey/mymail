@@ -1,7 +1,7 @@
 //! Per-user presentation preferences. Widths are stored in logical pixels,
 //! independent of the display DPI and current window size.
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
-use crate::{calendar::InboxDateFormat, store::{DateOrder, PreviewLines}};
+use crate::{calendar::InboxDateFormat, store::{InboxSort, PreviewLines}};
 use std::ffi::c_void;
 use std::ptr;
 
@@ -158,21 +158,22 @@ pub(super) fn save_startup_folder(name: &str, token: Option<&str>) -> Result<(),
 }
 
 // Value name is the shared canonical *account* key, never a global order.
-pub(super) fn date_order(name: &str) -> Result<DateOrder, String> {
+pub(super) fn inbox_sort(name: &str) -> Result<InboxSort, String> {
     let value = presentation_key(|key| read_value::<4>(key, name, RRF_RT_REG_DWORD))
         .map_err(|e| format!("Unable to read the message order: {e}"))?;
     match value.map(u32::from_le_bytes) {
-        None | Some(0) => Ok(DateOrder::LatestFirst),
-        Some(1) => Ok(DateOrder::EarliestFirst),
-        Some(_) => Err("Unrecognized message order preference.".into()),
+        None => Ok(InboxSort::default()),
+        Some(raw) => u8::try_from(raw).ok().and_then(InboxSort::decode)
+            .ok_or_else(|| "Unrecognized message order preference.".to_owned()),
     }
 }
 
 #[cfg(test)]
 pub(super) fn fixture_corrupt_order(name: &str) { write_dword(name, u32::MAX).unwrap(); }
 
-pub(super) fn save_date_order(name: &str, order: DateOrder) -> Result<(), String> {
-    write_dword(name, u32::from(order == DateOrder::EarliestFirst))
+pub(super) fn save_inbox_sort(name: &str, sort: InboxSort) -> Result<(), String> {
+    // One DWORD publishes the field and both directions together. 0/1 remain legacy Date.
+    write_dword(name, u32::from(sort.encode()))
 }
 
 pub(super) fn date_format() -> InboxDateFormat {

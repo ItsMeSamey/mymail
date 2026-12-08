@@ -20,7 +20,7 @@ use smallthingz_native_ui::mail::linux::reader_body as reader_text;
 mod reader_transition;
 mod refresh_focus;
 mod service_ui;
-mod startup_folder;
+mod settings_choice;
 mod storage_ui;
 
 use crate::App;
@@ -55,8 +55,10 @@ struct Window {
     drafts: drafts::Controls,
     prefs: pane_prefs::PanePrefs,
     inbox_settings: service_ui::InboxControls,
-    shown_sort: Cell<i32>,
+    shown_sort: Cell<crate::store::InboxSort>,
+    reverse_key: Cell<gtk::KeyLatch>,
     startup_visit: Cell<u64>,
+    sort_visit: Cell<u64>,
     inbox_cards: inbox_row::Cards,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
@@ -192,8 +194,10 @@ impl Window {
                 drafts,
                 prefs,
                 inbox_settings,
-                shown_sort: Cell::new(0),
+                shown_sort: Cell::default(),
+                reverse_key: Cell::default(),
                 startup_visit: Cell::new(0),
+                sort_visit: Cell::new(0),
                 inbox_cards,
                 async_reader,
                 inline_cids: Default::default(),
@@ -284,6 +288,7 @@ impl Window {
         let change = reload(&mut self.app.borrow_mut(), highlighted)?;
         if change == crate::FeedChange::OtherMailbox {
             self.publishing.set(true);
+            self.inbox_settings.sort_by.dismiss(self);
             gtk_combo_box_popdown(self.inbox_settings.date_order);
         }
         // A rejected bound reload must not retire the reader on the old screen.
@@ -434,11 +439,8 @@ impl Window {
             {
                 let a = self.app.borrow();
                 self.inbox_settings.startup.bind(&a);
-                let sort = i32::from(a.date_order() == crate::store::DateOrder::EarliestFirst);
-                self.shown_sort.set(sort);
-                let control = self.inbox_settings.date_order;
-                gtk_widget_set_sensitive(control, i32::from(a.store.is_some()));
-                if gtk_combo_box_get_active(control) != sort { gtk_combo_box_set_active(control, sort); }
+                self.shown_sort.set(a.inbox_sort());
+                self.inbox_settings.bind_sort(&a, self);
                 self.pager.update(a.has_newer(), a.has_older());
                 if a.message_id.is_none() { self.single.set(SinglePane::Feed); }
             }
@@ -728,36 +730,42 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
     s.publishing.set(false);
 }
 
-// Reversing date order reseeks the account's page. The original visible page
-// and its keyboard cursor stay in place until the scoped preference commits.
+// The hidden combo is not a shortcut route. Both actual input owners call the
+// same account-bound transaction, then accept its republished control values.
 unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
     use crate::store::DateOrder;
     let s = &*data.cast::<Window>();
     let selected = gtk_combo_box_get_active(control);
     let previous = s.shown_sort.get();
-    if selected == previous { return; }
+    let before = i32::from(previous.order() == DateOrder::EarliestFirst);
+    if selected == before { return; }
     if !matches!(selected, 0 | 1) || s.publishing.get() || s.app.try_borrow_mut().is_err()
         || gtk_widget_get_mapped(control) == 0 || gtk_widget_is_sensitive(control) == 0
     {
-        gtk_combo_box_set_active(control, previous);
+        gtk_combo_box_set_active(control, before);
         return;
     }
+    let next = previous.with_order(if selected == 1 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst });
+    if let Err(error) = change_inbox_sort(s, next, None) {
+        gtk_combo_box_set_active(control, before);
+        s.set_notice(&error);
+    }
+}
+
+unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_key: Option<&str>) -> Result<(), String> {
     let root = gtk_widget_get_toplevel(s.feed);
     let focus = gtk_window_get_focus(root);
     let focused_row = gtk_container_get_focus_child(s.feed);
     let focused_id = if !focus.is_null() && !focused_row.is_null()
         && (focus == focused_row || gtk_widget_is_ancestor(focus, focused_row) != 0)
     { s.feed_row_id(focused_row) } else { None };
-    let order = if selected == 0 { DateOrder::LatestFirst } else { DateOrder::EarliestFirst };
-    let result = s.refresh_prepared(|app, highlighted| {
+    s.refresh_prepared(|app, highlighted| {
         let key = pane_prefs::PanePrefs::order_key(app)?;
-        app.set_date_order_with(order, highlighted, || s.prefs.save_date_order(&key, order))?;
+        if offered_key.is_some_and(|offered| offered != key) { return Err(crate::store::SOURCE_CHANGED.into()); }
+        app.set_inbox_sort_with(next, highlighted, || s.prefs.save_sort(&key, next))?;
         Ok::<_, String>(crate::FeedChange::SameFolder)
-    });
-    if let Err(error) = result {
-        gtk_combo_box_set_active(control, previous);
-        s.set_notice(&error);
-    } else if let Some(id) = focused_id.filter(|_| gtk_window_get_focus(root).is_null()) {
+    })?;
+    if let Some(id) = focused_id.filter(|_| gtk_window_get_focus(root).is_null()) {
         // Never focus the new occupant of a prior index or activate a message.
         let index = s.app.borrow().messages.iter().position(|row| row.0 == id);
         let row = index.map(|i| gtk_list_box_get_row_at_index(s.feed, i as i32));
@@ -765,8 +773,9 @@ unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
             let cursor = gtk_list_box_get_selected_row(s.feed);
             gtk_widget_grab_focus(row);
             if gtk_list_box_get_selected_row(s.feed) != cursor { gtk_list_box_select_row(s.feed, cursor); }
-        } else { gtk_widget_grab_focus(control); }
+        } else { gtk_widget_grab_focus(s.settings); }
     }
+    Ok(())
 }
 
 unsafe extern "C" fn combo_changed(w: Widget, data: *mut c_void) {
@@ -916,6 +925,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         connect(state.inbox_settings.preview_lines, c"changed", appearance_changed as *const (), data);
         connect(state.inbox_settings.date_format, c"changed", appearance_changed as *const (), data);
         connect(state.inbox_settings.date_order, c"changed", date_order_changed as *const (), data);
+        state.inbox_settings.sort_by.connect(data);
         state.inbox_settings.startup.connect(data);
         let [newer, older] = state.pager.buttons();
         connect(newer, c"clicked", turn_page::<false> as *const (), data);

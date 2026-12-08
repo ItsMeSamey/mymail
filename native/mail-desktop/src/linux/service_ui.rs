@@ -180,7 +180,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.date_order, ui.inbox.startup.button].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.sort_by.button, ui.inbox.date_order, ui.inbox.startup.button].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -259,9 +259,40 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub date_order: Widget, pub startup: super::startup_folder::Field, scroll: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub sort_by: super::settings_choice::Field, pub date_order: Widget, order_caption: Widget, pub startup: super::settings_choice::Field, scroll: Widget }
 
 impl InboxControls {
+    pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
+        use crate::{catalog::StockLabel, store::{DateOrder, SortField}};
+        let sort = app.inbox_sort();
+        let arrival = sort.field() == SortField::Arrival;
+        let available = app.arrival_sort_available();
+        let button = self.sort_by.button;
+        let restore = if !available && gtk_widget_get_mapped(button) != 0 {
+            let root = gtk_widget_get_toplevel(button);
+            let focus = gtk_window_get_focus(root);
+            let owned = !focus.is_null() && (focus == button || gtk_widget_is_ancestor(focus, button) != 0);
+            self.sort_by.dismiss(window);
+            owned.then_some(root)
+        } else { None };
+        let caption = if arrival { StockLabel::SortArrival } else { StockLabel::SortDate };
+        self.sort_by.bind_value(caption.label(super::captions::catalogs()), available);
+        let name = cstring(caption.label(super::captions::catalogs()));
+        if std::ffi::CStr::from_ptr(gtk_label_get_text(self.order_caption)) != name.as_c_str() {
+            gtk_label_set_text(self.order_caption, name.as_ptr());
+            accessible_name(self.date_order, &name);
+        }
+        // The criterion is already visible on Sort by. Keep the direction's
+        // accessible name in both presentations; only Date-only needs a heading.
+        gtk_widget_set_visible(self.order_caption, i32::from(!available));
+        gtk_widget_set_sensitive(self.date_order, i32::from(app.store.is_some()));
+        if restore.is_some_and(|root| app.store.is_some() && gtk_window_get_focus(root).is_null()) {
+            gtk_widget_grab_focus(self.date_order);
+        }
+        let index = i32::from(sort.order() == DateOrder::EarliestFirst);
+        if gtk_combo_box_get_active(self.date_order) != index { gtk_combo_box_set_active(self.date_order, index); }
+    }
+
     pub(super) unsafe fn fit(&self, anchor: Widget, width: i32, height: i32) {
         // The popover arrow, border and its toolbar anchor must also fit the
         // window. Wide/tall windows still get the content's natural size.
@@ -295,7 +326,7 @@ unsafe fn check(actions: Widget, caption: &str, active: bool) -> Widget {
     button
 }
 
-unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N], selected: u8, stacked: bool) -> Widget {
+unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N], selected: u8, stacked: bool) -> (Widget, Widget) {
     let name = cstring(title);
     let label = gtk_label_new(name.as_ptr());
     gtk_label_set_xalign(label, 0.);
@@ -311,7 +342,7 @@ unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N]
     gtk_box_pack_start(pair, label, i32::from(!stacked), 1, 0);
     gtk_box_pack_end(pair, combo, 0, i32::from(stacked), 0);
     gtk_box_pack_start(actions, pair, 0, 1, 0);
-    combo
+    (combo, label)
 }
 
 pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: crate::store::InboxAppearance) -> (Widget, InboxControls) {
@@ -320,13 +351,15 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     let actions = gtk_box_new(1, 4);
     let sender_order = check(actions, StockLabel::SenderAboveSubject.label(ids), initial.sender_first);
     let correspondent_names = check(actions, StockLabel::ShowCorrespondentNames.label(ids), initial.show_correspondent_names);
-    let preview_lines = choice(actions, StockLabel::PreviewLines.label(ids), ["0","1","2","3","4","5","6"],
+    let (preview_lines, _) = choice(actions, StockLabel::PreviewLines.label(ids), ["0","1","2","3","4","5","6"],
         initial.preview_lines.get(), false);
-    let date_format = choice(actions, StockLabel::DateTimeFormat.label(ids),
+    let (date_format, _) = choice(actions, StockLabel::DateTimeFormat.label(ids),
         crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
-    let date_order = choice(actions, StockLabel::SortDate.label(ids),
+    let sort_by = super::settings_choice::Field::new(actions, StockLabel::SortBy);
+    let (date_order, order_caption) = choice(actions, StockLabel::SortDate.label(ids),
         [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
-    let startup = super::startup_folder::Field::new(actions);
+    gtk_widget_set_no_show_all(order_caption, 1);
+    let startup = super::settings_choice::Field::new(actions, StockLabel::AutoSelectFolder);
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));
@@ -346,7 +379,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_scrolled_window_set_propagate_natural_height(scroll, 1);
     gtk_container_add(menu.popover, scroll);
     gtk_widget_show_all(scroll);
-    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, date_order, startup, scroll };
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, sort_by, date_order, order_caption, startup, scroll };
     let ui = Rc::into_raw(Rc::new(Controls {
         account, panel: menu.controls, popover: menu.popover, inbox,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),

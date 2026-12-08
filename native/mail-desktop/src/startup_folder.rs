@@ -139,7 +139,7 @@ impl App {
         };
         if self.folder_id != Some(id) {
             let store = self.store.as_ref().ok_or(store::ACCOUNT_FILE_UNVERIFIED)?;
-            let (request, page) = store.reordered_page(id, None, self.date_order)?;
+            let (request, page) = store.reordered_page(id, None, self.inbox_sort)?;
             if self.startup_folder_pref_key()? != key { return Err(store::ACCOUNT_FILE_CHANGED.into()); }
             self.install_page(id, request, page);
         }

@@ -41,7 +41,7 @@ unsafe fn choose(w: &Window, wanted: Option<i64>, expected_checked: &[Option<i64
     let mut checked = Vec::new();
     while !node.is_null() {
         let item = (*node).data;
-        let id = (*g_object_get_data(item, c"mail-start-choice".as_ptr()).cast::<Choice>()).id;
+        let Target::Folder(id) = (*g_object_get_data(item, c"mail-settings-choice".as_ptr()).cast::<Choice>()).target else { panic!("not a folder choice"); };
         if matches!(id, Some(31 | 47)) {
             assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(item))), c"Shared");
         }

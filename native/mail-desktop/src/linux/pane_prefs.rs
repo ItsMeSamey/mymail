@@ -1,6 +1,6 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
 use crate::calendar::InboxDateFormat;
-use crate::store::{DateOrder, InboxAppearance, PreviewLines};
+use crate::store::{InboxSort, InboxAppearance, PreviewLines};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
@@ -83,29 +83,28 @@ impl PanePrefs {
         Ok(key)
     }
 
-    fn read_date_order(&self, key: &str) -> io::Result<DateOrder> {
-        let Some(path) = &self.path else { return Ok(DateOrder::default()); };
+    fn read_sort(&self, key: &str) -> io::Result<InboxSort> {
+        let Some(path) = &self.path else { return Ok(InboxSort::default()); };
         let data = read(path)?;
         match data.lines().rev().find_map(|line| line.strip_prefix(key)) {
-            Some("1") => Ok(DateOrder::EarliestFirst),
-            None | Some("0") => Ok(DateOrder::LatestFirst),
-            Some(_) => Err(io::Error::new(io::ErrorKind::InvalidData, "Invalid date order")),
+            None => Ok(InboxSort::default()),
+            Some(v) => v.as_bytes().first().filter(|_| v.len() == 1).and_then(|v| v.checked_sub(b'0')).and_then(InboxSort::decode)
+                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid date order")),
         }
     }
 
-    pub(super) fn save_date_order(&self, key: &str, order: DateOrder) -> Result<(), String> {
-        self.set_key(key, match order {
-            DateOrder::LatestFirst => "0", DateOrder::EarliestFirst => "1",
-        }).map_err(|e| format!("Could not save presentation setting: {e}"))
+    pub(super) fn save_sort(&self, key: &str, sort: InboxSort) -> Result<(), String> {
+        self.set_key(key, &sort.encode().to_string())
+            .map_err(|e| format!("Could not save presentation setting: {e}"))
     }
 
-    // A newly opened source starts at LatestFirst. An invalid optional
-    // preference cannot prevent opening it or carry another source's order.
-    fn restore_date_order(&self, app: &mut crate::App) -> Result<(), String> {
+    // Old 0/1 settings retain their Date direction. The domain normalizes a
+    // stored Arrival choice on an unsupported source without rewriting it.
+    fn restore_sort(&self, app: &mut crate::App) -> Result<(), String> {
         if app.store.is_none() { return Ok(()); }
         Self::order_key(app)
-            .and_then(|key| self.read_date_order(&key).map_err(|e| format!("Could not read presentation setting: {e}")))
-            .and_then(|order| app.set_date_order(order))
+            .and_then(|key| self.read_sort(&key).map_err(|e| format!("Could not read presentation setting: {e}")))
+            .and_then(|sort| app.set_inbox_sort(sort))
     }
 
     pub(super) fn restore_account(&self, app: &mut crate::App) {
@@ -123,7 +122,7 @@ impl PanePrefs {
                     Err(crate::catalog::StockLabel::FolderNotFound.label(super::captions::catalogs()).to_owned()),
             }
         })();
-        match (startup, self.restore_date_order(app)) {
+        match (startup, self.restore_sort(app)) {
             (Err(first), Err(second)) if first != second => app.set_notice(format!("{first}\n{second}")),
             (Err(error), _) | (_, Err(error)) => app.set_notice(error),
             (Ok(()), Ok(())) => {}
@@ -251,6 +250,7 @@ fn widths(data: &str) -> Option<(f32, f32)> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::store::DateOrder;
 
     #[test]
     fn date_order_is_scoped_to_the_selected_profile_and_corruption_never_changes_that_file() {
@@ -271,9 +271,9 @@ mod tests {
         fs::remove_file(&alias).unwrap();
         std::os::unix::fs::symlink(b.path(), &alias).unwrap();
         assert!(PanePrefs::order_key(&selected).is_err());
-        prefs.save_date_order(&a_key, DateOrder::EarliestFirst).unwrap();
-        assert_eq!(load().read_date_order(&a_key).unwrap(), DateOrder::EarliestFirst);
-        assert_eq!(load().read_date_order(&b_key).unwrap(), DateOrder::LatestFirst);
+        prefs.save_sort(&a_key, InboxSort::default().with_order(DateOrder::EarliestFirst)).unwrap();
+        assert_eq!(load().read_sort(&a_key).unwrap().order(), DateOrder::EarliestFirst);
+        assert_eq!(load().read_sort(&b_key).unwrap().order(), DateOrder::LatestFirst);
         let mut contents = read(&path).unwrap();
         contents.push_str(&format!("{b_key}invalid\n"));
         fs::write(&path, &contents).unwrap();

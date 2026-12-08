@@ -3,7 +3,7 @@ use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, PreviewLines}};
+use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, InboxSort, PreviewLines, SortField}};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -47,6 +47,8 @@ pub(super) const SHOW_NAMES: u16 = 245;
 pub(super) const ORDER_MENU: u16 = 246;
 pub(super) const ORDER_LATEST: u16 = 247;
 pub(super) const ORDER_EARLIEST: u16 = 248;
+pub(super) const SORT_DATE: u16 = 249;
+pub(super) const SORT_ARRIVAL: u16 = 250;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -108,6 +110,7 @@ pub(super) struct View {
     preview_menu: isize,
     date_menu: isize,
     order_menu: isize,
+    order_fields: Option<bool>, // last complete native field-menu publication
     startup_menu: startup_folder::Menu,
     order_key: Option<String>,
     mail: isize,
@@ -212,7 +215,13 @@ unsafe extern "system" {
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
     fn DrawMenuBar(window: Hwnd) -> i32;
 }
-unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
+unsafe fn menu_text(menu: isize, item: u32, position: i32, text: &str) -> bool {
+    let mut text = wide(text);
+    let spec = MenuItem { size: std::mem::size_of::<MenuItem>() as u32, mask: 0x40,
+        text: text.as_mut_ptr(), ..Default::default() };
+    SetMenuItemInfoW(menu, item, position, &spec) != 0
+}
+unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs, fields: bool) {
     let [compose, drafts] = labels.draft_menu();
     let [contextual, full, iso] = labels.date_menu();
     let [latest, earliest] = labels.order_menu();
@@ -226,7 +235,9 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (menu, SHOW_NAMES as u32, 0, menu_caption(labels.show_names, 'n')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
-        (menu, ORDER_MENU as u32, 0, menu_caption(labels.sort_date, 'e')),
+        (menu, ORDER_MENU as u32, 0, menu_caption(if fields { labels.sort_by } else { labels.sort_date }, 'e')),
+        (menu, SORT_DATE as u32, 0, menu_caption(labels.sort_date, 'd')),
+        (menu, SORT_ARRIVAL as u32, 0, menu_caption(labels.sort_arrival, 'a')),
         (menu, ORDER_LATEST as u32, 0, latest),
         (menu, ORDER_EARLIEST as u32, 0, earliest),
         (menu, DATE_MENU as u32, 0, menu_caption(labels.date_format, 'd')),
@@ -240,14 +251,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
             menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
         ),
     ] {
-        let mut text = wide(&text);
-        let spec = MenuItem {
-            size: std::mem::size_of::<MenuItem>() as u32,
-            mask: 0x40,
-            text: text.as_mut_ptr(),
-            ..Default::default()
-        };
-        SetMenuItemInfoW(parent, item, position, &spec);
+        menu_text(parent, item, position, &text);
     }
     DrawMenuBar(window);
 }
@@ -437,6 +441,7 @@ impl View {
             preview_menu,
             date_menu,
             order_menu,
+            order_fields: Some(false),
             startup_menu,
             order_key,
             handles,
@@ -511,7 +516,7 @@ impl View {
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
-        relabel_menus(self.root, self.mail, self.menu, &self.labels);
+        relabel_menus(self.root, self.mail, self.menu, &self.labels, self.order_fields == Some(true));
         if let Some((top, chooser_top, browsed)) = positions {
             match self.refresh_folders() {
                 Ok(()) => {
@@ -621,7 +626,7 @@ impl View {
         };
         // Never reject an otherwise readable account or overwrite an unreadable
         // preference on open. Only an explicit, validated change may write it.
-        let error = prefs::date_order(&key).and_then(|order| app.set_date_order(order)).err();
+        let error = prefs::inbox_sort(&key).and_then(|sort| app.set_inbox_sort(sort)).err();
         (Some(key), error)
     }
 
@@ -629,11 +634,11 @@ impl View {
         self.order_key.is_some() && Self::offers_order(&self.app)
     }
 
-    pub(super) unsafe fn change_order(&mut self, order: DateOrder, save: impl FnOnce(&str, DateOrder) -> Result<(), String>) {
-        if !self.order_available() || self.app.date_order() == order { return; }
+    pub(super) unsafe fn change_sort(&mut self, sort: InboxSort, save: impl FnOnce(&str, InboxSort) -> Result<(), String>) {
+        if !self.order_available() || self.app.inbox_sort() == sort { return; }
         let Some(key) = self.order_key.clone() else { return; };
         self.reload_view(self.notice_text.clone(), None, false, |app, highlight| {
-            app.set_date_order_with(order, highlight, || save(&key, order))?;
+            app.set_inbox_sort_with(sort, highlight, || save(&key, sort))?;
             Ok(crate::FeedChange::SameFolder) // only the order/page changed
         });
     }
@@ -1236,11 +1241,45 @@ impl View {
         // does not grant a missing-account screen a new refresh target.
         self.app.can_foreground_refresh() && !busy
     }
-    unsafe fn mail_status(&self) {
+    unsafe fn sync_order_menu(&mut self) {
+        let available = self.order_available();
+        let fields = available && self.app.arrival_sort_available();
+        if self.order_fields != Some(fields) {
+            self.order_fields = None;
+            let mut ok = true;
+            for (id, text, key) in [(SORT_DATE, self.labels.sort_date, 'd'), (SORT_ARRIVAL, self.labels.sort_arrival, 'a')] {
+                let present = GetMenuState(self.order_menu, u32::from(id), 0) != u32::MAX;
+                if fields && !present {
+                    let title = wide(&super::locale::menu_caption(text, key));
+                    ok &= InsertMenuW(self.order_menu, ORDER_LATEST as u32, 0, usize::from(id), title.as_ptr()) != 0;
+                } else if !fields && present {
+                    ok &= DeleteMenu(self.order_menu, u32::from(id), 0) != 0;
+                }
+                if !ok { break; } // retry from the first missing option, preserving stock order
+            }
+            let title = if fields { self.labels.sort_by } else { self.labels.sort_date };
+            if ok && menu_text(self.menu, u32::from(ORDER_MENU), 0, &super::locale::menu_caption(title, 'e')) {
+                self.order_fields = Some(fields);
+            } else {
+                self.error.get_or_insert_with(|| last_error("Publish Inbox sort menu"));
+            }
+        }
+        let sort = self.app.inbox_sort();
+        if fields { check_radio(self.order_menu, SORT_DATE, SORT_ARRIVAL, u8::from(sort.field() == SortField::Arrival)); }
+        check_radio(self.order_menu, ORDER_LATEST, ORDER_EARLIEST, u8::from(sort.order() == DateOrder::EarliestFirst));
+        EnableMenuItem(self.menu, ORDER_MENU as u32, if available && self.order_fields.is_some() { 0 } else { DISABLED });
+    }
+
+    pub(super) unsafe fn reverse_feed_sort(&self, focus: Hwnd) -> Option<(Hwnd, u16)> {
+        if focus != self.feed || !offered(focus) || !self.order_available() || self.order_fields.is_none()
+            || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
+        Some((self.root, if self.app.inbox_sort().order() == DateOrder::EarliestFirst { ORDER_LATEST } else { ORDER_EARLIEST }))
+    }
+
+    unsafe fn mail_status(&mut self) {
         let busy = self.actions.busy();
         self.startup_menu.enable(self.menu, self.app.startup_folder_available());
-        EnableMenuItem(self.menu, ORDER_MENU as u32, if self.order_available() { 0 } else { DISABLED });
-        check_radio(self.order_menu, ORDER_LATEST, ORDER_EARLIEST, u8::from(self.app.date_order() == DateOrder::EarliestFirst));
+        self.sync_order_menu();
         for (id, enabled) in [
             (CHOOSE, self.can_pick(source::Pick::Maildir)),
             (REFRESH, self.can_refresh(busy)),
@@ -1374,13 +1413,13 @@ impl View {
         // A newly admitted Maildir/replacement cannot inherit the prior account's
         // check or write key. A failed preference read never blocks mailbox recovery.
         if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
-            let before = self.app.date_order();
+            let before = self.app.inbox_sort();
             let (key, error) = if change == crate::FeedChange::OtherMailbox {
                 Self::restore_inbox_prefs(&mut self.app, &self.labels)
             } else { Self::restore_order(&mut self.app) };
             self.order_key = key;
             if let Some(error) = error { self.error.get_or_insert(error); }
-            if before != self.app.date_order() && change == crate::FeedChange::Unchanged {
+            if before != self.app.inbox_sort() && change == crate::FeedChange::Unchanged {
                 change = crate::FeedChange::SameFolder;
             }
         }
@@ -1601,9 +1640,20 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
-                (ORDER_LATEST | ORDER_EARLIEST, 0, 0) => {
-                    self.change_order(if w as u16 == ORDER_EARLIEST { DateOrder::EarliestFirst } else { DateOrder::LatestFirst },
-                        prefs::save_date_order);
+                (id @ (ORDER_LATEST | ORDER_EARLIEST | SORT_DATE | SORT_ARRIVAL), 0, 0)
+                    if self.order_available() && self.order_fields.is_some()
+                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
+                    && GetMenuState(self.menu, u32::from(ORDER_MENU), 0) & DISABLED == 0
+                    && GetMenuState(self.order_menu, u32::from(id), 0) & DISABLED == 0 => {
+                    let current = self.app.inbox_sort();
+                    let next = match id {
+                        SORT_DATE | SORT_ARRIVAL if self.order_fields == Some(true) && self.app.arrival_sort_available() =>
+                            current.choose(if id == SORT_DATE { SortField::Date } else { SortField::Arrival }),
+                        ORDER_LATEST => current.with_order(DateOrder::LatestFirst),
+                        ORDER_EARLIEST => current.with_order(DateOrder::EarliestFirst),
+                        _ => return Some(0),
+                    };
+                    self.change_sort(next, prefs::save_inbox_sort);
                 }
                 (SHOW_NAMES, 0, 0) => {
                     let old = self.rows.borrow().appearance;

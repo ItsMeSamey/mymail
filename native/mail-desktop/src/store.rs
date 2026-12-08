@@ -127,6 +127,58 @@ pub struct MessageRow(pub i64, pub String, pub RowMeta);
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum DateOrder { #[default] LatestFirst, EarliestFirst }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) enum SortField { #[default] Date, Arrival }
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct InboxSort {
+    field: SortField,
+    date: DateOrder,
+    arrival: DateOrder,
+}
+
+impl InboxSort {
+    pub(crate) fn field(self) -> SortField { self.field }
+    pub(crate) fn order(self) -> DateOrder {
+        match self.field { SortField::Date => self.date, SortField::Arrival => self.arrival }
+    }
+
+    pub(crate) fn choose(self, field: SortField) -> Self {
+        if self.field != field { return Self { field, ..self }; }
+        self.with_order(match self.order() {
+            DateOrder::LatestFirst => DateOrder::EarliestFirst, DateOrder::EarliestFirst => DateOrder::LatestFirst,
+        })
+    }
+
+    pub(crate) fn with_order(self, order: DateOrder) -> Self {
+        match self.field {
+            SortField::Date => Self { date: order, ..self },
+            SortField::Arrival => Self { arrival: order, ..self },
+        }
+    }
+
+    pub(crate) fn encode(self) -> u8 {
+        u8::from(self.date == DateOrder::EarliestFirst) | (u8::from(self.arrival == DateOrder::EarliestFirst) << 1)
+            | (u8::from(self.field == SortField::Arrival) << 2)
+    }
+
+    pub(crate) fn decode(value: u8) -> Option<Self> {
+        let direction = |bit: u8| if value & bit != 0 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst };
+        (value < 8).then(|| Self {
+            field: if value & 4 == 0 { SortField::Date } else { SortField::Arrival },
+            date: direction(1), arrival: direction(2),
+        })
+    }
+
+    pub(super) fn for_source(self, arrival: bool) -> Self {
+        if arrival { self } else { Self { field: SortField::Date, ..self } }
+    }
+
+    fn column(self) -> &'static str {
+        match self.field { SortField::Date => "m.date", SortField::Arrival => "m.internal_date" }
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct MessageCursor {
     date: Option<i64>,
@@ -140,7 +192,7 @@ pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
 const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
     AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)";
 impl PageRequest {
-    fn ranges(self, maildir: bool, date_order: DateOrder, account_dates: bool) -> &'static [(&'static str, &'static str, usize)] {
+    fn ranges(self, maildir: bool, sort: InboxSort, account_dates: bool) -> &'static [(&'static str, &'static str, usize)] {
         // Use the raw date so the Maildir expression index can stream these ranges.
         // SQLite sorts NULL dates last in descending order.
         const DESC: &str = "m.date DESC,m.id DESC";
@@ -148,21 +200,29 @@ impl PageRequest {
         if account_dates {
             // Cursor.getLong supplies zero for SQL NULL in Android's final list comparator.
             // Keep the raw timestamp in the row; only the order and seek key use this value.
-            const LATEST: &str = "coalesce(CAST(m.date AS INTEGER),0) DESC,m.id DESC";
-            const LATEST_BACK: &str = "coalesce(CAST(m.date AS INTEGER),0),m.id";
-            const EARLIEST: &str = "coalesce(CAST(m.date AS INTEGER),0),m.id DESC";
-            const EARLIEST_BACK: &str = "coalesce(CAST(m.date AS INTEGER),0) DESC,m.id";
-            return match (date_order, self) {
-                (DateOrder::LatestFirst, Self::Newest) => &[("", LATEST, 1)],
-                (DateOrder::LatestFirst, Self::Older(_)) =>
-                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0),m.id)<(?2,?3)", LATEST, 3)],
-                (DateOrder::LatestFirst, Self::Newer(_)) =>
-                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0),m.id)>(?2,?3)", LATEST_BACK, 3)],
-                (DateOrder::EarliestFirst, Self::Newest) => &[("", EARLIEST, 1)],
-                (DateOrder::EarliestFirst, Self::Older(_)) =>
-                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0)>?2 OR (coalesce(CAST(m.date AS INTEGER),0)=?2 AND m.id<?3))", EARLIEST, 3)],
-                (DateOrder::EarliestFirst, Self::Newer(_)) =>
-                    &[(" AND (coalesce(CAST(m.date AS INTEGER),0)<?2 OR (coalesce(CAST(m.date AS INTEGER),0)=?2 AND m.id>?3))", EARLIEST_BACK, 3)],
+            macro_rules! account_ranges {
+                ($key:literal) => {{
+                    const LATEST: &str = concat!($key, " DESC,m.id DESC");
+                    const LATEST_BACK: &str = concat!($key, ",m.id");
+                    const EARLIEST: &str = concat!($key, ",m.id DESC");
+                    const EARLIEST_BACK: &str = concat!($key, " DESC,m.id");
+                    match (sort.order(), self) {
+                        (DateOrder::LatestFirst, Self::Newest) => &[("", LATEST, 1)],
+                        (DateOrder::LatestFirst, Self::Older(_)) =>
+                            &[(concat!(" AND (", $key, ",m.id)<(?2,?3)"), LATEST, 3)],
+                        (DateOrder::LatestFirst, Self::Newer(_)) =>
+                            &[(concat!(" AND (", $key, ",m.id)>(?2,?3)"), LATEST_BACK, 3)],
+                        (DateOrder::EarliestFirst, Self::Newest) => &[("", EARLIEST, 1)],
+                        (DateOrder::EarliestFirst, Self::Older(_)) =>
+                            &[(concat!(" AND (", $key, ">?2 OR (", $key, "=?2 AND m.id<?3))"), EARLIEST, 3)],
+                        (DateOrder::EarliestFirst, Self::Newer(_)) =>
+                            &[(concat!(" AND (", $key, "<?2 OR (", $key, "=?2 AND m.id>?3))"), EARLIEST_BACK, 3)],
+                    }
+                }};
+            }
+            return match sort.field() {
+                SortField::Date => account_ranges!("coalesce(CAST(m.date AS INTEGER),0)"),
+                SortField::Arrival => account_ranges!("coalesce(CAST(m.internal_date AS INTEGER),0)"),
             };
         }
         if !maildir {
@@ -172,7 +232,7 @@ impl PageRequest {
             const BACK: &str = "CAST(m.date AS INTEGER) DESC,m.id";
             const LATEST: &str = "CAST(m.date AS INTEGER) DESC,m.id DESC";
             const LATEST_BACK: &str = "CAST(m.date AS INTEGER),m.id";
-            return match (date_order, self) {
+            return match (sort.order(), self) {
                 (DateOrder::EarliestFirst, Self::Newest) => &[("", FORWARD, 1)],
                 (DateOrder::EarliestFirst, Self::Older(MessageCursor { date: Some(_), .. })) =>
                     &[(" AND (CAST(m.date AS INTEGER)>?2 OR (CAST(m.date AS INTEGER)=?2 AND m.id<?3))", FORWARD, 3)],
@@ -597,10 +657,10 @@ impl Store {
 
     #[cfg(test)]
     pub fn message_page(&self, folder: i64, page: PageRequest) -> Result<MessagePage> {
-        self.ordered_page(folder, page, DateOrder::LatestFirst)
+        self.ordered_page(folder, page, InboxSort::default())
     }
 
-    pub(crate) fn ordered_page(&self, folder: i64, page: PageRequest, order: DateOrder) -> Result<MessagePage> {
+    pub(crate) fn ordered_page(&self, folder: i64, page: PageRequest, order: InboxSort) -> Result<MessagePage> {
         let (rows, version) = self.read_page(folder, page, order)?;
         self.3.set(version);
         Ok(rows)
@@ -608,27 +668,28 @@ impl Store {
 
     /// Stage a neighboring page from the same revision as the currently drawn reader.
     /// An empty or superseded result must not retire the published page's revision.
-    pub(crate) fn adjacent_page(&self, folder: i64, request: PageRequest, order: DateOrder) -> Result<Option<MessagePage>> {
+    pub(crate) fn adjacent_page(&self, folder: i64, request: PageRequest, order: InboxSort) -> Result<Option<MessagePage>> {
         let (page, version) = self.read_page(folder, request, order)?;
         Ok((!page.rows.is_empty() && version == self.3.get()).then_some(page))
     }
 
     /// Recover a still-visible message outside the reloaded window. The ID lookup
     /// pins a snapshot across the neighbor seek and the ordinary page query.
-    pub(crate) fn page_at_message(&self, folder: i64, id: i64, date_order: DateOrder) -> Result<Option<(PageRequest, MessagePage)>> {
-        let mut selected = self.prepare(c"SELECT id,date FROM messages
-            WHERE id=?2 AND folder_id=?1 AND deleted=0 AND empty=0", &[folder, id])?;
+    pub(crate) fn page_at_message(&self, folder: i64, id: i64, sort: InboxSort) -> Result<Option<(PageRequest, MessagePage)>> {
+        let selected_sql = CString::new(format!("SELECT m.id,{} FROM messages m
+            WHERE id=?2 AND folder_id=?1 AND deleted=0 AND empty=0", sort.column())).expect("static sort column");
+        let mut selected = self.prepare(&selected_sql, &[folder,id])?;
         if !selected.next()? { return Ok(None); }
         self.check_page_version()?;
-        let account_dates = self.account_date_sort()?;
+        let account_dates = self.account_date_sort(sort.field())?;
         let pin = self.author_page_pin(folder)?;
         let maildir = matches!(pin, Some((_, crate::sync::AuthorMirror::Maildir { .. })));
         let newer = PageRequest::Newer(selected.message_cursor(1, maildir));
         let mut request = PageRequest::Newest;
         // A real preceding row gives Older its exclusive cursor, including for
         // tied dates, NULL dates and the extreme signed SQLite IDs.
-        self.visit_date_ranges(folder, newer, date_order, maildir, account_dates, 0, |seek, order, ids, real| {
-            let query = format!("SELECT m.id,m.date FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0");
+        self.visit_date_ranges(folder, newer, sort, maildir, account_dates, 0, |seek, order, ids, real| {
+            let query = format!("SELECT m.id,{} FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0", sort.column());
             let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut neighbor = self.prepare_seek(sql, ids, real)?;
             if neighbor.next()? {
@@ -637,7 +698,7 @@ impl Store {
             }
             Ok(false)
         })?;
-        let (page, version) = self.read_pinned_page(folder, request, date_order, pin)?;
+        let (page, version) = self.read_pinned_page(folder, request, sort, pin)?;
         Ok((version == self.3.get() && page.rows.first().is_some_and(|row| row.0 == id))
             .then_some((request, page)))
     }
@@ -654,11 +715,11 @@ impl Store {
         Ok(stmt)
     }
 
-    fn visit_date_ranges(&self, folder: i64, request: PageRequest, order: DateOrder,
+    fn visit_date_ranges(&self, folder: i64, request: PageRequest, order: InboxSort,
         maildir: bool, account_dates: bool, lookahead: usize,
         mut visit: impl FnMut(&str, &str, &[i64], [Option<u64>; 2]) -> Result<bool>) -> Result<()> {
         let anchor = match request { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
-        if !maildir || order == DateOrder::LatestFirst {
+        if !maildir || order.order() == DateOrder::LatestFirst {
             let ids = request.bindings(folder, account_dates);
             let real = if maildir { anchor.and_then(|c| c.real_bits) } else { None };
             for &(seek, sort, count) in request.ranges(maildir, order, account_dates) {
@@ -712,7 +773,19 @@ impl Store {
         Ok(())
     }
 
-    fn account_date_sort(&self) -> Result<bool> {
+    pub(crate) fn has_arrival_column(&self) -> Result<bool> {
+        let mut q = self.prepare(c"SELECT 1 FROM pragma_table_info('messages','main')
+            WHERE name COLLATE NOCASE='internal_date' LIMIT 1", &[])?;
+        q.next()
+    }
+
+    fn account_date_sort(&self, field: SortField) -> Result<bool> {
+        if field == SortField::Arrival {
+            if self.foreground_source(true)? != Some(crate::sync::RefreshSource::LocalAccount) || !self.has_arrival_column()? {
+                return Err("Arrival order is unavailable for this account.".into());
+            }
+            return Ok(true);
+        }
         if self.is_mirror() { return Ok(false); }
         let mut q = self.prepare(c"SELECT (SELECT application_id FROM pragma_application_id)=0 AND
             (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2", &[])?;
@@ -720,7 +793,7 @@ impl Store {
     }
 
     /// Stage both the new window and any selected-row recovery on one read snapshot.
-    pub(crate) fn reordered_page(&self, folder: i64, anchor: Option<i64>, order: DateOrder)
+    pub(crate) fn reordered_page(&self, folder: i64, anchor: Option<i64>, order: InboxSort)
         -> Result<(PageRequest, MessagePage)> {
         self.begin_feed_snapshot()?;
         let staged: Result<_> = (|| {
@@ -739,10 +812,10 @@ impl Store {
         Ok(page)
     }
 
-    fn read_page(&self, folder: i64, page: PageRequest, date_order: DateOrder) -> Result<(MessagePage, i64)> {
-        self.read_pinned_page(folder, page, date_order, self.author_page_pin(folder)?)
+    fn read_page(&self, folder: i64, page: PageRequest, sort: InboxSort) -> Result<(MessagePage, i64)> {
+        self.read_pinned_page(folder, page, sort, self.author_page_pin(folder)?)
     }
-    fn read_pinned_page(&self, folder: i64, page: PageRequest, date_order: DateOrder, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
+    fn read_pinned_page(&self, folder: i64, page: PageRequest, sort: InboxSort, author_pin: Option<(Statement<'_>, crate::sync::AuthorMirror)>)
         -> Result<(MessagePage, i64)>
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
@@ -766,7 +839,7 @@ impl Store {
             let has = |i| unsafe { sqlite3_column_int64(s.raw, i) == 1 };
             (has(0), has(1), has(2), has(3), has(4))
         } else { (false, false, false, false, false) };
-        let account_dates = self.account_date_sort()?;
+        let account_dates = self.account_date_sort(sort.field())?;
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         // TEXT substr stops at a NUL. Take a bounded prefix in the database's
         // encoding, then decode it as text so a NUL cannot hide the rest.
@@ -818,6 +891,7 @@ impl Store {
             for (present, col, bit) in [(answered, "answered", crate::sync::REPLIED), (forwarded, "forwarded", crate::sync::PASSED)] {
                 if present { write!(sql, " | (typeof(m.{col})='integer' AND m.{col}=1)*{bit}").unwrap(); }
             }
+            if sort.field() == SortField::Arrival { sql.push_str(",m.internal_date"); }
             sql.push_str(" FROM messages m");
         }
         sql.push_str(VISIBLE_FOLDER_MESSAGES);
@@ -825,7 +899,7 @@ impl Store {
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();
         let mut page_version = -1;
-        self.visit_date_ranges(folder, page, date_order, maildir, account_dates, 500, |seek, order, ids, real| {
+        self.visit_date_ranges(folder, page, sort, maildir, account_dates, 500, |seek, order, ids, real| {
             sql.truncate(prefix);
             sql.push_str(seek);
             sql.push_str(" ORDER BY ");
@@ -834,13 +908,16 @@ impl Store {
             let query = CStr::from_bytes_with_nul(sql.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut stmt = self.prepare_seek(query, ids, real)?;
             // Status follows all legacy fields, including optional repaired-body columns.
-            let status_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
+            let last_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
+            let arrival = sort.field() == SortField::Arrival;
+            let status_col = last_col - i32::from(arrival);
             let attachment_col = if maildir_attachments || imap_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; return Ok(true); }
-                let (cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col)?;
+                let (date_cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col)?;
+                let cursor = if arrival { stmt.message_cursor(last_col, false) } else { date_cursor };
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);

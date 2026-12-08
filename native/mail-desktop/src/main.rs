@@ -79,7 +79,8 @@ pub struct App {
     pub message_id: Option<i64>,
     pub reader: ReaderDocument,
     page: store::PageRequest,
-    date_order: store::DateOrder,
+    inbox_sort: store::InboxSort,
+    arrival_sort_available: bool,
     startup: startup_folder::StartupState,
     reader_generation: u64,
     verify_page_on_delivery: bool,
@@ -175,7 +176,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            startup: Default::default(), date_order: Default::default(), refresh_source: None,
+            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -232,7 +233,8 @@ impl App {
         }
         // A registered mirror can change its mailbox in place, retaining identical folder IDs.
         let previous = previous.filter(|old| old.refresh_source == origin);
-        if let Some(old) = previous { self.date_order = old.date_order; }
+        self.arrival_sort_available = origin == Some(sync::RefreshSource::LocalAccount) && store.has_arrival_column()?;
+        if let Some(old) = previous { self.inbox_sort = old.inbox_sort.for_source(self.arrival_sort_available); }
         let version = store.data_version()?;
         let (folders, limited, supports_startup) = store.startup_folder_list()?;
         self.startup.available = supports_startup && origin == Some(sync::RefreshSource::LocalAccount);
@@ -264,14 +266,16 @@ impl App {
         };
         self.folder_id = Some(id);
         let same_folder = previous.filter(|old| old.folder_id == Some(id) && self.retains_folder(old, id));
-        let request = same_folder.map_or(store::PageRequest::Newest, |old| old.page);
+        // A cursor from a removed Arrival column cannot seek in the Date ordering.
+        let request = same_folder.filter(|old| old.inbox_sort == self.inbox_sort)
+            .map_or(store::PageRequest::Newest, |old| old.page);
         if !self.load_page(id, request) {
             return Err(self.status.text(&[]).to_owned());
         }
         if !self.messages.is_empty() {
             if let Some(open) = same_folder.and_then(|old| old.message_id)
                 .filter(|&open| !self.messages.iter().any(|row| row.0 == open)) {
-                if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open, self.date_order)? {
+                if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open, self.inbox_sort)? {
                     self.install_page(id, request, page);
                     self.verify_page_on_delivery = true;
                 }
@@ -299,25 +303,42 @@ impl App {
         self.startup.resolved = true;
         self.load_page(id, store::PageRequest::Newest)
     }
-    pub(crate) fn date_order(&self) -> store::DateOrder { self.date_order }
+    pub(crate) fn inbox_sort(&self) -> store::InboxSort { self.inbox_sort }
+    pub(crate) fn arrival_sort_available(&self) -> bool { self.arrival_sort_available }
+    pub(crate) fn date_order(&self) -> store::DateOrder { self.inbox_sort.order() }
 
     pub(crate) fn set_date_order(&mut self, order: store::DateOrder) -> Result<(), String> {
-        self.set_date_order_with(order, None, || Ok(()))
+        self.set_inbox_sort(self.inbox_sort.with_order(order))
     }
 
     pub(crate) fn set_date_order_with(&mut self, order: store::DateOrder, highlight: Option<i64>,
         persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-        if self.date_order == order { return Ok(()); }
+        self.set_inbox_sort_with(self.inbox_sort.with_order(order), highlight, persist)
+    }
+
+    pub(crate) fn set_inbox_sort(&mut self, sort: store::InboxSort) -> Result<(), String> {
+        self.set_inbox_sort_with(sort.for_source(self.arrival_sort_available), None, || Ok(()))
+    }
+
+    pub(crate) fn set_inbox_sort_with(&mut self, sort: store::InboxSort, highlight: Option<i64>,
+        persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
+        if self.inbox_sort == sort { return Ok(()); }
+        if sort.field() == store::SortField::Arrival && !self.arrival_sort_available {
+            return Err("Arrival order is unavailable for this account.".into());
+        }
         let staged = if let Some(store) = &self.store {
             let file = self.source_file.as_deref().ok_or(store::SOURCE_CHANGED)?;
             store.check_source(file, &self.profile)?;
+            if self.folder_id.is_none() && store.data_version()? != self.startup.version {
+                return Err("The mailbox changed. Refresh the message list.".into());
+            }
             let anchor = self.message_id.or_else(|| highlight.filter(|id| self.messages.iter().any(|r| r.0 == *id)));
-            let page = self.folder_id.map(|folder| store.reordered_page(folder, anchor, order)).transpose()?;
+            let page = self.folder_id.map(|folder| store.reordered_page(folder, anchor, sort)).transpose()?;
             store.check_source(file, &self.profile)?;
             page
         } else { return Err("Open an account before changing its date order.".into()); };
         persist()?;
-        self.date_order = order;
+        self.inbox_sort = sort;
         if let (Some(folder), Some((request, page))) = (self.folder_id, staged) {
             let selected = self.message_id.take();
             self.install_page(folder, request, page);
@@ -332,7 +353,7 @@ impl App {
 
     // Pager buttons are chronological; reader Next/Previous follow display order.
     fn page_request(&self, older: bool) -> Option<store::PageRequest> {
-        if older == (self.date_order == store::DateOrder::LatestFirst) {
+        if older == (self.inbox_sort.order() == store::DateOrder::LatestFirst) {
             self.older.map(store::PageRequest::Older)
         } else {
             self.newer.map(store::PageRequest::Newer)
@@ -352,10 +373,10 @@ impl App {
         let Some(store) = self.store.as_ref() else { return false };
         let changing_folder = self.folder_id != Some(folder);
         let mut chosen = request;
-        let page = store.ordered_page(folder, request, self.date_order).and_then(|page| {
+        let page = store.ordered_page(folder, request, self.inbox_sort).and_then(|page| {
             if !matches!(request, store::PageRequest::Newest) && page.rows.is_empty() {
                 chosen = store::PageRequest::Newest;
-                store.ordered_page(folder, chosen, self.date_order)
+                store.ordered_page(folder, chosen, self.inbox_sort)
             } else { Ok(page) }
         }).and_then(|page| {
             if let Some(file) = self.source_file.as_deref() { store.check_source(file, &self.profile)?; }

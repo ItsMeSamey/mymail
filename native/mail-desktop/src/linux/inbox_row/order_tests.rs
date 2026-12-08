@@ -255,18 +255,30 @@ fn encrypted_preview_is_localized_in_the_feed_and_removed_from_both_outputs() {
     }
 }
 
-#[test]
-#[ignore = "requires a private GTK display"]
-fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice() {
-    use crate::store::DateOrder;
+unsafe fn open_settings_without_service(w: &Window) {
     unsafe extern "C" {
         fn gtk_menu_button_get_popover(button: Widget) -> Widget;
-        fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
         fn gtk_widget_get_type() -> usize;
         fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
         fn g_signal_handler_find(instance: Widget, mask: u32, id: u32, detail: u32,
             closure: Widget, func: Widget, data: Widget) -> std::ffi::c_ulong;
         fn g_signal_handler_block(instance: Widget, handler: std::ffi::c_ulong);
+    }
+    let pop = gtk_menu_button_get_popover(w.settings);
+    let service = g_object_get_data(pop, c"mail-service-controls".as_ptr());
+    let handler = g_signal_handler_find(pop, 1 | 16, g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type()),
+        0, ptr::null_mut(), ptr::null_mut(), service);
+    assert!(handler != 0);
+    g_signal_handler_block(pop, handler);
+    gtk_toggle_button_set_active(w.settings, 1);
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice() {
+    use crate::store::DateOrder;
+    unsafe extern "C" {
+        fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
     }
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice"), &f) { return; }
@@ -296,13 +308,8 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         gtk_combo_box_set_active(combo, 1);
         assert_eq!(gtk_combo_box_get_active(combo), 0);
         // Open the real popup but omit its *independent* service-status query.
-        let pop = gtk_menu_button_get_popover(w.settings);
-        let service = g_object_get_data(pop, c"mail-service-controls".as_ptr());
-        let handler = g_signal_handler_find(pop, 1 | 16, g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type()),
-            0, ptr::null_mut(), ptr::null_mut(), service);
-        assert!(handler != 0);
-        g_signal_handler_block(pop, handler);
-        gtk_toggle_button_set_active(w.settings, 1);
+        open_settings_without_service(&w);
+        assert_eq!(gtk_widget_get_mapped(w.inbox_settings.sort_by.button), 0); // no physical internal_date
         assert_ne!(gtk_widget_get_mapped(combo), 0);
         gtk_widget_grab_focus(combo);
         let menu_focus = gtk_window_get_focus(root);
@@ -350,5 +357,91 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         assert_eq!(reopened.app.borrow().messages[0].0, 12);
         gtk_widget_destroy(second);
         assert_eq!(std::fs::read(&p).unwrap(), before);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
+    use crate::store::{SortField, DateOrder};
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN internal_date INTEGER;
+        UPDATE messages SET internal_date=300 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,internal_date)
+            VALUES(22,1,'B',0,0,200,500),(31,1,'A',0,0,300,100);");
+    let p = f.path();
+    let original = std::fs::read(&p).unwrap();
+    unsafe {
+        unsafe extern "C" {
+            fn gtk_window_present(window: Widget);
+            fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+        }
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let mut a = App::open(&p);
+        a.select_message(10);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut w = Box::new(Window::new(a, root, AsyncReader::new(&p).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        w.async_reader.connect(data).unwrap();
+        reader_back::connect(root, data);
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        let by = w.inbox_settings.sort_by;
+        let direction = w.inbox_settings.date_order;
+        by.connect(data);
+        connect(direction, c"changed", linux::date_order_changed as *const (), data);
+        w.present(root);
+        gtk_window_present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        let ids = || w.app.borrow().messages.iter().map(|r| r.0).collect::<Vec<_>>();
+        assert_eq!(ids(), [10,31,22]); // sent date, not arrival
+        gtk_list_box_select_row(w.feed, gtk_list_box_get_row_at_index(w.feed, 2));
+        open_settings_without_service(&w);
+        assert_ne!(gtk_widget_get_mapped(by.button), 0);
+        gtk_combo_box_set_active(direction, 1);
+        assert_eq!(ids(), [22,31,10]);
+        by.choose_sort(SortField::Date, SortField::Arrival);
+        assert_eq!(w.app.borrow().inbox_sort().field(), SortField::Arrival);
+        assert_eq!(gtk_combo_box_get_active(direction), 0); // independent default
+        assert_eq!(ids(), [22,10,31]); // the oldest sent message arrived last
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(direction))).to_str().unwrap(),
+            StockLabel::SortArrival.label(linux::captions::catalogs()));
+        by.choose_sort(SortField::Arrival, SortField::Arrival);
+        assert_eq!(ids(), [31,10,22]); // deliberate checked field vs redraw
+        by.choose_sort(SortField::Arrival, SortField::Arrival);
+        assert_eq!(ids(), [22,10,31]);
+        gtk_widget_grab_focus(by.button);
+        reader_back::emit_key(root, u32::from('i'), 0); // chooser owns this key
+        assert_eq!(w.app.borrow().date_order(), DateOrder::LatestFirst);
+        gtk_toggle_button_set_active(w.settings, 0);
+        let cursor = gtk_list_box_get_selected_row(w.feed);
+        gtk_widget_grab_focus(cursor);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while gtk_widget_has_focus(cursor) == 0 {
+            assert!(std::time::Instant::now()<until, "feed did not receive focus");
+            g_main_context_iteration(ptr::null_mut(), 0);
+        }
+        reader_back::emit_key(root, u32::from('i'), 0);
+        reader_back::emit_key(root, u32::from('i'), 0); // held, no release
+        assert_eq!(ids(), [31,10,22]);
+        assert_eq!(w.app.borrow().inbox_sort().order(), DateOrder::EarliestFirst);
+        assert_eq!(w.app.borrow().message_id, Some(10));
+        assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
+        assert_eq!(w.feed_row_id(gtk_window_get_focus(root)), Some(22));
+        assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+        let second = gtk_window_new(0);
+        let restored = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
+        restored.present(second);
+        assert_eq!(restored.app.borrow().inbox_sort().field(), SortField::Arrival);
+        assert_eq!(gtk_combo_box_get_active(restored.inbox_settings.date_order), 1);
+        assert_eq!(restored.app.borrow().messages[0].0, 31);
+        gtk_widget_destroy(second);
+        assert_eq!(std::fs::read(&p).unwrap(), original);
     }
 }

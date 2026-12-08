@@ -17,6 +17,7 @@ pub(crate) enum StockLabel {
     ComposerReplyTo, ExpandReplyTo,
     SortDate, SortEarliest, SortLatest,
     AutoSelectFolder, NoFolderSelected, FolderNotFound,
+    SortBy, SortArrival,
 }
 
 impl StockLabel {
@@ -196,6 +197,14 @@ mod tests {
         assert_eq!(labels(&["pt", "ta"]), ["Auto-select folder", "None"]);
         assert_eq!(super::StockLabel::FolderNotFound.label(&["pt", "ar"]), "المجلد غير موجود");
         assert_eq!(super::StockLabel::FolderNotFound.label(&[]), "Folder not found");
+    }
+
+    #[test]
+    fn arrival_sort_uses_stock_menu_labels_and_ordered_locales() {
+        use super::StockLabel::{SortArrival, SortBy, SortDate};
+        let labels = |ids: &[&str]| [SortBy, SortDate, SortArrival].map(|key| key.label(ids));
+        assert_eq!(labels(&["pt", "ar"]), ["رتب مستخدمًا…", "التاريخ", "وصول"]);
+        assert_eq!(labels(&["ta"]), ["Sort by…", "Date", "Arrival"]);
     }
 
     #[test]

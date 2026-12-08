@@ -24,7 +24,6 @@ extern "system" {
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
     fn GetSubMenu(menu: isize, position: i32) -> isize;
-    fn DeleteMenu(menu: isize, id: u32, flags: u32) -> i32;
     fn GetMenuItemID(menu: isize, position: i32) -> u32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
@@ -1786,7 +1785,7 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
 
 #[test]
 fn settings_date_order_changes_the_page_not_the_open_message_or_another_account() {
-    use super::{locale::{menu_caption, mnemonic, Catalogs}, prefs, view::{ORDER_MENU, ORDER_LATEST, ORDER_EARLIEST}};
+    use super::{locale::{menu_caption, mnemonic, Catalogs}, prefs, view::{ORDER_MENU, ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL}};
     use crate::{catalog::StockLabel, profile_path::inbox_order_pref_key, store::DateOrder::{LatestFirst, EarliestFirst}};
     let a = Fixture::new();
     let b = Fixture::new();
@@ -1826,6 +1825,9 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
         assert_eq!(checked(&w), [true, false]);
         assert_eq!(subjects(&w), latest);
+        assert_eq!(GetMenuState(menu(&w), SORT_ARRIVAL.into(), 0), u32::MAX);
+        cmd(&w, SORT_ARRIVAL); // unoffered on this sent-date-only schema
+        assert_eq!(subjects(&w), latest);
         w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
         for (m, id, caption) in [
             (settings(&w), ORDER_MENU, menu_caption(StockLabel::SortDate.label(&["fr"]), 'e')),
@@ -1858,8 +1860,8 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         {
             let mut slot = w.slot.view.borrow_mut();
             let view = slot.as_mut().unwrap();
-            view.change_order(LatestFirst, |k, order| {
-                assert_eq!((k, order), (ka.as_str(), LatestFirst));
+            view.change_sort(crate::store::InboxSort::default(), |k, sort| {
+                assert_eq!((k, sort.order()), (ka.as_str(), LatestFirst));
                 Err("Refused order write".into())
             });
             assert_eq!(view.take_error().as_deref(), Some("Refused order write"));
@@ -1867,7 +1869,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(key(), visit);
         assert_eq!(subjects(&w), early);
         assert_eq!(checked(&w), [false, true]);
-        assert_eq!(prefs::date_order(&ka).unwrap(), EarliestFirst);
+        assert_eq!(prefs::inbox_sort(&ka).unwrap().order(), EarliestFirst);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 4);
         assert_eq!(GetFocus(), feed);
         cmd(&w, ORDER_LATEST);
@@ -1895,6 +1897,87 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(subjects(&welcome), early);
         drop(welcome);
 
+        // The same real menu gains field choices only with a distinct original arrival column.
+        a.exec(c"ALTER TABLE messages ADD COLUMN internal_date INTEGER;
+            UPDATE messages SET internal_date=CASE id WHEN 10 THEN 900 WHEN 18 THEN 600 WHEN 19 THEN 600
+              WHEN 22 THEN 300 WHEN 28 THEN 100 ELSE 0 END;");
+        let w = Window::new(App::open(&a.path()));
+        w.show_offscreen();
+        SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        let fields = |w: &Window| [SORT_DATE, SORT_ARRIVAL].map(|id| {
+            let state = GetMenuState(menu(w), id.into(), 0);
+            assert_ne!(state, u32::MAX); state & 8 != 0
+        });
+        for (m,id,label,mn) in [
+            (settings(&w), ORDER_MENU, StockLabel::SortBy, 'e'),
+            (menu(&w), SORT_DATE, StockLabel::SortDate, 'd'),
+            (menu(&w), SORT_ARRIVAL, StockLabel::SortArrival, 'a'),
+        ] {
+            let mut text = [0u16; 128];
+            let n = GetMenuStringW(m,id.into(),text.as_mut_ptr(),128,0);
+            assert!(n > 0);
+            assert_eq!(String::from_utf16(&text[..n as usize]).unwrap(), menu_caption(label.label(&["fr"]),mn));
+        }
+        assert_eq!(fields(&w), [true,false]);
+        assert_eq!(checked(&w), [false,true]); // retained prior account date direction
+        let feed = w.item(FEED);
+        let body = w.item(READER);
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open(); w.await_body("Fixture body.");
+        SetFocus(feed);
+        let sort_key = |hwnd, message, w_param, l_param| super::dispatch_sort_key(&w.slot,
+            &Msg { hwnd, message, w_param, l_param, ..Default::default() });
+        let arrival_latest = ["Fixture subject", "Tie 19", "Tie 18", "Oldest", "Newest"];
+        let arrival_early = ["Newest", "Oldest", "Tie 19", "Tie 18", "Fixture subject"];
+
+        EnableMenuItem(menu(&w), SORT_ARRIVAL.into(), 3);
+        cmd(&w, SORT_ARRIVAL); // queued command to disabled item isn't deliberate activation
+        assert_eq!(fields(&w), [true,false]);
+        EnableMenuItem(menu(&w), SORT_ARRIVAL.into(), 0);
+        cmd(&w, SORT_ARRIVAL);
+        assert_eq!(subjects(&w), arrival_latest);
+        assert_eq!(fields(&w), [false,true]);
+        assert_eq!(checked(&w), [true,false]); // Arrival has its own initial direction
+        assert_eq!(GetFocus(), feed);
+        w.await_body("Fixture body.");
+        SetFocus(body);
+        assert!(!sort_key(body,0x102,b'i' as usize,1)); // reader's text input is untouched
+        SetFocus(feed);
+        assert!(!sort_key(feed,WM_KEYDOWN,b'I' as usize,1)); // only a translated lowercase i
+        assert!(!sort_key(feed,0x102,b'I' as usize,1));
+        assert!(!sort_key(feed,0x102,b'i' as usize,1 | (1<<29))); // Alt context
+        assert!(!sort_key(feed,0x286,b'i' as usize,1)); // WM_IME_CHAR, not ordinary input
+        w.slot.picking_source.set(true);
+        assert!(!sort_key(feed,0x102,b'i' as usize,1));
+        w.slot.picking_source.set(false);
+        assert_eq!(subjects(&w), arrival_latest);
+
+        // Isolate the test list from the executing user's current input method.
+        #[link(name = "imm32")]
+        unsafe extern "system" { fn ImmAssociateContext(hwnd: Hwnd, context: isize) -> isize; }
+        let context = ImmAssociateContext(feed, 0);
+        assert!(sort_key(feed,0x102,b'i' as usize,1));
+        assert!(sort_key(feed,0x102,b'i' as usize,1 | (1<<30)));
+        ImmAssociateContext(feed, context);
+        assert_eq!(subjects(&w), arrival_early); // one reversal; tie IDs still DESC
+        assert_eq!(checked(&w), [false,true]);
+        assert_eq!(GetFocus(),feed);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 10);
+        cmd(&w, SORT_DATE);
+        assert_eq!(subjects(&w), early); // Date kept its own direction
+        cmd(&w, SORT_DATE); // deliberate stock reselect reverses the active field
+        assert_eq!(subjects(&w), latest);
+        cmd(&w, SORT_ARRIVAL);
+        assert_eq!(subjects(&w), arrival_early); // switching back doesn't reverse
+        drop(w);
+        let w = Window::new(App::open(&a.path()));
+        assert_eq!(fields(&w), [false,true]);
+        assert_eq!(checked(&w), [false,true]);
+        assert_eq!(subjects(&w), arrival_early);
+        drop(w);
+
         // A broken preference cannot strand a usable selected (or startup) mailbox.
         prefs::fixture_corrupt_order(&kb);
         for from_picker in [true, false] {
@@ -1905,7 +1988,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
             } else { Window::new(App::open(&b.path())) };
             let error = w.slot.view.borrow_mut().as_mut().unwrap().take_error();
             assert_eq!(error.as_deref(), Some("Unrecognized message order preference."));
-            assert!(prefs::date_order(&kb).is_err());
+            assert!(prefs::inbox_sort(&kb).is_err());
             assert_eq!(checked(&w), [true, false]);
             assert_eq!(subjects(&w), ["Fixture subject"]);
         }
@@ -2044,7 +2127,7 @@ fn auto_select_folder_menu_binds_real_ids_only_and_changes_future_visits() {
         let other = Window::new(App::open(&copy.path()));
         assert!(first(&other).starts_with("Fixture subject"));
         drop(other);
-        prefs::save_date_order(&date_key, crate::store::DateOrder::EarliestFirst).unwrap();
+        prefs::save_inbox_sort(&date_key, crate::store::InboxSort::default().with_order(crate::store::DateOrder::EarliestFirst)).unwrap();
         let startup = Window::new(App::open(&f.path()));
         assert!(first(&startup).starts_with("Expected first")); // folder applied before date sort
         assert_eq!(SendMessageW(startup.item(FEED), 0x18b, 0, 0), 2);

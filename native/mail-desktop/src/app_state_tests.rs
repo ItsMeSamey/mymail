@@ -774,3 +774,82 @@ fn startup_summary_recovers_only_the_original_remote_folder_without_moving_the_r
     assert!(!app.startup_folder_unavailable());
     assert_eq!((app.startup_folder_id(),app.message_id),(None,Some(10)));
 }
+
+#[test]
+fn arrival_pages_use_the_selected_accounts_internal_date_and_keep_display_dates() {
+    use crate::store::{DateOrder::*, InboxSort, SortField::*};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN internal_date;
+        UPDATE messages SET internal_date=90 WHERE id=10;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1399)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,internal_date)
+        SELECT x,1,'Arrival',0,0,50000-x,CASE x%5 WHEN 0 THEN NULL WHEN 1 THEN 0
+            WHEN 2 THEN -3 WHEN 3 THEN 0.9 ELSE '11tail' END FROM n");
+    let mut app = App::open(&f.path());
+    assert!(app.arrival_sort_available());
+    app.select_message(10);
+    let old = app.reader_header_key().unwrap();
+    let ascending = app.inbox_sort().choose(Arrival).with_order(EarliestFirst);
+    app.set_inbox_sort_with(ascending, Some(101), || Ok(())).unwrap();
+    assert_eq!((app.message_id,app.messages[0].0,app.messages[0].2.timestamp_ms), (Some(10),10,Some(1700000000)));
+    assert!(app.body_text().contains("Fixture body."));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("old".into()), reply: None }));
+    let value = |id: i64| if id == 10 { 90 } else { match id%5 { 2 => -3, 4 => 11, _ => 0 } };
+    for order in [EarliestFirst, LatestFirst] {
+        app.set_inbox_sort(ascending.with_order(order)).unwrap();
+        assert!(app.select_folder(1));
+        let mut expected: Vec<_> = (100..=1399).rev().chain([10]).collect();
+        expected.sort_by_key(|&id| if order == EarliestFirst {value(id)} else {-value(id)});
+        for (index, batch) in expected.chunks(500).enumerate() {
+            assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), batch);
+            for r in &app.messages {
+                assert_eq!(r.2.timestamp_ms, Some(if r.0 == 10 {1700000000} else {50000-r.0}));
+            }
+            if index<2 { app.turn_page(order==LatestFirst); }
+        }
+        app.turn_page(order!=LatestFirst);
+        assert_eq!(app.messages[0].0,expected[500]);
+    }
+    let highlight = app.messages.last().unwrap().0;
+    app.set_inbox_sort_with(ascending.choose(Date), Some(highlight), || Ok(())).unwrap();
+    assert!(app.message_id.is_none() && app.messages.iter().any(|r| r.0==highlight));
+    let restored = app.inbox_sort().choose(Arrival);
+    assert_eq!(restored, ascending);
+    for n in 0..8 {
+        let sort = InboxSort::decode(n).unwrap();
+        assert_eq!(sort.encode(), n);
+        assert_eq!(sort.choose(sort.field()).choose(sort.field()),sort);
+    }
+    assert!(InboxSort::decode(8).is_none());
+    assert_eq!(InboxSort::decode(1).unwrap(), InboxSort::default().with_order(EarliestFirst));
+}
+
+#[test]
+fn stale_arrival_column_declines_persistence_and_refresh_recovers_the_open_reader() {
+    use crate::store::{DateOrder::*, InboxSort, SortField::*};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN internal_date INTEGER;
+        UPDATE messages SET internal_date=0");
+    let mut app=App::open(&f.path());
+    let stored=InboxSort::default().with_order(EarliestFirst).choose(Arrival);
+    app.set_inbox_sort(stored).unwrap();
+    app.select_message(10);
+    let before=app.reader_header_key();
+    f.exec(c"ALTER TABLE messages RENAME COLUMN internal_date TO old_arrival");
+    assert!(app.set_inbox_sort_with(stored.choose(Arrival),None,|| panic!("stale write")).is_err());
+    assert_eq!((app.inbox_sort(),app.reader_header_key()),(stored,before));
+    app.reload();
+    assert!(!app.arrival_sort_available());
+    assert_eq!((app.inbox_sort().field(),app.date_order(),app.message_id),(Date,EarliestFirst,Some(10)));
+    assert!(app.body_text().contains("Fixture body."));
+    let mut fresh=App::open(&f.path());
+    fresh.set_inbox_sort(stored).unwrap();
+    assert_eq!(fresh.inbox_sort(),stored.choose(Date));
+    assert!(fresh.set_inbox_sort_with(stored,None,|| panic!("unavailable write")).is_err());
+    f.exec(c"ALTER TABLE messages RENAME TO original;
+        CREATE VIEW messages AS SELECT *,old_arrival AS internal_date FROM original");
+    let view=App::open(&f.path());
+    assert!(!view.arrival_sort_available());
+}

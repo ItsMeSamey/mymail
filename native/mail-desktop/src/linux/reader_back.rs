@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
     fn gdk_keyval_to_unicode(keyval: u32) -> u32;
     fn gdk_event_get_state(event: Widget, state: *mut u32) -> i32;
+    fn gdk_event_get_time(event: Widget) -> u32;
 }
 
 pub(super) unsafe fn connect(root: Widget, data: Widget) {
@@ -20,6 +21,8 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
     for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
+    super::gtk::connect(root, c"key-release-event", release_reverse as *const (), data);
+    super::gtk::connect(root, c"focus-out-event", leave_window as *const (), data);
     g_signal_connect_data(
         root, c"key-press-event".as_ptr(),
         std::mem::transmute::<*const (), unsafe extern "C" fn()>(key_pressed as *const ()),
@@ -35,9 +38,42 @@ unsafe fn plain_key(event: Widget) -> Option<u32> {
         && gtk_grab_get_current().is_null()).then_some(key)
 }
 
+unsafe extern "C" fn release_reverse(_: Widget, event: Widget, data: Widget) -> i32 {
+    // Release belongs to the toplevel even if rebuilding feed rows moved focus.
+    let mut key = 0;
+    let latch = &(*data.cast::<Window>()).reverse_key;
+    if gdk_event_get_keyval(event, &mut key) != 0 && matches!(gdk_keyval_to_unicode(key), 0x49 | 0x69)
+        && matches!(latch.get(), KeyLatch::Held) {
+        latch.set(KeyLatch::Released(gdk_event_get_time(event)));
+    }
+    0
+}
+unsafe extern "C" fn leave_window(_: Widget, _: Widget, data: Widget) -> i32 {
+    (*data.cast::<Window>()).reverse_key.set(KeyLatch::Ready);
+    0
+}
+
 unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
     let Some(key) = plain_key(event) else { return 0 };
     let window = &*data.cast::<Window>();
+    if widget == window.feed && gdk_keyval_to_unicode(key) == u32::from('i') {
+        let row = gtk_container_get_focus_child(widget);
+        if window.publishing.get() || gtk_widget_get_mapped(widget) == 0
+            || (gtk_widget_has_focus(widget) == 0 && (row.is_null() || gtk_widget_has_focus(row) == 0))
+        { return 0; }
+        let Ok(app) = window.app.try_borrow_mut() else { return 0; };
+        if app.store.is_none() { return 0; }
+        let sort = app.inbox_sort();
+        drop(app);
+        let (next, fresh) = window.reverse_key.get().press(gdk_event_get_time(event));
+        window.reverse_key.set(next);
+        if fresh {
+            if let Err(error) = super::change_inbox_sort(window, sort.choose(sort.field()), None) {
+                window.set_notice(&error);
+            }
+        }
+        return 1;
+    }
     let arrow = matches!(key, 0xff51 | 0xff53);
     let shortcut = match key {
         0xff51 => ReaderShortcut::Move(Step::Previous),

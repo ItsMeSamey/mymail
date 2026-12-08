@@ -1,7 +1,7 @@
-//! Settings chooses an initial folder, not a navigation destination. Only a live
-//! native menu owns choice items; the App's published folders are the sole model.
+//! The anchored Settings fields admit deliberate activation of a checked native
+//! choice. Rebinding values, dismissing a popup and retiring its items do not commit.
 use super::{captions, gtk::*, service_ui::wrap_caption, Window};
-use crate::{catalog::StockLabel, App};
+use crate::{catalog::StockLabel, store::{InboxSort, SortField}, App};
 use std::{ffi::c_char, ptr, rc::Rc};
 
 unsafe extern "C" {
@@ -21,12 +21,14 @@ unsafe extern "C" {
 #[derive(Clone, Copy)]
 pub(super) struct Field { group: Widget, pub button: Widget, value: Widget, menu: Widget }
 struct Visit { epoch: u64, key: String, revision: i64 }
-struct Choice { visit: Rc<Visit>, id: Option<i64> }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Target { Folder(Option<i64>), Sort(InboxSort, SortField) }
+struct Choice { visit: Rc<Visit>, target: Target }
 fn none() -> &'static str { StockLabel::NoFolderSelected.label(captions::catalogs()) }
 
 impl Field {
-    pub(super) unsafe fn new(actions: Widget) -> Self {
-        let title = cstring(StockLabel::AutoSelectFolder.label(captions::catalogs()));
+    pub(super) unsafe fn new(actions: Widget, title: StockLabel) -> Self {
+        let title = cstring(title.label(captions::catalogs()));
         let group = gtk_box_new(1, 4);
         let label = gtk_label_new(title.as_ptr());
         gtk_label_set_xalign(label, 0.);
@@ -66,20 +68,27 @@ impl Field {
             app.startup_folder_id().and_then(|id| app.folders.iter().find(|r| r.id == id))
                 .map(|r| r.display_name(captions::folder_names())).unwrap_or_else(|| none())
         };
+        self.bind_value(value, app.startup_folder_available());
+    }
+    pub(super) unsafe fn bind_value(self, value: &str, visible: bool) {
         let value = cstring(value);
         gtk_label_set_text(self.value, value.as_ptr());
         accessible_description(self.button, &value);
         gtk_widget_set_tooltip_text(self.button, value.as_ptr());
-        gtk_widget_set_visible(self.group, i32::from(app.startup_folder_available()));
+        gtk_widget_set_visible(self.group, i32::from(visible));
     }
     pub(super) unsafe fn dismiss(self, w: &Window) {
-        invalidate(w);
+        invalidate(w, self.menu);
         if gtk_widget_get_mapped(self.menu) != 0 { gtk_menu_shell_cancel(self.menu); }
     }
 }
-fn invalidate(w: &Window) -> u64 {
-    let staging = (w.startup_visit.get() & !1).wrapping_add(2);
-    w.startup_visit.set(staging);
+fn epoch(w: &Window, menu: Widget) -> &std::cell::Cell<u64> {
+    if menu == w.inbox_settings.sort_by.menu { &w.sort_visit } else { &w.startup_visit }
+}
+fn invalidate(w: &Window, menu: Widget) -> u64 {
+    let state = epoch(w, menu);
+    let staging = (state.get() & !1).wrapping_add(2);
+    state.set(staging);
     staging
 }
 
@@ -87,54 +96,77 @@ fn invalidate(w: &Window) -> u64 {
 // dismissal, or a reentrant new show revokes every old item.
 unsafe extern "C" fn show(menu: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
-    let staging = invalidate(w);
+    let staging = invalidate(w, menu);
     clear(menu);
-    if w.startup_visit.get() != staging || w.publishing.get() { return; }
+    if epoch(w, menu).get() != staging || w.publishing.get() { return; }
     let (visit, current, rows) = {
         let Ok(app) = w.app.try_borrow() else { return };
-        if !app.startup_folder_available() { return; }
-        let key = match app.startup_folder_pref_key() {
+        let sorting = menu == w.inbox_settings.sort_by.menu;
+        let available = if sorting { app.arrival_sort_available() } else { app.startup_folder_available() };
+        if !available { return; }
+        let key = match if sorting { super::pane_prefs::PanePrefs::order_key(&app) } else { app.startup_folder_pref_key() } {
             Ok(key) => key,
             Err(error) => { drop(app); if w.app.try_borrow_mut().is_ok() { w.set_notice(&error); } return; }
         };
-        let names = captions::folder_names();
-        let rows = app.folders.iter().filter(|r| r.can_set_startup_folder())
-            .map(|r| (Some(r.id), cstring(r.display_name(names)))).collect::<Vec<_>>();
-        let current = (!app.startup_folder_unavailable()).then(|| app.startup_folder_id());
+        let (current, rows) = if sorting {
+            let sort = app.inbox_sort();
+            let rows = [(SortField::Date, StockLabel::SortDate), (SortField::Arrival, StockLabel::SortArrival)]
+                .into_iter().map(|(field, label)| (Target::Sort(sort, field), cstring(label.label(captions::catalogs())))).collect::<Vec<_>>();
+            (Some(Target::Sort(sort, sort.field())), rows)
+        } else {
+            let names = captions::folder_names();
+            let rows = std::iter::once((Target::Folder(None), cstring(none()))).chain(
+                app.folders.iter().filter(|r| r.can_set_startup_folder())
+                    .map(|r| (Target::Folder(Some(r.id)), cstring(r.display_name(names))))).collect();
+            ((!app.startup_folder_unavailable()).then(|| Target::Folder(app.startup_folder_id())), rows)
+        };
         (Rc::new(Visit { epoch: staging | 1, key, revision: app.startup_folder_revision() }), current, rows)
     };
-    for (id, name) in std::iter::once((None, cstring(none()))).chain(rows) {
-        if w.startup_visit.get() != staging { return; }
+    for (target, name) in rows {
+        if epoch(w, menu).get() != staging { return; }
         let item = gtk_check_menu_item_new_with_label(name.as_ptr());
         gtk_check_menu_item_set_draw_as_radio(item, 1);
-        gtk_check_menu_item_set_active(item, i32::from(Some(id) == current));
+        gtk_check_menu_item_set_active(item, i32::from(Some(target) == current));
         wrap_caption(gtk_bin_get_child(item));
-        let choice = Box::new(Choice { visit: visit.clone(), id });
-        g_object_set_data_full(item, c"mail-start-choice".as_ptr(), Box::into_raw(choice).cast(), Some(free_choice));
+        let choice = Box::new(Choice { visit: visit.clone(), target });
+        g_object_set_data_full(item, c"mail-settings-choice".as_ptr(), Box::into_raw(choice).cast(), Some(free_choice));
         connect(item, c"activate", activate as *const (), data);
         gtk_widget_show_all(item);
         gtk_menu_shell_append(menu, item);
     }
-    if w.startup_visit.get() == staging { w.startup_visit.set(visit.epoch); }
+    if epoch(w, menu).get() == staging { epoch(w, menu).set(visit.epoch); }
 }
 
 unsafe extern "C" fn free_choice(data: Widget) { drop(Box::from_raw(data.cast::<Choice>())); }
 unsafe extern "C" fn mapped(menu: Widget, _: Widget, data: Widget) -> i32 {
-    if (*data.cast::<Window>()).startup_visit.get() & 1 == 0 { gtk_menu_shell_cancel(menu); }
+    if epoch(&*data.cast::<Window>(), menu).get() & 1 == 0 { gtk_menu_shell_cancel(menu); }
     0
 }
 unsafe extern "C" fn done(menu: Widget, data: Widget) {
     // GtkMenuShell emits selection-done AFTER activation, including for AT.
-    if gtk_widget_get_mapped(menu) == 0 { invalidate(&*data.cast::<Window>()); clear(menu); }
+    if gtk_widget_get_mapped(menu) == 0 { invalidate(&*data.cast::<Window>(), menu); clear(menu); }
 }
 unsafe extern "C" fn activate(item: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
-    let field = w.inbox_settings.startup;
-    if w.publishing.get() || gtk_widget_get_mapped(field.button) == 0 || gtk_widget_get_parent(item) != field.menu { return; }
-    let choice = g_object_get_data(item, c"mail-start-choice".as_ptr()).cast::<Choice>();
+    let menu = gtk_widget_get_parent(item);
+    let field = if menu == w.inbox_settings.sort_by.menu { w.inbox_settings.sort_by } else { w.inbox_settings.startup };
+    if w.publishing.get() || gtk_widget_get_mapped(field.button) == 0 || menu != field.menu { return; }
+    let choice = g_object_get_data(item, c"mail-settings-choice".as_ptr()).cast::<Choice>();
     let Some(choice) = choice.as_ref() else { return };
-    let (id, visit) = (choice.id, choice.visit.clone());
-    if visit.epoch != w.startup_visit.get() { return; }
+    let (target, visit) = (choice.target, choice.visit.clone());
+    if visit.epoch != epoch(w, menu).get() { return; }
+    let id = match target {
+        Target::Folder(id) => id,
+        Target::Sort(offered, chosen) => {
+            let Ok(app) = w.app.try_borrow_mut() else { return };
+            let current = app.inbox_sort() == offered && app.arrival_sort_available()
+                && app.startup_folder_revision() == visit.revision;
+            drop(app);
+            if !current { return; }
+            if let Err(e) = super::change_inbox_sort(w, offered.choose(chosen), Some(&visit.key)) { w.set_notice(&e); }
+            return;
+        }
+    };
     let result = {
         let Ok(mut app) = w.app.try_borrow_mut() else { return };
         if !app.startup_folder_available() || app.startup_folder_revision() != visit.revision {
@@ -149,6 +181,32 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
     if let Err(error) = result { w.set_notice(&error); }
     // Only the setting changes; leave the folder, reader and scroll untouched.
     field.bind(&w.app.borrow());
+}
+
+#[cfg(test)]
+impl Field {
+    pub(super) unsafe fn choose_sort(self, expected: SortField, next: SortField) {
+        unsafe extern "C" {
+            fn gtk_container_get_children(widget: Widget) -> *mut ListNode;
+            fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, unmap: i32);
+            fn gtk_check_menu_item_get_active(item: Widget) -> i32;
+        }
+        gtk_toggle_button_set_active(self.button, 1);
+        let children = gtk_container_get_children(self.menu);
+        let mut item = children;
+        let mut selected = ptr::null_mut();
+        while !item.is_null() {
+            let w = (*item).data;
+            let Some(choice) = g_object_get_data(w, c"mail-settings-choice".as_ptr()).cast::<Choice>().as_ref() else { panic!("missing sort item") };
+            let Target::Sort(_, field) = choice.target else { panic!("not a sort field") };
+            assert_eq!(gtk_check_menu_item_get_active(w) != 0, field == expected);
+            if field == next { selected = w; }
+            item = (*item).next;
+        }
+        g_list_free(children);
+        assert!(!selected.is_null());
+        gtk_menu_shell_activate_item(self.menu, selected, 1);
+    }
 }
 
 #[cfg(test)]
