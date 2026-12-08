@@ -7,7 +7,7 @@ extern crate alloc;
 mod account_setup;
 pub mod compose_quote;
 mod download_plan;
-#[cfg(feature = "compose-launch")]
+#[cfg(any(feature = "compose-launch", test))]
 pub mod draft;
 mod email_sections;
 pub mod ffi;
