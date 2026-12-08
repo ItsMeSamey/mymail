@@ -10,24 +10,25 @@ mod imap_mirror;
 pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_preview_layout, owns_imap_header_source, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 mod message;
-pub(crate) use message::{cached_reply, direct_reply, draft_reply, selected_imap_suffix, disclose_envelope, HeaderBlock};
+pub(crate) use message::{cached_reply, direct_reply, draft_reply, selected_imap_excerpt, disclose_envelope, HeaderBlock};
 mod message_date;
 pub(crate) use message_date::header_value as date_header_millis;
 #[cfg(test)]
 mod multipart_store_tests;
 mod reconcile_lock;
 pub(crate) mod sqlite;
-pub(crate) enum CachedText { Maildir, ImapDecoded, ImapRepair }
+pub(crate) enum CachedBody { Maildir, ImapDecoded, ImapRepair, ImapWire }
 
 /// Read-only; caller pins the positively identified mirror and selected row
 /// for the entire synchronous call. Never takes ownership of its connection.
 pub(crate) unsafe fn preview_prefix(
-    handle: *mut std::ffi::c_void, source: CachedText, id: i64, limit: usize,
+    handle: *mut std::ffi::c_void, source: CachedBody, id: i64, limit: usize,
 ) -> Result<Vec<u8>, String> {
     let (table, column) = match source {
-        CachedText::Maildir => (c"maildir_bodies", c"body"),
-        CachedText::ImapDecoded => (c"imap_messages", c"decoded"),
-        CachedText::ImapRepair => (c"imap_repaired_bodies", c"body"),
+        CachedBody::Maildir => (c"maildir_bodies", c"body"),
+        CachedBody::ImapDecoded => (c"imap_messages", c"decoded"),
+        CachedBody::ImapRepair => (c"imap_repaired_bodies", c"body"),
+        CachedBody::ImapWire => (c"imap_messages", c"raw"),
     };
     unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(table, column, id, limit)) }
 }

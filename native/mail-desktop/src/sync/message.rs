@@ -343,14 +343,31 @@ pub(super) fn parse(raw: &[u8]) -> Parsed {
 
 /// Recheck an IMAP suffix against the same inline selection that wrote it.
 /// Never treat an offset into a header or attachment as visible message text.
-pub(crate) fn selected_imap_suffix(raw: &[u8], offset: usize) -> Option<(String, bool)> {
+pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize) -> Option<(String, bool)> {
     let suffix = raw.get(offset..)?;
     let (fields, data) = headers(raw)?;
-    let (body, html) = match selection::select(&fields, data)? {
+    let (input, expected) = if suffix.len() > body_limit {
+        // A partial multipart, encoded stream, flowed body or HTML document
+        // is not a smaller complete message. Only the exact ordinary inline
+        // plaintext root admits a prefix. select() still checks disposition.
+        let media = fields.media.as_deref().unwrap_or("text/plain");
+        let encoding = fields.encoding.as_deref().unwrap_or("7bit");
+        if data.len() != suffix.len() || !framing::content_type(media)?.kind.eq_ignore_ascii_case("text/plain")
+            || !["7bit", "8bit", "binary"].iter().any(|e| encoding.eq_ignore_ascii_case(e))
+            || flowed::del_sp(media).is_some() { return None; }
+        let bytes = &data[..body_limit];
+        let len = match std::str::from_utf8(bytes) {
+            Ok(_) => bytes.len(),
+            Err(e) if e.error_len().is_none() => e.valid_up_to(),
+            Err(_) => return None,
+        };
+        (&bytes[..len], &bytes[..len])
+    } else { (data, suffix) };
+    let (body, html) = match selection::select(&fields, input)? {
         Body::Plain(s) => (s, false),
         Body::Html(s) => (s, true),
     };
-    (body.as_bytes() == suffix).then_some((body, html))
+    (body.as_bytes() == expected).then_some((body, html))
 }
 
 pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {

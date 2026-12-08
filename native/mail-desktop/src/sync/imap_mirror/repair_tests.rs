@@ -119,7 +119,11 @@ fn inbox_excerpts_follow_the_selected_complete_imap_body_and_its_epoch() {
               (6,72,51,0,'Staged',x'',1,0,cast('Not published' as blob)),
               (7,71,52,0,'Damaged',x'',1,0,x'ff00'),
               (8,71,53,0,'Large plain',x'',1,0,cast(replace(printf('%09000d',0),'0','x') as blob)),
-              (9,71,54,0,'Large rich',x'',1,1,zeroblob(9000));").unwrap();
+              (9,71,54,0,'Large rich',x'',1,1,zeroblob(9000));
+        WITH body(head,tail) AS (SELECT 'Content-Type: text/plain'||char(13,10,13,10),
+            replace(printf('%09000d',0),'0','y'))
+        INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
+            SELECT 10,71,55,0,'Plain suffix',cast(head||tail AS blob),1,0,length(head)+1 FROM body;").unwrap();
     let reader = Store::open(&file).unwrap();
     let excerpts = || reader.message_page(1, PageRequest::Newest).unwrap().rows.into_iter()
         .map(|r| (r.0, r.2.preview)).collect::<std::collections::BTreeMap<_, _>>();
@@ -127,6 +131,7 @@ fn inbox_excerpts_follow_the_selected_complete_imap_body_and_its_epoch() {
     assert_eq!(before[&1], "Visible.");
     assert_eq!(before[&5], "Decoded & visible");
     assert_eq!(before[&8], format!("{}…", "x".repeat(511)));
+    assert_eq!(before[&10], format!("{}…", "y".repeat(511)));
     for id in [2, 3, 4, 7, 9] { assert_eq!(before[&id], ""); }
     assert!(!before.contains_key(&6));
 

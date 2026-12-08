@@ -493,9 +493,9 @@ fn inbox_offset_must_be_the_existing_inline_selection_not_a_wire_slice() {
         ("Content-Type: text/html\n\n<p>✓</p>", "<p>✓</p>", true),
     ] {
         let raw = wire.as_bytes();
-        assert_eq!(super::selected_imap_suffix(raw, raw.len() - body.len()), Some((body.into(), html)));
-        assert_eq!(super::selected_imap_suffix(raw, 0), None);
-        assert_eq!(super::selected_imap_suffix(raw, raw.len() + 1), None);
+        assert_eq!(super::selected_imap_excerpt(raw, raw.len() - body.len(), 8192), Some((body.into(), html)));
+        assert_eq!(super::selected_imap_excerpt(raw, 0, 8192), None);
+        assert_eq!(super::selected_imap_excerpt(raw, raw.len() + 1, 8192), None);
     }
     for wire in [
         "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=a.txt\r\n\r\nWithheld",
@@ -503,6 +503,26 @@ fn inbox_offset_must_be_the_existing_inline_selection_not_a_wire_slice() {
         "Subject: incomplete\r\nX-Fixture: Withheld",
         "Content-Type: text/plain\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nWithheld",
     ] {
-        assert_eq!(super::selected_imap_suffix(wire.as_bytes(), wire.len() - "Withheld".len()), None);
+        assert_eq!(super::selected_imap_excerpt(wire.as_bytes(), wire.len() - "Withheld".len(), 8192), None);
+    }
+}
+
+#[test]
+fn partial_imap_excerpts_preserve_utf8_and_require_the_exact_unencoded_plain_root() {
+    let text = "abc💌def";
+    for (fields, yes) in [
+        ("Content-Type: text/plain; charset=utf-8", true),
+        ("Content-Type: text/plain; charset=utf-8; format=flowed", false),
+        ("Content-Type: text/html", false),
+        ("Content-Type: multipart/mixed; boundary=b", false),
+        ("Content-Type: text/plain; name=test.txt", false),
+        ("Content-Type: text/plain\r\nContent-Disposition: attachment", false),
+        ("Content-Transfer-Encoding: quoted-printable", false),
+    ] {
+        let msg = format!("{fields}\r\n\r\n{text}");
+        let start = msg.len() - text.len();
+        let frame = &msg.as_bytes()[..start + 6]; // 5 bytes of body plus one lookahead
+        assert_eq!(super::selected_imap_excerpt(frame, start, 5), yes.then(|| ("abc".into(), false)));
+        assert_eq!(super::selected_imap_excerpt(frame, start - 1, 5), None);
     }
 }

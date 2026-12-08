@@ -21,10 +21,11 @@ const IMAP_JOIN: &str = " LEFT JOIN main.imap_messages i ON i.id=m.id
     AND i.epoch=(SELECT active FROM main.remote WHERE id=?1) AND i.complete=1
     AND typeof(i.html)='integer' AND i.html IN (0,1)
     AND (i.text_start IS NULL OR (typeof(i.text_start)='integer' AND typeof(i.raw)='blob'
-         AND length(i.raw)<=8192 AND i.text_start BETWEEN 1 AND length(i.raw)+1))";
-const IMAP_FIELDS: &str = ",CASE WHEN i.text_start IS NOT NULL THEN -i.text_start
+         AND i.text_start BETWEEN 1 AND min(8193,length(i.raw)+1)
+         AND (i.html=0 OR length(i.raw)-i.text_start+1<=8192)))";
+const IMAP_FIELDS: &str = ",CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN -i.text_start ELSE 3 END
     WHEN typeof(i.decoded)='blob' THEN CASE WHEN length(i.decoded)<=8192 THEN i.html WHEN i.html=0 THEN 2 END END,
-    CASE WHEN i.text_start IS NOT NULL THEN i.raw WHEN typeof(i.decoded)='blob' AND length(i.decoded)<=8192 THEN i.decoded END";
+    CASE WHEN i.text_start IS NOT NULL THEN CASE WHEN length(i.raw)<=8192 THEN i.raw ELSE i.text_start END WHEN typeof(i.decoded)='blob' AND length(i.decoded)<=8192 THEN i.decoded END";
 const REPAIRED_JOIN: &str = " LEFT JOIN main.imap_repaired_bodies r ON r.id=i.id
     AND i.text_start IS NULL AND i.decoded IS NULL AND typeof(r.html)='integer' AND r.html IN (0,1) AND typeof(r.body)='blob'";
 const REPAIRED_FIELDS: &str = ",CASE WHEN length(r.body)<=8192 THEN r.html WHEN r.html=0 THEN 2 END,
@@ -62,10 +63,23 @@ impl Statement<'_> {
         let col = if projection == Projection::RepairedImap && unsafe { sqlite3_column_type(self.raw, 9) } == 5 { 11 } else { 9 };
         if unsafe { sqlite3_column_type(self.raw, col) } != 1 { return None; }
         let kind = unsafe { sqlite3_column_int64(self.raw, col) };
-        if projection != Projection::Maildir && kind < 0 {
-            // SQL limited this to a one-based index into at most 8192 octets.
-            let offset = usize::try_from(kind.checked_neg()?.checked_sub(1)?).ok()?;
-            let (text, html) = crate::sync::selected_imap_suffix(self.bytes(col + 1).ok()?, offset)?;
+        if projection != Projection::Maildir && (kind < 0 || kind == 3) {
+            // The header may occupy at most LIMIT bytes before the selected suffix.
+            let position = if kind < 0 { kind.checked_neg()? } else {
+                if unsafe { sqlite3_column_type(self.raw, col + 1) } != 1 { return None; }
+                unsafe { sqlite3_column_int64(self.raw, col + 1) }
+            };
+            let offset = usize::try_from(position.checked_sub(1)?).ok()?;
+            if offset > LIMIT { return None; }
+            let prefix;
+            let wire = if kind < 0 { self.bytes(col + 1).ok()? } else {
+                // Include one lookahead byte: an exact-fit body is complete,
+                // a truncated frame must use the plain-root-only path.
+                prefix = unsafe { crate::sync::preview_prefix(self._store.0, crate::sync::CachedBody::ImapWire,
+                    id, offset + LIMIT + 1) }.ok()?;
+                &prefix
+            };
+            let (text, html) = crate::sync::selected_imap_excerpt(wire, offset, LIMIT)?;
             return excerpt(&text, html);
         }
         let prefix;
@@ -74,9 +88,9 @@ impl Statement<'_> {
             2 => {
                 // The page statement is still on this row. Borrow its live DB
                 // handle to read only this prefix, even for a 1 MiB body.
-                use crate::sync::CachedText;
-                let source = if projection == Projection::Maildir { CachedText::Maildir }
-                    else if col == 11 { CachedText::ImapRepair } else { CachedText::ImapDecoded };
+                use crate::sync::CachedBody;
+                let source = if projection == Projection::Maildir { CachedBody::Maildir }
+                    else if col == 11 { CachedBody::ImapRepair } else { CachedBody::ImapDecoded };
                 prefix = unsafe { crate::sync::preview_prefix(self._store.0, source, id, LIMIT) }.ok()?;
                 &prefix
             }
