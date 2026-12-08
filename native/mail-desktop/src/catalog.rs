@@ -33,9 +33,12 @@ fn preferred_id(locale: &str) -> Option<String> {
     if matches!(lang.as_str(), "c" | "posix") {
         return Some("en".into());
     }
-    let mut script = modifier.to_ascii_lowercase();
+    // A POSIX keyword such as @collation=stroke does not select a writing system.
+    let mut script = if modifier.contains('=') { String::new() } else { modifier.to_ascii_lowercase() };
     let mut region = String::new();
+    let mut language_only = true;
     for part in parts.take_while(|part| part.len() != 1) {
+        language_only = false;
         if part.len() == 4 {
             script = part.to_ascii_lowercase();
         } else if part.len() == 2 {
@@ -44,6 +47,7 @@ fn preferred_id(locale: &str) -> Option<String> {
     }
     let id = match lang.as_str() {
         "zh" => match (script.as_str(), region.as_str()) {
+            ("", "") if language_only => "zh-CN",
             ("hant", _) | ("", "TW" | "HK" | "MO") => "zh-TW",
             ("hans", _) | ("", "CN" | "SG" | "MY") => "zh-CN",
             _ => return None,
@@ -74,6 +78,26 @@ mod tests {
         assert_eq!(ids, ["ta-IN", "ta", "de"]);
         assert_eq!(DraftLabel::Back.label(&ids), "பின்");
         assert_eq!(DraftLabel::Compose.label(&ids), "எழுது");
+    }
+
+    #[test]
+    fn neutral_chinese_keeps_the_system_language_on_inbox_and_compose() {
+        use smallthingz_native_ui::mail::{draft_labels::DraftLabel, pane_labels::PaneLabel};
+
+        for (locale, folder, compose) in [
+            ("zh", "文件夹", "撰写"),
+            ("zh.UTF-8@collation=pinyin", "文件夹", "撰写"),
+            ("zh-u-nu-hanidec", "文件夹", "撰写"),
+            ("zh_HK.UTF-8@collation=stroke", "信件匣", "新郵件"),
+            ("zh-Hant-CN", "信件匣", "新郵件"),
+            ("zh-Latn-CN", "Ordner", "Verfassen"),
+            ("zh-yue", "Ordner", "Verfassen"),
+        ] {
+            let mut ids = Vec::new();
+            for tag in [locale, "de", "en"] { append_preference(&mut ids, tag); }
+            let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+            assert_eq!((PaneLabel::Folders.label(&ids), DraftLabel::Compose.label(&ids)), (folder, compose), "{locale}");
+        }
     }
 
     #[test]
