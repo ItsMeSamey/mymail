@@ -1,4 +1,5 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
+use crate::store::{InboxAppearance, PreviewLines};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
@@ -8,12 +9,13 @@ use std::path::{Path, PathBuf};
 
 const KEY: &str = "pane-widths=";
 const ORDER: &str = "sender-above-subject=";
+const LINES: &str = "preview-lines=";
 const LIMIT: u64 = 16 * 1024;
 
 pub(super) struct PanePrefs {
     path: Option<PathBuf>,
     initial: (f32, f32),
-    sender_first: Cell<bool>,
+    appearance: Cell<InboxAppearance>,
 }
 
 impl PanePrefs {
@@ -37,21 +39,33 @@ impl PanePrefs {
         Self {
             path,
             initial: state.remembered_widths(),
-            sender_first: Cell::new(order(&data).unwrap_or(false)),
+            appearance: Cell::new(InboxAppearance {
+                sender_first: setting(&data, ORDER).unwrap_or(false),
+                preview_lines: setting(&data, LINES).and_then(PreviewLines::new).unwrap_or_default(),
+            }),
         }
     }
 
-    pub(super) fn sender_first(&self) -> bool { self.sender_first.get() }
+    pub(super) fn appearance(&self) -> InboxAppearance { self.appearance.get() }
 
     pub(super) fn set_sender_first(&self, value: bool) -> io::Result<()> {
+        self.set_key(ORDER, if value { "true" } else { "false" })?;
+        self.appearance.set(InboxAppearance { sender_first: value, ..self.appearance() });
+        Ok(())
+    }
+
+    pub(super) fn set_preview_lines(&self, value: PreviewLines) -> io::Result<()> {
+        self.set_key(LINES, &value.get().to_string())?;
+        self.appearance.set(InboxAppearance { preview_lines: value, ..self.appearance() });
+        Ok(())
+    }
+
+    fn set_key(&self, key: &str, value: &str) -> io::Result<()> {
         let path = self.path.as_deref().ok_or_else(|| io::Error::other("no presentation settings directory"))?;
         let _guard = lock_parent(path)?;
         let original = read(path)?;
-        if order(&original) != Some(value) {
-            write_key(path, &original, ORDER, if value { "true" } else { "false" })?;
-        }
-        self.sender_first.set(value);
-        Ok(())
+        if original.lines().rev().find_map(|line| line.strip_prefix(key)) == Some(value) { return Ok(()); }
+        write_key(path, &original, key, value)
     }
 
     pub(super) fn close(&self, state: &PaneState) -> io::Result<()> {
@@ -72,8 +86,8 @@ impl PanePrefs {
     }
 }
 
-fn order(data: &str) -> Option<bool> {
-    data.lines().rev().find_map(|line| line.strip_prefix(ORDER)?.parse().ok())
+fn setting<T: std::str::FromStr>(data: &str, key: &str) -> Option<T> {
+    data.lines().rev().find_map(|line| line.strip_prefix(key)?.parse().ok())
 }
 
 // The conf inode changes at rename. Lock the stable per-user settings directory
@@ -172,6 +186,37 @@ mod tests {
     }
 
     #[test]
+    fn preview_limits_persist_independently_of_widths_and_order() {
+        use crate::tests::Fixture;
+        let fixture = Fixture::new();
+        let path = fixture.path().with_file_name("presentation.conf");
+        let mut state = PaneState::default();
+        for raw in ["7", "-1", "999", "bad"] {
+            fs::write(&path, format!("{ORDER}true\n{LINES}{raw}\n{KEY}160 350\nother=keep\n")).unwrap();
+            let prefs = PanePrefs::load(&mut state, Some(path.clone()));
+            assert_eq!(prefs.appearance().preview_lines.get(), 2);
+            assert!(prefs.appearance().sender_first);
+        }
+        let prefs = PanePrefs::load(&mut state, Some(path.clone()));
+        for n in 0..=6 {
+            prefs.set_preview_lines(PreviewLines::new(n).unwrap()).unwrap();
+            let fresh = PanePrefs::load(&mut state, Some(path.clone()));
+            assert_eq!(fresh.appearance(), prefs.appearance());
+            assert_eq!(state.remembered_widths(), (160., 350.));
+        }
+        let other = lock_parent(&path).unwrap();
+        let bytes = fs::read(&path).unwrap();
+        assert_eq!(prefs.set_preview_lines(PreviewLines::new(1).unwrap()).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert_eq!(fs::read(&path).unwrap(), bytes);
+        assert_eq!(prefs.appearance().preview_lines.get(), 6);
+        drop(other);
+        prefs.set_sender_first(false).unwrap();
+        state.restore_widths(165., 348.);
+        prefs.close(&state).unwrap();
+        assert_eq!(read(&path).unwrap(), "other=keep\npreview-lines=6\nsender-above-subject=false\npane-widths=165 348\n");
+    }
+
+    #[test]
     fn close_only_writes_changed_widths_and_retains_other_settings() {
         let dir = std::env::temp_dir().join(format!(
             "mail-pane-test-{}-{}",
@@ -186,14 +231,14 @@ mod tests {
         let prefs = PanePrefs::load(&mut state, Some(path.clone()));
         prefs.close(&state).unwrap();
         assert!(!dir.exists());
-        assert!(!prefs.sender_first());
+        assert!(!prefs.appearance().sender_first);
         prefs.set_sender_first(true).unwrap();
         state.restore_widths(125.5, 350.);
         prefs.close(&state).unwrap();
         let mut reopened = PaneState::default();
         let prefs = PanePrefs::load(&mut reopened, Some(path.clone()));
         assert_eq!(reopened.remembered_widths(), (125.5, 350.));
-        assert!(prefs.sender_first());
+        assert!(prefs.appearance().sender_first);
         fs::write(&path, "pane-widths=125.5 350\n# retained\nother=true\nsender-above-subject=true").unwrap();
         reopened.restore_widths(143., 351.);
         prefs.close(&reopened).unwrap();
@@ -207,7 +252,7 @@ mod tests {
         assert_eq!(prefs.close(&reopened).unwrap_err().kind(), io::ErrorKind::WouldBlock);
         assert_eq!(prefs.set_sender_first(false).unwrap_err().kind(), io::ErrorKind::WouldBlock);
         assert_eq!(read(&path).unwrap(), before);
-        assert!(prefs.sender_first());
+        assert!(prefs.appearance().sender_first);
         drop(other);
         prefs.set_sender_first(false).unwrap();
         assert_eq!(read(&path).unwrap(), "# retained\nother=true\npane-widths=143 351\nsender-above-subject=false\n");
@@ -215,7 +260,7 @@ mod tests {
         assert_eq!(read(&path).unwrap(), "# retained\nother=true\nsender-above-subject=false\npane-widths=160 400\n");
         fs::write(&path, vec![0; LIMIT as usize + 1]).unwrap();
         assert!(prefs.set_sender_first(true).is_err());
-        assert!(!prefs.sender_first());
+        assert!(!prefs.appearance().sender_first);
         assert_eq!(fs::metadata(&path).unwrap().len(), LIMIT + 1);
         fs::remove_dir_all(dir).unwrap();
     }

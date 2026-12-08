@@ -46,6 +46,28 @@ impl RowStatus {
     }
 }
 
+/// Stock Inbox preview-lines choices. Zero hides the excerpt, not the secondary lead.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct PreviewLines(u8);
+
+impl PreviewLines {
+    pub(crate) const fn new(lines: u8) -> Option<Self> {
+        if lines <= 6 { Some(Self(lines)) } else { None }
+    }
+
+    pub(crate) const fn get(self) -> u8 { self.0 }
+}
+
+impl Default for PreviewLines {
+    fn default() -> Self { Self(2) }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct InboxAppearance {
+    pub(crate) sender_first: bool,
+    pub(crate) preview_lines: PreviewLines,
+}
+
 pub(crate) struct InboxPresentation<'a> {
     pub(crate) subject: Cow<'a, str>,
     pub(crate) sender: Cow<'a, str>,
@@ -104,13 +126,14 @@ impl MessageRow {
         if self.1.is_empty() { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) }
     }
 
+    #[cfg(test)]
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, unknown: &'a str, selected: bool) -> InboxPresentation<'a> {
-        self.inbox_presentation_ordered(no_subject, to, unknown, "", selected, false)
+        self.inbox_presentation_with(no_subject, to, unknown, "", selected, InboxAppearance::default())
     }
 
-    pub(crate) fn inbox_presentation_ordered<'a>(
+    pub(crate) fn inbox_presentation_with<'a>(
         &'a self, no_subject: &'a str, to: &str, unknown_recipient: &'a str, unknown_sender: &'a str,
-        selected: bool, sender_first: bool,
+        selected: bool, appearance: InboxAppearance,
     ) -> InboxPresentation<'a> {
         let meta = &self.2;
         // Both hosts paint and announce the same correspondent. The reader keeps its From tuple.
@@ -127,9 +150,8 @@ impl MessageRow {
         if meta.has_attachments { flags |= sdk::ATTACHMENTS; }
         if !self.1.is_empty() { flags |= sdk::HAS_SUBJECT; }
         if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
-        if sender_first { flags |= sdk::SENDER_FIRST; }
-        // Mail's default two preview lines are independent of which field heads the row.
-        let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, 2);
+        if appearance.sender_first { flags |= sdk::SENDER_FIRST; }
+        let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, i32::from(appearance.preview_lines.get()));
         let plan = projection as u32;
         let append = plan & sdk::APPEND_EXCERPT != 0;
         let sender = if plan & sdk::SENDER_TITLE != 0 && sender.is_empty() && meta.recipients.is_none() {
@@ -277,8 +299,8 @@ mod tests {
             });
             for selected in [false, true] {
                 let old = row.inbox_presentation("(no subject)", "To:", "<Unknown Recipient>", selected);
-                let order = |first| row.inbox_presentation_ordered("(no subject)", "To:", "<Unknown Recipient>",
-                    "<Unknown Sender>", selected, first);
+                let order = |sender_first| row.inbox_presentation_with("(no subject)", "To:", "<Unknown Recipient>",
+                    "<Unknown Sender>", selected, InboxAppearance { sender_first, ..Default::default() });
                 let unchanged = order(false);
                 assert_eq!((unchanged.headline(), unchanged.summary_lead(), unchanged.spoken_summary(), unchanged.plan),
                     (old.subject.as_ref(), old.sender.as_ref(), old.spoken_summary(), old.plan));
@@ -287,6 +309,37 @@ mod tests {
                 assert_eq!((view.headline(), view.summary_lead(), view.spoken_summary()), (title, lead, spoken));
                 assert_eq!((view.separator, view.excerpt), (if preview.is_empty() { "" } else { " – " }, preview));
                 assert_eq!(view.lines, old.lines);
+            }
+        }
+    }
+
+    #[test]
+    fn preview_line_choices_gate_only_the_excerpt_and_keep_the_full_spoken_secondary_lead() {
+        assert_eq!(InboxAppearance::default(), InboxAppearance { sender_first: false, preview_lines: PreviewLines(2) });
+        assert!((7..=u8::MAX).all(|n| PreviewLines::new(n).is_none()));
+        let long = "تفاصيل 📨 ".repeat(80);
+        for (sender, subject, excerpt) in [("", "", long.trim()), ("ريم", "Topic", "")] {
+            let row = MessageRow(9, subject.into(), RowMeta {
+                sender: sender.into(), preview: excerpt.into(), read: Some(false), starred: Some(true),
+                has_attachments: true, status: RowStatus::Both, ..Default::default()
+            });
+            for sender_first in [false, true] {
+                let project = |n| row.inbox_presentation_with("بلا موضوع", "إلى:", "<مستلم مجهول>", "<مرسل مجهول>", true,
+                    InboxAppearance { sender_first, preview_lines: PreviewLines::new(n).unwrap() });
+                let full = project(6);
+                let expected_lead = if sender_first { full.subject.as_ref() } else { sender };
+                assert_eq!(full.summary_lead(), expected_lead);
+                for n in 0..=6 {
+                    let view = project(n);
+                    let visible = n != 0 && !excerpt.is_empty();
+                    assert_eq!(view.lines, i32::from(n.max(1)));
+                    assert_eq!(view.plan & !sdk::APPEND_EXCERPT, full.plan & !sdk::APPEND_EXCERPT);
+                    assert_eq!(view.plan & sdk::APPEND_EXCERPT != 0, visible);
+                    assert_eq!(view.excerpt, if visible { excerpt } else { "" });
+                    assert_eq!(view.separator, if visible && !expected_lead.is_empty() { " – " } else { "" });
+                    assert_eq!(view.headline(), full.headline());
+                    assert_eq!(view.spoken_summary(), (expected_lead, view.excerpt));
+                }
             }
         }
     }

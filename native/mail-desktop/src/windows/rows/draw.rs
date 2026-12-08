@@ -533,8 +533,9 @@ mod tests {
     #[test]
     fn native_height_limit_at_large_text_sizes_only_draws_complete_summary_lines() {
         let area = Rect { left: 0, top: 0, right: 600, bottom: 255 };
-        for (font_height, lines) in [(84, 2), (100, 1), (160, 0)] {
-            let b = boxes(area, 192, font_height, false, 2, 0, FILLED_STAR | ATTACHMENT);
+        for (requested, font_height, lines) in [(2,84,2), (2,100,1), (2,160,0),
+            (6,32,6), (6,42,5), (6,84,2), (6,160,0)] {
+            let b = boxes(area, 192, font_height, false, requested, 0, FILLED_STAR | ATTACHMENT);
             assert_eq!(b.subject.bottom - b.subject.top, font_height);
             assert_eq!(b.summary.map_or(0, |r| r.bottom - r.top), lines * font_height);
         }

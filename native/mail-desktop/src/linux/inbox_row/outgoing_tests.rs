@@ -52,7 +52,7 @@ fn sent_rows_show_or_announce_to_and_unknown_but_open_the_original_from() {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(label)).to_str().unwrap(), expected);
             let description = || CStr::from_ptr(atk_object_get_description(gtk_widget_get_accessible(row))).to_str().unwrap();
             for now in [3, 86_403] {
-                refresh_dates(window.feed, &window.app.borrow().messages, &Dates::at(now), false);
+                refresh_dates(window.feed, &window.app.borrow().messages, &Dates::at(now), Default::default());
                 assert!(description().contains(expected));
                 assert!(!description().contains("Author") && !description().contains("private@example.invalid"));
             }

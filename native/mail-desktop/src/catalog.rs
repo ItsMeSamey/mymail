@@ -12,7 +12,7 @@ mod stock {
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
-    ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender,
+    ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
 }
 
 impl StockLabel {
@@ -156,6 +156,14 @@ mod tests {
         ] {
             assert_eq!((SenderAboveSubject.label(ids), UnknownSender.label(ids)), (option, missing));
         }
+    }
+
+    #[test]
+    fn preview_lines_uses_the_stock_preference_caption() {
+        use super::StockLabel::PreviewLines;
+        assert_eq!(PreviewLines.label(&["missing", "fr"]), "Lignes dʼaperçu");
+        assert_eq!(PreviewLines.label(&["he", "fr"]), "קווי תצוגה מקדימה");
+        assert_eq!(PreviewLines.label(&[]), "Preview lines");
     }
 
     #[test]

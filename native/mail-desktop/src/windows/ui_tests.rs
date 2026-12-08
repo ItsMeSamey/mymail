@@ -25,7 +25,6 @@ extern "system" {
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
     fn GetSubMenu(menu: isize, position: i32) -> isize;
     fn GetMenuState(menu: isize, id: u32, flags: u32) -> u32;
-    fn GetMenuItemCount(menu: isize) -> i32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
     fn PostMessageW(window: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
@@ -1473,6 +1472,112 @@ fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
         let rows = reopened.slot.rows.borrow();
         assert_eq!(String::from_utf16(rows.paint_row(0).headline).unwrap(), "R&D");
         assert_eq!(String::from_utf16(rows.paint_row(0).summary).unwrap(), "New on disk – Milestone");
+    }
+}
+
+#[test]
+fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused_choice() {
+    use super::{locale::{menu_caption, Catalogs}, view::{PREVIEW_0, PREVIEW_MENU, SENDER_FIRST}};
+    use crate::{catalog::StockLabel, store::{InboxAppearance, PreviewLines}};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        UPDATE messages SET sender_list='crew@example.invalid;'||char(1)||'Crew',
+            preview=replace(hex(zeroblob(32)), '00', 'Extended preview '), preview_type='text' WHERE id=10;
+        WITH RECURSIVE ids(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM ids WHERE i<170)
+            INSERT INTO messages(id,folder_id,deleted,empty,date) SELECT i,1,0,0,1000 FROM ids;");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let feed = w.item(FEED);
+        let menu_text = |menu, id| {
+            let mut text = [0; 256];
+            let n = GetMenuStringW(menu, id, text.as_mut_ptr(), 256, 0);
+            assert!(n > 0);
+            String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        let radio = |hwnd, lines: u8| {
+            let settings = GetSubMenu(GetMenu(hwnd), 1);
+            let preview = (0..GetMenuItemCount(settings)).map(|i| GetSubMenu(settings, i))
+                .find(|&m| m != 0 && GetMenuState(m, u32::from(PREVIEW_0), 0) != u32::MAX).unwrap();
+            assert_eq!(GetMenuItemCount(preview), 7);
+            for digit in 0u8..=6 {
+                let id = u32::from(PREVIEW_0) + u32::from(digit);
+                let state = GetMenuState(preview, id, 0);
+                assert_ne!(state, u32::MAX);
+                assert_eq!(state & 8 != 0, digit == lines);
+                assert_eq!(menu_text(preview, id), digit.to_string());
+            }
+        };
+        radio(root, 2); // fresh per-thread registry
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        SendMessageW(w.item(BACK), 0x00f5, 0, 0);
+        assert!(w.visible(FEED));
+        let key = w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!(key.id, 10);
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 27, 0);
+        SendMessageW(feed, LB_SETTOPINDEX, 23, 0);
+        SendMessageW(root, WM_COMMAND, usize::from(SENDER_FIRST), 0);
+        let settings = GetSubMenu(GetMenu(root), 1);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        assert_eq!(menu_text(settings, u32::from(PREVIEW_MENU)), menu_caption(StockLabel::PreviewLines.label(&["fr"]), 'p'));
+        let native_height = || SendMessageW(feed, 0x01a1, 0, 0); // LB_GETITEMHEIGHT
+        let mut short = 0;
+        for lines in [0u8, 6] {
+            SendMessageW(root, WM_COMMAND, usize::from(PREVIEW_0) + usize::from(lines), 0);
+            radio(root, lines);
+            let appearance = w.slot.rows.borrow().appearance;
+            assert!(appearance.sender_first);
+            assert_eq!(super::prefs::preview_lines().get(), lines);
+            if lines == 6 {
+                // Inject only the failed write; use the actual transactional rebind,
+                // restoring the previous taller rows and cursor before returning.
+                let mut view = w.slot.view.borrow_mut();
+                let v = view.as_mut().unwrap();
+                v.change_appearance(InboxAppearance { preview_lines: PreviewLines::new(0).unwrap(), ..appearance },
+                    || Err("Fixture registry write refused".into()));
+                assert_eq!(v.take_error().as_deref(), Some("Fixture registry write refused"));
+                radio(root, 6);
+            }
+            let rows = w.slot.rows.borrow();
+            let paint = rows.paint_row(0);
+            assert_eq!(paint.lines, i32::from(lines.max(1)));
+            assert_eq!(String::from_utf16(paint.headline).unwrap(), "Crew");
+            let summary = String::from_utf16(paint.summary).unwrap();
+            let n = SendMessageW(feed, 0x18a, 0, 0); // LB_GETTEXTLEN
+            assert!((1..2048).contains(&n));
+            let mut text = vec![0; n as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, 0, text.as_mut_ptr() as isize), n);
+            let name = String::from_utf16(&text[..n as usize]).unwrap();
+            assert!(name.starts_with("Crew, Fixture subject, "));
+            if lines == 0 {
+                assert_eq!(summary, "Fixture subject"); // only the excerpt is hidden
+                assert!(!name.contains("Extended preview"));
+                short = native_height();
+            } else {
+                assert!(summary.starts_with("Fixture subject – Extended preview Extended preview"));
+                assert!(name.contains("Extended preview Extended preview"));
+                let tall = native_height();
+                assert!(short > 0 && tall <= 255 && (tall > short || short == 255));
+            }
+            assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 27);
+            assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 23);
+            assert_eq!(GetFocus(), feed);
+            assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(), Some(key));
+            assert!(w.text(READER).contains("Fixture body."));
+        }
+        drop(w);
+        let reopened = Window::new(App::open(&f.path()));
+        radio(reopened.hwnd, 6);
+        assert!(reopened.slot.rows.borrow().appearance.sender_first);
+        assert_eq!(reopened.slot.rows.borrow().paint_row(0).lines, 6);
     }
 }
 

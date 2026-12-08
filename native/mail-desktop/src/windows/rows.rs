@@ -6,7 +6,7 @@ mod draw;
 pub(super) use draw::paint_icon_path;
 
 use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};
-use crate::store::{InboxPresentation, MessageRow};
+use crate::store::{InboxAppearance, InboxPresentation, MessageRow};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use std::ptr;
 
@@ -45,7 +45,7 @@ pub(super) struct Rows {
     to_label: &'static str,
     unknown_recipient: &'static str,
     unknown_sender: &'static str,
-    pub(super) sender_first: bool,
+    pub(super) appearance: InboxAppearance,
 }
 struct StateLabels([&'static str; 3]);
 impl Default for StateLabels {
@@ -141,8 +141,8 @@ impl Rows {
         self.unknown_sender = labels.unknown_sender;
     }
     fn presentation<'a>(&self, row: &'a MessageRow) -> InboxPresentation<'a> {
-        row.inbox_presentation_ordered(self.no_subject_label, self.to_label, self.unknown_recipient,
-            self.unknown_sender, false, self.sender_first)
+        row.inbox_presentation_with(self.no_subject_label, self.to_label, self.unknown_recipient,
+            self.unknown_sender, false, self.appearance)
     }
     pub(super) fn font_changed(&mut self, list: Hwnd) {
         self.painter

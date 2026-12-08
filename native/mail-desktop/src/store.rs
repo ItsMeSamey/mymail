@@ -38,7 +38,7 @@ mod status_tests;
 mod store_reply;
 #[path = "row_meta.rs"]
 mod row_meta;
-pub(crate) use row_meta::{show_name, InboxPresentation, RowStatus};
+pub(crate) use row_meta::{show_name, InboxAppearance, InboxPresentation, PreviewLines, RowStatus};
 pub use row_meta::RowMeta;
 
 type Handle = *mut c_void;

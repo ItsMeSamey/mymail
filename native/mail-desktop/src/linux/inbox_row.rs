@@ -1,6 +1,6 @@
 //! Project stored message metadata through the shared InboxRow contract.
 use super::{captions::caption, gtk::*};
-use crate::{catalog::StockLabel, store::{InboxPresentation, MessageRow}};
+use crate::{catalog::StockLabel, store::{InboxAppearance, InboxPresentation, MessageRow}};
 use smallthingz_native_ui::mail::inbox_row as sdk;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
@@ -73,7 +73,7 @@ unsafe fn pack_date(item: Widget, line: Widget, millis: i64, unread: bool, dates
     }
 }
 
-pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates: &Dates, sender_first: bool) {
+pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates: &Dates, appearance: InboxAppearance) {
     for (index, message) in messages.iter().enumerate() {
         let Some(ms) = message.2.timestamp_ms else { continue };
         let row = gtk_list_box_get_row_at_index(feed, index as i32);
@@ -84,7 +84,7 @@ pub(super) unsafe fn refresh_dates(feed: Widget, messages: &[MessageRow], dates:
             if CStr::from_ptr(gtk_label_get_text(label)) != text {
                 gtk_label_set_text(label, text.as_ptr());
                 gtk_widget_set_visible(label, i32::from(!text.to_bytes().is_empty()));
-                describe(row, message, &presentation(message, false, sender_first));
+                describe(row, message, &presentation(message, false, appearance));
             }
         };
         if dates.with(ms, &update).is_none() { update(c""); }
@@ -125,14 +125,14 @@ unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation
     accessible_description(item, &cstring(&description));
 }
 
-fn presentation(row: &MessageRow, selected: bool, sender_first: bool) -> InboxPresentation<'_> {
+fn presentation(row: &MessageRow, selected: bool, appearance: InboxAppearance) -> InboxPresentation<'_> {
     static LABELS: OnceLock<(&str, &str, &str, &str)> = OnceLock::new();
     let &(subject, to, unknown_recipient, unknown_sender) = LABELS.get_or_init(|| {
         let ids = super::captions::catalogs();
         (super::captions::no_subject(), StockLabel::MessageTo.label(ids),
             StockLabel::UnknownRecipient.label(ids), StockLabel::UnknownSender.label(ids))
     });
-    row.inbox_presentation_ordered(subject, to, unknown_recipient, unknown_sender, selected, sender_first)
+    row.inbox_presentation_with(subject, to, unknown_recipient, unknown_sender, selected, appearance)
 }
 
 unsafe fn bind_text(item: Widget, content: Widget, title: Widget, row: &MessageRow, view: &InboxPresentation<'_>) {
@@ -175,7 +175,7 @@ impl ScrollAnchor {
     }
 }
 
-pub(super) unsafe fn reorder(feed: Widget, messages: &[MessageRow], open: Option<i64>, sender_first: bool) {
+pub(super) unsafe fn reproject(feed: Widget, messages: &[MessageRow], open: Option<i64>, appearance: InboxAppearance) {
     for (index, msg) in messages.iter().enumerate() {
         let item = gtk_list_box_get_row_at_index(feed, index as i32);
         if item.is_null() { continue; }
@@ -185,13 +185,13 @@ pub(super) unsafe fn reorder(feed: Widget, messages: &[MessageRow], open: Option
             gtk_widget_destroy(band);
         }
         let title = g_object_get_data(item, TITLE.as_ptr());
-        bind_text(item, gtk_bin_get_child(item), title, msg, &presentation(msg, open == Some(msg.0), sender_first));
+        bind_text(item, gtk_bin_get_child(item), title, msg, &presentation(msg, open == Some(msg.0), appearance));
     }
 }
 
-pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates, sender_first: bool) -> Widget {
+pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates, appearance: InboxAppearance) -> Widget {
     let meta = &row.2;
-    let presented = presentation(row, selected, sender_first);
+    let presented = presentation(row, selected, appearance);
     let unread = presented.plan & sdk::BOLD != 0;
     unsafe {
         let item = gtk_list_box_row_new(); // GTK supplies the native ATK list-item role and selection.
@@ -369,7 +369,7 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         let seconds = ms.div_euclid(1000);
         for now in [seconds, seconds + 86_400] {
             let dates = Dates::at(now);
-            refresh_dates(feed, &app.messages, &dates, false);
+            refresh_dates(feed, &app.messages, &dates, InboxAppearance::default());
             let expected = dates.with(ms, CStr::to_owned).unwrap();
             assert_eq!(CStr::from_ptr(gtk_label_get_text(date)), expected.as_c_str());
             let info = atk_object_get_description(gtk_widget_get_accessible(before));

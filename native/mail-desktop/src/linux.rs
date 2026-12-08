@@ -53,7 +53,7 @@ struct Window {
     link_hit: reader_link_hit::Hit,
     drafts: drafts::Controls,
     prefs: pane_prefs::PanePrefs,
-    sender_order: Widget,
+    inbox_settings: service_ui::InboxControls,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
     account: account::Controls,
@@ -125,14 +125,7 @@ impl Window {
             let drafts = drafts::Controls::new(root, bar, account_ref.clone());
             let mut panes = PaneState::default();
             let prefs = pane_prefs::PanePrefs::prime(&mut panes);
-            let text = cstring(crate::catalog::StockLabel::SenderAboveSubject.label(captions::catalogs()));
-            let sender_order = gtk_check_button_new_with_label(text.as_ptr());
-            let order_label = gtk_bin_get_child(sender_order);
-            gtk_label_set_line_wrap(order_label, 1);
-            gtk_label_set_line_wrap_mode(order_label, 2);
-            gtk_label_set_max_width_chars(order_label, 32);
-            gtk_toggle_button_set_active(sender_order, i32::from(prefs.sender_first()));
-            let settings = service_ui::button(root, account_ref, sender_order);
+            let (settings, inbox_settings) = service_ui::button(root, account_ref, prefs.appearance());
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
@@ -191,7 +184,7 @@ impl Window {
                 link_hit: Default::default(),
                 drafts,
                 prefs,
-                sender_order,
+                inbox_settings,
                 async_reader,
                 inline_cids: Default::default(),
                 account,
@@ -254,7 +247,7 @@ impl Window {
         gtk_label_select_region(self.title, 0, 0);
     }
     unsafe fn refresh_dates(&self) {
-        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now(), self.prefs.sender_first());
+        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now(), self.prefs.appearance());
     }
     unsafe fn refresh_loaded(&self) -> crate::FeedChange {
         self.refresh_using(|a| Ok::<_, std::convert::Infallible>(a.reload_comparing_rows(true))).unwrap()
@@ -384,7 +377,7 @@ impl Window {
                 let dates = inbox_row::Dates::now();
                 for message in &a.messages {
                     let active = Some(message.0) == a.message_id;
-                    let row = inbox_row::new(message, active, &dates, self.prefs.sender_first());
+                    let row = inbox_row::new(message, active, &dates, self.prefs.appearance());
                     gtk_list_box_insert(self.feed, row, -1);
                     if active { open = row; }
                     if Some(message.0) == highlight { selected = row; }
@@ -658,17 +651,29 @@ unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
 }
 // Only the list projection changes; leave the selected/open row, reader,
 // scroll adjustment and all account/service work attached to their original objects.
-unsafe extern "C" fn sender_order_changed(button: Widget, data: Widget) {
+unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
     let s = &*data.cast::<Window>();
-    let value = gtk_toggle_button_get_active(button) != 0;
-    let previous = s.prefs.sender_first();
-    if value == previous { return; }
-    if s.publishing.get() || s.app.try_borrow_mut().is_err() {
-        gtk_toggle_button_set_active(button, i32::from(previous));
-        return;
-    }
-    if let Err(e) = s.prefs.set_sender_first(value) {
-        gtk_toggle_button_set_active(button, i32::from(previous));
+    let previous = s.prefs.appearance();
+    let blocked = s.publishing.get() || s.app.try_borrow_mut().is_err();
+    let result = if control == s.inbox_settings.sender_order {
+        let value = gtk_toggle_button_get_active(control) != 0;
+        if value == previous.sender_first { return; }
+        let result = (!blocked).then(|| s.prefs.set_sender_first(value));
+        if !matches!(result, Some(Ok(()))) {
+            gtk_toggle_button_set_active(control, i32::from(previous.sender_first));
+        }
+        result
+    } else {
+        let value = u8::try_from(gtk_combo_box_get_active(control)).ok().and_then(crate::store::PreviewLines::new);
+        if value == Some(previous.preview_lines) { return; }
+        let result = value.filter(|_| !blocked).map(|v| s.prefs.set_preview_lines(v));
+        if !matches!(result, Some(Ok(()))) {
+            gtk_combo_box_set_active(control, i32::from(previous.preview_lines.get()));
+        }
+        result
+    };
+    let Some(result) = result else { return };
+    if let Err(e) = result {
         s.set_notice(&format!("Could not save presentation setting: {e}"));
         return;
     }
@@ -676,7 +681,7 @@ unsafe extern "C" fn sender_order_changed(button: Widget, data: Widget) {
     let anchor = inbox_row::ScrollAnchor::capture(s.feed);
     {
         let app = s.app.borrow();
-        inbox_row::reorder(s.feed, &app.messages, app.message_id, value);
+        inbox_row::reproject(s.feed, &app.messages, app.message_id, s.prefs.appearance());
     }
     if let Some(anchor) = anchor { anchor.restore(s.feed); }
     s.publishing.set(false);
@@ -824,7 +829,8 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         state.drafts.connect();
         connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
-        connect(state.sender_order, c"toggled", sender_order_changed as *const (), data);
+        connect(state.inbox_settings.sender_order, c"toggled", appearance_changed as *const (), data);
+        connect(state.inbox_settings.preview_lines, c"changed", appearance_changed as *const (), data);
         let [newer, older] = state.pager.buttons();
         connect(newer, c"clicked", turn_page::<false> as *const (), data);
         connect(older, c"clicked", turn_page::<true> as *const (), data);

@@ -25,8 +25,6 @@ unsafe extern "C" {
     fn g_object_unref(object: Widget);
     #[cfg(test)]
     fn gtk_button_clicked(button: Widget);
-    fn gtk_combo_box_text_new() -> Widget;
-    fn gtk_combo_box_text_append_text(combo: Widget, text: *const c_char);
     fn gtk_combo_box_text_remove_all(combo: Widget);
     fn gtk_widget_set_size_request(widget: Widget, width: i32, height: i32);
     fn gtk_cell_layout_get_cells(layout: Widget) -> *mut ListNode;
@@ -50,7 +48,6 @@ unsafe extern "C" {
     fn gtk_text_view_set_accepts_tab(view: Widget, accepts: i32);
     fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
     fn gtk_label_new_with_mnemonic(text: *const c_char) -> Widget;
-    fn gtk_label_set_mnemonic_widget(label: Widget, target: Widget);
     fn gtk_flow_box_new() -> Widget;
     fn gtk_flow_box_set_selection_mode(flow: Widget, mode: i32);
     fn gtk_flow_box_set_min_children_per_line(flow: Widget, count: u32);

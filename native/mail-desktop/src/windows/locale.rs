@@ -26,6 +26,7 @@ pub(super) struct Catalogs {
     pub(super) unknown_recipient: &'static str,
     pub(super) unknown_sender: &'static str,
     pub(super) sender_above_subject: &'static str,
+    pub(super) preview_lines: &'static str,
     pub(super) reply: &'static str,
 }
 
@@ -121,6 +122,7 @@ impl Catalogs {
             unknown_recipient: crate::catalog::StockLabel::UnknownRecipient.label(ids),
             unknown_sender: crate::catalog::StockLabel::UnknownSender.label(ids),
             sender_above_subject: crate::catalog::StockLabel::SenderAboveSubject.label(ids),
+            preview_lines: crate::catalog::StockLabel::PreviewLines.label(ids),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }

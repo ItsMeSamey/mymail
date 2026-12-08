@@ -112,7 +112,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
                 starred: Some(i == 0), has_attachments: i != 1,
                 status: [RowStatus::Answered, RowStatus::Forwarded, RowStatus::Both][i], ..Default::default()
             });
-            let item = super::new(&row, false, &dates, false);
+            let item = super::new(&row, false, &dates, Default::default());
             let headline = children(gtk_bin_get_child(item))[0];
             gtk_widget_set_direction(headline, if i == 2 { 2 } else { 1 }); // RTL / LTR
             let group = children(headline)[0];
@@ -121,9 +121,9 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             gtk_list_box_insert(list, item, -1);
         }
         let star_only = MessageRow(3, "Saved".into(), RowMeta { starred: Some(true), ..Default::default() });
-        gtk_list_box_insert(list, super::new(&star_only, false, &dates, false), -1);
+        gtk_list_box_insert(list, super::new(&star_only, false, &dates, Default::default()), -1);
         let excerpt_only = MessageRow(4, "Plans".into(), RowMeta { preview: excerpt.into(), ..Default::default() });
-        gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates, false), -1);
+        gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates, Default::default()), -1);
         gtk_widget_show_all(root);
         let mut masks: Vec<[u32; 20]> = Vec::new();
         for i in 0..5 {

@@ -2,7 +2,7 @@ use super::{
     api::*, body, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::{App, FolderChoiceState};
+use crate::{App, FolderChoiceState, store::{InboxAppearance, PreviewLines}};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -37,6 +37,9 @@ pub(super) const NEW_DRAFT: u16 = 118;
 const LOCAL_DRAFTS: u16 = 119;
 const STORAGE:u16=231;
 pub(super) const SENDER_FIRST: u16 = 232;
+pub(super) const PREVIEW_MENU: u16 = 233;
+pub(super) const PREVIEW_0: u16 = 234;
+const PREVIEW_6: u16 = PREVIEW_0 + 6;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -91,6 +94,7 @@ pub(super) struct View {
     painted_header: Option<Option<crate::reader_load::ReadRequest>>,
     status: Hwnd,
     menu: isize,
+    preview_menu: isize,
     mail: isize,
     font: MessageFont,
     labels: Catalogs,
@@ -203,6 +207,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
+        (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
         (
             menu,
             SERVICE as u32,
@@ -222,7 +227,12 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
     DrawMenuBar(window);
 }
 
-unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String> {
+unsafe fn check_preview(menu: isize, lines: PreviewLines) {
+    CheckMenuRadioItem(menu, u32::from(PREVIEW_0), u32::from(PREVIEW_6),
+        u32::from(PREVIEW_0) + u32::from(lines.get()), 0); // MF_BYCOMMAND
+}
+
+unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize), String> {
     let bar = CreateMenu();
     if bar == 0 {
         return Err(last_error("Create menu bar"));
@@ -261,10 +271,20 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
                 (SENDER_FIRST, &super::locale::menu_caption(labels.sender_above_subject, 'a')),
             ],
         )?;
+        let digits = ["0", "1", "2", "3", "4", "5", "6"];
+        let choices: [_; 7] = std::array::from_fn(|i| (PREVIEW_0 + i as u16, digits[i]));
+        let position = GetMenuItemCount(settings);
+        let preview = sub_menu(settings, &super::locale::menu_caption(labels.preview_lines, 'p'), &choices)?;
+        // Give the attached submenu a stable identity for caption-only locale changes.
+        let id = MenuItem { size: std::mem::size_of::<MenuItem>() as u32,
+            mask: 0x2, id: u32::from(PREVIEW_MENU), ..Default::default() };
+        if position < 0 || SetMenuItemInfoW(settings, position as u32, 1, &id) == 0 {
+            return Err(last_error("Identify preview menu"));
+        }
         if SetMenu(root, bar) == 0 {
             return Err(last_error("Attach menu bar"));
         }
-        Ok((mail, settings))
+        Ok((mail, settings, preview))
     })();
     if result.is_err() {
         DestroyMenu(bar);
@@ -328,10 +348,12 @@ impl View {
         SetWindowTextW(reply, wide(labels.reply).as_ptr());
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (mail, menu) = menus(root, &labels)?;
+        let (mail, menu, preview_menu) = menus(root, &labels)?;
         let sender_first = prefs::sender_first();
-        rows.borrow_mut().sender_first = sender_first;
+        let appearance = InboxAppearance { sender_first, preview_lines: prefs::preview_lines() };
+        rows.borrow_mut().appearance = appearance;
         CheckMenuItem(menu, SENDER_FIRST as u32, if sender_first { 8 } else { 0 });
+        check_preview(preview_menu, appearance.preview_lines);
         let handles = splitters::Splitters::new(
             root,
             labels.pane(PaneLabel::ResizeFolders),
@@ -370,6 +392,7 @@ impl View {
             status,
             mail,
             menu,
+            preview_menu,
             handles,
             pane,
             labels,
@@ -455,14 +478,14 @@ impl View {
             }
         }
         self.rows.borrow_mut().set_labels(&self.labels);
-        self.reproject_feed();
+        if let Err(error) = self.reproject_feed(self.feed_position()) { self.error = Some(error); }
         if self.app.message_id.is_none() {
             self.refresh_reader();
         } else {
             self.refresh_header();
         }
     }
-    unsafe fn reproject_feed(&mut self) {
+    unsafe fn feed_position(&self) -> (Option<i64>, isize) {
         // Preserve both the highlighted row (which can differ from the open
         // message) and the scroll anchor while replacing native accessible names.
         let selected = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
@@ -471,12 +494,32 @@ impl View {
             .ok()
             .and_then(|i| self.app.messages.get(i))
             .map(|m| m.0);
-        let mut rows = self.rows.borrow_mut();
-        if let Err(e) = rows.populate(self.feed, &self.app.messages, selected) {
-            self.error = Some(e);
+        (selected, top)
+    }
+    unsafe fn reproject_feed(&self, (selected, top): (Option<i64>, isize)) -> Result<(), String> {
+        self.rows.borrow_mut().populate(self.feed, &self.app.messages, selected)?;
+        if top >= 0 { SendMessageW(self.feed, LB_SETTOPINDEX, top as usize, 0); }
+        Ok(())
+    }
+    pub(super) unsafe fn change_appearance(&mut self, next: InboxAppearance, save: impl FnOnce() -> Result<(), String>) {
+        let prior = self.rows.borrow().appearance;
+        if prior == next { return; }
+        let position = self.feed_position();
+        self.rows.borrow_mut().appearance = next;
+        // A failed list publication or preference write must leave the old choice
+        // checked. Restore its accessible rows, native height and original cursor.
+        if let Err(error) = self.reproject_feed(position).and_then(|()| save()) {
+            self.rows.borrow_mut().appearance = prior;
+            self.error = Some(match self.reproject_feed(position) {
+                Ok(()) => error,
+                Err(restore) => format!("{error}\n{restore}"),
+            });
+            return;
         }
-        if top >= 0 {
-            SendMessageW(self.feed, LB_SETTOPINDEX, top as usize, 0);
+        if next.sender_first != prior.sender_first {
+            CheckMenuItem(self.menu, SENDER_FIRST as u32, if next.sender_first { 8 } else { 0 });
+        } else {
+            check_preview(self.preview_menu, next.preview_lines);
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -1340,14 +1383,16 @@ impl View {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
                 (SENDER_FIRST, 0, 0) => {
-                    let next = !self.rows.borrow().sender_first;
-                    match prefs::save_sender_first(next) {
-                        Ok(()) => {
-                            self.rows.borrow_mut().sender_first = next;
-                            CheckMenuItem(self.menu, SENDER_FIRST as u32, if next { 8 } else { 0 });
-                            self.reproject_feed();
-                        }
-                        Err(error) => self.error = Some(error),
+                    let old = self.rows.borrow().appearance;
+                    let next = !old.sender_first;
+                    self.change_appearance(InboxAppearance { sender_first: next, ..old },
+                        || prefs::save_sender_first(next));
+                }
+                (id @ PREVIEW_0..=PREVIEW_6, 0, 0) => {
+                    if let Some(lines) = PreviewLines::new((id - PREVIEW_0) as u8) {
+                        let old = self.rows.borrow().appearance;
+                        self.change_appearance(InboxAppearance { preview_lines: lines, ..old },
+                            || prefs::save_preview_lines(lines));
                     }
                 }
                 (STORAGE, 0, 0) => self.modal = Some(Modal::Storage(self.app.profile.clone())),

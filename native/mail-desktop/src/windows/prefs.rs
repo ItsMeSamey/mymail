@@ -1,6 +1,7 @@
 //! Per-user presentation preferences. Widths are stored in logical pixels,
 //! independent of the display DPI and current window size.
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
+use crate::store::PreviewLines;
 use std::ffi::c_void;
 use std::ptr;
 
@@ -11,6 +12,7 @@ const WIDTHS: &str = "PaneWidths";
 const REG_BINARY: u32 = 3;
 const REG_DWORD: u32 = 4;
 const SENDER_FIRST: &str = "SenderAboveSubject";
+const PREVIEW_LINES: &str = "PreviewLines";
 const RRF_RT_REG_BINARY: u32 = 0x08;
 const RRF_RT_REG_DWORD: u32 = 0x10;
 
@@ -66,8 +68,8 @@ pub(super) fn save(state: &PaneState) {
     }
 }
 
-// The row order is a user presentation setting, not a fact about this mailbox.
-fn order_key<T>(f: impl FnOnce(&str) -> T) -> T {
+// List presentation is a user preference, not a fact about this mailbox.
+fn presentation_key<T>(f: impl FnOnce(&str) -> T) -> T {
     #[cfg(not(test))]
     { f(PRESENTATION) }
     #[cfg(test)]
@@ -75,13 +77,26 @@ fn order_key<T>(f: impl FnOnce(&str) -> T) -> T {
 }
 
 pub(super) fn sender_first() -> bool {
-    order_key(|key| read::<4>(key, SENDER_FIRST, RRF_RT_REG_DWORD)) == Some(1u32.to_le_bytes())
+    presentation_key(|key| read::<4>(key, SENDER_FIRST, RRF_RT_REG_DWORD)) == Some(1u32.to_le_bytes())
 }
 
 pub(super) fn save_sender_first(enabled: bool) -> Result<(), String> {
-    let value = u32::from(enabled);
-    let rc = order_key(|key| unsafe {
-        RegSetKeyValueW(HKCU, wide(key).as_ptr(), wide(SENDER_FIRST).as_ptr(), REG_DWORD,
+    write_dword(SENDER_FIRST, u32::from(enabled))
+}
+
+pub(super) fn preview_lines() -> PreviewLines {
+    presentation_key(|key| read::<4>(key, PREVIEW_LINES, RRF_RT_REG_DWORD))
+        .map(u32::from_le_bytes).and_then(|n| u8::try_from(n).ok())
+        .and_then(PreviewLines::new).unwrap_or_default()
+}
+
+pub(super) fn save_preview_lines(lines: PreviewLines) -> Result<(), String> {
+    write_dword(PREVIEW_LINES, u32::from(lines.get()))
+}
+
+fn write_dword(name: &str, value: u32) -> Result<(), String> {
+    let rc = presentation_key(|key| unsafe {
+        RegSetKeyValueW(HKCU, wide(key).as_ptr(), wide(name).as_ptr(), REG_DWORD,
             (&value as *const u32).cast(), 4)
     });
     if rc == 0 { Ok(()) } else {
@@ -104,6 +119,17 @@ mod test_key {
         pub(super) static KEY: Key = Key(format!(r"Software\SmallThingz.Mail.UiTest.{}.{:?}.{}",
             std::process::id(), std::thread::current().id(),
             std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn malformed_preview_counts_do_not_wrap_or_discard_the_independent_order() {
+    save_sender_first(true).unwrap();
+    for invalid in [7, 256, 262, u32::MAX] {
+        write_dword(PREVIEW_LINES, invalid).unwrap();
+        assert_eq!(preview_lines().get(), 2);
+        assert!(sender_first());
     }
 }
 

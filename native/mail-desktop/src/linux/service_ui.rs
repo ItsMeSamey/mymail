@@ -84,7 +84,7 @@ struct Controls {
     account: super::AccountRef,
     panel: StatusControls,
     popover: Widget,
-    sender_first: Widget,
+    inbox: InboxControls,
     visit: Cell<u64>,
     status: StatusWork,
     destroyed: Cell<bool>,
@@ -169,13 +169,17 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     // The shared service panel focuses its toggle or retry on settlement.
     // Do not take the user's focus away from the independent appearance choice.
     let visit = visible(ui);
-    let keep_order = visit.is_some() && gtk_widget_has_focus(ui.sender_first) != 0;
+    let root = gtk_widget_get_toplevel(ui.popover);
+    let focus = gtk_window_get_focus(root);
+    let keep = [ui.inbox.sender_order, ui.inbox.preview_lines].into_iter().find(|&w| {
+        visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
+    });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
         failed_message.as_deref().unwrap_or(state), diagnostic.as_deref()));
-    if keep_order && visible(ui) == visit
-        && [ui.panel.toggle(), ui.panel.retry()].into_iter().any(|w| gtk_widget_has_focus(w) != 0)
-    {
-        gtk_widget_grab_focus(ui.sender_first);
+    if let Some(w) = keep {
+        if visible(ui) == visit && [ui.panel.toggle(), ui.panel.retry()].contains(&gtk_window_get_focus(root)) {
+            gtk_widget_grab_focus(w);
+        }
     }
 }
 
@@ -245,15 +249,43 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
     (&*data.cast::<Controls>()).destroyed.set(true);
 }
 
-pub(super) unsafe fn button(root: Widget, account: super::AccountRef, sender_first: Widget) -> Widget {
+#[derive(Clone, Copy)]
+pub(super) struct InboxControls { pub sender_order: Widget, pub preview_lines: Widget }
+
+pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: crate::store::InboxAppearance) -> (Widget, InboxControls) {
+    use crate::catalog::StockLabel;
+    let ids = super::captions::catalogs();
     let actions = gtk_box_new(1, 4);
-    gtk_box_pack_start(actions, sender_first, 0, 1, 0);
+    let sender_order = gtk_check_button_new_with_label(cstring(StockLabel::SenderAboveSubject.label(ids)).as_ptr());
+    gtk_toggle_button_set_active(sender_order, i32::from(initial.sender_first));
+    gtk_box_pack_start(actions, sender_order, 0, 1, 0);
+
+    let name = cstring(StockLabel::PreviewLines.label(ids));
+    let label = gtk_label_new(name.as_ptr());
+    gtk_label_set_xalign(label, 0.);
+    for w in [gtk_bin_get_child(sender_order), label] {
+        gtk_label_set_line_wrap(w, 1);
+        gtk_label_set_line_wrap_mode(w, 2);
+        gtk_label_set_max_width_chars(w, 14);
+    }
+    let preview_lines = gtk_combo_box_text_new();
+    for n in [c"0", c"1", c"2", c"3", c"4", c"5", c"6"] {
+        gtk_combo_box_text_append_text(preview_lines, n.as_ptr());
+    }
+    gtk_combo_box_set_active(preview_lines, i32::from(initial.preview_lines.get()));
+    accessible_name(preview_lines, &name); // the native selection exposes the chosen number
+    gtk_label_set_mnemonic_widget(label, preview_lines);
+    let choice = gtk_box_new(0, 6);
+    gtk_box_pack_start(choice, label, 1, 1, 0);
+    gtk_box_pack_end(choice, preview_lines, 0, 0, 0);
+    gtk_box_pack_start(actions, choice, 0, 1, 0);
+    let inbox = InboxControls { sender_order, preview_lines };
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));
     let (check, retry) = (menu.controls.toggle(), menu.controls.retry());
     let ui = Rc::into_raw(Rc::new(Controls {
-        account, panel: menu.controls, popover: menu.popover, sender_first,
+        account, panel: menu.controls, popover: menu.popover, inbox,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),
     })).cast_mut().cast();
     g_object_set_data_full(menu.popover, c"mail-service-controls".as_ptr(), ui, Some(drop_controls));
@@ -262,5 +294,5 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, sender_fir
     connect(menu.popover, c"map", mapped as *const (), ui);
     connect(check, c"toggled", toggle as *const (), ui);
     connect(retry, c"clicked", read as *const (), ui);
-    menu.button
+    (menu.button, inbox)
 }

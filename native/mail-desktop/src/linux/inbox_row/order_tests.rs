@@ -4,6 +4,11 @@ use crate::{App, linux::{self, Window, async_reader::AsyncReader, reader_back}, 
 use std::ptr;
 
 unsafe extern "C" {
+    fn gtk_label_get_lines(label: Widget) -> i32;
+    fn gtk_label_get_layout(label: Widget) -> Widget;
+    fn pango_layout_get_line_count(layout: Widget) -> i32;
+    fn atk_selection_ref_selection(selection: Widget, index: i32) -> Widget;
+    fn g_object_unref(widget: Widget);
     fn gtk_button_clicked(button: Widget);
     fn atk_object_get_name(object: Widget) -> *const c_char;
     fn atk_object_get_description(object: Widget) -> *const c_char;
@@ -14,7 +19,7 @@ unsafe extern "C" {
 unsafe fn text(label: Widget) -> String {
     CStr::from_ptr(gtk_label_get_text(label)).to_str().unwrap().to_owned()
 }
-unsafe fn assert_row(row: Widget, primary: &str, lead: &str) {
+unsafe fn assert_row(row: Widget, primary: &str, lead: &str, lines: i32) {
     let title = g_object_get_data(row, TITLE.as_ptr());
     assert_eq!(text(title), primary);
     let a = gtk_widget_get_accessible(row);
@@ -26,21 +31,29 @@ unsafe fn assert_row(row: Widget, primary: &str, lead: &str) {
         if first.is_null() { *first = w; }
     }
     gtk_container_foreach(summary, remember_first, ptr::from_mut(&mut first).cast());
-    assert_eq!(text(first), format!("{lead} – Preview"));
+    let painted = text(first);
+    if lines == 0 {
+        assert_eq!(painted, lead);
+    } else {
+        assert_eq!(painted, format!("{lead} – Preview {}", "Ｗ".repeat(236)));
+    }
+    assert_eq!(gtk_label_get_lines(first), lines.max(1));
+    assert_eq!(pango_layout_get_line_count(gtk_label_get_layout(first)), lines.max(1));
     let speech = CStr::from_ptr(atk_object_get_description(a)).to_str().unwrap();
-    assert!(speech.contains(lead) && speech.contains("Preview") && !speech.contains(primary));
+    assert!(speech.contains(lead) && !speech.contains(primary));
+    assert_eq!(speech.contains("Preview Ｗ"), lines != 0);
 }
 
 #[test]
 #[ignore = "requires a private GTK display"]
-fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
+fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_window() {
     let f = Fixture::new();
-    if !reader_back::private_child(concat!(module_path!(), "::settings_changes_only_the_feed_order_and_persists_for_the_next_window"), &f) { return; }
+    if !reader_back::private_child(concat!(module_path!(), "::settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_window"), &f) { return; }
     f.populate();
     f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN preview TEXT;
         ALTER TABLE messages ADD COLUMN preview_type TEXT;
-        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Preview',preview_type='text' WHERE id=10;
+        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Preview'||char(13,10)||replace(hex(zeroblob(118)),'0','Ｗ'),preview_type='text' WHERE id=10;
         WITH RECURSIVE a(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM a WHERE n<45)
         INSERT INTO messages(id,folder_id,subject,date,deleted,empty) SELECT 100+n,1,'Next',1500000000-n,0,0 FROM a;");
     let p = f.path();
@@ -53,7 +66,8 @@ fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
         gtk_window_set_default_size(root, 1100, 580);
         let mut w = Box::new(Window::new(app, root, AsyncReader::new(&p).unwrap()));
         let data = ptr::from_mut(&mut *w).cast();
-        connect(w.sender_order, c"toggled", linux::sender_order_changed as *const (), data);
+        connect(w.inbox_settings.sender_order, c"toggled", linux::appearance_changed as *const (), data);
+        connect(w.inbox_settings.preview_lines, c"changed", linux::appearance_changed as *const (), data);
         connect(w.column, c"size-allocate", linux::allocated as *const (), data);
         w.present(root);
         linux::first_launch_tests::resize(root, &w, 1100);
@@ -70,19 +84,34 @@ fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
         assert!(before > 0. && offset >= 0.);
         let key = w.app.borrow().reader_header_key().unwrap();
         let buffer = gtk_text_view_get_buffer(w.reader);
-        let toggle = gtk_widget_get_accessible(w.sender_order);
+        let toggle = gtk_widget_get_accessible(w.inbox_settings.sender_order);
         assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(toggle))), c"check box");
         assert_eq!(CStr::from_ptr(atk_object_get_name(toggle)).to_str().unwrap(),
             StockLabel::SenderAboveSubject.label(linux::captions::catalogs()));
-        assert_eq!(gtk_toggle_button_get_active(w.sender_order), 0);
-        assert_row(open, "Fixture subject", "Zoë");
-        gtk_button_clicked(w.sender_order);
-        assert_ne!(gtk_toggle_button_get_active(w.sender_order), 0);
-        assert_row(open, "Zoë", "Fixture subject");
+        assert_eq!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
+        assert_row(open, "Fixture subject", "Zoë", 2);
+        gtk_button_clicked(w.inbox_settings.sender_order);
+        assert_ne!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
+        assert_row(open, "Zoë", "Fixture subject", 2);
+        let combo = w.inbox_settings.preview_lines;
+        let combo_ax = gtk_widget_get_accessible(combo);
+        assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(combo_ax))), c"combo box");
+        assert_eq!(CStr::from_ptr(atk_object_get_name(combo_ax)).to_str().unwrap(),
+            StockLabel::PreviewLines.label(linux::captions::catalogs()));
+        assert_eq!(gtk_combo_box_get_active(combo), 2);
+        for lines in [6, 1, 0] {
+            gtk_combo_box_set_active(combo, lines);
+            assert_eq!(gtk_combo_box_get_active(combo), lines);
+            let selected = atk_selection_ref_selection(combo_ax, 0);
+            assert!(!selected.is_null());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(selected)).to_str().unwrap(), lines.to_string());
+            g_object_unref(selected);
+            assert_row(open, "Zoë", "Fixture subject", lines);
+        }
         // Force the ordinary clock refresh to republish the ordered description.
         gtk_label_set_text(g_object_get_data(open, DATE_LABEL.as_ptr()), c"old date".as_ptr());
         w.refresh_dates();
-        assert_row(open, "Zoë", "Fixture subject");
+        assert_row(open, "Zoë", "Fixture subject", 0);
         assert_eq!(gtk_list_box_get_row_at_index(w.feed, 0), open);
         assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
         assert_eq!(gtk_window_get_focus(root), cursor);
@@ -95,10 +124,13 @@ fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
         let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
         let owner = std::fs::File::open(config).unwrap();
         crate::linux_platform::try_exclusive(&owner).unwrap();
-        gtk_button_clicked(w.sender_order); // busy competing writer: roll back the check, not the feed
-        assert_ne!(gtk_toggle_button_get_active(w.sender_order), 0);
+        gtk_combo_box_set_active(combo, 5);
+        assert_eq!(gtk_combo_box_get_active(combo), 0);
+        assert_row(open, "Zoë", "Fixture subject", 0);
+        gtk_button_clicked(w.inbox_settings.sender_order); // busy competing writer: roll back the check, not the feed
+        assert_ne!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
         assert!(text(w.status).starts_with("Could not save presentation setting:"));
-        assert_row(open, "Zoë", "Fixture subject");
+        assert_row(open, "Zoë", "Fixture subject", 0);
         assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
         drop(owner);
         let pending = w.pending_layout.replace(0);
@@ -108,8 +140,9 @@ fn settings_changes_only_the_feed_order_and_persists_for_the_next_window() {
         let second = gtk_window_new(0);
         let reopened = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
         reopened.present(second);
-        assert_ne!(gtk_toggle_button_get_active(reopened.sender_order), 0);
-        assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject");
+        assert_ne!(gtk_toggle_button_get_active(reopened.inbox_settings.sender_order), 0);
+        assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.preview_lines), 0);
+        assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject", 0);
         gtk_widget_destroy(second);
         assert_eq!(std::fs::read(&p).unwrap(), original);
     }
