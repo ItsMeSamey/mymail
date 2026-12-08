@@ -353,7 +353,7 @@ fn disclosure_reads_only_the_ordered_root_roles_before_decoding_their_names() {
         tO: \"Last, First\" <one@example.invalid>,\r\n\t\"a\r\n  b\"@example.invalid\r\n\
         Cc: =?UTF-8?Q?Ops=2C_EU?= <cc@example.invalid>\r\nBcc: \"HIDDEN@example.invalid\" <hidden@example.invalid>\r\n\r\nBcc: body@example.invalid\r\n";
     let mut out = Envelope::default();
-    super::disclose_recipients(super::HeaderBlock::MessagePrefix(raw), 0xff, 6, &mut out);
+    super::disclose_envelope(super::HeaderBlock::MessagePrefix(raw), 0xff, 6, &mut out);
     assert!(!out.incomplete);
     assert!(out.groups[0].is_empty());
     let people: Vec<_> = out.groups.iter().flatten().map(|p| (p.name.as_str(), p.address.as_str())).collect();
@@ -377,7 +377,7 @@ fn disclosure_omits_a_whole_invalid_or_duplicate_role_and_respects_remaining_bud
     ] {
         let raw = format!("Sender: a@example.invalid, b@example.invalid\r\n{invalid}Cc: cc@example.invalid\r\nBcc: \t\r\n\r\n");
         let mut out = Envelope::default();
-        super::disclose_recipients(super::HeaderBlock::MessagePrefix(raw.as_bytes()), 0x3e, 1, &mut out);
+        super::disclose_envelope(super::HeaderBlock::MessagePrefix(raw.as_bytes()), 0x3e, 1, &mut out);
         assert!(out.incomplete);
         assert!(out.groups[1].is_empty() && out.groups[3].is_empty() && out.groups[5].is_empty());
         assert_eq!(out.groups[4][0].address, "cc@example.invalid");
@@ -390,14 +390,14 @@ fn disclosure_needs_a_complete_bounded_header_even_when_to_was_already_seen() {
     let start = "To: one@example.invalid\r\nX-Pad: ";
     let complete = format!("{start}{}\r\n\r\n", "x".repeat(super::MAX_HEADERS - start.len() - 4));
     let mut out = Envelope::default();
-    super::disclose_recipients(super::HeaderBlock::MessagePrefix(complete.as_bytes()), 1 << 3, 1, &mut out);
+    super::disclose_envelope(super::HeaderBlock::MessagePrefix(complete.as_bytes()), 1 << 3, 1, &mut out);
     assert_eq!(out.groups[3][0].address, "one@example.invalid");
     assert!(!out.incomplete);
     for wire in [complete.replace("X-Pad: ", "X-Pad: x"), start.to_owned(),
         "To: one@example.invalid\r\ninvalid header\r\n\r\n".to_owned()] {
         let mut out = Envelope::default();
         out.groups[0].push(Participant { name: "Original".into(), address: "from@example.invalid".into() });
-        super::disclose_recipients(super::HeaderBlock::MessagePrefix(wire.as_bytes()), 1 << 3, 1, &mut out);
+        super::disclose_envelope(super::HeaderBlock::MessagePrefix(wire.as_bytes()), 1 << 3, 1, &mut out);
         assert!(out.incomplete && out.groups[3].is_empty());
         assert_eq!(out.groups[0][0].name, "Original");
     }
@@ -409,7 +409,7 @@ fn disclosure_preserves_authoritative_fields_and_bounds_each_missing_group() {
     let mut out = Envelope::default();
     out.groups[3].push(Participant { name: "Saved".into(), address: "saved@example.invalid".into() });
     let raw = b"To: broken extra data\r\nReply-To: ignored@example.invalid\r\nBcc: \t\r\n\r\n";
-    super::disclose_recipients(super::HeaderBlock::MessagePrefix(raw), (1 << 3) | (1 << 5), 0, &mut out);
+    super::disclose_envelope(super::HeaderBlock::MessagePrefix(raw), (1 << 3) | (1 << 5), 0, &mut out);
     assert!(!out.incomplete && out.groups[2].is_empty() && out.groups[5].is_empty());
     assert_eq!(out.groups[3][0].address, "saved@example.invalid");
 
@@ -418,7 +418,7 @@ fn disclosure_preserves_authoritative_fields_and_bounds_each_missing_group() {
     for unpublishable in [addresses, oversize] {
         let raw = format!("Cc: {unpublishable}\r\nBcc: next@example.invalid\r\n\r\n");
         let mut out = Envelope::default();
-        super::disclose_recipients(super::HeaderBlock::MessagePrefix(raw.as_bytes()), (1 << 4) | (1 << 5), 128, &mut out);
+        super::disclose_envelope(super::HeaderBlock::MessagePrefix(raw.as_bytes()), (1 << 4) | (1 << 5), 128, &mut out);
         assert!(out.incomplete && out.groups[4].is_empty());
         assert_eq!(out.groups[5][0].address, "next@example.invalid");
     }
@@ -432,7 +432,7 @@ fn disclosure_flattens_named_groups_in_wire_order_without_inventing_a_mailbox_fo
         \t\"Name; One\" <one@fixture.invalid>, one@fixture.invalid;, empty:;, last@fixture.invalid\r\n\
         Cc: Group: c1@fixture.invalid, c2@fixture.invalid;\r\nBcc: undisclosed-recipients:;\r\n\r\nBody";
     let mut out = Envelope::default();
-    super::disclose_recipients(super::HeaderBlock::MessagePrefix(wire), 0x3e, 8, &mut out);
+    super::disclose_envelope(super::HeaderBlock::MessagePrefix(wire), 0x3e, 8, &mut out);
     assert!(!out.incomplete);
     assert_eq!(out.groups[1][0].address, "sender@fixture.invalid");
     assert_eq!(out.groups[2][0].address, "reply@fixture.invalid");
@@ -453,7 +453,7 @@ fn malformed_or_nested_groups_do_not_publish_earlier_members_or_widen_sender_syn
                       "Group:; a@b", ": a@b;", "Group: ,a@b;", "Group: a@b;;"] {
         let wire = format!("Cc: before@fixture.invalid, {malformed}\r\nSender: Group: single@fixture.invalid;\r\n\r\n");
         let mut out = Envelope::default();
-        super::disclose_recipients(super::HeaderBlock::MessagePrefix(wire.as_bytes()), 0x3e, 128, &mut out);
+        super::disclose_envelope(super::HeaderBlock::MessagePrefix(wire.as_bytes()), 0x3e, 128, &mut out);
         assert!(out.incomplete && out.groups[1].is_empty() && out.groups[4].is_empty(), "{malformed}");
     }
 }

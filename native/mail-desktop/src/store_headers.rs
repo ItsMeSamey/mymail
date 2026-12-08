@@ -1,7 +1,7 @@
 //! Decode stored envelope fields for reader details and outgoing-list correspondents.
 use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Statement, Store};
 use crate::reader_envelope::{Envelope, Participant};
-use crate::sync::{disclose_recipients, HeaderBlock};
+use crate::sync::{disclose_envelope, HeaderBlock};
 use std::ffi::CString;
 
 pub(super) const MAX_FIELD: usize = 16 * 1024;
@@ -57,7 +57,7 @@ impl Store {
             if !data.is_empty() { out.incomplete |= !read_group(data, self.is_mirror(), group, &mut remaining); }
         }
         if self.is_mirror() {
-            q.disclose_imap_recipients(folder, id, !available & 0b11_1110, remaining, &mut out)?;
+            q.disclose_imap_headers(folder, id, !available & 0b11_1110, remaining, &mut out)?;
         }
         Ok(out)
     }
@@ -77,20 +77,20 @@ impl Statement<'_> {
             WHERE m.folder_id=?1 AND m.id=?2 AND p.root=p.id AND p.parent=-1 AND p.header IS NOT NULL",
             &[folder, id])?;
         if !root.next()? { return Ok(false); }
-        Ok(disclose_recipients(HeaderBlock::StoredFields(root.bytes(0)?), 0b11_1111, MAX_PEOPLE, out))
+        Ok(disclose_envelope(HeaderBlock::StoredFields(root.bytes(0)?), 0b11_1111, MAX_PEOPLE, out))
     }
 
-    fn disclose_imap_recipients(&self, folder: i64, id: i64, missing: u8, remaining: usize,
+    fn disclose_imap_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
         out: &mut Envelope) -> Result<()> {
         // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
         // registration and physical payload table during this read-only disclosure.
-        if missing == 0 || !unsafe { crate::sync::owns_imap_header_source(self._store.0)? } { return Ok(()); }
+        if !unsafe { crate::sync::owns_imap_header_source(self._store.0)? } { return Ok(()); }
         let mut wire = self._store.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
             JOIN main.remote r ON r.active=i.epoch
             WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
                 AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])?;
         if wire.next()? {
-            disclose_recipients(HeaderBlock::MessagePrefix(wire.bytes(0)?), missing, remaining, out);
+            disclose_envelope(HeaderBlock::MessagePrefix(wire.bytes(0)?), missing, remaining, out);
         }
         Ok(())
     }
@@ -193,6 +193,28 @@ Bcc: blind@example.invalid
         let malformed = store.reader_envelope(1, 10).unwrap();
         assert!(malformed.incomplete && malformed.groups[5].is_empty());
         assert!(malformed.groups[4].is_empty());
+    }
+
+    #[test]
+    fn details_date_uses_the_first_original_field_even_when_the_inbox_timestamp_differs() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET header=CAST('Date: Fri, 21 Nov 1997 09:55:06 -0600' || char(13,10) ||
+            'Date: Wed, 31 Dec 1969 19:00 EST' || char(13,10) AS BLOB) WHERE id=20");
+        let store = Store::open(&f.path()).unwrap();
+        let read = || {
+            store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+            store.reader_envelope(1, 10).unwrap()
+        };
+        let original = read();
+        assert_eq!(original.details_date(|ms| Some(ms.to_string())).as_deref(), Some("880127706000"));
+        assert_eq!(original.details_date(|_| None).as_deref(), Some("Fri, 21 Nov 1997 09:55:06 -0600"));
+        f.exec(c"UPDATE message_parts SET header=CAST('Date: not a date' || char(13,10) AS BLOB) WHERE id=20");
+        assert_eq!(read().details_date(|_| panic!("invalid Date was parsed")).as_deref(), Some("not a date"));
+        f.exec(c"UPDATE message_parts SET header=CAST('Subject: No original date' || char(13,10) AS BLOB) WHERE id=20");
+        assert_eq!(read().details_date(|_| None).as_deref(), Some("—"));
+        f.exec(c"UPDATE message_parts SET header=NULL WHERE id=20");
+        assert_eq!(read().details_date(|_| None), None);
     }
 
     #[test]
@@ -336,6 +358,9 @@ Bcc: blind@example.invalid
         f.exec(c"UPDATE remote SET active=7,epoch=7,through_uid=8;
             INSERT INTO imap_messages(id,epoch,uid,flags,subject,sender,raw,complete,html)
             VALUES(10,7,1,0,'Selected','Source authors:;',CAST('From: Source authors:;
+Date: Fri, 21 Nov 1997
+ 09:55:06 -0600
+Date: ignored repeated field
 Sender: Agent <agent@example.invalid>
 Reply-To: Replies <reply@example.invalid>
 To: One <one@example.invalid>, Two <two@example.invalid>
@@ -375,6 +400,7 @@ To: body-only@example.invalid' AS BLOB),1,0);
         assert!(envelope.groups[0][0].address.is_empty());
         let typed = store.reader_envelope(1, 11).unwrap();
         assert!(!typed.incomplete);
+        assert_eq!(typed.details_date(|ms| Some(ms.to_string())).as_deref(), Some("880127706000"));
         assert_eq!(typed.groups[0][0].address, "from@example.invalid");
         assert_eq!(typed.groups[1..], envelope.groups[1..]);
         let addresses = |i: usize| typed.groups[i].iter().map(|p| p.address.as_str()).collect::<Vec<_>>();
@@ -387,10 +413,12 @@ To: body-only@example.invalid' AS BLOB),1,0);
             let e = store.reader_envelope(1, id).unwrap();
             assert!(e.groups.iter().all(Vec::is_empty));
             assert_eq!(e.incomplete, id == 16);
+            assert_eq!(e.date_header, None);
         }
         let limited = store.reader_envelope(1, 18).unwrap();
         assert!(limited.incomplete);
         assert_eq!(limited.groups.each_ref().map(Vec::len), [32,1,32,32,0,31]);
+        assert_eq!(limited.date_header.as_deref(), Some(""));
         assert!(store.reader_envelope(1, 14).is_err());
         assert!(store.reader_envelope(1, 15).is_err());
         assert!(store.reader_envelope(2, 10).is_err());

@@ -28,8 +28,20 @@ impl Details {
         }
         let envelope = app.reader_details(key).ok();
         let title = catalog.pane(PaneLabel::DetailsTitle);
-        let body = details_text(envelope.as_ref().map(|e| e.presentation()), Disclosure::Dialog,
+        let mut body = details_text(envelope.as_ref().map(|e| e.presentation()), Disclosure::Dialog,
             |label| catalog.pane(label));
+        if let Some(envelope) = &envelope {
+            if let Some(date) = envelope.details_date(super::rows::detail_date) {
+                if !envelope.incomplete && envelope.groups.iter().all(Vec::is_empty) {
+                    body.clear();
+                } else {
+                    body.push_str("\n\n");
+                }
+                body.push_str(catalog.pane(PaneLabel::DetailsDate));
+                body.push('\n');
+                body.push_str(&date);
+            }
+        }
         Some(Self { key, title, body })
     }
 

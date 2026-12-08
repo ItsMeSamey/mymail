@@ -90,7 +90,7 @@ pub(super) fn internal_date_ms(s: &[u8]) -> Option<i64> {
 
 // Ignore comments and unfold whitespace in a single bounded scratch buffer.
 // Reject malformed comments rather than reinterpret their contents as date fields.
-fn header_value(raw: &[u8]) -> Option<i64> {
+pub(crate) fn header_value(raw: &[u8]) -> Option<i64> {
     if raw.len() > MAX_DATE {
         return None;
     }

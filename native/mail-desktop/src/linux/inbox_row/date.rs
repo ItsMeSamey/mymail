@@ -39,6 +39,10 @@ impl Local {
     }
 }
 
+pub(super) fn detail(ms: i64) -> Option<String> {
+    Local::at(ms.div_euclid(1000))?.format(c"%c", |date| date.to_str().ok().map(str::to_owned))?
+}
+
 pub(super) fn full(ms: i64) -> Option<CString> {
     Local::at(ms.div_euclid(1000))?.format(c"%x", CStr::to_owned)
 }
@@ -196,4 +200,11 @@ mod tests {
         assert_eq!(short_time("%p %I시 %M분 %S초", ""), "%p %-I시 %M분");
         assert_eq!(short_time("%T", ""), "%H:%M");
     }
+}
+
+#[cfg(test)]
+#[test]
+fn details_preserve_local_time_within_the_same_day() {
+    assert_ne!(detail(880124106000).unwrap(), detail(880127706000).unwrap());
+    assert!(detail(i64::MAX).is_none());
 }

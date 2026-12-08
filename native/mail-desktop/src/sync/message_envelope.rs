@@ -1,9 +1,10 @@
-//! Project missing Reader detail groups from the complete selected message's root headers.
+//! Read the original date and missing participant groups from the selected message's root headers.
 use super::{address_chunk, header_line, message_sender::mailboxes, WordField, MAX_HEADERS};
 use crate::reader_envelope::{Envelope, Participant};
 use std::borrow::Cow;
 
-const NAMES: [&[u8]; 6] = [b"From", b"Sender", b"Reply-To", b"To", b"Cc", b"Bcc"];
+const NAMES: [&[u8]; 7] = [b"From", b"Sender", b"Reply-To", b"To", b"Cc", b"Bcc", b"Date"];
+const DATE: usize = 6;
 
 /// An IMAP prefix requires a blank line to prove the header is complete. Android's
 /// writeHeaderTo stores only the fields, each with its own terminating newline.
@@ -13,9 +14,9 @@ pub(crate) enum HeaderBlock<'a> {
     StoredFields(&'a [u8]),
 }
 
-fn recipient_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<Cow<'a, str>>; 6], u8)> {
+fn envelope_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<Cow<'a, str>>; 7], u8)> {
     let mut raw = match block { HeaderBlock::MessagePrefix(bytes) | HeaderBlock::StoredFields(bytes) => bytes };
-    let mut fields: [Option<Cow<'_, str>>; 6] = Default::default();
+    let mut fields: [Option<Cow<'_, str>>; 7] = Default::default();
     let mut seen = 0;
     let mut active: Option<usize> = None;
     let mut have_header = false;
@@ -41,11 +42,11 @@ fn recipient_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<
         if name.is_empty() || !name.iter().all(u8::is_ascii_graphic) { return None; }
         have_header = true;
         active = NAMES.iter().position(|n| name.eq_ignore_ascii_case(n))
-            .filter(|&i| missing & (1 << i) != 0);
+            .filter(|&i| i == DATE || missing & (1 << i) != 0);
         if let Some(i) = active {
             let bit = 1 << i;
             // Android's MessageRepository uses the first field of each name.
-            if seen & bit != 0 && matches!(block, HeaderBlock::StoredFields(_)) {
+            if seen & bit != 0 && (i == DATE || matches!(block, HeaderBlock::StoredFields(_))) {
                 active = None;
                 continue;
             }
@@ -59,7 +60,7 @@ fn recipient_fields<'a>(block: HeaderBlock<'a>, missing: u8) -> Option<([Option<
 
 /// A complete header is authoritative even when an individual role is empty
 /// or unreadable. Only a structurally incomplete block permits list fallback.
-pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut remaining: usize, out: &mut Envelope) -> bool {
+pub(crate) fn disclose_envelope(block: HeaderBlock<'_>, mut missing: u8, mut remaining: usize, out: &mut Envelope) -> bool {
     for (i, group) in out.groups.iter().enumerate() {
         if !group.is_empty() { missing &= !(1 << i); }
     }
@@ -67,14 +68,16 @@ pub(crate) fn disclose_recipients(block: HeaderBlock<'_>, mut missing: u8, mut r
         HeaderBlock::MessagePrefix(_) => 0b11_1110, // The mirror owns From separately.
         HeaderBlock::StoredFields(_) => 0b11_1111,
     };
-    if missing == 0 { return true; }
     // A later field can invalidate an earlier one. Require the complete root
-    // header block before publishing any participants.
-    let Some((fields, seen)) = recipient_fields(block, missing) else {
+    // header block before publishing any fields.
+    let Some((fields, seen)) = envelope_fields(block, missing) else {
         out.incomplete = true;
         return false;
     };
-    for (i, value) in fields.into_iter().enumerate() {
+    let [from, sender, reply_to, to, cc, bcc, date] = fields;
+    if date.is_none() && seen & (1 << DATE) != 0 { out.incomplete = true; }
+    out.date_header = Some(date.unwrap_or_default().into_owned());
+    for (i, value) in [from, sender, reply_to, to, cc, bcc].into_iter().enumerate() {
         if seen & (1 << i) == 0 { continue; }
         if i == 5 && value.as_deref().is_some_and(|s| s.trim_matches([' ', '\t']).is_empty()) {
             continue; // An empty Bcc is valid.

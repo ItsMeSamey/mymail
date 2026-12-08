@@ -134,7 +134,8 @@ unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
         if app.reader_header_key() != Some(key) { ui.dismiss(); return; }
         app.reader_details(key)
     };
-    let date = CStr::from_ptr(gtk_label_get_text(ui.date)).to_string_lossy();
+    let date = result.as_ref().ok().and_then(|envelope| envelope.details_date(inbox_row::detail_date))
+        .unwrap_or_else(|| CStr::from_ptr(gtk_label_get_text(ui.date)).to_string_lossy());
     let text = details_text(result.as_ref().ok().map(|e| e.presentation()),
         Disclosure::Popover { date: &date }, label_text);
     ui.disclosure.present(text);

@@ -1,7 +1,7 @@
 //! Native LISTBOX supplies scrolling, accessible names and selection. Visible
 //! items are drawn according to the shared inbox presentation.
 mod date;
-pub(super) use date::{local as full_date, Dates};
+pub(super) use date::{detail as detail_date, local as full_date, Dates};
 mod draw;
 
 use super::{api::*, locale::Catalogs, surface::Surfaces, theme::Theme};

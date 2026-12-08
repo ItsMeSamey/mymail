@@ -30,6 +30,8 @@ pub(crate) type AddressGroups = [Vec<Participant>; 6];
 pub(crate) struct Envelope {
     pub groups: AddressGroups,
     pub incomplete: bool,
+    // None when original headers are unavailable. An empty field records a missing or empty Date.
+    pub date_header: Option<String>,
 }
 
 impl ParticipantText for Participant {
@@ -38,6 +40,13 @@ impl ParticipantText for Participant {
 }
 
 impl Envelope {
+    pub(crate) fn details_date(&self, local: impl FnOnce(i64) -> Option<String>) -> Option<Cow<'_, str>> {
+        let header = self.date_header.as_deref()?;
+        if header.is_empty() { return Some(Cow::Borrowed("—")); }
+        Some(crate::sync::date_header_millis(header.as_bytes()).and_then(local)
+            .map_or(Cow::Borrowed(header), Cow::Owned))
+    }
+
     pub(crate) fn presentation(&self) -> Participants<'_, Participant> {
         Participants { groups: self.groups.each_ref().map(Vec::as_slice), incomplete: self.incomplete }
     }
