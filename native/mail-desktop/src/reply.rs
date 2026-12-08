@@ -63,6 +63,43 @@ mod tests {
     use crate::tests::Fixture;
 
     #[test]
+    fn reply_uses_the_folder_role_shown_in_the_inbox() {
+        use mail_backend::folder_roles::Role;
+
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE folders SET name='Posteingang',server_id='iNbOx',type=NULL WHERE id=1;
+            UPDATE message_parts SET header=CAST('From: sender@example.invalid'||char(13,10) AS BLOB);");
+        let mut app = App::open(&f.path());
+        assert_eq!(app.folders[0].role, Some(Role::Inbox));
+        assert_eq!(app.folder_id, Some(1));
+        app.select_message(10);
+        let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+        let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        assert_eq!(draft.fields().to, "sender@example.invalid");
+        assert_eq!(draft.fields().subject, "Re: Fixture subject");
+        assert_eq!(draft.fields().body, "\n\n> Fixture body.");
+
+        f.exec(c"UPDATE folders SET type='archive' WHERE id=1");
+        assert!(app.reply_draft(&offer).is_none());
+        app.reload();
+        app.select_folder(1);
+        app.select_message(10);
+        assert!(app.folders.iter().any(|row| row.id == 1 && row.role == Some(Role::Archive)));
+        assert!(app.drawn_reply().is_none());
+
+        drop(app);
+        f.exec(c"ALTER TABLE folders RENAME TO old_folders;
+            CREATE TABLE folders(id INTEGER PRIMARY KEY,name,server_id,visible);
+            INSERT INTO folders SELECT id,name,server_id,visible FROM old_folders;
+            DROP TABLE old_folders;");
+        let mut app = App::open(&f.path());
+        assert_eq!(app.folder_id, Some(1));
+        app.select_message(10);
+        assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().to, "sender@example.invalid");
+    }
+
+    #[test]
     fn reply_quotes_the_displayed_flowed_body_once_from_offline_and_imported_mail() {
         use crate::reader_load::ReaderLoader;
         use std::{ffi::CString, fs, path::Path, sync::mpsc, time::Duration};

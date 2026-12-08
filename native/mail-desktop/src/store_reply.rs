@@ -11,8 +11,9 @@ impl Store {
     }
 
     pub(crate) fn direct_reply(&self, folder: i64, id: i64, published: bool) -> Result<Option<(String, String)>> {
-        let mut row = self.prepare(c"SELECT m.subject FROM main.messages m JOIN main.folders f
-            ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2 AND f.visible=1 AND lower(f.type)='inbox'
+        let (_schema, mut row) = self.prepare_folder_query(
+            "SELECT m.subject FROM main.messages m JOIN classified f
+            ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2 AND f.role='inbox'
             AND m.deleted=0 AND m.empty=0 AND m.encryption_type IS NULL
             AND (m.subject IS NULL OR (typeof(m.subject)='text' AND length(CAST(m.subject AS BLOB))<=4096))",
             &[folder, id])?;

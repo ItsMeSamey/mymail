@@ -349,9 +349,9 @@ impl Store {
         Ok(stmt)
     }
 
-    pub fn folder_list(&self) -> Result<(Vec<FolderRow>, bool)> {
-        // Keep this schema snapshot through enumeration. The registered IMAP view
-        // supplies 'regular' for every non-INBOX mailbox without discovering its role.
+    // Keep the schema statement at SQLITE_ROW until the caller finishes reading the
+    // classified folders. A schema change must not mix two different role policies.
+    fn prepare_folder_query(&self, select: &str, ids: &[i64]) -> Result<(Statement<'_>, Statement<'_>)> {
         let imap_view = crate::sync::imap_folder_view_ddl();
         let mut schema = self.prepare(c"SELECT max(name='top_group' COLLATE NOCASE),max(name='type' COLLATE NOCASE),
             (SELECT sql FROM main.sqlite_master WHERE type='view' AND name='folders' COLLATE NOCASE
@@ -360,7 +360,7 @@ impl Store {
         if !schema.next()? { return Err("Unable to read the folder schema.".into()); }
         let top_group = if unsafe { sqlite3_column_int64(schema.raw, 0) } != 0 { "top_group IS 1" } else { "0" };
         let kind = if unsafe { sqlite3_column_int64(schema.raw, 1) } != 0 { "type" } else { "NULL" };
-        let imap = schema.bytes(2)? == imap_view;
+        let imap = i32::from(schema.bytes(2)? == imap_view);
         // A malformed UTF-8 sequence can count as one SQLite character regardless
         // of its byte length. Bound TEXT in its database encoding before substr.
         // A valid 512-character prefix fits 2048 bytes in either UTF-8 or UTF-16.
@@ -373,17 +373,21 @@ impl Store {
             SELECT id,{name} AS title,{server} AS server_title,
                 CASE WHEN typeof({kind})='text' AND length(CAST({kind} AS BLOB))<=14 THEN lower({kind}) END AS stored_type,
                 server_id COLLATE NOCASE IS 'INBOX' AS canonical,{top_group} AS top
-            FROM folders WHERE visible=1), classified AS (
+            FROM main.folders WHERE visible=1), classified AS (
             SELECT *, CASE WHEN stored_type IN ('inbox','outbox','drafts','sent','trash','spam','archive') THEN stored_type
-                WHEN stored_type='regular' AND ?1=0 THEN 'regular'
-                WHEN canonical THEN 'inbox' END AS role FROM visible_folders)
-            SELECT id,title,server_title,role FROM classified ORDER BY
+                WHEN stored_type='regular' AND {imap}=0 THEN 'regular'
+                WHEN canonical THEN 'inbox' END AS role FROM visible_folders) {select}"))
+            .expect("static SQL fragments contain no NULs");
+        Ok((schema, self.prepare(&sql, ids)?))
+    }
+
+    pub fn folder_list(&self) -> Result<(Vec<FolderRow>, bool)> {
+        let (_schema, mut stmt) = self.prepare_folder_query(
+            "SELECT id,title,server_title,role FROM classified ORDER BY
                 CASE WHEN role='inbox' AND stored_type='inbox' THEN 0 WHEN role='inbox' THEN 1
                      WHEN role='outbox' THEN 2 WHEN role IS NOT NULL AND role!='regular' THEN 3 ELSE 4 END,
                 CASE WHEN role='inbox' THEN canonical END DESC,top DESC,
-            mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049"))
-            .expect("static SQL fragments contain no NULs");
-        let mut stmt = self.prepare(&sql, &[i64::from(imap)])?;
+            mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049", &[])?;
         let mut rows = Vec::new();
         while stmt.next()? {
             if rows.len() == 2048 { return Ok((rows, true)); }
