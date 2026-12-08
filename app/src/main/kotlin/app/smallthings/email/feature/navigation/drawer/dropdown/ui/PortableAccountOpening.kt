@@ -25,6 +25,14 @@ internal class PortableAccountOpening : AutoCloseable {
         .firstOrNull { frame[it + 1] and 4 != 0 }?.let { accounts[frame[it]].id }
     val ids: List<AccountId> get() = frame.indices.step(NativeAccountMenu.ROW_WORDS).map { accounts[frame[it]].id }
 
+    fun projectIfLinked(state: DrawerContract.State): Int? = try {
+        project(state)
+    } catch (_: UnsatisfiedLinkError) {
+        null
+    } catch (_: NoClassDefFoundError) {
+        null
+    }
+
     fun project(state: DrawerContract.State): Int {
         val count = state.accounts.size
         val size = Math.multiplyExact(count, NativeAccountMenu.ROW_WORDS)

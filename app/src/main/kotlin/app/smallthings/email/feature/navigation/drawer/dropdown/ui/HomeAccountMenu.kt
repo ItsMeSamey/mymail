@@ -51,15 +51,8 @@ internal class HomeAccountMenu(
         close()
         val context = anchor.context
         val candidate = if (!linkUnavailable && NativeUi.hasComponent(NativeUi.HOME)) PortableAccountOpening() else null
-        val result = try {
-            candidate?.project(state)
-        } catch (_: UnsatisfiedLinkError) {
-            linkUnavailable = true
-            null
-        } catch (_: NoClassDefFoundError) {
-            linkUnavailable = true
-            null
-        }
+        val result = candidate?.projectIfLinked(state)
+        if (candidate != null && result == null) linkUnavailable = true
         if (result == NativeAccountMenu.DUPLICATE) return
         val native = candidate.takeIf { result == NativeAccountMenu.REFRESH }
         val labels = if (native == null) state.accounts.associate { it.id to context.menuAccountLabel(it, state.accounts) } else emptyMap()

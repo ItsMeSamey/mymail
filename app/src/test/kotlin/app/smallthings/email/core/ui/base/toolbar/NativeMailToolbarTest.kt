@@ -59,6 +59,7 @@ import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import org.robolectric.annotation.ConscryptMode
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
+import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.mail.folder.display.DisplayFolder
@@ -67,6 +68,7 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import kotlinx.collections.immutable.persistentListOf
@@ -303,11 +305,49 @@ class NativeMailToolbarTest {
                 org.mockito.kotlin.verify(vm).event(DrawerContract.Event.OnFolderClick(inbox))
                 awaitWindow("Back releases the folder chooser") { !drawer.isOpen }
                 drawer.selectAccount(unified.id)
-                data.value = data.value.copy(selectedAccountId = unified.id)
+                val unifiedInbox = UnifiedDisplayFolder(FolderRole.INBOX, 0, 0)
+                data.value = data.value.copy(selectedAccountId = unified.id, selectedFolderId = unifiedInbox.folderId,
+                    folders = persistentListOf(unifiedInbox))
                 repeat(4) { shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16)) }
                 if (semantics) {
                     assertEquals(activity.getString(R.string.integrated_inbox_title), node(account).stateDescription)
                     checkMenu(folder, false)
+
+                    // The Unified footer chooses between two accounts named Work. A title is never a destination.
+                    val firstLabel = activity.getString(R.string.home_manage_account_label, first.name, first.email)
+                    val secondLabel = activity.getString(R.string.home_manage_account_label, second.name, second.email)
+                    fun manageChoices(): View {
+                        controller.windowFocusChanged(true)
+                        assertTrue(folder.performClick())
+                        val panel = popup(R.string.choose_folder_title)
+                        val footer = activity.getString(R.string.navigation_drawer_dropdown_action_manage_folders)
+                        val command = descendants(panel).single { it.isFocusable && it.contentDescription == footer }
+                        awaitWindow("Manage folders must admit the command") { command.isLaidOut && command.isShown }
+                        assertTrue(command.performClick())
+                        val owner = ReflectionHelpers.getField<Any>(drawer, "folderMenu")
+                        val menu = ReflectionHelpers.getField<NativeMailMenu>(owner, "commands")
+                        val window = ReflectionHelpers.getField<View>(menu, "popup")
+                        focusPopupRow(window, secondLabel)
+                        assertEquals(listOf(firstLabel, secondLabel), descendants(window)
+                            .filterIsInstance<NativeRichTextView>().map { it.text.toString() }.toList())
+                        return window
+                    }
+                    val firstCommand = DrawerContract.Event.OnManageFoldersClick(first.id, unified.id)
+                    val secondCommand = DrawerContract.Event.OnManageFoldersClick(second.id, unified.id)
+                    val cancelled = manageChoices()
+                    key(cancelled, KeyEvent.KEYCODE_ESCAPE)
+                    awaitWindow("Escape closes the account command window") { !drawer.isOpen }
+                    org.mockito.kotlin.verify(vm, org.mockito.kotlin.never()).event(firstCommand)
+                    org.mockito.kotlin.verify(vm, org.mockito.kotlin.never()).event(secondCommand)
+                    val selected = manageChoices()
+                    assertTrue(popupCommandRow(selected, secondLabel).performClick())
+                    org.mockito.kotlin.verify(vm).event(secondCommand)
+
+                    val staleFirst = popupCommandRow(manageChoices(), firstLabel)
+                    data.value = data.value.copy(selectedAccountId = first.id)
+                    staleFirst.performClick()
+                    org.mockito.kotlin.verify(vm, org.mockito.kotlin.never()).event(firstCommand)
+                    org.mockito.kotlin.verify(vm).event(secondCommand)
                 }
                 drawer.lock()
                 if (semantics) {
@@ -495,12 +535,18 @@ class NativeMailToolbarTest {
         val viewRoot = checkNotNull(ReflectionHelpers.callInstanceMethod<Any>(popup, "getViewRootImpl"))
         Shadow.extract<ShadowViewRootImpl>(viewRoot).callWindowFocusChanged(true)
         awaitWindow { popup.hasWindowFocus() }
-        val label = descendants(popup).filterIsInstance<NativeRichTextView>().single { it.text == title }
-        val row = label.parent as View
+        val row = popupCommandRow(popup, title)
         awaitWindow { row.isLaidOut && row.width > 0 && row.height > 0 && !row.isLayoutRequested }
         assertTrue(row.requestFocusFromTouch())
         assertSame(row, popup.findFocus())
         return row
+    }
+
+    private fun popupCommandRow(popup: View, title: CharSequence?): View {
+        val text = title?.toString()
+        val label = descendants(popup).filterIsInstance<NativeRichTextView>().single { it.text.toString() == text }
+        return generateSequence(label as View) { it.parent as? View }
+            .first { it.isClickable && it.isFocusable && it.contentDescription?.toString() == text }
     }
 
     private fun descendants(view: View): Sequence<View> = sequence {

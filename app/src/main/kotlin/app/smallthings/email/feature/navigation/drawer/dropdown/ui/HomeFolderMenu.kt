@@ -11,6 +11,7 @@ import android.view.View
 import androidx.appcompat.view.menu.MenuBuilder
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.UnifiedAccountId
 import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
@@ -21,8 +22,8 @@ import org.smallthingz.ui.ChoiceAction
 import org.smallthingz.ui.ChoiceDecoration
 
 internal fun DrawerContract.State.manageableAccounts(): List<MailDisplayAccount> =
-    when (val selected = accounts.find { it.id == selectedAccountId }) {
-        is MailDisplayAccount -> listOf(selected)
+    when (val selected = accounts.singleOrNull { it.id == selectedAccountId }) {
+        is MailDisplayAccount -> if (selected.id != UnifiedAccountId) listOf(selected) else emptyList()
         is UnifiedDisplayAccount -> accounts.filterIsInstance<MailDisplayAccount>()
         null -> emptyList()
     }
@@ -120,7 +121,7 @@ internal class HomeFolderMenu(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
             { context.homeOptionIcon(R.drawable.ic_folder) },
         ) {
-            if (consume(current) && current.native?.manage() != false) openManageFolders(source)
+            if (consume(current) && current.native?.manage() != false) openManageFolders(source, current.native != null)
         } else null
 
         try {
@@ -173,7 +174,7 @@ internal class HomeFolderMenu(
     }
 
     @SuppressLint("RestrictedApi") // Existing anchored command menu for choosing which account to manage.
-    private fun openManageFolders(source: AccountId) {
+    private fun openManageFolders(source: AccountId, portable: Boolean) {
         val current = viewModel.state.value
         if (!chooser.admitsInput() || current.selectedAccountId != source) return
         val targets = current.manageableAccounts()
@@ -182,10 +183,19 @@ internal class HomeFolderMenu(
             return
         }
         val context = anchor.context
+        // Only Unified has multiple targets. Resolve captions by full account ID, not native row order.
+        val labels = if (portable) PortableAccountOpening().use { opening ->
+            when (opening.projectIfLinked(current)) {
+                NativeAccountMenu.REFRESH -> targets.map { opening.label(context, it.id) }
+                NativeAccountMenu.BAD_TEXT, null -> null // Keep raw Android text if it cannot be projected.
+                else -> return // In particular, duplicate identities are not a missing native component.
+            }
+        } else null
+        if (labels == null && targets.distinctBy { it.id }.size != targets.size) return
         val menu = MenuBuilder(context)
         lateinit var command: NativeMailMenu
         targets.forEachIndexed { index, account ->
-            menu.add(Menu.NONE, index + 1, Menu.NONE, context.accountLabel(account, targets))
+            menu.add(Menu.NONE, index + 1, Menu.NONE, labels?.get(index) ?: context.accountLabel(account, targets))
                 .setOnMenuItemClickListener {
                     val live = viewModel.state.value
                     if (commands === command) {
