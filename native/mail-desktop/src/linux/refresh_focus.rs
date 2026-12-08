@@ -74,7 +74,7 @@ impl RowFocus {
             usize::try_from(gtk_list_box_row_get_index(row)).ok()
         };
         if let Some(index) = focused_index(window.folders.rail()) {
-            return Some(Self(Origin::Rail(RowCursor { id: app.folders.get(index)?.0, index })));
+            return Some(Self(Origin::Rail(RowCursor { id: app.folders.get(index)?.id, index })));
         }
         let index = focused_index(window.feed)?;
         Some(Self(Origin::Feed(RowCursor { id: app.messages.get(index)?.0, index })))
@@ -84,7 +84,7 @@ impl RowFocus {
         let (list, index) = {
             let app = window.app.borrow();
             match &self.0 {
-                Origin::Rail(c) => (window.folders.rail(), c.index_in(app.folders.iter().map(|r| r.0))),
+                Origin::Rail(c) => (window.folders.rail(), c.index_in(app.folders.iter().map(|r| r.id))),
                 Origin::Feed(c) => (window.feed, c.index_in(app.messages.iter().map(|r| r.0))),
                 Origin::Back(c) => match c.after_reload(
                     gtk_widget_get_mapped(window.back) != 0, app.folder_id, app.messages.len()

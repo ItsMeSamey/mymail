@@ -7,6 +7,7 @@ pub(crate) use author_store::{typed_author_mirror, AuthorMirror};
 mod imap;
 mod imap_admission;
 mod imap_mirror;
+pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 mod message;
 pub(crate) use message::{cached_reply, direct_reply};

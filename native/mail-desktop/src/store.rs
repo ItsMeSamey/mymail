@@ -1,4 +1,5 @@
 //! Read the existing Mail account database without creating a profile.
+use mail_backend::folder_roles::Role;
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -69,6 +70,27 @@ unsafe extern "C" {
 }
 
 pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>);
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FolderRow {
+    pub id: i64,
+    pub name: String,
+    pub role: Option<Role>,
+}
+
+impl FolderRow {
+    pub(crate) fn item(&self, selected_id: Option<i64>) -> smallthingz_native_ui::mail::folder_rail::FolderItem<'_> {
+        use smallthingz_native_ui::mail::{folder_glyph::MailFolderGlyph as Glyph, folder_rail::FolderItem};
+        let selected = Some(self.id) == selected_id;
+        let Some(role) = self.role else { return FolderItem::named(&self.name, selected) };
+        let glyph = match role {
+            Role::Regular => Glyph::Folder, Role::Inbox => Glyph::Inbox, Role::Outbox => Glyph::Outbox,
+            Role::Drafts => Glyph::Drafts, Role::Sent => Glyph::Sent, Role::Trash => Glyph::Trash,
+            Role::Archive => Glyph::Archive, Role::Spam => Glyph::Spam,
+        };
+        FolderItem { label: &self.name, glyph, selected }
+    }
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 /// Message ID, bounded source subject, and row metadata. Localized and
@@ -273,11 +295,18 @@ impl Store {
         Ok(stmt)
     }
 
-    pub fn folder_list(&self) -> Result<(Vec<(i64, String)>, bool)> {
-        // Android account tables may carry the top-group flag. Desktop mirror views omit it.
-        let mut column = self.prepare(c"SELECT 1 FROM pragma_table_info('folders')
-            WHERE name='top_group' COLLATE NOCASE", &[])?;
-        let top_group = if column.next()? { "top_group IS 1" } else { "0" };
+    pub fn folder_list(&self) -> Result<(Vec<FolderRow>, bool)> {
+        // Keep this schema snapshot through enumeration. The registered IMAP view
+        // supplies 'regular' for every non-INBOX mailbox without discovering its role.
+        let imap_view = crate::sync::imap_folder_view_ddl();
+        let mut schema = self.prepare(c"SELECT max(name='top_group' COLLATE NOCASE),max(name='type' COLLATE NOCASE),
+            (SELECT sql FROM main.sqlite_master WHERE type='view' AND name='folders' COLLATE NOCASE
+                AND (SELECT application_id FROM pragma_application_id)=?1 AND length(CAST(sql AS BLOB))<=?2)
+            FROM pragma_table_info('folders')", &[crate::sync::IMAP_APPLICATION_ID, (imap_view.len() * 2) as i64])?;
+        if !schema.next()? { return Err("Unable to read the folder schema.".into()); }
+        let top_group = if unsafe { sqlite3_column_int64(schema.raw, 0) } != 0 { "top_group IS 1" } else { "0" };
+        let kind = if unsafe { sqlite3_column_int64(schema.raw, 1) } != 0 { "type" } else { "NULL" };
+        let imap = schema.bytes(2)? == imap_view;
         // A malformed UTF-8 sequence can count as one SQLite character regardless
         // of its byte length. Bound TEXT in its database encoding before substr.
         // A valid 512-character prefix fits 2048 bytes in either UTF-8 or UTF-16.
@@ -287,14 +316,15 @@ impl Store {
         let name = label("name");
         let server = label("server_id");
         let sql = CString::new(format!("WITH visible_folders AS (
-            SELECT id,{name} AS title,{server} AS server_title,CASE
-                WHEN lower(type)='inbox' THEN 0
+            SELECT id,{name} AS title,{server} AS server_title,
+                CASE WHEN typeof({kind})='text' AND length(CAST({kind} AS BLOB))<=14 THEN lower({kind}) END AS stored_type,CASE
+                WHEN lower({kind})='inbox' THEN 0
                 WHEN upper(server_id)='INBOX' THEN 1
-                WHEN lower(type)='outbox' THEN 2
-                WHEN lower(type) IN ('drafts','sent','trash','spam','archive') THEN 3
+                WHEN lower({kind})='outbox' THEN 2
+                WHEN lower({kind}) IN ('drafts','sent','trash','spam','archive') THEN 3
                 ELSE 4 END AS role,upper(server_id) IS 'INBOX' AS canonical,{top_group} AS top
             FROM folders WHERE visible=1)
-            SELECT id,title,server_title FROM visible_folders ORDER BY role,canonical DESC,top DESC,
+            SELECT id,title,server_title,stored_type,canonical FROM visible_folders ORDER BY role,canonical DESC,top DESC,
             mail_folder_key(title) COLLATE NOCASE,id LIMIT 2049"))
             .expect("static SQL fragments contain no NULs");
         let mut stmt = self.prepare(&sql, &[])?;
@@ -304,13 +334,23 @@ impl Store {
             let mut name = list_title(stmt.bytes(1)?);
             if name.is_empty() { name = list_title(stmt.bytes(2)?); }
             if name.is_empty() { name.push_str("Unnamed folder"); }
-            rows.push((unsafe { sqlite3_column_int64(stmt.raw, 0) }, name));
+            let role = match stmt.bytes(3)? {
+                b"regular" if !imap => Some(Role::Regular),
+                b"inbox" => Some(Role::Inbox), b"outbox" => Some(Role::Outbox),
+                b"sent" => Some(Role::Sent), b"drafts" => Some(Role::Drafts),
+                b"trash" => Some(Role::Trash), b"archive" => Some(Role::Archive), b"spam" => Some(Role::Spam),
+                _ if unsafe { sqlite3_column_int64(stmt.raw, 4) } != 0 => Some(Role::Inbox),
+                _ => None,
+            };
+            rows.push(FolderRow { id: unsafe { sqlite3_column_int64(stmt.raw, 0) }, name, role });
         }
         Ok((rows, false))
     }
 
     #[cfg(test)]
-    pub fn folders(&self) -> Result<Vec<(i64, String)>> { self.folder_list().map(|v| v.0) }
+    pub fn folders(&self) -> Result<Vec<(i64, String)>> {
+        self.folder_list().map(|(rows, _)| rows.into_iter().map(|r| (r.id, r.name)).collect())
+    }
 
     #[cfg(test)]
     pub fn messages(&self, folder: i64) -> Result<Vec<(i64, String)>> {

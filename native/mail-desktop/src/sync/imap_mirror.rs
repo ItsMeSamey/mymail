@@ -66,7 +66,7 @@ pub struct PageReport {
     pub caught_up: bool,
 }
 
-const APPLICATION_ID: i64 = 0x4d49_4d50;
+pub(crate) const APPLICATION_ID: i64 = 0x4d49_4d50;
 const _: () = assert!(
     super::maildir::TRASHED == 8 && super::maildir::SEEN == 4 && super::maildir::FLAGGED == 32
 );
@@ -90,6 +90,15 @@ const SCHEMA: &std::ffi::CStr = c"BEGIN IMMEDIATE;
         NULL AS content_id,NULL AS header,NULL AS display_name,'8bit' AS encoding,'utf-8' AS charset,1 AS data_location,
         CASE WHEN text_start IS NULL THEN decoded ELSE substr(raw,text_start) END AS data,
         0 AS seq FROM imap_messages WHERE text_start IS NOT NULL OR decoded IS NOT NULL;";
+
+fn projection_ddl(batch: &'static std::ffi::CStr, start: &[u8]) -> &'static [u8] {
+    batch.to_bytes().split(|&b| b == b';').map(<[u8]>::trim_ascii)
+        .find(|sql| sql.starts_with(start)).expect("static mirror view DDL")
+}
+
+pub(crate) fn folder_view_ddl() -> &'static [u8] {
+    projection_ddl(SCHEMA, b"CREATE VIEW folders AS ")
+}
 
 fn scalar(db: &Db, sql: &std::ffi::CStr) -> Result<i64, String> {
     let q = db.prepare(sql)?;

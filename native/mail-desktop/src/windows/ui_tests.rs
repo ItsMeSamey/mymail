@@ -361,21 +361,23 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
 
 #[test]
 fn folder_rail_and_compact_chooser_share_labels_but_activate_by_position() {
+    use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph;
     let fixture = Fixture::new();
     fixture.populate();
-    fixture.exec(c"INSERT INTO folders VALUES(3,'بحث & 📨','first',1,'regular'),
+    fixture.exec(c"INSERT INTO folders VALUES(3,'بحث & 📨','first',1,'trash'),
         (4,'بحث & 📨','second',1,'regular');
         INSERT INTO messages VALUES(30,3,'First duplicate',0,0,1700000000,NULL,NULL),
         (40,4,'Second duplicate',0,0,1700000000,NULL,NULL);");
     let app = App::open(&fixture.path());
-    let first = app.folders.iter().position(|r| r.0 == 3).unwrap();
-    let second = app.folders.iter().position(|r| r.0 == 4).unwrap();
+    let first = app.folders.iter().position(|r| r.id == 3).unwrap();
+    let second = app.folders.iter().position(|r| r.id == 4).unwrap();
     unsafe {
         let window = Window::new(app);
         let rail = window.item(RAIL);
         let chooser = window.item(FOLDERS);
         let expected = wide("بحث & 📨");
-        for index in [first, second] {
+        for (index, glyph) in [(first, MailFolderGlyph::Trash), (second, MailFolderGlyph::Folder)] {
+            assert_eq!(SendMessageW(rail, 0x199, index, 0), glyph as isize); // LB_GETITEMDATA
             for (hwnd, length, text) in [(rail, 0x18a, 0x189), (chooser, 0x149, 0x148)] {
                 let n = SendMessageW(hwnd, length, index, 0);
                 assert_eq!(n, expected.len() as isize - 1);
@@ -606,8 +608,8 @@ fn delayed_enter_and_click_cannot_open_a_republished_feed_row() {
     fixture.populate();
     fixture.exec(c"INSERT INTO messages VALUES(4294967306,2,'Archived fixture',0,0,1700000000,20,NULL)");
     let app = App::open(&fixture.path());
-    let inbox = app.folders.iter().position(|row| row.0 == 1).unwrap();
-    let archive = app.folders.iter().position(|row| row.0 == 2).unwrap();
+    let inbox = app.folders.iter().position(|row| row.id == 1).unwrap();
+    let archive = app.folders.iter().position(|row| row.id == 2).unwrap();
     unsafe {
         let window = Window::new(app);
         let list = window.item(FEED);

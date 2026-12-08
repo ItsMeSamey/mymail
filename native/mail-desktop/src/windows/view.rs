@@ -6,7 +6,7 @@ use crate::App;
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
-use smallthingz_native_ui::mail::{folder_rail::FolderItem, pane_labels::PaneLabel};
+use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ptr;
 
 pub(super) const RAIL: u16 = 100;
@@ -408,8 +408,7 @@ impl View {
         }
     }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
-        self.folders.set_rows(self.app.folders.iter().map(|(id, name)|
-            FolderItem::named(name, Some(*id) == self.app.folder_id)))
+        self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id)))
     }
     unsafe fn refresh_feed(&mut self) -> Result<(), String> {
         self.painted_header = None;
@@ -685,7 +684,7 @@ impl View {
         true
     }
     unsafe fn select_folder(&mut self, index: usize) {
-        let Some(&(id, _)) = self.app.folders.get(index) else {
+        let Some(id) = self.app.folders.get(index).map(|row| row.id) else {
             return;
         };
         self.bodies.cancel();

@@ -27,7 +27,7 @@ use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, PaneState, Platform, SinglePane, Viewport,
 };
 use smallthingz_native_ui::mail::{
-    folder_rail::FolderItem, linux::folder_rail::FolderNavigation, pane_labels::PaneLabel,
+    linux::folder_rail::FolderNavigation, pane_labels::PaneLabel,
 };
 use std::{
     cell::{Cell, RefCell},
@@ -242,8 +242,7 @@ impl Window {
             self.publishing.set(true);
             {
                 let a = self.app.borrow();
-                let current = self.folders.set_rows(a.folders.iter().map(|(id, name)|
-                    FolderItem::named(name, Some(*id) == a.folder_id)));
+                let current = self.folders.set_rows(a.folders.iter().map(|row| row.item(a.folder_id)));
                 self.bind_folder(current);
             }
             self.publishing.set(false);
@@ -253,8 +252,8 @@ impl Window {
     unsafe fn select_current_folder(&self) {
         unsafe {
             let a = self.app.borrow();
-            self.bind_folder(a.folders.iter().enumerate().find_map(|(i, (id, name))|
-                (Some(*id) == a.folder_id).then(|| (i as i32, name.as_str()))));
+            self.bind_folder(a.folders.iter().enumerate().find_map(|(i, row)|
+                (Some(row.id) == a.folder_id).then(|| (i as i32, row.name.as_str()))));
         }
     }
     unsafe fn bind_folder(&self, current: Option<(i32, &str)>) {
@@ -376,7 +375,7 @@ impl Window {
             if self.publishing.get() || idx < 0 {
                 return;
             }
-            let selected = self.app.borrow().folders.get(idx as usize).map(|x| x.0);
+            let selected = self.app.borrow().folders.get(idx as usize).map(|row| row.id);
             if let Some(id) = selected {
                 let changed = self.app.borrow().folder_id != Some(id);
                 self.single.set(SinglePane::Feed);

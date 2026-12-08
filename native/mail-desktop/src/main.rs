@@ -36,7 +36,7 @@ pub struct App {
     store: Option<store::Store>,
     source_file: Option<std::fs::File>,
     reply: Option<reply::Offer>,
-    pub folders: Vec<(i64, String)>,
+    pub folders: Vec<store::FolderRow>,
     pub messages: Vec<store::MessageRow>,
     pub folder_id: Option<i64>,
     pub message_id: Option<i64>,
@@ -120,9 +120,9 @@ impl App {
                 app.folder_limit = limited;
                 app.store = Some(store);
                 app.folders = folders;
-                let first = folder.and_then(|id| app.folders.iter().find(|row| row.0 == id))
+                let first = folder.and_then(|id| app.folders.iter().find(|row| row.id == id))
                     .or_else(|| app.folders.first());
-                if let Some(&(id, _)) = first {
+                if let Some(id) = first.map(|row| row.id) {
                     app.folder_id = Some(id);
                     let page = previous.filter(|old| old.folder_id == Some(id))
                         .map_or(store::PageRequest::Newest, |old| old.page);
@@ -142,7 +142,7 @@ impl App {
     }
 
     pub fn select_folder(&mut self, id: i64) {
-        if !self.folders.iter().any(|row| row.0 == id) { return; }
+        if !self.folders.iter().any(|row| row.id == id) { return; }
         self.load_page(id, store::PageRequest::Newest);
     }
     pub fn has_older(&self) -> bool { self.older.is_some() }

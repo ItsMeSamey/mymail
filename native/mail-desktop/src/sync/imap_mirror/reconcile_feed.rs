@@ -55,8 +55,7 @@ pub(super) fn owns_author_views(db: &Db) -> Result<bool, String> {
         (COMMON, b"CREATE VIEW imap_content AS ".as_slice()),
         (messages, b"CREATE VIEW messages AS ".as_slice()),
     ] {
-        let ddl = batch.to_bytes().split(|&b| b == b';').map(<[u8]>::trim_ascii)
-            .find(|sql| sql.starts_with(start)).expect("static mirror view DDL");
+        let ddl = super::super::projection_ddl(batch, start);
         if !q.row()? || !q.key_order(0, ddl)?.is_eq() { return Ok(false); }
     }
     Ok(true)

@@ -1,5 +1,62 @@
 use super::Store;
 use crate::{tests::Fixture, App};
+use mail_backend::folder_roles::Role;
+use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph as Glyph;
+
+#[test]
+fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
+    let f = Fixture::new();
+    f.exec(c"PRAGMA encoding='UTF-16le'; CREATE TABLE marker(id)");
+    f.populate();
+    f.exec(c"UPDATE folders SET name='Réception' WHERE id=1;
+        UPDATE folders SET name='Sent' WHERE id=2;
+        INSERT INTO folders VALUES (3,'Sent','INBOX',1,'tRaSh'),(4,'送信',NULL,1,'SENT'),
+            (5,'Archivio',NULL,1,'archive'),(6,'作成中',NULL,1,'drafts'),(7,'Salida',NULL,1,'outbox'),
+            (8,'Courrier indésirable',NULL,1,'spam'),(9,NULL,'Deleted Items',1,NULL),
+            (10,'Starred',NULL,1,X'726567756c6172'),(11,'Draft',NULL,1,'unknown'),
+            (12,'Boîte','inBoX',1,NULL),(13,'Trash','INBOX',1,'regular');");
+    let mut app = App::open(&f.path());
+    for (id, name, role, glyph) in [
+        (1,"Réception",Some(Role::Inbox),Glyph::Inbox), (2,"Sent",Some(Role::Regular),Glyph::Folder),
+        (3,"Sent",Some(Role::Trash),Glyph::Trash), (4,"送信",Some(Role::Sent),Glyph::Sent),
+        (5,"Archivio",Some(Role::Archive),Glyph::Archive), (6,"作成中",Some(Role::Drafts),Glyph::Drafts),
+        (7,"Salida",Some(Role::Outbox),Glyph::Outbox), (8,"Courrier indésirable",Some(Role::Spam),Glyph::Spam),
+        (9,"Deleted Items",None,Glyph::Trash), (10,"Starred",None,Glyph::Star), (11,"Draft",None,Glyph::Drafts),
+        (12,"Boîte",Some(Role::Inbox),Glyph::Inbox), (13,"Trash",Some(Role::Regular),Glyph::Folder),
+    ] {
+        app.select_folder(id);
+        let row = app.folders.iter().find(|r| r.id == id).unwrap();
+        let item = row.item(app.folder_id);
+        assert_eq!((item.label, row.role, item.glyph, item.selected), (name, role, glyph, true));
+        assert!(!row.item(None).selected);
+    }
+    app.select_folder(3);
+    f.exec(c"UPDATE folders SET type='archive' WHERE id=3");
+    app.reload();
+    let row = app.folders.iter().find(|r| r.id == 3).unwrap();
+    assert_eq!(app.folder_id, Some(3));
+    assert_eq!((row.item(app.folder_id).glyph, row.name.as_str()), (Glyph::Archive, "Sent"));
+}
+
+#[test]
+fn absent_role_and_synthetic_imap_regular_allow_name_fallback() {
+    let f = Fixture::new();
+    crate::sync::configure_imap(&f.path(), "example.invalid", 993, "synthetic", "Deleted Items").unwrap();
+    let first = || Store::open(&f.path()).unwrap().folder_list().unwrap().0.remove(0);
+    let row = first();
+    assert_eq!((row.role, row.item(None).glyph), (None, Glyph::Trash));
+    f.exec(c"UPDATE remote SET mailbox='inBoX'");
+    assert_eq!(first().role, Some(Role::Inbox));
+    f.exec(c"UPDATE remote SET mailbox='Deleted Items'; PRAGMA application_id=0");
+    assert_eq!(first().role, Some(Role::Regular));
+    f.exec(c"PRAGMA application_id=0x4D494D50; DROP VIEW folders;
+        CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible,'regular' AS type FROM remote");
+    assert_eq!(first().role, Some(Role::Regular));
+    f.exec(c"DROP VIEW folders;
+        CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible FROM remote");
+    let row = first();
+    assert_eq!((row.role, row.item(None).glyph), (None, Glyph::Trash));
+}
 
 #[test]
 fn launch_ranks_declared_roles_and_top_groups_before_the_visible_folder_limit() {
@@ -22,9 +79,9 @@ fn launch_ranks_declared_roles_and_top_groups_before_the_visible_folder_limit() 
     let (folders, more) = store.folder_list().unwrap();
     assert!(more);
     assert_eq!(folders.len(), 2048);
-    let first: Vec<_> = folders.iter().take(14).map(|row| row.0).collect();
+    let first: Vec<_> = folders.iter().take(14).map(|row| row.id).collect();
     assert_eq!(first, [1,3,4,6,5,9,10,8,11,7,12,13,100,101]);
-    assert!(folders.iter().all(|row| row.0 != 2 && row.0 != 14));
+    assert!(folders.iter().all(|row| row.id != 2 && row.id != 14));
 
     let mut app = App::open(&path);
     assert_eq!(app.folder_id, Some(1));
@@ -32,7 +89,7 @@ fn launch_ranks_declared_roles_and_top_groups_before_the_visible_folder_limit() 
     fixture.exec(c"UPDATE folders SET top_group=0 WHERE id=8");
     app.reload();
     assert_eq!(app.folder_id, Some(8));
-    assert_eq!(app.folders[9].0, 8);
+    assert_eq!(app.folders[9].id, 8);
 }
 
 #[test]
@@ -44,7 +101,7 @@ fn folder_view_without_top_group_still_orders_by_declared_role() {
         INSERT INTO source_folders VALUES (3,'ZZZ',NULL,1,'trash'),(4,'ZZZ queue',NULL,1,'outbox');");
     let (folders, more) = Store::open(&fixture.path()).unwrap().folder_list().unwrap();
     assert!(!more);
-    assert_eq!(folders.iter().map(|row| row.0).collect::<Vec<_>>(), [1,4,3,2]);
+    assert_eq!(folders.iter().map(|row| row.id).collect::<Vec<_>>(), [1,4,3,2]);
 }
 
 #[test]
@@ -64,7 +121,7 @@ fn equivalent_folder_names_use_id_before_the_launch_limit() {
     let locale_available = super::folder_collation::FolderCollator::new()
         .and_then(|c| c.sort_key("é")).is_some();
     let first = if locale_available { 1 } else { 2 };
-    assert!(folders.iter().map(|row| row.0).eq(first..first+2048));
+    assert!(folders.iter().map(|row| row.id).eq(first..first+2048));
 }
 
 #[test]
@@ -78,12 +135,12 @@ fn malformed_folder_names_remain_visible_with_bounded_titles() {
     let (rows, more) = Store::open(&fixture.path()).unwrap().folder_list().unwrap();
     assert!(!more);
     assert_eq!(rows.len(), 6);
-    let invalid = &rows.iter().find(|row| row.0 == 3).unwrap().1;
+    let invalid = &rows.iter().find(|row| row.id == 3).unwrap().name;
     assert!(invalid.starts_with(char::REPLACEMENT_CHARACTER));
     assert!(invalid.chars().count() <= 2048);
     for (id, title) in [(4, "Empty title"), (5, "Server title"), (6, "A B")] {
-        assert!(rows.iter().any(|row| row.0 == id && row.1 == title));
+        assert!(rows.iter().any(|row| row.id == id && row.name == title));
     }
-    let position = |id| rows.iter().position(|row| row.0 == id).unwrap();
+    let position = |id| rows.iter().position(|row| row.id == id).unwrap();
     assert!(position(5) < position(4)); // A missing name sorts before an empty name.
 }

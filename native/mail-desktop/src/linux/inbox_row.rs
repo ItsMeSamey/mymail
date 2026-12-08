@@ -188,7 +188,8 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
     }
     let f = Fixture::new();
     f.populate();
-    f.exec(c"UPDATE messages SET subject=NULL WHERE id=10;
+    f.exec(c"UPDATE folders SET name='Boîte & 📨' WHERE id=1;
+        UPDATE messages SET subject=NULL WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
         VALUES(12,1,'(No subject)',0,0,1000),
               (13,1,'  '||char(160),0,0,999),
@@ -210,6 +211,41 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
             assert!(!name.is_null());
             CStr::from_ptr(name)
         };
+        let check_folder = |expected_icon: &CStr| {
+            #[repr(C)]
+            struct TreeIter { stamp: i32, slots: [Widget; 3] }
+            unsafe extern "C" {
+                fn gtk_bin_get_child(bin: Widget) -> Widget;
+                fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
+                fn gtk_widget_get_tooltip_text(widget: Widget) -> *mut c_char;
+                fn gtk_combo_box_get_model(combo: Widget) -> Widget;
+                fn gtk_tree_model_get_iter_first(model: Widget, iter: *mut TreeIter) -> i32;
+                fn gtk_tree_model_get(model: Widget, iter: *const TreeIter, ...);
+            }
+            let row = gtk_list_box_get_row_at_index(window.folders.rail(), 0);
+            let name = c"Boîte & 📨";
+            assert_eq!(spoken(row), name);
+            let tooltip = gtk_widget_get_tooltip_text(row);
+            assert!(!tooltip.is_null());
+            assert_eq!(CStr::from_ptr(tooltip), name);
+            g_free(tooltip.cast());
+            let mut icon = ptr::null();
+            gtk_image_get_icon_name(gtk_bin_get_child(row), &mut icon, ptr::null_mut());
+            assert!(!icon.is_null());
+            assert_eq!(CStr::from_ptr(icon), expected_icon);
+            let model = gtk_combo_box_get_model(window.folders.chooser());
+            let mut iter = std::mem::MaybeUninit::uninit();
+            assert_ne!(gtk_tree_model_get_iter_first(model, iter.as_mut_ptr()), 0);
+            let (mut label, mut chooser_icon) = (ptr::null_mut::<c_char>(), ptr::null_mut::<c_char>());
+            gtk_tree_model_get(model, iter.as_ptr(), 0i32, &mut label as *mut *mut c_char,
+                1i32, &mut chooser_icon as *mut *mut c_char, -1i32);
+            assert!(!label.is_null() && !chooser_icon.is_null());
+            assert_eq!(CStr::from_ptr(label), name);
+            assert_eq!(CStr::from_ptr(chooser_icon), expected_icon);
+            g_free(label.cast());
+            g_free(chooser_icon.cast());
+        };
+        check_folder(c"smallthingz-mail-inbox-symbolic");
         let fallback = smallthingz_native_ui::mail::draft_labels::DraftLabel::NoSubject.label(&["fr"]);
         assert_ne!(fallback, "(No subject)");
         assert_eq!(spoken(first).to_bytes(), fallback.as_bytes());
@@ -248,6 +284,10 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         assert_ne!(second(), rebound);
         assert_eq!(window.app.borrow().messages[1].1, "Updated");
         g_object_unref(rebound);
+        f.exec(c"PRAGMA busy_timeout=5000; UPDATE folders SET type='sent' WHERE id=1");
+        window.refresh_loaded();
+        assert_eq!(window.app.borrow().folder_id, Some(1));
+        check_folder(c"smallthingz-mail-sent-symbolic");
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

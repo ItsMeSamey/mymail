@@ -98,7 +98,7 @@ fn switching_folders_clears_an_open_reader() {
     let fixture = Fixture::new();
     fixture.populate();
     let mut app = App::open(&fixture.path());
-    assert_eq!(app.folders, vec![(1,"Inbox".to_owned()), (2,"Archive".to_owned())]);
+    assert_eq!(app.folders.iter().map(|r| (r.id,r.name.as_str())).collect::<Vec<_>>(), [(1,"Inbox"), (2,"Archive")]);
     app.select_folder(1);
     assert_eq!(app.messages.len(),1);
     assert_eq!((app.messages[0].0,app.messages[0].1.as_str()), (10,"Fixture subject"));
@@ -243,8 +243,8 @@ fn role_beats_english_folder_label_and_unicode_titles_stay_on_one_line() {
             (4,'One' || char(8232) || 'line','Line',1,'regular');");
     let app = App::open(&f.path());
     assert_eq!(app.folder_id,Some(1));
-    assert!(app.folders.contains(&(3,"Actual name".into())));
-    assert!(app.folders.contains(&(4,"One line".into())));
+    assert!(app.folders.iter().any(|r| r.id == 3 && r.name == "Actual name"));
+    assert!(app.folders.iter().any(|r| r.id == 4 && r.name == "One line"));
 }
 
 #[test]
@@ -261,7 +261,7 @@ fn startup_and_reload_prioritize_inbox_with_incomplete_folder_metadata() {
     assert_eq!(app.folders.len(), 2048);
     assert_eq!(app.folder_id, Some(1));
     assert_eq!(app.messages[0].0, 10);
-    assert_eq!(&app.folders[..3], &[(1,"Posteingang".into()), (2,"Archive".into()), (4,"Folder".into())]);
+    assert_eq!(app.folders[..3].iter().map(|r| (r.id,r.name.as_str())).collect::<Vec<_>>(), [(1,"Posteingang"), (2,"Archive"), (4,"Folder")]);
 
     app.select_folder(2);
     f.exec(c"UPDATE folders SET visible=1 WHERE id=3;");
@@ -270,7 +270,7 @@ fn startup_and_reload_prioritize_inbox_with_incomplete_folder_metadata() {
     f.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
     app.reload();
     assert_eq!(app.folder_id, Some(3));
-    assert_eq!(app.folders[1].0, 1);
+    assert_eq!(app.folders[1].id, 1);
 }
 
 #[test]
