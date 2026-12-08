@@ -19,6 +19,18 @@ class MimeMessageUtf8HeaderTest {
     }
 
     @Test
+    fun oversizedReplyParentDoesNotCrashOrLeaveStaleReferences() {
+        val message = MimeMessage()
+        val parent = "<" + "a".repeat(982) + "@p>"
+        message.setInReplyTo(parent)
+        message.setReferences("<root@id>")
+        assertThat(message.references.single()).isEqualTo("<root@id>")
+        message.setReferences(parent)
+        assertThat(message.references.isNullOrEmpty()).isEqualTo(true)
+        assertThat(message.getHeader("In-Reply-To").single()).isEqualTo(parent)
+    }
+
+    @Test
     fun `parse should preserve UTF-8 attachment filename`() {
         // Arrange
         val expectedFilename = "Wspaniały świat.mp3"
