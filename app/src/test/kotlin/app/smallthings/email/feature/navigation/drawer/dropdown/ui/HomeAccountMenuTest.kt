@@ -4,7 +4,6 @@ import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.graphics.drawable.GradientDrawable
-import android.view.View
 import android.widget.FrameLayout
 import android.widget.ImageView
 import androidx.appcompat.view.ContextThemeWrapper
@@ -45,15 +44,12 @@ class HomeAccountMenuTest {
     @Test fun duplicateAccountNamesAndSelectedIdentityUseCurrentOwnerChoices() {
         val context = ContextThemeWrapper(ApplicationProvider.getApplicationContext<Context>(),
             androidx.appcompat.R.style.Theme_AppCompat)
-        val events = mutableListOf<DrawerContract.Event>()
-        var state = DrawerContract.State()
-        val chooser = HomeAccountMenu(View(context), { state }) { events.add(it) }
         val unified = UnifiedDisplayAccount(0, 0, false)
         val first = MailDisplayAccount(AccountIdFactory.create(), "Work", "first@example.invalid",
             0, hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
         val second = first.copy(id = AccountIdFactory.create(), email = "second@example.invalid")
-        state = DrawerContract.State(accounts = persistentListOf(unified, first, second), selectedAccountId = second.id)
-        assertThat(chooser.sameAccountChoices(state, state.copy(accounts = persistentListOf(
+        var state = DrawerContract.State(accounts = persistentListOf(unified, first, second), selectedAccountId = second.id)
+        assertThat(sameAccountChoices(state, state.copy(accounts = persistentListOf(
             unified.copy(unreadMessageCount = 1), first.copy(starredMessageCount = 2), second)))).isTrue()
         assertThat(context.selectedAccountLabel(state)).isEqualTo("Work (second@example.invalid)")
         state = state.copy(accounts = persistentListOf(unified, second))

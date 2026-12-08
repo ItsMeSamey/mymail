@@ -320,6 +320,16 @@ class HomeDropdownWindowTest {
                 footer().performClick()
                 assertThat(events.size).isEqualTo(before + 1)
 
+                // The live avatar changes after the chooser admitted the tap but before bind().
+                open()
+                val wasNative = menu.usesPortableMenu
+                val count = events.size
+                val invalid = first.copy(avatar = Avatar.Monogram(first.id, "X" + Char.MIN_HIGH_SURROGATE))
+                state = state.copy(accounts = persistentListOf(second, invalid))
+                footer().performClick()
+                assertThat(events.size).isEqualTo(if (wasNative) count else count + 1)
+                await("The invalidated opening must be retired") { !menu.isShowing }
+
                 val raw = first.copy(name = "X" + Char.MIN_HIGH_SURROGATE)
                 state = state.copy(accounts = persistentListOf(raw, second), selectedAccountId = second.id)
                 menu.show(state)

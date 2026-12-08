@@ -30,6 +30,17 @@ internal class HomeAccountMenu(
 ) {
     private class Opening(val native: PortableAccountOpening?, var state: DrawerContract.State) {
         var consumed = false
+
+        fun change(next: DrawerContract.State): Int {
+            if (state.accounts === next.accounts && state.selectedAccountId == next.selectedAccountId) {
+                return NativeAccountMenu.UNCHANGED
+            }
+            return native?.project(next) ?: when {
+                !sameAccountChoices(state, next) -> NativeAccountMenu.RETIRE
+                state.accounts != next.accounts -> NativeAccountMenu.REFRESH
+                else -> NativeAccountMenu.UNCHANGED
+            }
+        }
     }
     private var opening: Opening? = null
     private val main = Handler(Looper.getMainLooper())
@@ -83,7 +94,10 @@ internal class HomeAccountMenu(
     private fun consume(current: Opening, state: DrawerContract.State): Boolean {
         if (opening !== current || current.consumed || !chooser.admitsInput()) return false
         current.consumed = true
-        return sameAccountChoices(current.state, state)
+        return when (current.change(state)) {
+            NativeAccountMenu.UNCHANGED, NativeAccountMenu.REFRESH -> true
+            else -> false
+        }
     }
 
     private fun selectAccount(current: Opening, id: AccountId) {
@@ -101,30 +115,12 @@ internal class HomeAccountMenu(
     fun bind(state: DrawerContract.State) {
         val current = opening ?: return
         if (!isShowing) { close(); return }
-        val previous = current.state
-        if (previous.accounts === state.accounts && previous.selectedAccountId == state.selectedAccountId) return
-        val change = current.native?.project(state) ?: when {
-            !sameAccountChoices(previous, state) -> NativeAccountMenu.RETIRE
-            previous.accounts != state.accounts -> NativeAccountMenu.REFRESH
-            else -> NativeAccountMenu.UNCHANGED
-        }
+        val change = current.change(state)
         current.state = state
         when (change) {
             NativeAccountMenu.UNCHANGED -> Unit
             NativeAccountMenu.REFRESH -> chooser.refresh()
             else -> close()
-        }
-    }
-
-    internal fun sameAccountChoices(previous: DrawerContract.State, next: DrawerContract.State): Boolean {
-        if (previous.selectedAccountId != next.selectedAccountId || previous.accounts.size != next.accounts.size) return false
-        return previous.accounts.indices.all { index ->
-            val old = previous.accounts[index]
-            val new = next.accounts[index]
-            old.id == new.id && when (old) {
-                is UnifiedDisplayAccount -> new is UnifiedDisplayAccount
-                is MailDisplayAccount -> new is MailDisplayAccount && old.name == new.name && old.email == new.email
-            }
         }
     }
 
@@ -136,6 +132,18 @@ internal class HomeAccountMenu(
     private fun retire(current: Opening) {
         if (opening === current) opening = null
         current.native?.close()
+    }
+}
+
+internal fun sameAccountChoices(previous: DrawerContract.State, next: DrawerContract.State): Boolean {
+    if (previous.selectedAccountId != next.selectedAccountId || previous.accounts.size != next.accounts.size) return false
+    return previous.accounts.indices.all { index ->
+        val old = previous.accounts[index]
+        val new = next.accounts[index]
+        old.id == new.id && when (old) {
+            is UnifiedDisplayAccount -> new is UnifiedDisplayAccount
+            is MailDisplayAccount -> new is MailDisplayAccount && old.name == new.name && old.email == new.email
+        }
     }
 }
 
