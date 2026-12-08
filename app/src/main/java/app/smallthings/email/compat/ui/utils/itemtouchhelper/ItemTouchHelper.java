@@ -23,8 +23,6 @@ import android.content.res.Resources;
 import android.graphics.Canvas;
 import android.graphics.Rect;
 import android.util.Log;
-import android.view.GestureDetector;
-import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.VelocityTracker;
 import android.view.View;
@@ -54,22 +52,22 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     implements RecyclerView.OnChildAttachStateChangeListener {
 
     /**
-     * Up direction, used for swipe & drag control.
+     * Up direction, used for swipe control.
      */
     public static final int UP = 1;
 
     /**
-     * Down direction, used for swipe & drag control.
+     * Down direction, used for swipe control.
      */
     public static final int DOWN = 1 << 1;
 
     /**
-     * Left direction, used for swipe & drag control.
+     * Left direction, used for swipe control.
      */
     public static final int LEFT = 1 << 2;
 
     /**
-     * Right direction, used for swipe & drag control.
+     * Right direction, used for swipe control.
      */
     public static final int RIGHT = 1 << 3;
 
@@ -77,13 +75,13 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     // Callback#convertToRelativeDirection.
     /**
      * Horizontal start direction. Resolved to LEFT or RIGHT depending on RecyclerView's layout direction. Used for
-     * swipe & drag control.
+     * swipe control.
      */
     public static final int START = LEFT << 2;
 
     /**
      * Horizontal end direction. Resolved to LEFT or RIGHT depending on RecyclerView's layout direction. Used for swipe
-     * & drag control.
+     * control.
      */
     public static final int END = RIGHT << 2;
 
@@ -94,7 +92,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
 
     /**
      * ItemTouchHelper is in idle state. At this state, either there is no related motion event by the user or latest
-     * motion events have not yet triggered a swipe or drag.
+     * motion events have not yet triggered a swipe.
      */
     public static final int ACTION_STATE_IDLE = 0;
 
@@ -103,12 +101,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
      */
     @SuppressWarnings("WeakerAccess")
     public static final int ACTION_STATE_SWIPE = 1;
-
-    /**
-     * A View is currently being dragged.
-     */
-    @SuppressWarnings("WeakerAccess")
-    public static final int ACTION_STATE_DRAG = 2;
 
     /**
      * Animation type for views which are swiped successfully.
@@ -122,12 +114,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     @SuppressWarnings("WeakerAccess")
     public static final int ANIMATION_TYPE_SWIPE_CANCEL = 1 << 2;
 
-    /**
-     * Animation type for views that were dragged and now will animate to their final position.
-     */
-    @SuppressWarnings("WeakerAccess")
-    public static final int ANIMATION_TYPE_DRAG = 1 << 3;
-
     private static final String TAG = "ItemTouchHelper";
 
     private static final boolean DEBUG = false;
@@ -139,8 +125,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     private static final int ACTION_MODE_IDLE_MASK = (1 << DIRECTION_FLAG_COUNT) - 1;
 
     static final int ACTION_MODE_SWIPE_MASK = ACTION_MODE_IDLE_MASK << DIRECTION_FLAG_COUNT;
-
-    static final int ACTION_MODE_DRAG_MASK = ACTION_MODE_SWIPE_MASK << DIRECTION_FLAG_COUNT;
 
     /**
      * The unit we are using to track velocity
@@ -165,8 +149,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         ViewHolder mSelected = null;
 
     /**
-     * The reference coordinates for the action start. For drag & drop, this is the time long press is completed vs for
-     * swipe, this is the initial touch point.
+     * The reference coordinates for the initial touch point.
      */
     float mInitialTouchX;
 
@@ -227,7 +210,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         int mSelectedFlags;
 
     /**
-     * When a View is dragged or swiped and needs to go back to where it was, we create a Recover Animation and animate
+     * When a swiped View needs to go back to where it was, we create a Recover Animation and animate
      * it to its location using this custom Animator, instead of using framework Animators. Using framework animators
      * has the side effect of clashing with ItemAnimator, creating jumpy UIs.
      */
@@ -247,9 +230,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         @Override
         public void run() {
             if (mSelected != null && scrollIfNecessary()) {
-                if (mSelected != null) { //it might be lost during scrolling
-                    moveIfNecessary(mSelected);
-                }
                 mRecyclerView.removeCallbacks(mScrollRunnable);
                 mRecyclerView.postOnAnimation(this);
             }
@@ -261,47 +241,10 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
      */
     VelocityTracker mVelocityTracker;
 
-    //re-used list for selecting a swap target
-    private List<ViewHolder> mSwapTargets;
-
-    //re used for for sorting swap targets
-    private List<Integer> mDistances;
-
-    /**
-     * If drag & drop is supported, we use child drawing order to bring them to front.
-     */
-    private RecyclerView.ChildDrawingOrderCallback mChildDrawingOrderCallback = null;
-
-    /**
-     * This keeps a reference to the child dragged by the user. Even after user stops dragging, until view reaches its
-     * final position (end of recover animation), we keep a reference so that it can be drawn above other children.
-     */
-    @SuppressWarnings("WeakerAccess") /* synthetic access */
-        View mOverdrawChild = null;
-
-    /**
-     * We cache the position of the overdraw child to avoid recalculating it each time child position callback is
-     * called. This value is invalidated whenever a child is attached or detached.
-     */
-    @SuppressWarnings("WeakerAccess") /* synthetic access */
-        int mOverdrawChildPosition = -1;
-
-    /**
-     * Used to detect long press.
-     */
-    @SuppressWarnings("WeakerAccess") /* synthetic access */
-        GestureDetector mGestureDetector;
-
-    /**
-     * Callback for when long press occurs.
-     */
-    private ItemTouchHelperGestureListener mItemTouchHelperGestureListener;
-
     private final OnItemTouchListener mOnItemTouchListener = new OnItemTouchListener() {
         @Override
         public boolean onInterceptTouchEvent(@NonNull RecyclerView recyclerView,
             @NonNull MotionEvent event) {
-            mGestureDetector.onTouchEvent(event);
             if (DEBUG) {
                 Log.d(TAG, "intercept: x:" + event.getX() + ",y:" + event.getY() + ", " + event);
             }
@@ -347,7 +290,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         @SuppressWarnings("fallthrough")
         @Override
         public void onTouchEvent(@NonNull RecyclerView recyclerView, @NonNull MotionEvent event) {
-            mGestureDetector.onTouchEvent(event);
             if (DEBUG) {
                 Log.d(TAG,
                     "on touch: x:" + mInitialTouchX + ",y:" + mInitialTouchY + ", :" + event);
@@ -363,8 +305,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             if (activePointerIndex >= 0) {
                 checkSelectForSwipe(action, event, activePointerIndex);
             }
-            ViewHolder viewHolder = mSelected;
-            if (viewHolder == null) {
+            if (mSelected == null) {
                 return;
             }
             switch (action) {
@@ -372,7 +313,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
                     // Find the index of the active pointer and fetch its position
                     if (activePointerIndex >= 0) {
                         updateDxDy(event, mSelectedFlags, activePointerIndex);
-                        moveIfNecessary(viewHolder);
                         mRecyclerView.removeCallbacks(mScrollRunnable);
                         mScrollRunnable.run();
                         mRecyclerView.invalidate();
@@ -472,7 +412,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         mRecyclerView.addItemDecoration(this);
         mRecyclerView.addOnItemTouchListener(mOnItemTouchListener);
         mRecyclerView.addOnChildAttachStateChangeListener(this);
-        startGestureDetection();
     }
 
     private void destroyCallbacks() {
@@ -487,26 +426,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             mCallback.clearView(mRecyclerView, recoverAnimation.mViewHolder);
         }
         mRecoverAnimations.clear();
-        mOverdrawChild = null;
-        mOverdrawChildPosition = -1;
         releaseVelocityTracker();
-        stopGestureDetection();
-    }
-
-    private void startGestureDetection() {
-        mItemTouchHelperGestureListener = new ItemTouchHelperGestureListener();
-        mGestureDetector = new GestureDetector(mRecyclerView.getContext(),
-            mItemTouchHelperGestureListener);
-    }
-
-    private void stopGestureDetection() {
-        if (mItemTouchHelperGestureListener != null) {
-            mItemTouchHelperGestureListener.doNotReactToLongPress();
-            mItemTouchHelperGestureListener = null;
-        }
-        if (mGestureDetector != null) {
-            mGestureDetector = null;
-        }
     }
 
     private void getSelectedDxDy(float[] outPosition) {
@@ -536,8 +456,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
 
     @Override
     public void onDraw(@NonNull Canvas c, @NonNull RecyclerView parent, @NonNull RecyclerView.State state) {
-        // we don't know if RV changed something so we should invalidate this index.
-        mOverdrawChildPosition = -1;
         float dx = 0, dy = 0;
         if (mSelected != null) {
             getSelectedDxDy(mTmpPosition);
@@ -571,13 +489,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         return deltaX;
     }
 
-    /**
-     * Starts dragging or swiping the given View. Call with null if you want to clear it.
-     *
-     * @param selected    The ViewHolder to drag or swipe. Can be null if you want to cancel the current action, but may
-     *                    not be null if actionState is ACTION_STATE_DRAG.
-     * @param actionState The type of action
-     */
     @SuppressWarnings("WeakerAccess") /* synthetic access */
     void select(@Nullable ViewHolder selected, int actionState) {
         if (selected == mSelected && actionState == mActionState) {
@@ -589,16 +500,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         // prevent duplicate animations
         endRecoverAnimation(selected, true);
         mActionState = actionState;
-        if (actionState == ACTION_STATE_DRAG) {
-            if (selected == null) {
-                throw new IllegalArgumentException("Must pass a ViewHolder when dragging");
-            }
-
-            // we remove after animation is complete. this means we only elevate the last drag
-            // child but that should perform good enough as it is very hard to start dragging a
-            // new child before the previous one settles.
-            mOverdrawChild = selected.itemView;
-        }
         int actionStateMask = (1 << (DIRECTION_FLAG_COUNT + DIRECTION_FLAG_COUNT * actionState))
             - 1;
         boolean preventLayout = false;
@@ -606,8 +507,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         if (mSelected != null) {
             final ViewHolder prevSelected = mSelected;
             if (prevSelected.itemView.getParent() != null) {
-                final int swipeFlags = prevActionState == ACTION_STATE_DRAG ? 0
-                    : swipeIfNecessary(prevSelected);
+                final int swipeFlags = swipeIfNecessary(prevSelected);
                 final boolean wasFling = (swipeFlags & FLING) != 0;
                 final int swipeDir = swipeFlags & ~FLING;
                 releaseVelocityTracker();
@@ -617,9 +517,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
                 final float currentTranslateY = mTmpPosition[1];
 
                 final int animationType;
-                if (prevActionState == ACTION_STATE_DRAG) {
-                    animationType = ANIMATION_TYPE_DRAG;
-                } else if (swipeDir > 0) {
+                if (swipeDir > 0) {
                     animationType = ANIMATION_TYPE_SWIPE_SUCCESS;
                 } else {
                     animationType = ANIMATION_TYPE_SWIPE_CANCEL;
@@ -680,7 +578,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
 
                 preventLayout = true;
             } else {
-                removeChildDrawingOrderCallbackIfNecessary(prevSelected.itemView);
                 mCallback.clearView(mRecyclerView, prevSelected);
             }
             mSelected = null;
@@ -692,10 +589,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             mSelectedStartX = selected.itemView.getLeft();
             mSelectedStartY = selected.itemView.getTop();
             mSelected = selected;
-
-            if (actionState == ACTION_STATE_DRAG) {
-                mSelected.itemView.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
-            }
         }
         final ViewParent rvParent = mRecyclerView.getParent();
         if (rvParent != null) {
@@ -830,100 +723,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         return false;
     }
 
-    private List<ViewHolder> findSwapTargets(ViewHolder viewHolder) {
-        if (mSwapTargets == null) {
-            mSwapTargets = new ArrayList<>();
-            mDistances = new ArrayList<>();
-        } else {
-            mSwapTargets.clear();
-            mDistances.clear();
-        }
-        final int margin = mCallback.getBoundingBoxMargin();
-        final int left = Math.round(mSelectedStartX + mDx) - margin;
-        final int top = Math.round(mSelectedStartY + mDy) - margin;
-        final int right = left + viewHolder.itemView.getWidth() + 2 * margin;
-        final int bottom = top + viewHolder.itemView.getHeight() + 2 * margin;
-        final int centerX = (left + right) / 2;
-        final int centerY = (top + bottom) / 2;
-        final RecyclerView.LayoutManager lm = mRecyclerView.getLayoutManager();
-        if (lm == null) {
-            return mSwapTargets;
-        }
-        final int childCount = lm.getChildCount();
-        for (int i = 0; i < childCount; i++) {
-            View other = lm.getChildAt(i);
-            if (other == viewHolder.itemView) {
-                continue; //myself!
-            }
-            if (other == null) {
-                continue;
-            }
-            if (other.getBottom() < top || other.getTop() > bottom
-                || other.getRight() < left || other.getLeft() > right) {
-                continue;
-            }
-            final ViewHolder otherVh = mRecyclerView.getChildViewHolder(other);
-            if (mCallback.canDropOver(mRecyclerView, viewHolder, otherVh)) {
-                // find the index to add
-                final int dx = Math.abs(centerX - (other.getLeft() + other.getRight()) / 2);
-                final int dy = Math.abs(centerY - (other.getTop() + other.getBottom()) / 2);
-                final int dist = dx * dx + dy * dy;
-
-                int pos = 0;
-                final int cnt = mSwapTargets.size();
-                for (int j = 0; j < cnt; j++) {
-                    if (dist > mDistances.get(j)) {
-                        pos++;
-                    } else {
-                        break;
-                    }
-                }
-                mSwapTargets.add(pos, otherVh);
-                mDistances.add(pos, dist);
-            }
-        }
-        return mSwapTargets;
-    }
-
-    /**
-     * Checks if we should swap w/ another view holder.
-     */
-    @SuppressWarnings("WeakerAccess") /* synthetic access */
-    void moveIfNecessary(ViewHolder viewHolder) {
-        if (mRecyclerView.isLayoutRequested()) {
-            return;
-        }
-        if (mActionState != ACTION_STATE_DRAG) {
-            return;
-        }
-
-        final float threshold = mCallback.getMoveThreshold(viewHolder);
-        final int x = (int) (mSelectedStartX + mDx);
-        final int y = (int) (mSelectedStartY + mDy);
-        if (Math.abs(y - viewHolder.itemView.getTop()) < viewHolder.itemView.getHeight() * threshold
-            && Math.abs(x - viewHolder.itemView.getLeft())
-            < viewHolder.itemView.getWidth() * threshold) {
-            return;
-        }
-        List<ViewHolder> swapTargets = findSwapTargets(viewHolder);
-        if (swapTargets.isEmpty()) {
-            return;
-        }
-        // may swap.
-        ViewHolder target = mCallback.chooseDropTarget(viewHolder, swapTargets, x, y);
-        if (target == null) {
-            mSwapTargets.clear();
-            mDistances.clear();
-            return;
-        }
-        final int toPosition = target.getAbsoluteAdapterPosition();
-        if (mCallback.onMove(mRecyclerView, viewHolder, target)) {
-            // keep target visible
-            mCallback.onMoved(mRecyclerView, viewHolder,
-                target, toPosition, x, y);
-        }
-    }
-
     @Override
     public void onChildViewAttachedToWindow(@NonNull View view) {
     }
@@ -934,7 +733,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     }
 
     private void resetSwipeView(@NonNull View view) {
-        removeChildDrawingOrderCallbackIfNecessary(view);
         final ViewHolder holder = mRecyclerView.getChildViewHolder(view);
         if (holder == null) {
             return;
@@ -1028,8 +826,7 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
      */
     @SuppressWarnings("WeakerAccess") /* synthetic access */
     void checkSelectForSwipe(int action, MotionEvent motionEvent, int pointerIndex) {
-        if (mSelected != null || action != MotionEvent.ACTION_MOVE
-            || mActionState == ACTION_STATE_DRAG || !mCallback.isItemViewSwipeEnabled()) {
+        if (mSelected != null || action != MotionEvent.ACTION_MOVE || !mCallback.isItemViewSwipeEnabled()) {
             return;
         }
         if (mRecyclerView.getScrollState() == RecyclerView.SCROLL_STATE_DRAGGING) {
@@ -1147,9 +944,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
     }
 
     private int swipeIfNecessary(ViewHolder viewHolder) {
-        if (mActionState == ACTION_STATE_DRAG) {
-            return 0;
-        }
         final int originalMovementFlags = mCallback.getMovementFlags(mRecyclerView, viewHolder);
         final int absoluteMovementFlags = mCallback.convertToAbsoluteDirection(
             originalMovementFlags,
@@ -1248,115 +1042,12 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
         return 0;
     }
 
-    @SuppressWarnings("WeakerAccess") /* synthetic access */
-    void removeChildDrawingOrderCallbackIfNecessary(View view) {
-        if (view == mOverdrawChild) {
-            mOverdrawChild = null;
-            // only remove if we've added
-            if (mChildDrawingOrderCallback != null) {
-                mRecyclerView.setChildDrawingOrderCallback(null);
-            }
-        }
-    }
-
-    /**
-     * An interface which can be implemented by LayoutManager for better integration with {@link ItemTouchHelper}.
-     */
-    public interface ViewDropHandler {
-
-        /**
-         * Called by the {@link ItemTouchHelper} after a View is dropped over another View.
-         * <p>
-         * A LayoutManager should implement this interface to get ready for the upcoming move operation.
-         * <p>
-         * For example, LinearLayoutManager sets up a "scrollToPositionWithOffset" calls so that the View under drag
-         * will be used as an anchor View while calculating the next layout, making layout stay consistent.
-         *
-         * @param view   The View which is being dragged. It is very likely that user is still dragging this View so
-         *               there might be other calls to {@code prepareForDrop()} after this one.
-         * @param target The target view which is being dropped on.
-         * @param x      The <code>left</code> offset of the View that is being dragged. This value includes the
-         *               movement caused by the user.
-         * @param y      The <code>top</code> offset of the View that is being dragged. This value includes the movement
-         *               caused by the user.
-         */
-        void prepareForDrop(@NonNull View view, @NonNull View target, int x, int y);
-    }
-
     /** RecyclerView supplies the default movement policy and row presentation. */
     public abstract static class Callback extends androidx.recyclerview.widget.ItemTouchHelper.Callback {
         final int absoluteMovementFlags(RecyclerView recyclerView,
             ViewHolder viewHolder) {
             final int flags = getMovementFlags(recyclerView, viewHolder);
             return convertToAbsoluteDirection(flags, recyclerView.getLayoutDirection());
-        }
-
-        boolean allowsDrag(RecyclerView recyclerView, ViewHolder viewHolder) {
-            final int flags = absoluteMovementFlags(recyclerView, viewHolder);
-            return (flags & ACTION_MODE_DRAG_MASK) != 0;
-        }
-
-        /**
-         * Called when {@link #onMove(RecyclerView, ViewHolder, ViewHolder)} returns true.
-         * <p>
-         * ItemTouchHelper does not create an extra Bitmap or View while dragging, instead, it modifies the existing
-         * View. Because of this reason, it is important that the View is still part of the layout after it is moved.
-         * This may not work as intended when swapped Views are close to RecyclerView bounds or there are gaps between
-         * them (e.g. other Views which were not eligible for dropping over).
-         * <p>
-         * This method is responsible to give necessary hint to the LayoutManager so that it will keep the View in
-         * visible area.
-         * <p>
-         * Default implementation calls {@link RecyclerView#scrollToPosition(int)} if the View's new position is likely
-         * to be out of bounds.
-         * <p>
-         * It is important to ensure the ViewHolder will stay visible as otherwise, it might be removed by the
-         * LayoutManager if the move causes the View to go out of bounds. In that case, drag will end prematurely.
-         *
-         * @param recyclerView The RecyclerView controlled by the ItemTouchHelper.
-         * @param viewHolder   The ViewHolder under user's control.
-         * @param target       The ViewHolder on which the currently active item has been dropped.
-         * @param toPos        The new adapter position of the dragged item.
-         * @param x            The updated left value of the dragged View after drag translations are applied. This
-         *                     value does not include margins added by {@link RecyclerView.ItemDecoration}s.
-         * @param y            The updated top value of the dragged View after drag translations are applied. This value
-         *                     does not include margins added by {@link RecyclerView.ItemDecoration}s.
-         */
-        public void onMoved(@NonNull final RecyclerView recyclerView,
-            @NonNull final ViewHolder viewHolder, @NonNull final ViewHolder target,
-            int toPos, int x, int y) {
-            final RecyclerView.LayoutManager layoutManager = recyclerView.getLayoutManager();
-            if (layoutManager == null) {
-                return;
-            }
-            if (layoutManager instanceof ViewDropHandler) {
-                ((ViewDropHandler) layoutManager).prepareForDrop(viewHolder.itemView,
-                    target.itemView, x, y);
-                return;
-            }
-
-            // if layout manager cannot handle it, do some guesswork
-            if (layoutManager.canScrollHorizontally()) {
-                final int minLeft = layoutManager.getDecoratedLeft(target.itemView);
-                if (minLeft <= recyclerView.getPaddingLeft()) {
-                    recyclerView.scrollToPosition(toPos);
-                }
-                final int maxRight = layoutManager.getDecoratedRight(target.itemView);
-                if (maxRight >= recyclerView.getWidth() - recyclerView.getPaddingRight()) {
-                    recyclerView.scrollToPosition(toPos);
-                }
-            }
-
-            if (layoutManager.canScrollVertically()) {
-                final int minTop = layoutManager.getDecoratedTop(target.itemView);
-                if (minTop <= recyclerView.getPaddingTop()) {
-                    recyclerView.scrollToPosition(toPos);
-                }
-                final int maxBottom = layoutManager.getDecoratedBottom(target.itemView);
-                if (maxBottom >= recyclerView.getHeight() - recyclerView.getPaddingBottom()) {
-                    recyclerView.scrollToPosition(toPos);
-                }
-            }
         }
 
         void drawRecoveries(Canvas c, RecyclerView parent, ViewHolder selected,
@@ -1449,74 +1140,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             return true;
         }
 
-    }
-
-    private class ItemTouchHelperGestureListener extends GestureDetector.SimpleOnGestureListener {
-
-        /**
-         * Whether to execute code in response to the the invoking of
-         * {@link ItemTouchHelperGestureListener#onLongPress(MotionEvent)}.
-         * <p>
-         * It is necessary to control this here because {@link GestureDetector.SimpleOnGestureListener} can only be set
-         * on a {@link GestureDetector} in a GestureDetector's constructor, a GestureDetector will call onLongPress if
-         * an {@link MotionEvent#ACTION_DOWN} event is not followed by another event that would cancel it (like
-         * {@link MotionEvent#ACTION_UP} or {@link MotionEvent#ACTION_CANCEL}), the long press responding to the long
-         * press event needs to be cancellable to prevent unexpected behavior.
-         *
-         * @see #doNotReactToLongPress()
-         */
-        private boolean mShouldReactToLongPress = true;
-
-        ItemTouchHelperGestureListener() {
-        }
-
-        /**
-         * Call to prevent executing code in response to {@link ItemTouchHelperGestureListener#onLongPress(MotionEvent)}
-         * being called.
-         */
-        void doNotReactToLongPress() {
-            mShouldReactToLongPress = false;
-        }
-
-        @Override
-        public boolean onDown(@NonNull MotionEvent e) {
-            return true;
-        }
-
-        @Override
-        public void onLongPress(@NonNull MotionEvent e) {
-            if (!mShouldReactToLongPress) {
-                return;
-            }
-            View child = findChildView(e);
-            if (child != null) {
-                ViewHolder vh = mRecyclerView.getChildViewHolder(child);
-                if (vh != null) {
-                    if (!mCallback.allowsDrag(mRecyclerView, vh)) {
-                        return;
-                    }
-                    int pointerId = e.getPointerId(0);
-                    // Long press is deferred.
-                    // Check w/ active pointer id to avoid selecting after motion
-                    // event is canceled.
-                    if (pointerId == mActivePointerId) {
-                        final int index = e.findPointerIndex(mActivePointerId);
-                        final float x = e.getX(index);
-                        final float y = e.getY(index);
-                        mInitialTouchX = x;
-                        mInitialTouchY = y;
-                        mDx = mDy = 0f;
-                        if (DEBUG) {
-                            Log.d(TAG,
-                                "onlong press: x:" + mInitialTouchX + ",y:" + mInitialTouchY);
-                        }
-                        if (mCallback.isLongPressDragEnabled()) {
-                            select(vh, ACTION_STATE_DRAG);
-                        }
-                    }
-                }
-            }
-        }
     }
 
     @VisibleForTesting
@@ -1643,12 +1266,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             mCallback.onSwipeEnded(mViewHolder);
 
             mCallback.clearView(mRecyclerView, mViewHolder);
-            // full cleanup will happen on onDrawOver
-
-            // removed from the list after it is drawn for the last time
-            if (mOverdrawChild == mViewHolder.itemView) {
-                removeChildDrawingOrderCallbackIfNecessary(mViewHolder.itemView);
-            }
         }
     }
 
@@ -1678,13 +1295,6 @@ public class ItemTouchHelper extends RecyclerView.ItemDecoration
             // Animation might be ended by other animators during a layout.
             // We defer callback to avoid editing adapter during a layout.
             postDispatchSwipe(this, mSwipeDirection, mMoveBackAfterwards);
-
-            if (!mMoveBackAfterwards) {
-                // removed from the list after it is drawn for the last time
-                if (mOverdrawChild == mViewHolder.itemView) {
-                    removeChildDrawingOrderCallbackIfNecessary(mViewHolder.itemView);
-                }
-            }
         }
     }
 }
