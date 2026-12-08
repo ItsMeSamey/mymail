@@ -2,11 +2,52 @@ package app.smallthings.email.compat.html.cleaner
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class HtmlSanitizerTest {
     private val htmlSanitizer = HtmlSanitizer()
+
+    @Test
+    fun displayHtmlPreservesImageAndTableLayout() {
+        val head = object : HtmlHeadPrefixProvider {
+            override val headPrefixHtml = "<!--generated-->"
+            override val headHtml = "<style>p { color:inherit }</style>"
+        }
+        val authored = """<table width='100%'><tr><td style='padding:0 25px'>
+            <img src='https://example.test/one' srcset='https://example.test/other 2x' width=180>
+            <img src='https://example.test/two'></td></tr></table>"""
+        val sanitized = HtmlProcessor(emptySet(), head).processForDisplay(authored)
+        val body = Jsoup.parse(sanitized).body()
+        assertEquals("100%", body.selectFirst("table")!!.attr("width"))
+        assertEquals("padding:0 25px", body.selectFirst("td")!!.attr("style"))
+        assertEquals("180", body.selectFirst("img")!!.attr("width"))
+        assertEquals(listOf("https://example.test/one", "https://example.test/two"), body.select("img").eachAttr("src"))
+    }
+
+    @Test
+    fun shippingSanitizerRetainsCssBackgroundsAndSvgImageUrlsAndDropsSrcsetAndInlineSvg() {
+        val head = object : HtmlHeadPrefixProvider {
+            override val headPrefixHtml = "<!--generated-->"
+            override val headHtml = ""
+        }
+        val source = """<head><style>.masthead{background-image:url(https://example.test/head.png)}</style></head>
+            <body><table background="https://example.test/table.png"><tr><td class="masthead"
+            style="background-image:url(https://example.test/cell.png)">
+            <img src="https://example.test/photo.png" srcset="https://example.test/photo2.png 2x">
+            <img src="https://example.test/vector.svg"><img src="http://example.test/clear.png">
+            <svg><image href="https://example.test/vector-photo.png"></image></svg></td></tr></table></body>"""
+        val sanitized = HtmlProcessor(emptySet(), head).processForDisplay(source)
+        val doc = Jsoup.parse(sanitized)
+        assertEquals(".masthead{background-image:url(https://example.test/head.png)}", doc.selectFirst("style")!!.data())
+        assertEquals("https://example.test/table.png", doc.selectFirst("table")!!.attr("background"))
+        assertEquals("background-image:url(https://example.test/cell.png)", doc.selectFirst("td")!!.attr("style"))
+        assertEquals(listOf("https://example.test/photo.png", "https://example.test/vector.svg", "http://example.test/clear.png"),
+            doc.select("img").eachAttr("src"))
+        assertEquals(0, doc.select("[srcset], svg, image").size)
+    }
 
     @Test
     fun readerInkFollowsSolidAuthorPaintAndRespectsInheritedForeground() {
