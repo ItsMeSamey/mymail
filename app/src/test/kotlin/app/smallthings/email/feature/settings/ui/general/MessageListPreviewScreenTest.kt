@@ -112,10 +112,12 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
                 (row.firstLine() == subject) == wasSenderFirst &&
                     !row.secondLine().text.contains(app.getString(R.string.settings_sample_excerpt))
             }
+            val withoutExcerpt = screen.sampleDescription().createAccessibilityNodeInfo().contentDescription.toString().lines()
+            assertThat(withoutExcerpt[1]).isEqualTo(screen.preview().firstLine())
+            assertThat(withoutExcerpt.contains(app.getString(R.string.settings_sample_excerpt))).isFalse()
             lines.value = "2"
             await { screen.preview().secondLine().maxLines == 2 }
-            val host = screen.item("message_list_sample")
-            val description = host.descendants.single { it.isScreenReaderFocusable && it.contentDescription?.startsWith(app.getString(R.string.settings_message_list_sample)) == true }
+            val description = screen.sampleDescription()
             assertThat(description.isClickable).isFalse()
             assertThat((description as ViewGroup).descendantFocusability).isEqualTo(ViewGroup.FOCUS_BLOCK_DESCENDANTS)
             assertThat(description.contentDescription.contains(app.getString(R.string.settings_sample_excerpt))).isTrue()
@@ -135,7 +137,6 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
         open(app, "display_preferences") { screen ->
             val threaded = requireNotNull(screen.findPreference<ReverbCheckBoxPreference>("threaded_view"))
             val countLabel = app.resources.getQuantityString(R.plurals.account_setup_options_email_display_count_messages, 3, 3)
-            val sampleLabel = app.getString(R.string.settings_message_list_sample)
 
             for (grouped in listOf(true, false, true)) {
                 if (threaded.isChecked != grouped) threaded.performClick()
@@ -147,9 +148,7 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
                 if (grouped) {
                     assertThat(item.findViewById<TextView>(R.id.message_list_thread_count).text.toString()).isEqualTo("3")
                 }
-                val summary = item.descendants.single {
-                    it.isScreenReaderFocusable && it.contentDescription?.startsWith(sampleLabel) == true
-                }
+                val summary = screen.sampleDescription()
                 val spoken = summary.createAccessibilityNodeInfo().contentDescription.toString().lines()
                 assertThat(spoken.count { it == countLabel }).isEqualTo(if (grouped) 1 else 0)
                 assertThat(screen.preview().importantForAccessibility)
@@ -213,6 +212,11 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
 
     private fun PreferenceFragmentCompat.preview(): NativeMessageItemView =
         item("message_list_sample").descendants.filterIsInstance<NativeMessageItemView>().single()
+
+    private fun PreferenceFragmentCompat.sampleDescription(): View =
+        item("message_list_sample").descendants.single {
+            it.isScreenReaderFocusable && it.contentDescription?.startsWith(getString(R.string.settings_message_list_sample)) == true
+        }
 
     private fun await(ready: () -> Boolean) {
         repeat(160) {

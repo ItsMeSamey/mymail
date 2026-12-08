@@ -25,6 +25,17 @@ import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 private fun Long.has(bit: Int, fallback: Boolean): Boolean =
     if (this == Row.UNAVAILABLE) fallback else toInt() and bit != 0
 
+internal fun MessageListPreferences.inboxRowFlags(isRead: Boolean, subject: String?, preview: String): Int {
+    var flags = if (isRead) Row.READ else 0
+    if (groupConversations) flags = flags or Row.GROUPED
+    if (showFavouriteButton) flags = flags or Row.SHOW_STAR
+    if (showMessageAvatar) flags = flags or Row.SHOW_AVATAR
+    if (senderAboveSubject) flags = flags or Row.SENDER_FIRST
+    if (!subject.isNullOrEmpty()) flags = flags or Row.HAS_SUBJECT
+    if (preview.isNotEmpty()) flags = flags or Row.HAS_PREVIEW
+    return flags
+}
+
 /** Creates the native message row while preserving the legacy mail model bridge. */
 @Suppress("LongParameterList")
 @OptIn(ExperimentalTime::class)
@@ -44,34 +55,27 @@ internal fun MessageItemContent(
     projection: Row?,
 ): NativeMessageItemView {
     val colors = resolveColors(context)
+    val preferences = appearance.rowPreferences(recycledView?.boundPreferences)
     val plan = if (projection == null) Row.UNAVAILABLE else {
-        var flags = 0
-        if (item.isRead) flags = flags or Row.READ
+        var flags = preferences.inboxRowFlags(item.isRead, item.subject, item.previewText)
         if (isSelected) flags = flags or Row.SELECTED
         if (isActive) flags = flags or Row.ACTIVE
         if (item.isStarred) flags = flags or Row.STARRED
         if (item.isAnswered) flags = flags or Row.ANSWERED
         if (item.isForwarded) flags = flags or Row.FORWARDED
         if (item.hasAttachments) flags = flags or Row.ATTACHMENTS
-        if (appearance.showingThreadedList) flags = flags or Row.GROUPED
-        if (appearance.stars) flags = flags or Row.SHOW_STAR
-        if (appearance.showContactPicture) flags = flags or Row.SHOW_AVATAR
-        if (appearance.senderAboveSubject) flags = flags or Row.SENDER_FIRST
         if (appearance.showAccountIndicator) flags = flags or Row.ACCOUNT_INDICATOR
         if (item.isMessageEncrypted) flags = flags or Row.ENCRYPTED
-        if (!item.subject.isNullOrEmpty()) flags = flags or Row.HAS_SUBJECT
-        if (item.previewText.isNotEmpty()) flags = flags or Row.HAS_PREVIEW
         if (colors.surfaceVariant == colors.surfaceContainerHigh) flags = flags or Row.SELECTION_COLORS_COLLIDE
         projection.project(flags, item.threadCount, appearance.previewLines)
     }
     val avatar = when {
-        !appearance.showContactPicture -> null
+        !plan.has(Row.AVATAR_ACTION, appearance.showContactPicture) -> null
         item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
     val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar, plan)
-    val preferences = appearance.rowPreferences(recycledView?.boundPreferences)
-    val accountIndicator = if (appearance.showAccountIndicator) {
+    val accountIndicator = if (plan.has(Row.ACCOUNT, appearance.showAccountIndicator)) {
         MessageItemAccountIndicator(color = item.account.profile.color)
     } else null
     val firstLine = if (plan.has(Row.SENDER_TITLE, appearance.senderAboveSubject)) state.senders.displayName else state.subject

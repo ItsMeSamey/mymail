@@ -93,8 +93,9 @@ class NativeMessageItemView internal constructor(
     private val filledStar get() = role(Row.FILLED_STAR, state.starred)
     private val showAvatar get() = role(Row.AVATAR_ACTION, preferences.showMessageAvatar)
     private val showStar get() = role(Row.STAR_ACTION, preferences.showFavouriteButton)
-    private val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
-    private val showCount get() = role(Row.THREAD_COUNT, preferences.groupConversations && state.threadCount > 1)
+    internal val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
+    internal val showCount get() = role(Row.THREAD_COUNT, preferences.groupConversations && state.threadCount > 1)
+    internal val appendExcerpt get() = role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())
     private val shownLines get() = if (plan == Row.UNAVAILABLE) preferences.excerptLines.coerceAtLeast(1) else (plan ushr 32).toInt()
     private fun statusIcon(): Int {
         val index = if (plan != Row.UNAVAILABLE) (plan.toInt() ushr 3) and 3 else
@@ -273,7 +274,7 @@ class NativeMessageItemView internal constructor(
         val previousUnread = unread
         val previousSenderFirst = senderFirst
         val previousPreviewInk = previewColor
-        val previousAppend = role(Row.APPEND_EXCERPT, previousPreferences.excerptLines > 0 && previous.excerpt.isNotEmpty())
+        val previousAppend = appendExcerpt
         val wasBound = hasBoundContent
         val previousSurface = surface
         val previousIcon = statusIcon()
@@ -330,11 +331,10 @@ class NativeMessageItemView internal constructor(
         }
         val prefix = if (senderFirst) state.subject else state.senders.displayName
         val oldPrefix = if (previousSenderFirst) previous.subject else previous.senders.displayName
-        val append = role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())
         findViewById<MessageRowText>(R.id.message_list_second_line).apply {
             updateStyle(foregroundColor, preferences.typography.previewSizeSp)
             if (textRolesChanged || previousPreviewInk != previewColor || !sameLabel(oldPrefix, prefix) ||
-                previous.excerpt != state.excerpt || previousAppend != append ||
+                previous.excerpt != state.excerpt || previousAppend != appendExcerpt ||
                 previousPreferences.typography != preferences.typography) text = previewText()
             if (maxLines != shownLines) maxLines = shownLines
             val params = layoutParams as LinearLayout.LayoutParams
@@ -550,7 +550,7 @@ class NativeMessageItemView internal constructor(
                 setSpan(AbsoluteSizeSpan(pixels.roundToInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val prefixLength = length
-            if (role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())) append(" – ").append(state.excerpt)
+            if (appendExcerpt) append(" – ").append(state.excerpt)
             if (length > prefixLength) {
                 setSpan(ForegroundColorSpan(previewColor), prefixLength, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }

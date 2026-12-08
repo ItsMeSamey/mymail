@@ -10,6 +10,7 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
 import app.smallthings.email.core.preference.display.DisplaySettings
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
@@ -22,7 +23,9 @@ import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListRowSettings
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
 import app.smallthings.email.legacy.ui.messagelist.item.rowPreferences
+import org.smallthingz.ui.NativeInboxRow as Row
 import kotlin.math.roundToInt
 import java.util.Calendar
 import kotlin.time.Clock
@@ -87,6 +90,7 @@ private data class MessageListSample(val options: MessageListPreferences, val se
 
 private class MessageListSampleView(context: Context) : LinearLayout(context) {
     private var row: NativeMessageItemView? = null
+    private val projection = if (Row.isAvailable()) Row() else null
     private val subject = context.getString(R.string.settings_sample_subject)
     private val excerpt = context.getString(R.string.settings_sample_excerpt)
     private val label = context.getString(R.string.settings_message_list_sample)
@@ -107,7 +111,7 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
     fun bind(sample: MessageListSample) {
         setPaddingRelative(0, 0, 0, (8 * resources.displayMetrics.density).roundToInt())
         val options = sample.options
-        val threadCount = if (options.groupConversations) 3 else 0
+        val threadCount = 3
         val state = MessageItemUi(
             state = MessageItemUi.State.Read,
             senders = sample.sender,
@@ -115,21 +119,25 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
             hasAttachments = false, starred = false, answered = false, forwarded = false,
             selected = false, threadCount = threadCount,
         )
-        val existing = row
-        if (existing == null) {
-            row = NativeMessageItemView(context, state, options, null, {}, {}, {}, {}).also {
-                it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-                addView(it, LayoutParams(-1, -2))
-            }
-        } else {
-            existing.bind(state, options, null, null)
+        val colors = context.nativeSemanticPalette()
+        val plan = projection?.project(
+            options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt), threadCount, options.excerptLines,
+        ) ?: Row.UNAVAILABLE
+        val displayed = row?.apply {
+            bindProjected(state, options, null, null, colors, plan)
+        } ?: NativeMessageItemView(context, state, options, null, {}, {}, {}, {},
+            initialColors = colors, initialPlan = plan, projection = projection,
+        ).also {
+            it.importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+            addView(it, LayoutParams(-1, -2))
+            row = it
         }
-        val first = if (options.senderAboveSubject) sample.sender.displayName else subject
-        val second = if (options.senderAboveSubject) subject else sample.sender.displayName
-        val messageCount = if (threadCount > 1) {
+        val first = if (displayed.senderFirst) sample.sender.displayName else subject
+        val second = if (displayed.senderFirst) subject else sample.sender.displayName
+        val messageCount = if (displayed.showCount) {
             resources.getQuantityString(R.plurals.account_setup_options_email_display_count_messages, threadCount, threadCount)
         } else null
-        contentDescription = listOfNotNull(label, first, messageCount, second, sample.date, excerpt.takeIf { options.excerptLines > 0 })
+        contentDescription = listOfNotNull(label, first, messageCount, second, sample.date, excerpt.takeIf { displayed.appendExcerpt })
             .joinToString("\n")
     }
 }
