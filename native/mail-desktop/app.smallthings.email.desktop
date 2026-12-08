@@ -1,8 +1,15 @@
 [Desktop Entry]
 Type=Application
 Name=Email
-Exec=email
+Exec=email %u
+MimeType=x-scheme-handler/mailto;
 Icon=app.smallthings.email
 StartupWMClass=app.smallthings.email
 Terminal=false
 Categories=Network;Email;
+Actions=Compose;
+
+[Desktop Action Compose]
+Name=New Message
+Exec=email --compose
+Icon=mail-message-new

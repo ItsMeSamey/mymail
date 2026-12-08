@@ -69,16 +69,30 @@ icon = theme.lookup_by_gicon(app.get_icon(), 48, 0)
 assert Path(icon.get_filename()) == share / (
     f"icons/hicolor/48x48/apps/{sys.argv[1]}.png")
 assert icon.load_icon().get_width() == 48
-assert app.launch([], None)
-for _ in range(100):
-    if Path(os.environ["MAIL_INSTALL_MARKER"]).exists() and Path(os.environ["MAIL_INSTALL_MARKER"]).stat().st_size:
-        break
-    time.sleep(.02)
+assert app.supports_uris() and "x-scheme-handler/mailto" in app.get_supported_types()
+assert "Compose" in app.list_actions()
+marker = Path(os.environ["MAIL_INSTALL_MARKER"] + ".args")
+def expect(dispatch, args):
+    marker.unlink(missing_ok=True)
+    dispatch()
+    deadline = time.monotonic() + 3
+    while not marker.exists() and time.monotonic() < deadline:
+        time.sleep(.02)
+    assert marker.read_bytes().splitlines() == [s.encode() for s in args]
+expect(lambda: app.launch([], None), [])
+uri = "mailto:one+tag@example.invalid?subject=A%20%26%20B&cc=two@example.invalid"
+expect(lambda: app.launch_uris([uri], None), [uri])
+expect(lambda: app.launch_action("Compose", None), ["--compose"])
 PY
     test "$(cat "$MAIL_INSTALL_MARKER")" = "$1: $prefix/bin/email"
 }
 for version in first updated; do
-    printf '#!/bin/sh\nprintf "%%s\\n" "%s: $0" > "$MAIL_INSTALL_MARKER"\n' "$version" > "$built"
+    cat > "$built" <<EOF
+#!/bin/sh
+printf '%s\n' "$version: \$0" > "\$MAIL_INSTALL_MARKER"
+for arg do printf '%s\n' "\$arg"; done > "\$MAIL_INSTALL_MARKER.args.tmp"
+mv "\$MAIL_INSTALL_MARKER.args.tmp" "\$MAIL_INSTALL_MARKER.args"
+EOF
     chmod +x "$built"
     HOME=relative-home XDG_DATA_HOME=relative-data "$installer" --prefix "$prefix" --binary "$built"
     cmp "$built" "$prefix/bin/email"

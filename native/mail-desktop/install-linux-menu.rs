@@ -132,8 +132,8 @@ fn install(binary: Option<PathBuf>, prefix: Option<PathBuf>) -> io::Result<()> {
                     _ => quoted.push(c),
                 }
             }
-            quoted.push_str("\"\n");
-            launcher = ENTRY.replace("Exec=email\n", &quoted).into();
+            quoted.push('"');
+            launcher = ENTRY.replace("Exec=email ", &(quoted + " ")).into();
             install_binary(&binary, &dest)?;
             abs.join("share")
         }

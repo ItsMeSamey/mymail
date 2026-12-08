@@ -79,7 +79,7 @@ pub fn background(profile: &Path) -> Result<(), String> {
     service::background(profile)
 }
 
-pub fn run(app: App) -> Result<(), String> {
+pub fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), String> {
     unsafe {
         SetProcessDpiAwarenessContext(-4);
         let class = wide("SmallThingz.Mail.Window");
@@ -103,6 +103,7 @@ pub fn run(app: App) -> Result<(), String> {
         if RegisterClassW(&wc) == 0 {
             return Err(last_error("Register Mail window"));
         }
+        let compose = compose.map(|seed| (app.profile.clone(), seed));
         let slot = Slot::new();
         let window = CreateWindowExW(
             0x10000,
@@ -132,6 +133,11 @@ pub fn run(app: App) -> Result<(), String> {
                         v.focus();
                     }
                     UpdateWindow(window);
+                    if let Some((profile, seed)) = compose {
+                        if let Err(error) = drafts::compose(window, &profile, Some(seed)) {
+                            MessageBoxW(window, wide(&error).as_ptr(), wide("Email").as_ptr(), 0x10);
+                        }
+                    }
                     let mut msg = Msg::default();
                     loop {
                         match GetMessageW(&mut msg, 0, 0, 0) {

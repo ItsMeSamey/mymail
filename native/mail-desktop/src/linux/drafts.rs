@@ -185,15 +185,15 @@ unsafe extern "C" fn compose(_: Widget, data: Widget) {
     open_editor(host, None);
 }
 
-pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
-    if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return; }
+pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) -> bool {
+    if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return false; }
     let (tx, rx) = mpsc::sync_channel(1);
     let editor = Editor::new(host.root, tx);
     let mut focus = editor.inputs[0];
     if let Some(session) = seed {
         if !editor.bind(&session) {
             gtk_widget_destroy(editor.window);
-            return;
+            return false;
         }
         focus = editor.initial_input(&session);
         *editor.session.borrow_mut() = Some(session);
@@ -212,6 +212,7 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) {
     editor.page(Page::Edit);
     gtk_widget_grab_focus(focus);
     *host.editor.borrow_mut() = Some(editor);
+    true
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -1357,4 +1358,42 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         gtk_widget_destroy(root);
     }
     assert_eq!(std::fs::read(&profile).unwrap(), before);
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients() {
+    use super::{async_reader::AsyncReader, reader_back, Window};
+    use crate::{arguments, tests::Fixture, Action, App};
+
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::mailto_launch_binds_one_unsent_editor_with_visible_copy_recipients"), &fixture) { return; }
+    let uri = "mailto:one+tag@example.invalid?cc=c@example.invalid&bcc=b@example.invalid&subject=Re%3A%20fixture&body=line1%0D%0Aline2";
+    let (_, Action::Compose(fields)) = arguments([uri.into()].into_iter()).unwrap() else { panic!("expected compose") };
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let profile = fixture.path();
+        let window = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        window.drafts.connect();
+        window.present_launch(root, Some(DraftSession::unsaved(fields)));
+        {
+            let editor = window.drafts.editor.borrow();
+            let editor = editor.as_ref().unwrap();
+            assert_ne!(gtk_widget_get_mapped(editor.window), 0);
+            for (idx, value) in ["one+tag@example.invalid", "c@example.invalid", "b@example.invalid", "Re: fixture"].into_iter().enumerate() {
+                assert_ne!(gtk_widget_get_mapped(editor.inputs[idx]), 0);
+                assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[idx])).to_bytes(), value.as_bytes());
+            }
+            let session = editor.session.borrow();
+            let session = session.as_ref().unwrap();
+            assert_eq!(session.fields().body, "line1\nline2");
+            assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
+            assert!(!session.is_dirty() && session.key().is_none());
+        }
+        window.drafts.close();
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
 }

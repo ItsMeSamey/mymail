@@ -448,6 +448,16 @@ impl Window {
             atk_object_remove_relationship(owner, relation, status);
         }
     }
+    unsafe fn present_launch(&self, root: Widget, compose: Option<crate::draft::DraftSession>) {
+        self.present(root);
+        if let Some(draft) = compose {
+            if !drafts::open_editor(&self.drafts, Some(draft)) {
+                use smallthingz_native_ui::mail::draft_labels::DraftLabel;
+                self.set_notice(DraftLabel::CannotDisplay.label(captions::catalogs()));
+            }
+        }
+    }
+
     unsafe fn present(&self, root: Widget) {
         // Resolve the account's visibility before GTK maps or focuses any child.
         gtk_widget_show_all(self.column);
@@ -673,7 +683,7 @@ pub(super) fn reader_image_label() -> &'static str {
     smallthingz_native_ui::mail::image_label(captions::catalogs())
 }
 
-pub(super) fn run(app: App) -> Result<(), String> {
+pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), String> {
     unsafe {
         let id = c"app.smallthings.email";
         g_set_prgname(id.as_ptr());
@@ -722,7 +732,7 @@ pub(super) fn run(app: App) -> Result<(), String> {
         );
         reader_back::connect(root, data);
         connect(state.back, c"clicked", back_clicked as *const (), data);
-        state.present(root);
+        state.present_launch(root, compose);
         gtk_main();
         service_ui::finish_changes();
         Ok(())

@@ -158,8 +158,7 @@ unsafe fn open_reply(w: &Window) -> bool {
             .and_then(|drawn| app.reply_draft(drawn))
     };
     if let Some(session) = session {
-        super::drafts::open_editor(&w.drafts, Some(session));
-        true
+        super::drafts::open_editor(&w.drafts, Some(session))
     } else {
         gtk_widget_set_visible(w.details.reply, 0);
         false

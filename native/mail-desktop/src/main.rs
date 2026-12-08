@@ -346,7 +346,7 @@ fn default_profile() -> Result<PathBuf, String> {
 }
 
 #[derive(Debug, PartialEq)]
-enum Action { Window, Background, ConfigureMaildir(PathBuf), ConfigureImap { host: String, port: u16, account: String, mailbox: String }, Sync, Help, Version }
+enum Action { Window, Compose(draft::DraftFields), Background, ConfigureMaildir(PathBuf), ConfigureImap { host: String, port: u16, account: String, mailbox: String }, Sync, Help, Version }
 
 fn path_arg(args: &mut impl Iterator<Item = OsString>, name: &str) -> Result<PathBuf, String> {
     args.next().filter(|p| !p.is_empty() && !p.as_encoded_bytes().starts_with(b"--")).map(PathBuf::from)
@@ -377,6 +377,9 @@ fn arguments(mut args: impl Iterator<Item = OsString>) -> Result<(Option<PathBuf
                     Action::ConfigureImap { host, port, account: text_arg(&mut args, "an account label")?,
                         mailbox: text_arg(&mut args, "a mailbox")? }
                 },
+                Some("--compose") => Action::Compose(draft::DraftFields::default()),
+                Some(link) if link.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:")) =>
+                    Action::Compose(draft::mailto::fields(link)?),
                 Some("--help" | "-h") => Action::Help,
                 Some("--version") => Action::Version,
                 _ => return Err("Unknown option. Use email --help.".into()),
@@ -396,7 +399,7 @@ fn launch() -> Result<(), String> {
     let (profile, action) = arguments(env::args_os().skip(1))?;
     match action {
         Action::Help => {
-            println!("Usage: email [--profile PATH] [--background | --sync | --maildir DIRECTORY | --imap HOST PORT LABEL MAILBOX | --version | --help]");
+            println!("Usage: email [--profile PATH] [--compose | mailto:URI | --background | --sync | --maildir DIRECTORY | --imap HOST PORT LABEL MAILBOX | --version | --help]");
             return Ok(());
         }
         Action::Version => { println!("Email {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
@@ -405,11 +408,12 @@ fn launch() -> Result<(), String> {
     let profile = match profile { Some(path) => path, None => default_profile()? };
     let profile = std::path::absolute(profile).map_err(|_| "Unable to resolve the account database path.")?;
     // Populate the static label before a reader or sync worker can need it.
-    if matches!(action, Action::Window | Action::Background | Action::Sync) {
+    if matches!(action, Action::Window | Action::Compose(_) | Action::Background | Action::Sync) {
         catalog::reader_image_label();
     }
     match action {
-        Action::Window => host::run(App::open(&profile)),
+        Action::Window => host::run(App::open(&profile), None),
+        Action::Compose(fields) => host::run(App::open(&profile), Some(draft::DraftSession::unsaved(fields))),
         Action::Background => {
             #[cfg(target_os = "linux")]
             { linux_platform::background(&profile) }
@@ -461,6 +465,22 @@ mod cli_tests {
     fn parse(args: &[&str]) -> Result<(Option<PathBuf>, Action), String> {
         arguments(args.iter().map(OsString::from))
     }
+    #[test]
+    fn compose_is_an_explicit_window_action_not_a_configuration_or_sync_request() {
+        assert_eq!(parse(&["--compose"]).unwrap(), (None, Action::Compose(draft::DraftFields::default())));
+        let link = "mailto:inbox+tag@example.invalid?subject=test%20message&bcc=other@example.invalid";
+        let expected = (Some(PathBuf::from("Draft A.db")), Action::Compose(draft::DraftFields {
+            to: "inbox+tag@example.invalid".into(), subject: "test message".into(),
+            bcc: "other@example.invalid".into(), ..draft::DraftFields::default()
+        }));
+        assert_eq!(parse(&["--profile", "Draft A.db", link]).unwrap(), expected);
+        assert_eq!(parse(&[link, "--profile", "Draft A.db"]).unwrap(), expected);
+        for args in [&[link, "--sync"][..], &["--compose", link], &[link, link], &["file:///tmp/mail"],
+            &["mailto:a?subject=one%0Atwo"]] {
+            assert!(parse(args).is_err());
+        }
+    }
+
     #[test]
     fn keep_service_profile_in_both_orders() {
         let expected = (Some(PathBuf::from("A B.db")), Action::Background);
