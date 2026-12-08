@@ -1,7 +1,6 @@
 //! User-initiated Maildir configuration and one-shot refresh.
 use super::{captions::{caption, catalogs}, gtk::*, PaneLabel, Window};
 use crate::{linux_platform::worker, sync};
-use smallthingz_native_ui::common_action::CommonAction;
 use std::{
     cell::Cell,
     ffi::{c_char, c_void, CStr, OsStr},
@@ -157,8 +156,8 @@ unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
         c"Choose a local Maildir folder".as_ptr(),
         a.root,
         2,
-        c"Choose folder".as_ptr(),
-        cstring(CommonAction::Cancel.label(catalogs())).as_ptr(),
+        ptr::null(),
+        ptr::null(),
     );
     a.dialog.set(d);
     gtk_native_dialog_set_modal(d, 1);
