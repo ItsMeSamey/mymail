@@ -6,12 +6,6 @@
     <declare-styleable name="IconStyles">
         <attr name="iconStarColor" format="color"/>
     </declare-styleable>
-    <declare-styleable name="LinearViewAnimator">
-        <attr name="downInAnimation" format="reference"/>
-        <attr name="downOutAnimation" format="reference"/>
-        <attr name="upInAnimation" format="reference"/>
-        <attr name="upOutAnimation" format="reference"/>
-    </declare-styleable>
     <declare-styleable name="ToolableViewAnimator">
         <attr name="previewInitialChild" format="integer"/>
     </declare-styleable>
