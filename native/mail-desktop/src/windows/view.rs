@@ -181,7 +181,6 @@ const _: () = assert!(
 );
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn GetMenu(window: Hwnd) -> isize;
     fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
     fn GetActiveWindow() -> Hwnd;
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
@@ -358,6 +357,7 @@ impl View {
         v.refresh_font();
         v.refresh_folders()?;
         v.refresh_feed(None)?;
+        v.mail_status();
         Ok(v)
     }
     unsafe fn refresh_font(&mut self) {
@@ -911,11 +911,16 @@ impl View {
             .as_ptr(),
         );
     }
+    fn can_refresh(&self, busy: bool) -> bool {
+        // Act on the published Mail view. A database appearing at its path
+        // does not grant a missing-account screen a new refresh target.
+        !self.app.profile_missing && !busy
+    }
     unsafe fn mail_status(&self) {
         let busy = self.actions.busy();
         for (id, enabled) in [
             (CHOOSE, !busy),
-            (REFRESH, !busy),
+            (REFRESH, self.can_refresh(busy)),
             (NEWER, self.app.has_newer()),
             (OLDER, self.app.has_older()),
         ] {
@@ -954,7 +959,10 @@ impl View {
     }
     unsafe fn source_started(&mut self, result: Result<bool, String>) {
         match result {
-            Ok(true) if self.app.profile_missing || self.app.maildir_first_scan_pending() => self.publish_status(),
+            Ok(true) => {
+                self.mail_status();
+                if self.app.profile_missing || self.app.maildir_first_scan_pending() { self.publish_status(); }
+            }
             Err(e) => self.error = Some(e),
             _ => {}
         }
@@ -981,6 +989,7 @@ impl View {
                             self.publish_status();
                         }
                         self.error = Some(error);
+                        self.mail_status();
                         if restore_focus { SetFocus(self.open_mailbox); }
                         return;
                     }
@@ -1030,6 +1039,7 @@ impl View {
             if let Err(e) = refresh {
                 self.error.get_or_insert(e);
             }
+            self.mail_status();
             self.layout();
             if restore_focus {
                 if self.app.maildir_first_scan_pending() { SetFocus(self.open_mailbox); } else { self.focus(); }
@@ -1179,7 +1189,7 @@ impl View {
                         self.source_started(result);
                     }
                 }
-                (REFRESH, 0, 0) if !self.actions.busy() => {
+                (REFRESH, 0, 0) if self.can_refresh(self.actions.busy()) => {
                     let result = self.actions.refresh(&self.app.profile, self.app.manual_refresh_target());
                     self.source_started(result);
                 }

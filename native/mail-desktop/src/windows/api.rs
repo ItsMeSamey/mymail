@@ -139,6 +139,7 @@ unsafe extern "system" {
     pub fn GetDpiForWindow(window: Hwnd) -> u32;
     pub fn SetProcessDpiAwarenessContext(ctx: isize) -> i32;
     pub fn GetSysColorBrush(index: i32) -> isize;
+    pub fn GetMenu(window: Hwnd) -> isize;
     pub fn CreateMenu() -> isize;
     pub fn CreatePopupMenu() -> isize;
     pub fn AppendMenuW(menu: isize, flags: u32, id: usize, text: *const u16) -> i32;

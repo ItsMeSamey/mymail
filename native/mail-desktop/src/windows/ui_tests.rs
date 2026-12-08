@@ -23,6 +23,8 @@ extern "system" {
         wake: u32,
     ) -> u32;
     fn GetWindowRect(window: Hwnd, bounds: *mut Rect) -> i32;
+    fn GetSubMenu(menu: isize, position: i32) -> isize;
+    fn GetMenuState(menu: isize, id: u32, flags: u32) -> u32;
     fn GetMenuItemCount(menu: isize) -> i32;
     fn GetMenuStringW(menu: isize, item: u32, text: *mut u16, size: i32, flags: u32) -> i32;
     fn PeekMessageW(message: *mut Msg, window: Hwnd, first: u32, last: u32, remove: u32) -> i32;
@@ -252,6 +254,12 @@ impl Window {
         let child = GetDlgItem(self.hwnd, id);
         assert_ne!(child, 0, "child {id} not created");
         child
+    }
+
+    unsafe fn mail_enabled(&self, id: u32) -> bool {
+        let state = GetMenuState(GetSubMenu(GetMenu(self.hwnd), 0), id, 0); // MF_BYCOMMAND
+        assert_ne!(state, u32::MAX);
+        state & 3 == 0 // Neither MF_GRAYED nor MF_DISABLED.
     }
 
     unsafe fn show_offscreen(&self) {
@@ -546,6 +554,48 @@ fn rejected_first_scan_reloads_the_replacement_without_syncing_it() {
 }
 
 #[test]
+fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appears() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let app = App::open(&profile);
+    let missing = app.status.clone();
+    unsafe {
+        let w = Window::new(app);
+        assert!(w.mail_enabled(CHOOSE as u32) && !w.mail_enabled(REFRESH as u32));
+        let source = profile.with_file_name("Appeared");
+        for name in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(name)).unwrap(); }
+        std::fs::write(source.join("new/not-requested"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        crate::sync::configure_maildir(&profile, &source).unwrap();
+        let before = std::fs::read(&profile).unwrap();
+        let mail = GetSubMenu(GetMenu(w.hwnd), 0);
+        SendMessageW(w.hwnd, 0x117, mail as usize, 0); // WM_INITMENUPOPUP: Mail, not Settings.
+        assert!(!w.mail_enabled(REFRESH as u32));
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert_eq!(w.text(STATUS), missing);
+        assert!(w.visible(CHOOSE) && w.mail_enabled(CHOOSE as u32) && !w.visible(FEED));
+        // No job owns the window. The explicit chooser is still available.
+        {
+            let mut view = w.slot.view.borrow_mut();
+            let view = view.as_mut().unwrap();
+            view.message(WM_COMMAND, CHOOSE as usize, w.item(CHOOSE), w.slot.palette.get());
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+        }
+        let current = App::open(&profile);
+        assert!(current.maildir_first_scan_pending() && current.messages.is_empty());
+        assert!(std::fs::read(&profile).unwrap() == before);
+        drop(w);
+        // The very same DB is eligible once it has actually been presented.
+        let live = Window::new(current);
+        assert!(live.mail_enabled(REFRESH as u32));
+        assert!(live.slot.pick_source(live.hwnd, |root| {
+            SendMessageW(root, WM_COMMAND, REFRESH, 0);
+            assert!(live.mail_enabled(REFRESH as u32)); // No worker started beneath the modal picker.
+            Ok(None)
+        }).is_none());
+    }
+}
+
+#[test]
 fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
     let fixture = Fixture::new();
     let app = App::open(&fixture.path());
@@ -593,6 +643,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         }
         pick(source.clone());
         assert_eq!(window.text(STATUS), "Refreshing mail…");
+        assert!(!window.mail_enabled(CHOOSE as u32) && !window.mail_enabled(REFRESH as u32));
         assert_ne!(GetWindowLongPtrW(open, -16) as u32 & 0x0800_0000, 0); // WS_DISABLED
         let failed_scan = "Could not read the complete Maildir snapshot.";
         assert_eq!(finish().as_deref(), Some(failed_scan));
@@ -601,6 +652,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         assert_eq!(window.text(STATUS), failed_scan);
         assert!(window.text(READER).is_empty());
         assert_eq!(window.text(CHOOSE), retry);
+        assert!(window.mail_enabled(CHOOSE as u32) && window.mail_enabled(REFRESH as u32));
         assert_eq!(GetFocus(), open);
         // The Mail menu still offers a separate picker. Cancellation preserves Retry.
         {
@@ -627,6 +679,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         SendMessageW(open, 0x00f5, 0, 0);
         assert!(finish().is_none());
         assert!(!window.visible(CHOOSE));
+        assert!(window.mail_enabled(REFRESH as u32));
         assert_eq!(GetFocus(), window.item(FEED));
         assert_eq!(SendMessageW(window.item(FEED), 0x018b, 0, 0), 1);
         let prompt = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::SelectMessage);

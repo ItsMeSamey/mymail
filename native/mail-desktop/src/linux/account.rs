@@ -23,6 +23,7 @@ unsafe extern "C" {
     ) -> Widget;
     fn gtk_file_chooser_get_filename(chooser: Widget) -> *mut c_char;
     fn gtk_native_dialog_set_modal(dialog: Widget, modal: i32);
+    fn gtk_widget_set_can_focus(widget: Widget, can_focus: i32);
     fn gtk_native_dialog_show(dialog: Widget);
     fn gtk_native_dialog_destroy(dialog: Widget);
     fn g_free(p: *mut c_void);
@@ -30,13 +31,16 @@ unsafe extern "C" {
 
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum RefreshAction { Hidden, Sync, Retry }
+
 pub(super) struct Controls {
     root: Widget,
     pub(super) choose: Widget,
     pub(super) refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
-    retry_first_scan: Cell<bool>, // The action presented by the refresh button.
+    refresh_action: Cell<RefreshAction>, // Only a published action can be issued.
     pending_disable: Cell<u32>,
     initiating_focus: Cell<Widget>,
     alive: Arc<AtomicBool>,
@@ -52,17 +56,16 @@ impl Controls {
             gtk_box_pack_end(bar, b, 0, 0, 0);
             b
         }
+        let choose = action(bar, c"folder-open-symbolic", c"Choose a local Maildir folder");
+        let refresh = action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow));
+        gtk_widget_set_no_show_all(refresh, 1); // Account publication owns visibility.
+        gtk_widget_set_sensitive(refresh, 0);
+        gtk_widget_set_can_focus(refresh, 0);
         Self {
-            root,
-            choose: action(
-                bar,
-                c"folder-open-symbolic",
-                c"Choose a local Maildir folder",
-            ),
-            refresh: action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow)),
+            root, choose, refresh,
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
-            retry_first_scan: Cell::new(false),
+            refresh_action: Cell::new(RefreshAction::Hidden),
             pending_disable: Cell::new(0),
             initiating_focus: Cell::new(ptr::null_mut()),
             alive: Arc::new(AtomicBool::new(true)),
@@ -85,15 +88,20 @@ impl Controls {
     }
 
     unsafe fn sensitive(&self, enabled: bool) {
-        for b in [self.choose, self.refresh] {
-            gtk_widget_set_sensitive(b, i32::from(enabled));
-        }
+        gtk_widget_set_sensitive(self.choose, i32::from(enabled));
+        gtk_widget_set_sensitive(self.refresh, i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
     }
 
-    pub(super) unsafe fn bind_first_scan(&self, pending: bool) {
-        if self.retry_first_scan.replace(pending) != pending {
-            self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow });
+    pub(super) unsafe fn bind_refresh(&self, missing: bool, pending: bool) {
+        let action = if missing { RefreshAction::Hidden } else if pending { RefreshAction::Retry } else { RefreshAction::Sync };
+        if self.refresh_action.replace(action) == action { return; }
+        if missing && gtk_window_get_focus(self.root) == self.refresh {
+            gtk_widget_grab_focus(self.choose);
         }
+        if !missing { self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow }); }
+        gtk_widget_set_can_focus(self.refresh, i32::from(!missing));
+        gtk_widget_set_sensitive(self.refresh, i32::from(!missing && !self.busy.get()));
+        gtk_widget_set_visible(self.refresh, i32::from(!missing));
     }
 
     unsafe fn label_refresh(&self, action: PaneLabel) {
@@ -301,24 +309,30 @@ unsafe extern "C" fn release(data: *mut c_void) {
 }
 
 pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
-    if s.account.busy.get() || !s.account.alive.load(Ordering::Acquire) {
+    let from_refresh = source.is_none();
+    if s.account.busy.get() || !s.account.alive.load(Ordering::Acquire) || (from_refresh && s.publishing.get()) {
         return;
     }
-    let db = s.app.borrow().profile.clone();
-    let from_refresh = source.is_none();
     let request = if let Some(path) = source {
         Request::Choose(path)
-    } else if s.account.retry_first_scan.get() {
-        let target = s.app.borrow().first_scan_target();
-        let Some(target) = target else {
-            s.refresh_loaded();
-            s.set_notice(PaneLabel::SyncFailure.label(catalogs()));
-            return;
-        };
-        Request::Retry(target)
     } else {
-        Request::Sync(s.app.borrow().manual_refresh_target())
+        match s.account.refresh_action.get() {
+            // An emitted click can reach even a hidden, insensitive GtkButton.
+            // A path appearing after setup was drawn is not a presented account.
+            RefreshAction::Hidden => return,
+            RefreshAction::Retry => {
+                let target = s.app.borrow().first_scan_target();
+                let Some(target) = target else {
+                    s.refresh_loaded();
+                    s.set_notice(PaneLabel::SyncFailure.label(catalogs()));
+                    return;
+                };
+                Request::Retry(target)
+            }
+            RefreshAction::Sync => Request::Sync(s.app.borrow().manual_refresh_target()),
+        }
     };
+    let db = s.app.borrow().profile.clone();
     let alive = s.account.alive.clone();
     let window = s as *const Window as usize;
     s.account.begin(from_refresh);

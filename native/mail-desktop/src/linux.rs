@@ -350,8 +350,11 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
-            let pending = self.app.borrow().maildir_first_scan_pending();
-            self.account.bind_first_scan(pending);
+            let (missing, pending) = {
+                let a = self.app.borrow();
+                (a.profile_missing, a.maildir_first_scan_pending())
+            };
+            self.account.bind_refresh(missing, pending);
             {
                 let a = self.app.borrow();
                 self.pager.update(a.has_newer(), a.has_older());

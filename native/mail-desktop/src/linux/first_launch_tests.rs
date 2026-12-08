@@ -11,6 +11,9 @@ unsafe extern "C" {
     fn g_free(memory: Widget);
     fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
     fn atk_object_ref_relation_set(object: Widget) -> Widget;
+    fn atk_object_ref_state_set(object: Widget) -> Widget;
+    fn atk_state_type_for_name(name: *const std::ffi::c_char) -> i32;
+    fn atk_state_set_contains_state(set: Widget, state: i32) -> i32;
     fn atk_relation_set_contains_target(set: Widget, relation: i32, target: Widget) -> i32;
     fn g_object_unref(object: Widget);
 }
@@ -25,6 +28,18 @@ unsafe fn assert_reader_text(window: &Window, expected: &str) {
         g_free(value.cast());
         assert!(matches, "unexpected accessible reader text");
     }
+}
+
+unsafe fn assert_refresh_offered(refresh: Widget, offered: bool) {
+    assert_eq!(gtk_widget_get_mapped(refresh) != 0, offered);
+    let set = atk_object_ref_state_set(gtk_widget_get_accessible(refresh));
+    for name in [c"visible", c"sensitive", c"focusable"] {
+        assert_eq!(atk_state_set_contains_state(set, atk_state_type_for_name(name.as_ptr())) != 0, offered);
+    }
+    if !offered {
+        assert_eq!(atk_state_set_contains_state(set, atk_state_type_for_name(c"showing".as_ptr())), 0);
+    }
+    g_object_unref(set);
 }
 
 unsafe fn described_by_status(window: &Window, widget: Widget) -> bool {
@@ -153,7 +168,8 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             }
             assert!(mapped(window.account.choose) && mapped(window.status));
             assert!(described_by_status(&window, window.account.choose));
-            for hidden in [window.reader, window.back, window.folders.chooser()] {
+            assert_refresh_offered(window.account.refresh, false);
+            for hidden in [window.reader, window.back, window.folders.chooser(), window.account.refresh] {
                 gtk_widget_grab_focus(hidden);
                 assert_eq!(gtk_window_get_focus(root), window.account.choose);
             }
@@ -174,11 +190,29 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             }
         };
         let refresh_label = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.account.refresh)));
+        // A real, scannable Maildir appeared behind the missing-account page.
+        // GTK can still emit clicked on a hidden button; neither it nor a
+        // direct invocation can publish a notice, enter busy state or import mail.
+        let raced = profile.with_file_name("raced");
+        for part in ["cur", "new", "tmp"] { fs::create_dir_all(raced.join(part)).unwrap(); }
+        fs::write(raced.join("new/arrival"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
+        crate::sync::configure_maildir(&profile, &raced).unwrap();
+        let unchanged = fs::read(&profile).unwrap();
+        let notice = window.app.borrow().status.clone();
+        gtk_button_clicked(window.account.refresh);
+        assert_eq!(window.app.borrow().status, notice);
+        account::start(&window, None);
+        assert_eq!(window.app.borrow().status, notice);
+        assert!(window.app.borrow().profile_missing && App::open(&profile).maildir_first_scan_pending());
+        assert_eq!(fs::read(&profile).unwrap(), unchanged);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
+        fs::rename(&profile, profile.with_extension("raced")).unwrap();
         fs::create_dir(&maildir).unwrap();
         fixture.populate(); // Another profile appeared while the picker was open.
         account::start(&window, Some(maildir.clone()));
         finish();
         assert!(window.app.borrow().profile_missing && !mapped(window.shell.root()));
+        assert_refresh_offered(window.account.refresh, false);
         assert_eq!(window.app.borrow().status, "Choose a Maildir containing cur, new and tmp directories.");
         assert_eq!(gtk_window_get_focus(root), window.account.choose);
         assert_eq!(App::open(&profile).messages[0].1, "Fixture subject");
@@ -191,16 +225,19 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         finish();
         let failed_scan = "Could not read the complete Maildir snapshot.";
         assert_eq!(window.app.borrow().status, failed_scan);
+        assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         assert!(!window.app.borrow().profile_missing && mapped(window.shell.root()));
         gtk_button_clicked(window.account.refresh);
         finish();
         assert_eq!(window.app.borrow().status, failed_scan);
+        assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
         for part in ["new/duplicate", "cur/duplicate!2,S"] { fs::remove_file(maildir.join(part)).unwrap(); }
         gtk_button_clicked(window.account.refresh);
         finish();
+        assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::SyncNow));
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
@@ -257,7 +294,10 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert!(!window.app.borrow().status.is_empty());
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
         fs::remove_file(&profile).unwrap();
+        gtk_widget_grab_focus(window.account.refresh);
         window.refresh_loaded();
+        assert_refresh_offered(window.account.refresh, false);
+        assert_eq!(gtk_window_get_focus(root), window.account.choose);
         assert!(described_by_status(&window, window.account.choose));
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
