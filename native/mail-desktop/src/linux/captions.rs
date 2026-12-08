@@ -1,5 +1,5 @@
 //! Resolve the process's ordered GTK language preferences once at startup.
-use crate::catalog::preferred_id;
+use crate::catalog::append_preference;
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::ffi::{c_char, CStr, CString};
 use std::sync::OnceLock;
@@ -26,7 +26,7 @@ fn locale_names() -> Box<[String]> {
         while !(*p).is_null() {
             let first = *p;
             if let Ok(locale) = CStr::from_ptr(first).to_str() {
-                ids.extend(preferred_id(locale));
+                append_preference(&mut ids, locale);
             }
             // GLib expands each preference, e.g. sr_RS@latin also yields
             // sr_RS and sr. Never mistake these for explicit Cyrillic choices.

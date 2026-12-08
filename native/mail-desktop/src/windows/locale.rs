@@ -74,14 +74,8 @@ fn ordered_ids(list: &[u16], count: u32) -> Vec<String> {
             return Vec::new();
         }
         seen += 1;
-        if let Some(id) = String::from_utf16(tag)
-            .ok()
-            .as_deref()
-            .and_then(crate::catalog::preferred_id)
-        {
-            if !ids.contains(&id) {
-                ids.push(id);
-            }
+        if let Ok(locale) = String::from_utf16(tag) {
+            crate::catalog::append_preference(&mut ids, &locale);
         }
     }
     if seen != count {
@@ -207,6 +201,8 @@ mod tests {
         assert_eq!(resolve(&["zh-Hant-HK"]).pane(Folders), "信件匣");
         assert_eq!(resolve(&["zh-Hans-TW"]).pane(Folders), "文件夹");
         assert_eq!(resolve(&["sr-Latn-RS", "fr-FR"]).pane(Folders), "Dossiers");
+        assert_eq!(resolve(&["en-GB", "de-DE"]).pane(PaneLabel::Read), "Read");
+        assert_eq!(resolve(&["de-DE", "en-GB"]).pane(PaneLabel::Read), "Gelesen");
     }
 
     #[test]

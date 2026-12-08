@@ -6,7 +6,27 @@ pub(crate) fn reader_image_label() -> &'static str {
     LABEL.get_or_init(crate::host::reader_image_label)
 }
 
-pub(crate) fn preferred_id(locale: &str) -> Option<String> {
+pub(crate) fn append_preference(ids: &mut Vec<String>, locale: &str) {
+    let Some(id) = preferred_id(locale) else { return };
+    // These regional catalogs have a language-only catalog in the SDK too.
+    // Try both before looking up a caption in the next preferred language.
+    let parent = match id.as_str() {
+        "en-GB" => Some("en"),
+        "pt-BR" | "pt-PT" => Some("pt"),
+        "ta-IN" => Some("ta"),
+        _ => None,
+    };
+    if !ids.contains(&id) {
+        ids.push(id);
+    }
+    if let Some(parent) = parent {
+        if !ids.iter().any(|id| id == parent) {
+            ids.push(parent.into());
+        }
+    }
+}
+
+fn preferred_id(locale: &str) -> Option<String> {
     let (tag, modifier) = locale.split_once('@').unwrap_or((locale, ""));
     let mut parts = tag.split('.').next()?.split(['_', '-']);
     let lang = parts.next()?.to_ascii_lowercase();
@@ -40,7 +60,22 @@ pub(crate) fn preferred_id(locale: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::preferred_id;
+    use super::{append_preference, preferred_id};
+
+    #[test]
+    fn regional_catalog_inherits_missing_captions_before_the_next_language() {
+        use smallthingz_native_ui::mail::draft_labels::DraftLabel;
+
+        let mut ids = Vec::new();
+        for locale in ["ta_IN.UTF-8", "ta", "de_DE.UTF-8"] {
+            append_preference(&mut ids, locale);
+        }
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        assert_eq!(ids, ["ta-IN", "ta", "de"]);
+        assert_eq!(DraftLabel::Back.label(&ids), "பின்");
+        assert_eq!(DraftLabel::Compose.label(&ids), "எழுது");
+    }
+
     #[test]
     fn normalizes_glib_and_scripted_tags() {
         for (tag, id) in [
