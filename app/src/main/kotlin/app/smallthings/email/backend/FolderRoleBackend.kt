@@ -132,12 +132,16 @@ internal object FolderRoleBackend {
         return AccountFolderPlan(folders.getOrNull(result[0])?.id, choices)
     }
 
-    fun <T> preview(folders: List<T>, role: (T) -> ProviderRole): Map<ProviderRole, T?> {
+    fun <T> preview(folders: List<T>, role: (T) -> ProviderRole): Map<FolderType, T?> {
         val packet = buildString {
             append('\u0002')
             for (folder in folders) append(role(folder).ordinal.toChar())
         }
         val result = run(IntArray(ProviderRole.selectable.size)) { planV1(packet, it) }
-        return ProviderRole.selectable.mapIndexed { index, kind -> kind to folders.getOrNull(result[index]) }.toMap()
+        return buildMap {
+            for ((index, kind) in ProviderRole.selectable.withIndex()) {
+                put(kind.type, folders.getOrNull(result[index]))
+            }
+        }
     }
 }

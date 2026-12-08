@@ -43,7 +43,7 @@ class GetSpecialFolderOptions(
             val automatic = FolderRoleBackend.preview(remoteFolders) { ProviderRole.from(it.type) }
             val options = remoteFolders.map { getFolderByType(it) }
             fun choices(role: ProviderRole): List<SpecialFolderOption> {
-                val suggested = automatic[role]?.let { getFolderByType(it, isAutomatic = true) }
+                val suggested = automatic[role.type]?.let { getFolderByType(it, isAutomatic = true) }
                     ?: SpecialFolderOption.None(isAutomatic = true)
                 return listOf(suggested, SpecialFolderOption.None()) + options
             }

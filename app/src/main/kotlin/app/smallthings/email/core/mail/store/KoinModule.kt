@@ -68,7 +68,6 @@ val legacyMailStoreModule = module {
     }
     single { MessageViewInfoExtractorFactory(get(), get(), get()) }
     single<StorageFilesProviderFactory> { AndroidStorageFilesProviderFactory(context = get()) }
-    single { SpecialFolderSelectionStrategy() }
     single<BackendStorageFactory> {
         LegacyMailBackendStorageFactory(
             storageProvider = get(),

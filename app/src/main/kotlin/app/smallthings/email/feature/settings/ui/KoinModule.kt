@@ -44,7 +44,7 @@ val settingsUiModule = module {
         Executors.newSingleThreadExecutor(NamedThreadFactory("SaveSettings"))
     }
 
-    viewModel { AccountSettingsViewModel(get(), get(), get()) }
+    viewModel { AccountSettingsViewModel(get(), get()) }
     single {
         AccountSettingsDataStoreFactory(
             accountManager = get(),

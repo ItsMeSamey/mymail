@@ -18,6 +18,7 @@ import app.smallthings.email.core.common.mail.Protocols
 import net.thunderbird.components.core.logging.Logger
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.backend.FolderRoleBackend
 import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
@@ -38,7 +39,6 @@ class DefaultSpecialFolderUpdater(
     private val accountManager: LegacyAccountManager,
     private val remoteFolderQueryRepository: RemoteFolderQueryRepository,
     private val folderDetailsRepository: FolderDetailsRepository,
-    private val specialFolderSelectionStrategy: SpecialFolderSelectionStrategy,
     private val accountId: AccountId,
     private val coroutineScope: CoroutineScope,
     private val logger: Logger,
@@ -63,7 +63,7 @@ class DefaultSpecialFolderUpdater(
         remoteFolderQueryRepository.getAllByAccountId(accountId).handleAsync(
             onSuccess = { folders ->
                 if (!binding.isCurrent()) return@handleAsync
-                val plan = specialFolderSelectionStrategy.reconcile(account, folders)
+                val plan = FolderRoleBackend.reconcile(folders, account::specialFolderAssignment)
                 account = updateInbox(account, plan.inbox)
 
                 if (!account.isPop3()) {
@@ -195,7 +195,6 @@ class DefaultSpecialFolderUpdater(
         private val accountManager: LegacyAccountManager,
         private val remoteFolderQueryRepository: RemoteFolderQueryRepository,
         private val folderDetailsRepository: FolderDetailsRepository,
-        private val specialFolderSelectionStrategy: SpecialFolderSelectionStrategy,
         private val coroutineScope: CoroutineScope,
         private val logger: Logger,
         private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
@@ -204,7 +203,6 @@ class DefaultSpecialFolderUpdater(
             accountManager = accountManager,
             remoteFolderQueryRepository = remoteFolderQueryRepository,
             folderDetailsRepository = folderDetailsRepository,
-            specialFolderSelectionStrategy = specialFolderSelectionStrategy,
             accountId = accountId,
             coroutineScope = coroutineScope,
             logger = logger,

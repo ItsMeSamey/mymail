@@ -6,7 +6,6 @@ import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderQueryRepository
-import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import kotlinx.coroutines.Dispatchers
@@ -42,7 +41,7 @@ class AccountSettingsFolderLoadTest {
                 Outcome.Success(listOf(archive, inbox)),
             )
             val viewModel = AccountSettingsViewModel(
-                accountManager, repository, SpecialFolderSelectionStrategy(), dispatcher,
+                accountManager, repository, dispatcher,
             )
 
             val folders = viewModel.openFolders(accountId)
@@ -80,7 +79,7 @@ class AccountSettingsFolderLoadTest {
                 Outcome.Success(listOf(oldArchive)),
                 Outcome.Success(listOf(newArchive)),
             )
-            val model = AccountSettingsViewModel(accountManager, repository, SpecialFolderSelectionStrategy(), dispatcher)
+            val model = AccountSettingsViewModel(accountManager, repository, dispatcher)
 
             val original = model.openFolders(accountId)
             advanceUntilIdle()

@@ -4,7 +4,6 @@ import androidx.lifecycle.viewModelScope
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
@@ -48,7 +47,7 @@ class AccountSettingsSelectionTest {
         whenever(manager.observeById(nextId)).thenReturn(nextSource)
         val dispatcher = StandardTestDispatcher(testScheduler)
         Dispatchers.setMain(dispatcher)
-        val model = AccountSettingsViewModel(manager, mock(), SpecialFolderSelectionStrategy(), dispatcher)
+        val model = AccountSettingsViewModel(manager, mock(), dispatcher)
         try {
             val oldRoute = model.getAccount(firstId)
             assertThat(oldRoute.value).isEqualTo(first)

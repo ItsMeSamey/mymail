@@ -8,7 +8,8 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.core.common.exception.MessagingException
-import app.smallthings.email.legacy.mailstore.SpecialFolderSelectionStrategy
+import app.smallthings.email.backend.FolderRoleBackend
+import app.smallthings.email.backend.ProviderRole
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -29,7 +30,6 @@ import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolde
 class AccountSettingsViewModel(
     private val accountManager: LegacyAccountManager,
     private val remoteFolderQueryRepository: RemoteFolderQueryRepository,
-    private val specialFolderSelectionStrategy: SpecialFolderSelectionStrategy,
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : ViewModel() {
     val accounts = accountManager.observeAll().asLiveData()
@@ -91,7 +91,8 @@ class AccountSettingsViewModel(
                                 compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
                                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
                             )
-                            RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, specialFolderSelectionStrategy.automaticFolders(sorted)))
+                            val automatic = FolderRoleBackend.preview(sorted) { ProviderRole.from(it.type) }
+                            RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, automatic))
                         },
                         onFailure = { RemoteFolderLoadState.Failed },
                     )

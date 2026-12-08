@@ -213,7 +213,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     on { isMoveCapable(account.id) } doAnswer { moveCapable }
                 }
             }
-            viewModel { AccountSettingsViewModel(accounts, folderQuery, mock(), Dispatchers.Main.immediate) }
+            viewModel { AccountSettingsViewModel(accounts, folderQuery, Dispatchers.Main.immediate) }
             single {
                 AccountSettingsDataStoreFactory(
                     accounts, lazyOf(mock()), saveExecutor, mock(), mock(), mock(), LegacyUiTestApp.logger,

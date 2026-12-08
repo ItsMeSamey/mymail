@@ -19,7 +19,6 @@ internal val appCommonFeatureMailModule = module {
             accountManager = get(),
             remoteFolderQueryRepository = get(),
             folderDetailsRepository = get(),
-            specialFolderSelectionStrategy = get(),
             coroutineScope = get(named("AppCoroutineScope")),
             logger = get(),
         )

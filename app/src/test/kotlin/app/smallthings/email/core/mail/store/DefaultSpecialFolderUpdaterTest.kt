@@ -59,7 +59,6 @@ class DefaultSpecialFolderUpdaterTest {
     private val accountManager = FakeLegacyAccountManager(initialAccounts = listOf(account))
     private val remoteFolderQueryRepository = FakeRemoteFolderQueryRepository()
     private val folderDetailsRepository = FakeFolderDetailsRepository()
-    private val specialFolderSelectionStrategy = SpecialFolderSelectionStrategy()
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val testDispatcher = UnconfinedTestDispatcher()
@@ -69,7 +68,6 @@ class DefaultSpecialFolderUpdaterTest {
         accountManager = accountManager,
         remoteFolderQueryRepository = remoteFolderQueryRepository,
         folderDetailsRepository = folderDetailsRepository,
-        specialFolderSelectionStrategy = specialFolderSelectionStrategy,
         accountId = accountId,
         coroutineScope = coroutineScope,
         logger = TestLogger(),
@@ -150,7 +148,7 @@ class DefaultSpecialFolderUpdaterTest {
         whenever(storage.getById(accountId)).thenReturn(restored)
         val manager = DefaultLegacyAccountManager(storage, LegacyInMemoryAccountCache(), mock(), mock(), testDispatcher)
         val updater = DefaultSpecialFolderUpdater(
-            manager, remoteFolderQueryRepository, folderDetailsRepository, specialFolderSelectionStrategy,
+            manager, remoteFolderQueryRepository, folderDetailsRepository,
             accountId, coroutineScope, TestLogger(), testDispatcher,
         )
         val original = checkNotNull(manager.bindAccount(accountId))
