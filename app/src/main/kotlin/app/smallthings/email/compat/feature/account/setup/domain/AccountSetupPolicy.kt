@@ -52,10 +52,15 @@ internal object AccountSetupPolicy {
     private fun authenticationFacts(
         methods: List<AuthenticationType>, host: String, registrations: OAuthConfigurationProvider,
     ): Int {
-        if (methods.isEmpty()) return 0
-        if (AuthenticationType.OAuth2 !in methods) return PASSWORD
-        if (registrations.getConfiguration(host) != null) return OAUTH or REGISTERED
-        val hasPassword = AuthenticationType.PasswordCleartext in methods || AuthenticationType.PasswordEncrypted in methods
-        return if (hasPassword) OAUTH or PASSWORD else OAUTH
+        var facts = 0
+        for (method in methods) {
+            facts = facts or when (method) {
+                AuthenticationType.OAuth2 -> OAUTH
+                AuthenticationType.PasswordCleartext, AuthenticationType.PasswordEncrypted -> PASSWORD
+            }
+            if (facts == (PASSWORD or OAUTH)) break
+        }
+        if (facts and OAUTH != 0 && registrations.getConfiguration(host) != null) facts = facts or REGISTERED
+        return facts
     }
 }
