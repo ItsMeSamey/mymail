@@ -6,6 +6,22 @@ pub mod mailto;
 mod message_id;
 pub use message_id::ReplyId;
 
+/// Seed a new reply from the original subject, not its localized Inbox caption.
+/// A loaded LocalMessage maps a missing subject to the empty string. Android's
+/// composer strips one anchored German marker; it does not trim the user's text.
+pub fn reply_subject(mut subject: String) -> String {
+    let mut rest = subject.as_str();
+    if rest.get(..2).is_some_and(|s| s.eq_ignore_ascii_case("aw")) {
+        if let Some(after) = rest[2..].strip_prefix(|c: char| c == ':' || c.is_whitespace()) {
+            rest = after.trim_start();
+        }
+    }
+    let skipped = subject.len() - rest.len();
+    let prefix = if rest.get(..3).is_some_and(|s| s.eq_ignore_ascii_case("re:")) { "" } else { "Re: " };
+    if skipped != 0 || !prefix.is_empty() { subject.replace_range(..skipped, prefix); }
+    subject
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { To, Cc, Bcc, Subject, Body }
 
@@ -47,6 +63,24 @@ impl DraftFields {
             Field::Bcc => &mut self.bcc,
             Field::Subject => &mut self.subject,
             Field::Body => &mut self.body,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::reply_subject;
+
+    #[test]
+    fn reply_changes_only_the_anchored_marker() {
+        for (raw, expected) in [
+            ("", "Re: "), ("  ", "Re:   "), ("  RE: hello ", "Re:   RE: hello "),
+            ("RE: hello  ", "RE: hello  "), ("Aw:\u{2009}rE: ✓  ", "rE: ✓  "),
+            ("aW\u{a0}", "Re: "), ("Aw : hi", "Re: : hi"),
+            ("AW: Aw: hi ", "Re: Aw: hi "), ("Awesome", "Re: Awesome"),
+            ("AW\u{200b}hi", "Re: AW\u{200b}hi"), ("💌", "Re: 💌"),
+        ] {
+            assert_eq!(reply_subject(raw.into()), expected);
         }
     }
 }

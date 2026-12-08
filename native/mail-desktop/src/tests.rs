@@ -258,7 +258,7 @@ fn missing_and_literal_subjects_remain_distinct_across_reader_reload_and_reply()
     assert_eq!(app.messages[0].1, "");
     app.select_message(10);
     let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
-    assert_eq!(draft.fields().subject, "Re:");
+    assert_eq!(draft.fields().subject, "Re: ");
     assert_eq!(draft.fields().to, "sender@example.invalid");
     assert_eq!(app.body_text(), "Fixture body.");
 

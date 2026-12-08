@@ -39,14 +39,7 @@ impl App {
     pub(crate) fn reply_draft(&self, drawn: &Offer) -> Option<DraftSession> {
         let now = self.reply_offer(drawn.key)?;
         if now != *drawn { return None; }
-        let subject = now.source.subject.trim_start();
-        // Consume one German reply marker, including its delimiter before trimming.
-        let subject = if subject.get(..2).is_some_and(|p| p.eq_ignore_ascii_case("aw")) {
-            subject[2..].strip_prefix(|c: char| c == ':' || c.is_whitespace()).unwrap_or(subject)
-        } else { subject }.trim();
-        let subject = if subject.get(..3).is_some_and(|p| p.eq_ignore_ascii_case("re:")) {
-            subject.to_owned()
-        } else if subject.is_empty() { "Re:".into() } else { format!("Re: {subject}") };
+        let subject = mail_backend::draft::reply_subject(now.source.subject);
         let mut fields = DraftFields { to: now.source.recipient, subject, in_reply_to: now.source.parent, ..DraftFields::default() };
         // Quote only already displayed text from the current, unencrypted reader.
         // Never insert the MIME envelope, private header fields, or raw HTML.
@@ -161,14 +154,14 @@ mod tests {
             WITH subjects(id, subject) AS (VALUES (21,'AW: hello'),(22,'  aw:'||char(0x2009)||'rE: hello  '),
                 (23,'Awesome'),(24,'Aw'),(25,'aW'||char(0xa0)),(26,'AW : hello'),
                 (27,'AW: AW: hello'),(28,'AW'||char(0x200b)||'hello'),(29,'aW'||char(0x202f)||'hello'),
-                (30,'AW:: hello'))
+                (30,'AW:: hello'),(31,'  Re: hello  '),(32,'AW:'||char(0x2009)||'rE: hello  '))
             INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
             SELECT id,1,subject,0,0,id,20 FROM subjects");
         let mut app = App::open(&fixture.path());
         for (id, expected) in [
-            (21,"Re: hello"), (22,"rE: hello"), (23,"Re: Awesome"), (24,"Re: Aw"), (25,"Re:"),
+            (21,"Re: hello"), (22,"Re:   aw:\u{2009}rE: hello  "), (23,"Re: Awesome"), (24,"Re: Aw"), (25,"Re: "),
             (26,"Re: : hello"), (27,"Re: AW: hello"), (28,"Re: AW\u{200b}hello"), (29,"Re: hello"),
-            (30,"Re: : hello"),
+            (30,"Re: : hello"), (31,"Re:   Re: hello  "), (32,"rE: hello  "),
         ] {
             app.select_message(id);
             let reply = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
