@@ -11,6 +11,7 @@ const PRESENTATION: &str = r"Software\SmallThingz\Mail\Presentation";
 const WIDTHS: &str = "PaneWidths";
 const REG_BINARY: u32 = 3;
 const REG_DWORD: u32 = 4;
+const SHOW_NAMES: &str = "ShowCorrespondentNames";
 const SENDER_FIRST: &str = "SenderAboveSubject";
 const PREVIEW_LINES: &str = "PreviewLines";
 const DATE_FORMAT: &str = "DateTimeFormat";
@@ -85,6 +86,18 @@ pub(super) fn save_sender_first(enabled: bool) -> Result<(), String> {
     write_dword(SENDER_FIRST, u32::from(enabled))
 }
 
+pub(super) fn show_correspondent_names() -> bool {
+    match read_index(SHOW_NAMES) {
+        Some(0) => false,
+        Some(1) => true,
+        _ => crate::store::InboxAppearance::default().show_correspondent_names,
+    }
+}
+
+pub(super) fn save_correspondent_names(enabled: bool) -> Result<(), String> {
+    write_dword(SHOW_NAMES, u32::from(enabled))
+}
+
 pub(super) fn preview_lines() -> PreviewLines {
     read_index(PREVIEW_LINES).and_then(PreviewLines::new).unwrap_or_default()
 }
@@ -143,6 +156,8 @@ fn malformed_preview_counts_do_not_wrap_or_discard_the_independent_order() {
     for invalid in [7, 256, 262, u32::MAX] {
         write_dword(PREVIEW_LINES, invalid).unwrap();
         write_dword(DATE_FORMAT, invalid).unwrap();
+        write_dword(SHOW_NAMES, invalid).unwrap();
+        assert!(show_correspondent_names()); // malformed values cannot disable this default-on option
         assert_eq!(date_format(), InboxDateFormat::Contextual);
         assert_eq!(preview_lines().get(), 2);
         assert!(sender_first());

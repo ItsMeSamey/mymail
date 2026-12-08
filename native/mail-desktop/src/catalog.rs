@@ -13,7 +13,7 @@ pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
     ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
-    DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview,
+    DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview, ShowCorrespondentNames,
 }
 
 impl StockLabel {
@@ -154,6 +154,14 @@ mod tests {
         assert_eq!(ComposeMessageTo.label(ids), "Rédiger un courriel pour");
         assert_eq!(ComposeMessageTo.label(&["hr"]), "Compose message to");
         assert_eq!(ComposeMessageTo.label(&["en", "fr"]), "Compose message to");
+    }
+
+    #[test]
+    fn correspondent_setting_uses_the_first_available_stock_translation() {
+        use super::StockLabel::ShowCorrespondentNames;
+        assert_eq!(ShowCorrespondentNames.label(&["pt", "ar", "fr"]), "أظهر أسماء مُراسِليك");
+        assert_eq!(ShowCorrespondentNames.label(&["fr"]), "Afficher le nom des correspondants");
+        assert_eq!(ShowCorrespondentNames.label(&["pt", "ta"]), "Show correspondent names");
     }
 
     #[test]

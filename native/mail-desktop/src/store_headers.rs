@@ -1,5 +1,5 @@
 //! Decode stored envelope fields for reader details and outgoing-list correspondents.
-use super::{list_title, row_meta::{inbox_name, packed_participant}, Result, Statement, Store};
+use super::{list_title, row_meta::packed_participant, Result, Statement, Store};
 use crate::reader_envelope::{Envelope, Participant};
 use crate::sync::{disclose_envelope, HeaderBlock};
 use std::ffi::CString;
@@ -97,17 +97,12 @@ impl Statement<'_> {
 }
 
 /// Only a complete packed To group may replace From in an outgoing folder's row.
-pub(super) fn inbox_recipients(data: &[u8]) -> Option<Box<str>> {
-    if data.is_empty() { return Some(Box::<str>::default()); }
+pub(super) fn inbox_recipients(data: &[u8]) -> Option<Box<[Participant]>> {
+    if data.is_empty() { return Some(Box::default()); }
     let mut people = Vec::new();
     let mut remaining = MAX_PEOPLE;
     if !read_group(data, false, &mut people, &mut remaining) || people.is_empty() { return None; }
-    let mut text = String::new();
-    for person in people {
-        if !text.is_empty() { text.push(','); }
-        text.push_str(&inbox_name(&person.name, &person.address));
-    }
-    Some(text.into_boxed_str())
+    Some(people.into_boxed_slice())
 }
 
 fn read_group(data: &[u8], mirror: bool, group: &mut Vec<Participant>, remaining: &mut usize) -> bool {

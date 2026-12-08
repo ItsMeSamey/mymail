@@ -9,6 +9,7 @@ use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 
 const KEY: &str = "pane-widths=";
+const NAMES: &str = "show-correspondent-names=";
 const ORDER: &str = "sender-above-subject=";
 const LINES: &str = "preview-lines=";
 const DATE: &str = "inbox-date-format=";
@@ -43,6 +44,7 @@ impl PanePrefs {
             initial: state.remembered_widths(),
             appearance: Cell::new(InboxAppearance {
                 sender_first: setting(&data, ORDER).unwrap_or(false),
+                show_correspondent_names: setting(&data, NAMES).unwrap_or(InboxAppearance::default().show_correspondent_names),
                 preview_lines: setting(&data, LINES).and_then(PreviewLines::new).unwrap_or_default(),
                 date_format: setting(&data, DATE).and_then(InboxDateFormat::from_index).unwrap_or_default(),
             }),
@@ -54,6 +56,12 @@ impl PanePrefs {
     pub(super) fn set_sender_first(&self, value: bool) -> io::Result<()> {
         self.set_key(ORDER, if value { "true" } else { "false" })?;
         self.appearance.set(InboxAppearance { sender_first: value, ..self.appearance() });
+        Ok(())
+    }
+
+    pub(super) fn set_correspondent_names(&self, value: bool) -> io::Result<()> {
+        self.set_key(NAMES, if value { "true" } else { "false" })?;
+        self.appearance.set(InboxAppearance { show_correspondent_names: value, ..self.appearance() });
         Ok(())
     }
 
@@ -211,6 +219,28 @@ mod tests {
         assert!(prefs.appearance().sender_first);
         assert_eq!(prefs.appearance().preview_lines.get(), 6);
         drop(owner);
+    }
+
+    #[test]
+    fn names_use_the_stock_default_and_do_not_overwrite_an_independent_writer() {
+        let f = crate::tests::Fixture::new();
+        let path = f.path().with_file_name("presentation.conf");
+        fs::write(&path, format!("{NAMES}invalid\n{ORDER}true\n{KEY}160 350\n")).unwrap();
+        let load = || PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
+        let first = load();
+        assert!(first.appearance().show_correspondent_names);
+        let second = load();
+        second.set_preview_lines(PreviewLines::new(4).unwrap()).unwrap();
+        first.set_correspondent_names(false).unwrap();
+        let restored = load().appearance();
+        assert!(!restored.show_correspondent_names && restored.sender_first);
+        assert_eq!(restored.preview_lines.get(), 4);
+        let before = read(&path).unwrap();
+        let _lock = lock_parent(&path).unwrap();
+        assert_eq!(first.set_correspondent_names(true).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+        assert!(!first.appearance().show_correspondent_names);
+        assert_eq!(read(&path).unwrap(), before);
+        assert_eq!(widths(&before), Some((160., 350.)));
     }
 
     #[test]

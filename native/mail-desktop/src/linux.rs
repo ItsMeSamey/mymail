@@ -660,12 +660,14 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
     let s = &*data.cast::<Window>();
     let previous = s.prefs.appearance();
     let blocked = s.publishing.get() || s.app.try_borrow_mut().is_err();
-    let result = if control == s.inbox_settings.sender_order {
+    let order = control == s.inbox_settings.sender_order;
+    let result = if order || control == s.inbox_settings.correspondent_names {
         let value = gtk_toggle_button_get_active(control) != 0;
-        if value == previous.sender_first { return; }
-        let result = (!blocked).then(|| s.prefs.set_sender_first(value));
+        let prior = if order { previous.sender_first } else { previous.show_correspondent_names };
+        if value == prior { return; }
+        let result = (!blocked).then(|| if order { s.prefs.set_sender_first(value) } else { s.prefs.set_correspondent_names(value) });
         if !matches!(result, Some(Ok(()))) {
-            gtk_toggle_button_set_active(control, i32::from(previous.sender_first));
+            gtk_toggle_button_set_active(control, i32::from(prior));
         }
         result
     } else if control == s.inbox_settings.preview_lines {
@@ -843,6 +845,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         connect(root, c"set-focus", refresh_focus::focus_changed as *const (), data);
         state.account.connect(data);
         connect(state.inbox_settings.sender_order, c"toggled", appearance_changed as *const (), data);
+        connect(state.inbox_settings.correspondent_names, c"toggled", appearance_changed as *const (), data);
         connect(state.inbox_settings.preview_lines, c"changed", appearance_changed as *const (), data);
         connect(state.inbox_settings.date_format, c"changed", appearance_changed as *const (), data);
         let [newer, older] = state.pager.buttons();

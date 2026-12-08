@@ -73,6 +73,7 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         let mut w = Box::new(Window::new(app, root, AsyncReader::new(&p).unwrap()));
         let data = ptr::from_mut(&mut *w).cast();
         connect(w.inbox_settings.sender_order, c"toggled", linux::appearance_changed as *const (), data);
+        connect(w.inbox_settings.correspondent_names, c"toggled", linux::appearance_changed as *const (), data);
         connect(w.inbox_settings.preview_lines, c"changed", linux::appearance_changed as *const (), data);
         connect(w.inbox_settings.date_format, c"changed", linux::appearance_changed as *const (), data);
         connect(w.column, c"size-allocate", linux::allocated as *const (), data);
@@ -97,7 +98,19 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
             StockLabel::SenderAboveSubject.label(linux::captions::catalogs()));
         assert_eq!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
         assert_row(open, "Fixture subject", "Zoë", 2);
+        let names = w.inbox_settings.correspondent_names;
+        let names_ax = gtk_widget_get_accessible(names);
+        assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(names_ax))), c"check box");
+        assert_eq!(CStr::from_ptr(atk_object_get_name(names_ax)).to_str().unwrap(),
+            StockLabel::ShowCorrespondentNames.label(linux::captions::catalogs()));
+        assert_ne!(gtk_toggle_button_get_active(names), 0);
+        gtk_button_clicked(names);
+        assert_eq!(gtk_toggle_button_get_active(names), 0);
+        assert_row(open, "Fixture subject", "zoe@example.invalid", 2);
+        assert!(!CStr::from_ptr(atk_object_get_description(gtk_widget_get_accessible(open))).to_str().unwrap().contains("Zoë"));
         gtk_button_clicked(w.inbox_settings.sender_order);
+        assert_row(open, "zoe@example.invalid", "Fixture subject", 2);
+        gtk_button_clicked(names);
         assert_ne!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
         assert_row(open, "Zoë", "Fixture subject", 2);
         let combo = w.inbox_settings.preview_lines;
@@ -153,19 +166,28 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         assert_eq!(w.app.borrow().reader_header_key().unwrap(), key);
         assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
         assert_eq!(text(w.title), "Fixture subject");
+        // Neither the open reader nor its independently browsed feed row changes
+        // when only the compact correspondent format is persisted.
+        gtk_button_clicked(names);
+        assert_row(open, "zoe@example.invalid", "Fixture subject", 0);
+        assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
+        assert_eq!(gtk_window_get_focus(root), cursor);
         let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
         let owner = std::fs::File::open(config).unwrap();
         crate::linux_platform::try_exclusive(&owner).unwrap();
+        gtk_button_clicked(names);
+        assert_eq!(gtk_toggle_button_get_active(names), 0); // save failed; the checkbox and row must agree
         gtk_combo_box_set_active(chooser, i32::from(InboxDateFormat::Contextual.index()));
         assert_eq!(gtk_combo_box_get_active(chooser), i32::from(InboxDateFormat::Iso.index()));
         assert_eq!(text(date), last);
         gtk_combo_box_set_active(combo, 5);
         assert_eq!(gtk_combo_box_get_active(combo), 0);
-        assert_row(open, "Zoë", "Fixture subject", 0);
+        assert_row(open, "zoe@example.invalid", "Fixture subject", 0);
         gtk_button_clicked(w.inbox_settings.sender_order); // busy competing writer: roll back the check, not the feed
         assert_ne!(gtk_toggle_button_get_active(w.inbox_settings.sender_order), 0);
         assert!(text(w.status).starts_with("Could not save presentation setting:"));
-        assert_row(open, "Zoë", "Fixture subject", 0);
+        assert_row(open, "zoe@example.invalid", "Fixture subject", 0);
         assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
         drop(owner);
         let pending = w.pending_layout.replace(0);
@@ -179,7 +201,8 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         assert_eq!(text(g_object_get_data(gtk_list_box_get_row_at_index(reopened.feed, 0), DATE_LABEL.as_ptr())), last);
         assert_ne!(gtk_toggle_button_get_active(reopened.inbox_settings.sender_order), 0);
         assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.preview_lines), 0);
-        assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject", 0);
+        assert_eq!(gtk_toggle_button_get_active(reopened.inbox_settings.correspondent_names), 0);
+        assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "zoe@example.invalid", "Fixture subject", 0);
         gtk_widget_destroy(second);
         assert_eq!(std::fs::read(&p).unwrap(), original);
     }

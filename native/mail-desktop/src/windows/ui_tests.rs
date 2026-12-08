@@ -1502,11 +1502,15 @@ fn outgoing_feed_paints_and_announces_recipients_but_opens_the_original_sender()
         SendMessageW(window.hwnd, WM_COMMAND, RAIL as usize | ((LBN_SELCHANGE as usize) << 16), rail);
         let feed = window.item(FEED);
         assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 2); // LB_GETCOUNT
-        for (language, addressed, unknown) in [
-            ("en", "To: Ada,b@example.invalid", "<Unknown Recipient>"),
-            ("fr", "À : Ada,b@example.invalid", "<Le destinataire est inconnu>"),
+        for (language, names, addressed, unknown) in [
+            ("en", true, "To: Ada,b@example.invalid", "<Unknown Recipient>"),
+            ("fr", true, "À : Ada,b@example.invalid", "<Le destinataire est inconnu>"),
+            ("fr", false, "À : a@example.invalid,b@example.invalid", "<Le destinataire est inconnu>"),
         ] {
             window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&[language]));
+            if super::prefs::show_correspondent_names() != names {
+                SendMessageW(window.hwnd, WM_COMMAND, usize::from(super::view::SHOW_NAMES), 0);
+            }
             let rows = window.slot.rows.borrow();
             for (i, (subject, correspondent)) in [("Addressed", addressed), ("No destination", unknown)].into_iter().enumerate() {
                 let paint = rows.paint_row(i);
@@ -1530,7 +1534,7 @@ fn outgoing_feed_paints_and_announces_recipients_but_opens_the_original_sender()
 
 #[test]
 fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
-    use super::{locale::{menu_caption, Catalogs}, view::SENDER_FIRST};
+    use super::{locale::{menu_caption, Catalogs}, view::{SENDER_FIRST, SHOW_NAMES}};
     use crate::catalog::StockLabel;
     let f = Fixture::new();
     f.populate();
@@ -1565,6 +1569,12 @@ fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
             assert_ne!(state, u32::MAX);
             state & 8 != 0
         };
+        let names_checked = |menu| {
+            let state = GetMenuState(menu, u32::from(SHOW_NAMES), 0);
+            assert_ne!(state, u32::MAX);
+            state & 8 != 0
+        };
+        assert!(names_checked(settings)); // stock default
         let name = |index| {
             let len = SendMessageW(feed, 0x18a, index, 0);
             assert!((1..512).contains(&len));
@@ -1588,6 +1598,10 @@ fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
             assert!(n > 0);
             assert_eq!(String::from_utf16(&caption[..n as usize]).unwrap(),
                 menu_caption(StockLabel::SenderAboveSubject.label(&[language]), 'a'));
+            let n = GetMenuStringW(settings, u32::from(SHOW_NAMES), caption.as_mut_ptr(), 256, 0);
+            assert!(n > 0);
+            assert_eq!(String::from_utf16(&caption[..n as usize]).unwrap(),
+                menu_caption(StockLabel::ShowCorrespondentNames.label(&[language]), 'n'));
             let (headline, lead) = if first { ("R&D", "Fixture subject") } else { ("Fixture subject", "R&D") };
             let rows = w.slot.rows.borrow();
             let paint = rows.paint_row(0);
@@ -1608,12 +1622,35 @@ fn settings_sender_order_reprojects_native_rows_without_reopening_the_reader() {
             assert_eq!(w.text(SENDER_ADDRESS), "team@example.invalid");
             assert!(w.text(READER).contains("Fixture body."));
         }
-        toggle();
+        SendMessageW(root, WM_COMMAND, usize::from(SHOW_NAMES), 0);
+        assert!(!names_checked(settings) && !checked(settings));
+        assert!(name(0).starts_with("Fixture subject, team@example.invalid, Milestone"));
+        toggle(); // the independent order now puts the address in the headline
+        assert_eq!(String::from_utf16(w.slot.rows.borrow().paint_row(0).headline).unwrap(), "team@example.invalid");
+        let prior = w.slot.rows.borrow().appearance;
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.change_appearance(crate::store::InboxAppearance { show_correspondent_names: true, ..prior },
+                || Err("Correspondent preference refused".into()));
+            assert_eq!(view.take_error().as_deref(), Some("Correspondent preference refused"));
+        }
+        assert!(!names_checked(settings) && checked(settings) && !super::prefs::show_correspondent_names());
+        assert_eq!(w.slot.rows.borrow().appearance, prior);
+        assert!(name(0).starts_with("team@example.invalid, Fixture subject, Milestone"));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 27);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 23);
+        assert_eq!(GetFocus(), feed);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(), Some(key));
+        assert_eq!(w.text(SENDER), "R&D");
+        assert_eq!(w.text(SUBJECT), "Fixture subject"); // no reread of changed source
+        assert!(w.text(READER).contains("Fixture body."));
         drop(w);
         let reopened = Window::new(App::open(&f.path()));
         assert!(checked(GetSubMenu(GetMenu(reopened.hwnd), 1)));
+        assert!(!names_checked(GetSubMenu(GetMenu(reopened.hwnd), 1)));
         let rows = reopened.slot.rows.borrow();
-        assert_eq!(String::from_utf16(rows.paint_row(0).headline).unwrap(), "R&D");
+        assert_eq!(String::from_utf16(rows.paint_row(0).headline).unwrap(), "team@example.invalid");
         assert_eq!(String::from_utf16(rows.paint_row(0).summary).unwrap(), "New on disk – Milestone");
     }
 }

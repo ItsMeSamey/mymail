@@ -42,6 +42,7 @@ const PREVIEW_6: u16 = PREVIEW_0 + 6;
 pub(super) const DATE_MENU: u16 = 241;
 pub(super) const DATE_CONTEXT: u16 = 242;
 const DATE_ISO: u16 = DATE_CONTEXT + 2;
+pub(super) const SHOW_NAMES: u16 = 245;
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -214,6 +215,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (mail, REFRESH as u32, 0, labels.refresh_menu()),
         (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
+        (menu, SHOW_NAMES as u32, 0, menu_caption(labels.show_names, 'n')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
         (menu, DATE_MENU as u32, 0, menu_caption(labels.date_format, 'd')),
@@ -290,6 +292,7 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, i
                     &super::locale::menu_caption(labels.pane(PaneLabel::Retry), 'r'),
                 ),
                 (0, ""),
+                (SHOW_NAMES, &super::locale::menu_caption(labels.show_names, 'n')),
                 (SENDER_FIRST, &super::locale::menu_caption(labels.sender_above_subject, 'a')),
             ],
         )?;
@@ -369,8 +372,10 @@ impl View {
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (mail, menu, preview_menu, date_menu) = menus(root, &labels)?;
         let sender_first = prefs::sender_first();
-        let appearance = InboxAppearance { sender_first, preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
+        let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
+            preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
         rows.borrow_mut().appearance = appearance;
+        CheckMenuItem(menu, SHOW_NAMES as u32, if appearance.show_correspondent_names { 8 } else { 0 });
         CheckMenuItem(menu, SENDER_FIRST as u32, if sender_first { 8 } else { 0 });
         check_radio(preview_menu, PREVIEW_0, PREVIEW_6, appearance.preview_lines.get());
         check_radio(date_menu, DATE_CONTEXT, DATE_ISO, appearance.date_format.index());
@@ -526,7 +531,8 @@ impl View {
     pub(super) unsafe fn change_appearance(&mut self, next: InboxAppearance, save: impl FnOnce() -> Result<(), String>) {
         let prior = self.rows.borrow().appearance;
         if prior == next { return; }
-        let rows_change = next.sender_first != prior.sender_first || next.preview_lines != prior.preview_lines;
+        let rows_change = next.sender_first != prior.sender_first || next.preview_lines != prior.preview_lines
+            || next.show_correspondent_names != prior.show_correspondent_names;
         let needs_bind = SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize;
         let position = (rows_change || needs_bind).then(|| self.feed_position());
         let project = |view: &Self| match position {
@@ -543,6 +549,9 @@ impl View {
                 Err(restore) => format!("{error}\n{restore}"),
             });
             return;
+        }
+        if next.show_correspondent_names != prior.show_correspondent_names {
+            CheckMenuItem(self.menu, SHOW_NAMES as u32, if next.show_correspondent_names { 8 } else { 0 });
         }
         if next.sender_first != prior.sender_first {
             CheckMenuItem(self.menu, SENDER_FIRST as u32, if next.sender_first { 8 } else { 0 });
@@ -1482,6 +1491,12 @@ impl View {
                 (NEW_DRAFT, notify, h) if (h == 0 && matches!(notify, 0 | 1))
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
+                }
+                (SHOW_NAMES, 0, 0) => {
+                    let old = self.rows.borrow().appearance;
+                    let show = !old.show_correspondent_names;
+                    self.change_appearance(InboxAppearance { show_correspondent_names: show, ..old },
+                        || prefs::save_correspondent_names(show));
                 }
                 (SENDER_FIRST, 0, 0) => {
                     let old = self.rows.borrow().appearance;

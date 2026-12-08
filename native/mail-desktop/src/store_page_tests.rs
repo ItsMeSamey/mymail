@@ -90,6 +90,14 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
         assert_eq!((display.subject.as_ref(), display.sender.as_ref(), display.separator, display.excerpt),
             ("Topic", expected, " – ", "Excerpt"));
         assert_eq!(display.spoken_summary(), (expected, "Excerpt"));
+        let mailboxes = if outgoing { "À : ada@example.org,two@example.org,ada@example.org" } else { "sender@example.org" };
+        for sender_first in [false, true] {
+            let view = row.inbox_presentation_with("Aucun objet", "À :", "<Destinataire inconnu>", "<Expéditeur inconnu>",
+                "", false, super::InboxAppearance { show_correspondent_names: false, sender_first, ..Default::default() });
+            let (headline, lead) = if sender_first { (mailboxes, "Topic") } else { ("Topic", mailboxes) };
+            assert_eq!((view.headline(), view.summary_lead(), view.spoken_summary()), (headline, lead, (lead, "Excerpt")));
+            assert_eq!(row.0, 100 + folder);
+        }
         let (from, address) = row.2.reader_sender("De");
         assert_eq!((from.as_ref(), address.as_ref()), ("Author", "sender@example.org"));
         assert_eq!(store.reader_envelope(folder, row.0).unwrap().groups[0][0].address, "sender@example.org");
@@ -109,6 +117,9 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
         let row = &rows[0];
         let display = row.inbox_presentation("Aucun objet", "À :", "<Destinataire inconnu>", true);
         assert_eq!(display.spoken_summary(), (expected, "Excerpt"));
+        let addresses = row.inbox_presentation_with("Aucun objet", "À :", "<Destinataire inconnu>", "<Expéditeur inconnu>",
+            "", true, super::InboxAppearance { show_correspondent_names: false, ..Default::default() });
+        assert_eq!(addresses.summary_lead(), if folder == 3 { "<Destinataire inconnu>" } else { "sender@example.org" });
         assert_eq!(row.2.address, "sender@example.org");
         assert_eq!(store.reader_envelope(folder, row.0).unwrap().groups[0][0].address, "sender@example.org");
     }
@@ -120,6 +131,9 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
     let mirror = Store::open(&f.path()).unwrap();
     let rows = mirror.message_page(3, PageRequest::Newest).unwrap().rows;
     assert_eq!(rows[0].inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).sender, "Mirror author");
+    let addresses = rows[0].inbox_presentation_with("Aucun objet", "À :", "<Destinataire inconnu>", "<Expéditeur inconnu>",
+        "", false, super::InboxAppearance { show_correspondent_names: false, ..Default::default() });
+    assert_eq!(addresses.summary_lead(), "<Expéditeur inconnu>");
 }
 
 #[test]

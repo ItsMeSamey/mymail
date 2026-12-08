@@ -171,7 +171,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.preview_lines, ui.inbox.date_format].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -250,12 +250,20 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub preview_lines: Widget, pub date_format: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget }
 
 unsafe fn wrap_caption(label: Widget) {
     gtk_label_set_line_wrap(label, 1);
     gtk_label_set_line_wrap_mode(label, 2);
     gtk_label_set_max_width_chars(label, 14);
+}
+
+unsafe fn check(actions: Widget, caption: &str, active: bool) -> Widget {
+    let button = gtk_check_button_new_with_label(cstring(caption).as_ptr());
+    gtk_toggle_button_set_active(button, i32::from(active));
+    wrap_caption(gtk_bin_get_child(button));
+    gtk_box_pack_start(actions, button, 0, 1, 0);
+    button
 }
 
 unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N], selected: u8, stacked: bool) -> Widget {
@@ -281,16 +289,13 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     use crate::catalog::StockLabel;
     let ids = super::captions::catalogs();
     let actions = gtk_box_new(1, 4);
-    let sender_order = gtk_check_button_new_with_label(cstring(StockLabel::SenderAboveSubject.label(ids)).as_ptr());
-    gtk_toggle_button_set_active(sender_order, i32::from(initial.sender_first));
-    gtk_box_pack_start(actions, sender_order, 0, 1, 0);
-
-    wrap_caption(gtk_bin_get_child(sender_order));
+    let sender_order = check(actions, StockLabel::SenderAboveSubject.label(ids), initial.sender_first);
+    let correspondent_names = check(actions, StockLabel::ShowCorrespondentNames.label(ids), initial.show_correspondent_names);
     let preview_lines = choice(actions, StockLabel::PreviewLines.label(ids), ["0","1","2","3","4","5","6"],
         initial.preview_lines.get(), false);
     let date_format = choice(actions, StockLabel::DateTimeFormat.label(ids),
         crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
-    let inbox = InboxControls { sender_order, preview_lines, date_format };
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format };
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
         caption(BackgroundService), caption(Retry), Some(actions));

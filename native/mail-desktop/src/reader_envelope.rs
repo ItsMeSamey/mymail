@@ -3,7 +3,7 @@ use smallthingz_native_ui::{mail::desktop_details::{compact_sender, ParticipantT
 use std::borrow::Cow;
 use crate::{draft::{DraftFields, DraftSession}, reader_load::ReadRequest, App};
 
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct Participant {
     pub name: String,
     pub address: String,

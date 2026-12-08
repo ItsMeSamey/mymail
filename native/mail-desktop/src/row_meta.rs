@@ -1,6 +1,7 @@
 //! Presentation fields from the account database. Dates stay in epoch
 //! milliseconds; each host formats them in its own locale and time zone.
 use super::{list_title, MessageRow};
+use crate::reader_envelope::Participant;
 use smallthingz_native_ui::mail::{desktop_details::compact_sender, inbox_row as sdk};
 use std::borrow::Cow;
 
@@ -9,7 +10,7 @@ pub struct RowMeta {
     pub sender: String,
     pub address: String,
     // Absent: incoming or unverified. Empty: a verified outgoing row with no To.
-    pub(crate) recipients: Option<Box<str>>,
+    pub(crate) recipients: Option<Box<[Participant]>>,
     pub timestamp_ms: Option<i64>,
     pub read: Option<bool>,
     pub starred: Option<bool>,
@@ -63,11 +64,18 @@ impl Default for PreviewLines {
     fn default() -> Self { Self(2) }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct InboxAppearance {
+    pub(crate) show_correspondent_names: bool,
     pub(crate) sender_first: bool,
     pub(crate) preview_lines: PreviewLines,
     pub(crate) date_format: crate::calendar::InboxDateFormat,
+}
+
+impl Default for InboxAppearance {
+    fn default() -> Self {
+        Self { show_correspondent_names: true, sender_first: false, preview_lines: Default::default(), date_format: Default::default() }
+    }
 }
 
 pub(crate) struct InboxPresentation<'a> {
@@ -99,7 +107,7 @@ impl<'a> InboxPresentation<'a> {
     }
 }
 
-pub(super) fn inbox_name<'a>(name: &'a str, address: &'a str) -> Cow<'a, str> {
+fn inbox_name<'a>(name: &'a str, address: &'a str) -> Cow<'a, str> {
     if name.trim().is_empty() { compact_sender("", address) } else { compact_sender(name, "") }
 }
 
@@ -140,10 +148,21 @@ impl MessageRow {
     ) -> InboxPresentation<'a> {
         let meta = &self.2;
         // Both hosts paint and announce the same correspondent. The reader keeps its From tuple.
+        let names = appearance.show_correspondent_names;
         let sender = match meta.recipients.as_deref() {
-            Some("") => Cow::Borrowed(unknown_recipient),
-            Some(recipients) => Cow::Owned(format!("{to} {recipients}")),
-            None => inbox_name(&meta.sender, &meta.address),
+            Some([]) => Cow::Borrowed(unknown_recipient),
+            Some(people) => {
+                let mut text = to.to_owned();
+                text.push(' ');
+                for (i, person) in people.iter().enumerate() {
+                    if i != 0 { text.push(','); }
+                    text.push_str(&inbox_name(if names { &person.name } else { "" }, &person.address));
+                }
+                Cow::Owned(text)
+            }
+            None if names => inbox_name(&meta.sender, &meta.address),
+            None if meta.address.is_empty() => Cow::Borrowed(unknown_sender),
+            None => inbox_name("", &meta.address),
         };
         let excerpt = meta.preview.trim();
         let mut flags = meta.status.input_flags();
@@ -298,7 +317,9 @@ mod tests {
             ("Sender", None, "One\r\nTwo", "More", "Sender", "One Two", ("One Two", "More")),
         ] {
             let row = MessageRow(42, subject.into(), RowMeta {
-                sender: from.into(), recipients: to.map(Box::from), preview: preview.into(), ..Default::default()
+                sender: from.into(), recipients: to.map(|s| if s.is_empty() { Box::default() } else {
+                    vec![Participant { name: s.into(), address: "group@example.org".into() }].into_boxed_slice()
+                }), preview: preview.into(), ..Default::default()
             });
             for selected in [false, true] {
                 let old = row.inbox_presentation("(no subject)", "To:", "<Unknown Recipient>", selected);
@@ -318,7 +339,7 @@ mod tests {
 
     #[test]
     fn preview_line_choices_gate_only_the_excerpt_and_keep_the_full_spoken_secondary_lead() {
-        assert_eq!(InboxAppearance::default(), InboxAppearance { sender_first: false, preview_lines: PreviewLines(2),
+        assert_eq!(InboxAppearance::default(), InboxAppearance { show_correspondent_names: true, sender_first: false, preview_lines: PreviewLines(2),
             date_format: crate::calendar::InboxDateFormat::Contextual });
         assert!((7..=u8::MAX).all(|n| PreviewLines::new(n).is_none()));
         let long = "تفاصيل 📨 ".repeat(80);
