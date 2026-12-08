@@ -9,8 +9,15 @@ pub fn read_scene(store: &Store, folder: i64, id: i64) -> Result<ReaderDocument,
 }
 
 pub(crate) fn project(part: ReaderPart) -> Result<ReaderDocument, String> {
+    project_while(part, || Ok(()))
+}
+
+pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), String>)
+    -> Result<ReaderDocument, String> {
+    check()?;
     let decoded = body_decode::decode_owned(&part.encoding, &part.charset, part.bytes)
         .map_err(|_| "Could not decode the stored message body.".to_owned())?;
+    check()?;
     match part.kind {
         ReaderKind::Plain => Ok(ReaderDocument::from_plain_owned(decoded)),
         ReaderKind::Html => {
@@ -39,6 +46,26 @@ mod tests {
             b"<p>Hi <b>caf=C3=A9</b> &amp; tea</p>")).unwrap();
         assert_eq!(doc.text, "Hi café & tea");
         assert!(doc.runs().any(|(s, style)| s.contains("café") && style.contains(InlineStyle::BOLD)));
+    }
+
+    #[test]
+    fn cancellation_short_circuits_failing_transfer_and_unreadable_projection() {
+        use std::cell::Cell;
+        // Both inputs fail in the stage which cancellation must skip. Moving the
+        // checkpoint after that stage returns the codec/projector error instead.
+        for (encoding, bytes, allowed) in [
+            ("base64", b"!!!!".as_slice(), 0),
+            ("7bit", b"<script>hidden</script>".as_slice(), 1),
+        ] {
+            let checks = Cell::new(0);
+            let error = project_while(body(ReaderKind::Html, encoding, bytes), || {
+                let n = checks.get();
+                checks.set(n + 1);
+                if n < allowed { Ok(()) } else { Err("canceled".into()) }
+            }).unwrap_err();
+            assert_eq!(error, "canceled");
+            assert_eq!(checks.get(), allowed + 1);
+        }
     }
 
     #[test]

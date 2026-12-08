@@ -48,6 +48,16 @@ fn nested_alternative_uses_html_then_plain_only_if_decode_fails() {
         .unwrap();
     assert_eq!(body, b"abc");
     assert_eq!(seen, [ReaderKind::Html, ReaderKind::Plain]);
+    // A genuine render failure tries plain text, but not after a newer selection.
+    let active = std::cell::Cell::new(true);
+    let stopped = store.read_body_while(1, 10,
+        || if active.get() { Ok(()) } else { Err("canceled".into()) },
+        |p| {
+            assert_eq!(p.kind, ReaderKind::Html, "fallback was materialized and rendered");
+            active.set(false);
+            Err::<(), _>("decoding failed".into())
+        });
+    assert_eq!(stopped.unwrap_err(), "canceled");
     f.exec(
         c"UPDATE message_parts SET header=CAST('Content-Disposition:
          attachment' AS BLOB) WHERE id=21",

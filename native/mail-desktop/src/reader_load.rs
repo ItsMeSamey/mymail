@@ -58,6 +58,10 @@ impl Shared {
         if active { lookup() } else { None } // No mailbox lock during the query.
     }
 
+    fn check_active(&self) -> Result<(), String> {
+        if self.lock().active { Ok(()) } else { Err("The selected message changed.".into()) }
+    }
+
     #[cfg(any(test, not(target_os = "linux")))]
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
         self.drive(&mut read, |read, req| read(req).map(|(doc, reply)| (doc, reply, None::<()>)), |_, _, _| {});
@@ -161,7 +165,9 @@ impl ReaderLoader {
                             Some(s) => s,
                             empty => empty.insert(Store::open(&path)?),
                         };
-                        let doc = s.read_scene(req.folder, req.id)?;
+                        let check = || shared.check_active();
+                        let doc = s.read_body_while(req.folder, req.id, check, |part|
+                            crate::reader::project_while(part, check))?;
                         // This is only a presentation hint. Activation checks the published
                         // feed's SQLite revision, open file identity, and exact offered route.
                         let reply = shared.hint_if_active(|| {
@@ -281,6 +287,7 @@ mod tests {
         loader.worker = Some(thread::spawn(move || shared.run(|r| {
             entered.send(r).unwrap();
             next(&wait);
+            assert_eq!(shared.check_active().is_ok(), r.generation != 1);
             if r.generation == 1 {
                 ReaderDocument::from_html(&html).map_err(str::to_owned)
             } else {
@@ -345,6 +352,7 @@ mod tests {
         loader.worker = Some(thread::spawn(move || shared.run(|_| {
             entered.send(()).unwrap();
             next(&wait);
+            assert!(shared.check_active().is_err()); // First cancel, then drop.
             let hint = shared.hint_if_active(|| panic!("canceled read ran metadata lookup"));
             finished.send(()).unwrap();
             Ok((ReaderDocument::default(), hint))

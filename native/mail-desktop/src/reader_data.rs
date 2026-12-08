@@ -254,15 +254,23 @@ impl Store {
         &self,
         folder: i64,
         id: i64,
+        render: impl FnMut(ReaderPart) -> Result<T>,
+    ) -> Result<T> {
+        self.read_body_while(folder, id, || Ok(()), render)
+    }
+
+    pub(crate) fn read_body_while<T>(
+        &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
         mut render: impl FnMut(ReaderPart) -> Result<T>,
     ) -> Result<T> {
-        self.read_selected(folder, id, |part, _, _, _| render(part))
+        self.read_selected(folder, id, check, |part, _, _, _| render(part))
     }
 
     fn read_selected<T>(
-        &self, folder: i64, id: i64,
+        &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
         mut render: impl FnMut(ReaderPart, i64, &Node, &[Node]) -> Result<T>
     ) -> Result<T> {
+        check()?;
         // Keep this row live to pin the snapshot across part lookup and BLOB access.
         let mut root = self.prepare(c"SELECT p.id FROM messages m JOIN message_parts p ON p.id=m.message_part_id
             JOIN folders f ON f.id=m.folder_id AND f.visible=1
@@ -310,6 +318,7 @@ impl Store {
             let Body::Leaf(kind, charset, encoding, location) = &node.body else {
                 continue;
             };
+            check()?; // Before materializing either the preferred or fallback leaf.
             let bytes = if *location == 2 {
                 file_body(&self.1, node.id)
             } else {

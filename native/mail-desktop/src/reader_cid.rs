@@ -23,10 +23,16 @@ enum Source {
 }
 
 impl Store {
+    #[cfg(test)]
     pub(crate) fn read_scene_with_cids(&self, folder: i64, id: i64)
         -> Result<(ReaderDocument, Option<CidPlan>)> {
-        self.read_selected(folder, id, |part, root, leaf, tree| {
-            let scene = crate::reader::project(part)?;
+        self.read_scene_with_cids_while(folder, id, || Ok(()))
+    }
+
+    pub(crate) fn read_scene_with_cids_while(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>)
+        -> Result<(ReaderDocument, Option<CidPlan>)> {
+        self.read_selected(folder, id, &check, |part, root, leaf, tree| {
+            let scene = crate::reader::project_while(part, &check)?;
             let plan = if scene.inline_cids.is_empty() {
                 None
             } else if self.is_mirror() {

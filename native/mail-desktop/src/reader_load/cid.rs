@@ -60,7 +60,7 @@ impl ReaderLoader {
 pub(super) fn run(shared: &Shared, path: &Path) {
     shared.drive(&mut None, |slot, key| {
         Opened::read_current(slot, path, |store| {
-            let (doc, plan) = store.read_scene_with_cids(key.folder, key.id)?;
+            let (doc, plan) = store.read_scene_with_cids_while(key.folder, key.id, || shared.check_active())?;
             let reply = shared.hint_if_active(|| {
                 store.direct_reply(key.folder, key.id, false).ok().flatten()
                     .map(|pair| crate::reply::Offer::new(key, pair))
