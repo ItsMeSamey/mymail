@@ -5,6 +5,17 @@ use std::{env, fs, process::Command, time::{Duration, Instant}};
 unsafe extern "C" {
     fn gtk_window_resize(window: Widget, width: i32, height: i32);
     fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+    fn atk_object_ref_relation_set(object: Widget) -> Widget;
+    fn atk_relation_set_contains_target(set: Widget, relation: i32, target: Widget) -> i32;
+    fn g_object_unref(object: Widget);
+}
+
+unsafe fn choose_described_by_status(window: &Window) -> bool {
+    let set = atk_object_ref_relation_set(gtk_widget_get_accessible(window.account.choose));
+    let relation = atk_relation_type_for_name(c"described-by".as_ptr());
+    let present = atk_relation_set_contains_target(set, relation, gtk_widget_get_accessible(window.status));
+    g_object_unref(set);
+    present != 0
 }
 
 unsafe fn resize(root: Widget, window: &Window, width: i32) {
@@ -51,6 +62,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
                 assert!(!mapped(w));
             }
             assert!(mapped(window.account.choose) && mapped(window.status));
+            assert!(choose_described_by_status(&window));
             for hidden in [window.reader, window.back, window.folders.chooser()] {
                 gtk_widget_grab_focus(hidden);
                 assert_eq!(gtk_window_get_focus(root), window.account.choose);
@@ -69,6 +81,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
+        assert!(!choose_described_by_status(&window));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
         assert_eq!(gtk_window_get_focus(root), window.account.choose);
@@ -87,9 +100,13 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         fs::write(&profile, b"invalid test database").unwrap();
         window.refresh_loaded();
         assert!(!window.app.borrow().profile_missing);
+        assert!(!choose_described_by_status(&window));
         assert!(mapped(window.shell.root()) && mapped(window.status));
         assert!(!window.app.borrow().status.is_empty());
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
+        fs::remove_file(&profile).unwrap();
+        window.refresh_loaded();
+        assert!(choose_described_by_status(&window));
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
         gtk_widget_destroy(root);

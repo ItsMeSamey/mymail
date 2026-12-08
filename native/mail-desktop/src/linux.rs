@@ -235,7 +235,10 @@ impl Window {
     unsafe fn refresh_loaded(&self) {
         self.inline_cids.retire();
         self.async_reader.cancel();
+        let was_missing = self.app.borrow().profile_missing;
         let same_rows = self.app.borrow_mut().reload_comparing_rows(true);
+        let missing = self.app.borrow().profile_missing;
+        if missing != was_missing { self.describe_setup(missing); }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
             self.request_reader(id);
@@ -407,11 +410,22 @@ impl Window {
             }
         }
     }
+    unsafe fn describe_setup(&self, missing: bool) {
+        let choose = gtk_widget_get_accessible(self.account.choose);
+        let status = gtk_widget_get_accessible(self.status);
+        let relation = atk_relation_type_for_name(c"described-by".as_ptr());
+        if missing {
+            atk_object_add_relationship(choose, relation, status);
+        } else {
+            atk_object_remove_relationship(choose, relation, status);
+        }
+    }
     unsafe fn present(&self, root: Widget) {
         // Resolve the account's visibility before GTK maps or focuses any child.
         gtk_widget_show_all(self.column);
         self.publish();
         if self.app.borrow().profile_missing {
+            self.describe_setup(true);
             gtk_widget_grab_focus(self.account.choose);
         }
         gtk_widget_set_visible(root, 1);
