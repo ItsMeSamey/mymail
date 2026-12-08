@@ -1487,6 +1487,8 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
         ALTER TABLE messages ADD COLUMN preview_type TEXT;
         UPDATE messages SET sender_list='crew@example.invalid;'||char(1)||'Crew',
             preview=replace(hex(zeroblob(32)), '00', 'Extended preview '), preview_type='text' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list,preview_type,preview)
+            VALUES(12,1,'Sealed notice',0,0,2000,'post@example.invalid;'||char(1)||'Courier','encrypted','Not for display');
         WITH RECURSIVE ids(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM ids WHERE i<170)
             INSERT INTO messages(id,folder_id,deleted,empty,date) SELECT i,1,0,0,1000 FROM ids;");
     unsafe {
@@ -1527,8 +1529,32 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
         SendMessageW(feed, LB_SETTOPINDEX, 23, 0);
         SendMessageW(root, WM_COMMAND, usize::from(SENDER_FIRST), 0);
         let settings = GetSubMenu(GetMenu(root), 1);
+        let name_at = |index| {
+            let n = SendMessageW(feed, 0x18a, index, 0); // LB_GETTEXTLEN
+            assert!((1..2048).contains(&n));
+            let mut text = vec![0; n as usize + 1];
+            assert_eq!(SendMessageW(feed, 0x189, index, text.as_mut_ptr() as isize), n);
+            String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        // Exercise both the owner-draw cache and the native LISTBOX string used for AX.
+        let encrypted = |language, shown| {
+            let marker = StockLabel::EncryptedPreview.label(&[language]);
+            let rows = w.slot.rows.borrow();
+            let row = rows.paint_row(1);
+            assert_eq!(String::from_utf16(row.headline).unwrap(), "Courier");
+            let summary = String::from_utf16(row.summary).unwrap();
+            let name = name_at(1);
+            if shown { assert_eq!(summary, format!("Sealed notice – {marker}")); }
+            else { assert_eq!(summary, "Sealed notice"); }
+            assert_eq!(name.contains(marker), shown);
+            assert!(name.starts_with("Courier, Sealed notice"));
+            assert!(!name.contains("Not for display"));
+        };
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["en"]));
+        encrypted("en", true);
         w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
         assert_eq!(menu_text(settings, u32::from(PREVIEW_MENU)), menu_caption(StockLabel::PreviewLines.label(&["fr"]), 'p'));
+        encrypted("fr", true);
         let native_height = || SendMessageW(feed, 0x01a1, 0, 0); // LB_GETITEMHEIGHT
         let mut short = 0;
         for lines in [0u8, 6] {
@@ -1552,11 +1578,8 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
             assert_eq!(paint.lines, i32::from(lines.max(1)));
             assert_eq!(String::from_utf16(paint.headline).unwrap(), "Crew");
             let summary = String::from_utf16(paint.summary).unwrap();
-            let n = SendMessageW(feed, 0x18a, 0, 0); // LB_GETTEXTLEN
-            assert!((1..2048).contains(&n));
-            let mut text = vec![0; n as usize + 1];
-            assert_eq!(SendMessageW(feed, 0x189, 0, text.as_mut_ptr() as isize), n);
-            let name = String::from_utf16(&text[..n as usize]).unwrap();
+            let name = name_at(0);
+            encrypted("fr", lines > 0);
             assert!(name.starts_with("Crew, Fixture subject, "));
             if lines == 0 {
                 assert_eq!(summary, "Fixture subject"); // only the excerpt is hidden

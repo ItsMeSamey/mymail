@@ -196,10 +196,13 @@ impl Statement<'_> {
         }
     }
     fn bytes(&self, col: c_int) -> Result<&[u8]> {
+        self.column_bytes(col, unsafe { sqlite3_column_type(self.raw, col) } == 3)
+    }
+    fn column_bytes(&self, col: c_int, text: bool) -> Result<&[u8]> {
         unsafe {
             // TEXT can be stored in UTF-16 SQLite profiles. Request UTF-8 for
             // labels/headers but preserve the exact octets in BLOB MIME bodies.
-            let data = if sqlite3_column_type(self.raw,col) == 3 {
+            let data = if text {
                 sqlite3_column_text(self.raw,col)
             } else { sqlite3_column_blob(self.raw,col) };
             let count = sqlite3_column_bytes(self.raw, col);
@@ -230,7 +233,13 @@ impl Statement<'_> {
         };
         let author = if mirror.is_some() { self.author_at(7)? } else { None };
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
-        let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, date, flag(5), flag(6));
+        let (preview, encrypted) = match unsafe { sqlite3_column_type(self.raw, 4) } {
+            3 => (self.column_bytes(4, true)?, false),
+            1 => (&[][..], unsafe { sqlite3_column_int64(self.raw, 4) } == 1),
+            _ => (&[][..], false),
+        };
+        let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, preview, date, flag(5), flag(6));
+        meta.encrypted_preview = encrypted;
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
         if let Some(source) = projection {
             meta.preview = self.mirror_preview(id, source).unwrap_or_default();
@@ -565,15 +574,16 @@ impl Store {
             Some(self.prepare(c"SELECT max(name='attachment_count' COLLATE NOCASE),
                 max(name='answered' COLLATE NOCASE),max(name='forwarded' COLLATE NOCASE),
                 count(*)>0 AND (SELECT application_id FROM pragma_application_id)=0 AND
-                (SELECT count(*) FROM pragma_table_info('folders','main') WHERE name COLLATE NOCASE IN ('local_only','last_updated'))=2
+                (SELECT count(*) FROM pragma_table_info('folders','main') WHERE name COLLATE NOCASE IN ('local_only','last_updated'))=2,
+                sum(name COLLATE NOCASE IN ('preview','preview_type'))=2 AND (SELECT application_id FROM pragma_application_id)=0
                 FROM pragma_table_info('messages','main')
                 WHERE (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2", &[])?)
         } else { None };
-        let (attachment_column, answered, forwarded, folder_check_columns) = if let Some(s) = &mut shape {
+        let (attachment_column, answered, forwarded, folder_check_columns, account_preview) = if let Some(s) = &mut shape {
             if !s.next()? { return Err("Unable to verify the message schema.".into()); }
             let has = |i| unsafe { sqlite3_column_int64(s.raw, i) == 1 };
-            (has(0), has(1), has(2), has(3))
-        } else { (false, false, false, false) };
+            (has(0), has(1), has(2), has(3), has(4))
+        } else { (false, false, false, false, false) };
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -585,7 +595,9 @@ impl Store {
         sql.push_str(if self.2 & 1 != 0 {
             ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"
         } else { ",NULL" });
-        sql.push_str(if self.2 & 6 == 6 { store_preview::STORED } else { ",NULL" });
+        if self.2 & 6 == 6 || account_preview {
+            store_preview::stored(&mut sql, account_preview);
+        } else { sql.push_str(",NULL"); }
         sql.push_str(if self.2 & 8 != 0 { ",m.read" } else { ",NULL" });
         sql.push_str(if self.2 & 16 != 0 { ",m.flagged" } else { ",NULL" });
         if self.2 & PACKED_TO != 0 {

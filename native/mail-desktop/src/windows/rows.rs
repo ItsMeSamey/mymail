@@ -45,6 +45,7 @@ pub(super) struct Rows {
     to_label: &'static str,
     unknown_recipient: &'static str,
     unknown_sender: &'static str,
+    encrypted_preview: &'static str,
     pub(super) appearance: InboxAppearance,
 }
 struct StateLabels([&'static str; 3]);
@@ -139,10 +140,11 @@ impl Rows {
         self.to_label = labels.message_to;
         self.unknown_recipient = labels.unknown_recipient;
         self.unknown_sender = labels.unknown_sender;
+        self.encrypted_preview = labels.encrypted_preview;
     }
     fn presentation<'a>(&self, row: &'a MessageRow) -> InboxPresentation<'a> {
         row.inbox_presentation_with(self.no_subject_label, self.to_label, self.unknown_recipient,
-            self.unknown_sender, false, self.appearance)
+            self.unknown_sender, self.encrypted_preview, false, self.appearance)
     }
     pub(super) fn font_changed(&mut self, list: Hwnd) {
         self.painter

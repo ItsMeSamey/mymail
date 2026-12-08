@@ -19,18 +19,24 @@ unsafe extern "C" {
 unsafe fn text(label: Widget) -> String {
     CStr::from_ptr(gtk_label_get_text(label)).to_str().unwrap().to_owned()
 }
-unsafe fn assert_row(row: Widget, primary: &str, lead: &str, lines: i32) {
-    let title = g_object_get_data(row, TITLE.as_ptr());
-    assert_eq!(text(title), primary);
-    let a = gtk_widget_get_accessible(row);
-    assert_eq!(CStr::from_ptr(atk_object_get_name(a)).to_str().unwrap(), primary);
+unsafe fn summary_label(row: Widget) -> Widget {
     let summary = g_object_get_data(row, SUMMARY.as_ptr());
+    assert!(!summary.is_null());
     let mut first = ptr::null_mut();
     unsafe extern "C" fn remember_first(w: Widget, data: Widget) {
         let first = &mut *data.cast::<Widget>();
         if first.is_null() { *first = w; }
     }
     gtk_container_foreach(summary, remember_first, ptr::from_mut(&mut first).cast());
+    first
+}
+
+unsafe fn assert_row(row: Widget, primary: &str, lead: &str, lines: i32) {
+    let title = g_object_get_data(row, TITLE.as_ptr());
+    assert_eq!(text(title), primary);
+    let a = gtk_widget_get_accessible(row);
+    assert_eq!(CStr::from_ptr(atk_object_get_name(a)).to_str().unwrap(), primary);
+    let first = summary_label(row);
     let painted = text(first);
     if lines == 0 {
         assert_eq!(painted, lead);
@@ -176,5 +182,52 @@ fn settings_reproject_feed_order_and_preview_lines_and_persist_for_the_next_wind
         assert_row(gtk_list_box_get_row_at_index(reopened.feed, 0), "Zoë", "Fixture subject", 0);
         gtk_widget_destroy(second);
         assert_eq!(std::fs::read(&p).unwrap(), original);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn encrypted_preview_is_localized_in_the_feed_and_removed_from_both_outputs() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::encrypted_preview_is_localized_in_the_feed_and_removed_from_both_outputs"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        ALTER TABLE messages ADD COLUMN preview TEXT;
+        ALTER TABLE messages ADD COLUMN preview_type TEXT;
+        UPDATE messages SET sender_list='zoe@example.invalid;'||char(1)||'Zoë',preview='Stale private excerpt',
+            preview_type='encrypted' WHERE id=10;");
+    let profile = f.path();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut w = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        let combo = w.inbox_settings.preview_lines;
+        connect(combo, c"changed", linux::appearance_changed as *const (), ptr::from_mut(&mut *w).cast());
+        w.present(root);
+        let read = |row, encrypted| {
+            let caption = StockLabel::EncryptedPreview.label(linux::captions::catalogs());
+            let painted = text(summary_label(row));
+            let description = CStr::from_ptr(atk_object_get_description(gtk_widget_get_accessible(row))).to_str().unwrap();
+            assert_eq!(painted, if encrypted { format!("Zoë – {caption}") } else { "Zoë".to_owned() });
+            assert_eq!(description.matches(caption).count(), usize::from(encrypted));
+            assert!(description.contains("Zoë") && !description.contains("Stale private excerpt"));
+            assert_eq!(text(g_object_get_data(row, TITLE.as_ptr())), "Fixture subject");
+        };
+        let row = gtk_list_box_get_row_at_index(w.feed, 0);
+        read(row, true);
+        gtk_list_box_select_row(w.feed, row);
+        for (lines, encrypted) in [(0, false), (2, true)] {
+            gtk_combo_box_set_active(combo, lines);
+            assert_eq!(gtk_list_box_get_selected_row(w.feed), row);
+            read(row, encrypted);
+        }
+        // Same physical message, no longer an encrypted preview. The fresh
+        // row must not retain its previous visible or accessible placeholder.
+        f.exec(c"UPDATE messages SET preview_type='none' WHERE id=10");
+        w.refresh_loaded();
+        read(gtk_list_box_get_row_at_index(w.feed, 0), false);
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
     }
 }

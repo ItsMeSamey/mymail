@@ -16,6 +16,7 @@ pub struct RowMeta {
     pub has_attachments: bool,
     pub(crate) status: RowStatus,
     pub preview: String,
+    pub(crate) encrypted_preview: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -129,12 +130,13 @@ impl MessageRow {
 
     #[cfg(test)]
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, unknown: &'a str, selected: bool) -> InboxPresentation<'a> {
-        self.inbox_presentation_with(no_subject, to, unknown, "", selected, InboxAppearance::default())
+        self.inbox_presentation_with(no_subject, to, unknown, "", crate::catalog::StockLabel::EncryptedPreview.label(&[]),
+            selected, InboxAppearance::default())
     }
 
     pub(crate) fn inbox_presentation_with<'a>(
         &'a self, no_subject: &'a str, to: &str, unknown_recipient: &'a str, unknown_sender: &'a str,
-        selected: bool, appearance: InboxAppearance,
+        encrypted_preview: &'a str, selected: bool, appearance: InboxAppearance,
     ) -> InboxPresentation<'a> {
         let meta = &self.2;
         // Both hosts paint and announce the same correspondent. The reader keeps its From tuple.
@@ -150,7 +152,7 @@ impl MessageRow {
         if meta.starred == Some(true) { flags |= sdk::STARRED; }
         if meta.has_attachments { flags |= sdk::ATTACHMENTS; }
         if !self.1.is_empty() { flags |= sdk::HAS_SUBJECT; }
-        if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
+        if meta.encrypted_preview { flags |= sdk::ENCRYPTED; } else if !excerpt.is_empty() { flags |= sdk::HAS_PREVIEW; }
         if appearance.sender_first { flags |= sdk::SENDER_FIRST; }
         let projection = sdk::stui_mail_inbox_row_v1_project(flags, 1, i32::from(appearance.preview_lines.get()));
         let plan = projection as u32;
@@ -162,7 +164,7 @@ impl MessageRow {
             subject: if plan & sdk::NO_SUBJECT != 0 { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) },
             separator: "",
             sender,
-            excerpt: if append { excerpt } else { "" },
+            excerpt: if !append { "" } else if plan & sdk::ENCRYPTED_PREVIEW != 0 { encrypted_preview } else { excerpt },
             plan,
             lines: (projection >> 32) as i32,
         };
@@ -301,7 +303,7 @@ mod tests {
             for selected in [false, true] {
                 let old = row.inbox_presentation("(no subject)", "To:", "<Unknown Recipient>", selected);
                 let order = |sender_first| row.inbox_presentation_with("(no subject)", "To:", "<Unknown Recipient>",
-                    "<Unknown Sender>", selected, InboxAppearance { sender_first, ..Default::default() });
+                    "<Unknown Sender>", "", selected, InboxAppearance { sender_first, ..Default::default() });
                 let unchanged = order(false);
                 assert_eq!((unchanged.headline(), unchanged.summary_lead(), unchanged.spoken_summary(), unchanged.plan),
                     (old.subject.as_ref(), old.sender.as_ref(), old.spoken_summary(), old.plan));
@@ -326,7 +328,7 @@ mod tests {
                 has_attachments: true, status: RowStatus::Both, ..Default::default()
             });
             for sender_first in [false, true] {
-                let project = |n| row.inbox_presentation_with("بلا موضوع", "إلى:", "<مستلم مجهول>", "<مرسل مجهول>", true,
+                let project = |n| row.inbox_presentation_with("بلا موضوع", "إلى:", "<مستلم مجهول>", "<مرسل مجهول>", "", true,
                     InboxAppearance { sender_first, preview_lines: PreviewLines::new(n).unwrap(), ..Default::default() });
                 let full = project(6);
                 let expected_lead = if sender_first { full.subject.as_ref() } else { sender };
@@ -341,6 +343,29 @@ mod tests {
                     assert_eq!(view.separator, if visible && !expected_lead.is_empty() { " – " } else { "" });
                     assert_eq!(view.headline(), full.headline());
                     assert_eq!(view.spoken_summary(), (expected_lead, view.excerpt));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn encrypted_placeholder_uses_only_the_mounted_locale_and_shared_excerpt_roles() {
+        let row = MessageRow(7, "Encrypted subject".into(), RowMeta {
+            sender: "Sender".into(), encrypted_preview: true, preview: "Never expose stale text".into(), ..Default::default()
+        });
+        for (ids, expected) in [(&["pt", "fr"][..], "*Chiffré*"), (&["ar"], "*مشفّرة*"), (&[], "*Encrypted*")] {
+            let label = crate::catalog::StockLabel::EncryptedPreview.label(ids);
+            assert_eq!(label, expected);
+            for sender_first in [false, true] {
+                for n in 0..=6 {
+                    let view = row.inbox_presentation_with("No subject", "To:", "Unknown", "Unknown sender", label,
+                        true, InboxAppearance { sender_first, preview_lines: PreviewLines::new(n).unwrap(), ..Default::default() });
+                    assert_ne!(view.plan & sdk::ENCRYPTED_PREVIEW, 0);
+                    assert_eq!(view.plan & sdk::APPEND_EXCERPT != 0, n != 0);
+                    let excerpt = if n == 0 { "" } else { expected };
+                    assert_eq!((view.excerpt, view.lines), (excerpt, i32::from(n.max(1))));
+                    let (title, lead) = if sender_first { ("Sender", "Encrypted subject") } else { ("Encrypted subject", "Sender") };
+                    assert_eq!((view.headline(), view.summary_lead(), view.spoken_summary()), (title, lead, (lead, excerpt)));
                 }
             }
         }

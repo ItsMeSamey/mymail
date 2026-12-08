@@ -13,7 +13,7 @@ pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
     ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced, SenderAboveSubject, UnknownSender, PreviewLines,
-    DateTimeFormat, DateContextual, DateFull, DateIso,
+    DateTimeFormat, DateContextual, DateFull, DateIso, EncryptedPreview,
 }
 
 impl StockLabel {

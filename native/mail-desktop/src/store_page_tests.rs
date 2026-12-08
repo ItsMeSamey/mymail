@@ -213,13 +213,41 @@ fn only_an_exact_stored_text_state_can_supply_an_inbox_excerpt() {
         WITH states(id,kind,body) AS (VALUES (30,'text','actual'),(31,'encrypted','old'),
             (32,'none','old'),(33,'error','old'),(34,'future','old'),(35,NULL,'old'),
             (36,'TEXT','old'),(37,'text'||char(0)||'other','old'),(38,'text',x'7374616c65'),
-            (39,CAST('text' AS BLOB),'old'),(40,'text',NULL))
+            (39,CAST('text' AS BLOB),'old'),(40,'text',NULL),
+            (41,'ENCRYPTED','old'),(42,CAST('encrypted' AS BLOB),'old'),(43,'encrypted'||char(0),'old'),
+            (44,'encrypted',NULL),(45,'encrypted',zeroblob(65536)),(46,'text','1'))
         INSERT INTO messages(id,folder_id,subject,empty,deleted,preview_type,preview)
         SELECT id,1,'Fixture',0,0,kind,body FROM states");
     let rows = Store::open(&f.path()).unwrap().message_page(1, PageRequest::Newest).unwrap().rows;
-    let rows = rows.iter().filter(|r| (30..=40).contains(&r.0));
-    assert_eq!(rows.clone().count(), 11);
+    let rows = rows.iter().filter(|r| (30..=46).contains(&r.0));
+    assert_eq!(rows.clone().count(), 17);
     for row in rows {
-        assert_eq!(row.2.preview, if row.0 == 30 { "actual" } else { "" }, "row {}", row.0);
+        assert_eq!(row.2.preview, match row.0 { 30 => "actual", 46 => "1", _ => "" }, "row {}", row.0);
+        let encrypted = matches!(row.0, 31 | 44 | 45);
+        assert_eq!(row.2.encrypted_preview, encrypted, "row {}", row.0);
+        let view = row.inbox_presentation("No subject", "To:", "Unknown", false);
+        assert_eq!(view.excerpt, if encrypted { "*Encrypted*" } else { row.2.preview.as_str() }, "row {}", row.0);
     }
+}
+
+#[test]
+fn a_replaced_message_table_or_unrelated_application_id_cannot_claim_encrypted_preview() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN preview_type; ALTER TABLE messages ADD COLUMN preview;
+        UPDATE messages SET preview_type='encrypted',preview='stale'");
+    let store = Store::open(&f.path()).unwrap();
+    let check = |store: &Store, encrypted| {
+        let page = store.message_page(1, PageRequest::Newest).unwrap();
+        let row = &page.rows[0];
+        assert_eq!(row.2.encrypted_preview, encrypted);
+        assert_eq!(row.2.preview, "");
+    };
+    check(&store, true);
+    f.exec(c"PRAGMA application_id=419");
+    check(&store, false);
+    f.exec(c"PRAGMA application_id=0; ALTER TABLE messages RENAME TO originals;
+        CREATE VIEW messages AS SELECT * FROM originals");
+    check(&store, false);
+    check(&Store::open(&f.path()).unwrap(), false);
 }

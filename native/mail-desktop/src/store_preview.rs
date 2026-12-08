@@ -5,8 +5,12 @@ use mail_reader_document::ReaderDocument;
 
 // Offline account files can retain stale data beside a non-text state. Do the
 // exact, case-sensitive type check before copying anything from that column.
-pub(super) const STORED: &str = ",CASE WHEN typeof(m.preview_type)='text'
-    AND m.preview_type COLLATE BINARY='text' AND typeof(m.preview)='text' THEN substr(m.preview,1,256) END";
+pub(super) fn stored(sql: &mut String, account: bool) {
+    sql.push_str(",CASE (CASE WHEN typeof(m.preview_type)='text' THEN m.preview_type END) COLLATE BINARY");
+    if account { sql.push_str(" WHEN 'encrypted' THEN 1"); }
+    // One result column: bounded text, a typed encrypted marker, or NULL.
+    sql.push_str(" WHEN 'text' THEN CASE WHEN typeof(m.preview)='text' THEN substr(m.preview,1,256) END END");
+}
 
 // Verified by author_page_pin in the very same read snapshot. Keep the normal
 // short body in the page query. Never put a large body in an SQLite result

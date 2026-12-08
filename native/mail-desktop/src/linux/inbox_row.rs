@@ -129,13 +129,13 @@ unsafe fn describe(item: Widget, row: &MessageRow, presented: &InboxPresentation
 }
 
 fn presentation(row: &MessageRow, selected: bool, appearance: InboxAppearance) -> InboxPresentation<'_> {
-    static LABELS: OnceLock<(&str, &str, &str, &str)> = OnceLock::new();
-    let &(subject, to, unknown_recipient, unknown_sender) = LABELS.get_or_init(|| {
+    static LABELS: OnceLock<(&str, &str, &str, &str, &str)> = OnceLock::new();
+    let &(subject, to, unknown_recipient, unknown_sender, encrypted_preview) = LABELS.get_or_init(|| {
         let ids = super::captions::catalogs();
         (super::captions::no_subject(), StockLabel::MessageTo.label(ids),
-            StockLabel::UnknownRecipient.label(ids), StockLabel::UnknownSender.label(ids))
+            StockLabel::UnknownRecipient.label(ids), StockLabel::UnknownSender.label(ids), StockLabel::EncryptedPreview.label(ids))
     });
-    row.inbox_presentation_with(subject, to, unknown_recipient, unknown_sender, selected, appearance)
+    row.inbox_presentation_with(subject, to, unknown_recipient, unknown_sender, encrypted_preview, selected, appearance)
 }
 
 unsafe fn bind_text(item: Widget, content: Widget, title: Widget, row: &MessageRow, view: &InboxPresentation<'_>) {
