@@ -11,6 +11,9 @@ pub(crate) use reader_data::{CidPlan, ReaderKind, ReaderPart};
 mod store_authors;
 #[path = "store_headers.rs"]
 mod store_headers;
+#[cfg(test)]
+#[path = "store_page_tests.rs"]
+mod page_tests;
 #[path = "store_reply.rs"]
 mod store_reply;
 #[path = "row_meta.rs"]
@@ -109,6 +112,23 @@ impl Statement<'_> {
             }
             Ok(std::slice::from_raw_parts(data, count as usize))
         }
+    }
+    fn message_row(&self, typed_authors: bool) -> Result<(MessageCursor, MessageRow)> {
+        let id = unsafe { sqlite3_column_int64(self.raw, 0) };
+        let date = unsafe {
+            (sqlite3_column_type(self.raw, 2) != 5).then(|| sqlite3_column_int64(self.raw, 2))
+        };
+        let key = MessageCursor { date, id };
+        let mut title = list_title(self.bytes(1)?);
+        if title.is_empty() { title.push_str("(No subject)"); }
+        let flag = |column| unsafe {
+            (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
+        };
+        let author = if typed_authors { self.author_at(8)? } else { None };
+        let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
+        let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, self.bytes(5)?, date, flag(6), flag(7));
+        if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
+        Ok((key, MessageRow(id, title, meta)))
     }
     fn string(&self, col: c_int) -> Result<String> {
         String::from_utf8(self.bytes(col)?.to_vec()).map_err(|_| "Unsupported text encoding.".into())
@@ -211,16 +231,35 @@ impl Store {
     pub fn message_page(&self, folder: i64, page: PageRequest) -> Result<MessagePage> {
         // Sort by the unmodified date so the Maildir expression index can stream
         // the page. SQLite sorts NULL dates last in descending order.
-        let key = match page { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
-        let seek = match page {
-            PageRequest::Newest => "",
-            PageRequest::Older(MessageCursor{date:Some(_),..}) => " AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)",
-            PageRequest::Newer(MessageCursor{date:Some(_),..}) => " AND (m.date,m.id)>(?2,?3)",
-            PageRequest::Older(_) => " AND m.date IS NULL AND m.id<?2",
-            PageRequest::Newer(_) => " AND (m.date IS NOT NULL OR m.id>?2)",
-        };
-        let order = if matches!(page, PageRequest::Newer(_)) { "m.date,m.id" } else { "m.date DESC,m.id DESC" };
+        const DESC: &str = "m.date DESC,m.id DESC";
+        const ASC: &str = "m.date,m.id";
         let author_pin = self.author_page_pin(folder)?;
+        let maildir = matches!(author_pin, Some((_, crate::sync::AuthorMirror::Maildir)));
+        let ranges: &[(&str, &str, usize)] = match page {
+            // The verified Maildir pin holds one snapshot across these disjoint ranges.
+            // Equal dates seek by ID, then distinct dates stream from the expression index.
+            // Damaged timestamps can yield NULL, which sorts last on the way back.
+            PageRequest::Older(MessageCursor { date: Some(_), .. }) if maildir => &[
+                (" AND m.date=?2 AND m.id<?3", "m.id DESC", 3),
+                (" AND m.date<?2", DESC, 2),
+                (" AND m.date IS NULL", "m.id DESC", 1),
+            ],
+            PageRequest::Newer(MessageCursor { date: Some(_), .. }) if maildir => &[
+                (" AND m.date=?2 AND m.id>?3", "m.id", 3),
+                (" AND m.date>?2", ASC, 2),
+            ],
+            PageRequest::Newest => &[("", DESC, 1)],
+            PageRequest::Older(MessageCursor { date: Some(_), .. }) =>
+                &[(" AND ((m.date,m.id)<(?2,?3) OR m.date IS NULL)", DESC, 3)],
+            PageRequest::Newer(MessageCursor { date: Some(_), .. }) =>
+                &[(" AND (m.date,m.id)>(?2,?3)", ASC, 3)],
+            PageRequest::Older(_) => &[(" AND m.date IS NULL AND m.id<?2", DESC, 2)],
+            PageRequest::Newer(_) => &[(" AND (m.date IS NOT NULL OR m.id>?2)", ASC, 2)],
+        };
+        let bindings = match page {
+            PageRequest::Newest => [folder, 0, 0],
+            PageRequest::Older(c) | PageRequest::Newer(c) => [folder, c.date.unwrap_or(c.id), c.id],
+        };
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         sql.push_str("SELECT m.id,substr(m.subject,1,1024),m.date");
         for (bit, expression) in [
@@ -238,41 +277,27 @@ impl Store {
         }
         sql.push_str(" WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
             AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)");
-        sql.push_str(seek);
-        sql.push_str(" ORDER BY ");
-        sql.push_str(order);
-        sql.push_str(" LIMIT 501");
-        let sql = CString::new(sql).expect("static SQL fragments contain no NULs");
-        let mut stmt = match key {
-            None => self.prepare(&sql,&[folder]),
-            Some(MessageCursor{date:Some(date),id}) => self.prepare(&sql,&[folder,date,id]),
-            Some(c) => self.prepare(&sql,&[folder,c.id]),
-        }?;
+        let prefix = sql.len();
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();
         let mut page_version = -1;
-        while stmt.next()? {
-            // Read while this SELECT holds its snapshot; an unrelated external write is
-            // allowed to invalidate disclosure, but a reused primary key must never pass.
-            if rows.is_empty() { page_version = self.data_version()?; }
-            if rows.len() == 500 { more = true; break; }
-            let id = unsafe { sqlite3_column_int64(stmt.raw, 0) };
-            let date = unsafe {
-                (sqlite3_column_type(stmt.raw, 2) != 5).then(|| sqlite3_column_int64(stmt.raw, 2))
-            };
-            let key = MessageCursor { date, id };
-            first.get_or_insert(key);
-            last = Some(key);
-            let mut title = list_title(stmt.bytes(1)?);
-            if title.is_empty() { title.push_str("(No subject)"); }
-            let flag = |column| unsafe {
-                (sqlite3_column_type(stmt.raw,column) == 1).then(|| sqlite3_column_int64(stmt.raw,column) != 0)
-            };
-            let author = if author_pin.is_some() { stmt.author_at(8)? } else { None };
-            let fallback = if author.is_some() { &[][..] } else { stmt.bytes(3)? };
-            let mut meta = RowMeta::from_source(self.is_mirror(), fallback, stmt.bytes(4)?, stmt.bytes(5)?, date, flag(6), flag(7));
-            if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
-            rows.push(MessageRow(id,title,meta));
+        'ranges: for &(seek, order, parameters) in ranges {
+            sql.truncate(prefix);
+            sql.push_str(seek);
+            sql.push_str(" ORDER BY ");
+            sql.push_str(order);
+            sql.push_str(" LIMIT 501\0");
+            let query = CStr::from_bytes_with_nul(sql.as_bytes()).expect("static SQL fragments contain no NULs");
+            let mut stmt = self.prepare(query, &bindings[..parameters])?;
+            while stmt.next()? {
+                // Capture the revision while this SELECT holds its snapshot.
+                if rows.is_empty() { page_version = self.data_version()?; }
+                if rows.len() == 500 { more = true; break 'ranges; }
+                let (cursor, row) = stmt.message_row(author_pin.is_some())?;
+                first.get_or_insert(cursor);
+                last = Some(cursor);
+                rows.push(row);
+            }
         }
         let (older,newer) = match page {
             PageRequest::Newest => (last.filter(|_| more), None),

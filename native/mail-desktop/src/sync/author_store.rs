@@ -41,6 +41,9 @@ pub(super) fn insert(db: &Db, id: i64, authors: &[Author]) -> Result<(), String>
     Ok(())
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum AuthorMirror { Maildir, Imap }
+
 /// `handle` is the reader's own connection inside its folder-scoped read
 /// transaction. This only inspects the main database; it cannot migrate, open
 /// a different path or manufacture author records.
@@ -48,15 +51,19 @@ pub(super) fn insert(db: &Db, id: i64, authors: &[Author]) -> Result<(), String>
 /// # Safety
 /// The live handle belongs to the caller; it must not be closed or concurrently
 /// operated on during this synchronous inspection.
-pub(crate) unsafe fn recognizes_typed_authors(handle: *mut c_void) -> Result<bool, String> {
+pub(crate) unsafe fn typed_author_mirror(handle: *mut c_void) -> Result<Option<AuthorMirror>, String> {
     unsafe { Db::with_borrowed(handle, recognizes) }
 }
 
-fn recognizes(db: &Db) -> Result<bool, String> {
-    if !store::owns_author_schema(db)? && !imap_mirror::owns_author_schema(db)? {
-        return Ok(false);
-    }
-    matches_table(db)
+fn recognizes(db: &Db) -> Result<Option<AuthorMirror>, String> {
+    let mirror = if store::owns_author_schema(db)? {
+        AuthorMirror::Maildir
+    } else if imap_mirror::owns_author_schema(db)? {
+        AuthorMirror::Imap
+    } else {
+        return Ok(None);
+    };
+    Ok(matches_table(db)?.then_some(mirror))
 }
 
 pub(super) fn matches_table(db: &Db) -> Result<bool, String> {
@@ -77,7 +84,7 @@ mod tests {
         let db = Db::open(&path).unwrap();
         initialize(&db).unwrap();
         db.exec(c"PRAGMA user_version=3").unwrap();
-        assert!(!recognizes(&db).unwrap());
+        assert_eq!(recognizes(&db).unwrap(), None);
     }
 
     #[test]
@@ -88,10 +95,10 @@ mod tests {
         for leaf in ["new", "cur", "tmp"] { std::fs::create_dir_all(src.join(leaf)).unwrap(); }
         crate::sync::configure_maildir(&path, &src).unwrap();
         let db = Db::open(&path).unwrap();
-        assert!(recognizes(&db).unwrap());
+        assert_eq!(recognizes(&db).unwrap(), Some(AuthorMirror::Maildir));
         db.exec(c"DROP TABLE mail_authors").unwrap();
-        assert!(!recognizes(&db).unwrap());
+        assert_eq!(recognizes(&db).unwrap(), None);
         db.exec(c"CREATE TABLE mail_authors(address TEXT)").unwrap();
-        assert!(!recognizes(&db).unwrap());
+        assert_eq!(recognizes(&db).unwrap(), None);
     }
 }

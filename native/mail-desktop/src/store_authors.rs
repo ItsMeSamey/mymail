@@ -1,6 +1,7 @@
 //! Read a typed From only from the source-verified, registered mirror on this connection.
 use super::{row_meta::typed_author, sqlite3_column_int64, sqlite3_column_type, Result, Statement, Store};
 use crate::reader_envelope::Participant;
+use crate::sync::AuthorMirror;
 use std::ffi::CString;
 
 // The producer bounds each UTF-8 field to 4096 bytes. Allow for UTF-16 SQLite storage,
@@ -9,21 +10,21 @@ pub(super) const FIELDS: &str = "CASE WHEN typeof(a.address)='text' AND length(C
     CASE WHEN a.label IS NULL THEN NULL WHEN typeof(a.label)='text' AND length(CAST(a.label AS BLOB))<=8192 THEN a.label ELSE x'ff' END";
 
 impl Store {
-    pub(super) fn author_page_pin(&self, folder: i64) -> Result<Option<Statement<'_>>> {
+    pub(super) fn author_page_pin(&self, folder: i64) -> Result<Option<(Statement<'_>, AuthorMirror)>> {
         if !self.is_mirror() { return Ok(None); }
         let mut pin = self.prepare(c"SELECT id FROM folders WHERE id=?1 AND visible=1", &[folder])?;
-        if !pin.next()? || !pin.owns_authors()? { return Ok(None); }
+        if !pin.next()? { return Ok(None); }
         // Keep this statement at SQLITE_ROW while querying the page. The registration,
         // active folder, schema and joined author rows must come from the same snapshot.
-        Ok(Some(pin))
+        Ok(pin.author_mirror()?.map(|mirror| (pin, mirror)))
     }
 }
 
 impl Statement<'_> {
-    fn owns_authors(&self) -> Result<bool> {
+    fn author_mirror(&self) -> Result<Option<AuthorMirror>> {
         // SAFETY: _store owns this live handle. This synchronous, read-only verifier
         // neither closes it nor leaves our already-stepped SELECT's transaction.
-        unsafe { crate::sync::recognizes_typed_authors(self._store.0) }
+        unsafe { crate::sync::typed_author_mirror(self._store.0) }
     }
 
     pub(super) fn author_at(&self, col: i32) -> Result<Option<Participant>> {
@@ -33,7 +34,7 @@ impl Statement<'_> {
     // Called only after the envelope SELECT has matched the live folder+message and
     // checked the published page revision. That SELECT stays at ROW during this read.
     pub(super) fn selected_authors(&self, id: i64) -> Result<Option<Vec<Participant>>> {
-        if !self._store.is_mirror() || !self.owns_authors()? { return Ok(None); }
+        if !self._store.is_mirror() || self.author_mirror()?.is_none() { return Ok(None); }
         let sql = CString::new(format!("SELECT a.position,{FIELDS} FROM main.mail_authors a
             WHERE a.message_id=?1 ORDER BY a.position LIMIT 33")).expect("static SQL");
         let mut q = self._store.prepare(&sql, &[id])?;

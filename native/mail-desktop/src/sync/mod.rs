@@ -3,7 +3,7 @@
 //! Each IMAP pass refreshes one bounded set of known UIDs and imports new mail.
 //! Foreign account databases stay untouched.
 mod author_store;
-pub(crate) use author_store::recognizes_typed_authors;
+pub(crate) use author_store::{typed_author_mirror, AuthorMirror};
 mod imap;
 mod imap_admission;
 mod imap_mirror;
