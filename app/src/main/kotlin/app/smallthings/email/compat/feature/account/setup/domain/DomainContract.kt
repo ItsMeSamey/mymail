@@ -35,8 +35,7 @@ interface DomainContract {
         }
 
         fun interface GetSpecialFolderOptions {
-            suspend operator fun invoke(): SpecialFolderOptions
-            suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions = invoke()
+            suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions
         }
     }
 }

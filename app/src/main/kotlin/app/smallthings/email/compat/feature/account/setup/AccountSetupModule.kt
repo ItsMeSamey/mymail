@@ -90,10 +90,7 @@ val featureAccountSetupModule: Module = module {
     }
 
     factory<DomainContract.UseCase.GetSpecialFolderOptions> {
-        GetSpecialFolderOptions(
-            folderFetcher = get(),
-            accountStateRepository = get(),
-        )
+        GetSpecialFolderOptions(folderFetcher = get())
     }
 
     viewModel {

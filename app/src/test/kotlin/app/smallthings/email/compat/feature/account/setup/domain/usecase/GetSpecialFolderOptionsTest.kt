@@ -4,7 +4,7 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.AccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
-import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.containsExactly
@@ -214,11 +214,13 @@ class GetSpecialFolderOptionsTest {
         fun createTestSubject(
             folderFetcher: FolderFetcher = FakeFolderFetcher(),
             accountStateRepository: AccountStateRepository = InMemoryAccountStateRepository(),
-        ): UseCase.GetSpecialFolderOptions {
-            return GetSpecialFolderOptions(
-                folderFetcher = folderFetcher,
-                accountStateRepository = accountStateRepository,
-            )
+        ): suspend () -> SpecialFolderOptions {
+            val subject = GetSpecialFolderOptions(folderFetcher)
+            return {
+                val account = accountStateRepository.getState()
+                val operation = checkNotNull(accountStateRepository.bindServerOperation(account))
+                subject.loadFor(account, operation)
+            }
         }
 
         val ARCHIVE_FOLDER_1 = RemoteFolder(

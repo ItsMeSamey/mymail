@@ -352,7 +352,7 @@ class SpecialFoldersViewModelTest {
             accountStateRepository: AccountDomainContract.AccountStateRepository = InMemoryAccountStateRepository(),
             initialState: State = State(),
         ) = SpecialFoldersViewModel(
-            getSpecialFolderOptions = {
+            getSpecialFolderOptions = { _, _ ->
                 delay(50)
                 getSpecialFolderOptions()
             },

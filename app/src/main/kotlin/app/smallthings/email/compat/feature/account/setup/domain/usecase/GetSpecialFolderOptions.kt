@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.account.setup.domain.usecase
 
 import app.smallthings.email.backend.FolderRoleBackend
 import app.smallthings.email.backend.ProviderRole
-import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
@@ -19,15 +18,8 @@ import kotlinx.coroutines.withContext
 
 class GetSpecialFolderOptions(
     private val folderFetcher: FolderFetcher,
-    private val accountStateRepository: AccountDomainContract.AccountStateRepository,
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : UseCase.GetSpecialFolderOptions {
-    override suspend fun invoke(): SpecialFolderOptions {
-        val account = accountStateRepository.getState()
-        val operation = accountStateRepository.bindServerOperation(account) ?: throw superseded()
-        return loadFor(account, operation)
-    }
-
     override suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions {
         val incoming = accountState.incomingServerSettings ?: error("No incoming server settings available")
         val serverSettings = incoming.copy(extra = incoming.extra.toMap())
