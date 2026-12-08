@@ -13,14 +13,15 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import androidx.appcompat.R as AppCompatR
 import org.smallthingz.ui.NativeSemanticPalette
-import app.smallthings.email.compat.feature.account.common.ui.accountStatusLabel
+import app.smallthings.email.compat.feature.account.common.ui.bindAccountStatusTypography
+import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.roundToInt
 
 /** Retained loading/error content. Updating state does not recreate the screen or restart saving. */
 internal class SaveServerSettingsContent(context: Context, lifecycleOwner: LifecycleOwner) : FrameLayout(context) {
     private var failed = false
-    private val message = accountStatusLabel(context).apply {
+    private val message = NativeRichTextView(context).apply {
         gravity = Gravity.CENTER
         accessibilityLiveRegion = View.ACCESSIBILITY_LIVE_REGION_POLITE
     }
@@ -73,6 +74,7 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
     private fun bindMessage() {
         val dark = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
         val palette = NativeSemanticPalette.resolve(context, dark)
+        message.bindAccountStatusTypography()
         message.setTextColor(if (failed) palette.error else palette.onSurface)
     }
 }

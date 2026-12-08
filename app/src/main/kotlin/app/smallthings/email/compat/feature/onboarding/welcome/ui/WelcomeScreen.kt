@@ -12,8 +12,9 @@ import android.widget.Space
 import app.smallthings.email.android.R
 import app.smallthings.email.core.common.provider.AppNameProvider
 import androidx.appcompat.R as AppCompatR
-import app.smallthings.email.compat.feature.account.common.ui.accountStatusLabel
+import app.smallthings.email.compat.feature.account.common.ui.bindAccountStatusTypography
 import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.MaterialActionButton
@@ -37,7 +38,7 @@ private class WelcomeContent(
     private val backdrop = NativeWindowBackdrop(0, dark)
     private var closed = false
     private fun dp(value: Float) = (value * resources.displayMetrics.density).roundToInt()
-    private val title = accountStatusLabel(context).apply {
+    private val title = NativeRichTextView(context).apply {
         text = appName
         gravity = Gravity.CENTER
         isAccessibilityHeading = true
@@ -84,6 +85,7 @@ private class WelcomeContent(
         if (closed) return
         val palette = NativeReaderPalette.resolve(context, dark)
         backdrop.bind(palette.background, dark)
+        title.bindAccountStatusTypography()
         title.setTextColor(palette.pageInk().toInt())
         start.bind(context.getString(R.string.onboarding_welcome_start_button), true, dark)
         importButton.bind(context.getString(R.string.onboarding_welcome_import_button), true, dark)
