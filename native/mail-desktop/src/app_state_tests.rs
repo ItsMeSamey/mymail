@@ -20,7 +20,7 @@ fn refresh_follows_the_open_500th_message_after_an_arrival() {
     let current = app.begin_reader(10).unwrap();
     f.exec(c"UPDATE message_parts SET data=CAST('Changed meanwhile' AS BLOB) WHERE id=20");
     assert!(app.finish_reader(ReadResult { request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
-    assert!(app.body_text().is_empty() && app.status.contains("Refresh"));
+    assert!(app.body_text().is_empty() && app.status.text(&[]).contains("Refresh"));
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged); // The recovered page itself is a valid refresh cursor.
     app.turn_page(false);
     unopened.reload();
@@ -371,4 +371,47 @@ mod inline_publication {
         std::fs::rename(replacement.path(), f.path()).unwrap();
         assert!(!app.accepts_inline_cids(next), "same ids do not establish the same source file");
     }
+}
+
+#[test]
+fn only_published_empty_states_translate_and_primary_errors_stay_verbatim() {
+    use crate::{AppStatus, catalog::{EmptyLabels, StockLabel}};
+    let f = Fixture::new();
+    f.populate();
+    let lang = &["fr"][..];
+    let empty_folders = StockLabel::EmptyFolders.label(&[]);
+    // A real locale can share the English fallback. Distinct probe labels
+    // distinguish a typed empty state from a verbatim notice with those bytes.
+    let probe = EmptyLabels { folders: "[folders]", messages: "[messages]" };
+    // Store admission failed before it could publish either folders or messages.
+    let (mut app, _) = App::open_selected(&f.path(), None, |_| Err(empty_folders.into()));
+    assert_eq!(app.status, AppStatus::Notice(empty_folders.into()));
+    assert_eq!(app.status.text(lang), empty_folders);
+    assert_eq!(app.status.localized(&probe), empty_folders);
+
+    f.exec(c"UPDATE folders SET visible=0");
+    app.reload();
+    assert!(!app.profile_missing && app.folder_id.is_none() && app.folders.is_empty());
+    assert_eq!(app.status, AppStatus::EmptyFolders);
+    assert!(!app.status.is_empty());
+    assert_eq!(app.status.text(lang), StockLabel::EmptyFolders.label(lang));
+    assert_eq!(app.status.text(&[]), empty_folders);
+    assert_eq!(app.status.localized(&probe), probe.folders);
+
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
+    app.reload();
+    assert_eq!(app.folder_id, Some(2));
+    assert!(app.messages.is_empty());
+    assert_eq!(app.status, AppStatus::EmptyMessages);
+    assert_eq!(app.status.text(lang), StockLabel::EmptyMessages.label(lang));
+    assert_eq!(app.status.localized(&probe), probe.messages);
+    // A foreground operation can own precisely the same English bytes as the placeholder.
+    let literal = app.status.text(&[]).to_owned();
+    app.set_notice(literal.clone());
+    assert_eq!(app.status.text(lang), literal);
+    assert_eq!(app.status.localized(&probe), literal);
+    f.exec(c"UPDATE messages SET folder_id=2 WHERE id=10");
+    app.reload();
+    assert_eq!(app.messages[0].0, 10);
+    assert!(app.status.is_empty());
 }

@@ -6,7 +6,10 @@ mod stock {
 
 /// Stock resource slots from the same component checkout as the visible UI.
 #[derive(Clone, Copy)]
-pub(crate) enum StockLabel { CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient, Inbox, Outbox }
+pub(crate) enum StockLabel {
+    CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
+    Inbox, Outbox, EmptyFolders, EmptyMessages,
+}
 
 impl StockLabel {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
@@ -24,6 +27,18 @@ pub(crate) struct FolderNames {
 impl FolderNames {
     pub(crate) fn from_ids(ids: &[&str]) -> Self {
         Self { inbox: StockLabel::Inbox.label(ids), outbox: StockLabel::Outbox.label(ids) }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct EmptyLabels {
+    pub(crate) folders: &'static str,
+    pub(crate) messages: &'static str,
+}
+
+impl EmptyLabels {
+    pub(crate) fn from_ids(ids: &[&str]) -> Self {
+        Self { folders: StockLabel::EmptyFolders.label(ids), messages: StockLabel::EmptyMessages.label(ids) }
     }
 }
 
@@ -110,6 +125,14 @@ mod tests {
         assert_eq!(super::sender_copy_label(Address, &["he"]), r#"העתק כתובת דוא"ל"#);
         assert_eq!(super::sender_copy_label(NameAndAddress, &["hr"]), "Copy name and email address");
         assert_eq!(super::sender_copy_label(Address, &["en", "fr"]), "Copy email address");
+    }
+
+    #[test]
+    fn missing_empty_state_translations_use_the_english_resource() {
+        let english = super::EmptyLabels { folders: "No folders", messages: "No messages" };
+        for ids in [&["x-test-missing"][..], &["x-test-missing", "en"], &["en", "fr"], &[]] {
+            assert_eq!(super::EmptyLabels::from_ids(ids), english);
+        }
     }
 
     #[test]

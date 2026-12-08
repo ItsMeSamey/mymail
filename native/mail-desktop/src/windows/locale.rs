@@ -16,6 +16,7 @@ unsafe extern "system" {
 pub(super) struct Catalogs {
     pane: [&'static str; PaneLabel::ALL.len()],
     pub(super) folder_names: crate::catalog::FolderNames,
+    pub(super) empty: crate::catalog::EmptyLabels,
     storage: &'static str,
     pub(super) compose: &'static str,
     pub(super) sender_copy: [&'static str; 2],
@@ -103,6 +104,7 @@ impl Catalogs {
         Self {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
             folder_names: crate::catalog::FolderNames::from_ids(ids),
+            empty: crate::catalog::EmptyLabels::from_ids(ids),
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
             sender_copy: [crate::reader_envelope::SenderCopy::Address, crate::reader_envelope::SenderCopy::NameAndAddress]

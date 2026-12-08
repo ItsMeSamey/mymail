@@ -440,7 +440,7 @@ fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner
     let fixture = Fixture::new();
     let profile = fixture.path();
     let app = App::open(&profile);
-    let status = app.status.clone();
+    let status = app.status.text(&[]).to_owned();
     unsafe {
         let mut window = Window::new(app);
         let root = window.hwnd;
@@ -558,7 +558,7 @@ fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appe
     let f = Fixture::new();
     let profile = f.path();
     let app = App::open(&profile);
-    let missing = app.status.clone();
+    let missing = app.status.text(&[]).to_owned();
     unsafe {
         let w = Window::new(app);
         assert!(w.mail_enabled(CHOOSE as u32) && !w.mail_enabled(REFRESH as u32));
@@ -599,7 +599,7 @@ fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appe
 fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
     let fixture = Fixture::new();
     let app = App::open(&fixture.path());
-    let status = app.status.clone();
+    let status = app.status.text(&[]).to_owned();
     unsafe {
         let window = Window::new(app);
         let open = window.item(CHOOSE);
@@ -727,7 +727,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         std::fs::remove_file(source.join("new/duplicate")).unwrap();
         SendMessageW(window.hwnd, WM_COMMAND, REFRESH, 0);
         assert!(finish().is_none());
-        assert_eq!(window.text(STATUS), "This folder is empty.");
+        assert_eq!(window.text(STATUS), super::locale::Catalogs::current().empty.messages);
         assert!(window.visible(STATUS) && !window.visible(FEED));
         assert!(window.text(READER).is_empty());
         for id in [SUBJECT, SENDER, SENDER_ADDRESS] {
@@ -1212,6 +1212,46 @@ fn delayed_enter_and_click_cannot_open_a_republished_feed_row() {
 }
 
 #[test]
+fn empty_status_relabels_the_published_state_without_adopting_new_rows_or_rewriting_notices() {
+    use super::locale::Catalogs;
+    use crate::catalog::StockLabel::{EmptyFolders, EmptyMessages};
+    for (setup, notice, slot, english, marked) in [
+        (c"UPDATE folders SET visible=0;", None, EmptyFolders, "No folders", "folder fixture"),
+        (c"UPDATE messages SET deleted=1;", None, EmptyMessages, "No messages", "message fixture"),
+        (c"UPDATE messages SET deleted=1;", Some("No messages"), EmptyMessages, "No messages", "No messages"),
+    ] {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(setup);
+        let mut app = App::open(&f.path());
+        if let Some(notice) = notice { app.set_notice(notice.into()); }
+        unsafe {
+            let w = Window::new(app);
+            // Restore a real message in storage. A language change must not
+            // reload the account and replace the already-published empty state.
+            f.exec(c"UPDATE folders SET visible=1; UPDATE messages SET deleted=0 WHERE id=10;");
+            let relabel = |labels| w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+            for language in ["en", "fr", "de", "he"] {
+                relabel(Catalogs::resolve(&[language]));
+                let expected = if language == "en" { english } else {
+                    notice.unwrap_or_else(|| slot.label(&[language]))
+                };
+                assert_eq!(w.text(STATUS), expected);
+                assert!(w.visible(STATUS) && !w.visible(FEED));
+                assert!(w.text(READER).is_empty() && !w.visible(NOTICE));
+            }
+            // Distinguishable injected captions verify both presentation slots;
+            // a literal Notice equal to the English resource must stay literal.
+            let mut labels = Catalogs::resolve(&["he"]);
+            labels.empty = crate::catalog::EmptyLabels { folders: "folder fixture", messages: "message fixture" };
+            relabel(labels);
+            assert_eq!(w.text(STATUS), marked);
+            assert_eq!(SendMessageW(w.item(FEED), 0x018b, 0, 0), 0);
+        }
+    }
+}
+
+#[test]
 fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
     let fixture = Fixture::new();
     fixture.populate();
@@ -1284,7 +1324,7 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         );
         assert!(window.visible(STATUS) && !window.visible(FEED));
         let empty = window.text(STATUS);
-        assert_eq!(empty, "This folder is empty.");
+        assert_eq!(empty, super::locale::Catalogs::current().empty.messages);
         assert!(!window.visible(CHOOSE));
         let mut status_rc = Rect::default();
         assert_ne!(GetWindowRect(window.item(STATUS), &mut status_rc), 0);
@@ -1524,7 +1564,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
             0
         );
         assert!(window.visible(STATUS) && !window.visible(SENDER));
-        assert_eq!(window.text(STATUS), "This folder is empty.");
+        assert_eq!(window.text(STATUS), labels.empty.messages);
         let borrowed = window.slot.view.borrow();
         let view = borrowed.as_ref().unwrap();
         assert!(view.sender_compose(&old_menu).is_none());

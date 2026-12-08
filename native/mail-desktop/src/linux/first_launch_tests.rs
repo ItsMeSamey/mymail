@@ -1,11 +1,13 @@
 use super::*;
-use crate::tests::Fixture;
+use crate::{catalog::StockLabel, tests::Fixture, AppStatus};
 use std::{env, fs, process::Command, time::{Duration, Instant}};
 
 unsafe extern "C" {
     fn gtk_window_resize(window: Widget, width: i32, height: i32);
     fn gtk_button_clicked(button: Widget);
     fn atk_object_get_name(object: Widget) -> *const std::ffi::c_char;
+    fn atk_object_get_role(object: Widget) -> i32;
+    fn atk_role_get_name(role: i32) -> *const std::ffi::c_char;
     fn atk_text_get_character_count(text: Widget) -> i32;
     fn atk_text_get_text(text: Widget, start: i32, end: i32) -> *mut std::ffi::c_char;
     fn g_free(memory: Widget);
@@ -61,13 +63,15 @@ unsafe fn resize(root: Widget, window: &Window, width: i32) {
     }
 }
 
-fn private_display_test(name: &str, fixture: &Fixture) -> bool {
+fn private_display_test(name: &str, fixture: &Fixture, language: Option<&str>) -> bool {
     let profile = fixture.path();
     const CHILD: &str = "MAIL_GTK_FIRST_LAUNCH_TEST_CHILD";
     if env::var_os(CHILD).is_none() {
         let module = module_path!().split_once("::").unwrap().1;
         let test = format!("{module}::{name}");
-        assert!(Command::new(env::current_exe().unwrap()).args(["--ignored", "--exact", &test])
+        let mut child = Command::new(env::current_exe().unwrap());
+        if let Some(language) = language { child.env("LANGUAGE", language); }
+        assert!(child.args(["--ignored", "--exact", &test])
             .env(CHILD, "1").env("XDG_CONFIG_HOME", profile.with_file_name("config"))
             .env("XDG_DATA_HOME", profile.with_file_name("data"))
             .env("XDG_CACHE_HOME", profile.with_file_name("cache"))
@@ -83,7 +87,7 @@ fn private_display_test(name: &str, fixture: &Fixture) -> bool {
 #[ignore = "requires a private GTK display"]
 fn selected_reader_is_described_only_by_its_current_load_error() {
     let fixture = Fixture::new();
-    if !private_display_test("selected_reader_is_described_only_by_its_current_load_error", &fixture) { return; }
+    if !private_display_test("selected_reader_is_described_only_by_its_current_load_error", &fixture, None) { return; }
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -147,7 +151,7 @@ fn selected_reader_is_described_only_by_its_current_load_error() {
 #[ignore = "requires a private GTK display"]
 fn first_launch_restores_panes_for_an_empty_local_account() {
     let fixture = Fixture::new();
-    if !private_display_test("first_launch_restores_panes_for_an_empty_local_account", &fixture) { return; }
+    if !private_display_test("first_launch_restores_panes_for_an_empty_local_account", &fixture, None) { return; }
     let profile = fixture.path();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -173,7 +177,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
                 gtk_widget_grab_focus(hidden);
                 assert_eq!(gtk_window_get_focus(root), window.account.choose);
             }
-            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.text(captions::catalogs()).as_bytes());
             assert!(!profile.exists());
         };
         setup();
@@ -182,7 +186,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         let maildir = profile.with_file_name("maildir");
         let finish = || {
             let end = Instant::now() + Duration::from_secs(8);
-            while window.app.borrow().status == "Refreshing mail…" {
+            while window.app.borrow().status.text(captions::catalogs()) == "Refreshing mail…" {
                 assert!(Instant::now() < end, "foreground scan did not finish");
                 if g_main_context_iteration(ptr::null_mut(), 0) == 0 {
                     std::thread::sleep(Duration::from_millis(2));
@@ -213,7 +217,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         finish();
         assert!(window.app.borrow().profile_missing && !mapped(window.shell.root()));
         assert_refresh_offered(window.account.refresh, false);
-        assert_eq!(window.app.borrow().status, "Choose a Maildir containing cur, new and tmp directories.");
+        assert_eq!(window.app.borrow().status.text(captions::catalogs()), "Choose a Maildir containing cur, new and tmp directories.");
         assert_eq!(gtk_window_get_focus(root), window.account.choose);
         assert_eq!(App::open(&profile).messages[0].1, "Fixture subject");
         fs::rename(&profile, profile.with_extension("unrelated")).unwrap();
@@ -224,14 +228,14 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         account::start(&window, Some(maildir.clone()));
         finish();
         let failed_scan = "Could not read the complete Maildir snapshot.";
-        assert_eq!(window.app.borrow().status, failed_scan);
+        assert_eq!(window.app.borrow().status.text(captions::catalogs()), failed_scan);
         assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         assert!(!window.app.borrow().profile_missing && mapped(window.shell.root()));
         gtk_button_clicked(window.account.refresh);
         finish();
-        assert_eq!(window.app.borrow().status, failed_scan);
+        assert_eq!(window.app.borrow().status.text(captions::catalogs()), failed_scan);
         assert_refresh_offered(window.account.refresh, true);
         assert_eq!(refresh_label(), caption(PaneLabel::Retry));
         for part in ["new/duplicate", "cur/duplicate!2,S"] { fs::remove_file(maildir.join(part)).unwrap(); }
@@ -241,7 +245,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert_eq!(refresh_label(), caption(PaneLabel::SyncNow));
         for w in [window.shell.root(), window.shell.inner(), window.rail_scroll, window.pager.root(),
             window.reader_scroll, window.folder_title] { assert!(mapped(w)); }
-        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
         assert!(!described_by_status(&window, window.account.choose));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
@@ -269,7 +273,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         gtk_button_clicked(window.account.refresh);
         finish();
         assert_reader_text(&window, "");
-        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"This folder is empty.");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
         assert!(window.app.borrow().messages.is_empty());
         assert!(!mapped(window.reader_links.button) && !mapped(window.title));
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.title)), c"");
@@ -292,7 +296,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
         assert!(!described_by_status(&window, window.account.choose));
         assert!(mapped(window.shell.root()) && mapped(window.status));
         assert!(!window.app.borrow().status.is_empty());
-        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.as_bytes());
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), window.app.borrow().status.text(captions::catalogs()).as_bytes());
         fs::remove_file(&profile).unwrap();
         gtk_widget_grab_focus(window.account.refresh);
         window.refresh_loaded();
@@ -310,7 +314,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
 #[ignore = "requires a private GTK display"]
 fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_registration() {
     let fixture = Fixture::new();
-    if !private_display_test("reopened_registered_maildir_offers_retry_without_rescanning_a_completed_registration", &fixture) { return; }
+    if !private_display_test("reopened_registered_maildir_offers_retry_without_rescanning_a_completed_registration", &fixture, None) { return; }
     let profile = fixture.path();
     let maildir = profile.with_file_name("maildir");
     for part in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(part)).unwrap(); }
@@ -327,7 +331,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         assert_eq!(label(), caption(PaneLabel::Retry));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
         assert!(window.app.borrow().messages.is_empty());
-        assert_ne!(window.app.borrow().status, "This folder is empty.");
+        assert_ne!(window.app.borrow().status, AppStatus::EmptyMessages);
 
         // Another writer completed even this empty first scan. A file arriving
         // afterwards must not turn a click on the stale Retry into an ordinary sync.
@@ -336,7 +340,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         let retry = || {
             gtk_button_clicked(window.account.refresh);
             let deadline = Instant::now() + Duration::from_secs(8);
-            while window.app.borrow().status == "Refreshing mail…" {
+            while window.app.borrow().status.text(captions::catalogs()) == "Refreshing mail…" {
                 assert!(Instant::now() < deadline, "typed first-scan retry did not finish");
                 if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
             }
@@ -344,7 +348,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         retry();
         assert!(!window.app.borrow().maildir_first_scan_pending());
         assert_eq!(label(), caption(PaneLabel::SyncNow));
-        assert_eq!(window.app.borrow().status, "This folder is empty.");
+        assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
         assert!(window.app.borrow().messages.is_empty());
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);
 
@@ -358,7 +362,7 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         assert_eq!(label(), caption(PaneLabel::Retry));
         fs::rename(&completed, &profile).unwrap();
         retry();
-        assert_eq!(window.app.borrow().status, "The selected Maildir profile changed.");
+        assert_eq!(window.app.borrow().status.text(captions::catalogs()), "The selected Maildir profile changed.");
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)), c"The selected Maildir profile changed.");
         assert!(!window.app.borrow().maildir_first_scan_pending());
         assert_eq!(label(), caption(PaneLabel::SyncNow));
@@ -366,6 +370,56 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
         assert!(window.app.borrow().messages.is_empty() && App::open(&profile).messages.is_empty());
         let pending = window.pending_layout.replace(0);
         if pending != 0 { g_source_remove(pending); }
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_label() {
+    let f = Fixture::new();
+    if !private_display_test("folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_label", &f, Some("fr")) { return; }
+    f.populate();
+    f.exec(c"UPDATE folders SET visible=0");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = f.path();
+        let root = gtk_window_new(0);
+        let window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        window.present(root);
+        let label = gtk_widget_get_accessible(window.status);
+        assert_eq!(CStr::from_ptr(atk_role_get_name(atk_object_get_role(label))), c"label");
+        let check = |expected: &str| {
+            assert_ne!(gtk_widget_get_mapped(window.status), 0);
+            assert_eq!(gtk_widget_get_accessible(window.status), label);
+            assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), expected.as_bytes());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(label)).to_bytes(), expected.as_bytes());
+            assert!(!described_by_status(&window, window.reader));
+        };
+        assert!(captions::catalogs().contains(&"fr"));
+        let folders = StockLabel::EmptyFolders.label(&["fr"]);
+        let messages = StockLabel::EmptyMessages.label(&["fr"]);
+        assert_eq!(window.app.borrow().status, AppStatus::EmptyFolders);
+        check(folders);
+        f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
+        window.refresh_loaded();
+        assert_eq!(window.app.borrow().folder_id, Some(2));
+        assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
+        check(messages);
+        for notice in ["No messages", "This folder is empty."] {
+            window.set_notice(notice);
+            assert!(matches!(&window.app.borrow().status, AppStatus::Notice(s) if s == notice));
+            check(notice);
+        }
+        window.refresh_loaded();
+        assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
+        check(messages);
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(41,2,'Arrival',0,0,9000)");
+        window.refresh_loaded();
+        assert!(window.app.borrow().status.is_empty());
+        assert_eq!(gtk_widget_get_mapped(window.status), 0);
+        assert_eq!(gtk_widget_get_accessible(window.status), label);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }

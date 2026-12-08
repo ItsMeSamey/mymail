@@ -112,7 +112,7 @@ mod tests {
         assert!(app.finish_reader(error(next)));
         app.set_notice("Read failed".into()); // The foreground sync now owns the same text.
         app.dismiss_reader();
-        assert_eq!(app.status, "Read failed");
+        assert_eq!(app.status, crate::AppStatus::Notice("Read failed".into()));
         assert_eq!(app.messages.as_ptr(), rows);
         assert_eq!(app.folder_id, Some(1));
     }
@@ -143,7 +143,7 @@ mod tests {
             request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), reply: None,
         }));
         assert!(app.body_text().is_empty());
-        assert!(app.status.contains("Refresh"));
+        assert!(app.status.text(&[]).contains("Refresh"));
     }
 
     #[test]
@@ -225,6 +225,6 @@ mod tests {
             request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), reply: None,
         }));
         assert!(app.body_text().is_empty());
-        assert!(app.status.contains("Refresh"));
+        assert!(app.status.text(&[]).contains("Refresh"));
     }
 }

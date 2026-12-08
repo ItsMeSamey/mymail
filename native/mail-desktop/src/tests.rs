@@ -119,7 +119,8 @@ fn missing_profile_reports_status_without_creating_a_database() {
     let app = App::open(&fixture.path());
     assert!(app.profile_missing);
     assert!(app.folders.is_empty() && app.messages.is_empty());
-    assert!(!app.status.is_empty());
+    assert_eq!(app.status.text(&["fr"]), "No account database found. Choose a Maildir or open an existing Mail profile.");
+    assert!(matches!(app.status, crate::AppStatus::Notice(_)));
     assert!(!fixture.path().exists());
 }
 
@@ -130,7 +131,7 @@ fn malformed_profile_reports_status_and_preserves_bytes() {
     let app = App::open(&fixture.path());
     assert!(!app.profile_missing);
     assert!(app.folders.is_empty() && app.messages.is_empty());
-    assert!(!app.status.is_empty());
+    assert!(matches!(&app.status, crate::AppStatus::Notice(text) if !text.is_empty()));
     assert_eq!(fs::read(fixture.path()).unwrap(), b"invalid mail database");
 }
 
@@ -143,7 +144,7 @@ fn reload_recognizes_an_existing_account_without_visible_folders() {
     app.reload();
     assert!(!app.profile_missing);
     assert!(app.folders.is_empty());
-    assert_eq!(app.status, "No folders in this account.");
+    assert_eq!(app.status, crate::AppStatus::EmptyFolders);
 }
 
 #[test]
@@ -311,6 +312,7 @@ fn startup_and_reload_prioritize_inbox_with_incomplete_folder_metadata() {
         INSERT INTO folders SELECT n,'Folder','Folder ' || n,1,'regular' FROM x;");
     let mut app = App::open(&f.path());
     assert!(app.folder_limit);
+    assert_eq!(app.status, crate::AppStatus::Notice("Showing the first 2,048 folders.".into()));
     assert_eq!(app.folders.len(), 2048);
     assert_eq!(app.folder_id, Some(1));
     assert_eq!(app.messages[0].0, 10);

@@ -436,8 +436,9 @@ impl Window {
         let error = app.message_id.is_some() && app.reader_owns_status;
         let was_error = self.reader_described_by_status.replace(error);
         if was_error && !error { self.describe_with_status(self.reader, false); }
-        gtk_label_set_text(self.status, cstring(&app.status).as_ptr());
-        gtk_widget_set_visible(self.status, i32::from(!app.status.is_empty()));
+        let text = app.status.text(captions::catalogs());
+        gtk_label_set_text(self.status, cstring(text).as_ptr());
+        gtk_widget_set_visible(self.status, i32::from(!text.is_empty()));
         if error && !was_error { self.describe_with_status(self.reader, true); }
     }
     unsafe fn set_notice(&self, message: &str) {

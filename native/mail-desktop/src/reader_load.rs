@@ -311,7 +311,7 @@ mod tests {
         assert!(queued.reply.is_some());
         assert!(app.finish_reader(queued));
         assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
-        assert_eq!(app.status, "The account database changed. Refresh to reopen it.");
+        assert_eq!(app.status, crate::AppStatus::Notice("The account database changed. Refresh to reopen it.".into()));
         app.reload();
         let second = app.begin_reader(10).unwrap();
         assert_eq!((first.folder, first.id), (second.folder, second.id));

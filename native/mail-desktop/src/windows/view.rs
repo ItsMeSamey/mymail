@@ -494,8 +494,9 @@ impl View {
     unsafe fn refresh_reader(&mut self) {
         self.refresh_header();
         let dpi = GetDpiForWindow(self.root).max(96);
+        let status = self.app.status.localized(&self.labels.empty);
         if self.app.message_id.is_none() {
-            let empty = if self.app.status.is_empty() || !self.app.messages.is_empty() {
+            let empty = if status.is_empty() || !self.app.messages.is_empty() {
                 self.labels.pane(PaneLabel::SelectMessage)
             } else {
                 ""
@@ -503,32 +504,35 @@ impl View {
             self.reader.set_placeholder(empty, &self.theme, dpi);
         } else if self.app.reader_owns_status {
             self.reader
-                .set_placeholder(&self.app.status, &self.theme, dpi);
+                .set_placeholder(status, &self.theme, dpi);
         } else if self.loading && self.app.reader.text.is_empty() {
             self.reader.set_placeholder("", &self.theme, dpi);
         } else {
             self.reader.set_document(&self.app.reader, &self.theme, dpi);
         }
-        self.refresh_notice();
+        self.show_notice = self.publish_notice(status);
     }
     unsafe fn refresh_notice(&mut self) {
+        self.show_notice = self.publish_notice(self.app.status.localized(&self.labels.empty));
+    }
+    unsafe fn publish_notice(&self, status: &str) -> bool {
         let page_notice = !self.app.reader_owns_status
             && !self.app.messages.is_empty()
-            && !self.app.status.is_empty();
+            && !status.is_empty();
         let note = self
             .notice_text
             .as_deref()
-            .or_else(|| page_notice.then_some(self.app.status.as_str()));
-        self.show_notice = note.is_some();
+            .or_else(|| page_notice.then_some(status));
         SetWindowTextW(self.notice, wide(note.unwrap_or("")).as_ptr());
-        self.publish_status();
+        self.publish_status(status);
+        note.is_some()
     }
     unsafe fn label_source_button(&self) {
         let label = if self.app.maildir_first_scan_pending() { self.labels.pane(PaneLabel::Retry) } else { OPEN_MAILBOX };
         SetWindowTextW(self.open_mailbox, wide(label).as_ptr());
     }
-    unsafe fn publish_status(&self) {
-        let mut text = if self.app.reader_owns_status { "" } else { self.app.status.as_str() };
+    unsafe fn publish_status(&self, status: &str) {
+        let mut text = if self.app.reader_owns_status { "" } else { status };
         if self.app.profile_missing || self.app.maildir_first_scan_pending() {
             let busy = self.actions.busy();
             if busy {
@@ -961,7 +965,7 @@ impl View {
         match result {
             Ok(true) => {
                 self.mail_status();
-                if self.app.profile_missing || self.app.maildir_first_scan_pending() { self.publish_status(); }
+                if self.app.profile_missing || self.app.maildir_first_scan_pending() { self.publish_status(self.app.status.localized(&self.labels.empty)); }
             }
             Err(e) => self.error = Some(e),
             _ => {}
@@ -986,7 +990,7 @@ impl View {
                             self.refresh_notice();
                             self.layout();
                         } else {
-                            self.publish_status();
+                            self.publish_status(self.app.status.localized(&self.labels.empty));
                         }
                         self.error = Some(error);
                         self.mail_status();

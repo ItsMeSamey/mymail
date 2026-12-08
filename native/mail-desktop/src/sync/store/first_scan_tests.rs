@@ -17,7 +17,7 @@ fn failed_first_scan_survives_restart_and_empty_commit_ends_retry_without_anothe
     let before = fs::read(&f.profile).unwrap();
     let mut app = App::open(&f.profile);
     assert!(app.maildir_first_scan_pending() && app.messages.is_empty());
-    assert_ne!(app.status, "This folder is empty.");
+    assert!(app.status.is_empty());
     let stale = app.first_scan_target().unwrap();
     assert!(sync::retry_first_maildir_scan(&f.profile, &stale).is_err());
     assert_eq!(fs::read(&f.profile).unwrap(), before);
@@ -27,7 +27,7 @@ fn failed_first_scan_survives_restart_and_empty_commit_ends_retry_without_anothe
     assert_eq!(sync::retry_first_maildir_scan(&f.profile, &stale).unwrap(), empty_pass());
     app.reload();
     assert!(!app.maildir_first_scan_pending() && app.messages.is_empty());
-    assert_eq!(app.status, "This folder is empty.");
+    assert_eq!(app.status, crate::AppStatus::EmptyMessages);
     assert!(App::open(&f.profile).first_scan_target().is_none());
 }
 

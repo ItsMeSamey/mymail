@@ -33,6 +33,25 @@ mod app_state_tests;
 #[cfg(test)]
 mod maildir_reply_tests;
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum AppStatus { Notice(String), EmptyFolders, EmptyMessages }
+
+impl AppStatus {
+    pub(crate) fn text(&self, ids: &[&str]) -> &str {
+        self.localized(&catalog::EmptyLabels::from_ids(ids))
+    }
+
+    pub(crate) fn localized(&self, names: &catalog::EmptyLabels) -> &str {
+        match self {
+            Self::Notice(text) => text,
+            Self::EmptyFolders => names.folders,
+            Self::EmptyMessages => names.messages,
+        }
+    }
+    pub(crate) fn is_empty(&self) -> bool { matches!(self, Self::Notice(text) if text.is_empty()) }
+    fn clear(&mut self) { *self = Self::Notice(String::new()); }
+}
+
 pub struct App {
     pub profile: PathBuf,
     profile_missing: bool,
@@ -56,7 +75,7 @@ pub struct App {
     older: Option<store::MessageCursor>,
     newer: Option<store::MessageCursor>,
     folder_limit: bool,
-    pub status: String,
+    pub(crate) status: AppStatus,
     reader_owns_status: bool,
 }
 
@@ -131,21 +150,21 @@ impl App {
             inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
-            reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(), reader_owns_status: false,
+            reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
         };
         let mut app = empty();
         if let Err(error) = path.metadata() {
             app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
-            app.status = if app.profile_missing {
-                "No account database found. Choose a Maildir or open an existing Mail profile.".into()
+            app.status = AppStatus::Notice(if app.profile_missing {
+                "No account database found. Choose a Maildir or open an existing Mail profile."
             } else {
-                "Unable to access the account database.".into()
-            };
+                "Unable to access the account database."
+            }.into());
             return (app, false);
         }
-        if let Err(error) = sync::prepare_profile(path) { app.status = error; return (app, false); }
+        if let Err(error) = sync::prepare_profile(path) { app.status = AppStatus::Notice(error); return (app, false); }
         let Ok(source_file) = std::fs::File::open(path) else {
-            app.status = "Unable to access the account database.".into();
+            app.status = AppStatus::Notice("Unable to access the account database.".into());
             return (app, false);
         };
         match open_store(path).and_then(|store| Ok((store.folder_list()?, store))) {
@@ -176,16 +195,16 @@ impl App {
                         }
                     }
                 } else {
-                    app.status = "No folders in this account.".into();
+                    app.status = AppStatus::EmptyFolders;
                 }
                 // Publish the folders and page only after verifying their open connection.
                 if let Err(status) = app.store.as_ref().unwrap().check_source(&source_file, path) {
-                    return (Self { status, ..empty() }, false);
+                    return (Self { status: AppStatus::Notice(status), ..empty() }, false);
                 }
                 app.source_file = Some(std::sync::Arc::new(source_file));
                 (app, previous.is_some())
             }
-            Err(error) => { app.status = error; (app, false) }
+            Err(error) => { app.status = AppStatus::Notice(error); (app, false) }
         }
     }
 
@@ -230,7 +249,7 @@ impl App {
                     self.older = None;
                     self.newer = None;
                 }
-                self.status = error;
+                self.status = AppStatus::Notice(error);
                 false
             }
         }
@@ -243,9 +262,9 @@ impl App {
         self.older = page.older;
         self.newer = page.newer;
         self.first_scan_source = page.first_scan_source;
-        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() { "This folder is empty.".into() }
-            else if self.folder_limit { "Showing the first 2,048 folders.".into() }
-            else { String::new() };
+        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() { AppStatus::EmptyMessages }
+            else if self.folder_limit { AppStatus::Notice("Showing the first 2,048 folders.".into()) }
+            else { AppStatus::Notice(String::new()) };
         self.messages = page.rows;
     }
 
@@ -272,7 +291,7 @@ impl App {
     }
 
     fn set_notice(&mut self, notice: String) {
-        self.status = notice;
+        self.status = AppStatus::Notice(notice);
         self.reader_owns_status = false;
     }
 
@@ -328,7 +347,7 @@ impl App {
             }
             Err(error) => {
                 self.reader = ReaderDocument::default();
-                self.status = error;
+                self.status = AppStatus::Notice(error);
                 self.reader_owns_status = true;
             }
         }
