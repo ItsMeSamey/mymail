@@ -387,6 +387,85 @@ fn reopened_registered_maildir_offers_retry_without_rescanning_a_completed_regis
 
 #[test]
 #[ignore = "requires a private GTK display"]
+fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
+    let f = Fixture::new();
+    if !private_display_test("check_mail_reloads_the_presented_offline_inbox_without_syncing", &f, None) { return; }
+    f.populate();
+    f.exec(c"DELETE FROM messages");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = f.path();
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *window).cast();
+        connect(window.column, c"size-allocate", allocated as *const (), data);
+        window.account.connect(data);
+        window.async_reader.connect(data).unwrap();
+        window.present(root);
+        let check = window.account.refresh;
+        let accessible = gtk_widget_get_accessible(check);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)), caption(PaneLabel::SyncNow));
+        assert_eq!(window.app.borrow().status, AppStatus::EmptyMessages);
+        assert!(matches!(window.app.borrow().foreground_refresh(), Ok(crate::ForegroundRefresh::LocalAccount)));
+        assert!(gtk_list_box_get_row_at_index(window.feed, 0).is_null());
+        gtk_widget_grab_focus(check);
+
+        // The existing button should see a change in this same physical account,
+        // without an asynchronous Maildir/IMAP operation or any profile write.
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+                 VALUES(901,1,'Offline arrival',0,0,2000,20)");
+        let committed = fs::read(&profile).unwrap();
+        gtk_button_clicked(check);
+        assert_eq!(fs::read(&profile).unwrap(), committed);
+        assert_eq!(gtk_widget_get_accessible(check), accessible);
+        assert_eq!(gtk_window_get_focus(root), check);
+        let row = gtk_list_box_get_row_at_index(window.feed, 0);
+        assert!(!row.is_null() && gtk_widget_get_mapped(row) != 0);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row))), c"Offline arrival");
+        assert_eq!(window.app.borrow().messages[0].0, 901);
+        assert!(window.open_row(0));
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while window.app.borrow().body_text() != "Fixture body." {
+            assert!(Instant::now() < deadline);
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
+        }
+        gtk_list_box_select_row(window.feed, row);
+        gtk_widget_grab_focus(row);
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+                 VALUES(902,1,'Second arrival',0,0,3000)");
+        gtk_button_clicked(check);
+        let retained = gtk_list_box_get_row_at_index(window.feed, 1);
+        assert!(!retained.is_null());
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), retained);
+        assert_eq!(gtk_window_get_focus(root), retained);
+        assert_eq!((window.app.borrow().folder_id, window.app.borrow().message_id), (Some(1), Some(901)));
+
+        // Row IDs alone don't identify an account. A stale click may report
+        // the replacement but must not publish or sync the foreign account.
+        let other = Fixture::new();
+        other.populate();
+        other.exec(c"UPDATE messages SET id=901,subject='Foreign reused id' WHERE id=10");
+        fs::rename(other.path(), &profile).unwrap();
+        let foreign = fs::read(&profile).unwrap();
+        let refused = window.app.borrow().foreground_refresh().unwrap_err();
+        gtk_button_clicked(check);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), refused.as_bytes());
+        assert_eq!(gtk_widget_get_accessible(check), accessible);
+        assert_eq!(fs::read(&profile).unwrap(), foreign);
+        assert_eq!(gtk_list_box_get_row_at_index(window.feed, 1), retained);
+        assert_eq!(gtk_window_get_focus(root), retained);
+        assert_eq!(window.app.borrow().messages[1].1, "Offline arrival");
+        assert_eq!(window.app.borrow().message_id, Some(901));
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { g_source_remove(pending); }
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
 fn folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_label() {
     let f = Fixture::new();
     if !private_display_test("folder_and_message_empty_states_keep_literal_notices_and_the_same_accessible_label", &f, Some("fr")) { return; }

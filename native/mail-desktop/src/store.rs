@@ -16,6 +16,7 @@ mod store_preview;
 mod store_headers;
 #[path = "store_manual_refresh.rs"]
 mod store_manual_refresh;
+pub(crate) use store_manual_refresh::SOURCE_CHANGED;
 #[cfg(target_os = "linux")]
 #[path = "folder_collation_linux.rs"]
 mod folder_collation;
@@ -159,6 +160,7 @@ impl PageRequest {
     }
 }
 pub struct MessagePage {
+    pub(crate) never_synced: bool,
     pub(crate) first_scan_source: Option<PathBuf>,
     pub rows: Vec<MessageRow>,
     pub older: Option<MessageCursor>,
@@ -249,6 +251,8 @@ impl Statement<'_> {
     }
 }
 
+pub(crate) const ACCOUNT_FILE_CHANGED: &str = "The account database changed. Reopen the intended profile.";
+
 /// Verify the main connection against the file originally held by the reader.
 /// Read-only consumers retain the path fallback for older VFSes. Selected writes
 /// require an affirmative VFS result and never fall back to a Windows final name.
@@ -256,8 +260,8 @@ impl Statement<'_> {
 /// The caller exclusively borrows a live SQLite connection for this check.
 pub(crate) unsafe fn check_connection_source(raw: *mut c_void, file: &std::fs::File, path: &Path,
     strict: bool) -> Result<()> {
-    const CHANGED: &str = "The account database changed. Refresh to reopen it.";
-    const UNVERIFIED: &str = "Unable to verify the account database. Refresh to reopen it.";
+    use self::ACCOUNT_FILE_CHANGED as CHANGED;
+    const UNVERIFIED: &str = "Unable to verify the account database. Reopen the intended profile.";
     const SQLITE_NOTFOUND: c_int = 12;
     #[cfg(unix)]
     {
@@ -314,7 +318,15 @@ impl Store {
         unsafe { check_connection_source(self.0, file, path, false) }
     }
 
-    pub fn open(path: &Path) -> Result<Self> {
+    pub fn open(path: &Path) -> Result<Self> { Self::open_connection(path, None) }
+
+    /// A read-only connection matching the originally published file. Its schema
+    /// discovery and subsequent staged publication share this same transaction.
+    pub(crate) fn open_local_snapshot(path: &Path, file: &std::fs::File) -> Result<Self> {
+        Self::open_connection(path, Some(file))
+    }
+
+    fn open_connection(path: &Path, original: Option<&std::fs::File>) -> Result<Self> {
         #[cfg(unix)]
         let bytes = std::os::unix::ffi::OsStrExt::as_bytes(path.as_os_str());
         #[cfg(not(unix))]
@@ -324,12 +336,17 @@ impl Store {
             .as_bytes();
         let mut attachments = path.as_os_str().to_owned();
         attachments.push("_att");
-        let path = CString::new(bytes).map_err(|_| "Invalid database path.")?;
+        let filename = CString::new(bytes).map_err(|_| "Invalid database path.")?;
         let mut db = ptr::null_mut();
-        let result = unsafe { sqlite3_open_v2(path.as_ptr(), &mut db, 1, ptr::null()) };
+        let result = unsafe { sqlite3_open_v2(filename.as_ptr(), &mut db, 1, ptr::null()) };
         let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1), std::rc::Rc::new(()));
         if result != 0 {
             return Err("Unable to open the mail database.".into());
+        }
+        // Prove the VFS file before inspecting a single schema row on local refresh.
+        if let Some(file) = original {
+            unsafe { check_connection_source(db, file, path, true)?; }
+            store.begin_feed_snapshot()?;
         }
         folder_keys::register(db)?;
         // Mirrored desktop profiles and Android account files share the basic
@@ -359,7 +376,7 @@ impl Store {
     // punctuation in it cannot establish a mailbox boundary.
     fn is_mirror(&self) -> bool { self.2 & 32 != 0 }
 
-    fn data_version(&self) -> Result<i64> {
+    pub(crate) fn data_version(&self) -> Result<i64> {
         let mut q = self.prepare(c"PRAGMA data_version", &[])?;
         if !q.next()? { return Err("Unable to verify the mail database revision.".into()); }
         Ok(unsafe { sqlite3_column_int64(q.raw, 0) })
@@ -529,14 +546,17 @@ impl Store {
         // schema read at ROW until the page SELECT finishes on that same snapshot.
         let mut shape = if !self.is_mirror() {
             Some(self.prepare(c"SELECT max(name='attachment_count' COLLATE NOCASE),
-                max(name='answered' COLLATE NOCASE),max(name='forwarded' COLLATE NOCASE) FROM pragma_table_info('messages','main')
+                max(name='answered' COLLATE NOCASE),max(name='forwarded' COLLATE NOCASE),
+                count(*)>0 AND (SELECT application_id FROM pragma_application_id)=0 AND
+                (SELECT count(*) FROM pragma_table_info('folders','main') WHERE name COLLATE NOCASE IN ('local_only','last_updated'))=2
+                FROM pragma_table_info('messages','main')
                 WHERE (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('messages','folders'))=2", &[])?)
         } else { None };
-        let (attachment_column, answered, forwarded) = if let Some(s) = &mut shape {
+        let (attachment_column, answered, forwarded, folder_check_columns) = if let Some(s) = &mut shape {
             if !s.next()? { return Err("Unable to verify the message schema.".into()); }
             let has = |i| unsafe { sqlite3_column_int64(s.raw, i) == 1 };
-            (has(0), has(1), has(2))
-        } else { (false, false, false) };
+            (has(0), has(1), has(2), has(3))
+        } else { (false, false, false, false) };
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -625,7 +645,16 @@ impl Store {
             // author_pin still holds the visible folder and its registration schema at SQLITE_ROW.
             unsafe { crate::sync::first_scan_source(self.0)? }
         } else { None };
-        Ok((MessagePage { rows, older, newer, first_scan_source }, page_version))
+        // Only an empty newest page needs this selected-folder lookup. The shape
+        // statement still pins both physical tables. Older schemas lacking either
+        // column have no such status; never turn a SQL coercion into positive evidence.
+        let never_synced = if folder_check_columns && rows.is_empty() && matches!(page, PageRequest::Newest) {
+            let mut q = self.prepare(c"SELECT (local_only IS NULL OR (typeof(local_only)='integer' AND local_only=0))
+                AND (last_updated IS NULL OR (typeof(last_updated)='integer' AND last_updated=0))
+                FROM main.folders WHERE id=?1 AND visible=1 LIMIT 2", &[folder])?;
+            q.next()? && unsafe { sqlite3_column_int64(q.raw,0) == 1 } && !q.next()?
+        } else { false };
+        Ok((MessagePage { rows, older, newer, first_scan_source, never_synced }, page_version))
     }
 
     pub fn read_scene(&self, folder: i64, id: i64) -> Result<mail_reader_document::ReaderDocument> {

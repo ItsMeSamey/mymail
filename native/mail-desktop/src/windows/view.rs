@@ -926,7 +926,7 @@ impl View {
     fn can_refresh(&self, busy: bool) -> bool {
         // Act on the published Mail view. A database appearing at its path
         // does not grant a missing-account screen a new refresh target.
-        !self.app.profile_missing && !busy
+        self.app.can_foreground_refresh() && !busy
     }
     unsafe fn mail_status(&self) {
         let busy = self.actions.busy();
@@ -987,7 +987,7 @@ impl View {
             let setup_failure = result.as_ref().err()
                 .filter(|e| kind == source::Kind::Retry || (self.app.profile_missing && e.maildir_registered))
                 .map(|e| e.message.clone());
-            self.notice_text = match result {
+            let notice = match result {
                 Ok(note) => note,
                 Err(failure) => {
                     let e = failure.message;
@@ -1009,53 +1009,61 @@ impl View {
                     None
                 }
             };
-            self.bodies.cancel();
-            self.loading = false;
-            let row_at = |index: isize| usize::try_from(index).ok()
-                .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
-            let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
-            let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
-            // A list already at the top should show arrivals there.
-            let anchor = if top > 0 { row_at(top) } else { None };
-            let was_pending = self.app.maildir_first_scan_pending();
-            let change = self.app.reload_comparing_rows(true);
-            if self.app.maildir_first_scan_pending() {
-                if let Some(error) = setup_failure { self.app.set_notice(error); }
-            }
-            if self.app.maildir_first_scan_pending() != was_pending { self.label_source_button(); }
-            if let Some(id) = self.app.message_id {
-                self.request_reader(id);
-            }
-            if self.app.message_id.is_none() {
-                self.single = SinglePane::Feed;
-            }
-            let refresh = if change == crate::FeedChange::Unchanged && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
-                // Existing native selection can differ from the open message. Keep it,
-                // the top row, and the list's activation binding on an unchanged page.
-                if self.app.message_id.is_none() { self.refresh_reader(); }
-                self.refresh_dates()
-            } else {
-                // Rebind the feed even if folder controls failed.
-                let highlight = change.position(&self.app.messages, highlighted).map(|i| self.app.messages[i].0);
-                let folders = self.refresh_folders();
-                let feed = self.refresh_feed(highlight);
-                if feed.is_ok() && change.keeps_folder() {
-                    if top == 0 {
-                        SendMessageW(self.feed, LB_SETTOPINDEX, 0, 0);
-                    } else if let Some(i) = change.position(&self.app.messages, anchor) {
-                        SendMessageW(self.feed, LB_SETTOPINDEX, i, 0);
-                    }
+            self.reload_view(notice, setup_failure, restore_focus, |app| Ok(app.reload_comparing_rows(true)));
+        }
+    }
+    unsafe fn reload_view(&mut self, notice: Option<String>, setup_failure: Option<String>, restore_focus: bool,
+        reload: impl FnOnce(&mut App) -> Result<crate::FeedChange, String>) {
+        let row_at = |index: isize| usize::try_from(index).ok()
+            .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
+        let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
+        let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
+        // A list already at the top should show arrivals there.
+        let anchor = if top > 0 { row_at(top) } else { None };
+        let was_pending = self.app.maildir_first_scan_pending();
+        let change = match reload(&mut self.app) {
+            Ok(change) => change,
+            Err(error) => { self.error = Some(error); return; }
+        };
+        self.notice_text = notice;
+        self.bodies.cancel();
+        self.loading = false;
+        if self.app.maildir_first_scan_pending() {
+            if let Some(error) = setup_failure { self.app.set_notice(error); }
+        }
+        if self.app.maildir_first_scan_pending() != was_pending { self.label_source_button(); }
+        if let Some(id) = self.app.message_id {
+            self.request_reader(id);
+        }
+        if self.app.message_id.is_none() {
+            self.single = SinglePane::Feed;
+        }
+        let refresh = if change == crate::FeedChange::Unchanged && SendMessageW(self.feed, 0x018b, 0, 0) == self.app.messages.len() as isize {
+            // Existing native selection can differ from the open message. Keep it,
+            // the top row, and the list's activation binding on an unchanged page.
+            if self.app.message_id.is_none() { self.refresh_reader(); }
+            self.refresh_dates()
+        } else {
+            // Rebind the feed even if folder controls failed.
+            let highlight = change.position(&self.app.messages, highlighted).map(|i| self.app.messages[i].0);
+            let folders = self.refresh_folders();
+            let feed = self.refresh_feed(highlight);
+            if feed.is_ok() && change.keeps_folder() {
+                if top == 0 {
+                    SendMessageW(self.feed, LB_SETTOPINDEX, 0, 0);
+                } else if let Some(i) = change.position(&self.app.messages, anchor) {
+                    SendMessageW(self.feed, LB_SETTOPINDEX, i, 0);
                 }
-                folders.and(feed)
-            };
-            if let Err(e) = refresh {
-                self.error.get_or_insert(e);
             }
-            self.mail_status();
-            self.layout();
-            if restore_focus {
-                if self.app.maildir_first_scan_pending() { SetFocus(self.open_mailbox); } else { self.focus(); }
-            }
+            folders.and(feed)
+        };
+        if let Err(e) = refresh {
+            self.error.get_or_insert(e);
+        }
+        self.mail_status();
+        self.layout();
+        if restore_focus {
+            if self.app.maildir_first_scan_pending() { SetFocus(self.open_mailbox); } else { self.focus(); }
         }
     }
     pub(super) fn retire(&self) {
@@ -1218,8 +1226,29 @@ impl View {
                     }
                 }
                 (REFRESH, 0, 0) if self.can_refresh(self.actions.busy()) => {
-                    let result = self.actions.refresh(&self.app.profile, self.app.manual_refresh_target());
-                    self.source_started(result);
+                    match self.app.foreground_refresh() {
+                        Ok(crate::ForegroundRefresh::LocalAccount) => {
+                            let focus = GetFocus();
+                            self.reload_view(None, None, false, |app| app.reload_local_account(true));
+                            // Rebinding a deleted row can hide the focused control.
+                            // Never take focus back from another live control/window.
+                            if focus != 0 && super::IsChild(self.root, focus) != 0 && GetActiveWindow() == self.root {
+                                let now = GetFocus();
+                                let still_offered = GetWindowLongPtrW(focus, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE;
+                                if (now == self.root || now == 0) && still_offered {
+                                    SetFocus(focus);
+                                } else if !still_offered && (now == focus || now == self.root || now == 0) {
+                                    self.focus();
+                                }
+                            }
+                        }
+                        Ok(crate::ForegroundRefresh::Registered) => {
+                            let result = self.actions.refresh(&self.app.profile, self.app.manual_refresh_target());
+                            self.source_started(result);
+                        }
+                        Ok(crate::ForegroundRefresh::Unavailable) => {}
+                        Err(error) => self.error = Some(error),
+                    }
                 }
                 (NEWER | OLDER, 0, 0) => {
                     let older = w as u16 == OLDER;

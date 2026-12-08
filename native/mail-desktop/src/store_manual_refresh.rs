@@ -1,7 +1,53 @@
 //! Capture the open reader's optional Maildir repair target on explicit refresh only.
-use crate::{sync, App};
+use crate::{sync, App, FeedChange, ForegroundRefresh};
+
+pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the intended profile.";
+
+impl super::Store {
+    pub(crate) fn foreground_source(&self) -> super::Result<Option<sync::RefreshSource>> {
+        let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
+        if !pin.next()? { return Ok(None); }
+        unsafe { sync::foreground_source(self.0) }
+    }
+    pub(crate) fn begin_feed_snapshot(&self) -> super::Result<()> {
+        self.prepare(c"BEGIN", &[])?.next().map(|_| ())
+    }
+    pub(crate) fn end_feed_snapshot(&self, publish: bool) -> super::Result<()> {
+        self.prepare(if publish { c"COMMIT" } else { c"ROLLBACK" }, &[])?.next().map(|_| ())
+    }
+    pub(crate) fn check_foreground_file(&self, held: &std::fs::File, path: &std::path::Path) -> super::Result<()> {
+        unsafe { super::check_connection_source(self.0, held, path, true) }
+    }
+}
+
 
 impl App {
+    pub(crate) fn can_foreground_refresh(&self) -> bool { self.refresh_source.is_some() }
+
+    pub(crate) fn foreground_refresh(&self) -> Result<ForegroundRefresh, String> {
+        let Some(published) = &self.refresh_source else { return Ok(ForegroundRefresh::Unavailable); };
+        let store = self.store.as_ref().ok_or(SOURCE_CHANGED)?;
+        let held = self.source_file.as_deref().ok_or(SOURCE_CHANGED)?;
+        store.check_foreground_file(held, &self.profile)?;
+        if store.foreground_source()?.as_ref() != Some(published) { return Err(SOURCE_CHANGED.into()); }
+        store.check_foreground_file(held, &self.profile)?;
+        Ok(match published {
+            sync::RefreshSource::LocalAccount => ForegroundRefresh::LocalAccount,
+            _ => ForegroundRefresh::Registered,
+        })
+    }
+
+    pub(crate) fn reload_local_account(&mut self, compare_rows: bool) -> Result<FeedChange, String> {
+        if self.refresh_source.as_ref() != Some(&sync::RefreshSource::LocalAccount) { return Err(SOURCE_CHANGED.into()); }
+        let held = self.source_file.clone().ok_or(SOURCE_CHANGED)?;
+        self.store.as_ref().ok_or(SOURCE_CHANGED)?.check_foreground_file(&held, &self.profile)?;
+        let store = super::Store::open_local_snapshot(&self.profile, &held)?;
+        let mut next = Self::empty(&self.profile);
+        next.read_mailbox(store, Some(self), &held, true)?;
+        next.source_file = Some(held);
+        Ok(self.install_reload(next, true, compare_rows))
+    }
+
     pub(crate) fn manual_refresh_target(&self) -> Option<sync::ManualMaildirTarget> {
         let key = self.reader_header_key()?;
         self.open_reader_row()?;
@@ -31,6 +77,152 @@ mod tests {
     use super::*;
     use crate::tests::Fixture;
     use std::fs;
+
+    #[test]
+    fn local_refresh_publishes_committed_rows_and_withdrawals_without_syncing() {
+        let f = Fixture::new();
+        f.populate();
+        let mut app = App::open(&f.path());
+        assert!(app.can_foreground_refresh());
+        assert_eq!(app.foreground_refresh().unwrap(), ForegroundRefresh::LocalAccount);
+        app.select_message(10);
+        let old = app.reader_header_key().unwrap();
+        let held = app.source_file.clone().unwrap();
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,date,empty,deleted)
+            VALUES(42,1,'Locally delivered',2100000000,0,0)");
+        let original_db = fs::read(f.path()).unwrap();
+        assert_eq!(app.reload_local_account(true).unwrap(), FeedChange::SameFolder);
+        assert_eq!(fs::read(f.path()).unwrap(), original_db);
+        assert!(std::sync::Arc::ptr_eq(&held, app.source_file.as_ref().unwrap()));
+        assert_eq!(app.messages.iter().map(|row| row.0).collect::<Vec<_>>(), [42,10]);
+        assert_eq!(app.message_id, Some(10));
+        assert_eq!(app.body_text(), "Fixture body.");
+        assert_ne!(app.reader_header_key(), Some(old));
+
+        f.exec(c"UPDATE messages SET deleted=1 WHERE id IN (10,42)");
+        app.reload_local_account(true).unwrap();
+        assert_eq!(app.folder_id,Some(1));
+        assert!(app.message_id.is_none() && app.messages.is_empty());
+        assert_eq!(app.status, crate::AppStatus::EmptyMessages);
+        f.exec(c"UPDATE folders SET visible=0");
+        app.reload_local_account(true).unwrap();
+        assert!(app.folders.is_empty() && app.folder_id.is_none());
+        assert_eq!(app.status, crate::AppStatus::EmptyFolders);
+        assert!(app.can_foreground_refresh()); // A valid empty account can receive local mail.
+    }
+
+    #[test]
+    fn only_the_selected_visible_empty_remote_folder_can_be_never_synced() {
+        use crate::AppStatus::{EmptyFolders, EmptyMessages, FolderNotSynced};
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE folders ADD COLUMN local_only; ALTER TABLE folders ADD COLUMN last_updated;
+            UPDATE folders SET name='Equal',local_only=NULL,last_updated=NULL;
+            INSERT INTO folders(id,name,visible,local_only,last_updated) VALUES
+            (3,'Equal',1,1,0),(4,'Equal',1,0,19),(5,'Equal',1,2,NULL),
+            (6,'Equal',1,0,'0'),(7,'Equal',1,0.0,NULL),(8,'Equal',1,X'00',0),(9,'Equal',1,0,0)");
+        let mut app = App::open(&f.path());
+        assert_eq!(app.messages[0].0,10); // A visible message wins even if the remote folder was never checked.
+        assert!(app.status.is_empty());
+        for (id, expected) in [(2,FolderNotSynced),(3,EmptyMessages),(4,EmptyMessages),(5,EmptyMessages),
+            (6,EmptyMessages),(7,EmptyMessages),(8,EmptyMessages),(9,FolderNotSynced)] {
+            assert!(app.select_folder(id));
+            assert_eq!(app.status, expected);
+        }
+        // An external check changes only the folder, not its stable ID/label or the empty feed.
+        f.exec(c"UPDATE folders SET last_updated=100 WHERE id=2; UPDATE folders SET last_updated=NULL WHERE id=4");
+        assert!(app.select_folder(2));
+        assert_eq!(app.status,EmptyMessages);
+        assert!(app.select_folder(4));
+        assert_eq!(app.status,FolderNotSynced);
+        f.exec(c"UPDATE folders SET local_only=1 WHERE id=4");
+        app.reload_local_account(true).unwrap();
+        assert_eq!(app.status,EmptyMessages);
+        f.exec(c"UPDATE folders SET visible=0");
+        app.reload_local_account(true).unwrap();
+        assert_eq!(app.status,EmptyFolders);
+    }
+
+    #[test]
+    fn no_local_dispatch_or_replacement_publication_for_missing_rejected_or_withdrawn_store() {
+        let blank = Fixture::new();
+        for create in [false, true] {
+            if create { blank.exec(c"CREATE TABLE unrelated(id)"); }
+            let mut app = App::open(&blank.path());
+            assert!(!app.can_foreground_refresh());
+            assert_eq!(app.foreground_refresh().unwrap(), ForegroundRefresh::Unavailable);
+            assert!(app.reload_local_account(true).is_err());
+        }
+
+        let f = Fixture::new();
+        let other = Fixture::new();
+        f.populate(); other.populate();
+        other.exec(c"UPDATE messages SET subject='Other identity'");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let selected = app.reader_header_key().unwrap();
+        // An actual storage read failure cannot clear the retained publication either.
+        let writer = sync::sqlite::Db::open(&f.path()).unwrap();
+        writer.exec(c"BEGIN EXCLUSIVE").unwrap();
+        assert!(app.reload_local_account(true).is_err());
+        assert_eq!(app.reader_header_key(),Some(selected));
+        assert_eq!(app.messages[0].1,"Fixture subject");
+        writer.exec(c"ROLLBACK").unwrap();
+        drop(writer);
+        let saved = f.path().with_file_name("original");
+        fs::rename(f.path(), &saved).unwrap();
+        fs::rename(other.path(), f.path()).unwrap();
+        assert!(app.foreground_refresh().is_err());
+        assert!(app.reload_local_account(true).is_err());
+        assert_eq!(app.messages[0].1,"Fixture subject");
+        assert_eq!(app.reader_header_key(),Some(selected));
+        fs::rename(f.path(), other.path()).unwrap();
+        fs::rename(saved,f.path()).unwrap();
+        f.exec(c"ALTER TABLE messages RENAME TO replaced_messages;
+            CREATE VIEW messages AS SELECT * FROM replaced_messages");
+        assert!(app.foreground_refresh().is_err());
+        assert!(app.reload_local_account(true).is_err());
+        assert_eq!(app.reader_header_key(),Some(selected));
+        assert!(app.store.as_ref().unwrap().check_page_version().is_err()); // Old publication was not advanced.
+        assert!(!App::open(&f.path()).can_foreground_refresh());
+        f.exec(c"DROP VIEW messages; ALTER TABLE replaced_messages RENAME TO messages");
+        assert!(app.reload_local_account(true).is_ok());
+    }
+
+    #[test]
+    fn a_local_publication_never_prepares_a_newly_registered_v1_profile() {
+        let f = Fixture::new();
+        f.populate();
+        let mut app = App::open(&f.path());
+        // A version/owner change cannot turn a local click into a schema upgrade.
+        f.exec(c"PRAGMA application_id=0x534d444d; PRAGMA user_version=1");
+        let before = fs::read(f.path()).unwrap();
+        assert!(app.foreground_refresh().is_err());
+        assert!(app.reload_local_account(true).is_err());
+        assert_eq!(fs::read(f.path()).unwrap(),before);
+        assert_eq!(app.messages[0].1,"Fixture subject");
+    }
+
+    #[test]
+    fn registration_keeps_its_source_not_just_its_kind_or_folder_id() {
+        let (f, mut maildir, _, _) = opened_maildir();
+        assert_eq!(maildir.foreground_refresh().unwrap(), ForegroundRefresh::Registered);
+        assert!(maildir.reload_local_account(true).is_err());
+        f.exec(c"DELETE FROM mirror");
+        assert!(maildir.foreground_refresh().is_err());
+
+        let f = Fixture::new();
+        sync::configure_imap(&f.path(),"example.invalid",993,"one","Sent").unwrap();
+        let mut imap = App::open(&f.path());
+        assert_eq!(imap.foreground_refresh().unwrap(), ForegroundRefresh::Registered);
+        assert!(imap.reload_local_account(true).is_err());
+        f.exec(c"UPDATE remote SET mailbox='Other'");
+        assert!(imap.foreground_refresh().is_err());
+        imap.reload();
+        assert_eq!(imap.foreground_refresh().unwrap(), ForegroundRefresh::Registered);
+        f.exec(c"UPDATE remote SET instance=instance+1");
+        assert!(imap.foreground_refresh().is_err());
+    }
 
     fn opened_maildir() -> (Fixture, App, i64, i64) {
         let fixture = Fixture::new();

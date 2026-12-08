@@ -71,6 +71,15 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
     registration_row(db, version_id, selected_reader)
 }
 
+pub(super) fn foreground_registration(db: &Db) -> Result<Option<PathBuf>, String> {
+    let version = schema::version(db)?;
+    if !schema::owns_foreground_schema(db, version)? || (version >= 3 && !super::author_store::matches_table(db)?) {
+        return Ok(None);
+    }
+    Ok(registration_row(db, version, true)?.map(|r| r.source)
+        .filter(|p| !p.as_os_str().as_encoded_bytes().contains(&0)))
+}
+
 pub(super) fn owns_folder_inbox(db: &Db) -> Result<bool, String> {
     let version = db.prepare(c"PRAGMA user_version")?;
     if !version.row()? || !schema::owns_folder_registration(db, version.integer(0))? { return Ok(false); }

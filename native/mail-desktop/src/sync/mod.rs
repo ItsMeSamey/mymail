@@ -37,6 +37,35 @@ pub(crate) unsafe fn preview_prefix(
     unsafe { sqlite::Db::with_borrowed(handle, |db| db.blob_prefix(table, column, id, limit)) }
 }
 mod store;
+
+/// Admission evidence from the same database as the displayed folder page.
+/// Changes to IMAP flags/UID epochs aren't changes of configured source.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub(crate) enum RefreshSource { LocalAccount, Maildir(PathBuf), Imap(imap_mirror::Mailbox, i64) }
+
+/// The caller owns and pins this read-only Store; no path or provider is opened.
+pub(crate) unsafe fn foreground_source(handle: *mut std::ffi::c_void) -> Result<Option<RefreshSource>, String> {
+    unsafe { sqlite::Db::with_borrowed(handle, |db| {
+        let id = db.prepare(c"PRAGMA application_id")?;
+        if !id.row()? { return Ok(None); }
+        match id.integer(0) {
+            store::APPLICATION_ID => Ok(store::foreground_registration(db)?.map(RefreshSource::Maildir)),
+            imap_mirror::APPLICATION_ID => Ok(imap_mirror::foreground_registration(db)?
+                .map(|(mailbox, instance)| RefreshSource::Imap(mailbox, instance))),
+            // An ordinary Android storage database owns physical folder/message tables,
+            // not a view which could impersonate a configured native mirror.
+            0 => {
+                let q = db.prepare(c"SELECT
+                    (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND name COLLATE NOCASE IN ('folders','messages'))=2
+                    AND (SELECT count(*) FROM pragma_table_info('folders','main') WHERE name COLLATE NOCASE IN ('id','name','server_id','visible'))=4
+                    AND (SELECT count(*) FROM pragma_table_info('messages','main') WHERE name COLLATE NOCASE IN ('id','folder_id','subject','date','empty','deleted'))=6")?;
+                Ok((q.row()? && q.integer(0)==1).then_some(RefreshSource::LocalAccount))
+            }
+            _ => Ok(None),
+        }
+    }) }
+}
+
 pub(crate) use store::{capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {

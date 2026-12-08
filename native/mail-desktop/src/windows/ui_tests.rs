@@ -447,6 +447,74 @@ fn explicit_refresh_repairs_the_open_maildir_notice_not_the_highlighted_row() {
 }
 
 #[test]
+fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"WITH RECURSIVE n(x) AS (VALUES(0) UNION ALL SELECT x+1 FROM n WHERE x<59)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT 40+x,1,'Offline row '||x,0,0,1699999900-x FROM n;");
+    let mut app = App::open(&f.path());
+    app.select_folder(1);
+    unsafe {
+        let w = Window::new(app);
+        let width = (2200 * GetDpiForWindow(w.hwnd).max(96) / 96) as i32;
+        assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        ShowWindow(w.hwnd, SW_SHOW);
+        let feed = w.item(FEED);
+        assert!(w.mail_enabled(REFRESH as u32) && !w.visible(CHOOSE));
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        let reader_key = || w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!((reader_key().folder, reader_key().id), (1, 10));
+        SendMessageW(feed, LB_SETCURSEL, 6, 0); // browsed row differs from the open reader
+        SendMessageW(feed, LB_SETTOPINDEX, 3, 0);
+        SetFocus(feed);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 3);
+        let count = SendMessageW(feed, 0x18b, 0, 0);
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            VALUES(5000,1,'New arrival in this account',0,0,1800000000);
+            UPDATE message_parts SET data=CAST('Refreshed offline body.' AS BLOB) WHERE id=20;");
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        // This change is visible before pumping any worker completion.
+        assert_eq!(SendMessageW(feed, 0x18b, 0, 0), count + 1);
+        assert!(w.mail_enabled(REFRESH as u32) && !w.visible(CHOOSE));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 7);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 4);
+        w.await_body("Refreshed offline body.");
+        assert_eq!((reader_key().folder, reader_key().id), (1, 10));
+        assert_eq!(w.text(SUBJECT), "Fixture subject");
+        assert_eq!(GetFocus(), feed);
+
+        // Withdraw the registration identity without renaming a SQLite file
+        // that the Windows VFS may deny sharing for deletion. The same rows
+        // now belong to a foreign application, not the presented account.
+        let original = reader_key();
+        f.exec(c"PRAGMA application_id=12345;
+            UPDATE messages SET subject='Foreign subject' WHERE id=10;
+            UPDATE message_parts SET data=CAST('Foreign body.' AS BLOB) WHERE id=20;");
+        assert!(w.mail_enabled(REFRESH as u32)); // still the previously published view
+        let error = {
+            // Inspect the same WM_COMMAND handler before the owner displays
+            // its native modal, as finish_source does for worker rejections.
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            assert_eq!(view.message(WM_COMMAND, REFRESH, 0, w.slot.palette.get()), Some(0));
+            view.take_error()
+        };
+        assert_eq!(error.as_deref(), Some("The mailbox source changed. Reopen the intended profile."));
+        assert_eq!(reader_key(), original);
+        assert_eq!(w.text(SUBJECT), "Fixture subject");
+        assert!(w.text(READER).contains("Refreshed offline body."));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 7);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 4);
+        assert!(w.mail_enabled(REFRESH as u32) && !w.visible(CHOOSE));
+        assert_eq!(GetFocus(), feed);
+    }
+}
+
+#[test]
 fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner_close() {
     let fixture = Fixture::new();
     let profile = fixture.path();
@@ -1350,7 +1418,7 @@ fn empty_status_relabels_the_published_state_without_adopting_new_rows_or_rewrit
             // Distinguishable injected captions verify both presentation slots;
             // a literal Notice equal to the English resource must stay literal.
             let mut labels = Catalogs::resolve(&["he"]);
-            labels.empty = crate::catalog::EmptyLabels { folders: "folder fixture", messages: "message fixture" };
+            labels.empty = crate::catalog::EmptyLabels { folders: "folder fixture", messages: "message fixture", ..labels.empty };
             relabel(labels);
             assert_eq!(w.text(STATUS), marked);
             assert_eq!(SendMessageW(w.item(FEED), 0x018b, 0, 0), 0);

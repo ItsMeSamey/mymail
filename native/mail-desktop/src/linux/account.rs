@@ -92,16 +92,16 @@ impl Controls {
         gtk_widget_set_sensitive(self.refresh, i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
     }
 
-    pub(super) unsafe fn bind_refresh(&self, missing: bool, pending: bool) {
-        let action = if missing { RefreshAction::Hidden } else if pending { RefreshAction::Retry } else { RefreshAction::Sync };
+    pub(super) unsafe fn bind_refresh(&self, available: bool, pending: bool) {
+        let action = if !available { RefreshAction::Hidden } else if pending { RefreshAction::Retry } else { RefreshAction::Sync };
         if self.refresh_action.replace(action) == action { return; }
-        if missing && gtk_window_get_focus(self.root) == self.refresh {
+        if !available && gtk_window_get_focus(self.root) == self.refresh {
             gtk_widget_grab_focus(self.choose);
         }
-        if !missing { self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow }); }
-        gtk_widget_set_can_focus(self.refresh, i32::from(!missing));
-        gtk_widget_set_sensitive(self.refresh, i32::from(!missing && !self.busy.get()));
-        gtk_widget_set_visible(self.refresh, i32::from(!missing));
+        if available { self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow }); }
+        gtk_widget_set_can_focus(self.refresh, i32::from(available));
+        gtk_widget_set_sensitive(self.refresh, i32::from(available && !self.busy.get()));
+        gtk_widget_set_visible(self.refresh, i32::from(available));
     }
 
     unsafe fn label_refresh(&self, action: PaneLabel) {
@@ -329,7 +329,27 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
                 };
                 Request::Retry(target)
             }
-            RefreshAction::Sync => Request::Sync(s.app.borrow().manual_refresh_target()),
+            RefreshAction::Sync => {
+                let route = s.app.borrow().foreground_refresh();
+                match route {
+                    Ok(crate::ForegroundRefresh::Unavailable) => return,
+                    Ok(crate::ForegroundRefresh::LocalAccount) => {
+                        // Read the already presented account. Never turn this
+                        // into a request to a path-only worker on failure.
+                        let focus = super::refresh_focus::RowFocus::capture(s, s.account.root);
+                        s.account.begin(true);
+                        let result = s.refresh_using(|a| a.reload_local_account(true));
+                        s.account.finish();
+                        match result {
+                            Ok(change) => if let Some(focus) = focus { focus.restore(s, s.account.refresh, change); },
+                            Err(error) => s.set_notice(&error),
+                        }
+                        return;
+                    }
+                    Ok(crate::ForegroundRefresh::Registered) => Request::Sync(s.app.borrow().manual_refresh_target()),
+                    Err(error) => { s.set_notice(&error); return; }
+                }
+            }
         }
     };
     let db = s.app.borrow().profile.clone();

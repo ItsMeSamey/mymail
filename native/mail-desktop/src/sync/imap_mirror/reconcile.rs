@@ -36,7 +36,7 @@ pub(super) fn v2_catalog() -> (&'static std::ffi::CStr, &'static std::ffi::CStr)
     (V2, feed::COMMON)
 }
 
-pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
+pub(super) fn verify_v1(db: &Db) -> Result<(), String> {
     // initialize_view replaces the old messages view. Verify the original
     // projections while they still exist, before issuing even the v2 DDL.
     const FOREIGN: &str = "Unrecognized v1 IMAP mirror layout.";
@@ -48,6 +48,11 @@ pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
     ] {
         if !super::repair::canonical(db, super::SCHEMA, name, prefix)? { return Err(FOREIGN.into()); }
     }
+    Ok(())
+}
+
+pub(super) fn upgrade_v2(db: &Db) -> Result<(), String> {
+    verify_v1(db)?;
     read(db)?;
     db.exec(V2)?;
     feed::initialize_view(db)

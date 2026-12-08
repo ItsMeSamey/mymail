@@ -9,7 +9,7 @@ mod stock {
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
-    ComposeTitle, ReplyTitle, ComposeMessageTo,
+    ComposeTitle, ReplyTitle, ComposeMessageTo, FolderNotSynced,
 }
 
 impl StockLabel {
@@ -35,11 +35,15 @@ impl FolderNames {
 pub(crate) struct EmptyLabels {
     pub(crate) folders: &'static str,
     pub(crate) messages: &'static str,
+    pub(crate) not_synced: &'static str,
 }
 
 impl EmptyLabels {
     pub(crate) fn from_ids(ids: &[&str]) -> Self {
-        Self { folders: StockLabel::EmptyFolders.label(ids), messages: StockLabel::EmptyMessages.label(ids) }
+        Self {
+            folders: StockLabel::EmptyFolders.label(ids), messages: StockLabel::EmptyMessages.label(ids),
+            not_synced: StockLabel::FolderNotSynced.label(ids),
+        }
     }
 }
 
@@ -150,7 +154,7 @@ mod tests {
 
     #[test]
     fn missing_empty_state_translations_use_the_english_resource() {
-        let english = super::EmptyLabels { folders: "No folders", messages: "No messages" };
+        let english = super::EmptyLabels { folders: "No folders", messages: "No messages", not_synced: "Not synced yet" };
         for ids in [&["x-test-missing"][..], &["x-test-missing", "en"], &["en", "fr"], &[]] {
             assert_eq!(super::EmptyLabels::from_ids(ids), english);
         }

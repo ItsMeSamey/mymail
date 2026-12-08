@@ -101,6 +101,14 @@ pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, St
         && q.row()? && q.key_order(0, mirror.to_bytes())?.is_eq())
 }
 
+pub(super) fn owns_foreground_schema(db: &Db, version: i64) -> Result<bool, String> {
+    match version {
+        1 => matches_base(db, &V1, false),
+        2 => matches_base(db, &V2, false),
+        _ => owns_current_schema(db, version),
+    }
+}
+
 /// Verify every Maildir-owned object. The caller separately verifies the
 /// shared mail_authors table through the canonical author-store validator.
 pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String> {

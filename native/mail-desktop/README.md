@@ -21,6 +21,8 @@ Launch `email` to open the default local Mail profile. To select an existing per
 email --profile "/path/to/mail.db"
 ```
 
+In an open account database, **Check mail** rereads the local folder and messages without writing to the account or contacting a server. If another file replaces the one you opened, reopen it explicitly. The separate `--sync` command is for registered desktop mirrors.
+
 Run `email --compose` for a new unsent draft, or pass a quoted `mailto:` link on Linux or Windows. For example, `email 'mailto:team@example.invalid?subject=Review'` pre-fills the local editor. To, Cc, Bcc, Subject and Body are editable. A reply opens with the localized Reply title; opening that saved draft later uses the Compose title without discarding its reply target. A valid In-Reply-To is kept when the unsent draft is edited, saved, or reopened. Plain drafts do not upgrade an existing store. Saving a mailto reply target requires version 2; saving a direct reply with References requires version 3. Older desktop versions cannot open a newer draft store. No account database is upgraded. The Linux application menu offers **New Message** and advertises Mail as a handler for mailto links without changing your default application.
 
 On Linux the default database path is `$XDG_DATA_HOME/app.smallthings.email/mail.db`, falling back to `$HOME/.local/share/app.smallthings.email/mail.db`. On Windows the default is `%LOCALAPPDATA%\app.smallthings.email\mail.db`.

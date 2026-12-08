@@ -169,19 +169,32 @@ fn read(db: &Db) -> Result<(Mailbox, Cursor), String> {
     Ok((mailbox, cursor))
 }
 
-/// A single INBOX in the original folder view, backed by its own valid registration.
-pub(super) fn owns_folder_inbox(db: &Db) -> Result<bool, String> {
+// Bound the original decoder's input and require exactly one configured mailbox.
+fn bounded_registration(db: &Db, inbox_only: bool) -> Result<Option<(Mailbox, Cursor)>, String> {
     if !matches!(scalar(db, c"PRAGMA user_version")?, 1..=5)
-        || !repair::canonical(db, SCHEMA, "folders", b"CREATE VIEW folders AS ")?
-        || !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(false); }
-    // Bound the original decoder's input before reading the registration.
-    let q = db.prepare(c"SELECT id=1 AND typeof(mailbox)='text' AND length(CAST(mailbox AS BLOB)) BETWEEN 5 AND 10
-        AND mailbox='INBOX' COLLATE NOCASE
+        || !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(None); }
+    let q = db.prepare(c"SELECT id=1 AND typeof(mailbox)='text' AND length(CAST(mailbox AS BLOB)) BETWEEN 1 AND 8192
+        AND (NOT ? OR mailbox='INBOX' COLLATE NOCASE)
         AND typeof(host)='text' AND length(CAST(host AS BLOB)) BETWEEN 1 AND 506
         AND typeof(account)='text' AND length(CAST(account AS BLOB)) BETWEEN 1 AND 640
         AND typeof(port)='integer' AND typeof(epoch)='integer' AND typeof(active)='integer'
         AND typeof(through_uid)='integer' AND typeof(instance)='integer' FROM main.remote LIMIT 2")?;
-    Ok(q.row()? && q.integer(0) == 1 && !q.row()? && read(db).is_ok())
+    q.bind_int(1,i64::from(inbox_only))?;
+    if !q.row()? || q.integer(0) != 1 || q.row()? { return Ok(None); }
+    read(db).map(Some)
+}
+
+pub(super) fn foreground_registration(db: &Db) -> Result<Option<(Mailbox,i64)>, String> {
+    let Some((mailbox, cursor)) = bounded_registration(db, false)? else { return Ok(None); };
+    let version = scalar(db, c"PRAGMA user_version")?;
+    if version == 1 { reconcile::verify_v1(db)?; } else { repair::verify(db, version)?; }
+    Ok(Some((mailbox, cursor.instance)))
+}
+
+/// A single INBOX in the original folder view, backed by its own valid registration.
+pub(super) fn owns_folder_inbox(db: &Db) -> Result<bool, String> {
+    Ok(repair::canonical(db, SCHEMA, "folders", b"CREATE VIEW folders AS ")?
+        && bounded_registration(db, true)?.is_some())
 }
 
 /// Check this same open database before interpreting app-owned author rows.

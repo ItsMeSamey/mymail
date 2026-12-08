@@ -39,7 +39,7 @@ mod maildir_reply_tests;
 pub(crate) enum FolderChoiceState { Hidden, CurrentOnly, Alternatives }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(crate) enum AppStatus { Notice(String), EmptyFolders, EmptyMessages }
+pub(crate) enum AppStatus { Notice(String), EmptyFolders, EmptyMessages, FolderNotSynced }
 
 impl AppStatus {
     pub(crate) fn text(&self, ids: &[&str]) -> &str {
@@ -51,13 +51,18 @@ impl AppStatus {
             Self::Notice(text) => text,
             Self::EmptyFolders => names.folders,
             Self::EmptyMessages => names.messages,
+            Self::FolderNotSynced => names.not_synced,
         }
     }
     pub(crate) fn is_empty(&self) -> bool { matches!(self, Self::Notice(text) if text.is_empty()) }
     fn clear(&mut self) { *self = Self::Notice(String::new()); }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ForegroundRefresh { Unavailable, LocalAccount, Registered }
+
 pub struct App {
+    refresh_source: Option<sync::RefreshSource>,
     pub profile: PathBuf,
     profile_missing: bool,
     first_scan_source: Option<PathBuf>,
@@ -109,7 +114,11 @@ impl App {
 
     /// A retaining view can compare both publications before the old one is dropped.
     fn reload_comparing_rows(&mut self, compare_rows: bool) -> FeedChange {
-        let (mut updated, same_source) = Self::open_selected(&self.profile, Some(self), store::Store::open);
+        let (updated, same_source) = Self::open_selected(&self.profile, Some(self), store::Store::open);
+        self.install_reload(updated, same_source, compare_rows)
+    }
+
+    fn install_reload(&mut self, mut updated: Self, same_source: bool, compare_rows: bool) -> FeedChange {
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         if same_source && self.folder_id == updated.folder_id {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
@@ -146,18 +155,22 @@ impl App {
 
     pub fn body_text(&self) -> &str { &self.reader.text }
 
-    fn open_selected(path: &Path, previous: Option<&Self>,
-        open_store: impl FnOnce(&Path) -> Result<store::Store, String>,
-    ) -> (Self, bool) {
-        let empty = || Self {
+    fn empty(path: &Path) -> Self {
+        Self {
+            refresh_source: None,
             profile: path.to_owned(), profile_missing: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
             source_file: None, reply: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
-        };
-        let mut app = empty();
+        }
+    }
+
+    fn open_selected(path: &Path, previous: Option<&Self>,
+        open_store: impl FnOnce(&Path) -> Result<store::Store, String>,
+    ) -> (Self, bool) {
+        let mut app = Self::empty(path);
         if let Err(error) = path.metadata() {
             app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
             app.status = AppStatus::Notice(if app.profile_missing {
@@ -172,45 +185,69 @@ impl App {
             app.status = AppStatus::Notice("Unable to access the account database.".into());
             return (app, false);
         };
-        match open_store(path).and_then(|store| Ok((store.folder_list()?, store))) {
-            Ok(((folders, limited), store)) => {
-                let previous = previous.filter(|old| old.source_file.as_deref()
-                    .is_some_and(|f| draft::same_open_file(f, &source_file).unwrap_or(false)));
-                let folder = previous.and_then(|old| old.folder_id);
-                app.folder_limit = limited;
-                app.store = Some(store);
-                app.folders = folders;
-                let first = folder.and_then(|id| app.folders.iter().find(|row| row.id == id))
-                    .or_else(|| app.folders.first());
-                if let Some(id) = first.map(|row| row.id) {
-                    app.folder_id = Some(id);
-                    let same_folder = previous.filter(|old| old.folder_id == Some(id));
-                    let page = same_folder.map_or(store::PageRequest::Newest, |old| old.page);
-                    if app.load_page(id, page) && !app.messages.is_empty() {
-                        if let Some(open) = same_folder.and_then(|old| old.message_id)
-                            .filter(|&open| !app.messages.iter().any(|row| row.0 == open)) {
-                            match app.store.as_ref().unwrap().page_at_message(id, open) {
-                                Ok(Some((request, page))) => {
-                                    app.install_page(id, request, page);
-                                    app.verify_page_on_delivery = true;
-                                }
-                                Ok(None) => {}
-                                Err(error) => app.set_notice(error),
-                            }
-                        }
-                    }
-                } else {
-                    app.status = AppStatus::EmptyFolders;
-                }
-                // Publish the folders and page only after verifying their open connection.
-                if let Err(status) = app.store.as_ref().unwrap().check_source(&source_file, path) {
-                    return (Self { status: AppStatus::Notice(status), ..empty() }, false);
-                }
-                app.source_file = Some(std::sync::Arc::new(source_file));
-                (app, previous.is_some())
+        let held = std::sync::Arc::new(source_file);
+        let previous = previous.filter(|old| old.source_file.as_deref()
+            .is_some_and(|f| draft::same_open_file(f, held.as_ref()).unwrap_or(false)));
+        let result = open_store(path).and_then(|store| app.read_mailbox(store, previous, &held, false));
+        if let Err(error) = result { app.set_notice(error); }
+        if let Some(store) = &app.store {
+            if let Err(error) = store.check_source(&held, path) {
+                return (Self { status: AppStatus::Notice(error), ..Self::empty(path) }, false);
             }
-            Err(error) => { app.status = AppStatus::Notice(error); (app, false) }
+            app.source_file = Some(held);
         }
+        let same_source = app.store.is_some() && previous.is_some();
+        (app, same_source)
+    }
+
+    /// Stage the folder list, feed and source admission on one read snapshot.
+    fn read_mailbox(&mut self, store: store::Store, previous: Option<&Self>,
+        held: &std::fs::File, local_only: bool) -> Result<(), String> {
+        if !local_only { store.begin_feed_snapshot()?; }
+        let origin = if local_only { store.foreground_source()? } else { store.foreground_source().ok().flatten() };
+        if local_only && origin != Some(sync::RefreshSource::LocalAccount) {
+            return Err(store::SOURCE_CHANGED.into());
+        }
+        let version = store.data_version()?;
+        let (folders, limited) = store.folder_list()?;
+        self.folder_limit = limited;
+        self.folders = folders;
+        self.store = Some(store);
+        let page = self.read_selected_page(previous);
+        let store = self.store.as_ref().unwrap();
+        store.end_feed_snapshot(page.is_ok())?;
+        page?;
+        if local_only {
+            if store.data_version()? != version { return Err("The mailbox changed during refresh. Try again.".into()); }
+            store.check_foreground_file(held, &self.profile)?;
+        }
+        self.refresh_source = origin;
+        Ok(())
+    }
+
+    fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {
+        let first = previous.and_then(|old| old.folder_id).and_then(|id| self.folders.iter().find(|row| row.id == id))
+            .or_else(|| self.folders.first());
+        let Some(id) = first.map(|row| row.id) else {
+            self.status = AppStatus::EmptyFolders;
+            return Ok(());
+        };
+        self.folder_id = Some(id);
+        let same_folder = previous.filter(|old| old.folder_id == Some(id));
+        let request = same_folder.map_or(store::PageRequest::Newest, |old| old.page);
+        if !self.load_page(id, request) {
+            return Err(self.status.text(&[]).to_owned());
+        }
+        if !self.messages.is_empty() {
+            if let Some(open) = same_folder.and_then(|old| old.message_id)
+                .filter(|&open| !self.messages.iter().any(|row| row.0 == open)) {
+                if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open)? {
+                    self.install_page(id, request, page);
+                    self.verify_page_on_delivery = true;
+                }
+            }
+        }
+        Ok(())
     }
 
     pub(crate) fn folder_choice_state(&self) -> FolderChoiceState {
@@ -275,7 +312,9 @@ impl App {
         self.older = page.older;
         self.newer = page.newer;
         self.first_scan_source = page.first_scan_source;
-        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() { AppStatus::EmptyMessages }
+        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() {
+            if page.never_synced { AppStatus::FolderNotSynced } else { AppStatus::EmptyMessages }
+        }
             else if self.folder_limit { AppStatus::Notice("Showing the first 2,048 folders.".into()) }
             else { AppStatus::Notice(String::new()) };
         self.messages = page.rows;
@@ -345,7 +384,7 @@ impl App {
         }
         // A successful read can wait in the native event queue across a profile replacement.
         if result.scene.is_ok() && !self.source_file.as_deref().is_some_and(|file| draft::reader_still_at(file, &self.profile).unwrap_or(false)) {
-            result.scene = Err("The account database changed. Refresh to reopen it.".into());
+            result.scene = Err(store::ACCOUNT_FILE_CHANGED.into());
             result.reply = None;
         }
         self.retained_prior_body = false;

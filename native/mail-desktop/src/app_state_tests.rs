@@ -415,7 +415,12 @@ fn only_published_empty_states_translate_and_primary_errors_stay_verbatim() {
     let empty_folders = StockLabel::EmptyFolders.label(&[]);
     // A real locale can share the English fallback. Distinct probe labels
     // distinguish a typed empty state from a verbatim notice with those bytes.
-    let probe = EmptyLabels { folders: "[folders]", messages: "[messages]" };
+    let probe = EmptyLabels { folders: "[folders]", messages: "[messages]", not_synced: "[not synced]" };
+    let not_synced = AppStatus::FolderNotSynced;
+    assert_eq!(not_synced.text(lang), StockLabel::FolderNotSynced.label(lang));
+    assert_eq!(not_synced.localized(&probe), probe.not_synced);
+    let literal = StockLabel::FolderNotSynced.label(&[]);
+    assert_eq!(AppStatus::Notice(literal.into()).localized(&probe), literal);
     // Store admission failed before it could publish either folders or messages.
     let (mut app, _) = App::open_selected(&f.path(), None, |_| Err(empty_folders.into()));
     assert_eq!(app.status, AppStatus::Notice(empty_folders.into()));

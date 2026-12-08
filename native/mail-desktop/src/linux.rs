@@ -233,15 +233,19 @@ impl Window {
         inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now());
     }
     unsafe fn refresh_loaded(&self) -> crate::FeedChange {
-        self.inline_cids.retire();
-        self.async_reader.cancel();
+        self.refresh_using(|a| Ok::<_, std::convert::Infallible>(a.reload_comparing_rows(true))).unwrap()
+    }
+    unsafe fn refresh_using<E>(&self, reload: impl FnOnce(&mut App) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
         let selected = gtk_list_box_get_selected_row(self.feed);
         let highlighted = if selected.is_null() { None } else {
             usize::try_from(gtk_list_box_row_get_index(selected)).ok()
                 .and_then(|i| self.app.borrow().messages.get(i).map(|row| row.0))
         };
         let was_missing = self.app.borrow().profile_missing;
-        let change = self.app.borrow_mut().reload_comparing_rows(true);
+        let change = reload(&mut self.app.borrow_mut())?;
+        // A rejected bound reload must not retire the reader on the old screen.
+        self.inline_cids.retire();
+        self.async_reader.cancel();
         let missing = self.app.borrow().profile_missing;
         if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
         let still_selected = self.app.borrow().message_id;
@@ -257,7 +261,7 @@ impl Window {
                 self.publish(highlighted.filter(|_| change.keeps_folder()));
             }
         }
-        change
+        Ok(change)
     }
     unsafe fn publish(&self, highlight: Option<i64>) {
         unsafe {
@@ -362,11 +366,11 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
-            let (missing, pending) = {
+            let (available, pending) = {
                 let a = self.app.borrow();
-                (a.profile_missing, a.maildir_first_scan_pending())
+                (a.can_foreground_refresh(), a.maildir_first_scan_pending())
             };
-            self.account.bind_refresh(missing, pending);
+            self.account.bind_refresh(available, pending);
             {
                 let a = self.app.borrow();
                 self.pager.update(a.has_newer(), a.has_older());

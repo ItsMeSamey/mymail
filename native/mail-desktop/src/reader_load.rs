@@ -153,7 +153,7 @@ impl Opened {
         // Discard the whole result if the source changed during the read.
         if !opened.current(path) {
             *slot = None;
-            return Err("The account database changed. Refresh to reopen it.".into());
+            return Err(crate::store::ACCOUNT_FILE_CHANGED.into());
         }
         result
     }
@@ -311,7 +311,7 @@ mod tests {
         assert!(queued.reply.is_some());
         assert!(app.finish_reader(queued));
         assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
-        assert_eq!(app.status, crate::AppStatus::Notice("The account database changed. Refresh to reopen it.".into()));
+        assert_eq!(app.status, crate::AppStatus::Notice("The account database changed. Reopen the intended profile.".into()));
         app.reload();
         let second = app.begin_reader(10).unwrap();
         assert_eq!((first.folder, first.id), (second.folder, second.id));
