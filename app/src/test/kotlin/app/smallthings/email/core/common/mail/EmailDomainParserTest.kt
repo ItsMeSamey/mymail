@@ -83,6 +83,6 @@ class EmailDomainParserTest {
     }
 
     private fun parseEmailDomain(domain: String): EmailDomain {
-        return EmailDomainParser(domain).parseDomain()
+        return EmailDomain.parse(domain)
     }
 }

@@ -2,6 +2,14 @@ package app.smallthings.email.core.common.mail
 
 import app.smallthings.email.core.common.net.Domain
 
+// See RFC 1035, 2.3.4.
+// For the string representation used in emails (labels separated by dots, no final dot allowed), we end up with a
+// maximum of 253 characters.
+internal const val MAXIMUM_DOMAIN_LENGTH = 253
+
+// See RFC 1035, 2.3.4.
+internal const val MAXIMUM_DNS_LABEL_LENGTH = 63
+
 /**
  * The domain part of an email address.
  *
@@ -43,7 +51,8 @@ class EmailDomain internal constructor(val value: String) {
          * @throws EmailAddressParserException in case of an error.
          */
         fun parse(domain: String): EmailDomain {
-            return EmailDomainParser(domain).parseDomain()
+            MailboxNative.checkDomain(domain)
+            return EmailDomain(domain)
         }
     }
 }

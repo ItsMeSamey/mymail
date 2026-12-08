@@ -78,7 +78,7 @@ class EmailAddress internal constructor(
 
     companion object {
         fun parse(address: String, config: EmailAddressParserConfig = EmailAddressParserConfig.RELAXED): EmailAddress {
-            return EmailAddressParser(address, config).parse()
+            return MailboxNative.parse(address, config.nativeFlags)
         }
     }
 }

@@ -316,6 +316,6 @@ class EmailAddressParserTest {
             isLocalPartRequiringQuotedStringAllowed,
             isEmptyLocalPartAllowed,
         )
-        return EmailAddressParser(address, config).parse()
+        return EmailAddress.parse(address, config)
     }
 }
