@@ -12,7 +12,6 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.savedstate.SavedStateRegistryOwner
 import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavHost
-import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupRoute
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsScreen
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsViewModel
 import app.smallthings.email.compat.feature.onboarding.welcome.ui.WelcomeScreen
@@ -32,7 +31,7 @@ private const val SAVED_STATE_KEY = "email.onboarding"
 fun OnboardingNavHost(
     context: Context,
     lifecycleOwner: LifecycleOwner,
-    onFinish: (OnboardingRoute) -> Unit,
+    onFinish: (String?) -> Unit,
     onBack: () -> Unit,
 ): View {
     val activity = context.findActivity()
@@ -68,13 +67,9 @@ fun OnboardingNavHost(
             context = scope.context,
             lifecycleOwner = scope.lifecycleOwner,
             onBack = back,
-            onFinish = { route ->
-                when (route) {
-                    is AccountSetupRoute.AccountSetup -> {
-                        accountUuid = route.accountId
-                        permissions()
-                    }
-                }
+            onFinish = { accountId ->
+                accountUuid = accountId
+                permissions()
             },
         )
     }
@@ -91,7 +86,7 @@ fun OnboardingNavHost(
             lifecycleOwner = scope.lifecycleOwner,
             viewModel = ViewModelProvider(scope.viewModelStoreOwner, factory)[PermissionsViewModel::class.java],
             brandNameProvider = koin.get<BrandNameProvider>(),
-            onNext = { onFinish(OnboardingRoute.Onboarding(accountUuid)) },
+            onNext = { onFinish(accountUuid) },
         )
     }
     host = NativeNavigationHost(

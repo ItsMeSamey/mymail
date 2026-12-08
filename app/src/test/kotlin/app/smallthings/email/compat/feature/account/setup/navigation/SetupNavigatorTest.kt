@@ -9,7 +9,7 @@ class SetupNavigatorTest {
     // records only its push / retain-through-anchor / pop contract.
     private class Stack(val entries: MutableList<String> = mutableListOf()) {
         var exits = 0
-        var finished: AccountSetupRoute? = null
+        var finished: String? = null
 
         fun navigator(automatic: Boolean, specialFolders: Boolean) = SetupNavigator(
             automatic, specialFolders,
@@ -67,7 +67,7 @@ class SetupNavigatorTest {
         next.dispatch(SetupEvent.SyncAccepted)
         assertEquals("create-account", restored.entries.last())
         next.dispatch(SetupEvent.AccountCreated, "synthetic-id")
-        assertEquals(AccountSetupRoute.AccountSetup("synthetic-id"), restored.finished)
+        assertEquals("synthetic-id", restored.finished)
         assertEquals(0, restored.exits)
     }
 

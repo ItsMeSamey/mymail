@@ -27,7 +27,7 @@ sealed class FeatureLauncherTarget(
     )
 
     data object AccountSetup : FeatureLauncherTarget(
-        deepLinkUri = AccountSetupRoute.AccountSetup().route().toUri(),
+        deepLinkUri = AccountSetupRoute.AccountSetup.BASE_PATH.toUri(),
     )
 
     data class AccountSettings(val accountId: AccountId) : FeatureLauncherTarget(
@@ -67,7 +67,7 @@ sealed class FeatureLauncherTarget(
     )
 
     data object Onboarding : FeatureLauncherTarget(
-        deepLinkUri = OnboardingRoute.Onboarding().route().toUri(),
+        deepLinkUri = OnboardingRoute.Onboarding.BASE_PATH.toUri(),
         flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK,
     )
 

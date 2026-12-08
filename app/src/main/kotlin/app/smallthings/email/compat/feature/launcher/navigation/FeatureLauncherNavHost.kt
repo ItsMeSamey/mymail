@@ -4,12 +4,12 @@ import android.content.Context
 import android.os.Bundle
 import androidx.fragment.app.FragmentActivity
 import app.smallthings.email.compat.feature.account.edit.navigation.AccountEditNavigation
-import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavigation
+import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavHost
 import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupRoute
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountManageIdentitiesLauncher
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountSetupCompositionLauncher
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.MessageListLauncher
-import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingNavigation
+import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingNavHost
 import app.smallthings.email.compat.feature.onboarding.main.navigation.OnboardingRoute
 import app.smallthings.email.core.ui.navigation.NativeNavigationHost
 import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
@@ -34,15 +34,11 @@ fun FeatureLauncherNavHost(
         messages.launch(accountId)
         activity.finish()
     }
-    koin.get<OnboardingNavigation>().registerRoutes(routes, back) { route ->
-        when (route) {
-            is OnboardingRoute.Onboarding -> openMessages(route.accountId)
-        }
+    routes.register(OnboardingRoute.Onboarding.BASE_PATH) { scope ->
+        OnboardingNavHost(scope.context, scope.lifecycleOwner, onFinish = ::openMessages, onBack = back)
     }
-    koin.get<AccountSetupNavigation>().registerRoutes(routes, back) { route ->
-        when (route) {
-            is AccountSetupRoute.AccountSetup -> openMessages(route.accountId)
-        }
+    routes.register(AccountSetupRoute.AccountSetup.BASE_PATH) { scope ->
+        AccountSetupNavHost(scope.context, scope.lifecycleOwner, onBack = back, onFinish = ::openMessages)
     }
     koin.get<AccountEditNavigation>().registerRoutes(routes, back) { activity.finish() }
     koin.get<AccountSettingsNavigation>().registerRoutes(routes, back) { route ->
@@ -68,7 +64,7 @@ fun FeatureLauncherNavHost(
             SecretDebugSettingsRoute.Tab.FeatureFlag -> openMessages(null)
         }
     }
-    val startRoute = activity.intent.data?.toString() ?: OnboardingRoute.Onboarding().route()
+    val startRoute = activity.intent.data?.toString() ?: OnboardingRoute.Onboarding.BASE_PATH
     if (!areLauncherRoutesAvailable(routes, startRoute, restoredState)) return null
 
     host = NativeNavigationHost(

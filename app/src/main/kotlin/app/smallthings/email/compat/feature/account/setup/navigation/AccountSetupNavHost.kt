@@ -60,7 +60,7 @@ internal class SetupNavigator(
     private val navigate: (String, String?) -> Unit,
     private val pop: () -> Boolean,
     private val onBack: () -> Unit,
-    private val onFinish: (AccountSetupRoute) -> Unit,
+    private val onFinish: (String) -> Unit,
 ) {
     fun startRoute(startWithValidation: Boolean): String =
         checkNotNull(setupRoutes[AccountSetupPolicy.action(SetupEvent.Start, startWithValidation, false).destination])
@@ -68,7 +68,7 @@ internal class SetupNavigator(
     fun dispatch(event: SetupEvent, accountId: String? = null) {
         val action = AccountSetupPolicy.action(event, automatic, specialFolders)
         when (action.destination) {
-            SetupAction.FINISH -> onFinish(AccountSetupRoute.AccountSetup(checkNotNull(accountId)))
+            SetupAction.FINISH -> onFinish(checkNotNull(accountId))
             SetupAction.EXIT -> onBack()
             SetupAction.BACK -> if (!pop()) onBack()
             else -> navigate(checkNotNull(setupRoutes[action.destination]), setupRoutes[action.anchor])
@@ -84,7 +84,7 @@ fun AccountSetupNavHost(
     context: Context,
     lifecycleOwner: LifecycleOwner,
     onBack: () -> Unit,
-    onFinish: (AccountSetupRoute) -> Unit,
+    onFinish: (String) -> Unit,
     skipToIncomingValidation: Boolean = false,
 ): View {
     val savedState = (lifecycleOwner as? SavedStateRegistryOwner)?.savedStateRegistry

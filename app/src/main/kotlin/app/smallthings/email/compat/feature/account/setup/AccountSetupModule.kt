@@ -14,8 +14,6 @@ import app.smallthings.email.compat.feature.account.setup.domain.usecase.CreateA
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetAutoDiscovery
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.GetSpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateSpecialFolderOptions
-import app.smallthings.email.compat.feature.account.setup.navigation.AccountSetupNavigation
-import app.smallthings.email.compat.feature.account.setup.navigation.DefaultAccountSetupNavigation
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryContract
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryValidator
 import app.smallthings.email.compat.feature.account.setup.ui.autodiscovery.AccountAutoDiscoveryViewModel
@@ -42,8 +40,6 @@ val featureAccountSetupModule: Module = module {
         featureAccountServerValidationModule,
         featureAccountServerSettingsModule,
     )
-
-    single<AccountSetupNavigation> { DefaultAccountSetupNavigation() }
 
     single<OkHttpClient> {
         OkHttpClient()
