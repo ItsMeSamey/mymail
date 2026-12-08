@@ -92,6 +92,13 @@ class ReaderTextEdgesTest {
         assertThat(edges(html)).isEqualTo(mapOf("a" to "left", "b" to "right", "d" to "right", "short" to "left"))
     }
 
+    @Test fun aNestedRtlTableCanExposeOnlyTheSideItsOuterCellTouches() {
+        val html = """<table width="100%"><tr><td><table dir="rtl" width="100%"><tr>
+            <th id="inner-right">Right</th><th id="inner-left" style="padding-inline-start:12px">Left</th>
+            </tr></table></td><td id="middle" dir="rtl">Middle</td><td id="end">End</td></tr></table>"""
+        assertThat(edges(html)).isEqualTo(mapOf("inner-left" to "left", "end" to "right"))
+    }
+
     @Test fun directBodyTextKeepsTheAuthoredSideOfAnImportantReset() {
         val source = """<html><head></head><body style="padding:0 24px 0 0!important">Hello <b>reader</b></body></html>"""
         val body = Jsoup.parse(processor.processForDisplay(source)).body()

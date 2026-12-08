@@ -205,13 +205,15 @@ internal object ReaderTextEdges {
             if (edges == 0 || depth > 24 || --budget < 0 || el.hasAttr("data-email-reader-prose")) return
             val name = el.normalName()
             if (name !in blocks && name !in containers) return
+            val exposed = if (name == "td" || name == "th") edges and (cellEdges[el] ?: 0) else edges
+            if (exposed == 0) return
             val elementRtl = when (el.attr("dir").lowercase()) {
                 "auto" -> return
                 "ltr" -> false
                 "rtl" -> true
                 else -> rtl
             }
-            val box = Box(edges, elementRtl)
+            val box = Box(exposed, elementRtl)
             if (el.hasAttr("width")) {
                 if (el.attr("width") == "100%") box.fullWidth = true else return
             }
@@ -224,8 +226,6 @@ internal object ReaderTextEdges {
             if (name == "blockquote") box.edges = box.edges and box.authoredMargins
             if (box.edges == 0 || name == "table" && (!box.fullWidth ||
                     listOf("cellspacing", "border").any { el.hasAttr(it) && !zero.matches(el.attr(it)) })) return
-            if (name == "td" || name == "th") box.edges = box.edges and (cellEdges[el] ?: 0)
-            if (box.edges == 0) return
             val children = el.children()
             if (children.size > budget) { budget = -1; return }
             if (name in blocks && children.all { it.normalName() in inline } && isTextRun(el, depth)) {
