@@ -12,6 +12,9 @@ mod store_authors;
 #[path = "store_headers.rs"]
 mod store_headers;
 #[cfg(test)]
+#[path = "store_folder_tests.rs"]
+mod folder_tests;
+#[cfg(test)]
 #[path = "store_page_tests.rs"]
 mod page_tests;
 #[path = "store_reply.rs"]
@@ -259,9 +262,20 @@ impl Store {
     }
 
     pub fn folder_list(&self) -> Result<(Vec<(i64, String)>, bool)> {
-        let mut stmt = self.prepare(c"SELECT id,substr(name,1,512),substr(server_id,1,512)
-            FROM folders WHERE visible=1 ORDER BY (lower(type) IS 'inbox') DESC,
-            (upper(server_id) IS 'INBOX') DESC,2 COLLATE NOCASE,id LIMIT 2049", &[])?;
+        // Android account tables may carry the top-group flag. Desktop mirror views omit it.
+        let mut column = self.prepare(c"SELECT 1 FROM pragma_table_info('folders')
+            WHERE name='top_group' COLLATE NOCASE", &[])?;
+        let top_group = if column.next()? { "(top_group IS 1) DESC," } else { "" };
+        let sql = CString::new(format!("SELECT id,substr(name,1,512),substr(server_id,1,512)
+            FROM folders WHERE visible=1 ORDER BY CASE
+                WHEN lower(type)='inbox' THEN 0
+                WHEN upper(server_id)='INBOX' THEN 1
+                WHEN lower(type)='outbox' THEN 2
+                WHEN lower(type) IN ('drafts','sent','trash','spam','archive') THEN 3
+                ELSE 4 END,
+            (upper(server_id) IS 'INBOX') DESC,{top_group}2 COLLATE NOCASE,id LIMIT 2049"))
+            .expect("static SQL fragments contain no NULs");
+        let mut stmt = self.prepare(&sql, &[])?;
         let mut rows = Vec::new();
         while stmt.next()? {
             if rows.len() == 2048 { return Ok((rows, true)); }
