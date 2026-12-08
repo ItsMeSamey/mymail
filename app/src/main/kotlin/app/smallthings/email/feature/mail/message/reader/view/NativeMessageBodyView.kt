@@ -134,16 +134,16 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         extendedImagesAllowed = allowRemoteImages
         val resolver = ReaderImageResolver(context, cacheKey).also { it.activate() }
         imageResolver = resolver
-        val colors = context.nativeReaderPalette()
-        val dark = config.useDarkMode
         val selected = if (editorRequest == null) projectionFor(html) else null
-        val quoteVariable = "--${context.packageName.replace('.', '-')}__blockquote-default-border-color"
+        val colors = selected?.colors ?: context.nativeReaderPalette()
+        val dark = config.useDarkMode
+        val packageName = context.packageName
         val ticket = previewTicket
         extendedJob = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
                 val document = withContext(Dispatchers.Default) {
                     val themed = selected?.layoutSource() ?: MessageHtmlThemeSlot.project(
-                        html, NativeMessageHtmlTheme.css(colors, quoteVariable),
+                        html, NativeMessageHtmlTheme.css(colors, "--${packageName.replace('.', '-')}__blockquote-default-border-color"),
                     )
                     val defaults = if (themed === html) NativeMessageHtmlTheme.readerCanvas(colors, dark) else ""
                     ExtendedMessageDocument.prepare(themed, defaults, blockedReader = selected != null && !allowRemoteImages) {
