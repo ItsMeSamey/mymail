@@ -27,6 +27,10 @@ unsafe extern "C" {
     fn gtk_window_set_modal(window: Widget, modal: i32);
     fn gtk_window_present(window: Widget);
     fn gtk_window_is_active(window: Widget) -> i32;
+    fn gtk_grab_get_current() -> Widget;
+    fn gtk_accelerator_get_default_mod_mask() -> u32;
+    fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
+    fn gdk_event_get_state(event: Widget, state: *mut u32) -> i32;
     fn gtk_entry_new() -> Widget;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
@@ -438,6 +442,12 @@ impl Editor {
             connect(w, c"focus-out-event", field_left as *const (), data);
         }
         connect(window, c"notify::is-active", activation as *const (), data);
+        // Let focused children, input methods and GTK's window bindings consume keys first.
+        g_signal_connect_data(
+            window, c"key-press-event".as_ptr(),
+            std::mem::transmute::<*const (), unsafe extern "C" fn()>(confirm_key as *const ()),
+            data, None, 1, // G_CONNECT_AFTER
+        );
         connect(window, c"delete-event", editor_close as *const (), data);
         connect(window, c"destroy", destroyed as *const (), data);
         e
@@ -456,6 +466,15 @@ impl Editor {
             gtk_widget_set_visible(widget, i32::from(visible));
         }
         self.controls();
+    }
+
+    unsafe fn cancel_confirmation(&self) {
+        // A confirmed deletion already belongs to the storage worker.
+        if self.session.borrow().is_none() { return; }
+        let origin = if self.leaving.get() { self.abandon } else { self.discard };
+        self.page(Page::Edit);
+        gtk_widget_grab_focus(origin);
+        self.checkpoint();
     }
 
     unsafe fn controls(&self) {
@@ -725,8 +744,28 @@ impl Editor {
     }
 }
 
+unsafe extern "C" fn confirm_key(window: Widget, event: Widget, data: Widget) -> i32 {
+    let e = &*data.cast::<Editor>();
+    if e.screen.get() != Page::Confirm { return 0; }
+    let grab = gtk_grab_get_current();
+    let (mut key, mut state) = (0, 0);
+    if (!grab.is_null() && grab != window)
+        || gdk_event_get_keyval(event, &mut key) == 0 || key != 0xff1b
+        || gdk_event_get_state(event, &mut state) == 0
+        || state & (gtk_accelerator_get_default_mod_mask() | 0x1f00) != 0
+    {
+        return 0;
+    }
+    e.cancel_confirmation();
+    1
+}
+
 unsafe extern "C" fn editor_close(_: Widget, _: Widget, data: Widget) -> i32 {
     let e = &*data.cast::<Editor>();
+    if e.screen.get() == Page::Confirm {
+        e.cancel_confirmation();
+        return 1;
+    }
     e.closing.set(true);
     if e.session.borrow().is_some() {
         e.request(Op::Auto);
@@ -844,11 +883,144 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
         } else {
             e.request(Op::Discard);
         }
-    } else if (page == Page::Confirm && w == e.keep) || (page == Page::Choose && w == e.back) {
+    } else if page == Page::Confirm && w == e.keep {
+        e.cancel_confirmation();
+    } else if page == Page::Choose && w == e.back {
         e.page(Page::Edit);
         gtk_widget_grab_focus(e.inputs[0]);
-        if e.edits.get() != 0 {
-            e.checkpoint();
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
+    use super::reader_back::emit_key;
+    use crate::tests::Fixture;
+    use std::{cell::Ref, env, process::Command, time::{Duration, Instant}};
+    unsafe extern "C" {
+        fn gtk_button_clicked(button: Widget);
+        fn gtk_window_close(window: Widget);
+        fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+    }
+    fn wait_for(ready: impl Fn() -> bool) {
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while !ready() {
+            assert!(Instant::now() < deadline, "draft editor did not finish its transition");
+            if unsafe { g_main_context_iteration(ptr::null_mut(), 0) } == 0 {
+                std::thread::sleep(Duration::from_millis(1));
+            }
         }
     }
+    fn current(host: &Controls) -> Ref<'_, Editor> {
+        Ref::map(host.editor.borrow(), |e| e.as_deref().unwrap())
+    }
+    unsafe fn reopen(host: &Controls) {
+        gtk_button_clicked(host.compose);
+        let e = current(host);
+        gtk_button_clicked(e.browse);
+        wait_for(|| e.screen.get() == Page::Choose);
+        gtk_button_clicked(e.open);
+        wait_for(|| e.screen.get() == Page::Edit);
+    }
+    unsafe extern "C" fn consume_key(_: Widget, _: Widget, data: Widget) -> i32 {
+        i32::from((&*data.cast::<Cell<bool>>()).get())
+    }
+
+    const CHILD: &str = "SMALLTHINGS_DRAFT_CONFIRMATION_TEST_CHILD";
+    let fixture = Fixture::new();
+    if env::var_os(CHILD).is_none() {
+        let module = module_path!().split_once("::").unwrap().1;
+        let name = format!("{module}::cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin");
+        assert!(Command::new(env::current_exe().unwrap()).args(["--exact", "--ignored", &name])
+            .env(CHILD, "1").env("XDG_DATA_HOME", fixture.path().with_file_name("data"))
+            .env("XDG_CONFIG_HOME", fixture.path().with_file_name("config"))
+            .env("XDG_CACHE_HOME", fixture.path().with_file_name("cache"))
+            .env("DBUS_SESSION_BUS_ADDRESS", "unix:path=/dev/null")
+            .env("GSETTINGS_BACKEND", "memory").env("NO_AT_BRIDGE", "1").status().unwrap().success());
+        return;
+    }
+    fixture.populate();
+    let profile = fixture.path();
+    let before = std::fs::read(&profile).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let bar = gtk_box_new(0, 0);
+        gtk_container_add(root, bar);
+        let host = Controls::new(root, bar, &profile);
+        host.connect();
+        gtk_widget_show_all(root);
+        gtk_button_clicked(host.compose);
+        let e = current(&host);
+        gtk_entry_set_text(e.inputs[3], c"Unsent fixture".as_ptr());
+        gtk_button_clicked(e.discard);
+        assert_eq!(gtk_window_get_focus(e.window), e.keep);
+        let consumed = Cell::new(true);
+        connect(e.keep, c"key-press-event", consume_key as *const (), ptr::from_ref(&consumed).cast_mut().cast());
+        emit_key(e.window, 0xff1b, 0);
+        assert!(e.screen.get() == Page::Confirm);
+        consumed.set(false);
+        emit_key(e.window, 0xff1b, 4); // Ctrl+Escape
+        assert!(e.screen.get() == Page::Confirm);
+        emit_key(e.window, 0xff1b, 0);
+        assert!(e.screen.get() == Page::Edit);
+        assert_eq!(gtk_window_get_focus(e.window), e.discard);
+        gtk_button_clicked(e.discard);
+        gtk_button_clicked(e.keep);
+        assert_eq!(gtk_window_get_focus(e.window), e.discard);
+        gtk_button_clicked(e.discard);
+        gtk_window_close(e.window);
+        wait_for(|| e.screen.get() == Page::Edit);
+        assert_eq!(gtk_window_get_focus(e.window), e.discard);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsent fixture");
+        gtk_button_clicked(e.save);
+        wait_for(|| !e.alive.load(Ordering::Acquire));
+        drop(e);
+
+        let db = Drafts::open(&profile).unwrap();
+        let rows = db.list().unwrap();
+        assert_eq!(rows.len(), 1);
+        assert!(!rows[0].autosaved);
+        let id = rows[0].key.id;
+        reopen(&host);
+        let e = current(&host);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsent fixture");
+        gtk_entry_set_text(e.inputs[3], c"Window checkpoint".as_ptr());
+        gtk_window_close(e.window);
+        wait_for(|| !e.alive.load(Ordering::Acquire));
+        drop(e);
+        let mut other = db.resume(id).unwrap();
+        assert!(other.was_autosaved());
+        assert_eq!(other.fields().subject, "Window checkpoint");
+
+        reopen(&host);
+        let e = current(&host);
+        other.set(Field::Subject, "Separately saved".into());
+        db.persist(&mut other, SaveKind::Explicit).unwrap();
+        gtk_entry_set_text(e.inputs[3], c"Unsaved conflict".as_ptr());
+        gtk_button_clicked(e.save);
+        wait_for(|| e.failed.get() == Some(Op::Save));
+        gtk_button_clicked(e.abandon);
+        emit_key(e.window, 0xff1b, 0);
+        assert_eq!(gtk_window_get_focus(e.window), e.abandon);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsaved conflict");
+        gtk_button_clicked(e.abandon);
+        gtk_button_clicked(e.yes);
+        assert!(!e.alive.load(Ordering::Acquire));
+        assert_eq!(db.resume(id).unwrap().fields().subject, "Separately saved");
+        drop(e);
+
+        reopen(&host);
+        let e = current(&host);
+        gtk_button_clicked(e.discard);
+        gtk_button_clicked(e.yes);
+        emit_key(e.window, 0xff1b, 0);
+        assert!(e.screen.get() == Page::Confirm && e.session.borrow().is_none());
+        wait_for(|| !e.alive.load(Ordering::Acquire));
+        assert!(db.list().unwrap().is_empty());
+        drop(e);
+        gtk_widget_destroy(root);
+    }
+    assert_eq!(std::fs::read(&profile).unwrap(), before);
 }
