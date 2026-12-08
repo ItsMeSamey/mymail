@@ -5,7 +5,6 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.ui.WithInteractionMode
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
-import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormValidation
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -52,9 +51,5 @@ interface OutgoingServerSettingsContract {
     sealed interface Effect {
         data object NavigateNext : Effect
         data object NavigateBack : Effect
-    }
-
-    fun interface Validator {
-        fun validate(state: State): ServerFormValidation
     }
 }

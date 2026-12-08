@@ -4,10 +4,11 @@ import app.smallthings.email.compat.feature.account.server.settings.domain.Serve
 import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerSettingsLoadState
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
+import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.State
-import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.Validator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract.ViewModel
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -15,7 +16,6 @@ import app.smallthings.email.legacy.mail.ConnectionSecurity
 open class OutgoingServerSettingsViewModel(
     initialState: State = State(),
     override val mode: InteractionMode,
-    private val validator: Validator,
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
 ) : BaseViewModel<State, Event, Effect>(initialState = initialState, durableEffects = true), ViewModel {
 
@@ -51,7 +51,7 @@ open class OutgoingServerSettingsViewModel(
                 it.copy(clientCertificateAlias = event.clientCertificateAlias)
             }
 
-            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) onNext()
+            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) submitConfig()
 
             Event.OnBackClicked -> onBack()
         }
@@ -61,10 +61,6 @@ open class OutgoingServerSettingsViewModel(
         updateState {
             accountStateRepository.getState().toOutgoingServerSettingsState()
         }
-    }
-
-    private fun onNext() {
-        submitConfig()
     }
 
     private fun updateSecurity(security: ConnectionSecurity) {
@@ -77,7 +73,14 @@ open class OutgoingServerSettingsViewModel(
     }
 
     private fun submitConfig() = with(state.value) {
-        val result = validator.validate(this)
+        val result = ServerFormNative.validate(
+            protocol = ServerProtocol.Smtp,
+            authentication = authenticationType,
+            server = server.value,
+            port = port.value,
+            username = username.value.normalizedServerUsername(originalUsername),
+            password = password.value,
+        )
 
         updateState {
             it.copy(

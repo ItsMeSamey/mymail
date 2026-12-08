@@ -69,7 +69,6 @@ class ModifyIncomingServerSettingsViewModelTest {
                 delay(50)
                 accountState
             },
-            validator = FakeIncomingServerSettingsValidator(),
             accountStateRepository = InMemoryAccountStateRepository(),
             initialState = State(),
         )

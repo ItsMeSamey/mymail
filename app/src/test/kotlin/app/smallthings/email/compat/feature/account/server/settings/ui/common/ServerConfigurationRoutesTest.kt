@@ -15,11 +15,9 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
-import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
-import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsViewModel
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -56,7 +54,7 @@ class ServerConfigurationRoutesTest {
             val activity = controller.get()
             val repo = InMemoryAccountStateRepository()
             val vm = IncomingServerSettingsViewModel(mode = InteractionMode.Create,
-                validator = IncomingServerSettingsValidator(), accountStateRepository = repo)
+                accountStateRepository = repo)
             var advanced = 0
             val form = IncomingServerSettingsScreen(activity, activity, { advanced++ }, {}, vm) as ViewGroup
             activity.setContentView(form)
@@ -94,7 +92,7 @@ class ServerConfigurationRoutesTest {
             val activity = controller.get()
             val repo = InMemoryAccountStateRepository()
             val vm = OutgoingServerSettingsViewModel(mode = InteractionMode.Create,
-                validator = OutgoingServerSettingsValidator(), accountStateRepository = repo)
+                accountStateRepository = repo)
             var advanced = 0
             val form = OutgoingServerSettingsScreen(activity, activity, { advanced++ }, {}, vm) as ViewGroup
             activity.setContentView(form)
@@ -137,7 +135,7 @@ class ServerConfigurationRoutesTest {
         Robolectric.buildActivity(FragmentActivity::class.java).setup().visible().use { controller ->
             val activity = controller.get()
             val vm = IncomingServerSettingsViewModel(mode = InteractionMode.Create,
-                validator = IncomingServerSettingsValidator(), accountStateRepository = InMemoryAccountStateRepository())
+                accountStateRepository = InMemoryAccountStateRepository())
             val form = IncomingServerSettingsScreen(activity, activity, {}, {}, vm, onConnectionInvalid = {}) as ViewGroup
             activity.setContentView(form)
             idle()
@@ -165,7 +163,7 @@ class ServerConfigurationRoutesTest {
             val repo = InMemoryAccountStateRepository()
             var calls = 0
             val vm = object : OutgoingServerSettingsViewModel(mode = InteractionMode.Edit,
-                validator = OutgoingServerSettingsValidator(), accountStateRepository = repo) {
+                accountStateRepository = repo) {
                 override fun loadAccountState() {
                     if (++calls == 1) updateState { it.copy(loadState = ServerSettingsLoadState.Failed) }
                     else super.loadAccountState()
@@ -201,7 +199,7 @@ class ServerConfigurationRoutesTest {
             org.robolectric.RuntimeEnvironment.setFontScale(2f)
             try {
                 val vm = OutgoingServerSettingsViewModel(mode = InteractionMode.Create,
-                    validator = OutgoingServerSettingsValidator(), accountStateRepository = repo)
+                    accountStateRepository = repo)
                 var backs = 0
                 val form = OutgoingServerSettingsScreen(activity, activity, {}, { backs++ }, vm) as ViewGroup
                 form.layoutDirection = View.LAYOUT_DIRECTION_RTL

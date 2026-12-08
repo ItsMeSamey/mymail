@@ -9,17 +9,18 @@ import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOa
 import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.common.domain.entity.toDefaultPort
+import app.smallthings.email.compat.feature.account.common.domain.entity.serverProtocol
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
+import app.smallthings.email.compat.feature.account.server.settings.domain.normalizedServerUsername
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Effect
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Event
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
-import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.Validator
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.ViewModel
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 
 open class IncomingServerSettingsViewModel(
     initialState: State = State(),
     override val mode: InteractionMode,
-    private val validator: Validator,
     private val accountStateRepository: AccountDomainContract.AccountStateRepository,
 ) : BaseViewModel<State, Event, Effect>(initialState = initialState, durableEffects = true), ViewModel {
 
@@ -88,7 +89,7 @@ open class IncomingServerSettingsViewModel(
                 it.copy(imapClientIdOauthRedirectUri = it.imapClientIdOauthRedirectUri.updateValue(event.redirectUri))
             }
 
-            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) onNext()
+            Event.OnNextClicked -> if (state.value.loadState == ServerSettingsLoadState.Ready) submitConfig()
 
             Event.OnBackClicked -> onBack()
         }
@@ -98,10 +99,6 @@ open class IncomingServerSettingsViewModel(
         updateState {
             accountStateRepository.getState().toIncomingServerSettingsState()
         }
-    }
-
-    private fun onNext() {
-        submitConfig()
     }
 
     private fun updateProtocolType(protocolType: IncomingProtocolType) {
@@ -134,7 +131,16 @@ open class IncomingServerSettingsViewModel(
     }
 
     private fun submitConfig() = with(state.value) {
-        val result = validator.validate(this)
+        val result = ServerFormNative.validate(
+            protocol = protocolType.serverProtocol,
+            authentication = authenticationType,
+            server = server.value,
+            port = port.value,
+            username = username.value.normalizedServerUsername(originalUsername),
+            password = password.value,
+            prefix = imapPrefix.value,
+            originalPrefix = originalManualImapPrefix,
+        )
 
         updateState {
             it.copy(

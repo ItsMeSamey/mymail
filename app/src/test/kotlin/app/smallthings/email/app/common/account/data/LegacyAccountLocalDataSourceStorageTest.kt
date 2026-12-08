@@ -7,7 +7,6 @@ import app.smallthings.email.compat.feature.account.edit.domain.usecase.SaveServ
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.modify.ModifyIncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveIncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.edit.ui.server.settings.save.SaveServerSettingsContract
-import app.smallthings.email.compat.feature.account.server.settings.featureAccountServerSettingsModule
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.validation.domain.usecase.ValidateServerSettings
 import app.smallthings.email.legacy.account.AccountServerSettingsUpdater
@@ -58,7 +57,6 @@ import kotlinx.coroutines.test.resetMain
 import kotlinx.coroutines.test.runTest
 import kotlinx.coroutines.test.setMain
 import org.junit.Test
-import org.koin.dsl.koinApplication
 import org.mockito.kotlin.mock
 import org.robolectric.RuntimeEnvironment
 
@@ -229,7 +227,6 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
     @Test
     fun `custom client identity saves and reopens without changing the endpoint`() = runTest {
         val dispatcher = StandardTestDispatcher(testScheduler)
-        val koinApp = koinApplication { modules(featureAccountServerSettingsModule) }
         Dispatchers.setMain(dispatcher)
         try {
             val base = createAccount()
@@ -254,11 +251,9 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
                 backgroundDispatcher = dispatcher,
             )
             val staged = InMemoryAccountStateRepository()
-            val validator = koinApp.koin.get<IncomingServerSettingsContract.Validator>()
             val edit = ModifyIncomingServerSettingsViewModel(
                 accountId = original.id,
                 accountStateLoader = LoadAccountState(AccountStateLoader(accountManager, dispatcher), staged),
-                validator = validator,
                 accountStateRepository = staged,
             )
             val editEffects = mutableListOf<IncomingServerSettingsContract.Effect>()
@@ -325,7 +320,6 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
             val reopened = ModifyIncomingServerSettingsViewModel(
                 accountId = original.id,
                 accountStateLoader = LoadAccountState(AccountStateLoader(reopenedManager, dispatcher), reopenedState),
-                validator = validator,
                 accountStateRepository = reopenedState,
             )
             reopened.event(IncomingServerSettingsContract.Event.LoadAccountState)
@@ -339,7 +333,6 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
             assertThat(reopened.state.value.imapSendClientInfo).isEqualTo(true)
         } finally {
             Dispatchers.resetMain()
-            koinApp.close()
         }
     }
 

@@ -4,11 +4,6 @@ import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormNative
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
-import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract
-import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
-import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
-import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsValidator
-import app.smallthings.email.core.validation.input.StringInputField
 import assertk.assertThat
 import assertk.assertions.isInstanceOf
 import assertk.assertions.prop
@@ -46,27 +41,5 @@ class ValidateUsernameTest {
         assertThat(result).isInstanceOf<Outcome.Failure<ValidationError>>()
             .prop(Outcome.Failure<ValidationError>::error)
             .isInstanceOf<ValidateUsernameError.EmptyUsername>()
-    }
-
-    @Test
-    fun `incoming validates the username that would be saved`() {
-        val validator = IncomingServerSettingsValidator()
-        for (lineBreak in listOf("\r", "\n", "\r\n")) {
-            val pasted = IncomingServerSettingsContract.State(username = StringInputField("one${lineBreak}two"))
-            assertThat(validator.validate(pasted).username).isInstanceOf<Outcome.Failure<ValidationError>>()
-                .prop(Outcome.Failure<ValidationError>::error)
-                .isInstanceOf<ValidateUsernameError.ContainsLineBreak>()
-            val trimmed = pasted.copy(username = StringInputField("${lineBreak}fixture${lineBreak}"))
-            assertThat(validator.validate(trimmed).username).isInstanceOf<Outcome.Success<Unit>>()
-        }
-    }
-
-    @Test
-    fun `SMTP no-auth discards the inactive username`() {
-        val state = OutgoingServerSettingsContract.State(
-            username = StringInputField("one\r\ntwo"),
-            authenticationType = AuthType.NONE,
-        )
-        assertThat(OutgoingServerSettingsValidator().validate(state).username).isInstanceOf<Outcome.Success<Unit>>()
     }
 }

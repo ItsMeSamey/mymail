@@ -6,7 +6,6 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Incomin
 import app.smallthings.email.compat.feature.account.common.domain.entity.toDefaultPort
 import app.smallthings.email.compat.feature.account.common.ui.WithInteractionMode
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
-import app.smallthings.email.compat.feature.account.server.settings.domain.ServerFormValidation
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
 import app.smallthings.email.core.validation.input.NumberInputField
@@ -71,9 +70,5 @@ interface IncomingServerSettingsContract {
     sealed interface Effect {
         data object NavigateNext : Effect
         data object NavigateBack : Effect
-    }
-
-    fun interface Validator {
-        fun validate(state: State): ServerFormValidation
     }
 }

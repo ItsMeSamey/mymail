@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.account.server.settings.ui.outgoing
 
 import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateServerError
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePortError
 import app.smallthings.email.compat.feature.account.server.settings.domain.ValidateUsernameError
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
@@ -21,13 +23,11 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
-import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.core.testing.coroutines.MainDispatcherHelper
 import app.smallthings.email.core.android.testing.mvi.assertThatAndMviTurbinesConsumed
 import app.smallthings.email.core.android.testing.mvi.eventStateTest
 import app.smallthings.email.core.android.testing.mvi.runMviTest
 import app.smallthings.email.core.android.testing.mvi.turbinesWithInitialStateCheck
-import app.smallthings.email.core.validation.ValidationError
 import app.smallthings.email.core.validation.input.NumberInputField
 import app.smallthings.email.core.validation.input.StringInputField
 
@@ -181,7 +181,11 @@ class OutgoingServerSettingsViewModelTest {
 
     @Test
     fun `should save state and emit effect NavigateNext when OnNextClicked is received and input valid`() = runMviTest {
-        val initialState = State()
+        val initialState = State(
+            server = StringInputField("smtp.example.test"),
+            username = StringInputField("fixture-user"),
+            password = StringInputField("fixture-pass"),
+        )
         val repository = InMemoryAccountStateRepository()
         val testSubject = createTestSubject(
             initialState = initialState,
@@ -193,11 +197,11 @@ class OutgoingServerSettingsViewModelTest {
 
         assertThat(turbines.awaitStateItem()).isEqualTo(
             State(
-                server = StringInputField(value = "", isValid = true),
+                server = StringInputField(value = "smtp.example.test", isValid = true),
                 port = NumberInputField(value = 465L, isValid = true),
                 authenticationType = AuthType.PLAIN,
-                username = StringInputField(value = "", isValid = true),
-                password = StringInputField(value = "", isValid = true),
+                username = StringInputField(value = "fixture-user", isValid = true),
+                password = StringInputField(value = "fixture-pass", isValid = true),
             ),
         )
 
@@ -205,12 +209,12 @@ class OutgoingServerSettingsViewModelTest {
             AccountState(
                 outgoingServerSettings = ServerSettings(
                     type = "smtp",
-                    host = "",
+                    host = "smtp.example.test",
                     port = 465,
                     connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                     authenticationType = AuthType.PLAIN,
-                    username = "",
-                    password = "",
+                    username = "fixture-user",
+                    password = "fixture-pass",
                     clientCertificateAlias = null,
                     extra = emptyMap(),
                 ),
@@ -229,6 +233,8 @@ class OutgoingServerSettingsViewModelTest {
     fun `should save state and emit effect NavigateNext when OnNextClicked is received and input valid with OAuth`() =
         runMviTest {
             val initialState = State(
+                server = StringInputField("smtp.example.test"),
+                username = StringInputField("fixture-user"),
                 authenticationType = AuthType.XOAUTH2,
             )
             val repository = InMemoryAccountStateRepository()
@@ -242,10 +248,10 @@ class OutgoingServerSettingsViewModelTest {
 
             assertThat(turbines.awaitStateItem()).isEqualTo(
                 State(
-                    server = StringInputField(value = "", isValid = true),
+                    server = StringInputField(value = "smtp.example.test", isValid = true),
                     port = NumberInputField(value = 465L, isValid = true),
                     authenticationType = AuthType.XOAUTH2,
-                    username = StringInputField(value = "", isValid = true),
+                    username = StringInputField(value = "fixture-user", isValid = true),
                     password = StringInputField(value = "", isValid = true),
                 ),
             )
@@ -254,11 +260,11 @@ class OutgoingServerSettingsViewModelTest {
                 AccountState(
                     outgoingServerSettings = ServerSettings(
                         type = "smtp",
-                        host = "",
+                        host = "smtp.example.test",
                         port = 465,
                         connectionSecurity = ConnectionSecurity.SSL_TLS_REQUIRED,
                         authenticationType = AuthType.XOAUTH2,
-                        username = "",
+                        username = "fixture-user",
                         password = null,
                         clientCertificateAlias = null,
                         extra = emptyMap(),
@@ -275,33 +281,34 @@ class OutgoingServerSettingsViewModelTest {
         }
 
     @Test
-    fun `should change state and not emit NavigateNext effect when OnNextClicked event received and input invalid`() =
-        runMviTest {
-            val initialState = State()
-            val testSubject = createTestSubject(
-                validator = FakeOutgoingServerSettingsValidator(
-                    serverAnswer = Outcome.Failure(TestError),
+    fun `invalid SMTP submission exposes every field error without replacing staged settings`() = runMviTest {
+        val saved = State(
+            server = StringInputField("original.example.test"),
+            username = StringInputField("original-user"),
+            password = StringInputField("original-pass"),
+        ).toServerSettings()
+        val staged = AccountState(outgoingServerSettings = saved)
+        val repository = InMemoryAccountStateRepository(staged)
+        val initialState = State(
+            port = NumberInputField(65536L),
+        )
+        val subject = createTestSubject(initialState, repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.OnNextClicked)
+
+        assertThat(repository.getState()).isEqualTo(staged)
+        assertThatAndMviTurbinesConsumed(turbines.awaitStateItem(), turbines) {
+            isEqualTo(
+                initialState.copy(
+                    server = StringInputField(error = ValidateServerError.EmptyServer),
+                    port = NumberInputField(65536L, error = ValidatePortError.InvalidPort),
+                    username = StringInputField(error = ValidateUsernameError.EmptyUsername),
+                    password = StringInputField(error = ValidatePasswordError.EmptyPassword),
                 ),
-                initialState = initialState,
             )
-            val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
-
-            testSubject.event(Event.OnNextClicked)
-
-            assertThatAndMviTurbinesConsumed(
-                actual = turbines.awaitStateItem(),
-                turbines = turbines,
-            ) {
-                isEqualTo(
-                    State(
-                        server = StringInputField(value = "", error = TestError, isValid = false),
-                        port = NumberInputField(value = 465L, isValid = true),
-                        username = StringInputField(value = "", isValid = true),
-                        password = StringInputField(value = "", isValid = true),
-                    ),
-                )
-            }
         }
+    }
 
     @Test
     fun `no-auth server settings submit with an empty username`() = runMviTest {
@@ -310,7 +317,7 @@ class OutgoingServerSettingsViewModelTest {
             authenticationType = AuthType.NONE,
         )
         val repository = InMemoryAccountStateRepository()
-        val subject = createTestSubject(initialState, OutgoingServerSettingsValidator(), repository)
+        val subject = createTestSubject(initialState, repository)
         val turbines = turbinesWithInitialStateCheck(subject, initialState)
 
         subject.event(Event.OnNextClicked)
@@ -330,7 +337,7 @@ class OutgoingServerSettingsViewModelTest {
             password = StringInputField(value = "synthetic-password"),
         )
         val repository = InMemoryAccountStateRepository()
-        val subject = createTestSubject(initialState, OutgoingServerSettingsValidator(), repository)
+        val subject = createTestSubject(initialState, repository)
         val turbines = turbinesWithInitialStateCheck(subject, initialState)
 
         subject.event(Event.OnNextClicked)
@@ -360,7 +367,6 @@ class OutgoingServerSettingsViewModelTest {
         val testSubject = createTestSubject(
             initialState = initialState,
             repository = repository,
-            validator = OutgoingServerSettingsValidator(),
         )
         val turbines = turbinesWithInitialStateCheck(testSubject, initialState)
 
@@ -391,16 +397,34 @@ class OutgoingServerSettingsViewModelTest {
         }
     }
 
-    private object TestError : ValidationError
+    @Test
+    fun `SMTP no-auth discards inactive credentials with line breaks`() = runMviTest {
+        val initialState = State(
+            server = StringInputField("smtp.example.test"),
+            username = StringInputField("one\r\ntwo"),
+            password = StringInputField("three\nfour"),
+            authenticationType = AuthType.NONE,
+        )
+        val repository = InMemoryAccountStateRepository()
+        val subject = createTestSubject(initialState, repository)
+        val turbines = turbinesWithInitialStateCheck(subject, initialState)
+
+        subject.event(Event.OnNextClicked)
+
+        val state = turbines.awaitStateItem()
+        assertThat(state.username.isValid && state.password.isValid).isEqualTo(true)
+        val saved = checkNotNull(repository.getState().outgoingServerSettings)
+        assertThat(saved.username).isEqualTo("")
+        assertThat(saved.password).isNull()
+        assertThatAndMviTurbinesConsumed(turbines.awaitEffectItem(), turbines) { isEqualTo(Effect.NavigateNext) }
+    }
 
     private companion object {
         fun createTestSubject(
             initialState: State = State(),
-            validator: OutgoingServerSettingsContract.Validator = FakeOutgoingServerSettingsValidator(),
             repository: AccountDomainContract.AccountStateRepository = InMemoryAccountStateRepository(),
         ) = OutgoingServerSettingsViewModel(
             mode = InteractionMode.Create,
-            validator = validator,
             accountStateRepository = repository,
             initialState = initialState,
         )

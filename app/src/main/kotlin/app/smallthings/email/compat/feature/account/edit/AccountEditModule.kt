@@ -50,7 +50,6 @@ val featureAccountEditModule = module {
         ModifyIncomingServerSettingsViewModel(
             accountId = AccountIdFactory.of(accountUuid),
             accountStateLoader = get(),
-            validator = get(),
             accountStateRepository = get(),
         )
     }
@@ -59,7 +58,6 @@ val featureAccountEditModule = module {
         ModifyOutgoingServerSettingsViewModel(
             accountId = AccountIdFactory.of(accountUuid),
             accountStateLoader = get(),
-            validator = get(),
             accountStateRepository = get(),
         )
     }

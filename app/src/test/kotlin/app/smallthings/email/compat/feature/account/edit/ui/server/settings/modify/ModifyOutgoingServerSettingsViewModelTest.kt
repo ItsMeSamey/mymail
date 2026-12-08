@@ -65,7 +65,6 @@ class ModifyOutgoingServerSettingsViewModelTest {
                 if (++attempts == 1) error("Unavailable")
                 accountState
             },
-            validator = FakeOutgoingServerSettingsValidator(),
             accountStateRepository = InMemoryAccountStateRepository(),
             initialState = State(),
         )

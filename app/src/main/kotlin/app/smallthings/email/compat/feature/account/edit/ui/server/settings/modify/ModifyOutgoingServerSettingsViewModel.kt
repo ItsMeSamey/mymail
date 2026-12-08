@@ -15,12 +15,10 @@ import app.smallthings.email.feature.account.AccountId
 class ModifyOutgoingServerSettingsViewModel(
     val accountId: AccountId,
     private val accountStateLoader: AccountEditDomainContract.UseCase.LoadAccountState,
-    validator: OutgoingServerSettingsContract.Validator,
     accountStateRepository: AccountDomainContract.AccountStateRepository,
     initialState: OutgoingServerSettingsContract.State = OutgoingServerSettingsContract.State(),
 ) : OutgoingServerSettingsViewModel(
     mode = InteractionMode.Edit,
-    validator = validator,
     accountStateRepository = accountStateRepository,
     initialState = initialState.copy(loadState = ServerSettingsLoadState.Loading),
 ) {

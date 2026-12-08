@@ -22,11 +22,9 @@ import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountS
 import app.smallthings.email.legacy.mail.ConnectionSecurity
 import app.smallthings.email.compat.feature.account.common.domain.entity.InteractionMode
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsScreen
-import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsContract
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
-import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsValidator
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.setup.navigation.NESTED_NAVIGATION_AUTO_CONFIG
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
@@ -122,7 +120,6 @@ class PortPresentationAcceptanceTest {
             scenario.onActivity { activity ->
                 val model = IncomingServerSettingsViewModel(
                     mode = InteractionMode.Create,
-                    validator = IncomingServerSettingsValidator(),
                     accountStateRepository = InMemoryAccountStateRepository(),
                 )
                 form = IncomingServerSettingsScreen(activity, activity, { error("Unexpected incoming submission") }, {}, model) as ViewGroup
@@ -147,7 +144,6 @@ class PortPresentationAcceptanceTest {
             scenario.onActivity { activity ->
                 model = OutgoingServerSettingsViewModel(
                     mode = InteractionMode.Create,
-                    validator = OutgoingServerSettingsValidator(),
                     accountStateRepository = InMemoryAccountStateRepository(),
                 )
                 form = OutgoingServerSettingsScreen(activity, activity, { error("Unexpected outgoing submission") }, {}, model) as ViewGroup
