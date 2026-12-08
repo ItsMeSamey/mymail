@@ -69,11 +69,9 @@ mod native {
     use super::*;
     use super::super::super::api::{
         GetClientRect, GetDpiForWindow, GetWindowLongPtrW, Hwnd, Point, Rect, SendMessageW,
-        SetWindowPos,
+        SetWindowPos, monitor_work_area,
     };
     use super::super::super::fonts::{button_ideal_size, wrapped_label_height};
-    #[repr(C)]
-    struct MonitorInfo { cb: u32, monitor: Rect, work: Rect, flags: u32 }
     #[repr(C)]
     struct Track { reserved:Point, max:Point, position:Point, min_track:Point, max_track:Point }
     #[link(name="user32")]
@@ -81,8 +79,6 @@ mod native {
         fn GetDlgItem(root:Hwnd, id:i32) -> Hwnd;
         fn MapDialogRect(root:Hwnd,r:*mut Rect) -> i32;
         fn GetWindowRect(root:Hwnd,r:*mut Rect) -> i32;
-        fn MonitorFromWindow(window:Hwnd,flags:u32)->isize;
-        fn GetMonitorInfoW(monitor:isize,info:*mut MonitorInfo)->i32;
     }
     fn block(root: Hwnd, id: i32, width: i32) -> i32 {
         wrapped_label_height(unsafe { GetDlgItem(root, id) }, width, false)
@@ -145,16 +141,13 @@ mod native {
         let (mut window,mut client)=(Rect::default(),Rect::default());
         if unsafe{GetWindowRect(root,&mut window)}==0 || unsafe{GetClientRect(root,&mut client)}==0{return}
         let m=metrics(root);
-        let mut info=MonitorInfo{cb:std::mem::size_of::<MonitorInfo>() as u32,monitor:Rect::default(),work:Rect::default(),flags:0};
-        let monitor=unsafe{MonitorFromWindow(root,2)}; // nearest monitor's real work area
-        let limited=monitor!=0 && unsafe{GetMonitorInfoW(monitor,&mut info)}!=0;
         let client_w=(12*m.line).max(m.widths[0].max(m.widths[1])+2*m.margin);
         let client_h=(7*m.line+2*m.button+6*m.gap).max(1);
         let w=client_w+(window.right-window.left-client.right).max(0);
         let h=client_h+(window.bottom-window.top-client.bottom).max(0);
-        if limited{
-            bounds.min_track.x=w.max(bounds.min_track.x).min((info.work.right-info.work.left).max(1));
-            bounds.min_track.y=h.max(bounds.min_track.y).min((info.work.bottom-info.work.top).max(1));
+        if let Some(work)=monitor_work_area(root){
+            bounds.min_track.x=w.max(bounds.min_track.x).min((work.right-work.left).max(1));
+            bounds.min_track.y=h.max(bounds.min_track.y).min((work.bottom-work.top).max(1));
         }else{
             bounds.min_track.x=w.max(bounds.min_track.x);bounds.min_track.y=h.max(bounds.min_track.y);
         }

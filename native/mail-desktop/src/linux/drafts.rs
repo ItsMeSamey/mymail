@@ -40,6 +40,7 @@ unsafe extern "C" {
     fn gtk_expander_new(label: *const c_char) -> Widget;
     fn gtk_expander_get_expanded(expander: Widget) -> i32;
     fn gtk_expander_set_expanded(expander: Widget, expanded: i32);
+    fn gtk_container_check_resize(container: Widget);
     fn gtk_entry_new() -> Widget;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
@@ -242,7 +243,7 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) ->
     }
     gtk_widget_show_all(editor.window);
     editor.page(Page::Edit);
-    gtk_widget_grab_focus(focus);
+    editor.focus_shown(focus);
     *host.editor.borrow_mut() = Some(editor);
     true
 }
@@ -412,7 +413,9 @@ impl Editor {
         gtk_window_set_default_size(window, 540, 450);
         let content = gtk_box_new(1, 8);
         super::margins(content, 12, 12);
-        gtk_container_add(window, content);
+        // One vertical viewport around the existing pages and recovery actions.
+        // The body keeps its own text view, caret and scroll adjustment.
+        gtk_container_add(window, super::scroll(content));
         let form = gtk_box_new(1, 6);
         let chooser = gtk_box_new(1, 8);
         let confirm = gtk_box_new(1, 8);
@@ -514,6 +517,13 @@ impl Editor {
         gtk_box_pack_start(content, copy, 0, 0, 0);
         let abandon = button(L::CloseWithoutSaving, 'h', true);
         gtk_box_pack_start(content, abandon, 0, 0, 0);
+        for command in [copy, abandon] {
+            // These full-width recovery captions can otherwise force the dialog
+            // wider than a compact window at the user's text scale.
+            let caption = gtk_bin_get_child(command);
+            gtk_label_set_line_wrap(caption, 1);
+            gtk_label_set_line_wrap_mode(caption, 2); // PANGO_WRAP_WORD_CHAR
+        }
         let e = Box::new(Self {
             window,
             form,
@@ -587,6 +597,13 @@ impl Editor {
         self.inputs[FIELDS.iter().position(|&f| f == field).unwrap_or(0)]
     }
 
+    unsafe fn focus_shown(&self, target: Widget) {
+        // A shrunk page can leave the viewport's old range in effect until
+        // allocation. Let native focus scrolling use the newly shown geometry.
+        gtk_container_check_resize(self.window);
+        gtk_widget_grab_focus(target);
+    }
+
     unsafe fn show_reply_to(&self, show: bool) {
         let was_binding = self.binding.replace(true);
         gtk_expander_set_expanded(self.reply_to_disclosure, i32::from(show));
@@ -604,10 +621,10 @@ impl Editor {
             gtk_widget_set_sensitive(row, i32::from(show));
             gtk_widget_set_visible(row, i32::from(show));
         }
-        if let Some(input) = focus { gtk_widget_grab_focus(input); }
         let more = i32::from(!fields.cc || !fields.bcc);
         gtk_widget_set_sensitive(self.more_recipients, more);
         gtk_widget_set_visible(self.more_recipients, more);
+        if let Some(input) = focus { self.focus_shown(input); }
     }
 
     unsafe fn recipient_event(&self, event: RecipientEvent) {
@@ -642,7 +659,7 @@ impl Editor {
         if self.session.borrow().is_none() { return; }
         let origin = if self.leaving.get() { self.abandon } else { self.discard };
         self.page(Page::Edit);
-        gtk_widget_grab_focus(origin);
+        self.focus_shown(origin);
         self.checkpoint();
     }
 
@@ -871,7 +888,7 @@ impl Editor {
                         if self.bind(&candidate, Some(&session)) {
                             session = candidate;
                             self.page(Page::Edit);
-                            gtk_widget_grab_focus(self.initial_input(&session));
+                            self.focus_shown(self.initial_input(&session));
                             self.note(label(L::LocalDraft));
                         } else {
                             self.note(label(L::CannotDisplay));
@@ -893,7 +910,7 @@ impl Editor {
         self.controls();
         if retry_focus {
             let retry = if op == Op::Copy { self.copy } else { self.save };
-            gtk_widget_grab_focus(retry);
+            self.focus_shown(retry);
         }
         if self.closing.get() {
             self.request(Op::Auto);
@@ -909,7 +926,7 @@ impl Editor {
             } else {
                 self.open
             };
-            gtk_widget_grab_focus(target);
+            self.focus_shown(target);
         }
     }
 }
@@ -991,8 +1008,8 @@ unsafe extern "C" fn reply_to_toggled(disclosure: Widget, _: Widget, data: Widge
     }
     let was_focused = gtk_window_get_focus(e.window) == field;
     e.show_reply_to(show);
-    if show { gtk_widget_grab_focus(field); }
-    else if was_focused && gtk_window_get_focus(e.window).is_null() { gtk_widget_grab_focus(disclosure); }
+    if show { e.focus_shown(field); }
+    else if was_focused && gtk_window_get_focus(e.window).is_null() { e.focus_shown(disclosure); }
 }
 
 unsafe extern "C" fn recipient_focus(window: Widget, focus: Widget, data: Widget) {
@@ -1078,7 +1095,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
             .as_ptr(),
         );
         e.page(Page::Confirm);
-        gtk_widget_grab_focus(e.keep);
+        e.focus_shown(e.keep);
     } else if page == Page::Confirm && w == e.yes {
         if e.leaving.get()
             || e.session
@@ -1094,7 +1111,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
         e.cancel_confirmation();
     } else if page == Page::Choose && w == e.back {
         e.page(Page::Edit);
-        gtk_widget_grab_focus(e.inputs[0]);
+        e.focus_shown(e.inputs[0]);
     }
 }
 
@@ -1488,6 +1505,11 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         fn atk_object_get_name(object: Widget) -> *const c_char;
         fn gtk_window_mnemonic_activate(window: Widget, keyval: u32, modifiers: u32) -> i32;
         fn gtk_window_close(window: Widget);
+        fn gtk_window_resize(window: Widget, width: i32, height: i32);
+        fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
+        fn gtk_widget_translate_coordinates(from: Widget, to: Widget, x: i32, y: i32, dx: *mut i32, dy: *mut i32) -> i32;
+        fn gtk_scrolled_window_get_vadjustment(widget: Widget) -> Widget;
+        fn gtk_adjustment_get_value(adjustment: Widget) -> f64;
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
         fn atk_action_do_action(action: Widget, index: i32) -> i32;
         fn atk_component_grab_focus(component: Widget) -> i32;
@@ -1501,6 +1523,13 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
                 std::thread::sleep(Duration::from_millis(1));
             }
         }
+    }
+    unsafe fn assert_in_view(editor: &Editor, focused: Widget) {
+        assert_eq!(gtk_window_get_focus(editor.window), focused);
+        let (mut x, mut y) = (0, 0);
+        assert_ne!(gtk_widget_translate_coordinates(focused, editor.window, 0, 0, &mut x, &mut y), 0);
+        assert!(y >= 0 && y + gtk_widget_get_allocated_height(focused) <= gtk_widget_get_allocated_height(editor.window),
+            "focused control is outside the compact editor");
     }
     fn current(host: &Controls) -> Ref<'_, Editor> {
         Ref::map(host.editor.borrow(), |e| e.as_deref().unwrap())
@@ -1662,14 +1691,22 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         reopen(&host);
         let e = current(&host);
         assert_recipients(&e, false, true);
+        gtk_window_resize(e.window, 400, 260);
+        wait_for(|| gtk_widget_get_allocated_height(e.window) <= 260);
+        let body_buffer = gtk_text_view_get_buffer(e.inputs[4]);
         other.set(Field::Subject, "Separately saved".into());
         db.persist(&mut other, SaveKind::Explicit).unwrap();
         gtk_entry_set_text(e.inputs[3], c"Unsaved conflict".as_ptr());
         gtk_button_clicked(e.save);
         wait_for(|| e.failed.get() == Some(Op::Save));
         gtk_button_clicked(e.abandon);
+        assert_in_view(&e, e.keep);
         emit_key(e.window, 0xff1b, 0);
-        assert_eq!(gtk_window_get_focus(e.window), e.abandon);
+        assert_in_view(&e, e.abandon);
+        let adjustment = gtk_scrolled_window_get_vadjustment(gtk_bin_get_child(e.window));
+        assert!(gtk_adjustment_get_value(adjustment) > 0.);
+        assert_eq!(gtk_text_view_get_buffer(e.inputs[4]), body_buffer);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[REPLY_TO])), partial_reply);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsaved conflict");
         gtk_button_clicked(e.abandon);
         gtk_button_clicked(e.yes);

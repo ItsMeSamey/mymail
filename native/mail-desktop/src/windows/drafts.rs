@@ -307,6 +307,33 @@ unsafe fn place(w: Hwnd, id: i32, x: i32, y: i32, width: i32, height: i32) {
     }
 }
 
+const FIT_EDITOR: u32 = 0x8004; // deferred until the dialog manager has applied its DPI font/size
+
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn GetWindowRect(w: Hwnd, r: *mut Rect) -> i32;
+    fn PostMessageW(w: Hwnd, msg: u32, wp: usize, lp: isize) -> i32;
+}
+
+unsafe fn fit_editor(w: Hwnd) {
+    if let Some(work) = monitor_work_area(w) { fit_height(w, work); }
+}
+
+// 4101 has a fixed modal frame. Don't leave its footer below the actual monitor, and
+// restore its ordinary template height when a larger work area becomes available.
+unsafe fn fit_height(w: Hwnd, work: Rect) {
+    let (mut frame, mut client) = (Rect::default(), Rect::default());
+    let mut ideal = Rect { bottom: 208, ..Default::default() };
+    if GetWindowRect(w, &mut frame) == 0 || GetClientRect(w, &mut client) == 0
+        || MapDialogRect(w, &mut ideal) == 0 || work.bottom <= work.top { return; }
+    let old = frame.bottom - frame.top;
+    let height = (ideal.bottom + old - client.bottom).clamp(1, work.bottom-work.top);
+    let y = frame.top.clamp(work.top, work.bottom-height);
+    if y != frame.top || height != old {
+        SetWindowPos(w, 0, frame.left, y, frame.right-frame.left, height, SWP_NOZORDER | SWP_NOACTIVATE);
+    }
+}
+
 fn label_width(labels: &Labels) -> i32 {
     // Keep English compact. Long translated field names, including the
     // fallback shortcut suffix, get a wider column in dialog font units.
@@ -360,15 +387,29 @@ unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
     let label_width = label_width(&labels).min((right / 3).max(0));
     let input_x = 10 + label_width;
     let shown = reply_shown(w);
-    at(REPLY_LABEL, 7, 10, label_width, 11);
-    at(REPLY_MORE as i32, if shown { right - 18 } else { input_x }, 7, 18, 14);
-    if shown { at(REPLY_TO, input_x, 7, right - 22 - input_x, 14); }
-    at(217, 7, 28, label_width, 11);
     let (cc, bcc) = {
         let s = e.session.borrow();
         (s.recipient_fields().cc, s.recipient_fields().bcc)
     };
-    let mut y = 43;
+    let headers = 3 + i32::from(cc) + i32::from(bcc); // Reply-To, To, [Cc/Bcc], Subject
+    let compact = height < 75 + headers * 18; // standard layout no longer fits a 14-DLU body
+    let (top, bottom, buttons, status) = if compact {
+        (3, height - 33, height - 18, height - 31)
+    } else {
+        (7, height - 41, height - 22, height - 37)
+    };
+    // In compact mode the Message label sits beside the same multiline EDIT. Clip
+    // each row within its own slot only below the physical one-line-per-field limit.
+    let step = if compact { ((bottom - top) / (headers + 1)).clamp(0, 15) } else { 18 };
+    let edit_h = 14.min(step);
+    let label_h = 11.min(edit_h);
+    let label_dy = 3.min(edit_h-label_h);
+    let to_y = top + step;
+    at(REPLY_LABEL, 7, top + label_dy, label_width, label_h);
+    at(REPLY_MORE as i32, if shown { right - 18 } else { input_x }, top, 18, edit_h);
+    if shown { at(REPLY_TO, input_x, top, right - 22 - input_x, edit_h); }
+    at(217, 7, to_y + label_dy, label_width, label_h);
+    let mut y = to_y + step;
     for (visible, label, edit) in [(cc, 211, 201), (bcc, 212, 202)] {
         if disclosure_changed {
             SendMessageW(GetDlgItem(w, edit), 0x00cf, usize::from(!visible), 0); // EM_SETREADONLY
@@ -379,9 +420,9 @@ unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
             }
         }
         if visible {
-            at(label, 7, y + 3, label_width, 11);
-            at(edit, input_x, y, right - input_x, 14);
-            y += 18;
+            at(label, 7, y + label_dy, label_width, label_h);
+            at(edit, input_x, y, right - input_x, edit_h);
+            y += step;
         }
     }
     let all = cc && bcc;
@@ -389,18 +430,21 @@ unsafe fn recipients(w: Hwnd, e: &Edit<'_>, disclosure_changed: bool) {
         EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
         ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
     }
-    at(TO, input_x, 25, right - (if all { 0 } else { 22 }) - input_x, 14);
-    at(MORE as i32, right - 18, 25, 18, 14);
-    at(213, 7, y + 3, label_width, 11);
-    at(203, input_x, y, right - input_x, 14);
-    at(214, 7, y + 19, right - 7, 11);
-    at(204, 7, y + 31, right - 7, height - 72 - y);
-    at(STATUS, 7, height - 37, right - 7, 10);
+    at(TO, input_x, to_y, right - (if all { 0 } else { 22 }) - input_x, edit_h);
+    at(MORE as i32, right - 18, to_y, 18, edit_h);
+    at(213, 7, y + label_dy, label_width, label_h);
+    at(203, input_x, y, right - input_x, edit_h);
+    let body_y = y + if compact { step } else { 31 };
+    let body_x = if compact { input_x } else { 7 };
+    at(214, 7, if compact { body_y + label_dy } else { y + 19 },
+        if compact { label_width } else { right - 7 }, label_h);
+    at(204, body_x, body_y, right - body_x, bottom - body_y);
+    at(STATUS, 7, status, right - 7, 10);
     let third = ((right - 17) / 3).max(0);
     let (save, close) = (62.min(third), 52.min(third));
-    at(DISCARD as i32, 7, height - 22, 58.min(third), 15);
-    at(OK as i32, right - close - 5 - save, height - 22, save, 15);
-    at(CANCEL as i32, right - close, height - 22, close, 15);
+    at(DISCARD as i32, 7, buttons, 58.min(third), 15);
+    at(OK as i32, right - close - 5 - save, buttons, save, 15);
+    at(CANCEL as i32, right - close, buttons, close, 15);
 }
 
 unsafe fn read_text(w: Hwnd, id: i32) -> Result<String> {
@@ -446,6 +490,23 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
     }
     let id = wp & 0xffff;
     let notification = wp >> 16;
+    if msg == FIT_EDITOR {
+        // A save/discard prompt can pump this message while edits are blocked.
+        // Fit its owner without releasing the outer save/confirmation guard.
+        if e.session.try_borrow().is_ok() {
+            let busy = e.busy.replace(true);
+            fit_editor(w);
+            recipients(w, e, false);
+            e.busy.set(busy);
+        }
+        return 1;
+    }
+    if matches!(msg, WM_DPICHANGED | 0x7e | 0x232) || (msg == WM_SETTINGCHANGE && wp == 0x2f) {
+        // WM_DISPLAYCHANGE / WM_EXITSIZEMOVE / SPI_SETWORKAREA. A completed drag can
+        // change work areas without changing DPI. Let DefDlgProc perform its normal PMv2
+        // font and DPI transition first. No polling and no synthetic resize messages.
+        PostMessageW(w, FIT_EDITOR, 0, 0);
+    }
     if msg == WM_SETTINGCHANGE {
         let key = e.session.borrow().title();
         e.relabel(w, Labels::current(key));
@@ -478,6 +539,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
         };
         let reply = !s.fields().get(Field::ReplyTo).is_empty();
         drop(s);
+        fit_editor(w);
         show_reply(w, labels, reply);
         recipients(w, e, true);
         SetFocus(GetDlgItem(w, focus));
@@ -808,8 +870,6 @@ mod tests {
             SendMessageW(w, WM_COMMAND, REPLY_MORE, toggle); // stale collapse can't hide nonempty
             assert!(shown(REPLY_TO) && checked() && GetFocus() == reply);
             SendMessageW(reply, 0xb1, 3, 8);
-            #[link(name = "user32")]
-            unsafe extern "system" { fn GetWindowRect(window: Hwnd, rect: *mut Rect) -> i32; }
             let bounds = |h| { let mut r = Rect::default(); assert_ne!(GetWindowRect(h, &mut r), 0); r };
             let full = bounds(w);
             let width = full.right - full.left;
@@ -828,6 +888,60 @@ mod tests {
                 assert_eq!(SendMessageW(reply, 0xb0, 0, 0), (8 << 16) | 3);
                 assert_eq!(read_text(w, REPLY_TO).unwrap(), "  Desk <partial@  ");
             }
+            // All header rows, an actual populated status and the native footer in a
+            // monitor-height-constrained 4101. No WM_SIZE spoof or new editor/child.
+            SendMessageW(more, 0xf5, 0, 0);
+            assert!(shown(201) && shown(202));
+            assert!(caption(w, 201, "copy@"));
+            SetFocus(reply);
+            SendMessageW(reply, 0xb1, 3, 8);
+            edit.set_status(w, Some(L::RetrySave));
+            let mut client = Rect::default();
+            assert_ne!(GetClientRect(w, &mut client), 0);
+            let extra = bounds(w).bottom - bounds(w).top - client.bottom;
+            let units = |h| {
+                let mut r = Rect { bottom: h, ..Default::default() };
+                assert_ne!(MapDialogRect(w, &mut r), 0);
+                r.bottom
+            };
+            for h in [145, 120, 208] {
+                let work = Rect { top: full.top, bottom: full.top + units(h) + extra, ..Default::default() };
+                fit_height(w, work);
+                let (outer, body) = (bounds(w), bounds(item(204)));
+                assert!(outer.top >= work.top && outer.bottom <= work.bottom);
+                let slots = [REPLY_TO, TO, 201, 202, 203, 204, STATUS, OK as i32].map(|id| bounds(item(id)));
+                assert!(slots.windows(2).all(|pair| pair[0].bottom <= pair[1].top));
+                assert!(slots[..6].iter().all(|r| r.bottom-r.top >= units(14)-1));
+                assert!(slots[6].bottom-slots[6].top >= units(10)-1);
+                for id in [DISCARD as i32, OK as i32, CANCEL as i32] {
+                    let action = bounds(item(id));
+                    assert!(action.top >= slots[6].bottom && action.bottom <= work.bottom);
+                    assert!(action.bottom-action.top >= units(15)-1);
+                }
+                let label = bounds(item(214));
+                if h < 165 { assert!(label.right <= body.left); }
+                else { assert!(label.bottom <= body.top); }
+                assert_eq!(read_text(w, STATUS).unwrap(), edit.labels.get().get(L::RetrySave));
+                assert_eq!(GetFocus(), reply);
+                assert_eq!(SendMessageW(reply, 0xb0, 0, 0), (8 << 16) | 3);
+            }
+            // A nested modal save prompt retains its action guard even while
+            // display changes restore the owner's geometry.
+            #[link(name = "user32")]
+            unsafe extern "system" { fn PeekMessageW(msg: *mut Msg, w: Hwnd, first: u32, last: u32, remove: u32) -> i32; }
+            let mut fit = Msg::default();
+            while PeekMessageW(&mut fit, w, FIT_EDITOR, FIT_EDITOR, 1) != 0 {}
+            edit.busy.set(true);
+            MoveWindow(item(STATUS), 0, 0, 1, 1, 0);
+            SendMessageW(w, 0x232, 0, 0); // WM_EXITSIZEMOVE: same-DPI monitor drag completed
+            assert_ne!(PeekMessageW(&mut fit, w, FIT_EDITOR, FIT_EDITOR, 1), 0);
+            DispatchMessageW(&fit);
+            assert!(edit.busy.get());
+            edit.busy.set(false);
+            let status = bounds(item(STATUS));
+            assert!(status.bottom-status.top >= units(10)-1);
+            assert_eq!(GetFocus(), reply);
+            assert!(caption(w, 201, ""));
             SetFocus(item(204)); // real focus-loss checkpoint
             assert!(shown(REPLY_TO) && checked());
             DestroyWindow(w);

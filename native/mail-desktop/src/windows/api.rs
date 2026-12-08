@@ -34,6 +34,16 @@ pub struct Point { pub x: i32, pub y: i32 }
 pub struct Rect { pub left: i32, pub top: i32, pub right: i32, pub bottom: i32 }
 
 #[repr(C)]
+struct MonitorInfo { size: u32, monitor: Rect, work: Rect, flags: u32 }
+
+pub(super) fn monitor_work_area(w: Hwnd) -> Option<Rect> {
+    let mut info = MonitorInfo { size: std::mem::size_of::<MonitorInfo>() as u32,
+        monitor: Rect::default(), work: Rect::default(), flags: 0 };
+    let monitor = unsafe { MonitorFromWindow(w, 2) }; // MONITOR_DEFAULTTONEAREST
+    (monitor != 0 && unsafe { GetMonitorInfoW(monitor, &mut info) } != 0).then_some(info.work)
+}
+
+#[repr(C)]
 #[derive(Default)]
 pub struct Msg {
     pub hwnd: Hwnd, pub message: u32, pub w_param: usize, pub l_param: isize,
@@ -122,6 +132,8 @@ unsafe extern "system" {
     pub fn DispatchMessageW(msg: *const Msg) -> isize;
     pub fn IsDialogMessageW(window: Hwnd, msg: *mut Msg) -> i32;
     pub fn PostQuitMessage(exit_code: i32);
+    fn MonitorFromWindow(w: Hwnd, flags: u32) -> isize;
+    fn GetMonitorInfoW(monitor: isize, info: *mut MonitorInfo) -> i32;
     pub fn SendMessageW(window: Hwnd, msg: u32, w_param: usize, l_param: isize) -> isize;
     #[cfg_attr(target_pointer_width = "32", link_name = "GetWindowLongW")]
     pub fn GetWindowLongPtrW(window: Hwnd, index: i32) -> isize;
