@@ -14,9 +14,6 @@ internal data class MessageListItem(
     val messageReference: MessageReference,
     val uniqueId: Long,
 
-    val sortSubject: String?,
     val sortMessageDate: Long,
-    val sortInternalDate: Long,
-    val sortIsStarred: Boolean,
     val sortDatabaseId: Long,
 )

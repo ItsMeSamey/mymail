@@ -6,6 +6,7 @@ import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import java.util.Calendar
+import java.util.GregorianCalendar
 import java.util.Locale
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
@@ -16,13 +17,17 @@ internal class MessageListItemMapper(
     private val messageListPreferencesManager: MessageListPreferencesManager,
 ) : MessageMapper<MessageListItem> {
     private val calendar: Calendar = Calendar.getInstance()
+    private var lastMonth = -1
+    private var lastMonthLocale: Locale? = null
+    private var lastMonthName: String? = null
 
     override fun map(message: MessageDetailsAccessor): MessageListItem {
         val fromAddresses = message.fromAddresses
         val toAddresses = message.toAddresses
         val previewResult = message.preview
         val previewText = if (previewResult.isPreviewTextAvailable) previewResult.previewText else ""
-        val uniqueId = createUniqueId(account, message.id)
+        val messageId = message.id
+        val messageDate = message.messageDate
         val showRecipients = DisplayAddressHelper.shouldShowRecipients(account, message.folderId, message.isInOutbox)
         val displayAddress = if (showRecipients) toAddresses.firstOrNull() else fromAddresses.firstOrNull()
         val displayName = if (showRecipients) {
@@ -39,7 +44,7 @@ internal class MessageListItemMapper(
 
         return MessageListItem(
             displayName = displayName,
-            displayDate = formatDate(message.messageDate),
+            displayDate = formatDate(messageDate),
             subject = message.subject.orEmpty(),
             preview = previewText,
             isRead = message.isRead,
@@ -47,12 +52,9 @@ internal class MessageListItemMapper(
             threadCount = message.threadCount,
             accountColor = account.profile.color,
             messageReference = MessageReference(account.id, message.folderId, message.messageServerId),
-            uniqueId = uniqueId,
-            sortSubject = message.subject,
-            sortMessageDate = message.messageDate,
-            sortInternalDate = message.internalDate,
-            sortIsStarred = message.isStarred,
-            sortDatabaseId = message.id,
+            uniqueId = createUniqueId(account, messageId),
+            sortMessageDate = messageDate,
+            sortDatabaseId = messageId,
         )
     }
 
@@ -60,9 +62,16 @@ internal class MessageListItemMapper(
     private fun formatDate(date: Long): String {
         calendar.timeInMillis = date
         val dayOfMonth = calendar.get(Calendar.DAY_OF_MONTH)
-        val month = calendar.getDisplayName(Calendar.MONTH, Calendar.SHORT, Locale.getDefault())
+        val month = calendar.get(Calendar.MONTH)
+        val locale = Locale.getDefault()
+        // Other calendars can have year-dependent month names.
+        if (month != lastMonth || locale != lastMonthLocale || calendar.javaClass != GregorianCalendar::class.java) {
+            lastMonthName = calendar.getDisplayName(Calendar.MONTH, Calendar.SHORT, locale)
+            lastMonth = month
+            lastMonthLocale = locale
+        }
 
-        return String.format("%d %s", dayOfMonth, month)
+        return String.format("%d %s", dayOfMonth, lastMonthName)
     }
 
     private fun createUniqueId(account: LegacyAccount, messageId: Long): Long {

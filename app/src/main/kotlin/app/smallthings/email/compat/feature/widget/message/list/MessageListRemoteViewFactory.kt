@@ -12,7 +12,6 @@ import android.widget.RemoteViews
 import android.widget.RemoteViewsService.RemoteViewsFactory
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.activity.MessageHomeActivity
-import app.smallthings.email.core.android.account.SortType
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.core.component.KoinComponent
@@ -47,16 +46,8 @@ internal class MessageListRemoteViewFactory(
                 detail = coreResourceProvider.unifiedInboxDetail(),
             ).relatedSearch
             val settings = generalSettingsManager.getConfig().display.inboxSettings
-            val config = MessageListConfig(
-                search = search,
-                showingThreadedList = settings.isThreadedViewEnabled,
-                sortType = SortType.SORT_DATE,
-                sortAscending = false,
-                sortDateAscending = false,
-            )
-            val messages = messageListLoader.getMessageList(config)
             rows = Rows(
-                items = if (messages.size > maxRows) messages.take(maxRows) else messages,
+                items = messageListLoader.getMessageList(search, settings.isThreadedViewEnabled, maxRows),
                 senderAboveSubject = settings.isMessageListSenderAboveSubject,
                 colors = context.messageListWidgetPalette(),
             )
@@ -74,43 +65,7 @@ internal class MessageListRemoteViewFactory(
     override fun getViewAt(position: Int): RemoteViews? {
         val current = rows
         val item = current.items.getOrNull(position) ?: return null
-        val remoteView = RemoteViews(context.packageName, R.layout.message_list_widget_list_item)
-
-        val displayName = if (item.isRead) item.displayName else bold(item.displayName)
-        val subject = if (item.isRead) item.subject else bold(item.subject)
-
-        if (current.senderAboveSubject) {
-            remoteView.setTextViewText(R.id.sender, displayName)
-            remoteView.setTextViewText(R.id.mail_subject, subject)
-        } else {
-            remoteView.setTextViewText(R.id.sender, subject)
-            remoteView.setTextViewText(R.id.mail_subject, displayName)
-        }
-
-        remoteView.setTextViewText(R.id.mail_date, item.displayDate)
-        remoteView.setTextViewText(R.id.mail_preview, item.preview)
-
-        if (item.threadCount > 1) {
-            remoteView.setTextViewText(R.id.thread_count, item.threadCount.toString())
-            remoteView.setInt(R.id.thread_count, "setVisibility", View.VISIBLE)
-        } else {
-            remoteView.setInt(R.id.thread_count, "setVisibility", View.GONE)
-        }
-
-        remoteView.bindMessageListWidgetRow(current.colors, item.isRead)
-
-        if (item.hasAttachments) {
-            remoteView.setInt(R.id.attachment, "setVisibility", View.VISIBLE)
-        } else {
-            remoteView.setInt(R.id.attachment, "setVisibility", View.GONE)
-        }
-
-        val intent = MessageHomeActivity.actionDisplayMessageTemplateFillIntent(item.messageReference)
-        remoteView.setOnClickFillInIntent(R.id.mail_list_item, intent)
-
-        remoteView.setInt(R.id.chip, "setBackgroundColor", item.accountColor)
-
-        return remoteView
+        return item.toWidgetRemoteViews(context, current.colors, current.senderAboveSubject)
     }
 
     override fun getLoadingView(): RemoteViews {
@@ -128,10 +83,32 @@ internal class MessageListRemoteViewFactory(
     override fun getItemId(position: Int): Long = rows.items.getOrNull(position)?.uniqueId ?: position.toLong()
 
     override fun hasStableIds(): Boolean = true
+}
 
-    private fun bold(text: String): CharSequence {
-        return SpannableString(text).apply {
-            setSpan(StyleSpan(Typeface.BOLD), 0, text.length, 0)
-        }
+internal fun MessageListItem.toWidgetRemoteViews(
+    context: Context,
+    colors: NativeSemanticPalette,
+    senderAboveSubject: Boolean,
+): RemoteViews {
+    val row = WidgetRowPresentation.project(senderAboveSubject, isRead, hasAttachments, threadCount)
+    val senderText = if (row.bold) bold(displayName) else displayName
+    val subjectText = if (row.bold) bold(subject) else subject
+
+    return RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
+        setTextViewText(R.id.sender, if (row.senderFirst) senderText else subjectText)
+        setTextViewText(R.id.mail_subject, if (row.senderFirst) subjectText else senderText)
+        setTextViewText(R.id.mail_date, displayDate)
+        setTextViewText(R.id.mail_preview, preview)
+        if (row.showThreadCount) setTextViewText(R.id.thread_count, threadCount.toString())
+        setViewVisibility(R.id.thread_count, if (row.showThreadCount) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.attachment, if (row.showAttachment) View.VISIBLE else View.GONE)
+        bindMessageListWidgetRow(colors, isRead)
+        val intent = MessageHomeActivity.actionDisplayMessageTemplateFillIntent(messageReference)
+        setOnClickFillInIntent(R.id.mail_list_item, intent)
+        setInt(R.id.chip, "setBackgroundColor", accountColor)
     }
+}
+
+private fun bold(text: String): CharSequence = SpannableString(text).apply {
+    setSpan(StyleSpan(Typeface.BOLD), 0, text.length, 0)
 }
