@@ -157,23 +157,26 @@ class FixedSettingsPolicyTest {
         val manager = DefaultMessageListPreferencesManager(
             TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
         )
-        assertFalse(manager.getConfig().isChangeContactNameColor)
         assertEquals(-65536, manager.getConfig().contactNameColor)
 
         manager.save(
-            DisplayMessageListSettings(isChangeContactNameColor = true, contactNameColor = -16711936, previewLines = 4),
+            DisplayMessageListSettings(contactNameColor = -16711936, previewLines = 4),
         )
         assertEquals("true", provider.values["changeRegisteredNameColor"])
         testScheduler.runCurrent()
         assertEquals("false", provider.values["changeRegisteredNameColor"])
         assertEquals("-16711936", provider.values["registeredNameColor"])
-        assertFalse(manager.getConfig().isChangeContactNameColor)
         assertEquals(4, manager.getConfig().previewLines)
 
         provider.values["changeRegisteredNameColor"] = "true"
+        // An existing store may have a non-opaque ARGB value even though backup XML uses RGB.
+        provider.values["registeredNameColor"] = 0x12345678.toString()
         manager.receive(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
-        assertFalse(manager.getConfig().isChangeContactNameColor)
-        assertEquals(-16711936, manager.getConfig().contactNameColor)
+        assertEquals(0x12345678, manager.getConfig().contactNameColor)
+        manager.saveChanges(manager.getConfig(), manager.getConfig())
+        testScheduler.runCurrent()
+        assertEquals("false", provider.values["changeRegisteredNameColor"])
+        assertEquals(0x12345678.toString(), provider.values["registeredNameColor"])
     }
 
     @Test

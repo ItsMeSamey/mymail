@@ -7,12 +7,10 @@ import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
 import app.smallthings.email.legacy.helper.MessageHelper
 import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 
 class MessageListItemMapper(
     private val messageHelper: MessageHelper,
     private val account: LegacyAccount,
-    private val messageListPreferencesManager: MessageListPreferencesManager,
     private val contactLetterBitmapCreator: ContactLetterBitmapCreator?,
 ) : MessageMapper<MessageListItem> {
 
@@ -25,14 +23,8 @@ class MessageListItemMapper(
         val uniqueId = createUniqueId(account, message.id)
         val showRecipients = DisplayAddressHelper.shouldShowRecipients(account, message.folderId, message.isInOutbox)
         val displayAddress = if (showRecipients) toAddresses.firstOrNull() else fromAddresses.firstOrNull()
-        val messageListSettings = messageListPreferencesManager.getConfig()
         val displayName = if (showRecipients) {
-            messageHelper.getRecipientDisplayNames(
-                addresses = toAddresses.toTypedArray(),
-                isShowCorrespondentNames = messageListSettings.isShowCorrespondentNames,
-                isChangeContactNameColor = messageListSettings.isChangeContactNameColor,
-                contactNameColor = messageListSettings.contactNameColor,
-            )
+            messageHelper.getRecipientDisplayNames(toAddresses.toTypedArray())
         } else {
             messageHelper.getSenderDisplayName(displayAddress)
         }

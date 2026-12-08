@@ -8,7 +8,6 @@ import app.smallthings.email.legacy.search.conditionsFor
 import app.smallthings.email.legacy.search.getLegacyAccounts
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.sql.SqlWhereClause
@@ -26,7 +25,6 @@ internal class MessageListLoader(
     private val accountManager: LegacyAccountManager,
     private val messageListRepository: MessageListRepository,
     private val messageHelper: MessageHelper,
-    private val messageListPreferencesManager: MessageListPreferencesManager,
     private val outboxFolderManager: OutboxFolderManager,
 ) {
 
@@ -64,7 +62,7 @@ internal class MessageListLoader(
         val conditions = search.conditionsFor(account, outboxFolderManager) ?: return emptyList()
         val where = SqlWhereClause.Builder().withConditions(conditions).build()
         val args = where.selectionArgs.toTypedArray()
-        val itemMapper = MessageListItemMapper(messageHelper, account, messageListPreferencesManager)
+        val itemMapper = MessageListItemMapper(messageHelper, account)
         // The repository hides cached deletions before calling this mapper and skips null results.
         var remaining = maxRows
         val mapper = MessageMapper { message ->

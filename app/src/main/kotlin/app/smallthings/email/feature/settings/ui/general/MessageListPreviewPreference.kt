@@ -58,13 +58,10 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
             .forGrouping(grouped)
         val options = appearance.rowPreferences()
         val names = display.visualSettings.messageListSettings
-        val sender = MessageHelper.toFriendly(
-            address,
-            names.isShowCorrespondentNames, names.isChangeContactNameColor, names.contactNameColor, null,
-        )
+        val sender = MessageHelper.toFriendly(address, names.isShowCorrespondentNames, contactRepository = null)
         val color = ContactLetterBitmapCreator(letters, context).calcUnknownContactColor(address)
         val next = MessageListSample(
-            options, ComposedAddressUi(sender.toString(), avatar = Avatar.Monogram(letters.extractContactLetter(address)), color = color),
+            options, ComposedAddressUi(sender, avatar = Avatar.Monogram(letters.extractContactLetter(address)), color = color),
             formatter.formatDate(receivedAt, options.dateTimeFormat),
         )
         if (next == sample) return

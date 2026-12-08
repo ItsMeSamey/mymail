@@ -81,10 +81,8 @@ internal class NotificationContentCreator(
                 val personal = MessageHelper.toFriendly(
                     firstFrom,
                     messageListPreferences.isShowCorrespondentNames,
-                    messageListPreferences.isChangeContactNameColor,
-                    messageListPreferences.contactNameColor,
                     localContactRepository,
-                ).toString()
+                )
                 return Address(firstFrom.address, personal)
             }
         }
@@ -95,14 +93,10 @@ internal class NotificationContentCreator(
             if (!recipients.isNullOrEmpty()) {
                 val firstRecipient = recipients.first()
                 val recipientDisplayName = MessageHelper.toFriendly(
-                    address = recipients.first(),
-                    isShowCorrespondentNames = messageListPreferences
-                        .isShowCorrespondentNames,
-                    isChangeContactNameColor = messageListPreferences
-                        .isChangeContactNameColor,
-                    contactNameColor = messageListPreferences.contactNameColor,
+                    address = firstRecipient,
+                    isShowCorrespondentNames = messageListPreferences.isShowCorrespondentNames,
                     contactRepository = localContactRepository,
-                ).toString()
+                )
                 val personal = resourceProvider.recipientDisplayName(recipientDisplayName)
                 return Address(firstRecipient.address, personal)
             }

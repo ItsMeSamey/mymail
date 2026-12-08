@@ -227,7 +227,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 on { getConfig() }.thenReturn(DisplayMessageListSettings())
             }
             val mapper = MessageListItemMapper(MessageHelper(UiTestCoreResourceProvider(), mock(), preferences),
-                account, preferences, null)
+                account, null)
             val rows = db.getMessages("folder_id = ?", arrayOf(folderId.toString()), "date DESC", mapper)
             val row = rows.single { it.messageUid == uid }
             val other = rows.singleOrNull { it.messageUid == otherUid }

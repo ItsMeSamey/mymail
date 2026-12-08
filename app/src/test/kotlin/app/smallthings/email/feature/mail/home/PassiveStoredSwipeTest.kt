@@ -216,7 +216,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
                 on { getConfig() }.thenReturn(DisplayMessageListSettings())
             }
             val mapper = MessageListItemMapper(MessageHelper(UiTestCoreResourceProvider(), mock(), preferences),
-                account, preferences, null)
+                account, null)
             val selection = "folder_id = ?"
             val args = arrayOf(folderId.toString())
             val grouped = messageStore.getThreadedMessages(selection, args, "date DESC", mapper)

@@ -1,9 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.content.res.Resources
-import android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import app.smallthings.email.legacy.helper.ContactNameProvider
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.android.R
@@ -22,7 +19,6 @@ internal class RealMessageViewRecipientFormatter(
     private val contactNameProvider: ContactNameProvider,
     private val showCorrespondentNames: Boolean,
     private val showContactNames: Boolean,
-    private val contactNameColor: Int?,
     private val meText: String,
 ) : MessageViewRecipientFormatter {
     override fun getDisplayName(address: Address, account: LegacyAccount, lookupContact: Boolean): CharSequence {
@@ -34,7 +30,7 @@ internal class RealMessageViewRecipientFormatter(
         return if (!showCorrespondentNames) {
             address.address
         } else if (lookupContact && showContactNames) {
-            getContactName(address)
+            contactNameProvider.getNameForAddress(address.address) ?: buildDisplayName(address)
         } else {
             buildDisplayName(address)
         }
@@ -45,18 +41,6 @@ internal class RealMessageViewRecipientFormatter(
             meText
         } else {
             identity.description ?: identity.name ?: identity.email ?: meText
-        }
-    }
-
-    private fun getContactName(address: Address): CharSequence {
-        val contactName = contactNameProvider.getNameForAddress(address.address) ?: return buildDisplayName(address)
-
-        return if (contactNameColor != null) {
-            SpannableString(contactName).apply {
-                setSpan(ForegroundColorSpan(contactNameColor), 0, contactName.length, SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        } else {
-            contactName
         }
     }
 
@@ -86,11 +70,6 @@ internal fun createMessageViewRecipientFormatter(
         contactNameProvider = contactNameProvider,
         showCorrespondentNames = messageListSettings.isShowCorrespondentNames,
         showContactNames = messageListSettings.isShowContactName,
-        contactNameColor = if (messageListSettings.isChangeContactNameColor) {
-            messageListSettings.contactNameColor
-        } else {
-            null
-        },
         meText = resources.getString(R.string.message_view_to_me_text),
     )
 }

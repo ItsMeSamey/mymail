@@ -14,7 +14,6 @@ import app.smallthings.email.legacy.search.unifiedFolderRole
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.SortType
-import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
@@ -31,7 +30,6 @@ class MessageListLoader(
     private val localStoreProvider: LocalStoreProvider,
     private val messageListRepository: MessageListRepository,
     private val messageHelper: MessageHelper,
-    private val messageListPreferencesManager: MessageListPreferencesManager,
     private val outboxFolderManager: OutboxFolderManager,
     private val contactLetterBitmapCreator: ContactLetterBitmapCreator,
 ) {
@@ -100,7 +98,6 @@ class MessageListLoader(
         val mapper = MessageListItemMapper(
             messageHelper,
             account,
-            messageListPreferencesManager,
             contactLetterBitmapCreator = contactLetterBitmapCreator,
         )
 

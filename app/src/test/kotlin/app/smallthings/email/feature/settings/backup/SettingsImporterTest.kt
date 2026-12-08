@@ -202,7 +202,7 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         assertThat(values["registeredNameColor"]).isEqualTo("-65536")
         assertThat(values["confirmDelete"]).isEqualTo("true")
         assertThat(get<DisplayInboxSettingsPreferenceManager>().getConfig().isMessageListSenderAboveSubject).isTrue()
-        assertThat(get<MessageListPreferencesManager>().getConfig().isChangeContactNameColor).isFalse()
+        assertThat(get<MessageListPreferencesManager>().getConfig().contactNameColor).isEqualTo(-65536)
     }
 
     @Test

@@ -22,7 +22,6 @@ val messageListUiModule = module {
             localStoreProvider = get(),
             messageListRepository = get(),
             messageHelper = get(),
-            messageListPreferencesManager = get(),
             outboxFolderManager = get(),
             contactLetterBitmapCreator = get(),
         )

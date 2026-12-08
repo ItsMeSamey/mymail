@@ -4635,7 +4635,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 on { contactDisplayNamePrefix() }.thenReturn(host.getString(R.string.message_to_label))
             }
             val helper = app.smallthings.email.legacy.helper.MessageHelper(resources, mock<ContactRepository>(), preferences)
-            val mapper = MessageListItemMapper(helper, sentAccount, preferences, null)
+            val mapper = MessageListItemMapper(helper, sentAccount, null)
             val details = mock<MessageDetailsAccessor> {
                 on { isInOutbox }.thenReturn(folder == "outbox")
                 on { id }.thenReturn(319L)

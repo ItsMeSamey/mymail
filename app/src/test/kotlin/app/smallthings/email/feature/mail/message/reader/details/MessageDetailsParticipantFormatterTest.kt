@@ -1,11 +1,6 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
-import android.graphics.Color
-import android.text.Spannable
-import android.text.style.ForegroundColorSpan
-import androidx.core.text.getSpans
 import assertk.assertThat
-import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
@@ -16,7 +11,6 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.android.testing.RobolectricTest
 import org.junit.Test
 
 private const val IDENTITY_NAME = "Alice"
@@ -24,7 +18,7 @@ private const val IDENTITY_ADDRESS = "me@domain.example"
 private const val TO_ME_TEXT = "to me"
 private const val FROM_ME_TEXT = "from me"
 
-class MessageDetailsParticipantFormatterTest : RobolectricTest() {
+class MessageDetailsParticipantFormatterTest {
     private val contactNameProvider = object : ContactNameProvider {
         override fun getNameForAddress(address: String): String? {
             return when (address) {
@@ -182,8 +176,8 @@ class MessageDetailsParticipantFormatterTest : RobolectricTest() {
     }
 
     @Test
-    fun `colored contact name`() {
-        val participantFormatter = createParticipantFormatter(contactNameColor = Color.RED)
+    fun `resolved contact uses themed text`() {
+        val participantFormatter = createParticipantFormatter()
 
         val displayName = participantFormatter.getDisplayName(
             address = Address("user1@domain.example"),
@@ -192,19 +186,15 @@ class MessageDetailsParticipantFormatterTest : RobolectricTest() {
         )
 
         assertThat(displayName.toString()).isEqualTo("Contact One")
-        assertThat(displayName).isNotNull().isInstanceOf<Spannable>()
-        val spans = (displayName as Spannable).getSpans<ForegroundColorSpan>(0, displayName.length)
-        assertThat(spans.map { it.foregroundColor }).containsExactly(Color.RED)
+        assertThat(displayName).isNotNull().isInstanceOf<String>()
     }
 
     private fun createParticipantFormatter(
         showContactNames: Boolean = true,
-        contactNameColor: Int? = null,
     ): MessageDetailsParticipantFormatter {
         return RealMessageDetailsParticipantFormatter(
             contactNameProvider = contactNameProvider,
             showContactNames = showContactNames,
-            contactNameColor = contactNameColor,
             toMeText = TO_ME_TEXT,
             fromMeText = FROM_ME_TEXT,
         )

@@ -180,7 +180,7 @@ class MessageListLiveDataTest : RobolectricTest() {
         whenever(repository.getThreadedMessages<MessageListItem>(eq(accountId), any(), any(), any(), any()))
             .thenThrow(IllegalStateException("Grouped query failed"))
             .thenReturn(emptyList())
-        val loader = MessageListLoader(accounts, mock(), repository, mock(), mock(), mock(), mock())
+        val loader = MessageListLoader(accounts, mock(), repository, mock(), mock(), mock())
         val factory = mock<MessageListLiveDataFactory>()
         whenever(factory.create(any(), any())).thenAnswer { call ->
             MessageListLiveData(loader, accounts, repository, backgroundScope, call.getArgument(1), dispatcher)
@@ -254,7 +254,7 @@ class MessageListLiveDataTest : RobolectricTest() {
         val config = MessageListConfig(
             LocalMessageSearch().apply { addAllowedFolder(42L) }, false, SortType.SORT_DATE, false, false, null, emptyMap(),
         )
-        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock(), mock())
+        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock())
         fun offersPagination(state: MoreMessages, lastChecked: Long = 0L, rows: List<MessageListItem> = emptyList()): Boolean {
             whenever(folder.moreMessages).thenReturn(state)
             whenever(folder.lastChecked).thenReturn(lastChecked)
@@ -287,7 +287,7 @@ class MessageListLiveDataTest : RobolectricTest() {
         whenever(stores.getInstance(accountId)).thenReturn(store)
         whenever(store.getFolder(42L)).thenReturn(folder)
         doThrow(MessagingException("Folder could not be opened")).doNothing().whenever(folder).open()
-        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock(), mock())
+        val loader = MessageListLoader(accounts, stores, repository, mock(), mock(), mock())
         val config = MessageListConfig(
             LocalMessageSearch().apply { addAllowedFolder(42L) }, false, SortType.SORT_DATE, false, false, null, emptyMap(),
         )

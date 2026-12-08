@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.helper
 
 import android.graphics.Color
-import android.text.SpannableString
 import app.smallthings.email.compat.core.android.common.contact.Contact
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import assertk.assertThat
@@ -36,7 +35,6 @@ class MessageHelperTest : RobolectricTest() {
     fun setUp() {
         val messageListSettings = DisplayMessageListSettings(
             isShowCorrespondentNames = true,
-            isChangeContactNameColor = false,
         )
 
         whenever(messageListPreferencesManager.getConfig()).thenReturn(messageListSettings)
@@ -49,8 +47,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             ),
         ).isEqualTo("Tim Testor")
@@ -63,8 +59,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             ),
         ).isEqualTo("test@testor.com")
@@ -79,8 +73,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 addresses,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             ).toString(),
         ).isEqualTo("Tim Testor,Foo Bar")
@@ -95,26 +87,25 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             ),
         ).isEqualTo("Tim Testor")
     }
 
     @Test
-    fun testToFriendlyWithChangeContactColor() {
+    fun testResolvedContactUsesThemeEvenWithCustomBackupColor() {
         val address = Address(EMAIL_ADDRESS.address)
         setupContactRepositoryWithFakeContact(EMAIL_ADDRESS)
 
-        val friendly = toFriendly(
-            address = address,
-            contactRepository = contactRepository,
-            showCorrespondentNames = true,
-            changeContactNameColor = true,
-            contactNameColor = Color.RED,
+        whenever(messageListPreferencesManager.getConfig()).thenReturn(
+            DisplayMessageListSettings(
+                isShowCorrespondentNames = true,
+                isShowContactName = true,
+                contactNameColor = Color.RED,
+            ),
         )
-        assertThat(friendly).isInstanceOf<SpannableString>()
+        val friendly = messageHelper.getSenderDisplayName(address)
+        assertThat(friendly).isInstanceOf<String>()
         assertThat(friendly.toString()).isEqualTo("Tim Testor")
     }
 
@@ -126,9 +117,7 @@ class MessageHelperTest : RobolectricTest() {
         val friendly = toFriendly(
             address = address,
             contactRepository = contactRepository,
-            showCorrespondentNames = false,
-            changeContactNameColor = false,
-            contactNameColor = 0,
+            isShowCorrespondentNames = false,
         )
         assertThat(friendly).isEqualTo("test@testor.com")
     }
@@ -140,8 +129,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             )
         assertThat(friendly).isEqualTo("test@testor.com")
@@ -154,8 +141,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             )
         assertThat(friendly).isEqualTo("username (@username)")
@@ -168,8 +153,6 @@ class MessageHelperTest : RobolectricTest() {
             toFriendly(
                 address,
                 messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
                 contactRepository,
             )
         assertThat(friendly).isEqualTo("@username")
@@ -183,9 +166,7 @@ class MessageHelperTest : RobolectricTest() {
         val friendly = toFriendly(
             address = address,
             contactRepository = contactRepository,
-            showCorrespondentNames = true,
-            changeContactNameColor = false,
-            contactNameColor = 0,
+            isShowCorrespondentNames = true,
         )
         assertThat(friendly).isEqualTo("Tim@Testor")
     }
@@ -209,12 +190,7 @@ class MessageHelperTest : RobolectricTest() {
         val address2 = Address("foo@bar.com", "Foo Bar")
         val addresses = arrayOf(address1, address2)
         setupContactRepositoryWithFakeContact(EMAIL_ADDRESS)
-        val displayName = messageHelper.getRecipientDisplayNames(
-            addresses,
-            messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-            messageListPreferencesManager.getConfig().isChangeContactNameColor,
-            messageListPreferencesManager.getConfig().contactNameColor,
-        )
+        val displayName = messageHelper.getRecipientDisplayNames(addresses)
         assertThat(displayName.toString()).isEqualTo("To: Tim Testor,Foo Bar")
     }
 
@@ -224,24 +200,14 @@ class MessageHelperTest : RobolectricTest() {
         val address2 = Address("foo@bar.com")
         val addresses = arrayOf(address1, address2)
 
-        val displayName = messageHelper.getRecipientDisplayNames(
-            addresses,
-            messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-            messageListPreferencesManager.getConfig().isChangeContactNameColor,
-            messageListPreferencesManager.getConfig().contactNameColor,
-        )
+        val displayName = messageHelper.getRecipientDisplayNames(addresses)
         assertThat(displayName.toString()).isEqualTo("To: test@testor.com,foo@bar.com")
     }
 
     @Test
     fun testGetSenderDisplayNameWithoutInputReturnCorrectOutput() {
         val displayName =
-            messageHelper.getRecipientDisplayNames(
-                null,
-                messageListPreferencesManager.getConfig().isShowCorrespondentNames,
-                messageListPreferencesManager.getConfig().isChangeContactNameColor,
-                messageListPreferencesManager.getConfig().contactNameColor,
-            )
+            messageHelper.getRecipientDisplayNames(null)
         assertThat(displayName.toString()).isEqualTo(resourceProvider.contactUnknownRecipient())
     }
 

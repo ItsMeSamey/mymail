@@ -9,7 +9,6 @@ val messageListWidgetModule = module {
             accountManager = get(),
             messageListRepository = get(),
             messageHelper = get(),
-            messageListPreferencesManager = get(),
             outboxFolderManager = get(),
         )
     }

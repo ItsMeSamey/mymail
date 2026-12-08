@@ -9,12 +9,10 @@ import java.util.Calendar
 import java.util.GregorianCalendar
 import java.util.Locale
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 
 internal class MessageListItemMapper(
     private val messageHelper: MessageHelper,
     private val account: LegacyAccount,
-    private val messageListPreferencesManager: MessageListPreferencesManager,
 ) : MessageMapper<MessageListItem> {
     private val calendar: Calendar = Calendar.getInstance()
     private var lastMonth = -1
@@ -31,13 +29,7 @@ internal class MessageListItemMapper(
         val showRecipients = DisplayAddressHelper.shouldShowRecipients(account, message.folderId, message.isInOutbox)
         val displayAddress = if (showRecipients) toAddresses.firstOrNull() else fromAddresses.firstOrNull()
         val displayName = if (showRecipients) {
-            val messageListSettings = messageListPreferencesManager.getConfig()
-            messageHelper.getRecipientDisplayNames(
-                addresses = toAddresses.toTypedArray(),
-                isShowCorrespondentNames = messageListSettings.isShowCorrespondentNames,
-                isChangeContactNameColor = messageListSettings.isChangeContactNameColor,
-                contactNameColor = messageListSettings.contactNameColor,
-            ).toString()
+            messageHelper.getRecipientDisplayNames(toAddresses.toTypedArray()).toString()
         } else {
             messageHelper.getSenderDisplayName(displayAddress).toString()
         }

@@ -33,7 +33,7 @@ object FixedSettingsPolicy {
     )
 
     fun normalize(settings: DisplayMessageListSettings): DisplayMessageListSettings =
-        settings.copy(uiDensity = UiDensity.Compact, isChangeContactNameColor = false)
+        settings.copy(uiDensity = UiDensity.Compact)
 
     fun normalize(settings: NetworkSettings): NetworkSettings = settings.copy(backgroundOps = BackgroundOps.ALWAYS)
 

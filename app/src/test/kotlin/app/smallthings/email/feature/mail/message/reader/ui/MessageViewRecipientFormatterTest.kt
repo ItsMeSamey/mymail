@@ -1,11 +1,6 @@
 package app.smallthings.email.legacy.ui.messageview
 
-import android.graphics.Color
-import android.text.Spannable
-import android.text.style.ForegroundColorSpan
-import androidx.core.text.getSpans
 import assertk.assertThat
-import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import app.smallthings.email.legacy.UiFakeLegacyAccount
@@ -14,13 +9,12 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.android.testing.RobolectricTest
 import org.junit.Test
 
 private const val IDENTITY_ADDRESS = "me@domain.example"
 private const val ME_TEXT = "me"
 
-class MessageViewRecipientFormatterTest : RobolectricTest() {
+class MessageViewRecipientFormatterTest {
     private val contactNameProvider = object : ContactNameProvider {
         override fun getNameForAddress(address: String): String? {
             return when (address) {
@@ -150,15 +144,13 @@ class MessageViewRecipientFormatterTest : RobolectricTest() {
     }
 
     @Test
-    fun `colored contact name`() {
-        val recipientFormatter = createRecipientFormatter(contactNameColor = Color.RED)
+    fun `resolved contact uses themed text`() {
+        val recipientFormatter = createRecipientFormatter()
 
         val displayName = recipientFormatter.getDisplayName(Address("user1@domain.example"), account)
 
         assertThat(displayName.toString()).isEqualTo("Contact One")
-        assertThat(displayName).isInstanceOf<Spannable>()
-        val spans = (displayName as Spannable).getSpans<ForegroundColorSpan>(0, displayName.length)
-        assertThat(spans.map { it.foregroundColor }).containsExactly(Color.RED)
+        assertThat(displayName).isInstanceOf<String>()
     }
 
     @Test
@@ -227,13 +219,11 @@ class MessageViewRecipientFormatterTest : RobolectricTest() {
     private fun createRecipientFormatter(
         showCorrespondentNames: Boolean = true,
         showContactNames: Boolean = true,
-        contactNameColor: Int? = null,
     ): RealMessageViewRecipientFormatter {
         return RealMessageViewRecipientFormatter(
             contactNameProvider = contactNameProvider,
             showCorrespondentNames = showCorrespondentNames,
             showContactNames = showContactNames,
-            contactNameColor = contactNameColor,
             meText = ME_TEXT,
         )
     }

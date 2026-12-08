@@ -49,7 +49,7 @@ class MessageListWidgetLoaderTest {
         }
         val loader = MessageListLoader(
             FakeLegacyAccountManager(listOf(first, second)), repository,
-            MessageHelper(strings, unused(), prefs), prefs, FakeOutboxFolderManager(),
+            MessageHelper(strings, unused(), prefs), FakeOutboxFolderManager(),
         )
         val search = SearchAccount.createUnifiedInboxSearch("Inbox", "").relatedSearch
         val newest = MessageReference(first.id, 7, "11")

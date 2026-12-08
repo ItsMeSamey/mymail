@@ -1,9 +1,6 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
 import android.content.res.Resources
-import android.text.Spannable.SPAN_EXCLUSIVE_EXCLUSIVE
-import android.text.SpannableString
-import android.text.style.ForegroundColorSpan
 import app.smallthings.email.legacy.helper.ContactNameProvider
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.android.R
@@ -21,7 +18,6 @@ internal interface MessageDetailsParticipantFormatter {
 internal class RealMessageDetailsParticipantFormatter(
     private val contactNameProvider: ContactNameProvider,
     private val showContactNames: Boolean,
-    private val contactNameColor: Int?,
     private val toMeText: String,
     private val fromMeText: String,
 ) : MessageDetailsParticipantFormatter {
@@ -32,7 +28,7 @@ internal class RealMessageDetailsParticipantFormatter(
         }
 
         return if (showContactNames) {
-            getContactNameOrNull(address) ?: address.personal
+            contactNameProvider.getNameForAddress(address.address) ?: address.personal
         } else {
             address.personal
         }
@@ -46,18 +42,6 @@ internal class RealMessageDetailsParticipantFormatter(
             identity.description ?: identity.name ?: meText
         }
     }
-
-    private fun getContactNameOrNull(address: Address): CharSequence? {
-        val contactName = contactNameProvider.getNameForAddress(address.address) ?: return null
-
-        return if (contactNameColor != null) {
-            SpannableString(contactName).apply {
-                setSpan(ForegroundColorSpan(contactNameColor), 0, contactName.length, SPAN_EXCLUSIVE_EXCLUSIVE)
-            }
-        } else {
-            contactName
-        }
-    }
 }
 
 internal fun createMessageDetailsParticipantFormatter(
@@ -69,13 +53,6 @@ internal fun createMessageDetailsParticipantFormatter(
     return RealMessageDetailsParticipantFormatter(
         contactNameProvider = contactNameProvider,
         showContactNames = messageListPreferences.isShowContactName,
-        contactNameColor = if (
-            messageListPreferences.isChangeContactNameColor
-        ) {
-            messageListPreferences.contactNameColor
-        } else {
-            null
-        },
         toMeText = resources.getString(R.string.message_view_to_me_text),
         fromMeText = resources.getString(R.string.message_view_from_me_text),
     )
