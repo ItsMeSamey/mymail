@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.mailstore
 
 import android.net.Uri
-import androidx.core.net.toUri
 import app.smallthings.email.legacy.helper.MimeTypeUtil
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.feature.mail.message.reader.api.domain.mapper.AttachmentViewInfoMapper
@@ -147,16 +146,4 @@ class DefaultAttachmentViewInfoMapper(
             )
         }
     }
-
-    override fun AttachmentUiItem<Part>.toDomainItem(): AttachmentViewInfoMapper.AttachmentMetadata<Part> =
-        AttachmentViewInfo(
-            mimeType = mimeType,
-            displayName = filename,
-            size = size,
-            internalUri = id.uri.toUri(),
-            inlineAttachment = this is AttachmentUiItem.InlinedImage || this is AttachmentUiItem.InlinedFile,
-            part = part,
-            isContentAvailable = downloaded,
-            isUnavailable = isUnavailable,
-        )
 }

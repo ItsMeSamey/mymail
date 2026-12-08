@@ -548,9 +548,6 @@ private class FakeAttachmentViewInfoMapper : AttachmentViewInfoMapper<Part> {
             encrypted = encrypted,
         )
     }
-
-    override fun AttachmentUiItem<Part>.toDomainItem(): AttachmentMetadata<Part> =
-        error("toDomainItem() is not used by MessageReaderViewModel")
 }
 
 private class FakeAttachment(

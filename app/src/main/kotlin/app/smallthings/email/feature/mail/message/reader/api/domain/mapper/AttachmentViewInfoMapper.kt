@@ -3,10 +3,7 @@ package app.smallthings.email.feature.mail.message.reader.api.domain.mapper
 import app.smallthings.email.feature.mail.message.reader.api.ui.attachment.AttachmentUiItem
 
 /**
- * Mapper interface for converting attachment data between domain and UI representation layers.
- *
- * Provides bidirectional mapping capabilities for attachment objects, supporting a generic
- * type parameter TPart that represents the underlying message part implementation.
+ * Converts attachment metadata into its UI representation while carrying the original part.
  *
  * @param TPart The type representing the underlying message part structure
  */
@@ -50,14 +47,4 @@ interface AttachmentViewInfoMapper<TPart> {
      * @return The UI layer representation of this attachment
      */
     fun AttachmentMetadata<TPart>.toUiItem(encrypted: Boolean): AttachmentUiItem<TPart>
-
-    /**
-     * Converts this UI attachment model to its domain representation.
-     *
-     * Maps the UI layer attachment representation back to the domain model by restoring
-     * attachment metadata and content availability information.
-     *
-     * @return The domain layer representation of this attachment
-     */
-    fun AttachmentUiItem<TPart>.toDomainItem(): AttachmentMetadata<TPart>
 }
