@@ -47,9 +47,12 @@ internal class HomeFolderMenu(
 ) : AutoCloseable {
     private var commands: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
-    private var options = emptyMap<String, DisplayFolder>()
     private val names = HomeFolderNames(anchor.context)
-    private class Opening(val native: PortableFolderOpening?, var state: DrawerContract.State) {
+    private class Opening(
+        val native: PortableFolderOpening?,
+        var state: DrawerContract.State,
+        var choices: Map<String, DisplayFolder>,
+    ) {
         var consumed = false
     }
     private var opening: Opening? = null
@@ -66,14 +69,9 @@ internal class HomeFolderMenu(
         val current = opening
         if (current != null && chooser.isShowing && old.folders !== state.folders) {
             val next = state.folderChoices()
-            if (next == null || !samePresentation(options, next)) {
-                close()
-                return
-            }
-            val change = current.native?.project(checkNotNull(state.selectedAccountId), state.selectedFolderId,
-                next, state.manageableAccounts().isNotEmpty(), names::label)
-                ?: if (options == next) NativeAccountMenu.UNCHANGED else NativeAccountMenu.REFRESH
-            options = next
+            if (next == null) { close(); return }
+            val change = current.project(state, next)
+            current.choices = next
             when (change) {
                 NativeAccountMenu.UNCHANGED -> Unit
                 NativeAccountMenu.REFRESH -> chooser.refresh()
@@ -82,6 +80,18 @@ internal class HomeFolderMenu(
         }
         current?.state = state
         snapshot = state
+    }
+
+    private fun Opening.project(next: DrawerContract.State, rows: Map<String, DisplayFolder>): Int {
+        native?.let {
+            return it.project(checkNotNull(next.selectedAccountId), next.selectedFolderId, rows,
+                next.manageableAccounts().isNotEmpty(), names::label)
+        }
+        return when {
+            choices == rows -> NativeAccountMenu.UNCHANGED
+            samePresentation(choices, rows) -> NativeAccountMenu.REFRESH
+            else -> NativeAccountMenu.RETIRE
+        }
     }
 
     private fun samePresentation(before: Map<String, DisplayFolder>, after: Map<String, DisplayFolder>): Boolean =
@@ -104,9 +114,8 @@ internal class HomeFolderMenu(
         }
         if (change == NativeAccountMenu.DUPLICATE) return
         val native = candidate.takeIf { change == NativeAccountMenu.REFRESH }
-        val current = Opening(native, state)
+        val current = Opening(native, state, choices)
         opening = current
-        options = choices
         snapshot = state
         val footer = if (canManage) ChoiceAction(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
@@ -120,11 +129,11 @@ internal class HomeFolderMenu(
                 if (native != null) native.selectedId else state.selectedFolderId, native?.ids ?: choices.keys.toList()
             ) { id -> choices[id]?.let(names::label).orEmpty() },
                 MailChoiceRows(minimumWidthDp = 280, optionContent = { id, previous ->
-                    if (native != null) native.option(context, id, previous) else optionContent(id, previous)
+                    if (native != null) native.option(context, id, previous) else optionContent(current.choices[id], previous)
                 }, footer = footer),
                 onTerminal = {
                     if (opening === current) {
-                        clearChoices()
+                        snapshot = null
                         // The retained dropdown dispatches an admitted footer just after terminal.
                         main.post { if (opening === current) retire(current) }
                     }
@@ -150,11 +159,15 @@ internal class HomeFolderMenu(
         val live = viewModel.state.value
         if (!old.hasSameFolderMenuTargets(live) || old.selectedFolderId != live.selectedFolderId) return false
         if (old.folders === live.folders) return true
-        return samePresentation(old.folderChoices() ?: return false, live.folderChoices() ?: return false)
+        val rows = live.folderChoices() ?: return false
+        return when (current.project(live, rows)) {
+            NativeAccountMenu.UNCHANGED, NativeAccountMenu.REFRESH -> true
+            else -> false
+        }
     }
 
-    private fun optionContent(id: String?, previous: ChoiceDecoration?): ChoiceDecoration? {
-        val folder = options[id] ?: return null
+    private fun optionContent(folder: DisplayFolder?, previous: ChoiceDecoration?): ChoiceDecoration? {
+        if (folder == null) return null
         val context = anchor.context
         return context.homeOptionContent(previous?.leading ?: context.homeOptionIcon(folderIcon(folder)),
             folder.unreadMessageCount, folder.starredMessageCount, previous)
@@ -202,11 +215,6 @@ internal class HomeFolderMenu(
         chooser.close()
         commands?.close()
         commands = null
-        clearChoices()
-    }
-
-    private fun clearChoices() {
         snapshot = null
-        options = emptyMap()
     }
 }
