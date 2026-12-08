@@ -74,7 +74,9 @@ pub(crate) fn transfer<'a>(encoding: &str, bytes: Cow<'a, [u8]>) -> Result<Cow<'
     {
         bytes
     } else if encoding.eq_ignore_ascii_case("quoted-printable") {
-        match quoted_printable(&bytes) {
+        let decoded = quoted_printable(&bytes, QuotedMode::StoredBody)
+            .expect("stored bodies accept malformed escapes");
+        match decoded {
             Cow::Borrowed(_) => bytes,
             Cow::Owned(decoded) => Cow::Owned(decoded),
         }
@@ -93,9 +95,14 @@ fn hex(byte: u8) -> Option<u8> {
     }
 }
 
-fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
-    // Decode physical lines before joining soft breaks. Literal spaces and tabs
-    // at the edge of a transport line are padding; escaped ones are message data.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum QuotedMode {
+    StoredBody,
+    WireBody,
+    HeaderWord,
+}
+
+pub(crate) fn quoted_printable(bytes: &[u8], mode: QuotedMode) -> Option<Cow<'_, [u8]>> {
     let mut out = None;
     let mut offset = 0;
     for line in bytes.split_inclusive(|&b| b == b'\n') {
@@ -104,11 +111,17 @@ fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
             Some(l) => l.strip_suffix(b"\r").unwrap_or(l),
             None => line,
         };
-        let end = raw.iter().rposition(|b| !matches!(b, b' ' | b'\t'))
-            .map_or(0, |i| i + 1);
-        let mut text = &raw[..end];
-        let first_escape = text.iter().position(|&b| b == b'=');
-        if end == raw.len() && first_escape.is_none() {
+        // The cached reader drops transport padding before testing for a soft
+        // break. Import preserves physical whitespace and rejects bad escapes.
+        let text = if mode == QuotedMode::StoredBody {
+            let end = raw.iter().rposition(|b| !matches!(b, b' ' | b'\t')).map_or(0, |i| i + 1);
+            &raw[..end]
+        } else {
+            raw
+        };
+        let first = text.iter()
+            .position(|&b| b == b'=' || (mode == QuotedMode::HeaderWord && b == b'_'));
+        if text.len() == raw.len() && first.is_none() {
             if let Some(buffer) = out.as_mut() {
                 Vec::extend_from_slice(buffer, line);
             }
@@ -118,22 +131,25 @@ fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
                 vec.extend_from_slice(&bytes[..offset]);
                 vec
             });
-            let soft = before_lf.is_some() && text.last() == Some(&b'=');
-            if soft {
-                text = &text[..text.len() - 1];
-            }
-            let n = first_escape.unwrap_or(text.len()).min(text.len());
-            buffer.extend_from_slice(&text[..n]);
-            let mut tail = &text[n..];
+            let soft = mode != QuotedMode::HeaderWord && before_lf.is_some() && text.ends_with(b"=");
+            let text = if soft { &text[..text.len() - 1] } else { text };
+            let first = first.unwrap_or(text.len()).min(text.len());
+            buffer.extend_from_slice(&text[..first]);
+            let mut tail = &text[first..];
             while let Some((&b, next)) = tail.split_first() {
-                if let (b'=', [a, b, rest @ ..]) = (b, next) {
-                    if let (Some(a), Some(b)) = (hex(*a), hex(*b)) {
-                        buffer.push(a << 4 | b);
-                        tail = rest;
-                        continue;
+                if b == b'=' {
+                    if let [high, low, rest @ ..] = next {
+                        if let (Some(high), Some(low)) = (hex(*high), hex(*low)) {
+                            buffer.push(high << 4 | low);
+                            tail = rest;
+                            continue;
+                        }
+                    }
+                    if mode != QuotedMode::StoredBody {
+                        return None;
                     }
                 }
-                buffer.push(b);
+                buffer.push(if mode == QuotedMode::HeaderWord && b == b'_' { b' ' } else { b });
                 tail = next;
             }
             if !soft {
@@ -142,10 +158,7 @@ fn quoted_printable(bytes: &[u8]) -> Cow<'_, [u8]> {
         }
         offset += line.len();
     }
-    match out {
-        Some(bytes) => Cow::Owned(bytes),
-        None => Cow::Borrowed(bytes),
-    }
+    Some(out.map_or(Cow::Borrowed(bytes), Cow::Owned))
 }
 
 pub(crate) enum Base64Padding { Required, Optional }
@@ -224,7 +237,9 @@ mod tests {
     fn qp_body_handles_wrapping_and_keeps_underscores() {
         assert_eq!(decode("Quoted-Printable", "iso-8859-1",
             b"<p>caf=E9=_x=\r\n_y=3d=\n_z\r\nend==ZZ").unwrap(), "<p>café=_x_y=_z\r\nend==ZZ");
-        assert!(matches!(quoted_printable(b"plain_body"), Cow::Borrowed(_)));
+        for mode in [QuotedMode::StoredBody, QuotedMode::WireBody, QuotedMode::HeaderWord] {
+            assert!(matches!(quoted_printable(b"plain-body", mode), Some(Cow::Borrowed(_))));
+        }
     }
     #[test]
     fn qp_ignores_only_transport_padding() {

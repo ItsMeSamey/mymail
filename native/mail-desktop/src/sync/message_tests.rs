@@ -35,6 +35,24 @@ fn base64_import_requires_full_quartets_while_stored_bodies_accept_missing_paddi
 }
 
 #[test]
+fn quoted_printable_retains_wire_and_cached_body_rules() {
+    for (word, body, label, wire, stored) in [
+        ("A_b=5Fc", "A_b=5Fc \t\r\n", "A b_c", Some("A_b_c \t\r\n"), "A_b_c\r\n"),
+        ("A=3db", "A=3db=\r\n_B=\n", "A=b", Some("A=b_B"), "A=b_B"),
+        ("bad=Z_", "bad=Z_=", "=?utf-8?Q?bad=Z_?=", None, "bad=Z_="),
+        ("_", "a= \r\nb", " ", None, "ab"),
+    ] {
+        let raw = format!("Subject: =?utf-8?Q?{word}?=\r\n\
+            Content-Transfer-Encoding: quoted-printable\r\n\r\n{body}");
+        let imported = parse(raw.as_bytes());
+        assert_eq!(imported.subject, label);
+        assert_eq!(imported.text.as_deref(), wire);
+        let cached = crate::body_decode::decode_owned("quoted-printable", "utf-8", body.as_bytes().to_vec());
+        assert_eq!(cached.unwrap(), stored);
+    }
+}
+
+#[test]
 fn subject_preserves_malformed_words_and_their_separators() {
     for word in ["=??Q?text?=", "=??B?QQ==?=", "=?utf-8?Q??=", "=?utf-8?B??="] {
         let raw = format!("=?utf-8?Q?Caf=C3=A9?=  {word}   =?utf-8?B?Qg==?=");

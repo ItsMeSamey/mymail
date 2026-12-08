@@ -1,5 +1,6 @@
 //! Conservative inline display projection; the source retains the full MIME message.
-use crate::body_decode::{base64, Base64Padding};
+use crate::body_decode::{base64, quoted_printable, Base64Padding, QuotedMode};
+use std::borrow::Cow;
 
 const MAX_HEADERS: usize = 64 * 1024;
 const MAX_TEXT: usize = 1024 * 1024;
@@ -140,29 +141,6 @@ fn charset(data: &[u8], label: &str) -> Option<String> {
         .any(|c| c.is_control() && !matches!(c, '\r' | '\n' | '\t')))
     .then_some(s)
 }
-fn quoted(bytes: &[u8], word: bool) -> Option<Vec<u8>> {
-    let mut source = bytes.iter().copied();
-    let mut output = Vec::with_capacity(bytes.len());
-    while let Some(byte) = source.next() {
-        match byte {
-            b'=' => match source.next()? {
-                b'\n' if !word => (),
-                b'\r' if !word => {
-                    if source.next()? != b'\n' {
-                        return None;
-                    }
-                }
-                high => {
-                    let hex = |b: u8| char::from(b).to_digit(16).map(|value| value as u8);
-                    output.push(hex(high)? << 4 | hex(source.next()?)?);
-                }
-            },
-            b'_' if word => output.push(b' '),
-            other => output.push(other),
-        }
-    }
-    Some(output)
-}
 
 #[derive(Clone, Copy)]
 enum WordField { Subject, Author }
@@ -176,9 +154,9 @@ fn encoded_word(token: &str, field: WordField) -> Option<String> {
         return None;
     }
     let bytes = if encoding.eq_ignore_ascii_case("b") {
-        base64(raw, Base64Padding::Required).ok()?
+        Cow::Owned(base64(raw, Base64Padding::Required).ok()?)
     } else if encoding.eq_ignore_ascii_case("q") {
-        quoted(raw, true)?
+        quoted_printable(raw, QuotedMode::HeaderWord)?
     } else {
         return None;
     };
@@ -242,7 +220,6 @@ fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> 
     } else {
         return None;
     };
-    let decoded;
     let data = match fields
         .encoding
         .as_deref()
@@ -250,21 +227,15 @@ fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> 
         .to_ascii_lowercase()
         .as_str()
     {
-        "7bit" | "8bit" | "binary" => data,
-        "base64" => {
-            decoded = base64(data, Base64Padding::Required).ok()?;
-            &decoded
-        }
-        "quoted-printable" => {
-            decoded = quoted(data, false)?;
-            &decoded
-        }
+        "7bit" | "8bit" | "binary" => Cow::Borrowed(data),
+        "base64" => Cow::Owned(base64(data, Base64Padding::Required).ok()?),
+        "quoted-printable" => quoted_printable(data, QuotedMode::WireBody)?,
         _ => return None,
     };
     if data.len() > MAX_TEXT {
         return None;
     }
-    let text = charset(data, media.charset.as_deref().unwrap_or(""))?;
+    let text = charset(&data, media.charset.as_deref().unwrap_or(""))?;
     if text.len() > MAX_TEXT || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") {
         return None;
     }
