@@ -621,7 +621,7 @@ class ImapResponseParserTest {
         val byteArrayInputStream = ByteArrayInputStream(response.toByteArray(Charsets.UTF_8))
         peekableInputStream = PeekableInputStream(byteArrayInputStream)
 
-        return ImapResponseParser(peekableInputStream, FolderNameCodec())
+        return ImapResponseParser(peekableInputStream)
     }
 
     private fun assertThatAllInputWasConsumed() {

@@ -31,8 +31,6 @@ internal open class RealImapStore(
     private val trustedSocketFactory: TrustedSocketFactory,
     private val oauthTokenProvider: OAuth2TokenProvider?,
 ) : ImapStore, ImapConnectionManager, InternalImapStore {
-    private val folderNameCodec: FolderNameCodec = FolderNameCodec()
-
     private val host: String = checkNotNull(serverSettings.host)
 
     private var pathPrefix: String?
@@ -64,7 +62,6 @@ internal open class RealImapStore(
             internalImapStore = this,
             connectionManager = this,
             serverId = name,
-            folderNameCodec = folderNameCodec,
         )
     }
 
@@ -72,13 +69,18 @@ internal open class RealImapStore(
         if (combinedPrefix != null) return
 
         val connection = createImapConnection()
-        connection.open()
-        if (connection.hasCapability(Capabilities.NAMESPACE)) {
-            val responses = connection.executeSimpleCommand(Commands.NAMESPACE)
-            NamespaceResponse.parse(responses)?.let { response ->
-                pathPrefix = response.prefix
-                pathDelimiter = response.hierarchyDelimiter
+        try {
+            connection.open()
+            if (connection.hasCapability(Capabilities.NAMESPACE)) {
+                val responses = connection.executeSimpleCommand(Commands.NAMESPACE)
+                NamespaceResponse.parse(responses)?.let { response ->
+                    pathPrefix = FolderNameCodec.decode(response.prefix, connection.isUtf8AcceptCapable)
+                    pathDelimiter = response.hierarchyDelimiter
+                    _combinedPrefix = null
+                }
             }
+        } finally {
+            connection.close()
         }
     }
 
@@ -147,7 +149,9 @@ internal open class RealImapStore(
             }
         }
 
-        val encodedListPrefix = ImapUtility.encodeString("${combinedPrefix.orEmpty()}*")
+        connection.open()
+        val wirePrefix = FolderNameCodec.encode(combinedPrefix.orEmpty(), connection.isUtf8AcceptCapable)
+        val encodedListPrefix = ImapUtility.encodeString("$wirePrefix*")
         val responses = connection.executeSimpleCommand(String.format(commandFormat, encodedListPrefix))
 
         val listResponses = if (subscribedOnly) {
@@ -250,7 +254,6 @@ internal open class RealImapStore(
             StoreImapSettings(),
             trustedSocketFactory,
             oauthTokenProvider,
-            folderNameCodec,
             connectionGeneration,
         )
     }

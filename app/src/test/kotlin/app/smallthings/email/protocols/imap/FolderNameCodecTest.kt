@@ -8,26 +8,24 @@ import java.nio.charset.CodingErrorAction
 import org.junit.Test
 
 class FolderNameCodecTest {
-    private var folderNameCode = FolderNameCodec()
-
     @Test
     fun `encode() with ASCII argument should return input`() {
-        assertThat(folderNameCode.encode("ASCII")).isEqualTo("ASCII")
+        assertThat(FolderNameCodec.encode("ASCII", false)).isEqualTo("ASCII")
     }
 
     @Test
     fun `encode() with non-ASCII argument should return encoded string`() {
-        assertThat(folderNameCode.encode("über")).isEqualTo("&APw-ber")
+        assertThat(FolderNameCodec.encode("über", false)).isEqualTo("&APw-ber")
     }
 
     @Test
     fun `decode() with encoded argument should return decoded string`() {
-        assertThat(folderNameCode.decode("&ANw-bergr&APYA3w-entr&AOQ-ger")).isEqualTo("Übergrößenträger")
+        assertThat(FolderNameCodec.decode("&ANw-bergr&APYA3w-entr&AOQ-ger", false)).isEqualTo("Übergrößenträger")
     }
 
     @Test(expected = CharacterCodingException::class)
     fun `decode() with invalid encoded argument should throw`() {
-        folderNameCode.decode("&12-foo")
+        FolderNameCodec.decode("&12-foo", false)
     }
 
     @Test
@@ -36,8 +34,8 @@ class FolderNameCodecTest {
         val names = listOf("INBOX", "Drafts & Sent", "受信/旅行", "台北&東京/💌", "\uD800&\uDC00", "nul\u0000box")
         for (name in names) {
             val expected = Charsets.US_ASCII.decode(reference.encode(name)).toString()
-            assertThat(folderNameCode.encode(name)).isEqualTo(expected)
-            assertThat(folderNameCode.decode(expected)).isEqualTo(name)
+            assertThat(FolderNameCodec.encode(name, false)).isEqualTo(expected)
+            assertThat(FolderNameCodec.decode(expected, false)).isEqualTo(name)
         }
     }
 
@@ -50,7 +48,7 @@ class FolderNameCodecTest {
             val expected = runCatching {
                 reference.newDecoder().onMalformedInput(CodingErrorAction.REPORT).decode(bytes).toString()
             }
-            val actual = runCatching { folderNameCode.decode(name) }
+            val actual = runCatching { FolderNameCodec.decode(name, false) }
             assertThat(actual.getOrNull()).isEqualTo(expected.getOrNull())
             assertThat(actual.exceptionOrNull()?.javaClass).isEqualTo(expected.exceptionOrNull()?.javaClass)
             assertThat(actual.exceptionOrNull()?.message).isEqualTo(expected.exceptionOrNull()?.message)
@@ -59,10 +57,9 @@ class FolderNameCodecTest {
 
     @Test
     fun `UTF8 negotiation bypasses conversion in both directions`() {
-        folderNameCode.acceptUtf8Encoding = true
         for (name in listOf("&", "&AAA-", "旅行/💌")) {
-            assertThat(folderNameCode.encode(name)).isEqualTo(name)
-            assertThat(folderNameCode.decode(name)).isEqualTo(name)
+            assertThat(FolderNameCodec.encode(name, true)).isEqualTo(name)
+            assertThat(FolderNameCodec.decode(name, true)).isEqualTo(name)
         }
     }
 }

@@ -502,9 +502,8 @@ class RealImapFolderTest {
 
     @Test
     fun `moveMessages() with MOVE and UTF8=ACCEPT extensions`() {
-        val folderNameCodec = FolderNameCodec()
-        folderNameCodec.acceptUtf8Encoding = true
-        val sourceFolder = RealImapFolder(internalImapStore, testConnectionManager, "Folder", folderNameCodec)
+        val sourceFolder = createFolder("Folder")
+        whenever(imapConnection.isUtf8AcceptCapable).thenReturn(true)
         prepareImapFolderForOpen(OpenMode.READ_WRITE)
         imapConnection.stub {
             on { hasCapability(Capabilities.MOVE) } doReturn true
@@ -2046,7 +2045,7 @@ class RealImapFolderTest {
 
     private fun scriptFetch(vararg lines: String) {
         val bytes = lines.joinToString("\r\n", postfix = "\r\n").byteInputStream()
-        val parser = ImapResponseParser(app.smallthings.email.legacy.mail.filter.PeekableInputStream(bytes), FolderNameCodec())
+        val parser = ImapResponseParser(app.smallthings.email.legacy.mail.filter.PeekableInputStream(bytes))
         doAnswer { call -> parser.readResponse(call.getArgument<ImapResponseCallback?>(0)) }
             .whenever(imapConnection).readResponse(anyOrNull())
     }
@@ -2055,12 +2054,10 @@ class RealImapFolderTest {
         folderName: String,
         internalImapStore: InternalImapStore = this.internalImapStore,
         connectionManager: ImapConnectionManager = testConnectionManager,
-        folderNameCodec: FolderNameCodec = FolderNameCodec(),
     ): RealImapFolder = RealImapFolder(
         internalImapStore = internalImapStore,
         connectionManager = connectionManager,
         serverId = folderName,
-        folderNameCodec = folderNameCodec,
     )
 
     private fun createImapMessage(uid: String): ImapMessage {

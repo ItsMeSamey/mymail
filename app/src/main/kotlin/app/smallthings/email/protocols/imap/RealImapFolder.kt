@@ -37,7 +37,6 @@ internal class RealImapFolder(
     private val internalImapStore: InternalImapStore,
     private val connectionManager: ImapConnectionManager,
     override val serverId: String,
-    private val folderNameCodec: FolderNameCodec,
 ) : ImapFolder {
     private var uidNext = -1L
     internal var connection: ImapConnection? = null
@@ -77,37 +76,12 @@ internal class RealImapFolder(
         return uidValidity
     }
 
-    @get:Throws(MessagingException::class)
-    private val prefixedName: String
-        get() {
-            val imapPrefix = if (!INBOX.equals(serverId, ignoreCase = true)) {
-                val connection = synchronized(this) {
-                    this.connection ?: connectionManager.getConnection()
-                }
-
-                try {
-                    connection.open()
-                } catch (ioe: IOException) {
-                    throw MessagingException("Unable to get IMAP prefix", ioe)
-                } finally {
-                    if (this.connection == null) {
-                        connectionManager.releaseConnection(connection)
-                    }
-                }
-                internalImapStore.combinedPrefix.orEmpty()
-            } else {
-                ""
-            }
-            return prefixedName(imapPrefix)
-        }
-
-    private fun prefixedName(prefix: String): String = prefix + serverId.removePrefix(prefix)
-
-    @get:Throws(MessagingException::class)
-    private val encodedName: String
-        get() {
-            return folderNameCodec.encode(prefixedName)
-        }
+    private fun quotedName(connection: ImapConnection): String {
+        // Opening the issuing connection can negotiate UTF-8 and publish the namespace prefix.
+        connection.open()
+        val logicalName = logicalImapMailboxName(serverId, internalImapStore.combinedPrefix.orEmpty())
+        return ImapUtility.encodeString(FolderNameCodec.encode(logicalName, connection.isUtf8AcceptCapable))
+    }
 
     @Throws(MessagingException::class, IOException::class)
     private fun executeSimpleCommand(command: String): List<ImapResponse> {
@@ -143,16 +117,16 @@ internal class RealImapFolder(
 
         connectionManager.releaseConnection(connection)
 
-        synchronized(this) {
-            connection = connectionManager.getConnection()
+        val issuing = synchronized(this) {
+            connectionManager.getConnection().also { connection = it }
         }
 
         try {
             val openCommand = if (mode == OpenMode.READ_WRITE) "SELECT" else "EXAMINE"
-            val escapedFolderName = ImapUtility.encodeString(encodedName)
+            val escapedFolderName = quotedName(issuing)
             val command = String.format("%s %s", openCommand, escapedFolderName)
             uidValidity = null
-            val responses = executeSimpleCommand(command)
+            val responses = handleUntaggedResponses(issuing.executeSimpleCommand(command))
 
             this.mode = mode
 
@@ -232,7 +206,7 @@ internal class RealImapFolder(
         }
 
         return try {
-            val escapedFolderName = ImapUtility.encodeString(encodedName)
+            val escapedFolderName = quotedName(connection)
             connection.executeSimpleCommand(String.format("STATUS %s (UIDVALIDITY)", escapedFolderName))
 
             exists = true
@@ -267,16 +241,7 @@ internal class RealImapFolder(
 
         var readyToSend = false
         return try {
-            val name = if (beforeCommand == null) {
-                encodedName
-            } else {
-                // An unselected connection may be newly allocated and not authenticated.
-                // Resolve the namespace on the same connection that will send CREATE.
-                connection.open()
-                val prefix = if (INBOX.equals(serverId, ignoreCase = true)) "" else internalImapStore.combinedPrefix.orEmpty()
-                folderNameCodec.encode(prefixedName(prefix))
-            }
-            val escapedFolderName = ImapUtility.encodeString(name)
+            val escapedFolderName = quotedName(connection)
             val hasSpecialUseCapability = connection.hasCapability(Capabilities.CREATE_SPECIAL_USE)
 
             // https://www.rfc-editor.org/rfc/rfc6154.html#section-5.3
@@ -335,12 +300,10 @@ internal class RealImapFolder(
         checkOpen() // only need READ access
 
         val uids = messages.map { it.uid.toLong() }.toSet()
-        val encodedDestinationFolderName =
-            folderNameCodec.encode(folder.prefixedName)
-        val escapedDestinationFolderName = ImapUtility.encodeString(encodedDestinationFolderName)
-
+        val issuing = checkNotNull(connection)
         return try {
-            val imapResponses = connection!!.executeCommandWithIdSet(
+            val escapedDestinationFolderName = folder.quotedName(issuing)
+            val imapResponses = issuing.executeCommandWithIdSet(
                 commandPrefix = Commands.UID_COPY,
                 commandSuffix = escapedDestinationFolderName,
                 ids = uids,
@@ -374,12 +337,10 @@ internal class RealImapFolder(
         require(folder is RealImapFolder) { "'folder' needs to be a RealImapFolder instance" }
 
         val uids = messages.map { it.uid.toLong() }.toSet()
-        val encodedDestinationFolderName =
-            folderNameCodec.encode(folder.prefixedName)
-        val escapedDestinationFolderName = ImapUtility.encodeString(encodedDestinationFolderName)
-
+        val issuing = checkNotNull(connection)
         return try {
-            val imapResponses = connection!!.executeCommandWithIdSet(
+            val escapedDestinationFolderName = folder.quotedName(issuing)
+            val imapResponses = issuing.executeCommandWithIdSet(
                 commandPrefix = Commands.UID_MOVE,
                 commandSuffix = escapedDestinationFolderName,
                 ids = uids,
@@ -1045,13 +1006,14 @@ internal class RealImapFolder(
     @Throws(MessagingException::class)
     override fun appendMessages(messages: List<Message>): Map<String, String>? {
         checkOpenWithWriteAccess()
+        val connection = checkNotNull(this.connection)
 
         return try {
             val uidMap: MutableMap<String, String> = HashMap()
             for (message in messages) {
                 val messageSize = message.calculateSize()
 
-                val escapedFolderName = ImapUtility.encodeString(encodedName)
+                val escapedFolderName = quotedName(connection)
                 val canCreateForwardedFlag = canCreateKeywords ||
                     internalImapStore.getPermanentFlagsIndex().contains(Flag.FORWARDED)
 
@@ -1066,16 +1028,16 @@ internal class RealImapFolder(
                     combinedFlags,
                     messageSize,
                 )
-                connection!!.sendCommand(command, false)
+                connection.sendCommand(command, false)
 
                 var response: ImapResponse
                 do {
-                    response = connection!!.readResponse()
+                    response = connection.readResponse()
 
                     handleUntaggedResponse(response)
 
                     if (response.isContinuationRequested) {
-                        val eolOut = EOLConvertingOutputStream(connection!!.outputStream)
+                        val eolOut = EOLConvertingOutputStream(connection.outputStream)
                         message.writeTo(eolOut)
                         eolOut.write('\r'.code)
                         eolOut.write('\n'.code)

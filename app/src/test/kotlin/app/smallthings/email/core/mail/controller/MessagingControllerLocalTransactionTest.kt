@@ -72,7 +72,6 @@ import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingReplace
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingAppend
 import app.smallthings.email.legacy.mail.Address
-import app.smallthings.email.legacy.mail.store.imap.FolderNameCodec
 import app.smallthings.email.legacy.mail.store.imap.ImapConnectionManager
 import app.smallthings.email.legacy.mail.store.imap.ImapSettings
 import app.smallthings.email.legacy.mail.store.imap.OpenMode
@@ -3078,14 +3077,14 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val imapSettings = mock<ImapSettings> { on { host } doReturn "offline.invalid" }
         val connection = RealImapConnection(
             settings = imapSettings, socketFactory = mock(), oauthTokenProvider = null,
-            folderNameCodec = FolderNameCodec(), connectionGeneration = 1,
+            connectionGeneration = 1,
             resolveHost = {
                 lookups++
                 throw denial
             },
         )
         val manager = mock<ImapConnectionManager> { on { getConnection() } doReturn connection }
-        val folder = RealImapFolder(mock(), manager, "INBOX", FolderNameCodec())
+        val folder = RealImapFolder(mock(), manager, "INBOX")
         var offline = true
         doAnswer {
             if (offline) folder.open(OpenMode.READ_WRITE)

@@ -27,7 +27,7 @@ public class ImapResponseHelper {
     public static ImapResponse createImapResponse(String response, boolean utf8) throws IOException {
         String input = response + "\r\n";
         PeekableInputStream inputStream = new PeekableInputStream(new ByteArrayInputStream(input.getBytes()));
-        ImapResponseParser parser = new ImapResponseParser(inputStream, new FolderNameCodec());
+        ImapResponseParser parser = new ImapResponseParser(inputStream);
         parser.setUtf8Accepted(utf8);
 
         return parser.readResponse();

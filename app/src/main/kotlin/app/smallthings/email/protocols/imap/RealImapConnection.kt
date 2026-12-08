@@ -44,7 +44,6 @@ internal class RealImapConnection(
     private val settings: ImapSettings,
     private val socketFactory: TrustedSocketFactory,
     private val oauthTokenProvider: OAuth2TokenProvider?,
-    private val folderNameCodec: FolderNameCodec,
     override val connectionGeneration: Int,
     private val socketConnectTimeout: Int = SOCKET_CONNECT_TIMEOUT,
     private val socketReadTimeout: Int = SOCKET_READ_TIMEOUT,
@@ -77,6 +76,7 @@ internal class RealImapConnection(
             )
         }
 
+        enabled = emptySet()
         open = true
         var authSuccess = false
         nextCommandTag = 1
@@ -213,7 +213,7 @@ internal class RealImapConnection(
 
     private fun setUpStreamsAndParser(input: InputStream, output: OutputStream) {
         val bufferedInput = PeekableInputStream(BufferedInputStream(input, BUFFER_SIZE))
-        val parser = ImapResponseParser(bufferedInput, folderNameCodec)
+        val parser = ImapResponseParser(bufferedInput)
         imapOutputStream = BufferedOutputStream(output, BUFFER_SIZE)
         inputStream = bufferedInput
         responseParser = parser
@@ -643,7 +643,7 @@ internal class RealImapConnection(
 
         val namespaceResponse = NamespaceResponse.parse(responses) ?: return
 
-        settings.pathPrefix = namespaceResponse.prefix
+        settings.pathPrefix = FolderNameCodec.decode(namespaceResponse.prefix, isUtf8AcceptCapable)
         settings.pathDelimiter = namespaceResponse.hierarchyDelimiter
         settings.setCombinedPrefix(null)
 
@@ -726,6 +726,7 @@ internal class RealImapConnection(
         if (!open) return
 
         open = false
+        enabled = emptySet()
 
         stacktraceForClose = Exception()
 
