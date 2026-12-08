@@ -32,7 +32,7 @@ unsafe extern "C" {
 
 pub(super) struct Controls {
     root: Widget,
-    choose: Widget,
+    pub(super) choose: Widget,
     refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
@@ -237,7 +237,11 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                     }
                 }
             }
-            Err(e) => status(s, e),
+            Err(e) => {
+                // Registration may already have created the profile before the scan failed.
+                if s.app.borrow().profile_missing { s.refresh_loaded(); }
+                status(s, e);
+            }
         }
     }
     0

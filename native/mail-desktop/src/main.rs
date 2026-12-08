@@ -8,6 +8,7 @@ mod reader_load;
 mod reply;
 mod reader_envelope;
 mod catalog;
+mod data_home;
 mod draft;
 mod profile_path;
 mod store;
@@ -30,6 +31,7 @@ mod maildir_reply_tests;
 
 pub struct App {
     pub profile: PathBuf,
+    profile_missing: bool,
     store: Option<store::Store>,
     source_file: Option<std::fs::File>,
     reply: Option<reply::Offer>,
@@ -76,7 +78,7 @@ impl App {
 
     fn open_selected(path: &Path, folder: Option<i64>, page: store::PageRequest) -> Self {
         let mut app = Self {
-            profile: path.to_owned(),
+            profile: path.to_owned(), profile_missing: false,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
             source_file: None, reply: None,
@@ -84,7 +86,8 @@ impl App {
             reader: ReaderDocument::default(), reader_generation: 0, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: String::new(),
         };
         if let Err(error) = path.metadata() {
-            app.status = if error.kind() == std::io::ErrorKind::NotFound {
+            app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
+            app.status = if app.profile_missing {
                 "No account database found. Choose a Maildir or open an existing Mail profile.".into()
             } else {
                 "Unable to access the account database.".into()
@@ -225,14 +228,13 @@ impl App {
     }
 }
 
+fn app_data_dir() -> Result<PathBuf, &'static str> {
+    Ok(data_home::locate()?.join("app.smallthings.email"))
+}
+
 fn default_profile() -> Result<PathBuf, String> {
-    #[cfg(target_os = "linux")]
-    let base = env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
-        .or_else(|| env::var_os("HOME").map(|p| PathBuf::from(p).join(".local/share")));
-    #[cfg(target_os = "windows")]
-    let base = env::var_os("LOCALAPPDATA").map(PathBuf::from);
-    Ok(base.ok_or("Cannot locate the application data directory. Use --profile PATH.")?
-        .join("app.smallthings.email").join("mail.db"))
+    Ok(app_data_dir().map_err(|_| "Cannot locate the application data directory. Use --profile PATH.")?
+        .join("mail.db"))
 }
 
 #[derive(Debug, PartialEq)]

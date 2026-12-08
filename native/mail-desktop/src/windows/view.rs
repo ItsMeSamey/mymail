@@ -26,6 +26,7 @@ const SERVICE_STATUS: u16 = 111;
 const RETRY: u16 = 112;
 const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
+const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
 const OLDER: u16 = 116;
 const NEWER: u16 = 117;
@@ -61,6 +62,7 @@ pub(super) struct View {
     feed: Hwnd,
     reader: ReaderControl,
     back_btn: Hwnd,
+    open_mailbox: Hwnd,
     subject: Hwnd,
     sender: Hwnd,
     reply: Hwnd,
@@ -172,6 +174,7 @@ const _: () = assert!(
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetMenu(window: Hwnd) -> isize;
+    fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
     fn DrawMenuBar(window: Hwnd) -> i32;
 }
@@ -221,7 +224,7 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
                 (NEW_DRAFT, &compose),
                 (LOCAL_DRAFTS, &drafts),
                 (0, ""),
-                (CHOOSE, "&Open mailbox folder…"),
+                (CHOOSE, OPEN_MAILBOX),
                 (REFRESH, "&Refresh mailbox"),
                 (0, ""),
                 (NEWER, "&Newer messages"),
@@ -285,6 +288,7 @@ impl View {
             WS_TABSTOP,
         )?;
         let status = control(root, "STATIC", "", STATUS, 0x80)?;
+        let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
         let reply = participants::activation::create(root, REPLY)?;
@@ -310,6 +314,7 @@ impl View {
             feed,
             reader,
             back_btn,
+            open_mailbox,
             subject,
             sender,
             reply,
@@ -354,13 +359,14 @@ impl View {
             self.date.hwnd(),
             self.notice,
             self.status,
+            self.open_mailbox,
             0,
         ];
         let count = if let Some(edit) = self.reader.fallback_font_target() {
-            targets[8] = edit;
-            9
+            targets[9] = edit;
+            10
         } else {
-            8
+            9
         };
         self.font.refresh(dpi, &targets[..count]);
         self.date.remeasure();
@@ -483,7 +489,22 @@ impl View {
             .or_else(|| page_notice.then_some(self.app.status.as_str()));
         self.show_notice = note.is_some();
         SetWindowTextW(self.notice, wide(note.unwrap_or("")).as_ptr());
-        SetWindowTextW(self.status, wide(&self.app.status).as_ptr());
+        self.publish_status();
+    }
+    unsafe fn publish_status(&self) {
+        let mut text = self.app.status.as_str();
+        if self.app.profile_missing {
+            let busy = self.actions.busy();
+            if busy {
+                text = "Refreshing mail…";
+                if GetFocus() == self.open_mailbox {
+                    // Return focus to the active pane after the setup action finishes.
+                    SetFocus(self.root);
+                }
+            }
+            EnableWindow(self.open_mailbox, i32::from(!busy));
+        }
+        SetWindowTextW(self.status, wide(text).as_ptr());
     }
     unsafe fn viewport(&self) -> Viewport {
         let mut r = Rect::default();
@@ -527,6 +548,8 @@ impl View {
             split,
             ..
         } = self.pane.layout(viewport, self.single);
+        // A missing profile has no folder or reader to navigate, at any width.
+        let split = split && !self.app.profile_missing;
         let previous_focus = GetFocus();
         let was_split = self.split;
         self.split = split;
@@ -560,9 +583,10 @@ impl View {
         );
         place(
             self.folders.chooser(),
-            if !split && in_feed { top } else { zero },
+            if !split && in_feed && !self.app.profile_missing { top } else { zero },
             true,
         );
+        place(self.open_mailbox, if self.app.profile_missing { top } else { zero }, false);
         place(
             self.back_btn,
             if !split && !in_feed { top } else { zero },
@@ -637,7 +661,9 @@ impl View {
         }
     }
     pub(super) unsafe fn focus(&self) {
-        let h = if self.single == SinglePane::Reader {
+        let h = if self.app.profile_missing {
+            if self.actions.busy() { self.root } else { self.open_mailbox }
+        } else if self.single == SinglePane::Reader {
             self.reader.hwnd()
         } else if !self.app.messages.is_empty() {
             self.feed
@@ -758,36 +784,46 @@ impl View {
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
-    pub(super) fn picked(&mut self, choice: Result<Option<std::path::PathBuf>, String>) {
+    pub(super) unsafe fn picked(&mut self, choice: Result<Option<std::path::PathBuf>, String>) {
         let result = choice.and_then(|path| match path {
             Some(path) => self.actions.choose(&self.app.profile, path),
             None => Ok(false),
         });
-        if let Err(e) = result {
-            self.error = Some(e)
+        self.source_started(result);
+    }
+    unsafe fn source_started(&mut self, result: Result<bool, String>) {
+        match result {
+            Ok(true) if self.app.profile_missing => self.publish_status(),
+            Err(e) => self.error = Some(e),
+            _ => {}
         }
     }
     unsafe fn complete(&mut self, token: usize) {
         if let Some(result) = self.actions.finish(token) {
-            match result {
-                Ok(note) => {
-                    self.notice_text = note;
-                    self.bodies.cancel();
-                    self.loading = false;
-                    self.app.reload();
-                    if let Some(id) = self.app.message_id {
-                        self.request_reader(id);
-                    }
-                    if self.app.message_id.is_none() {
-                        self.single = SinglePane::Feed;
-                    }
-                    if let Err(e) = self.refresh_folders().and_then(|_| self.refresh_feed()) {
-                        self.error = Some(e);
-                    }
-                    self.layout();
+            let restore_focus = self.app.profile_missing && GetFocus() == self.root;
+            self.notice_text = match result {
+                Ok(note) => note,
+                Err(e) => {
+                    self.error = Some(e);
+                    // Registration may have succeeded before the first scan failed.
+                    if !self.app.profile_missing { return; }
+                    None
                 }
-                Err(e) => self.error = Some(e),
+            };
+            self.bodies.cancel();
+            self.loading = false;
+            self.app.reload();
+            if let Some(id) = self.app.message_id {
+                self.request_reader(id);
             }
+            if self.app.message_id.is_none() {
+                self.single = SinglePane::Feed;
+            }
+            if let Err(e) = self.refresh_folders().and_then(|_| self.refresh_feed()) {
+                self.error.get_or_insert(e);
+            }
+            self.layout();
+            if restore_focus { self.focus(); }
         }
     }
     pub(super) fn retire(&self) {
@@ -837,6 +873,7 @@ impl View {
                 self.feed,
                 self.reader.hwnd(),
                 self.folders.chooser(),
+                self.open_mailbox,
                 self.subject,
                 self.sender,
                 self.reply,
@@ -916,11 +953,13 @@ impl View {
                 (LOCAL_DRAFTS, 0 | 1, 0) => {
                     self.modal = Some(Modal::Drafts(self.app.profile.clone()))
                 }
-                (CHOOSE, 0, 0) if !self.actions.busy() => self.modal = Some(Modal::Pick),
+                (CHOOSE, 0, h) if !self.actions.busy()
+                    && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
+                    self.modal = Some(Modal::Pick)
+                }
                 (REFRESH, 0, 0) if !self.actions.busy() => {
-                    if let Err(e) = self.actions.refresh(&self.app.profile) {
-                        self.error = Some(e);
-                    }
+                    let result = self.actions.refresh(&self.app.profile);
+                    self.source_started(result);
                 }
                 (NEWER | OLDER, 0, 0) => {
                     let older = w as u16 == OLDER;

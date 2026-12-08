@@ -123,9 +123,11 @@ pub fn run(app: App) -> Result<(), String> {
                     *slot.view.borrow_mut() = Some(view);
                     if let Some(v) = slot.view.borrow_mut().as_mut() {
                         v.layout();
-                        v.focus();
                     }
                     ShowWindow(window, SW_SHOW);
+                    if let Some(v) = slot.view.borrow().as_ref() {
+                        v.focus();
+                    }
                     UpdateWindow(window);
                     let mut msg = Msg::default();
                     loop {

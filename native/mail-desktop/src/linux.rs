@@ -637,6 +637,9 @@ pub(super) fn run(app: App) -> Result<(), String> {
         state.publish();
         gtk_widget_show_all(root);
         state.publish_body();
+        if state.app.borrow().profile_missing {
+            gtk_widget_grab_focus(state.account.choose);
+        }
         gtk_main();
         service_ui::finish_changes();
         Ok(())

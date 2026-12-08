@@ -187,8 +187,8 @@ impl Store {
 
     pub fn folder_list(&self) -> Result<(Vec<(i64, String)>, bool)> {
         let mut stmt = self.prepare(c"SELECT id,substr(name,1,512),substr(server_id,1,512)
-            FROM folders WHERE visible=1 ORDER BY (lower(type)='inbox') DESC,
-            (upper(server_id)='INBOX') DESC,2 COLLATE NOCASE,id LIMIT 2049", &[])?;
+            FROM folders WHERE visible=1 ORDER BY (lower(type) IS 'inbox') DESC,
+            (upper(server_id) IS 'INBOX') DESC,2 COLLATE NOCASE,id LIMIT 2049", &[])?;
         let mut rows = Vec::new();
         while stmt.next()? {
             if rows.len() == 2048 { return Ok((rows, true)); }

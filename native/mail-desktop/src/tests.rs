@@ -64,6 +64,7 @@ impl Drop for Fixture {
 fn missing_profile_reports_status_without_creating_a_database() {
     let fixture = Fixture::new();
     let app = App::open(&fixture.path());
+    assert!(app.profile_missing);
     assert!(app.folders.is_empty() && app.messages.is_empty());
     assert!(!app.status.is_empty());
     assert!(!fixture.path().exists());
@@ -74,9 +75,22 @@ fn malformed_profile_reports_status_and_preserves_bytes() {
     let fixture = Fixture::new();
     fs::write(fixture.path(), b"invalid mail database").unwrap();
     let app = App::open(&fixture.path());
+    assert!(!app.profile_missing);
     assert!(app.folders.is_empty() && app.messages.is_empty());
     assert!(!app.status.is_empty());
     assert_eq!(fs::read(fixture.path()).unwrap(), b"invalid mail database");
+}
+
+#[test]
+fn reload_recognizes_an_existing_account_without_visible_folders() {
+    let fixture = Fixture::new();
+    let mut app = App::open(&fixture.path());
+    fixture.populate();
+    fixture.exec(c"UPDATE folders SET visible=0");
+    app.reload();
+    assert!(!app.profile_missing);
+    assert!(app.folders.is_empty());
+    assert_eq!(app.status, "No folders in this account.");
 }
 
 #[test]
@@ -193,6 +207,32 @@ fn role_beats_english_folder_label_and_unicode_titles_stay_on_one_line() {
     assert_eq!(app.folder_id,Some(1));
     assert!(app.folders.contains(&(3,"Actual name".into())));
     assert!(app.folders.contains(&(4,"One line".into())));
+}
+
+#[test]
+fn startup_and_reload_prioritize_inbox_with_incomplete_folder_metadata() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE folders SET name='Posteingang',server_id='iNbOx',type=NULL WHERE id=1;
+        UPDATE folders SET server_id=NULL WHERE id=2;
+        INSERT INTO folders VALUES(3,'Boîte de réception',NULL,0,'INBOX');
+        WITH RECURSIVE x(n) AS (VALUES(4) UNION ALL SELECT n+1 FROM x WHERE n<2051)
+        INSERT INTO folders SELECT n,'Folder','Folder ' || n,1,'regular' FROM x;");
+    let mut app = App::open(&f.path());
+    assert!(app.folder_limit);
+    assert_eq!(app.folders.len(), 2048);
+    assert_eq!(app.folder_id, Some(1));
+    assert_eq!(app.messages[0].0, 10);
+    assert_eq!(&app.folders[..3], &[(1,"Posteingang".into()), (2,"Archive".into()), (4,"Folder".into())]);
+
+    app.select_folder(2);
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=3;");
+    app.reload();
+    assert_eq!(app.folder_id, Some(2));
+    f.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
+    app.reload();
+    assert_eq!(app.folder_id, Some(3));
+    assert_eq!(app.folders[1].0, 1);
 }
 
 #[test]

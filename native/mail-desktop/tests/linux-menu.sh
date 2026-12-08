@@ -34,6 +34,14 @@ PYTHON
 (cd "$tmp" && XDG_DATA_HOME=relative "$installer")
 diff -r "$tmp/menu data" "$HOME/.local/share"
 test ! -e "$tmp/relative"
+if (cd "$tmp" && HOME=relative-home XDG_DATA_HOME=relative-data "$installer") 2>"$tmp/data-error"; then
+    exit 1
+else
+    test "$?" -eq 2
+fi
+grep -Fq 'Set XDG_DATA_HOME or HOME to an absolute directory.' "$tmp/data-error"
+test ! -e "$tmp/relative-home"
+test ! -e "$tmp/relative-data"
 export HOME="$tmp/other home"
 unset XDG_DATA_HOME
 "$installer"
@@ -72,7 +80,7 @@ PY
 for version in first updated; do
     printf '#!/bin/sh\nprintf "%%s\\n" "%s: $0" > "$MAIL_INSTALL_MARKER"\n' "$version" > "$built"
     chmod +x "$built"
-    "$installer" --prefix "$prefix" --binary "$built"
+    HOME=relative-home XDG_DATA_HOME=relative-data "$installer" --prefix "$prefix" --binary "$built"
     cmp "$built" "$prefix/bin/email"
     "$prefix/bin/email"
     test "$(cat "$MAIL_INSTALL_MARKER")" = "$version: $prefix/bin/email"

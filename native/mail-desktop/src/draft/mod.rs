@@ -47,8 +47,7 @@ fn owned_directory(path: &Path) -> Result<(), String> {
 
 impl Drafts {
     pub(crate) fn open(profile: &Path) -> Result<Self, String> {
-        let default = crate::default_profile()?;
-        Self::in_app_data(default.parent().ok_or("Cannot locate Mail data.")?, profile)
+        Self::in_app_data(&crate::app_data_dir()?, profile)
     }
 
     fn in_app_data(root: &Path, source: &Path) -> Result<Self, String> {

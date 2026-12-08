@@ -1,5 +1,5 @@
 //! These cases require a Windows desktop and its actual common controls and SQLite.
-//! The window stays hidden; only the test's private database is created.
+//! Windows stay hidden or offscreen; only the test's private database is used.
 use super::{api::*, body, feed, view::View, window_proc, Slot};
 use crate::{tests::Fixture, App};
 use std::{
@@ -35,6 +35,7 @@ const STATUS: i32 = 105;
 const SUBJECT: i32 = 106;
 const SENDER: i32 = 107;
 const NOTICE: i32 = 108;
+const CHOOSE: i32 = 114;
 const FOLDER_DIVIDER: i32 = 0x7300;
 const FEED_DIVIDER: i32 = 0x7301;
 
@@ -232,7 +233,7 @@ impl Window {
     }
 
     unsafe fn visible(&self, id: i32) -> bool {
-        // IsWindowVisible would always be false because the root is hidden.
+        // Inspect the layout's child visibility even when a test hides the root.
         GetWindowLongPtrW(self.item(id), -16) as u32 & WS_VISIBLE != 0
     }
 
@@ -290,6 +291,66 @@ impl Window {
             0,
             "one interaction requested multiple opens"
         );
+    }
+}
+
+#[test]
+fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
+    let fixture = Fixture::new();
+    let app = App::open(&fixture.path());
+    let status = app.status.clone();
+    unsafe {
+        let window = Window::new(app);
+        let open = window.item(CHOOSE);
+        for width in [320, 2200] {
+            let pixels = (width * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
+            assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, pixels, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+            ShowWindow(window.hwnd, SW_SHOW);
+            assert!(window.visible(CHOOSE) && window.visible(STATUS));
+            assert_eq!(window.text(CHOOSE), "&Open mailbox folder…");
+            assert_eq!(window.text(STATUS), status);
+            assert!(GetWindowLongPtrW(open, -16) as u32 & WS_TABSTOP != 0);
+            assert!([FOLDERS, RAIL, FEED, READER].iter().all(|&id| !window.visible(id)));
+            let mut view = window.slot.view.borrow_mut();
+            let view = view.as_mut().unwrap();
+            view.focus();
+            assert_eq!(GetFocus(), open);
+            // Intercept the requested modal before its system picker opens.
+            assert_eq!(view.message(WM_COMMAND, CHOOSE as usize, open, window.slot.palette.get()), Some(0));
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+            view.picked(Ok(None));
+            assert_eq!(window.text(STATUS), status);
+            assert!(!fixture.path().exists());
+        }
+
+        // Duplicate message keys fail the first scan after registration has committed.
+        let source = fixture.path().with_file_name("Maildir");
+        for dir in ["new", "cur", "tmp"] {
+            std::fs::create_dir_all(source.join(dir)).unwrap();
+        }
+        for entry in ["new/duplicate", "cur/duplicate!2,S"] {
+            std::fs::write(source.join(entry), b"Subject: Synthetic\r\n\r\n").unwrap();
+        }
+        window.slot.view.borrow_mut().as_mut().unwrap().picked(Ok(Some(source)));
+        assert_eq!(window.text(STATUS), "Refreshing mail…");
+        assert_ne!(GetWindowLongPtrW(open, -16) as u32 & 0x0800_0000, 0); // WS_DISABLED
+        let completed = super::source::COMPLETED;
+        let mut msg = Msg::default();
+        let deadline = Instant::now() + Duration::from_secs(8);
+        while PeekMessageW(&mut msg, window.hwnd, completed, completed, 1) == 0 {
+            let left = deadline.saturating_duration_since(Instant::now());
+            assert!(!left.is_zero(), "Maildir configuration did not finish");
+            let wait = MsgWaitForMultipleObjects(0, ptr::null(), 0, left.as_millis().max(1) as u32, 0x0008);
+            assert_ne!(wait, u32::MAX);
+        }
+        // Consume the normal completion, inspecting its error before the modal message box.
+        let mut view = window.slot.view.borrow_mut();
+        let view = view.as_mut().unwrap();
+        assert_eq!(view.message(completed, msg.w_param, msg.l_param, window.slot.palette.get()), Some(0));
+        assert_eq!(view.take_error().as_deref(), Some("Could not read the complete Maildir snapshot."));
+        assert_eq!(window.text(STATUS), "This folder is empty.");
+        assert!(!window.visible(CHOOSE));
+        assert_eq!(GetFocus(), window.item(RAIL));
     }
 }
 
@@ -462,6 +523,7 @@ fn wide_window_has_five_nonoverlapping_regions_and_a_single_empty_state() {
         assert!(window.visible(STATUS) && !window.visible(FEED));
         let empty = window.text(STATUS);
         assert_eq!(empty, "This folder is empty.");
+        assert!(!window.visible(CHOOSE));
         let mut status_rc = Rect::default();
         assert_ne!(GetWindowRect(window.item(STATUS), &mut status_rc), 0);
         assert_eq!(

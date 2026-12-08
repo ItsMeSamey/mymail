@@ -1,4 +1,7 @@
 //! Standalone Linux distribution tool; never linked into the Email executable.
+#[path = "src/data_home.rs"]
+mod data_home;
+
 use std::{
     env, ffi::{CString, OsStr, OsString}, fs::{self, File, OpenOptions}, io,
     os::unix::{ffi::OsStrExt, fs::{OpenOptionsExt, PermissionsExt}},
@@ -134,9 +137,7 @@ fn install(binary: Option<PathBuf>, prefix: Option<PathBuf>) -> io::Result<()> {
             install_binary(&binary, &dest)?;
             abs.join("share")
         }
-        (None, None) => env::var_os("XDG_DATA_HOME").map(PathBuf::from).filter(|p| p.is_absolute())
-            .or_else(|| env::home_dir().map(|p| p.join(".local/share")))
-            .ok_or_else(|| invalid("cannot find home directory"))?,
+        (None, None) => data_home::locate().map_err(invalid)?,
         _ => return Err(invalid("--binary and --prefix must be used together")),
     };
     for (size, png) in icons {
