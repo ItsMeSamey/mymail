@@ -31,7 +31,7 @@ const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
 const OLDER: u16 = 116;
 const NEWER: u16 = 117;
-const NEW_DRAFT: u16 = 118;
+pub(super) const NEW_DRAFT: u16 = 118;
 const LOCAL_DRAFTS: u16 = 119;
 const STORAGE:u16=231;
 
@@ -765,6 +765,13 @@ impl View {
         SendMessageW(body, 0x00b0, (&mut start as *mut u32) as usize, (&mut end as *mut u32) as isize); // EM_GETSEL
         start == end
     }
+    pub(super) unsafe fn compose_shortcut_target(&self, focus: Hwnd) -> Option<Hwnd> {
+        const WS_DISABLED: u32 = 0x0800_0000;
+        ((focus == self.feed || self.reader_key_owner(focus, false))
+            && GetWindowLongPtrW(focus, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
+            && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0).then_some(self.root)
+    }
+
     pub(super) unsafe fn reply_shortcut_target(&mut self) -> Option<(Hwnd, Hwnd)> {
         const WS_DISABLED: u32 = 0x0800_0000;
         let key = self.header_key()?;

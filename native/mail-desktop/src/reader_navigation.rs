@@ -4,7 +4,7 @@ use crate::{App, reader_load::ReadRequest, store::{MessageRow, PageRequest}};
 #[derive(Clone, Copy)]
 pub(crate) enum Step { Previous, Next }
 
-pub(crate) enum ReaderShortcut { Move(Step), Reply }
+pub(crate) enum ReaderShortcut { Move(Step), Reply, Compose }
 
 impl ReaderShortcut {
     pub(crate) fn letter(value: u32) -> Option<Self> {
@@ -12,6 +12,7 @@ impl ReaderShortcut {
             'j' | 'p' => Some(Self::Move(Step::Previous)),
             'n' | 'k' => Some(Self::Move(Step::Next)),
             'r' => Some(Self::Reply),
+            'c' => Some(Self::Compose),
             _ => None,
         }
     }

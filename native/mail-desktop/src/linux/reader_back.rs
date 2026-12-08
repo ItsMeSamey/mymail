@@ -17,7 +17,7 @@ unsafe extern "C" {
 
 pub(super) unsafe fn connect(root: Widget, data: Widget) {
     let window = &*data.cast::<Window>();
-    for widget in [window.back, window.reader] {
+    for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
     g_signal_connect_data(
@@ -44,6 +44,13 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
         0xff53 => ReaderShortcut::Move(Step::Next),
         _ => match ReaderShortcut::letter(gdk_keyval_to_unicode(key)) { Some(action) => action, None => return 0 },
     };
+    if widget == window.feed {
+        let row = gtk_container_get_focus_child(widget);
+        return i32::from(matches!(shortcut, ReaderShortcut::Compose) && !window.publishing.get()
+            && gtk_widget_get_mapped(widget) != 0
+            && (gtk_widget_is_focus(widget) != 0 || (!row.is_null() && gtk_widget_is_focus(row) != 0))
+            && window.drafts.compose_from_shortcut());
+    }
     let wide_body = widget == window.reader && window.viewport.get().is_some_and(|v| v.uses_split());
     let compact = window.single.get() == SinglePane::Reader && gtk_widget_get_mapped(window.back) != 0;
     if window.publishing.get() || gtk_widget_is_focus(widget) == 0 || gtk_widget_get_mapped(widget) == 0
@@ -55,8 +62,10 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
     }
     let (mut start, mut end) = (0, 0);
     if gtk_label_get_selection_bounds(window.title, &mut start, &mut end) != 0 { return 0; }
-    let ReaderShortcut::Move(step) = shortcut else {
-        return i32::from(window.details.reply_from_keyboard(window));
+    let step = match shortcut {
+        ReaderShortcut::Move(step) => step,
+        ReaderShortcut::Reply => return i32::from(window.details.reply_from_keyboard(window)),
+        ReaderShortcut::Compose => return i32::from(window.drafts.compose_from_shortcut()),
     };
     let row = window.app.borrow().adjacent_row(step);
     if let Some(index) = row {

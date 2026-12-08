@@ -1033,6 +1033,12 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         SetFocus(feed);
         SendMessageW(feed, LB_SETCURSEL, 1, 0);
         assert!(!key(feed, 0x0102, r, 1));
+        assert!(!key(feed, 0x0102, b'C' as usize, 1));
+        assert!(!key(feed, 0x0102, b'c' as usize, 1 << 30));
+        OBSERVE_REPLY.set(window.hwnd);
+        assert!(key(feed, 0x0102, b'c' as usize, 1));
+        assert!(REPLY_FIELDS.take().unwrap().iter().all(|value| value.as_deref() == Some("")));
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         SetFocus(body);
         assert!(!key(body, WM_KEYDOWN, b'R' as usize, 1)); // Physical key cannot activate Reply.
         assert!(!key(body, 0x0102, b'R' as usize, 1));

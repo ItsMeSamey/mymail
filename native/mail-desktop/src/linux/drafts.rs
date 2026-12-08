@@ -17,6 +17,11 @@ use std::{
 };
 
 unsafe extern "C" {
+    fn gtk_accel_group_new() -> Widget;
+    fn gtk_window_add_accel_group(root: Widget, group: Widget);
+    fn gtk_widget_add_accelerator(button: Widget, signal: *const c_char, group: Widget, key: u32, mods: u32, flags: u32);
+    fn g_object_unref(object: Widget);
+    fn gtk_button_clicked(button: Widget);
     fn gtk_combo_box_text_new() -> Widget;
     fn gtk_combo_box_text_append_text(combo: Widget, text: *const c_char);
     fn gtk_combo_box_text_remove_all(combo: Widget);
@@ -127,12 +132,22 @@ impl Controls {
         accessible_name(compose, label(L::Compose));
         gtk_widget_set_tooltip_text(compose, label(L::Compose).as_ptr());
         gtk_box_pack_end(bar, compose, 0, 0, 0);
+        let accelerators = gtk_accel_group_new();
+        gtk_window_add_accel_group(root, accelerators);
+        gtk_widget_add_accelerator(compose, c"clicked".as_ptr(), accelerators, u32::from(b'n'), 4, 1); // Ctrl+N
+        g_object_unref(accelerators); // The window owns the group.
         Self {
             root,
             compose,
             profile: profile.into(),
             editor: RefCell::new(None),
         }
+    }
+
+    pub(super) unsafe fn compose_from_shortcut(&self) -> bool {
+        if gtk_widget_get_mapped(self.compose) == 0 || gtk_widget_is_sensitive(self.compose) == 0 { return false; }
+        gtk_button_clicked(self.compose);
+        true
     }
 
     /// Install only after the host Window has reached its final boxed address.
@@ -1117,12 +1132,51 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
 #[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
+fn compose_key_on_a_focused_inbox_row_opens_a_blank_draft() {
+    use super::{async_reader::AsyncReader, reader_back, Window};
+    use crate::{tests::Fixture, App};
+
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::compose_key_on_a_focused_inbox_row_opens_a_blank_draft"), &fixture) { return; }
+    fixture.populate();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut window = Box::new(Window::new(App::open(&fixture.path()), root, AsyncReader::new(&fixture.path()).unwrap()));
+        reader_back::connect(root, ptr::from_mut(&mut *window).cast());
+        window.drafts.connect();
+        window.present(root);
+        let row = gtk_list_box_get_row_at_index(window.feed, 0);
+        assert!(!row.is_null());
+        gtk_list_box_select_row(window.feed, row);
+        gtk_widget_grab_focus(row);
+        reader_back::emit_key(root, u32::from(b'C'), 1);
+        assert!(window.drafts.editor.borrow().is_none());
+        reader_back::emit_key(root, u32::from(b'c'), 0);
+        {
+            let current = window.drafts.editor.borrow();
+            let editor = current.as_ref().unwrap();
+            assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[0]);
+            assert!(editor.session.borrow().as_ref().unwrap().fields().is_empty());
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])).to_bytes(), b"");
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[3])).to_bytes(), b"");
+        }
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row);
+        window.drafts.close();
+        window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
 fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     use super::reader_back::emit_key;
     use crate::tests::Fixture;
     use std::{cell::Ref, env, process::Command, time::{Duration, Instant}};
     unsafe extern "C" {
-        fn gtk_button_clicked(button: Widget);
+        fn gtk_accel_groups_activate(root: Widget, key: u32, mods: u32) -> i32;
         fn gtk_button_get_image(button: Widget) -> Widget;
         fn gtk_button_get_label(button: Widget) -> *const c_char;
         fn gtk_widget_get_tooltip_text(widget: Widget) -> *mut c_char;
@@ -1188,7 +1242,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let host = Controls::new(root, bar, &profile);
         host.connect();
         gtk_widget_show_all(root);
-        gtk_button_clicked(host.compose);
+        assert_eq!(gtk_accel_groups_activate(root, u32::from(b'n'), 0), 0);
+        assert_ne!(gtk_accel_groups_activate(root, u32::from(b'n'), 4), 0);
         let e = current(&host);
         let to = c"\"West, team\" <one@example.invalid>, two@example.invalid";
         assert_recipients(&e, false, false);

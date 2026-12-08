@@ -183,16 +183,20 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
     let target = {
         let mut borrowed = slot.view.borrow_mut();
         let Some(view) = borrowed.as_mut() else { return false };
-        if !view.reader_key_owner(msg.hwnd, msg.message == WM_KEYDOWN) { return false; }
         match shortcut {
+            ReaderShortcut::Compose if msg.l_param & (1 << 30) == 0 =>
+                view.compose_shortcut_target(msg.hwnd).map(|root| (root, view::NEW_DRAFT, 0)),
+            ReaderShortcut::Compose => return false,
+            _ if !view.reader_key_owner(msg.hwnd, msg.message == WM_KEYDOWN) => return false,
             ReaderShortcut::Move(step) => return view.adjacent(step),
-            ReaderShortcut::Reply if msg.l_param & (1 << 30) == 0 => view.reply_shortcut_target(),
+            ReaderShortcut::Reply if msg.l_param & (1 << 30) == 0 =>
+                view.reply_shortcut_target().map(|(root, button)| (root, view::REPLY, button)),
             ReaderShortcut::Reply => return false,
         }
     };
-    let Some((root, reply)) = target else { return false };
-    // The normal button command opens a modal dialog and must run outside the view borrow.
-    SendMessageW(root, WM_COMMAND, usize::from(view::REPLY), reply);
+    let Some((root, command, control)) = target else { return false };
+    // Opening a modal dialog can reenter the window procedure.
+    SendMessageW(root, WM_COMMAND, usize::from(command), control);
     true
 }
 
