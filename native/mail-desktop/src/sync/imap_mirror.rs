@@ -182,9 +182,20 @@ pub(super) fn owns_reply_schema(db: &Db) -> Result<bool, String> {
 /// The reader holds the selected visible row at SQLITE_ROW throughout disclosure.
 /// Verify the physical mailbox registration before using its active epoch to read original headers.
 pub(crate) unsafe fn owns_imap_header_source(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(handle, physical_payload) }
+}
+
+fn physical_payload(db: &Db) -> Result<bool, String> {
+    if !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(false); }
+    owns_reply_schema(db)
+}
+
+/// Inspect the read-only page snapshot. Some(false) is the original decoded
+/// layout; Some(true) also admits the current schema's selected repair overlay.
+pub(crate) unsafe fn imap_preview_layout(handle: *mut std::ffi::c_void) -> Result<Option<bool>, String> {
     unsafe { Db::with_borrowed(handle, |db| {
-        if !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(false); }
-        owns_reply_schema(db)
+        if !physical_payload(db)? { return Ok(None); }
+        repair::preview_layout(db)
     }) }
 }
 

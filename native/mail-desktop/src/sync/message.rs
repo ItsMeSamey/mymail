@@ -341,6 +341,18 @@ pub(super) fn parse(raw: &[u8]) -> Parsed {
     parse_with(raw, selection::select)
 }
 
+/// Recheck an IMAP suffix against the same inline selection that wrote it.
+/// Never treat an offset into a header or attachment as visible message text.
+pub(crate) fn selected_imap_suffix(raw: &[u8], offset: usize) -> Option<(String, bool)> {
+    let suffix = raw.get(offset..)?;
+    let (fields, data) = headers(raw)?;
+    let (body, html) = match selection::select(&fields, data)? {
+        Body::Plain(s) => (s, false),
+        Body::Html(s) => (s, true),
+    };
+    (body.as_bytes() == suffix).then_some((body, html))
+}
+
 pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {
     let mut images = Vec::new();
     let parsed = parse_with(raw, |fields, bytes| selection::select_maildir(fields, bytes, &mut images));

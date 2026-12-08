@@ -45,6 +45,16 @@ pub(super) fn canonical(db:&Db,batch:&CStr,name:&str,prefix:&[u8])->Result<bool,
     matches(db,name,&sql[..end])
 }
 
+pub(super) fn preview_layout(db: &Db) -> Result<Option<bool>, String> {
+    Ok(match scalar(db, c"PRAGMA user_version")? {
+        3 if canonical(db, SCHEMA, "message_parts", b"CREATE VIEW message_parts AS ")? => Some(false),
+        4 if matches(db, "message_parts", VIEW.to_bytes())?
+            && matches(db, "imap_repaired_bodies", OVERLAY.to_bytes())?
+            && matches(db, "imap_retire_repaired_body", CLEANUP.to_bytes())? => Some(true),
+        _ => None,
+    })
+}
+
 fn verify(db:&Db,version:i64)->Result<(),String>{
     if !(2..=4).contains(&version) || !owned(db)? || scalar(db,c"PRAGMA user_version")?!=version {
         return Err(UNOWNED.into());

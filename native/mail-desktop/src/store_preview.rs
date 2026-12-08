@@ -1,6 +1,6 @@
-//! Inbox excerpts from the decoded projection of the *current* owned Maildir.
+//! Inbox excerpts from the current, read-only desktop mirror snapshot.
 //! No source-file reads, migration, MIME fetching or external image loads.
-use super::{sqlite3_column_int64, sqlite3_column_type, Statement};
+use super::{sqlite3_column_int64, sqlite3_column_type, Statement, Store};
 use mail_reader_document::ReaderDocument;
 
 // Offline account files can retain stale data beside a non-text state. Do the
@@ -11,22 +11,73 @@ pub(super) const STORED: &str = ",CASE WHEN typeof(m.preview_type)='text'
 // Verified by author_page_pin in the very same read snapshot. Keep the normal
 // short body in the page query. Never put a large body in an SQLite result
 // register merely to truncate it in Rust. Do not parse a partial HTML document.
-pub(super) const FIELDS: &str = ",CASE WHEN typeof(b.body)='blob' AND b.html IN (0,1)
+const FIELDS: &str = ",CASE WHEN typeof(b.body)='blob' AND b.html IN (0,1)
     THEN CASE WHEN length(b.body)<=8192 THEN b.html WHEN b.html=0 THEN 2 END END,
     CASE WHEN typeof(b.body)='blob' AND b.html IN (0,1) AND length(b.body)<=8192 THEN b.body END";
+// A registered IMAP import records either a decoded UTF-8 BLOB or a
+// one-based suffix offset in the complete MIME message. Keep inactive epochs,
+// header-only imports and large original messages out of the result register.
+const IMAP_JOIN: &str = " LEFT JOIN main.imap_messages i ON i.id=m.id
+    AND i.epoch=(SELECT active FROM main.remote WHERE id=?1) AND i.complete=1
+    AND typeof(i.html)='integer' AND i.html IN (0,1)
+    AND (i.text_start IS NULL OR (typeof(i.text_start)='integer' AND typeof(i.raw)='blob'
+         AND length(i.raw)<=8192 AND i.text_start BETWEEN 1 AND length(i.raw)+1))";
+const IMAP_FIELDS: &str = ",CASE WHEN i.text_start IS NOT NULL THEN -i.text_start
+    WHEN typeof(i.decoded)='blob' THEN CASE WHEN length(i.decoded)<=8192 THEN i.html WHEN i.html=0 THEN 2 END END,
+    CASE WHEN i.text_start IS NOT NULL THEN i.raw WHEN typeof(i.decoded)='blob' AND length(i.decoded)<=8192 THEN i.decoded END";
+const REPAIRED_JOIN: &str = " LEFT JOIN main.imap_repaired_bodies r ON r.id=i.id
+    AND i.text_start IS NULL AND i.decoded IS NULL AND typeof(r.html)='integer' AND r.html IN (0,1) AND typeof(r.body)='blob'";
+const REPAIRED_FIELDS: &str = ",CASE WHEN length(r.body)<=8192 THEN r.html WHEN r.html=0 THEN 2 END,
+    CASE WHEN length(r.body)<=8192 THEN r.body END";
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Projection { Maildir, Imap, RepairedImap }
+
+impl Projection {
+    pub(super) fn from_pin(store: &Store, mirror: crate::sync::AuthorMirror) -> Option<Self> {
+        match mirror {
+            crate::sync::AuthorMirror::Maildir => Some(Self::Maildir),
+            // The author pin alone does not verify the physical IMAP payload. An
+            // unavailable optional projection must not prevent opening this Inbox.
+            crate::sync::AuthorMirror::Imap => unsafe { crate::sync::imap_preview_layout(store.0) }
+                .ok().flatten().map(|r| if r { Self::RepairedImap } else { Self::Imap }),
+        }
+    }
+
+    pub(super) fn fields(self, sql: &mut String) {
+        sql.push_str(if self == Self::Maildir { FIELDS } else { IMAP_FIELDS });
+        if self == Self::RepairedImap { sql.push_str(REPAIRED_FIELDS); }
+    }
+
+    pub(super) fn join(self, sql: &mut String) {
+        sql.push_str(if self == Self::Maildir { " LEFT JOIN main.maildir_bodies b ON b.id=m.id" } else { IMAP_JOIN });
+        if self == Self::RepairedImap { sql.push_str(REPAIRED_JOIN); }
+    }
+}
+
 const LIMIT: usize = 8192;
 
 impl Statement<'_> {
-    pub(super) fn maildir_preview(&self, id: i64) -> Option<String> {
-        if unsafe { sqlite3_column_type(self.raw, 9) } != 1 { return None; }
-        let kind = unsafe { sqlite3_column_int64(self.raw, 9) };
+    pub(super) fn mirror_preview(&self, id: i64, projection: Projection) -> Option<String> {
+        let col = if projection == Projection::RepairedImap && unsafe { sqlite3_column_type(self.raw, 9) } == 5 { 11 } else { 9 };
+        if unsafe { sqlite3_column_type(self.raw, col) } != 1 { return None; }
+        let kind = unsafe { sqlite3_column_int64(self.raw, col) };
+        if projection != Projection::Maildir && kind < 0 {
+            // SQL limited this to a one-based index into at most 8192 octets.
+            let offset = usize::try_from(kind.checked_neg()?.checked_sub(1)?).ok()?;
+            let (text, html) = crate::sync::selected_imap_suffix(self.bytes(col + 1).ok()?, offset)?;
+            return excerpt(&text, html);
+        }
         let prefix;
         let bytes = match kind {
-            0 | 1 => self.bytes(10).ok()?,
+            0 | 1 => self.bytes(col + 1).ok()?,
             2 => {
                 // The page statement is still on this row. Borrow its live DB
                 // handle to read only this prefix, even for a 1 MiB body.
-                prefix = unsafe { crate::sync::maildir_preview_prefix(self._store.0, id, LIMIT) }.ok()?;
+                use crate::sync::CachedText;
+                let source = if projection == Projection::Maildir { CachedText::Maildir }
+                    else if col == 11 { CachedText::ImapRepair } else { CachedText::ImapDecoded };
+                prefix = unsafe { crate::sync::preview_prefix(self._store.0, source, id, LIMIT) }.ok()?;
                 &prefix
             }
             _ => return None,
@@ -37,12 +88,16 @@ impl Statement<'_> {
                 std::str::from_utf8(&bytes[..e.valid_up_to()]).ok()?,
             Err(_) => return None,
         };
-        let text = text.strip_prefix('\u{feff}').unwrap_or(text);
-        if text.contains('\0') || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") { return None; }
-        mail_backend::inbox_preview(text, kind == 1, |s|
-            ReaderDocument::from_html_with_image_label(s, crate::catalog::reader_image_label()).ok().map(|doc| doc.text))
-        .map(|s| super::list_title(s.as_bytes()))
+        excerpt(text, kind == 1)
     }
+}
+
+fn excerpt(text: &str, html: bool) -> Option<String> {
+    let text = text.strip_prefix('\u{feff}').unwrap_or(text);
+    if text.contains('\0') || text.trim_start().starts_with("-----BEGIN PGP MESSAGE-----") { return None; }
+    mail_backend::inbox_preview(text, html, |s|
+        ReaderDocument::from_html_with_image_label(s, crate::catalog::reader_image_label()).ok().map(|doc| doc.text))
+        .map(|s| super::list_title(s.as_bytes()))
 }
 
 #[cfg(test)]

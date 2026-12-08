@@ -485,3 +485,24 @@ fn malformed_or_nested_groups_do_not_publish_earlier_members_or_widen_sender_syn
         assert!(out.incomplete && out.groups[1].is_empty() && out.groups[4].is_empty(), "{malformed}");
     }
 }
+
+#[test]
+fn inbox_offset_must_be_the_existing_inline_selection_not_a_wire_slice() {
+    for (wire, body, html) in [
+        ("Subject: Not in excerpt\r\nContent-Type: text/plain\r\n\r\nVisible", "Visible", false),
+        ("Content-Type: text/html\n\n<p>✓</p>", "<p>✓</p>", true),
+    ] {
+        let raw = wire.as_bytes();
+        assert_eq!(super::selected_imap_suffix(raw, raw.len() - body.len()), Some((body.into(), html)));
+        assert_eq!(super::selected_imap_suffix(raw, 0), None);
+        assert_eq!(super::selected_imap_suffix(raw, raw.len() + 1), None);
+    }
+    for wire in [
+        "Content-Type: text/plain\r\nContent-Disposition: attachment; filename=a.txt\r\n\r\nWithheld",
+        "Content-Type: application/octet-stream\r\n\r\nWithheld",
+        "Subject: incomplete\r\nX-Fixture: Withheld",
+        "Content-Type: text/plain\r\n\r\n-----BEGIN PGP MESSAGE-----\r\nWithheld",
+    ] {
+        assert_eq!(super::selected_imap_suffix(wire.as_bytes(), wire.len() - "Withheld".len()), None);
+    }
+}

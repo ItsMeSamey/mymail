@@ -203,7 +203,7 @@ impl Statement<'_> {
             }
         }
     }
-    fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>) -> Result<(MessageCursor, MessageRow)> {
+    fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2);
         let MessageCursor { id, date } = key;
         let subject = source_subject(self.bytes(1)?);
@@ -214,8 +214,8 @@ impl Statement<'_> {
         let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
         let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, self.bytes(4)?, date, flag(5), flag(6));
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
-        if mirror == Some(crate::sync::AuthorMirror::Maildir) {
-            meta.preview = self.maildir_preview(id).unwrap_or_default();
+        if let Some(source) = projection {
+            meta.preview = self.mirror_preview(id, source).unwrap_or_default();
         }
         if self._store.2 & PACKED_TO != 0 {
             meta.recipients = store_headers::inbox_recipients(self.bytes(7)?);
@@ -470,6 +470,7 @@ impl Store {
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
         let maildir = mirror == Some(crate::sync::AuthorMirror::Maildir);
+        let projection = mirror.and_then(|kind| store_preview::Projection::from_pin(self, kind));
         let ranges = page.ranges(maildir);
         let bindings = page.bindings(folder);
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
@@ -497,9 +498,9 @@ impl Store {
         if author_pin.is_some() {
             sql.push(',');
             sql.push_str(store_authors::FIELDS);
-            if maildir { sql.push_str(store_preview::FIELDS); }
+            if let Some(source) = projection { source.fields(&mut sql); }
             sql.push_str(" FROM messages m LEFT JOIN main.mail_authors a ON a.message_id=m.id AND a.position=0");
-            if maildir { sql.push_str(" LEFT JOIN main.maildir_bodies b ON b.id=m.id"); }
+            if let Some(source) = projection { source.join(&mut sql); }
         } else {
             sql.push_str(" FROM messages m");
         }
@@ -520,7 +521,7 @@ impl Store {
                 // Capture the revision while this SELECT holds its snapshot.
                 if rows.is_empty() { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; break 'ranges; }
-                let (cursor, row) = stmt.message_row(mirror)?;
+                let (cursor, row) = stmt.message_row(mirror, projection)?;
                 first.get_or_insert(cursor);
                 last = Some(cursor);
                 rows.push(row);
