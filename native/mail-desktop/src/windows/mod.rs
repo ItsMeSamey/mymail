@@ -53,7 +53,11 @@ impl Slot {
         }
     }
 
-    unsafe fn pick_source(&self, root: Hwnd, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
+    unsafe fn pick_source(&self, root: Hwnd, request: source::Pick, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
+        if self.picking_source.get() || GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize
+            || !self.view.borrow().as_ref().is_some_and(|v| v.can_pick(request)) {
+            return None;
+        }
         self.picking_source.set(true);
         let choice = pick(root);
         self.picking_source.set(false);
@@ -61,8 +65,12 @@ impl Slot {
         if GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize { return None; }
         let mut view = self.view.borrow_mut();
         let view = view.as_mut()?;
-        view.picked(choice);
-        view.take_error()
+        if !view.can_pick(request) { return None; }
+        let error = match request {
+            source::Pick::Maildir => { view.picked(choice); None }
+            source::Pick::ExistingAccount { .. } => view.picked_account(choice).err(),
+        };
+        error.or(view.take_error())
     }
 }
 #[link(name = "gdi32")]
@@ -257,9 +265,8 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         _ => {}
     }
     if let Some(slot) = (GetWindowLongPtrW(w, GWLP_USERDATA) as *const Slot).as_ref() {
-        // The shell pumps messages before a directory is accepted and a sync
-        // job becomes busy. A queued owner command must not start another
-        // picker or refresh underneath it. Keep close/destruction and paint live.
+        // The shell pumps messages before the selected file or folder is returned.
+        // Do not start a picker or refresh beneath it. Close/destruction and paint stay live.
         if slot.picking_source.get() && m == WM_COMMAND { return 0; }
         if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
             return 0;
@@ -321,7 +328,7 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
             // DialogBoxParamW and the shell picker run nested message loops.
             // All view borrows must end first; native dialogs restore owner focus.
             let error = match modal {
-                Some(Modal::Pick) => slot.pick_source(w, source::pick),
+                Some(Modal::Pick(request)) => slot.pick_source(w, request, |root| source::pick(root, request)),
                 Some(Modal::Storage(profile)) => storage::show(w, &profile).err(),
                 Some(Modal::Participants(snapshot)) if slot.detail_key.get().is_none() => {
                     slot.detail_key.set(Some(snapshot.key));

@@ -119,7 +119,7 @@ fn missing_profile_reports_status_without_creating_a_database() {
     let app = App::open(&fixture.path());
     assert!(app.profile_missing);
     assert!(app.folders.is_empty() && app.messages.is_empty());
-    assert_eq!(app.status.text(&["fr"]), "No account database found. Choose a Maildir or open an existing Mail profile.");
+    assert_eq!(app.status.text(&["fr"]), "No account database found.");
     assert!(matches!(app.status, crate::AppStatus::Notice(_)));
     assert!(!fixture.path().exists());
 }

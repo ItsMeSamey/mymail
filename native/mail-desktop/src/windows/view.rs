@@ -27,6 +27,7 @@ const SERVICE_STATUS: u16 = 111;
 const RETRY: u16 = 112;
 const RECHECK: u16 = 113;
 const CHOOSE: u16 = 114;
+pub(super) const OPEN_ACCOUNT: u16 = 120;
 const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
 const OLDER: u16 = 116;
@@ -43,7 +44,7 @@ pub(super) fn grain_chrome(id: i32) -> bool {
 }
 
 pub(super) enum Modal {
-    Pick,
+    Pick(source::Pick),
     Storage(std::path::PathBuf),
     Participants(participants::Details),
     SenderMenu(participants::SenderMenu),
@@ -70,6 +71,8 @@ pub(super) struct View {
     reader: ReaderControl,
     back_btn: Hwnd,
     open_mailbox: Hwnd,
+    open_account: Hwnd,
+    initial_missing_visit: Option<u64>,
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
@@ -295,6 +298,8 @@ impl View {
         )?;
         let status = control(root, "STATIC", "", STATUS, 0x80)?;
         let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP)?;
+        let open_account = control(root, "BUTTON", &super::locale::mnemonic(crate::catalog::OPEN_ACCOUNT_FILE, 'e'),
+            OPEN_ACCOUNT, WS_TABSTOP)?;
         let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
         let sender = participants::activation::create(root, SENDER)?;
         // SS_NOTIFY makes this read-only line hit-testable for the sender's
@@ -318,12 +323,14 @@ impl View {
             rows,
             bodies: body::Bodies::new(root, app.profile.clone()),
             loading: false,
+            initial_missing_visit: app.profile_missing.then_some(app.reader_generation),
             app,
             folders,
             feed,
             reader,
             back_btn,
             open_mailbox,
+            open_account,
             subject,
             sender,
             sender_address,
@@ -374,13 +381,14 @@ impl View {
             self.notice,
             self.status,
             self.open_mailbox,
+            self.open_account,
             0,
         ];
         let count = if let Some(edit) = self.reader.fallback_font_target() {
-            targets[10] = edit;
-            11
+            targets[11] = edit;
+            12
         } else {
-            10
+            11
         };
         self.font.refresh(dpi, &targets[..count]);
         self.date.remeasure();
@@ -538,12 +546,13 @@ impl View {
             let busy = self.actions.busy();
             if busy {
                 text = "Refreshing mail…";
-                if GetFocus() == self.open_mailbox {
+                if [self.open_mailbox, self.open_account].contains(&GetFocus()) {
                     // Return focus to the active pane after the setup action finishes.
                     SetFocus(self.root);
                 }
             }
             EnableWindow(self.open_mailbox, i32::from(!busy));
+            EnableWindow(self.open_account, i32::from(!busy && self.offers_account()));
         }
         SetWindowTextW(self.status, wide(text).as_ptr());
     }
@@ -620,7 +629,11 @@ impl View {
         let choice = self.app.folder_choice_state();
         // Missing-account setup and compact Reader/Back have their own top
         // control; an opened profile with zero visible folders does not.
-        let top_height = if in_feed && choice == FolderChoiceState::Hidden && !self.app.profile_missing { 0 } else { bar };
+        let setup_bar = bar.min(viewport.height / 3);
+        let offers_account = self.offers_account();
+        let top_height = if offers_account { 2 * setup_bar }
+            else if self.app.profile_missing { bar }
+            else if in_feed && choice == FolderChoiceState::Hidden { 0 } else { bar };
         let page = Area { x: 0, y: top_height, width: viewport.width, height: viewport.height - top_height };
         self.folders.place_rail(if split { folders } else { zero });
         self.handles.place(
@@ -644,7 +657,9 @@ impl View {
             EnableWindow(hwnd, i32::from(actionable));
         }
         place(hwnd, chooser, true);
-        place(self.open_mailbox, if self.app.profile_missing { top } else { retry_row }, false);
+        place(self.open_mailbox, if offers_account { Area { height: setup_bar, ..top } }
+            else if self.app.profile_missing { top } else { retry_row }, false);
+        place(self.open_account, if offers_account { Area { y: setup_bar, height: setup_bar, ..top } } else { zero }, false);
         place(
             self.back_btn,
             if !split && !in_feed { top } else { zero },
@@ -962,6 +977,40 @@ impl View {
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
     }
+    fn offers_account(&self) -> bool {
+        self.app.profile_missing && self.initial_missing_visit == Some(self.app.reader_generation)
+    }
+    pub(super) fn can_pick(&self, request: source::Pick) -> bool {
+        !self.actions.busy() && match request {
+            source::Pick::Maildir => true,
+            source::Pick::ExistingAccount { visit } => self.offers_account() && self.app.reader_generation == visit,
+        }
+    }
+    pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
+        let Some(path) = choice? else { return Ok(()); };
+        let next = self.app.open_existing_account(&path)?;
+        let original = std::mem::replace(&mut self.app, next);
+        let note = self.notice_text.take();
+        // Rebind the original, never-started body loader only after the native
+        // controls have accepted the new rows. No worker or wake cookie changes.
+        let staged = self.refresh_folders().and_then(|_| self.refresh_feed(None))
+            .and_then(|_| self.bodies.bind_first_profile(&self.app.profile));
+        if let Err(error) = staged {
+            // Roll back both native projection and App, without reopening either database.
+            self.app = original;
+            self.notice_text = note;
+            let restore = self.refresh_folders().and_then(|_| self.refresh_feed(None));
+            self.layout();
+            return Err(match restore { Ok(()) => error, Err(other) => format!("{error} {other}") });
+        }
+        self.initial_missing_visit = None;
+        self.single = SinglePane::Feed;
+        self.label_source_button();
+        self.mail_status();
+        self.layout();
+        self.focus();
+        Ok(())
+    }
     pub(super) unsafe fn picked(&mut self, choice: Result<Option<std::path::PathBuf>, String>) {
         let result = choice.and_then(|path| match path {
             Some(path) => self.actions.choose(&self.app.profile, path),
@@ -1025,6 +1074,7 @@ impl View {
             Ok(change) => change,
             Err(error) => { self.error = Some(error); return; }
         };
+        self.initial_missing_visit = None; // A later missing/replaced profile is not onboarding.
         self.notice_text = notice;
         self.bodies.cancel();
         self.loading = false;
@@ -1114,6 +1164,7 @@ impl View {
                 self.reader.hwnd(),
                 self.folders.chooser(),
                 self.open_mailbox,
+                self.open_account,
                 self.subject,
                 self.sender,
                 self.reply,
@@ -1217,7 +1268,12 @@ impl View {
                 }
                 (CHOOSE, 0, h) if !self.actions.busy()
                     && (h == 0 || (h == self.open_mailbox && self.app.profile_missing)) => {
-                    self.modal = Some(Modal::Pick)
+                    self.modal = Some(Modal::Pick(source::Pick::Maildir))
+                }
+                (OPEN_ACCOUNT, 0, h) if h == self.open_account && self.offers_account() && !self.actions.busy()
+                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
+                    && GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE => {
+                    self.modal = Some(Modal::Pick(source::Pick::ExistingAccount { visit: self.app.reader_generation }));
                 }
                 (CHOOSE, 0, h) if h == self.open_mailbox && !self.actions.busy() => {
                     if let Some(target) = self.app.first_scan_target() {

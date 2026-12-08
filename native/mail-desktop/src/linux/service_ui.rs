@@ -6,7 +6,7 @@ use smallthingz_native_ui::mail::pane_labels::PaneLabel::*;
 use crate::linux_platform::service;
 use std::cell::Cell;
 use std::ffi::{c_char, c_void};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::ptr;
 use std::rc::Rc;
 use std::sync::{Condvar, Mutex};
@@ -81,7 +81,7 @@ impl StatusWork {
 }
 
 struct Controls {
-    profile: PathBuf,
+    account: super::AccountRef,
     panel: StatusControls,
     popover: Widget,
     visit: Cell<u64>,
@@ -170,13 +170,20 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
 }
 
 unsafe fn submit(ui: Rc<Controls>, enabled: Option<bool>) {
+    let change = match enabled {
+        Some(on) => {
+            let Some(path) = super::action_profile(&ui.account) else { return };
+            Some((on, path))
+        }
+        None => None,
+    };
     if !ui.status.begin(visible(&ui)) { return; }
-    let (message, request) = match enabled {
+    let (message, request) = match change {
         None => (Checking, Request::Read),
-        Some(enabled) => {
+        Some((enabled, profile)) => {
             *CHANGES.lock().unwrap_or_else(|poison| poison.into_inner()) += 1;
             (if enabled { Starting } else { Stopping },
-                Request::Set { enabled, profile: ui.profile.clone() })
+                Request::Set { enabled, profile })
         }
     };
     ui.with_panel(|panel| panel.pending(caption(message)));
@@ -228,12 +235,12 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
     (&*data.cast::<Controls>()).destroyed.set(true);
 }
 
-pub(super) unsafe fn button(root: Widget, profile: &Path) -> Widget {
+pub(super) unsafe fn button(root: Widget, account: super::AccountRef) -> Widget {
     let menu = StatusMenu::new(c"preferences-system-symbolic", caption(Settings),
-        caption(BackgroundService), caption(Retry), Some(super::storage_ui::action(root, profile)));
+        caption(BackgroundService), caption(Retry), Some(super::storage_ui::action(root, account.clone())));
     let (check, retry) = (menu.controls.toggle(), menu.controls.retry());
     let ui = Rc::into_raw(Rc::new(Controls {
-        profile: profile.to_owned(), panel: menu.controls, popover: menu.popover,
+        account, panel: menu.controls, popover: menu.popover,
         visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),
     })).cast_mut().cast();
     g_object_set_data_full(menu.popover, c"mail-service-controls".as_ptr(), ui, Some(drop_controls));

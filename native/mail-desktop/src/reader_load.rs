@@ -195,6 +195,14 @@ impl ReaderLoader {
         }
     }
 
+    /// A welcome window may choose its first account before any body or CID request.
+    /// Once started, the worker owns its captured path even between selections.
+    pub(crate) fn bind_first_profile(&mut self, profile: &Path) -> Result<(), String> {
+        if self.worker.is_some() { return Err("The message reader already has a profile.".into()); }
+        profile.clone_into(&mut self.profile);
+        Ok(())
+    }
+
     pub fn request(&mut self, req: ReadRequest) -> Result<(), String> {
         if self.worker.is_none() {
             let shared = Arc::clone(&self.shared);
@@ -328,11 +336,14 @@ mod tests {
     fn failed_open_can_recover_and_folder_is_rechecked_in_worker() {
         let fixture = crate::tests::Fixture::new();
         let (tx, rx) = mpsc::channel();
-        let mut loader = ReaderLoader::new(fixture.path(), move || tx.send(()).unwrap());
+        let welcome = fixture.path().with_extension("missing");
+        let mut loader = ReaderLoader::new(welcome.clone(), move || tx.send(()).unwrap());
+        loader.bind_first_profile(&fixture.path()).unwrap();
         assert!(loader.worker.is_none());
         loader.request(req(10)).unwrap();
         next(&rx);
         assert!(loader.take().unwrap().scene.is_err());
+        assert!(loader.bind_first_profile(&welcome).is_err());
         assert!(!fixture.path().exists());
         fixture.populate();
         loader.request(req(10)).unwrap();

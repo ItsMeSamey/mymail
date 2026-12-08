@@ -172,6 +172,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             }
             assert!(mapped(window.account.choose) && mapped(window.status));
             assert!(described_by_status(&window, window.account.choose));
+            assert!(mapped(window.account.open) && described_by_status(&window, window.account.open));
             assert_refresh_offered(window.account.refresh, false);
             for hidden in [window.reader, window.back, window.folders.chooser(), window.account.refresh] {
                 gtk_widget_grab_focus(hidden);
@@ -247,6 +248,7 @@ fn first_launch_restores_panes_for_an_empty_local_account() {
             window.reader_scroll, window.folders.chooser()] { assert!(mapped(w)); }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), StockLabel::EmptyMessages.label(captions::catalogs()).as_bytes());
         assert!(!described_by_status(&window, window.account.choose));
+        assert!(!mapped(window.account.open) && !described_by_status(&window, window.account.open));
         assert_eq!(window.panes.borrow().remembered_widths(), (91., 299.));
         assert_eq!((gtk_paned_get_position(window.shell.root()), gtk_paned_get_position(window.shell.inner())), (91, 299));
         assert_eq!(gtk_window_get_focus(root), window.account.refresh);

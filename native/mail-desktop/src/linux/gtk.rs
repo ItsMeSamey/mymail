@@ -3,6 +3,16 @@ use std::ffi::{c_char, c_float, c_int, c_uint, c_ulong, c_void, CStr, CString};
 
 pub(super) type Widget = *mut c_void;
 #[repr(C)]
+pub(super) struct ListNode {
+    pub data: Widget,
+    pub next: *mut ListNode,
+    prev: *mut ListNode,
+}
+unsafe extern "C" {
+    pub fn g_list_free(list: *mut ListNode);
+}
+
+#[repr(C)]
 pub(super) struct Allocation {
     pub x: c_int,
     pub y: c_int,

@@ -8,7 +8,7 @@ use smallthingz_native_ui::mail::draft_labels::DraftLabel as L;
 use std::{
     cell::{Cell, RefCell},
     ffi::{c_char, c_void, CStr, CString},
-    path::{Path, PathBuf},
+    path::PathBuf,
     ptr,
     sync::{
         atomic::{AtomicBool, Ordering},
@@ -27,7 +27,6 @@ unsafe extern "C" {
     fn gtk_combo_box_text_remove_all(combo: Widget);
     fn gtk_widget_set_size_request(widget: Widget, width: i32, height: i32);
     fn gtk_cell_layout_get_cells(layout: Widget) -> *mut ListNode;
-    fn g_list_free(list: *mut ListNode);
     fn g_object_set(object: Widget, property: *const c_char, ...);
     fn gtk_window_set_transient_for(window: Widget, parent: Widget);
     fn gtk_window_set_modal(window: Widget, modal: i32);
@@ -71,13 +70,6 @@ unsafe extern "C" {
     fn gtk_window_remove_mnemonic(window: Widget, keyval: u32, target: Widget);
     fn g_free(p: *mut c_void);
     fn g_idle_add(callback: unsafe extern "C" fn(Widget) -> i32, data: Widget) -> u32;
-}
-
-#[repr(C)]
-struct ListNode {
-    data: Widget,
-    next: *mut ListNode,
-    prev: *mut ListNode,
 }
 
 // A crash can lose edits since the last completed write. Focus changes and
@@ -126,12 +118,12 @@ fn compose_caption() -> &'static CStr { label(L::Compose) }
 pub(super) struct Controls {
     root: Widget,
     compose: Widget,
-    profile: PathBuf,
+    account: super::AccountRef,
     editor: RefCell<Option<Box<Editor>>>,
 }
 
 impl Controls {
-    pub(super) unsafe fn new(root: Widget, bar: Widget, profile: &Path) -> Self {
+    pub(super) unsafe fn new(root: Widget, bar: Widget, account: super::AccountRef) -> Self {
         let compose = gtk_button_new_from_icon_name(COMPOSE_ICON.as_ptr(), 1);
         accessible_name(compose, compose_caption());
         gtk_widget_set_tooltip_text(compose, compose_caption().as_ptr());
@@ -143,7 +135,7 @@ impl Controls {
         Self {
             root,
             compose,
-            profile: profile.into(),
+            account,
             editor: RefCell::new(None),
         }
     }
@@ -159,6 +151,10 @@ impl Controls {
         let data = ptr::from_ref(self).cast_mut().cast();
         connect(self.compose, c"clicked", compose as *const (), data);
         connect(self.root, c"delete-event", parent_close as *const (), data);
+    }
+
+    pub(super) fn has_live_editor(&self) -> bool {
+        self.editor.try_borrow().map_or(true, |slot| slot.as_ref().is_some_and(|e| e.alive.load(Ordering::Acquire)))
     }
 
     pub(super) unsafe fn close(&self) {
@@ -191,12 +187,12 @@ unsafe extern "C" fn compose(_: Widget, data: Widget) {
 
 pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) -> bool {
     if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return false; }
+    let Some(profile) = super::action_profile(&host.account) else { return false };
     let (tx, rx) = mpsc::sync_channel(1);
     let Some((editor, focus)) = Editor::new(host.root, tx, seed.unwrap_or_else(DraftSession::new))
         else { return false };
     let target = ptr::from_ref(&*editor) as usize;
     let alive = editor.alive.clone();
-    let profile = host.profile.clone();
     if std::thread::Builder::new()
         .name("draft-storage".into())
         .spawn(move || worker(profile, rx, target, alive))
@@ -1011,7 +1007,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
 }
 
 #[cfg(test)]
-fn check_resumed_body_caret(profile: &Path) {
+fn check_resumed_body_caret(profile: &std::path::Path) {
     use crate::draft::{DraftFields, DraftKey, Revision};
     unsafe extern "C" {
         fn gtk_text_buffer_insert_at_cursor(buffer: Widget, text: *const c_char, len: i32);
@@ -1346,7 +1342,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let root = gtk_window_new(0);
         let bar = gtk_box_new(0, 0);
         gtk_container_add(root, bar);
-        let host = Controls::new(root, bar, &profile);
+        let app = std::rc::Rc::new(RefCell::new(crate::App::open(&profile)));
+        let host = Controls::new(root, bar, std::rc::Rc::downgrade(&app));
         host.connect();
         gtk_widget_show_all(root);
         assert_eq!(gtk_accel_groups_activate(root, u32::from(b'n'), 0), 0);

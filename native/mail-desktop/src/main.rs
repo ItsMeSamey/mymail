@@ -174,7 +174,7 @@ impl App {
         if let Err(error) = path.metadata() {
             app.profile_missing = error.kind() == std::io::ErrorKind::NotFound;
             app.status = AppStatus::Notice(if app.profile_missing {
-                "No account database found. Choose a Maildir or open an existing Mail profile."
+                "No account database found."
             } else {
                 "Unable to access the account database."
             }.into());
@@ -204,9 +204,9 @@ impl App {
     fn read_mailbox(&mut self, store: store::Store, previous: Option<&Self>,
         held: &std::fs::File, local_only: bool) -> Result<(), String> {
         if !local_only { store.begin_feed_snapshot()?; }
-        let origin = if local_only { store.foreground_source()? } else { store.foreground_source().ok().flatten() };
+        let origin = if local_only { store.foreground_source(true)? } else { store.foreground_source(false).ok().flatten() };
         if local_only && origin != Some(sync::RefreshSource::LocalAccount) {
-            return Err(store::SOURCE_CHANGED.into());
+            return Err(if previous.is_some() { store::SOURCE_CHANGED } else { store::NOT_LOCAL_ACCOUNT }.into());
         }
         let version = store.data_version()?;
         let (folders, limited) = store.folder_list()?;

@@ -1,5 +1,8 @@
 //! Map platform locale preferences to the shared translation catalog IDs.
 
+/// No translated first-use account-file action exists in the selected Mail catalog.
+pub(crate) const OPEN_ACCOUNT_FILE: &str = "Open existing mail database";
+
 mod stock {
     include!(concat!(env!("OUT_DIR"), "/stock_labels.rs"));
 }

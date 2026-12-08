@@ -44,13 +44,13 @@ mod store;
 pub(crate) enum RefreshSource { LocalAccount, Maildir(PathBuf), Imap(imap_mirror::Mailbox, i64) }
 
 /// The caller owns and pins this read-only Store; no path or provider is opened.
-pub(crate) unsafe fn foreground_source(handle: *mut std::ffi::c_void) -> Result<Option<RefreshSource>, String> {
+pub(crate) unsafe fn foreground_source(handle: *mut std::ffi::c_void, local_only: bool) -> Result<Option<RefreshSource>, String> {
     unsafe { sqlite::Db::with_borrowed(handle, |db| {
         let id = db.prepare(c"PRAGMA application_id")?;
         if !id.row()? { return Ok(None); }
         match id.integer(0) {
-            store::APPLICATION_ID => Ok(store::foreground_registration(db)?.map(RefreshSource::Maildir)),
-            imap_mirror::APPLICATION_ID => Ok(imap_mirror::foreground_registration(db)?
+            store::APPLICATION_ID if !local_only => Ok(store::foreground_registration(db)?.map(RefreshSource::Maildir)),
+            imap_mirror::APPLICATION_ID if !local_only => Ok(imap_mirror::foreground_registration(db)?
                 .map(|(mailbox, instance)| RefreshSource::Imap(mailbox, instance))),
             // An ordinary Android storage database owns physical folder/message tables,
             // not a view which could impersonate a configured native mirror.

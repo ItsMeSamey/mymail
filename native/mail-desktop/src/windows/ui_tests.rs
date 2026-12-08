@@ -42,6 +42,7 @@ const SENDER: i32 = 107;
 const SENDER_ADDRESS: i32 = 0x7312;
 const NOTICE: i32 = 108;
 const CHOOSE: i32 = 114;
+const OPEN_ACCOUNT: i32 = super::view::OPEN_ACCOUNT as i32;
 const REFRESH: usize = 115;
 const FOLDER_DIVIDER: i32 = 0x7300;
 const FEED_DIVIDER: i32 = 0x7301;
@@ -515,6 +516,78 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
 }
 
 #[test]
+fn first_use_offline_file_picker_only_installs_the_accepted_account_in_its_owner() {
+    use super::source::Pick;
+    let startup = Fixture::new();
+    let account = Fixture::new();
+    account.populate();
+    account.exec(c"UPDATE folders SET visible=0 WHERE id=2;");
+    let profile = startup.path();
+    let app = App::open(&profile);
+    unsafe {
+        let w = Window::new(app);
+        w.show_offscreen();
+        let root = w.hwnd;
+        let file = w.item(OPEN_ACCOUNT);
+        let offer = || {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.message(WM_COMMAND, OPEN_ACCOUNT as usize, file, w.slot.palette.get());
+            view.take_modal()
+        };
+        assert!(w.visible(OPEN_ACCOUNT) && w.visible(CHOOSE));
+        assert_eq!(w.text(OPEN_ACCOUNT).replace('&', ""), crate::catalog::OPEN_ACCOUNT_FILE);
+        assert_ne!(GetWindowLongPtrW(file, -16) as u32 & WS_TABSTOP, 0);
+        EnableWindow(root, 0);
+        assert!(offer().is_none()); // delayed command under a different modal
+        EnableWindow(root, 1);
+        SetFocus(file);
+        let Some(super::Modal::Pick(request @ Pick::ExistingAccount { .. })) = offer() else { panic!("missing file choice"); };
+        let old_status = w.text(STATUS);
+        assert!(w.slot.pick_source(root, request, |owner| {
+            SendMessageW(owner, WM_COMMAND, CHOOSE as usize, 0); // no nested modal
+            SendMessageW(owner, WM_COMMAND, OPEN_ACCOUNT as usize, file);
+            assert!(w.slot.pick_source(owner, request, |_| panic!("picker reentered")).is_none());
+            Ok(None)
+        }).is_none());
+        assert_eq!(w.text(STATUS), old_status);
+        assert_eq!(GetFocus(), file);
+        let invalid = profile.with_file_name("invalid.db");
+        std::fs::write(&invalid, b"Not an account").unwrap();
+        assert!(w.slot.pick_source(root, request, |_| Ok(Some(invalid.clone()))).is_some());
+        assert_eq!(std::fs::read(invalid).unwrap().as_slice(), b"Not an account");
+        assert!(w.visible(OPEN_ACCOUNT) && w.visible(CHOOSE));
+        assert_eq!(GetFocus(), file);
+        assert_eq!(w.text(STATUS), old_status);
+        assert!(!profile.exists());
+        assert!(w.slot.pick_source(root, request, |_| Ok(Some(account.path()))).is_none());
+        assert!(!w.visible(OPEN_ACCOUNT) && !w.visible(CHOOSE) && w.visible(FEED));
+        assert!(!profile.exists());
+        assert!(offer().is_none()); // delayed BN_CLICKED is no longer offered
+        assert!(w.slot.pick_source(root, request, |_| panic!("stale visit reopened")).is_none());
+        assert_eq!(GetFocus(), w.item(FEED));
+        // Inspect the normal settings and draft paths without opening either dialog.
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            for command in [231, super::view::NEW_DRAFT as usize, 119] {
+                view.message(WM_COMMAND, command, 0, w.slot.palette.get());
+                let path = match view.take_modal().unwrap() {
+                    super::Modal::Storage(p) | super::Modal::Compose(p, None) | super::Modal::Drafts(p) => p,
+                    _ => panic!("unexpected action"),
+                };
+                assert_eq!(path, account.path());
+            }
+        }
+        let feed = w.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
+        w.consume_open();
+        w.await_body("Fixture body."); // actual reader must use the selected file, not startup
+    }
+}
+
+#[test]
 fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner_close() {
     let fixture = Fixture::new();
     let profile = fixture.path();
@@ -528,7 +601,7 @@ fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner
         SetFocus(open);
         // Supply just IFileDialog::Show's outcome. The nested WM_COMMAND,
         // WM_CLOSE, window ownership cookie and result consumer are real.
-        assert!(window.slot.pick_source(root, |owner| {
+        assert!(window.slot.pick_source(root, super::source::Pick::Maildir, |owner| {
             SendMessageW(owner, WM_COMMAND, REFRESH, 0);
             assert_eq!(window.text(STATUS), status);
             Ok(None)
@@ -538,15 +611,25 @@ fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner
         let mut view = window.slot.view.borrow_mut();
         let pending = view.as_mut().unwrap();
         pending.message(WM_COMMAND, CHOOSE as usize, open, window.slot.palette.get());
-        assert!(matches!(pending.take_modal(), Some(super::Modal::Pick)));
+        assert!(matches!(pending.take_modal(), Some(super::Modal::Pick(super::source::Pick::Maildir))));
         drop(view);
 
         let source = profile.with_file_name("Chosen after close");
         for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(dir)).unwrap(); }
-        for choice in [Ok(Some(source)), Err("Late shell failure".to_owned())] {
+        let account = Fixture::new();
+        account.populate();
+        for (id, choice) in [(CHOOSE, Ok(Some(source))), (CHOOSE, Err("Late shell failure".to_owned())),
+            (OPEN_ACCOUNT, Ok(Some(account.path())))] {
             if window.hwnd == 0 { window = Window::new(App::open(&profile)); }
             let root = window.hwnd;
-            assert!(window.slot.pick_source(root, |owner| {
+            let request = {
+                let mut view = window.slot.view.borrow_mut();
+                let view = view.as_mut().unwrap();
+                view.message(WM_COMMAND, id as usize, window.item(id), window.slot.palette.get());
+                let Some(super::Modal::Pick(request)) = view.take_modal() else { panic!("missing source action") };
+                request
+            };
+            assert!(window.slot.pick_source(root, request, |owner| {
                 SendMessageW(owner, WM_CLOSE, 0, 0);
                 choice
             }).is_none()); // Neither an accepted path nor an error targets a retired owner.
@@ -657,7 +740,7 @@ fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appe
             let mut view = w.slot.view.borrow_mut();
             let view = view.as_mut().unwrap();
             view.message(WM_COMMAND, CHOOSE as usize, w.item(CHOOSE), w.slot.palette.get());
-            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick(super::source::Pick::Maildir))));
         }
         let current = App::open(&profile);
         assert!(current.maildir_first_scan_pending() && current.messages.is_empty());
@@ -666,7 +749,7 @@ fn missing_screen_rejects_delivered_refresh_even_when_a_new_maildir_profile_appe
         // The very same DB is eligible once it has actually been presented.
         let live = Window::new(current);
         assert!(live.mail_enabled(REFRESH as u32));
-        assert!(live.slot.pick_source(live.hwnd, |root| {
+        assert!(live.slot.pick_source(live.hwnd, super::source::Pick::Maildir, |root| {
             SendMessageW(root, WM_COMMAND, REFRESH, 0);
             assert!(live.mail_enabled(REFRESH as u32)); // No worker started beneath the modal picker.
             Ok(None)
@@ -686,7 +769,12 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
             let pixels = (width * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
             assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, pixels, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
             ShowWindow(window.hwnd, SW_SHOW);
-            assert!(window.visible(CHOOSE) && window.visible(STATUS));
+            assert!(window.visible(CHOOSE) && window.visible(OPEN_ACCOUNT) && window.visible(STATUS));
+            let (mut primary, mut secondary, mut status_rect) = (Rect::default(), Rect::default(), Rect::default());
+            assert_ne!(GetWindowRect(open, &mut primary), 0);
+            assert_ne!(GetWindowRect(window.item(OPEN_ACCOUNT), &mut secondary), 0);
+            assert_ne!(GetWindowRect(window.item(STATUS), &mut status_rect), 0);
+            assert!(primary.bottom <= secondary.top && secondary.bottom <= status_rect.top);
             assert_eq!(window.text(CHOOSE), "&Open mailbox folder…");
             assert_eq!(window.text(STATUS), status);
             assert!(GetWindowLongPtrW(open, -16) as u32 & WS_TABSTOP != 0);
@@ -697,7 +785,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
             assert_eq!(GetFocus(), open);
             // Intercept the requested modal before its system picker opens.
             assert_eq!(view.message(WM_COMMAND, CHOOSE as usize, open, window.slot.palette.get()), Some(0));
-            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick(super::source::Pick::Maildir))));
             view.picked(Ok(None));
             assert_eq!(window.text(STATUS), status);
             assert!(!fixture.path().exists());
@@ -727,7 +815,8 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
         let failed_scan = "Could not read the complete Maildir snapshot.";
         assert_eq!(finish().as_deref(), Some(failed_scan));
         let retry = super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry);
-        assert!(window.visible(CHOOSE) && window.visible(RAIL) && window.visible(STATUS) && !window.visible(FEED));
+        assert!(window.visible(CHOOSE) && !window.visible(OPEN_ACCOUNT)
+            && window.visible(RAIL) && window.visible(STATUS) && !window.visible(FEED));
         assert_eq!(window.text(STATUS), failed_scan);
         assert!(window.text(READER).is_empty());
         assert_eq!(window.text(CHOOSE), retry);
@@ -738,7 +827,7 @@ fn missing_profile_offers_the_maildir_picker_in_both_layouts() {
             let mut view = window.slot.view.borrow_mut();
             let view = view.as_mut().unwrap();
             view.message(WM_COMMAND, CHOOSE as usize, 0, window.slot.palette.get());
-            assert!(matches!(view.take_modal(), Some(super::Modal::Pick)));
+            assert!(matches!(view.take_modal(), Some(super::Modal::Pick(super::source::Pick::Maildir))));
             view.picked(Ok(None));
         }
         let other = source.with_file_name("other-maildir");

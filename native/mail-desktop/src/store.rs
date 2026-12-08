@@ -16,7 +16,7 @@ mod store_preview;
 mod store_headers;
 #[path = "store_manual_refresh.rs"]
 mod store_manual_refresh;
-pub(crate) use store_manual_refresh::SOURCE_CHANGED;
+pub(crate) use store_manual_refresh::{NOT_LOCAL_ACCOUNT, SOURCE_CHANGED};
 #[cfg(target_os = "linux")]
 #[path = "folder_collation_linux.rs"]
 mod folder_collation;

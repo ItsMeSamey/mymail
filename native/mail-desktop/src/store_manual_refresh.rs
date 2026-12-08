@@ -1,13 +1,15 @@
-//! Capture the open reader's optional Maildir repair target on explicit refresh only.
+//! Admission and staging for user-selected local accounts and foreground refresh.
 use crate::{sync, App, FeedChange, ForegroundRefresh};
+use std::{fs::File, io::{ErrorKind, Read}, path::Path, sync::Arc};
+pub(crate) const NOT_LOCAL_ACCOUNT: &str = "Not a compatible offline account database.";
 
 pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the intended profile.";
 
 impl super::Store {
-    pub(crate) fn foreground_source(&self) -> super::Result<Option<sync::RefreshSource>> {
+    pub(crate) fn foreground_source(&self, local_only: bool) -> super::Result<Option<sync::RefreshSource>> {
         let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
         if !pin.next()? { return Ok(None); }
-        unsafe { sync::foreground_source(self.0) }
+        unsafe { sync::foreground_source(self.0, local_only) }
     }
     pub(crate) fn begin_feed_snapshot(&self) -> super::Result<()> {
         self.prepare(c"BEGIN", &[])?.next().map(|_| ())
@@ -29,7 +31,7 @@ impl App {
         let store = self.store.as_ref().ok_or(SOURCE_CHANGED)?;
         let held = self.source_file.as_deref().ok_or(SOURCE_CHANGED)?;
         store.check_foreground_file(held, &self.profile)?;
-        if store.foreground_source()?.as_ref() != Some(published) { return Err(SOURCE_CHANGED.into()); }
+        if store.foreground_source(false)?.as_ref() != Some(published) { return Err(SOURCE_CHANGED.into()); }
         store.check_foreground_file(held, &self.profile)?;
         Ok(match published {
             sync::RefreshSource::LocalAccount => ForegroundRefresh::LocalAccount,
@@ -41,11 +43,53 @@ impl App {
         if self.refresh_source.as_ref() != Some(&sync::RefreshSource::LocalAccount) { return Err(SOURCE_CHANGED.into()); }
         let held = self.source_file.clone().ok_or(SOURCE_CHANGED)?;
         self.store.as_ref().ok_or(SOURCE_CHANGED)?.check_foreground_file(&held, &self.profile)?;
-        let store = super::Store::open_local_snapshot(&self.profile, &held)?;
-        let mut next = Self::empty(&self.profile);
-        next.read_mailbox(store, Some(self), &held, true)?;
-        next.source_file = Some(held);
+        let next = Self::stage_local_account(&self.profile, held, Some(self))?;
         Ok(self.install_reload(next, true, compare_rows))
+    }
+
+    /// Explicit picker admission only. The startup path may have appeared since
+    /// launch; it is not the selection unless the user actually chose that path.
+    pub(crate) fn open_existing_account(&self, path: &Path) -> Result<Self, String> {
+        if !self.profile_missing || self.source_file.is_some() || self.store.is_some() {
+            return Err("This window is no longer waiting for an account database.".into());
+        }
+        let invalid = "Choose an existing account database file.";
+        match std::fs::metadata(path) {
+            Ok(meta) if meta.is_file() => (),
+            Ok(_) => return Err(invalid.into()),
+            Err(e) if e.kind() == ErrorKind::NotFound => return Err(invalid.into()),
+            Err(_) => return Err("Unable to access the selected account database.".into()),
+        }
+        let mut opts = File::options();
+        opts.read(true);
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            // Don't block the initial open if the regular file was replaced by a FIFO.
+            opts.custom_flags(libc::O_NONBLOCK);
+        }
+        let mut file = opts.open(path).map_err(|_| "Unable to open the selected account database.")?;
+        if !file.metadata().map_err(|_| "Unable to inspect the selected account database.")?.is_file() {
+            return Err(invalid.into());
+        }
+        let mut signature = [0; 16];
+        match file.read_exact(&mut signature) {
+            Ok(()) if &signature == b"SQLite format 3\0" => (),
+            Ok(()) => return Err(NOT_LOCAL_ACCOUNT.into()),
+            Err(e) if e.kind() == ErrorKind::UnexpectedEof => return Err(NOT_LOCAL_ACCOUNT.into()),
+            Err(_) => return Err("Unable to read the selected account database.".into()),
+        }
+        let mut next = Self::stage_local_account(path, Arc::new(file), None)?;
+        next.reader_generation = self.reader_generation.wrapping_add(1);
+        Ok(next)
+    }
+
+    fn stage_local_account(path: &Path, file: Arc<File>, previous: Option<&Self>) -> Result<Self, String> {
+        let store = super::Store::open_local_snapshot(path, &file)?;
+        let mut next = Self::empty(path);
+        next.read_mailbox(store, previous, &file, true)?;
+        next.source_file = Some(file);
+        Ok(next)
     }
 
     pub(crate) fn manual_refresh_target(&self) -> Option<sync::ManualMaildirTarget> {
@@ -77,6 +121,105 @@ mod tests {
     use super::*;
     use crate::tests::Fixture;
     use std::fs;
+
+    #[test]
+    fn opening_an_existing_account_is_an_explicit_new_readonly_presentation() {
+        let startup = Fixture::new();
+        let selected = Fixture::new();
+        let missing = App::open(&startup.path());
+        assert!(missing.profile_missing);
+        selected.populate();
+        let writer = sync::sqlite::Db::open(&selected.path()).unwrap();
+        writer.exec(c"PRAGMA journal_mode=WAL; PRAGMA wal_autocheckpoint=0;
+            INSERT INTO messages(id,folder_id,subject,date,empty,deleted) VALUES(41,1,'Committed in WAL',2100000000,0,0)").unwrap();
+        let before = fs::read(selected.path()).unwrap();
+        let app = missing.open_existing_account(&selected.path()).unwrap();
+        assert_eq!(app.profile, selected.path());
+        assert_eq!(app.folder_id, Some(1));
+        assert_eq!(app.messages[0].1, "Committed in WAL");
+        assert!(app.reader_header_key().is_none() && app.message_id.is_none() && app.body_text().is_empty());
+        assert_ne!(app.reader_generation, missing.reader_generation);
+        assert_eq!(app.foreground_refresh().unwrap(), ForegroundRefresh::LocalAccount);
+        assert_eq!(fs::read(selected.path()).unwrap(), before);
+        assert!(missing.profile_missing && !startup.path().exists());
+
+        // A stale picker callback on the now-published account cannot replace it.
+        assert!(app.open_existing_account(&selected.path()).is_err());
+        // A file delivered to the original pathname is valid when explicitly chosen.
+        startup.populate();
+        startup.exec(c"DELETE FROM folders; DELETE FROM messages");
+        let empty = missing.open_existing_account(&startup.path()).unwrap();
+        assert_eq!(empty.profile, startup.path());
+        assert!(empty.folder_id.is_none() && empty.messages.is_empty());
+        assert_eq!(empty.status, crate::AppStatus::EmptyFolders);
+        assert_eq!(empty.foreground_refresh().unwrap(), ForegroundRefresh::LocalAccount);
+    }
+
+    #[test]
+    fn existing_account_choice_rejects_missing_incompatible_and_replaced_files() {
+        let startup = Fixture::new();
+        let f = Fixture::new();
+        let missing = App::open(&startup.path());
+        assert!(missing.open_existing_account(&f.path()).is_err());
+        assert!(!f.path().exists());
+        assert!(missing.open_existing_account(f.path().parent().unwrap()).is_err());
+        fs::write(f.path(), b"ordinary bytes, not SQLite").unwrap();
+        assert_eq!(missing.open_existing_account(&f.path()).err().as_deref(), Some(NOT_LOCAL_ACCOUNT));
+        assert_eq!(fs::read(f.path()).unwrap(), b"ordinary bytes, not SQLite");
+        fs::remove_file(f.path()).unwrap();
+        f.exec(c"CREATE TABLE unrelated(id)");
+        assert_eq!(missing.open_existing_account(&f.path()).err().as_deref(), Some(NOT_LOCAL_ACCOUNT));
+        assert!(!startup.path().exists() && missing.profile_missing);
+
+        let a = Fixture::new(); a.populate();
+        let b = Fixture::new(); b.populate();
+        b.exec(c"UPDATE messages SET subject='Collision' WHERE id=10");
+        let held = Arc::new(File::open(a.path()).unwrap());
+        fs::rename(a.path(), a.path().with_file_name("old.db")).unwrap();
+        fs::rename(b.path(), a.path()).unwrap();
+        // Replace between held-file acquisition and the actual read-only open.
+        // Equal folder and message IDs are not evidence of file identity.
+        assert!(App::stage_local_account(&a.path(), held, None).is_err());
+        assert!(missing.profile_missing && missing.source_file.is_none());
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn selected_account_and_its_file_body_keep_the_exact_linux_filename() {
+        use std::{ffi::OsStr, os::unix::ffi::OsStrExt};
+        let startup = Fixture::new();
+        let selected = Fixture::new();
+        selected.populate();
+        selected.exec(c"UPDATE message_parts SET data_location=2,data=NULL WHERE id=20");
+        let db = selected.path().with_file_name(OsStr::from_bytes(b"account-'\xFF\".db"));
+        fs::rename(selected.path(), &db).unwrap();
+        let parts = db.with_file_name(OsStr::from_bytes(b"account-'\xFF\".db_att"));
+        fs::create_dir(&parts).unwrap();
+        fs::write(parts.join("20"), b"Selected account file body.").unwrap();
+        let before = fs::read(&db).unwrap();
+
+        let mut app = App::open(&startup.path()).open_existing_account(&db).unwrap();
+        assert_eq!(app.profile.as_os_str().as_bytes(), db.as_os_str().as_bytes());
+        assert_eq!(app.messages[0].0, 10);
+        app.select_message(10);
+        assert_eq!(app.body_text(), "Selected account file body.");
+        assert_eq!(fs::read(&db).unwrap(), before);
+        assert_eq!(fs::read_dir(startup.path().parent().unwrap()).unwrap().count(), 0);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explicitly_selected_regular_account_symlink_uses_the_selected_file() {
+        let startup = Fixture::new();
+        let selected = Fixture::new();
+        selected.populate();
+        let link = selected.path().with_file_name("chosen");
+        std::os::unix::fs::symlink(selected.path(), &link).unwrap();
+        let app = App::open(&startup.path()).open_existing_account(&link).unwrap();
+        assert_eq!(app.profile,link);
+        assert_eq!(app.messages[0].1,"Fixture subject");
+        assert_eq!(app.foreground_refresh().unwrap(), ForegroundRefresh::LocalAccount);
+    }
 
     #[test]
     fn local_refresh_publishes_committed_rows_and_withdrawals_without_syncing() {

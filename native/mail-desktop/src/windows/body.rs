@@ -4,7 +4,7 @@ use super::api::Hwnd;
 use crate::reader_load::{ReadRequest, ReadResult, ReaderLoader};
 use std::{
     cell::Cell,
-    path::PathBuf,
+    path::{Path, PathBuf},
     sync::{
         atomic::{AtomicBool, AtomicUsize, Ordering},
         Arc, Mutex,
@@ -60,6 +60,10 @@ impl Bodies {
         let notify = Arc::clone(&wake);
         let loader = ReaderLoader::new(profile, move || notify.post());
         Self { loader, wake, expected: Cell::new(None) }
+    }
+
+    pub(super) fn bind_first_profile(&mut self, profile: &Path) -> Result<(), String> {
+        self.loader.bind_first_profile(profile)
     }
 
     pub(super) fn request(&mut self, request: ReadRequest) -> Result<(), String> {

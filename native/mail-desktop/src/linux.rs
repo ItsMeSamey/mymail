@@ -38,6 +38,15 @@ use std::{
     ptr,
 };
 
+// Toolbar actions sample this window's published account once, on admission.
+// The action/worker then owns that path even if the welcome visit ends.
+type AccountRef = std::rc::Weak<RefCell<App>>;
+fn action_profile(account: &AccountRef) -> Option<std::path::PathBuf> {
+    let owner = account.upgrade()?;
+    let profile = owner.try_borrow().ok()?.profile.clone();
+    Some(profile)
+}
+
 struct Window {
     details: reader_details::Controls,
     reader_links: reader_links::Controls,
@@ -47,7 +56,7 @@ struct Window {
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
     account: account::Controls,
-    app: RefCell<App>,
+    app: std::rc::Rc<RefCell<App>>,
     panes: RefCell<PaneState>,
     single: Cell<SinglePane>,
     viewport: Cell<Option<Viewport>>,
@@ -108,13 +117,16 @@ impl Window {
             gtk_widget_show_all(chooser);
             gtk_widget_set_no_show_all(chooser, 1);
             gtk_box_pack_start(bar, chooser, 0, 0, 0);
-            let settings = service_ui::button(root, &app.profile);
+            let missing = app.profile_missing;
+            let app = std::rc::Rc::new(RefCell::new(app));
+            let account_ref = std::rc::Rc::downgrade(&app);
+            let settings = service_ui::button(root, account_ref.clone());
             for button in [settings, back] {
                 gtk_style_context_add_class(gtk_widget_get_style_context(button), c"flat".as_ptr());
             }
             gtk_box_pack_end(bar, settings, 0, 0, 0);
-            let account = account::Controls::new(root, bar);
-            let drafts = drafts::Controls::new(root, bar, &app.profile);
+            let account = account::Controls::new(root, bar, missing);
+            let drafts = drafts::Controls::new(root, bar, account_ref);
             let feed = gtk_list_box_new();
             gtk_widget_set_name(feed, c"mail-feed".as_ptr());
             accessible_name(feed, caption(PaneLabel::Messages));
@@ -161,6 +173,7 @@ impl Window {
             // The expanding mail panes push normal notices to the bottom. During
             // setup, keep the guidance directly below the toolbar that contains Choose.
             gtk_box_pack_start(column, status, 0, 1, 0);
+            gtk_box_pack_start(column, account.open, 0, 0, 0);
             let mut panes = PaneState::default();
             let prefs = pane_prefs::PanePrefs::prime(&mut panes);
             Self {
@@ -172,7 +185,7 @@ impl Window {
                 async_reader,
                 inline_cids: Default::default(),
                 account,
-                app: RefCell::new(app),
+                app,
                 panes: RefCell::new(panes),
                 single: Cell::new(SinglePane::Feed),
                 viewport: Cell::new(None),
@@ -247,7 +260,10 @@ impl Window {
         self.inline_cids.retire();
         self.async_reader.cancel();
         let missing = self.app.borrow().profile_missing;
-        if missing != was_missing { self.describe_with_status(self.account.choose, missing); }
+        if missing != was_missing {
+            self.describe_with_status(self.account.choose, missing);
+            if !missing { self.describe_with_status(self.account.open, false); }
+        }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
             self.request_reader(id);
@@ -366,10 +382,11 @@ impl Window {
     unsafe fn publish_feed_state(&self) {
         unsafe {
             self.publishing.set(true);
-            let (available, pending) = {
+            let (available, pending, missing) = {
                 let a = self.app.borrow();
-                (a.can_foreground_refresh(), a.maildir_first_scan_pending())
+                (a.can_foreground_refresh(), a.maildir_first_scan_pending(), a.profile_missing)
             };
+            self.account.bind_open(missing);
             self.account.bind_refresh(available, pending);
             {
                 let a = self.app.borrow();
@@ -487,6 +504,7 @@ impl Window {
         self.publish(None);
         if self.app.borrow().profile_missing {
             self.describe_with_status(self.account.choose, true);
+            self.describe_with_status(self.account.open, true);
             gtk_widget_grab_focus(self.account.choose);
         } else if self.app.borrow().maildir_first_scan_pending() {
             gtk_widget_grab_focus(self.account.refresh);

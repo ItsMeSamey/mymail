@@ -11,7 +11,12 @@ pub(super) const COMPLETED: u32 = 0x8050;
 #[link(name="user32")]
 unsafe extern "system" { fn PostMessageW(hwnd:isize, msg:u32, w:usize, l:isize)->i32; }
 
-pub(super) fn pick(root:isize) -> Result<Option<PathBuf>,String> { picker::choose(root) }
+#[derive(Clone, Copy)]
+pub(super) enum Pick { Maildir, ExistingAccount { visit: u64 } }
+
+pub(super) fn pick(root: isize, request: Pick) -> Result<Option<PathBuf>, String> {
+    picker::choose(root, matches!(request, Pick::ExistingAccount { .. }))
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Kind { Choose, Retry, Refresh }

@@ -87,7 +87,7 @@ fn boxed<T>(x: T) -> Widget {
 }
 struct Action {
     parent: Widget,
-    profile: PathBuf,
+    account: super::AccountRef,
 }
 // One per dialog, shared only with that dialog's worker. Reopening the same
 // profile never revives work belonging to a destroyed dialog.
@@ -338,6 +338,7 @@ unsafe extern "C" fn destroyed(_: Widget, data: Widget) {
 }
 unsafe extern "C" fn open(button: Widget, data: Widget) {
     let a = &*data.cast::<Action>();
+    let Some(path) = super::action_profile(&a.account) else { return };
     // Release the popover grab before showing a modal dialog. Its owner keeps
     // the settings action attached when the popover is hidden.
     let popover = gtk_widget_get_ancestor(button, gtk_popover_get_type());
@@ -384,7 +385,7 @@ unsafe extern "C" fn open(button: Widget, data: Widget) {
     );
     let state = boxed(Rc::new(Ui {
         scan: Arc::new(Scan {
-            path: a.profile.clone(),
+            path,
             closed: AtomicBool::new(false),
         }),
         area,
@@ -410,7 +411,7 @@ unsafe extern "C" fn open(button: Widget, data: Widget) {
     gtk_widget_grab_focus(close);
     read(&*state.cast::<Rc<Ui>>());
 }
-pub(super) unsafe fn action(parent: Widget, profile: &Path) -> Widget {
+pub(super) unsafe fn action(parent: Widget, account: super::AccountRef) -> Widget {
     let w = gtk_button_new_with_label(cstring(StorageLabel::Title.label(catalogs())).as_ptr());
     gtk_button_set_image(
         w,
@@ -420,7 +421,7 @@ pub(super) unsafe fn action(parent: Widget, profile: &Path) -> Widget {
     accessible_name(w, &cstring(StorageLabel::Title.label(catalogs())));
     let data = boxed(Action {
         parent,
-        profile: profile.to_owned(),
+        account,
     });
     g_object_set_data_full(
         w,

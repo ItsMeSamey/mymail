@@ -14,6 +14,11 @@ use std::{
 };
 
 unsafe extern "C" {
+    fn gtk_button_new() -> Widget;
+    fn gtk_widget_set_halign(widget: Widget, align: i32);
+    fn gtk_window_list_toplevels() -> *mut ListNode;
+    fn gtk_window_get_modal(window: Widget) -> i32;
+    fn gtk_window_get_transient_for(window: Widget) -> Widget;
     fn gtk_file_chooser_native_new(
         title: *const c_char,
         parent: Widget,
@@ -37,6 +42,10 @@ enum RefreshAction { Hidden, Sync, Retry }
 pub(super) struct Controls {
     root: Widget,
     pub(super) choose: Widget,
+    pub(super) open: Widget,
+    welcome: Cell<bool>,
+    chooser_visit: Cell<u64>,
+    opening_generation: Cell<Option<u64>>,
     pub(super) refresh: Widget,
     dialog: Cell<Widget>,
     busy: Cell<bool>,
@@ -47,7 +56,7 @@ pub(super) struct Controls {
 }
 
 impl Controls {
-    pub(super) unsafe fn new(root: Widget, bar: Widget) -> Self {
+    pub(super) unsafe fn new(root: Widget, bar: Widget, missing: bool) -> Self {
         unsafe fn action(bar: Widget, icon: &CStr, label: &CStr) -> Widget {
             let b = gtk_button_new_from_icon_name(icon.as_ptr(), 1);
             gtk_style_context_add_class(gtk_widget_get_style_context(b), c"flat".as_ptr());
@@ -57,12 +66,29 @@ impl Controls {
             b
         }
         let choose = action(bar, c"folder-open-symbolic", c"Choose a local Maildir folder");
+        let open = gtk_button_new();
+        let line = gtk_box_new(0, 6);
+        gtk_box_pack_start(line, gtk_image_new_from_icon_name(c"document-open-symbolic".as_ptr(), 1), 0, 0, 0);
+        let title = cstring(crate::catalog::OPEN_ACCOUNT_FILE);
+        let label = gtk_label_new(title.as_ptr());
+        gtk_label_set_line_wrap(label, 1);
+        gtk_box_pack_start(line, label, 0, 1, 0);
+        gtk_container_add(open, line);
+        gtk_widget_show_all(line);
+        accessible_name(open, &title);
+        gtk_widget_set_halign(open, 1); // GTK_ALIGN_START, including RTL.
+        gtk_widget_set_margin_start(open, 12);
+        gtk_widget_set_margin_end(open, 12);
+        gtk_widget_set_no_show_all(open, 1);
         let refresh = action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow));
         gtk_widget_set_no_show_all(refresh, 1); // Account publication owns visibility.
         gtk_widget_set_sensitive(refresh, 0);
         gtk_widget_set_can_focus(refresh, 0);
         Self {
-            root, choose, refresh,
+            root, choose, open, refresh,
+            welcome: Cell::new(missing),
+            chooser_visit: Cell::new(0),
+            opening_generation: Cell::new(None),
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
             refresh_action: Cell::new(RefreshAction::Hidden),
@@ -74,6 +100,7 @@ impl Controls {
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
         connect(self.choose, c"clicked", choose as *const (), window);
+        connect(self.open, c"clicked", open_file as *const (), window);
         connect(self.refresh, c"clicked", refresh as *const (), window);
     }
 
@@ -88,8 +115,17 @@ impl Controls {
     }
 
     unsafe fn sensitive(&self, enabled: bool) {
+        gtk_widget_set_sensitive(self.open, i32::from(enabled && self.welcome.get()));
         gtk_widget_set_sensitive(self.choose, i32::from(enabled));
         gtk_widget_set_sensitive(self.refresh, i32::from(enabled && self.refresh_action.get() != RefreshAction::Hidden));
+    }
+
+    pub(super) unsafe fn bind_open(&self, missing: bool) {
+        if !missing { self.welcome.set(false); } // Never retarget an established window.
+        let allowed = self.welcome.get();
+        gtk_widget_set_sensitive(self.open, i32::from(allowed && !self.busy.get()));
+        gtk_widget_set_can_focus(self.open, i32::from(allowed));
+        gtk_widget_set_visible(self.open, i32::from(allowed));
     }
 
     pub(super) unsafe fn bind_refresh(&self, available: bool, pending: bool) {
@@ -160,30 +196,81 @@ impl Drop for Controls {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Picker { Maildir, Existing }
+
+// A modal Storage dialog owns the account it was opened for. Do not switch
+// beneath it even if a click/response is emitted directly instead of by GTK.
+unsafe fn mapped_modal(root: Widget) -> Widget {
+    let head = gtk_window_list_toplevels();
+    let mut current = head;
+    let mut found = ptr::null_mut();
+    while !current.is_null() {
+        let window = (*current).data;
+        if gtk_window_get_transient_for(window) == root && gtk_window_get_modal(window) != 0
+            && gtk_widget_get_mapped(window) != 0 {
+            found = window;
+            break;
+        }
+        current = (*current).next;
+    }
+    g_list_free(head);
+    found
+}
+
+unsafe fn welcome_generation(s: &Window) -> Option<u64> {
+    if !s.account.welcome.get() || s.publishing.get() || s.drafts.has_live_editor()
+        || !mapped_modal(s.account.root).is_null() { return None; }
+    // Do not publish through a nested GTK notification holding a model borrow.
+    let app = s.app.try_borrow_mut().ok()?;
+    app.profile_missing.then_some(app.reader_generation)
+}
+
 unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
+    show_picker(data, Picker::Maildir);
+}
+unsafe extern "C" fn open_file(_: Widget, data: *mut c_void) {
+    show_picker(data, Picker::Existing);
+}
+unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     let s = &*data.cast::<Window>();
     let a = &s.account;
-    if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() {
-        return;
-    }
-    let d = gtk_file_chooser_native_new(
-        c"Choose a local Maildir folder".as_ptr(),
-        a.root,
-        2,
-        ptr::null(),
-        ptr::null(),
-    );
+    if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
+    let generation = match kind {
+        Picker::Maildir => None,
+        Picker::Existing => {
+            let Some(visit) = welcome_generation(s) else { return };
+            Some(visit)
+        }
+    };
+    let title = cstring(crate::catalog::OPEN_ACCOUNT_FILE);
+    let (title, action, callback) = match kind {
+        Picker::Maildir => (c"Choose a local Maildir folder", 2, response as *const ()),
+        Picker::Existing => (title.as_c_str(), 0, file_response as *const ()),
+    };
+    // NULL buttons select the system Open/Cancel labels for the actual action.
+    let d = gtk_file_chooser_native_new(title.as_ptr(), a.root, action, ptr::null(), ptr::null());
+    a.chooser_visit.set(a.chooser_visit.get().wrapping_add(1));
+    a.opening_generation.set(generation);
     a.dialog.set(d);
     gtk_native_dialog_set_modal(d, 1);
-    connect(d, c"response", response as *const (), data);
+    connect(d, c"response", callback, data);
     gtk_native_dialog_show(d);
 }
 
 unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
+    finish_picker(d, id, data, Picker::Maildir);
+}
+unsafe extern "C" fn file_response(d: Widget, id: i32, data: *mut c_void) {
+    finish_picker(d, id, data, Picker::Existing);
+}
+unsafe fn finish_picker(d: Widget, id: i32, data: *mut c_void, kind: Picker) {
     let s = &*data.cast::<Window>();
     // Destroy/hide notifies GTK observers before the old response handler is
     // disconnected. A nested response from that dialog must not consume a new one.
     if s.account.dialog.get() != d { return; }
+    let visit = s.account.chooser_visit.get();
+    let generation = s.account.opening_generation.take();
     s.account.dialog.set(ptr::null_mut());
     let file = if id == -3 {
         gtk_file_chooser_get_filename(d)
@@ -196,11 +283,41 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     g_free(file.cast());
     gtk_native_dialog_destroy(d);
     g_object_unref(d);
-    if !s.account.alive.load(Ordering::Acquire) || !s.account.dialog.get().is_null() { return; }
-    if let Some(path) = path {
-        start(s, Some(path));
-    } else if id == -3 {
-        s.set_notice("Choose a folder on the local filesystem.");
+    if id != -3 || !s.account.alive.load(Ordering::Acquire) || s.account.busy.get()
+        || s.account.chooser_visit.get() != visit || !s.account.dialog.get().is_null() { return; }
+    match kind {
+        Picker::Maildir => match path {
+            Some(path) => start(s, Some(path)),
+            None => s.set_notice("Choose a folder on the local filesystem."),
+        },
+        Picker::Existing if generation.is_some() && generation == welcome_generation(s) => {
+            let Some(path) = path else { s.set_notice("Choose a database on the local filesystem."); return };
+            let staged = s.app.borrow().open_existing_account(&path);
+            match staged {
+                Err(e) => s.set_notice(&e),
+                Ok(app) => {
+                    if let Err(e) = s.async_reader.bind_first_profile(&app.profile) {
+                        s.set_notice(&e);
+                        return;
+                    }
+                    // Replace the publication only after staging its entire read-only
+                    // snapshot. No extra window, watch, Maildir registration or sync.
+                    let focus = gtk_window_get_focus(s.account.root);
+                    s.refresh_using(|current| {
+                        *current = app;
+                        Ok::<_, std::convert::Infallible>(crate::FeedChange::OtherMailbox)
+                    }).unwrap();
+                    if focus.is_null() || focus == s.account.open {
+                        let row = gtk_list_box_get_row_at_index(s.feed, 0);
+                        let choices = s.folders.chooser();
+                        if let Some(next) = [row, choices, s.account.refresh].into_iter().find(|&w|
+                            !w.is_null() && gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0)
+                        { gtk_widget_grab_focus(next); }
+                    }
+                }
+            }
+        }
+        Picker::Existing => {}
     }
 }
 
