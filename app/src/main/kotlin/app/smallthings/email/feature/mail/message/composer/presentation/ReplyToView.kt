@@ -42,10 +42,9 @@ class ReplyToView(activity: MessageCompose) {
             replyToWrapper.isVisible = visible
             if (!visible) replyToView.error = null
 
-            if (visible && replyToExpanderContainer.displayedChild == VIEW_INDEX_REPLY_TO_EXPANDER_VISIBLE) {
-                replyToExpanderContainer.displayedChild = VIEW_INDEX_REPLY_TO_EXPANDER_HIDDEN
-            } else if (replyToExpanderContainer.displayedChild == VIEW_INDEX_REPLY_TO_EXPANDER_HIDDEN) {
-                replyToExpanderContainer.displayedChild = VIEW_INDEX_REPLY_TO_EXPANDER_VISIBLE
+            val target = if (visible) VIEW_INDEX_REPLY_TO_EXPANDER_HIDDEN else VIEW_INDEX_REPLY_TO_EXPANDER_VISIBLE
+            if (replyToExpanderContainer.displayedChild != target) {
+                replyToExpanderContainer.displayedChild = target
             }
         }
 
