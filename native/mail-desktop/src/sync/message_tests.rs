@@ -18,6 +18,36 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
+fn subject_preserves_malformed_words_and_their_separators() {
+    for word in ["=??Q?text?=", "=??B?QQ==?=", "=?utf-8?Q??=", "=?utf-8?B??="] {
+        let raw = format!("=?utf-8?Q?Caf=C3=A9?=  {word}   =?utf-8?B?Qg==?=");
+        assert_eq!(super::subject(raw), format!("Café  {word}   B"));
+    }
+}
+
+#[test]
+fn subject_reuses_short_plain_text_but_still_filters_and_limits_display() {
+    let raw = "Réunion  demain".to_owned();
+    let storage = raw.as_ptr();
+    let display = super::subject(raw);
+    assert_eq!(display, "Réunion  demain");
+    assert_eq!(display.as_ptr(), storage);
+    assert_eq!(super::subject("a\tb\u{0085}c".into()), "abc");
+    assert_eq!(super::subject("💌".repeat(1025)), "💌".repeat(1024));
+}
+
+#[test]
+fn subject_word_policy_does_not_widen_direct_reply_eligibility() {
+    let wire = b"Subject: =??Q?bad=0D=0Aline?=\r\nFrom: =??Q?bad=0D=0Aline?= <one@example.invalid>\r\n\r\nbody";
+    let message = parse(wire);
+    assert_eq!(message.subject, "=??Q?bad=0D=0Aline?=");
+    assert_eq!(message.sender.as_deref(), Some("=??Q?bad=0D=0Aline?= <one@example.invalid>"));
+    assert!(message.authors.is_empty());
+    assert!(super::direct_reply(wire, true).is_none());
+    assert_eq!(message.text.as_deref(), Some("body"));
+}
+
+#[test]
 fn unfolds_the_top_level_from_field_without_decoding_its_source() {
     let message = parse(b"From: =?UTF-8?Q?Ren=C3=A9?=\r\n <owner@example.invalid>\r\nReply-To: Support <support@example.invalid>\r\n\r\nHello");
     assert_eq!(

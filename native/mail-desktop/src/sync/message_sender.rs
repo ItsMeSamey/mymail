@@ -1,5 +1,5 @@
 //! Identify mailboxes in the source From field before interpreting any display words.
-use super::{decode_words, invalid_display_char, MAX_FROM};
+use super::{decode_words, invalid_display_char, WordField, MAX_FROM};
 use mail_backend::mailbox::{parse, Config};
 
 pub(crate) struct Author {
@@ -29,7 +29,7 @@ fn label(phrase: &str) -> Option<String> {
         if phrase.contains(['"', '\\', '@', '[', ']', '(', ')', ':', ';', '<', '>']) {
             return None;
         }
-        if phrase.contains("=?") { decode_words(phrase) } else { phrase.to_owned() }
+        if phrase.contains("=?") { decode_words(phrase, WordField::Author) } else { phrase.to_owned() }
     };
     if text.len() > MAX_FROM || text.chars().any(invalid_display_char) {
         return None;

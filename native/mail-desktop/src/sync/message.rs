@@ -203,9 +203,17 @@ fn quoted(bytes: &[u8], word: bool) -> Option<Vec<u8>> {
     Some(output)
 }
 
-fn encoded_word(token: &str) -> Option<String> {
+#[derive(Clone, Copy)]
+enum WordField { Subject, Author }
+
+fn encoded_word(token: &str, field: WordField) -> Option<String> {
     let mut fields = token.strip_prefix("=?")?.strip_suffix("?=")?.splitn(3, '?');
     let (label, encoding, raw) = (fields.next()?, fields.next()?, fields.next()?.as_bytes());
+    // In a subject these are malformed literals. Author decoding also governs
+    // reply eligibility; retain its existing charset and empty-word handling.
+    if matches!(field, WordField::Subject) && (label.is_empty() || raw.is_empty()) {
+        return None;
+    }
     let bytes = if encoding.eq_ignore_ascii_case("b") {
         base64(raw)?
     } else if encoding.eq_ignore_ascii_case("q") {
@@ -216,14 +224,14 @@ fn encoded_word(token: &str) -> Option<String> {
     charset(&bytes, label)
 }
 
-fn decode_words(mut remaining: &str) -> String {
+fn decode_words(mut remaining: &str, field: WordField) -> String {
     let mut output = String::new();
     let mut previous_encoded = false;
     while !remaining.is_empty() && output.len() <= MAX_FROM {
         let words = remaining.trim_start_matches([' ', '\t']);
         let whitespace = &remaining[..remaining.len() - words.len()];
         let end = words.find([' ', '\t']).unwrap_or(words.len());
-        if let Some(decoded) = encoded_word(&words[..end]) {
+        if let Some(decoded) = encoded_word(&words[..end], field) {
             if !previous_encoded {
                 output.push_str(whitespace);
             }
@@ -237,6 +245,16 @@ fn decode_words(mut remaining: &str) -> String {
         remaining = &words[end..];
     }
     output
+}
+
+fn subject(raw: String) -> String {
+    const MAX_CHARS: usize = 1024;
+    // The byte bound implies the character bound. Keep the unfolded buffer
+    // when neither decoding nor control filtering can change it.
+    if raw.len() <= MAX_CHARS && !raw.contains("=?") && !raw.chars().any(char::is_control) {
+        return raw;
+    }
+    decode_words(&raw, WordField::Subject).chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
 }
 
 #[path = "message_sender.rs"]
@@ -321,11 +339,7 @@ fn parse_with(raw: &[u8], select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -
         html: None,
     };
     if let Some((mut fields, data)) = headers(raw) {
-        parsed.subject = decode_words(fields.subject.as_deref().unwrap_or(""))
-            .chars()
-            .filter(|c| !c.is_control())
-            .take(1024)
-            .collect();
+        parsed.subject = subject(fields.subject.take().unwrap_or_default());
         parsed.sender = fields.sender.take().and_then(|mut raw| {
             raw.truncate(raw.trim_end_matches([' ', '\t']).len());
             (!raw.is_empty()).then_some(raw)
