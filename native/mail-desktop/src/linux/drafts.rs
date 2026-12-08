@@ -3,6 +3,7 @@
 //! the entire text buffer on each keystroke.
 use super::{captions::catalogs, gtk::*};
 use crate::draft::{DraftId, DraftSession, DraftSummary, Drafts, Field, SaveKind};
+use smallthingz_native_ui::composer::{self, RecipientEvent, RecipientFields};
 use smallthingz_native_ui::mail::draft_labels::DraftLabel as L;
 use std::{
     cell::{Cell, RefCell},
@@ -34,6 +35,7 @@ unsafe extern "C" {
     fn gtk_entry_new() -> Widget;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
+    fn gtk_editable_set_editable(entry: Widget, editable: i32);
     fn gtk_text_view_new() -> Widget;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_view_set_wrap_mode(view: Widget, wrap: i32);
@@ -48,6 +50,8 @@ unsafe extern "C" {
     fn gtk_flow_box_set_column_spacing(flow: Widget, spacing: u32);
     fn gtk_flow_box_set_row_spacing(flow: Widget, spacing: u32);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_widget_get_visible(widget: Widget) -> i32;
+    fn gtk_widget_is_sensitive(widget: Widget) -> i32;
     fn gtk_widget_set_can_focus(widget: Widget, can_focus: i32);
     fn gtk_button_set_label(button: Widget, label: *const c_char);
     fn gtk_button_new_with_mnemonic(text: *const c_char) -> Widget;
@@ -266,6 +270,7 @@ struct Editor {
     confirm: Widget,
     status: Widget,
     inputs: [Widget; 5],
+    more_recipients: Widget,
     buffer: Widget,
     list: Widget,
     browse: Widget,
@@ -343,6 +348,9 @@ impl Editor {
             gtk_entry_new(),
             gtk_text_view_new(),
         ];
+        let more_recipients = button(L::ToggleCcBcc, 'o', false);
+        gtk_widget_show_all(more_recipients);
+        gtk_widget_set_no_show_all(more_recipients, 1);
         for ((input, key), shortcut) in inputs
             .into_iter()
             .zip([L::To, L::Cc, L::Bcc, L::Subject, L::Message])
@@ -362,6 +370,16 @@ impl Editor {
                 gtk_widget_set_size_request(label, 58, -1);
                 gtk_box_pack_start(row, label, 0, 1, 0);
                 gtk_box_pack_start(row, input, 1, 1, 0);
+                if input == inputs[0] {
+                    gtk_box_pack_start(row, more_recipients, 0, 0, 0);
+                } else if input == inputs[1] || input == inputs[2] {
+                    // Keep the label and entry ready; the recipient projection owns row visibility.
+                    gtk_widget_show_all(row);
+                    gtk_widget_set_no_show_all(row, 1);
+                    gtk_editable_set_editable(input, 0);
+                    gtk_widget_set_sensitive(row, 0);
+                    gtk_widget_set_visible(row, 0);
+                }
                 gtk_box_pack_start(form, row, 0, 1, 0);
             }
         }
@@ -406,6 +424,7 @@ impl Editor {
             confirm,
             status,
             inputs,
+            more_recipients,
             buffer,
             list,
             browse,
@@ -432,7 +451,7 @@ impl Editor {
             failed: Cell::new(None),
         });
         let data = ptr::from_ref(&*e).cast_mut().cast();
-        for w in [browse, save, discard, open, back, keep, yes, copy, abandon] {
+        for w in [browse, save, discard, open, back, keep, yes, copy, abandon, more_recipients] {
             connect(w, c"clicked", clicked as *const (), data);
         }
         for w in [inputs[0], inputs[1], inputs[2], inputs[3], buffer] {
@@ -442,6 +461,11 @@ impl Editor {
             connect(w, c"focus-out-event", field_left as *const (), data);
         }
         connect(window, c"notify::is-active", activation as *const (), data);
+        g_signal_connect_data(
+            window, c"set-focus".as_ptr(),
+            std::mem::transmute::<*const (), unsafe extern "C" fn()>(recipient_focus as *const ()),
+            data, None, 1, // G_CONNECT_AFTER the native focus change
+        );
         // Let focused children, input methods and GTK's window bindings consume keys first.
         g_signal_connect_data(
             window, c"key-press-event".as_ptr(),
@@ -456,6 +480,31 @@ impl Editor {
     fn initial_input(&self, session: &DraftSession) -> Widget {
         let field = session.focus();
         self.inputs[FIELDS.iter().position(|&f| f == field).unwrap_or(0)]
+    }
+
+    unsafe fn show_recipient_fields(&self, fields: &RecipientFields, focus: Option<Widget>) {
+        for (input, show) in [(self.inputs[1], fields.cc), (self.inputs[2], fields.bcc)] {
+            let row = gtk_widget_get_parent(input);
+            gtk_editable_set_editable(input, i32::from(show));
+            gtk_widget_set_sensitive(row, i32::from(show));
+            gtk_widget_set_visible(row, i32::from(show));
+        }
+        if let Some(input) = focus { gtk_widget_grab_focus(input); }
+        let more = i32::from(!fields.cc || !fields.bcc);
+        gtk_widget_set_sensitive(self.more_recipients, more);
+        gtk_widget_set_visible(self.more_recipients, more);
+    }
+
+    unsafe fn recipient_event(&self, event: RecipientEvent) {
+        // The GTK entries remain editable while the storage worker owns a draft snapshot.
+        let [cc, bcc] = [self.inputs[1], self.inputs[2]];
+        let cc_visible = gtk_widget_get_visible(gtk_widget_get_parent(cc)) != 0;
+        let bcc_visible = gtk_widget_get_visible(gtk_widget_get_parent(bcc)) != 0;
+        let fields = composer::recipient_fields(event, cc_visible, bcc_visible,
+            *gtk_entry_get_text(cc) != 0, *gtk_entry_get_text(bcc) != 0);
+        if fields.cc == cc_visible && fields.bcc == bcc_visible { return; }
+        let focus = matches!(event, RecipientEvent::Expand).then_some(if cc_visible { bcc } else { cc });
+        self.show_recipient_fields(&fields, focus);
     }
 
     unsafe fn note(&self, msg: &CStr) {
@@ -629,6 +678,7 @@ impl Editor {
                     == text.as_bytes();
             }
         }
+        if exact { self.show_recipient_fields(session.recipient_fields(), None); }
         self.binding.set(false);
         exact
     }
@@ -806,6 +856,14 @@ unsafe extern "C" fn activation(window: Widget, _: Widget, data: Widget) {
         (&*data.cast::<Editor>()).checkpoint();
     }
 }
+unsafe extern "C" fn recipient_focus(window: Widget, focus: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    if e.screen.get() == Page::Edit && !e.binding.get() && gtk_window_get_focus(window) == focus
+        && (focus == e.inputs[3] || focus == e.inputs[4])
+    {
+        e.recipient_event(RecipientEvent::Leave);
+    }
+}
 unsafe extern "C" fn autosave(data: Widget) -> i32 {
     let e = &*data.cast::<Editor>();
     e.pending_idle.set(0);
@@ -820,6 +878,12 @@ unsafe extern "C" fn autosave(data: Widget) -> i32 {
 }
 unsafe extern "C" fn clicked(w: Widget, data: Widget) {
     let e = &*data.cast::<Editor>();
+    if w == e.more_recipients {
+        if e.screen.get() == Page::Edit && gtk_widget_get_visible(w) != 0 && gtk_widget_is_sensitive(w) != 0 {
+            e.recipient_event(RecipientEvent::Expand);
+        }
+        return;
+    }
     if e.session.borrow().is_none() {
         return;
     }
@@ -903,6 +967,8 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         fn gtk_button_clicked(button: Widget);
         fn gtk_window_close(window: Widget);
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+        fn atk_component_grab_focus(component: Widget) -> i32;
+        fn atk_editable_text_set_text_contents(edit: Widget, contents: *const c_char);
     }
     fn wait_for(ready: impl Fn() -> bool) {
         let deadline = Instant::now() + Duration::from_secs(5);
@@ -923,6 +989,12 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         wait_for(|| e.screen.get() == Page::Choose);
         gtk_button_clicked(e.open);
         wait_for(|| e.screen.get() == Page::Edit);
+    }
+    unsafe fn assert_recipients(e: &Editor, cc: bool, bcc: bool) {
+        for (control, visible) in [(e.inputs[1], cc), (e.inputs[2], bcc), (e.more_recipients, !cc || !bcc)] {
+            assert_eq!(gtk_widget_get_mapped(control) != 0, visible);
+            assert_eq!(gtk_widget_is_sensitive(control) != 0, visible);
+        }
     }
     unsafe extern "C" fn consume_key(_: Widget, _: Widget, data: Widget) -> i32 {
         i32::from((&*data.cast::<Cell<bool>>()).get())
@@ -955,6 +1027,20 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         gtk_button_clicked(host.compose);
         let e = current(&host);
         let to = c"\"West, team\" <one@example.invalid>, two@example.invalid";
+        assert_recipients(&e, false, false);
+        gtk_button_clicked(e.more_recipients);
+        assert_recipients(&e, true, true);
+        assert_eq!(gtk_window_get_focus(e.window), e.inputs[1]);
+        gtk_entry_set_text(e.inputs[1], c"pending@".as_ptr());
+        gtk_widget_grab_focus(e.inputs[2]);
+        assert_recipients(&e, true, true);
+        gtk_widget_grab_focus(e.inputs[3]);
+        assert_recipients(&e, true, false);
+        let hidden_bcc = gtk_widget_get_accessible(e.inputs[2]);
+        atk_component_grab_focus(hidden_bcc);
+        atk_editable_text_set_text_contents(hidden_bcc, c"unseen@example.invalid".as_ptr());
+        assert_eq!(gtk_window_get_focus(e.window), e.inputs[3]);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[2])), c"");
         gtk_entry_set_text(e.inputs[0], to.as_ptr());
         gtk_entry_set_text(e.inputs[3], c"Unsent fixture".as_ptr());
         gtk_button_clicked(e.discard);
@@ -972,6 +1058,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         gtk_button_clicked(e.discard);
         gtk_button_clicked(e.keep);
         assert_eq!(gtk_window_get_focus(e.window), e.discard);
+        assert_recipients(&e, true, false);
         gtk_button_clicked(e.discard);
         gtk_window_close(e.window);
         wait_for(|| e.screen.get() == Page::Edit);
@@ -989,8 +1076,16 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         reopen(&host);
         let e = current(&host);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[0])), to);
+        assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[1])), c"pending@");
+        assert_recipients(&e, true, false);
         assert_eq!(gtk_window_get_focus(e.window), e.inputs[4]);
         assert_eq!(CStr::from_ptr(gtk_entry_get_text(e.inputs[3])), c"Unsent fixture");
+        gtk_button_clicked(e.more_recipients);
+        assert_eq!(gtk_window_get_focus(e.window), e.inputs[2]);
+        gtk_entry_set_text(e.inputs[1], c"".as_ptr());
+        gtk_entry_set_text(e.inputs[2], c"unfinished <bcc@".as_ptr());
+        gtk_widget_grab_focus(e.inputs[4]);
+        assert_recipients(&e, false, true);
         gtk_entry_set_text(e.inputs[3], c"Window checkpoint".as_ptr());
         gtk_window_close(e.window);
         wait_for(|| !e.alive.load(Ordering::Acquire));
@@ -998,9 +1093,12 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
         let mut other = db.resume(id).unwrap();
         assert!(other.was_autosaved());
         assert_eq!(other.fields().subject, "Window checkpoint");
+        assert_eq!(other.fields().cc, "");
+        assert_eq!(other.fields().bcc, "unfinished <bcc@");
 
         reopen(&host);
         let e = current(&host);
+        assert_recipients(&e, false, true);
         other.set(Field::Subject, "Separately saved".into());
         db.persist(&mut other, SaveKind::Explicit).unwrap();
         gtk_entry_set_text(e.inputs[3], c"Unsaved conflict".as_ptr());

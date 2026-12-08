@@ -114,12 +114,13 @@ impl DraftSession {
         self.edit = self.edit.checked_add(1).expect("draft edit counter exhausted");
     }
 
-    #[cfg(any(target_os = "windows", test))]
     pub fn recipient_fields(&self) -> &RecipientFields { &self.rows }
     #[cfg(any(target_os = "windows", test))]
-    pub fn update_recipient_fields(&mut self, event: RecipientEvent) {
-        self.rows = composer::recipient_fields(event, self.rows.cc, self.rows.bcc,
-            !self.fields.cc.is_empty(), !self.fields.bcc.is_empty());
+    pub fn update_recipient_fields(&mut self, event: RecipientEvent, cc_content: bool, bcc_content: bool) -> bool {
+        let rows = composer::recipient_fields(event, self.rows.cc, self.rows.bcc, cc_content, bcc_content);
+        let changed = rows != self.rows;
+        self.rows = rows;
+        changed
     }
 
     /// Desktop drafts retain raw To text. Advance only when the whole field
@@ -172,13 +173,13 @@ mod tests {
     fn unfinished_text_and_hidden_rows_survive_edit_resume() {
         let mut edit = DraftSession::new();
         assert!(!edit.is_dirty());
-        edit.update_recipient_fields(RecipientEvent::Expand);
+        edit.update_recipient_fields(RecipientEvent::Expand, false, false);
         assert!(edit.recipient_fields().bcc);
         assert!(!edit.is_dirty());
         edit.set(Field::To, "  未完 <jo@".into());
         edit.set(Field::Cc, "  ".into());
         edit.set(Field::Body, "👩‍💻\0\r\nline  ".into());
-        edit.update_recipient_fields(RecipientEvent::Leave);
+        edit.update_recipient_fields(RecipientEvent::Leave, true, false);
         assert_eq!(edit.recipient_fields(), &RecipientFields { cc: true, bcc: false });
         assert_eq!(edit.focus(), Field::To);
         assert!(edit.mark_saved(key(17, 1)));

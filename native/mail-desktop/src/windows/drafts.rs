@@ -268,8 +268,11 @@ unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
     let rows = s.recipient_fields();
     let mut y = 25;
     for (visible, label, edit) in [(rows.cc, 211, 201), (rows.bcc, 212, 202)] {
+        SendMessageW(GetDlgItem(w, edit), 0x00cf, usize::from(!visible), 0); // EM_SETREADONLY
         for id in [label, edit] {
-            ShowWindow(GetDlgItem(w, id), if visible { SW_SHOW } else { SW_HIDE });
+            let child = GetDlgItem(w, id);
+            EnableWindow(child, i32::from(visible));
+            ShowWindow(child, if visible { SW_SHOW } else { SW_HIDE });
         }
         if visible {
             place(w, label, 7, y + 3, label_width, 11);
@@ -278,6 +281,7 @@ unsafe fn recipients(w: Hwnd, s: &DraftSession, labels: &Labels) {
         }
     }
     let all = rows.cc && rows.bcc;
+    EnableWindow(GetDlgItem(w, MORE as i32), i32::from(!all));
     ShowWindow(GetDlgItem(w, MORE as i32), if all { SW_HIDE } else { SW_SHOW });
     place(w, TO, input_x, 7, (if all { 273 } else { 211 }) - input_x, 14);
     place(w, 213, 7, y + 3, label_width, 11);
@@ -375,9 +379,18 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
         WM_COMMAND if id == MORE => {
             let mut s = e.session.borrow_mut();
             let target = if s.recipient_fields().cc { 202 } else { 201 };
-            s.update_recipient_fields(RecipientEvent::Expand);
+            s.update_recipient_fields(RecipientEvent::Expand, false, false);
             recipients(w, &s, e.labels);
             SetFocus(GetDlgItem(w, target));
+            1
+        }
+        WM_COMMAND if matches!(id, 203 | 204) && notification == 0x100 => { // EN_SETFOCUS
+            // Pending text lives in the native edits even when a previous checkpoint failed.
+            let has_text = |id| SendMessageW(GetDlgItem(w, id), 0x0e, 0, 0) != 0; // WM_GETTEXTLENGTH
+            let mut s = e.session.borrow_mut();
+            if s.update_recipient_fields(RecipientEvent::Leave, has_text(201), has_text(202)) {
+                recipients(w, &s, e.labels);
+            }
             1
         }
         WM_COMMAND if id == DISCARD => {
@@ -453,6 +466,65 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn native_recipient_edits_retain_partial_text_when_leaving_and_reopening() {
+        use crate::tests::Fixture;
+        use std::{env, process::Command};
+        #[link(name = "user32")]
+        unsafe extern "system" {
+            fn CreateDialogParamW(instance: isize, template: *const u16, owner: Hwnd, proc: WndProc, param: isize) -> Hwnd;
+        }
+        const CHILD: &str = "SMALLTHINGS_TEST_WINDOWS_DRAFT_RECIPIENTS";
+        let fixture = Fixture::new();
+        if env::var_os(CHILD).is_none() {
+            let module = module_path!().split_once("::").unwrap().1;
+            let test = format!("{module}::native_recipient_edits_retain_partial_text_when_leaving_and_reopening");
+            assert!(Command::new(env::current_exe().unwrap()).args(["--exact", &test])
+                .env(CHILD, "1").env("LOCALAPPDATA", fixture.path().with_file_name("data")).status().unwrap().success());
+            return;
+        }
+        fixture.populate();
+        let store = Drafts::open(&fixture.path()).unwrap();
+        let labels = Labels::current();
+        let mut draft = DraftSession::new();
+        draft.set(Field::Cc, "pending@".into());
+        store.persist(&mut draft, SaveKind::Explicit).unwrap();
+        let id = draft.key().unwrap().id;
+        let edit = Edit { store: &store, labels: &labels, session: RefCell::new(store.resume(id).unwrap()),
+            colors: Cell::new(Theme::read()), changed: Cell::new(0), busy: Cell::new(true) };
+        unsafe {
+            let w = CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
+            assert_ne!(w, 0);
+            ShowWindow(w, SW_SHOW);
+            let item = |id| GetDlgItem(w, id);
+            let shown = |id| GetWindowLongPtrW(item(id), -16) as u32 & WS_VISIBLE != 0; // GWL_STYLE
+            let readonly = |id| GetWindowLongPtrW(item(id), -16) & 0x800 != 0; // ES_READONLY
+            assert!(shown(201) && !shown(202) && shown(MORE as i32));
+            assert!(!readonly(201) && readonly(202));
+            assert_eq!(read_text(w, 201).unwrap(), "pending@");
+            SendMessageW(item(MORE as i32), 0xf5, 0, 0); // BM_CLICK
+            assert_eq!(GetFocus(), item(202));
+            assert!(shown(201) && shown(202) && !shown(MORE as i32));
+            assert!(!readonly(201) && !readonly(202));
+            assert!(caption(w, 202, "unfinished <bcc@"));
+            SetFocus(item(201));
+            assert!(shown(201) && shown(202));
+            assert!(caption(w, 201, ""));
+            SetFocus(item(204));
+            assert_eq!(GetFocus(), item(204));
+            assert!(!shown(201) && shown(202) && shown(MORE as i32));
+            assert!(readonly(201) && !readonly(202));
+            SetFocus(item(201));
+            assert_eq!(GetFocus(), item(204));
+            assert_eq!(read_text(w, 202).unwrap(), "unfinished <bcc@");
+            DestroyWindow(w);
+        }
+        let resumed = store.resume(id).unwrap();
+        assert_eq!(resumed.fields().cc, "");
+        assert_eq!(resumed.fields().bcc, "unfinished <bcc@");
+        assert!(!resumed.recipient_fields().cc && resumed.recipient_fields().bcc);
+    }
 
     #[test]
     fn translated_dialog_shortcuts_remain_distinct_even_without_latin_letters() {
