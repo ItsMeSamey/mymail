@@ -196,7 +196,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
             fixture.exec(c"UPDATE maildir_messages SET modified=1670000000 WHERE id BETWEEN 1 AND 3000");
         }
         let cursor = |id| MessageCursor {
-            date: Some((1_670_000_000 + if same_date { 0 } else { id / 4 }) * 1000), real_bits: None, id
+            date: Some((1_670_000_000 + if same_date { 0 } else { id / 4 }) * 1000), real_bits: None, flag_group: false, id
         };
         for (request, expected, author_id) in [
             (PageRequest::Older(cursor(1002)), &older, 1000),
@@ -211,7 +211,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
             assert!(page.older.is_some() && page.newer.is_some());
         }
     }
-    let before_dates = PageRequest::Older(MessageCursor { date: Some(i64::MIN), real_bits: None, id: i64::MIN });
+    let before_dates = PageRequest::Older(MessageCursor { date: Some(i64::MIN), real_bits: None, flag_group: false, id: i64::MIN });
     let tail = store.message_page(1, before_dates).unwrap();
     assert_eq!(tail.rows.iter().map(|r| r.0).collect::<Vec<_>>(), [i64::MAX, i64::MIN]);
     assert!(tail.older.is_none());

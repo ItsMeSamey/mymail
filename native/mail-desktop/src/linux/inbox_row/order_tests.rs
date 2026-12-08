@@ -402,15 +402,16 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
         assert_ne!(gtk_widget_get_mapped(by.button), 0);
         gtk_combo_box_set_active(direction, 1);
         assert_eq!(ids(), [22,31,10]);
-        by.choose_sort(SortField::Date, SortField::Arrival);
+        let fields = &[SortField::Date, SortField::Arrival];
+        by.choose_sort(fields, SortField::Date, SortField::Arrival);
         assert_eq!(w.app.borrow().inbox_sort().field(), SortField::Arrival);
         assert_eq!(gtk_combo_box_get_active(direction), 0); // independent default
         assert_eq!(ids(), [22,10,31]); // the oldest sent message arrived last
         assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(direction))).to_str().unwrap(),
             StockLabel::SortArrival.label(linux::captions::catalogs()));
-        by.choose_sort(SortField::Arrival, SortField::Arrival);
+        by.choose_sort(fields, SortField::Arrival, SortField::Arrival);
         assert_eq!(ids(), [31,10,22]); // deliberate checked field vs redraw
-        by.choose_sort(SortField::Arrival, SortField::Arrival);
+        by.choose_sort(fields, SortField::Arrival, SortField::Arrival);
         assert_eq!(ids(), [22,10,31]);
         gtk_widget_grab_focus(by.button);
         reader_back::emit_key(root, u32::from('i'), 0); // chooser owns this key
@@ -443,5 +444,96 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
         assert_eq!(restored.app.borrow().messages[0].0, 31);
         gtk_widget_destroy(second);
         assert_eq!(std::fs::read(&p).unwrap(), original);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
+    use crate::store::SortField::{Date, Starred, Unread};
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER;
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        UPDATE messages SET read=1,flagged=0,uid='ten' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read,flagged,uid)
+            VALUES(22,1,'Earlier unread',0,0,200,0,0,'twenty-two'),
+                  (31,1,'Starred',0,0,300,1,1,'thirty-one');");
+    let path = f.path();
+    let before = std::fs::read(&path).unwrap();
+    unsafe {
+        unsafe extern "C" {
+            fn gtk_window_present(window: Widget);
+            fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+        }
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let mut app = App::open(&path);
+        app.select_message(10);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut w = Box::new(Window::new(app, root, AsyncReader::new(&path).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        w.async_reader.connect(data).unwrap();
+        reader_back::connect(root, data);
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        let by = w.inbox_settings.sort_by;
+        let direction = w.inbox_settings.date_order;
+        by.connect(data);
+        connect(direction, c"changed", linux::date_order_changed as *const (), data);
+        w.present(root);
+        gtk_window_present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        gtk_list_box_select_row(w.feed, gtk_list_box_get_row_at_index(w.feed, 2));
+        open_settings_without_service(&w);
+        let ids = || w.app.borrow().messages.iter().map(|r| r.0).collect::<Vec<_>>();
+        let check = |order: StockLabel| {
+            let selection = atk_selection_ref_selection(gtk_widget_get_accessible(direction), 0);
+            assert!(!selection.is_null());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(selection)).to_str().unwrap(), order.label(linux::captions::catalogs()));
+            g_object_unref(selection);
+            assert_eq!(w.app.borrow().message_id, Some(10));
+            assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
+        };
+        let fields = &[Date, Starred, Unread]; // independent of absent internal_date
+        by.choose_sort(fields, Date, Unread);
+        assert_eq!(ids(), [22,10,31]);
+        check(StockLabel::SortUnreadFirst);
+        gtk_combo_box_set_active(direction, 1);
+        assert_eq!(ids(), [10,31,22]);
+        check(StockLabel::SortUnreadLast);
+        by.choose_sort(fields, Unread, Starred);
+        assert_eq!(ids(), [31,10,22]);
+        check(StockLabel::SortStarredFirst);
+        by.choose_sort(fields, Starred, Starred);
+        assert_eq!(ids(), [10,22,31]);
+        check(StockLabel::SortStarredLast);
+        by.choose_sort(fields, Starred, Unread);
+        check(StockLabel::SortUnreadLast); // switching fields remembers both directions
+        assert_eq!(ids(), [10,31,22]);
+        gtk_toggle_button_set_active(w.settings, 0);
+        let focused = gtk_list_box_get_selected_row(w.feed);
+        gtk_widget_grab_focus(focused);
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while gtk_widget_has_focus(focused) == 0 {
+            assert!(std::time::Instant::now() < until, "feed did not receive focus");
+            g_main_context_iteration(ptr::null_mut(), 0);
+        }
+        reader_back::emit_key(root, u32::from('i'), 0);
+        assert_eq!(ids(), [22,10,31]);
+        assert_eq!(w.app.borrow().message_id, Some(10));
+        assert_eq!(w.feed_row_id(gtk_window_get_focus(root)), Some(22));
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+        let other = gtk_window_new(0);
+        let restored = Window::new(App::open(&path), other, AsyncReader::new(&path).unwrap());
+        restored.present(other);
+        assert_eq!(restored.app.borrow().inbox_sort().field(), Unread);
+        assert_eq!(gtk_combo_box_get_active(restored.inbox_settings.date_order), 0);
+        gtk_widget_destroy(other);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
     }
 }

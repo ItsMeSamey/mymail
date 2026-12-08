@@ -88,7 +88,9 @@ impl PanePrefs {
         let data = read(path)?;
         match data.lines().rev().find_map(|line| line.strip_prefix(key)) {
             None => Ok(InboxSort::default()),
-            Some(v) => v.as_bytes().first().filter(|_| v.len() == 1).and_then(|v| v.checked_sub(b'0')).and_then(InboxSort::decode)
+            Some(v) => v.parse::<u8>().ok()
+                .filter(|_| v == "0" || v.as_bytes().first().is_some_and(|&b| matches!(b, b'1'..=b'9')))
+                .and_then(InboxSort::decode)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid date order")),
         }
     }
@@ -98,8 +100,8 @@ impl PanePrefs {
             .map_err(|e| format!("Could not save presentation setting: {e}"))
     }
 
-    // Old 0/1 settings retain their Date direction. The domain normalizes a
-    // stored Arrival choice on an unsupported source without rewriting it.
+    // The domain retains legacy date directions and normalizes any unsupported
+    // stored criterion without rewriting the saved choice.
     fn restore_sort(&self, app: &mut crate::App) -> Result<(), String> {
         if app.store.is_none() { return Ok(()); }
         Self::order_key(app)

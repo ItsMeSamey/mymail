@@ -816,12 +816,12 @@ fn arrival_pages_use_the_selected_accounts_internal_date_and_keep_display_dates(
     assert!(app.message_id.is_none() && app.messages.iter().any(|r| r.0==highlight));
     let restored = app.inbox_sort().choose(Arrival);
     assert_eq!(restored, ascending);
-    for n in 0..8 {
+    for n in 0..64 {
         let sort = InboxSort::decode(n).unwrap();
         assert_eq!(sort.encode(), n);
         assert_eq!(sort.choose(sort.field()).choose(sort.field()),sort);
     }
-    assert!(InboxSort::decode(8).is_none());
+    assert!(InboxSort::decode(64).is_none());
     assert_eq!(InboxSort::decode(1).unwrap(), InboxSort::default().with_order(EarliestFirst));
 }
 
@@ -852,4 +852,186 @@ fn stale_arrival_column_declines_persistence_and_refresh_recovers_the_open_reade
         CREATE VIEW messages AS SELECT *,old_arrival AS internal_date FROM original");
     let view=App::open(&f.path());
     assert!(!view.arrival_sort_available());
+}
+
+#[test]
+fn flag_pages_follow_android_boolean_then_remembered_date_then_descending_id() {
+    use crate::store::{DateOrder::*, InboxSort, SortField::*};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD uid;
+        ALTER TABLE messages ADD read;
+        ALTER TABLE messages ADD flagged;
+        ALTER TABLE messages ADD flag_group DEFAULT 77;
+        CREATE TABLE threads(message_id INTEGER PRIMARY KEY);
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1330)
+        INSERT INTO messages(id,folder_id,subject,empty,deleted,date,read,flagged,uid)
+        SELECT x,1,'flag',0,0,CASE x%3 WHEN 0 THEN NULL WHEN 1 THEN 0 ELSE -10 END,
+            CASE x%5 WHEN 0 THEN NULL WHEN 1 THEN '1tail' WHEN 2 THEN 4294967297
+                WHEN 3 THEN 1.5 ELSE 3 END, CASE x%2 WHEN 0 THEN 1 ELSE -1 END,
+            'uid-'||x FROM n;
+        INSERT INTO threads SELECT id FROM messages WHERE id>100");
+    let mut app = App::open(&f.path());
+    for field in [Unread, Starred] {
+        assert!(app.sort_field_available(field));
+        for dates in [EarliestFirst, LatestFirst] {
+            for groups in [LatestFirst, EarliestFirst] {
+                let sort = InboxSort::default().with_order(dates).choose(field).with_order(groups);
+                app.set_inbox_sort(sort).unwrap();
+                app.select_folder(1);
+                let mut expected: Vec<i64> = (101..=1330).rev().collect();
+                expected.sort_by_key(|&id| {
+                    let matched = if field == Unread { matches!(id%5, 0|4) } else { id%2==0 };
+                    let date = if id%3==2 { -10 } else { 0 };
+                    (matched == (groups==EarliestFirst), if dates==EarliestFirst { date } else { -date })
+                });
+                for (i,batch) in expected.chunks(500).enumerate() {
+                    assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(),batch);
+                    for row in &app.messages {
+                        assert_eq!(row.2.read,Some(!matches!(row.0%5,0|4)));
+                        assert_eq!(row.2.starred,Some(row.0%2==0));
+                    }
+                    if i<2 { app.turn_page(groups==LatestFirst); }
+                }
+                app.turn_page(groups!=LatestFirst);
+                assert_eq!(app.messages[0].0,expected[500]);
+                let before=app.messages.clone();
+                assert!(app.set_inbox_sort_with(sort.choose(field),None,||Err("refused".into())).is_err());
+                assert_eq!(app.messages,before);
+                assert_eq!(app.inbox_sort(),sort);
+            }
+        }
+    }
+}
+
+#[test]
+fn reader_flag_positions_use_three_stable_visits_and_republish_actual_badges() {
+    use crate::store::SortField::{Unread,Starred};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"PRAGMA journal_mode=WAL;
+        ALTER TABLE messages ADD uid;
+        ALTER TABLE messages ADD read DEFAULT 0;
+        ALTER TABLE messages ADD flagged DEFAULT 0;
+        UPDATE messages SET uid='quote''10',date=100 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,uid)
+            VALUES(20,1,'a',0,0,90,'u20'),(30,1,'b',0,0,80,'u30'),(40,1,'c',0,0,70,'u40')");
+    let mut app=App::open(&f.path());
+    app.set_inbox_sort(app.inbox_sort().choose(Unread)).unwrap();
+    let ids=|app:&App| app.messages.iter().map(|r|r.0).collect::<Vec<_>>();
+    for id in [10,20,30,20] { app.begin_reader(id).unwrap(); }
+    assert_eq!(app.flag_page_generation(),0);
+    f.exec(c"UPDATE messages SET read=1,flagged=1 WHERE id IN (10,20)");
+    app.reload();
+    assert_eq!(ids(&app),[10,20,30,40]);
+    assert_eq!(app.messages[0].2.read,Some(true));
+    assert_eq!(app.messages[0].2.starred,Some(true));
+    assert_eq!(app.message_id,Some(20));
+    let generation=app.flag_page_generation();
+    app.begin_reader(40).unwrap();
+    assert_ne!(app.flag_page_generation(),generation);
+    assert_eq!(ids(&app),[20,30,40,10]);
+    assert_eq!(app.message_id,Some(40));
+    app.set_inbox_sort(app.inbox_sort().choose(Starred)).unwrap();
+    assert_eq!(ids(&app),[10,20,30,40]);
+    // Releasing the remembered unstarred bit moves 20 ahead of the other
+    // unstarred rows only if its date would otherwise have placed it later.
+    f.exec(c"UPDATE messages SET date=60 WHERE id=20");
+    app.reload();
+    assert_eq!(ids(&app),[10,30,40,20]);
+    assert!(app.dismiss_reader());
+    assert_eq!(ids(&app),[10,20,30,40]);
+    assert_eq!(app.message_id,None);
+    app.begin_reader(20).unwrap();
+    f.exec(c"UPDATE messages SET uid='new20',flagged=0 WHERE id=20");
+    app.reload();
+    assert_eq!(app.message_id,None);
+    assert_eq!(ids(&app),[10,30,40,20]);
+}
+
+#[test]
+fn lost_active_flag_visit_rebases_a_deep_page_and_drops_other_remembered_groups() {
+    use crate::store::SortField::Unread;
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD uid;
+        ALTER TABLE messages ADD read DEFAULT 0;
+        ALTER TABLE folders ADD local_only INTEGER;
+        UPDATE folders SET server_id=NULL,local_only=1 WHERE id=1;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1399)
+        INSERT INTO messages(id,folder_id,subject,date,deleted,empty,uid)
+        SELECT x,1,'local folder',0,0,'local-'||x FROM n");
+    let mut app=App::open(&f.path());
+    app.set_inbox_sort(app.inbox_sort().choose(Unread)).unwrap();
+    app.turn_page(true);
+    assert!(matches!(app.page,crate::store::PageRequest::Older(_)));
+    let (a,b)=(app.messages[2].0,app.messages[3].0);
+    app.begin_reader(a).unwrap();
+    app.begin_reader(b).unwrap();
+    let change=std::ffi::CString::new(format!("UPDATE messages SET read=1 WHERE id={a};
+        UPDATE messages SET uid='reused' WHERE id={b}")).unwrap();
+    f.exec(&change);
+    app.reload();
+    assert_eq!(app.message_id,None);
+    assert!(matches!(app.page,crate::store::PageRequest::Newest));
+    assert_eq!(app.messages[0].0,10);
+    assert!(!app.store.as_ref().unwrap().has_flag_visit(1,a));
+}
+
+#[test]
+fn stale_dismiss_keeps_the_published_flag_order_until_refresh_can_rebind() {
+    use crate::store::SortField::Unread;
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD uid;
+        ALTER TABLE messages ADD read DEFAULT 0;
+        UPDATE messages SET uid='ten';
+        INSERT INTO messages(id,folder_id,subject,date,deleted,empty,uid)
+        VALUES(20,1,'second',0,0,0,'twenty')");
+    let mut app=App::open(&f.path());
+    app.set_inbox_sort(app.inbox_sort().choose(Unread)).unwrap();
+    app.begin_reader(10).unwrap();
+    f.exec(c"UPDATE messages SET read=1 WHERE id=10");
+    app.reload();
+    assert_eq!(app.messages[0].0,10);
+    let before=app.messages.clone();
+    f.exec(c"UPDATE messages SET subject='newer' WHERE id=20");
+    assert!(!app.dismiss_reader());
+    assert!(app.store.as_ref().unwrap().has_flag_visit(1,10));
+    assert_eq!(app.messages,before);
+    assert_eq!(app.flag_page_generation(),0);
+    assert!(!app.status.text(&[]).is_empty());
+    app.reload();
+    assert_eq!(app.messages[0].0,20);
+    assert!(!app.store.as_ref().unwrap().has_flag_visits());
+}
+
+#[test]
+fn a_later_flag_column_has_no_historic_override_and_unremembered_date_visits_keep_their_identity() {
+    use crate::store::SortField::{Date,Starred,Unread};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD uid; ALTER TABLE messages ADD read DEFAULT 0;
+        UPDATE messages SET uid='ten',date=0 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,uid)
+        VALUES(20,1,'twenty',0,0,100,'twenty')");
+    let mut app=App::open(&f.path());
+    assert!(!app.sort_field_available(Starred));
+    app.set_inbox_sort(app.inbox_sort().choose(Unread)).unwrap();
+    app.begin_reader(10).unwrap();
+    f.exec(c"ALTER TABLE messages ADD flagged DEFAULT 0; UPDATE messages SET flagged=1 WHERE id=10");
+    app.reload();
+    app.set_inbox_sort(app.inbox_sort().choose(Starred)).unwrap();
+    assert_eq!(app.messages[0].0,10);
+    app.set_inbox_sort(app.inbox_sort().choose(Date)).unwrap();
+    app.begin_reader(20).unwrap();
+    app.set_inbox_sort(app.inbox_sort().choose(Unread)).unwrap();
+    app.reload();
+    assert_eq!(app.message_id,Some(20));
+    assert!(app.store.as_ref().unwrap().has_flag_visit(1,10));
+    assert!(!app.store.as_ref().unwrap().has_flag_visit(1,20));
+    f.exec(c"UPDATE messages SET uid='different-20' WHERE id=20");
+    app.reload();
+    assert_eq!(app.message_id,None);
+    assert!(!app.store.as_ref().unwrap().has_flag_visits());
 }

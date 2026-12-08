@@ -81,6 +81,9 @@ pub struct App {
     page: store::PageRequest,
     inbox_sort: store::InboxSort,
     arrival_sort_available: bool,
+    flag_sort_fields: u8,
+    flag_page_generation: u64,
+    flag_reader_identity: Option<store::FlagReaderIdentity>,
     startup: startup_folder::StartupState,
     reader_generation: u64,
     verify_page_on_delivery: bool,
@@ -134,12 +137,13 @@ impl App {
     }
 
     fn install_reload(&mut self, mut updated: Self, same_source: bool, compare_rows: bool) -> FeedChange {
+        updated.flag_page_generation = self.flag_page_generation;
         updated.awaiting_initial_account = self.awaiting_initial_account && updated.store.is_none();
         updated.startup.generation = self.startup.generation.wrapping_add(1);
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         let same_folder = self.folder_id == updated.folder_id && self.folder_id.is_some_and(|id| updated.retains_folder(self, id));
         if same_source && same_folder {
-            if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id).map(|row| (id,row))) {
+            if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id && updated.retains_message(self, id)).map(|row| (id,row))) {
                 updated.message_id = Some(id);
                 updated.verify_page_on_delivery |= self.verify_page_on_delivery;
                 let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
@@ -176,7 +180,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, refresh_source: None,
+            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, flag_sort_fields: 0, flag_page_generation: 0, flag_reader_identity: None, refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -234,7 +238,19 @@ impl App {
         // A registered mirror can change its mailbox in place, retaining identical folder IDs.
         let previous = previous.filter(|old| old.refresh_source == origin);
         self.arrival_sort_available = origin == Some(sync::RefreshSource::LocalAccount) && store.has_arrival_column()?;
-        if let Some(old) = previous { self.inbox_sort = old.inbox_sort.for_source(self.arrival_sort_available); }
+        if origin == Some(sync::RefreshSource::LocalAccount) { self.flag_sort_fields = store.flag_sort_fields()?; }
+        if let Some(old) = previous {
+            self.inbox_sort = old.inbox_sort.for_source(self.sort_field_available(old.inbox_sort.field()));
+            if let (Some(prior), Some(id), Some(folder)) = (&old.store, old.message_id, old.folder_id) {
+                if prior.has_flag_visits() || old.flag_reader_identity.is_some() {
+                    // Missing identity columns withdraw the reader proof while
+                    // leaving the ordinary account and its usable sort intact.
+                    self.flag_reader_identity = store.flag_reader_identity(folder,id,false).ok().flatten().filter(|now|
+                        old.flag_reader_identity.as_ref()==Some(now) || prior.matches_flag_visit(folder,id,now));
+                    if self.flag_reader_identity.is_some() && self.flag_sort_fields != 0 { store.inherit_flag_visits(prior)?; }
+                }
+            }
+        }
         let version = store.data_version()?;
         let (folders, limited, supports_startup) = store.startup_folder_list()?;
         self.startup.available = supports_startup && origin == Some(sync::RefreshSource::LocalAccount);
@@ -255,6 +271,12 @@ impl App {
         Ok(previous.is_some())
     }
 
+    fn retains_message(&self, old: &Self, id: i64) -> bool {
+        old.folder_id.zip(old.store.as_ref()).is_none_or(|(folder, prior)|
+            (!prior.has_flag_visits() && old.flag_reader_identity.is_none()) || self.flag_reader_identity.is_some()
+                || self.store.as_ref().is_some_and(|s| s.has_flag_visit(folder, id)))
+    }
+
     fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {
         let first = previous.and_then(|old| old.folder_id.filter(|&id| self.retains_folder(old, id)))
             .and_then(|id| self.folders.iter().find(|row| row.id == id))
@@ -267,13 +289,14 @@ impl App {
         self.folder_id = Some(id);
         let same_folder = previous.filter(|old| old.folder_id == Some(id) && self.retains_folder(old, id));
         // A cursor from a removed Arrival column cannot seek in the Date ordering.
-        let request = same_folder.filter(|old| old.inbox_sort == self.inbox_sort)
+        let request = same_folder.filter(|old| old.inbox_sort == self.inbox_sort
+            && old.message_id.map_or_else(|| old.store.as_ref().is_none_or(|s| !s.has_flag_visits()), |id| self.retains_message(old,id)))
             .map_or(store::PageRequest::Newest, |old| old.page);
         if !self.load_page(id, request) {
             return Err(self.status.text(&[]).to_owned());
         }
         if !self.messages.is_empty() {
-            if let Some(open) = same_folder.and_then(|old| old.message_id)
+            if let Some(open) = same_folder.and_then(|old| old.message_id.filter(|&id| self.retains_message(old,id)))
                 .filter(|&open| !self.messages.iter().any(|row| row.0 == open)) {
                 if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open, self.inbox_sort)? {
                     self.install_page(id, request, page);
@@ -301,9 +324,22 @@ impl App {
     pub fn select_folder(&mut self, id: i64) -> bool {
         if !self.folders.iter().any(|row| row.id == id) { return false; }
         self.startup.resolved = true;
+        if self.message_id.is_some() && matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred) {
+            self.dismiss_reader();
+        }
         self.load_page(id, store::PageRequest::Newest)
     }
     pub(crate) fn inbox_sort(&self) -> store::InboxSort { self.inbox_sort }
+    pub(crate) fn flag_page_generation(&self) -> u64 { self.flag_page_generation }
+    pub(crate) fn sort_field_available(&self, field: store::SortField) -> bool {
+        match field {
+            store::SortField::Date => true,
+            store::SortField::Arrival => self.arrival_sort_available,
+            store::SortField::Unread => self.flag_sort_fields & 8 != 0,
+            store::SortField::Starred => self.flag_sort_fields & 16 != 0,
+        }
+    }
+
     pub(crate) fn arrival_sort_available(&self) -> bool { self.arrival_sort_available }
     pub(crate) fn date_order(&self) -> store::DateOrder { self.inbox_sort.order() }
 
@@ -317,14 +353,14 @@ impl App {
     }
 
     pub(crate) fn set_inbox_sort(&mut self, sort: store::InboxSort) -> Result<(), String> {
-        self.set_inbox_sort_with(sort.for_source(self.arrival_sort_available), None, || Ok(()))
+        self.set_inbox_sort_with(sort.for_source(self.sort_field_available(sort.field())), None, || Ok(()))
     }
 
     pub(crate) fn set_inbox_sort_with(&mut self, sort: store::InboxSort, highlight: Option<i64>,
         persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         if self.inbox_sort == sort { return Ok(()); }
-        if sort.field() == store::SortField::Arrival && !self.arrival_sort_available {
-            return Err("Arrival order is unavailable for this account.".into());
+        if !self.sort_field_available(sort.field()) {
+            return Err("This order is unavailable for this account.".into());
         }
         let staged = if let Some(store) = &self.store {
             let file = self.source_file.as_deref().ok_or(store::SOURCE_CHANGED)?;
@@ -344,7 +380,7 @@ impl App {
             self.install_page(folder, request, page);
             if let Some(id) = selected {
                 self.message_id = Some(id);
-                self.activate_reader(self.next_reader_request(folder, id), true);
+                self.restore_reader(self.next_reader_request(folder, id), true);
                 self.retained_prior_body = !self.reader.text.is_empty();
             }
         }
@@ -364,6 +400,10 @@ impl App {
     pub fn has_newer(&self) -> bool { self.page_request(false).is_some() }
     pub fn turn_page(&mut self, older: bool) {
         let Some(folder) = self.folder_id else { return };
+        if self.message_id.is_some() && self.page_request(older).is_some()
+            && matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred) {
+            self.dismiss_reader();
+        }
         if let Some(request) = self.page_request(older) {
             self.startup.resolved = true;
             self.load_page(folder, request);
@@ -430,6 +470,47 @@ impl App {
         reader_load::ReadRequest { generation: self.reader_generation.wrapping_add(1), folder, id }
     }
     fn activate_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
+        self.restore_reader(request, verify_page);
+        self.flag_reader_identity = None;
+        if !matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred)
+            && self.store.as_ref().is_some_and(|s| s.has_flag_visits()) && self.reader_page_current() {
+            self.flag_reader_identity = self.store.as_ref().unwrap().flag_reader_identity(request.folder,request.id,true).ok().flatten();
+        }
+        if matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred)
+            && self.reader_page_current() {
+            let change = self.store.as_ref().unwrap().remember_flag_visit(request.folder, request.id, self.inbox_sort.field());
+            match change {
+                Ok(Some(previous)) => { self.republish_flag_page(request.id, previous); }
+                Ok(None) => (),
+                Err(error) => self.set_notice(error),
+            }
+        }
+    }
+    /// Rebind the page and both cursors after releasing an effective override.
+    fn republish_flag_page(&mut self, anchor: i64, previous: store::PriorFlagVisits) -> bool {
+        let Some(store) = &self.store else { return false };
+        let (Some(folder),Some(file)) = (self.folder_id,&self.source_file) else {
+            store.restore_flag_visits(previous);
+            self.set_notice(store::SOURCE_CHANGED.into());
+            return false;
+        };
+        let staged = store.check_source(file, &self.profile)
+            .and_then(|()| store.reordered_page(folder, Some(anchor), self.inbox_sort))
+            .and_then(|p| { store.check_source(file, &self.profile)?; Ok(p) });
+        let (request,page) = match staged {
+            Ok(p) => p,
+            Err(error) => { store.restore_flag_visits(previous); self.set_notice(error); return false; }
+        };
+        let changed = page.rows != self.messages || self.older != page.older || self.newer != page.newer;
+        self.page = request;
+        self.older = page.older;
+        self.newer = page.newer;
+        self.messages = page.rows;
+        if changed { self.flag_page_generation = self.flag_page_generation.wrapping_add(1); }
+        changed
+    }
+
+    fn restore_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
         self.startup.resolved = true;
         self.reader_generation = request.generation;
         self.verify_page_on_delivery = verify_page;

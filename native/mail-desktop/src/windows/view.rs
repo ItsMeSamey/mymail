@@ -49,6 +49,21 @@ pub(super) const ORDER_LATEST: u16 = 247;
 pub(super) const ORDER_EARLIEST: u16 = 248;
 pub(super) const SORT_DATE: u16 = 249;
 pub(super) const SORT_ARRIVAL: u16 = 250;
+pub(super) const SORT_STARRED: u16 = 251;
+pub(super) const SORT_UNREAD: u16 = 252;
+pub(super) const STAR_FIRST: u16 = 253;
+pub(super) const STAR_LAST: u16 = 254;
+pub(super) const UNREAD_FIRST: u16 = 255;
+pub(super) const UNREAD_LAST: u16 = 256;
+
+fn field_command(field: SortField) -> u16 {
+    match field { SortField::Date => SORT_DATE, SortField::Arrival => SORT_ARRIVAL,
+        SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD }
+}
+fn direction_commands(field: SortField) -> [u16; 2] {
+    match field { SortField::Date | SortField::Arrival => [ORDER_LATEST, ORDER_EARLIEST],
+        SortField::Starred => [STAR_FIRST, STAR_LAST], SortField::Unread => [UNREAD_FIRST, UNREAD_LAST] }
+}
 
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
@@ -110,7 +125,7 @@ pub(super) struct View {
     preview_menu: isize,
     date_menu: isize,
     order_menu: isize,
-    order_fields: Option<bool>, // last complete native field-menu publication
+    order_fields: Option<(u8, SortField)>, // offered field mask + active direction labels, after complete native bind
     startup_menu: startup_folder::Menu,
     order_key: Option<String>,
     mail: isize,
@@ -221,10 +236,9 @@ unsafe fn menu_text(menu: isize, item: u32, position: i32, text: &str) -> bool {
         text: text.as_mut_ptr(), ..Default::default() };
     SetMenuItemInfoW(menu, item, position, &spec) != 0
 }
-unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs, fields: bool) {
+unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
     let [compose, drafts] = labels.draft_menu();
     let [contextual, full, iso] = labels.date_menu();
-    let [latest, earliest] = labels.order_menu();
     ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
     ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
     use super::locale::menu_caption;
@@ -235,11 +249,6 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (menu, SHOW_NAMES as u32, 0, menu_caption(labels.show_names, 'n')),
         (menu, SENDER_FIRST as u32, 0, menu_caption(labels.sender_above_subject, 'a')),
         (menu, PREVIEW_MENU as u32, 0, menu_caption(labels.preview_lines, 'p')),
-        (menu, ORDER_MENU as u32, 0, menu_caption(if fields { labels.sort_by } else { labels.sort_date }, 'e')),
-        (menu, SORT_DATE as u32, 0, menu_caption(labels.sort_date, 'd')),
-        (menu, SORT_ARRIVAL as u32, 0, menu_caption(labels.sort_arrival, 'a')),
-        (menu, ORDER_LATEST as u32, 0, latest),
-        (menu, ORDER_EARLIEST as u32, 0, earliest),
         (menu, DATE_MENU as u32, 0, menu_caption(labels.date_format, 'd')),
         (menu, DATE_CONTEXT as u32, 0, contextual),
         (menu, u32::from(DATE_CONTEXT + 1), 0, full),
@@ -319,8 +328,8 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize, isize, i
         let choices: [_; 3] = std::array::from_fn(|i| (DATE_CONTEXT + i as u16, date_labels[i].as_str()));
         let dates = preference_submenu(settings, DATE_MENU,
             &super::locale::menu_caption(labels.date_format, 'd'), &choices)?;
-        let [latest, earliest] = labels.order_menu();
-        let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_date, 'e'),
+        let [latest, earliest] = labels.sort_options[0].directions();
+        let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_options[0].name, 'e'),
             &[(ORDER_LATEST, &latest), (ORDER_EARLIEST, &earliest)])?;
         if SetMenu(root, bar) == 0 {
             return Err(last_error("Attach menu bar"));
@@ -441,7 +450,7 @@ impl View {
             preview_menu,
             date_menu,
             order_menu,
-            order_fields: Some(false),
+            order_fields: Some((0, SortField::Date)),
             startup_menu,
             order_key,
             handles,
@@ -516,7 +525,9 @@ impl View {
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
-        relabel_menus(self.root, self.mail, self.menu, &self.labels, self.order_fields == Some(true));
+        self.order_fields = None; // rebind native field and direction captions on this locale snapshot
+        self.sync_order_menu();
+        relabel_menus(self.root, self.mail, self.menu, &self.labels);
         if let Some((top, chooser_top, browsed)) = positions {
             match self.refresh_folders() {
                 Ok(()) => {
@@ -1029,12 +1040,20 @@ impl View {
         if let Err(error) = feed_input::bind(self.feed) { self.error = Some(error); return false; }
         self.bodies.cancel();
         self.loading = false;
-        self.app.dismiss_reader();
+        let id = self.app.messages[index].0;
+        let reordered = self.app.dismiss_reader();
         self.single = SinglePane::Feed;
         self.painted_header = None;
+        if reordered {
+            // Releasing the reader's pinned flag may move this ID or remove it
+            // from the page. Let the real list select it only if it still exists.
+            self.bind_regrouped_rows(Some(id));
+            self.mail_status();
+        } else {
+            SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+        }
         self.refresh_reader();
         self.layout();
-        SendMessageW(self.feed, LB_SETCURSEL, index, 0);
         self.focus();
         true
     }
@@ -1105,20 +1124,33 @@ impl View {
             || !self.reply.accepts(h, Some(&visit)) { return None; }
         Some((self.root, h))
     }
+    unsafe fn bind_regrouped_rows(&mut self, selected: Option<i64>) {
+        if let Err(error) = self.rows.borrow_mut().populate(self.feed, &self.app.messages, selected) {
+            self.error = Some(error);
+        }
+    }
+
     pub(super) unsafe fn adjacent(&mut self, step: crate::reader_navigation::Step) -> bool {
         if usize::try_from(SendMessageW(self.feed, LB_GETCOUNT, 0, 0)) != Ok(self.app.messages.len()) { return false; }
+        let before = self.app.flag_page_generation();
         if let Some(index) = self.app.adjacent_row(step) {
             if !self.app.admit_reader_row(index, |req| self.bodies.request(req).is_ok()) { return false; }
-            SendMessageW(self.feed, LB_SETCURSEL, index, 0);
+            if before != self.app.flag_page_generation() {
+                self.bind_regrouped_rows(self.app.message_id);
+                self.mail_status();
+            } else { SendMessageW(self.feed, LB_SETCURSEL, index, 0); }
             self.show_adjacent_reader();
             return true;
         }
         let feed = self.feed;
         let mut cursor = None;
+        let flags = matches!(self.app.inbox_sort().field(), SortField::Unread | SortField::Starred);
+        let mut prepared_ids = Vec::new();
         let (mut draw_error, mut load_error) = (None, None);
         let moved = self.app.cross_reader_page(step, |page, req| {
             cursor = Some((SendMessageW(feed, LB_GETCURSEL, 0, 0), SendMessageW(feed, 0x018e, 0, 0)));
             draw_error = self.rows.borrow_mut().populate(feed, page, Some(req.id)).err();
+            if flags && draw_error.is_none() { prepared_ids.extend(page.iter().map(|row| row.0)); }
             draw_error.is_none()
         }, |req| {
             load_error = self.bodies.request(req).err();
@@ -1136,6 +1168,12 @@ impl View {
             if let Some(error) = restored.err().or(draw_error).or(load_error) { self.error = Some(error); }
             return false;
         }
+        // Prepare already installed this source/revision's rows and selected req.id.
+        // An eviction can change only cursors; don't reset the native list again then.
+        if before != self.app.flag_page_generation() && !prepared_ids.into_iter().eq(self.app.messages.iter().map(|r| r.0)) {
+            self.bind_regrouped_rows(self.app.message_id);
+        }
+        self.mail_status();
         self.show_adjacent_reader();
         true
     }
@@ -1150,7 +1188,12 @@ impl View {
             return;
         };
         if self.app.message_id != Some(id) || !self.app.status.is_empty() {
+            let before = self.app.flag_page_generation();
             self.request_reader(id);
+            if before != self.app.flag_page_generation() {
+                self.bind_regrouped_rows(self.app.message_id);
+                self.mail_status();
+            }
         }
         self.single = SinglePane::Reader;
         self.layout();
@@ -1241,39 +1284,69 @@ impl View {
         // does not grant a missing-account screen a new refresh target.
         self.app.can_foreground_refresh() && !busy
     }
-    unsafe fn sync_order_menu(&mut self) {
-        let available = self.order_available();
-        let fields = available && self.app.arrival_sort_available();
-        if self.order_fields != Some(fields) {
-            self.order_fields = None;
-            let mut ok = true;
-            for (id, text, key) in [(SORT_DATE, self.labels.sort_date, 'd'), (SORT_ARRIVAL, self.labels.sort_arrival, 'a')] {
-                let present = GetMenuState(self.order_menu, u32::from(id), 0) != u32::MAX;
-                if fields && !present {
-                    let title = wide(&super::locale::menu_caption(text, key));
-                    ok &= InsertMenuW(self.order_menu, ORDER_LATEST as u32, 0, usize::from(id), title.as_ptr()) != 0;
-                } else if !fields && present {
-                    ok &= DeleteMenu(self.order_menu, u32::from(id), 0) != 0;
-                }
-                if !ok { break; } // retry from the first missing option, preserving stock order
-            }
-            let title = if fields { self.labels.sort_by } else { self.labels.sort_date };
-            if ok && menu_text(self.menu, u32::from(ORDER_MENU), 0, &super::locale::menu_caption(title, 'e')) {
-                self.order_fields = Some(fields);
+    unsafe fn bind_order_fields(&self, mask: u8, active: SortField) -> bool {
+        use super::locale::menu_caption;
+        let mut pos = 0;
+        for (i, option) in self.labels.sort_options.iter().enumerate() {
+            let id = u32::from(field_command(option.field));
+            let present = GetMenuState(self.order_menu, id, 0) != u32::MAX;
+            if mask & (1 << i) == 0 {
+                if present && DeleteMenu(self.order_menu, id, 0) == 0 { return false; }
             } else {
-                self.error.get_or_insert_with(|| last_error("Publish Inbox sort menu"));
+                let name = menu_caption(option.name, option.mnemonic);
+                if present {
+                    if !menu_text(self.order_menu, id, 0, &name) { return false; }
+                } else if InsertMenuW(self.order_menu, pos, 0x400, id as usize, wide(&name).as_ptr()) == 0 { return false; }
+                pos += 1;
             }
         }
+        let Some(option) = self.labels.sort_options.iter().find(|opt| opt.field == active) else { return false };
+        // Replace only the two trailing native direction items. A queued flag command
+        // must never apply its old semantics to Date or to the other boolean field.
+        for (id, caption) in direction_commands(active).into_iter().zip(option.directions()) {
+            if ModifyMenuW(self.order_menu, pos, 0x400, usize::from(id), wide(&caption).as_ptr()) == 0 { return false; }
+            pos += 1;
+        }
+        let title = if mask != 0 { self.labels.sort_by } else { self.labels.sort_options[0].name };
+        menu_text(self.menu, u32::from(ORDER_MENU), 0, &menu_caption(title, 'e'))
+    }
+
+    unsafe fn sync_order_menu(&mut self) {
+        let available = self.order_available();
         let sort = self.app.inbox_sort();
-        if fields { check_radio(self.order_menu, SORT_DATE, SORT_ARRIVAL, u8::from(sort.field() == SortField::Arrival)); }
-        check_radio(self.order_menu, ORDER_LATEST, ORDER_EARLIEST, u8::from(sort.order() == DateOrder::EarliestFirst));
+        let mut mask = 0u8;
+        if available {
+            for (i, option) in self.labels.sort_options.iter().enumerate() {
+                if self.app.sort_field_available(option.field) { mask |= 1 << i; }
+            }
+        }
+        if mask.count_ones() <= 1 { mask = 0; } // no one-choice field selector on a Date-only store
+        let publication = (mask, sort.field());
+        if self.order_fields != Some(publication) {
+            self.order_fields = None;
+            if self.bind_order_fields(mask, sort.field()) { self.order_fields = Some(publication); }
+            else { self.error.get_or_insert_with(|| last_error("Publish Inbox sort menu")); }
+        }
+        if self.order_fields.is_some() {
+            if mask != 0 {
+                // Native positions are contiguous even when an intermediate field is absent.
+                let i = self.labels.sort_options.iter().position(|o| o.field == sort.field());
+                if let Some(i) = i.filter(|&i| mask & (1 << i) != 0) {
+                    let selected = (mask & ((1 << i) - 1)).count_ones();
+                    CheckMenuRadioItem(self.order_menu, 0, mask.count_ones() - 1, selected, 0x400);
+                }
+            }
+            let [first,last] = direction_commands(sort.field());
+            check_radio(self.order_menu, first, last, u8::from(sort.order() == DateOrder::EarliestFirst));
+        }
         EnableMenuItem(self.menu, ORDER_MENU as u32, if available && self.order_fields.is_some() { 0 } else { DISABLED });
     }
 
     pub(super) unsafe fn reverse_feed_sort(&self, focus: Hwnd) -> Option<(Hwnd, u16)> {
         if focus != self.feed || !offered(focus) || !self.order_available() || self.order_fields.is_none()
             || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
-        Some((self.root, if self.app.inbox_sort().order() == DateOrder::EarliestFirst { ORDER_LATEST } else { ORDER_EARLIEST }))
+        let sort = self.app.inbox_sort();
+        Some((self.root, direction_commands(sort.field())[usize::from(sort.order() == DateOrder::LatestFirst)]))
     }
 
     unsafe fn mail_status(&mut self) {
@@ -1431,7 +1504,11 @@ impl View {
         }
         if self.app.maildir_first_scan_pending() != was_pending { self.label_source_button(); }
         if let Some(id) = self.app.message_id {
+            let before = self.app.flag_page_generation();
             self.request_reader(id);
+            if before != self.app.flag_page_generation() && change == crate::FeedChange::Unchanged {
+                change = crate::FeedChange::SameFolder;
+            }
         }
         if self.app.message_id.is_none() {
             self.single = SinglePane::Feed;
@@ -1640,18 +1717,22 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
-                (id @ (ORDER_LATEST | ORDER_EARLIEST | SORT_DATE | SORT_ARRIVAL), 0, 0)
+                (id @ ORDER_LATEST..=UNREAD_LAST, 0, 0)
                     if self.order_available() && self.order_fields.is_some()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetMenuState(self.menu, u32::from(ORDER_MENU), 0) & DISABLED == 0
                     && GetMenuState(self.order_menu, u32::from(id), 0) & DISABLED == 0 => {
                     let current = self.app.inbox_sort();
-                    let next = match id {
-                        SORT_DATE | SORT_ARRIVAL if self.order_fields == Some(true) && self.app.arrival_sort_available() =>
-                            current.choose(if id == SORT_DATE { SortField::Date } else { SortField::Arrival }),
-                        ORDER_LATEST => current.with_order(DateOrder::LatestFirst),
-                        ORDER_EARLIEST => current.with_order(DateOrder::EarliestFirst),
-                        _ => return Some(0),
+                    let [first,last] = direction_commands(current.field());
+                    let next = if id == first || id == last {
+                        if !self.app.sort_field_available(current.field()) { return Some(0); }
+                        current.with_order(if id == first { DateOrder::LatestFirst } else { DateOrder::EarliestFirst })
+                    } else {
+                        let Some((i, option)) = self.labels.sort_options.iter().enumerate().find(|(_,o)| field_command(o.field) == id)
+                            else { return Some(0) };
+                        if !self.order_fields.is_some_and(|(mask, _)| mask & (1 << i) != 0)
+                            || !self.app.sort_field_available(option.field) { return Some(0); }
+                        current.choose(option.field)
                     };
                     self.change_sort(next, prefs::save_inbox_sort);
                 }

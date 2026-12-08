@@ -43,9 +43,12 @@ impl App {
         self.messages.iter().position(|row| row.0 == id)
     }
 
-    pub(crate) fn dismiss_reader(&mut self) {
+    pub(crate) fn dismiss_reader(&mut self) -> bool {
+        let anchor = self.message_id.or_else(|| self.messages.first().map(|row| row.0));
+        let regroup = self.store.as_ref().and_then(|s| s.clear_flag_visits(self.inbox_sort.field()));
         self.reader_generation = self.reader_generation.wrapping_add(1);
         self.message_id = None;
+        self.flag_reader_identity = None;
         self.reader = Default::default();
         self.reply = None;
         if self.reader_owns_status {
@@ -56,6 +59,7 @@ impl App {
         self.verify_page_on_delivery = false;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = false; }
+        anchor.zip(regroup).is_some_and(|(id,previous)| self.republish_flag_page(id,previous))
     }
 
     pub(crate) fn adjacent_row(&self, step: Step) -> Option<usize> {

@@ -24,6 +24,8 @@ struct Visit { epoch: u64, key: String, revision: i64 }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target { Folder(Option<i64>), Sort(InboxSort, SortField) }
 struct Choice { visit: Rc<Visit>, target: Target }
+// Same relative order as the stock Sort by menu. Date is the base criterion.
+pub(super) const ALTERNATIVES: [SortField; 3] = [SortField::Arrival, SortField::Starred, SortField::Unread];
 fn none() -> &'static str { StockLabel::NoFolderSelected.label(captions::catalogs()) }
 
 impl Field {
@@ -77,9 +79,10 @@ impl Field {
         gtk_widget_set_tooltip_text(self.button, value.as_ptr());
         gtk_widget_set_visible(self.group, i32::from(visible));
     }
+    pub(super) unsafe fn popup_mapped(self) -> bool { gtk_widget_get_mapped(self.menu) != 0 }
     pub(super) unsafe fn dismiss(self, w: &Window) {
         invalidate(w, self.menu);
-        if gtk_widget_get_mapped(self.menu) != 0 { gtk_menu_shell_cancel(self.menu); }
+        if self.popup_mapped() { gtk_menu_shell_cancel(self.menu); }
     }
 }
 fn epoch(w: &Window, menu: Widget) -> &std::cell::Cell<u64> {
@@ -102,7 +105,7 @@ unsafe extern "C" fn show(menu: Widget, data: Widget) {
     let (visit, current, rows) = {
         let Ok(app) = w.app.try_borrow() else { return };
         let sorting = menu == w.inbox_settings.sort_by.menu;
-        let available = if sorting { app.arrival_sort_available() } else { app.startup_folder_available() };
+        let available = if sorting { w.shown_alternatives.get().contains(&true) } else { app.startup_folder_available() };
         if !available { return; }
         let key = match if sorting { super::pane_prefs::PanePrefs::order_key(&app) } else { app.startup_folder_pref_key() } {
             Ok(key) => key,
@@ -110,8 +113,10 @@ unsafe extern "C" fn show(menu: Widget, data: Widget) {
         };
         let (current, rows) = if sorting {
             let sort = app.inbox_sort();
-            let rows = [(SortField::Date, StockLabel::SortDate), (SortField::Arrival, StockLabel::SortArrival)]
-                .into_iter().map(|(field, label)| (Target::Sort(sort, field), cstring(label.label(captions::catalogs())))).collect::<Vec<_>>();
+            let rows = std::iter::once(SortField::Date).chain(ALTERNATIVES)
+                .filter(|&field| app.sort_field_available(field))
+                .map(|field| (Target::Sort(sort, field), cstring(field.label().label(captions::catalogs()))))
+                .collect::<Vec<_>>();
             (Some(Target::Sort(sort, sort.field())), rows)
         } else {
             let names = captions::folder_names();
@@ -159,7 +164,7 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
         Target::Folder(id) => id,
         Target::Sort(offered, chosen) => {
             let Ok(app) = w.app.try_borrow_mut() else { return };
-            let current = app.inbox_sort() == offered && app.arrival_sort_available()
+            let current = app.inbox_sort() == offered && app.sort_field_available(chosen)
                 && app.startup_folder_revision() == visit.revision;
             drop(app);
             if !current { return; }
@@ -185,7 +190,7 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
 
 #[cfg(test)]
 impl Field {
-    pub(super) unsafe fn choose_sort(self, expected: SortField, next: SortField) {
+    pub(super) unsafe fn choose_sort(self, fields: &[SortField], expected: SortField, next: SortField) {
         unsafe extern "C" {
             fn gtk_container_get_children(widget: Widget) -> *mut ListNode;
             fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, unmap: i32);
@@ -195,15 +200,18 @@ impl Field {
         let children = gtk_container_get_children(self.menu);
         let mut item = children;
         let mut selected = ptr::null_mut();
+        let mut offered = Vec::new();
         while !item.is_null() {
             let w = (*item).data;
             let Some(choice) = g_object_get_data(w, c"mail-settings-choice".as_ptr()).cast::<Choice>().as_ref() else { panic!("missing sort item") };
             let Target::Sort(_, field) = choice.target else { panic!("not a sort field") };
+            offered.push(field);
             assert_eq!(gtk_check_menu_item_get_active(w) != 0, field == expected);
             if field == next { selected = w; }
             item = (*item).next;
         }
         g_list_free(children);
+        assert_eq!(offered, fields);
         assert!(!selected.is_null());
         gtk_menu_shell_activate_item(self.menu, selected, 1);
     }

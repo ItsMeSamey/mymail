@@ -1,6 +1,7 @@
 //! Resolve captions from ordered Windows display languages, not the regional
 //! formatting locale. Only the SDK's static translations survive setup.
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+use crate::store::{DateOrder, SortField};
 
 #[cfg_attr(target_os = "windows", link(name = "kernel32"))]
 unsafe extern "system" {
@@ -10,6 +11,25 @@ unsafe extern "system" {
         names: *mut u16,
         units: *mut u32,
     ) -> i32;
+}
+
+// Android's field order, restricted to the native Inbox's supported slice.
+#[derive(PartialEq, Eq)]
+pub(super) struct SortOption {
+    pub field: SortField,
+    pub name: &'static str,
+    pub mnemonic: char,
+    directions: [&'static str; 2],
+}
+impl SortOption {
+    pub(super) fn directions(&self) -> [String; 2] {
+        let keys = match self.field {
+            SortField::Starred => ['f', 'u'],
+            SortField::Unread => ['u', 'f'],
+            _ => ['l', 'e'],
+        };
+        std::array::from_fn(|i| mnemonic(self.directions[i], keys[i]))
+    }
 }
 
 #[derive(PartialEq, Eq)]
@@ -34,9 +54,7 @@ pub(super) struct Catalogs {
     pub(super) no_folder: &'static str,
     pub(super) missing_folder: &'static str,
     pub(super) sort_by: &'static str,
-    pub(super) sort_arrival: &'static str,
-    pub(super) sort_date: &'static str,
-    sort_choices: [&'static str; 2],
+    pub(super) sort_options: [SortOption; 4],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
@@ -141,21 +159,15 @@ impl Catalogs {
             no_folder: crate::catalog::StockLabel::NoFolderSelected.label(ids),
             missing_folder: crate::catalog::StockLabel::FolderNotFound.label(ids),
             sort_by: crate::catalog::StockLabel::SortBy.label(ids),
-            sort_arrival: crate::catalog::StockLabel::SortArrival.label(ids),
-            sort_date: crate::catalog::StockLabel::SortDate.label(ids),
-            sort_choices: [crate::catalog::StockLabel::SortLatest, crate::catalog::StockLabel::SortEarliest]
-                .map(|key| key.label(ids)),
+            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Starred, 's'), (SortField::Unread, 'r')]
+                .map(|(field, mnemonic)| SortOption { field, mnemonic, name: field.label().label(ids),
+                    directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
         }
     }
 
     pub(super) fn storage_title(&self) -> &'static str { self.storage }
-
-    pub(super) fn order_menu(&self) -> [String; 2] {
-        let [latest, earliest] = self.sort_choices;
-        [mnemonic(latest, 'l'), mnemonic(earliest, 'e')]
-    }
 
     pub(super) fn date_menu(&self) -> [String; 3] {
         let [contextual, full, iso] = self.date_modes;

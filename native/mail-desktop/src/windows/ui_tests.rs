@@ -9,6 +9,9 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[link(name = "imm32")]
+unsafe extern "system" { fn ImmAssociateContext(hwnd: Hwnd, context: isize) -> isize; }
+
 #[link(name = "user32")]
 extern "system" {
     fn GetDlgItem(root: Hwnd, id: i32) -> Hwnd;
@@ -1783,6 +1786,17 @@ fn settings_preview_radio_reprojects_the_same_narrow_feed_and_restores_a_refused
     }
 }
 
+unsafe fn feed_subjects(w: &Window) -> Vec<String> {
+    let feed = w.item(FEED);
+    (0..SendMessageW(feed, 0x18b, 0, 0)).map(|i| {
+        let n = SendMessageW(feed, 0x18a, i as usize, 0);
+        assert!((1..512).contains(&n));
+        let mut text = vec![0; n as usize + 1];
+        assert_eq!(SendMessageW(feed, 0x189, i as usize, text.as_mut_ptr() as isize), n);
+        String::from_utf16(&text[..n as usize]).unwrap().split(", ").next().unwrap().to_owned()
+    }).collect::<Vec<_>>()
+}
+
 #[test]
 fn settings_date_order_changes_the_page_not_the_open_message_or_another_account() {
     use super::{locale::{menu_caption, mnemonic, Catalogs}, prefs, view::{ORDER_MENU, ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL}};
@@ -1799,16 +1813,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
     let kb = inbox_order_pref_key(&b.path()).unwrap();
     assert_ne!(ka, kb);
     unsafe {
-        let subjects = |w: &Window| {
-            let feed = w.item(FEED);
-            (0..SendMessageW(feed, 0x18b, 0, 0)).map(|i| {
-                let n = SendMessageW(feed, 0x18a, i as usize, 0);
-                assert!((1..512).contains(&n));
-                let mut text = vec![0; n as usize + 1];
-                assert_eq!(SendMessageW(feed, 0x189, i as usize, text.as_mut_ptr() as isize), n);
-                String::from_utf16(&text[..n as usize]).unwrap().split(", ").next().unwrap().to_owned()
-            }).collect::<Vec<_>>()
-        };
+        let subjects = feed_subjects;
         let settings = |w: &Window| GetSubMenu(GetMenu(w.hwnd), 1);
         let menu = |w: &Window| (0..GetMenuItemCount(settings(w))).map(|i| GetSubMenu(settings(w), i))
             .find(|&m| m != 0 && GetMenuState(m, u32::from(ORDER_LATEST), 0) != u32::MAX).unwrap();
@@ -1955,8 +1960,6 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(subjects(&w), arrival_latest);
 
         // Isolate the test list from the executing user's current input method.
-        #[link(name = "imm32")]
-        unsafe extern "system" { fn ImmAssociateContext(hwnd: Hwnd, context: isize) -> isize; }
         let context = ImmAssociateContext(feed, 0);
         assert!(sort_key(feed,0x102,b'i' as usize,1));
         assert!(sort_key(feed,0x102,b'i' as usize,1 | (1<<30)));
@@ -1991,6 +1994,154 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
             assert!(prefs::inbox_sort(&kb).is_err());
             assert_eq!(checked(&w), [true, false]);
             assert_eq!(subjects(&w), ["Fixture subject"]);
+        }
+    }
+}
+
+#[test]
+fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_direction() {
+    use super::{locale::{menu_caption, mnemonic, Catalogs}, view::{
+        ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL, SORT_STARRED, SORT_UNREAD,
+        STAR_FIRST, STAR_LAST, UNREAD_FIRST, UNREAD_LAST}};
+    use crate::catalog::StockLabel;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        UPDATE messages SET read=1, date=1000;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read) VALUES
+          (18,1,'U',0,0,3000,0),(19,1,'R',0,0,3000,1),
+          (20,1,'Both',0,0,2000,0),(21,1,'Star',0,0,1000,1);
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        UPDATE messages SET uid='fixture-'||id;");
+    unsafe {
+        let menu = |w: &Window| {
+            let settings = GetSubMenu(GetMenu(w.hwnd), 1);
+            (0..GetMenuItemCount(settings)).map(|i| GetSubMenu(settings,i))
+                .find(|&h| h != 0 && GetMenuState(h,SORT_DATE.into(),0) != u32::MAX).unwrap()
+        };
+        let ids = |h| (0..GetMenuItemCount(h)).map(|pos| GetMenuItemID(h,pos) as u16).collect::<Vec<_>>();
+        let command = |w: &Window,id: u16| { SendMessageW(w.hwnd, WM_COMMAND, id.into(), 0); };
+        let caption = |h,id: u16| {
+            let mut buf = [0u16;128];
+            let n = GetMenuStringW(h,id.into(),buf.as_mut_ptr(),128,0);
+            assert!(n > 0); String::from_utf16(&buf[..n as usize]).unwrap()
+        };
+        let checked = |h,id: u16| {
+            let state = GetMenuState(h,id.into(),0); assert_ne!(state,u32::MAX); state & 8 != 0
+        };
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        let h = menu(&w);
+        assert_eq!(ids(h), [SORT_DATE, SORT_UNREAD, ORDER_LATEST, ORDER_EARLIEST]);
+        assert_eq!(caption(h,SORT_UNREAD), menu_caption(StockLabel::SortUnread.label(&["fr"]),'r'));
+        command(&w,SORT_STARRED); command(&w,SORT_ARRIVAL); // neither backed by an original column
+        assert!(checked(h,SORT_DATE));
+        let feed = w.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,4,0); // open retained original id=10
+        SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body.");
+        SetFocus(feed);
+        SendMessageW(feed,LB_SETCURSEL,0,0); // independent browse id=19
+        command(&w,SORT_UNREAD);
+        let unread_first = ["U","Both","R","Star","Fixture subject"];
+        assert_eq!(feed_subjects(&w),unread_first);
+        assert_eq!(ids(h),[SORT_DATE,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]);
+        assert!(checked(h,UNREAD_FIRST) && checked(h,SORT_UNREAD));
+        assert_eq!(caption(h,UNREAD_FIRST),mnemonic(StockLabel::SortUnreadFirst.label(&["fr"]),'u'));
+        assert_eq!(caption(h,UNREAD_LAST),mnemonic(StockLabel::SortUnreadLast.label(&["fr"]),'f'));
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2);
+        assert_eq!(GetFocus(),feed);
+        let context = ImmAssociateContext(feed,0); // this fixture's list only
+        assert!(super::dispatch_sort_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default()}));
+        ImmAssociateContext(feed,context);
+        let unread_last = ["R","Star","Fixture subject","U","Both"];
+        assert_eq!(feed_subjects(&w),unread_last);
+        assert!(checked(h,UNREAD_LAST));
+        w.await_body("Fixture body.");
+        f.exec(c"ALTER TABLE messages ADD COLUMN flagged INTEGER;
+            UPDATE messages SET flagged=CASE WHEN id IN (20,21) THEN 1 ELSE 0 END;");
+        command(&w,REFRESH as u16);
+        assert_eq!(menu(&w),h); // same real settings submenu; Star inserted before Read/unread
+        assert_eq!(ids(h),[SORT_DATE,SORT_STARRED,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]);
+        command(&w,SORT_STARRED);
+        let starred_first = ["Both","Star","R","U","Fixture subject"];
+        assert_eq!(feed_subjects(&w),starred_first);
+        assert_eq!(caption(h,SORT_STARRED),menu_caption(StockLabel::SortStarred.label(&["fr"]),'s'));
+        assert_eq!(caption(h,STAR_FIRST),mnemonic(StockLabel::SortStarredFirst.label(&["fr"]),'f'));
+        assert_eq!(caption(h,STAR_LAST),mnemonic(StockLabel::SortStarredLast.label(&["fr"]),'u'));
+        command(&w,UNREAD_LAST); // old native direction may not change the newly displayed field
+        assert!(checked(h,STAR_FIRST));
+        command(&w,STAR_LAST);
+        let starred_last = ["R","U","Fixture subject","Both","Star"];
+        assert_eq!(feed_subjects(&w),starred_last);
+        assert_eq!(GetFocus(),feed);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,10);
+        w.await_body("Fixture body.");
+        drop(w);
+
+        let w = Window::new(App::open(&f.path()));
+        let h = menu(&w);
+        assert!(checked(h,SORT_STARRED) && checked(h,STAR_LAST)); // native restore; not a global direction
+        assert_eq!(feed_subjects(&w),starred_last);
+        f.exec(c"ALTER TABLE messages RENAME COLUMN flagged TO retired_flag;");
+        command(&w,REFRESH as u16);
+        assert_eq!(ids(h),[SORT_DATE,SORT_UNREAD,ORDER_LATEST,ORDER_EARLIEST]);
+        command(&w,SORT_STARRED); command(&w,STAR_LAST);
+        assert!(checked(h,SORT_DATE) && checked(h,ORDER_LATEST));
+        command(&w,ORDER_EARLIEST);
+        command(&w,SORT_UNREAD);
+        assert!(checked(h,SORT_UNREAD) && checked(h,UNREAD_LAST));
+        let unread_last_early_date = ["Star","Fixture subject","R","Both","U"];
+        assert_eq!(feed_subjects(&w),unread_last_early_date); // remembered Date secondary and id DESC
+
+        w.show_offscreen();
+        SetWindowPos(w.hwnd,0,-30000,-30000,2200*dpi/96,480*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+        let feed = w.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,1,0); // id 10, pinned as read
+        SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body.");
+        f.exec(c"UPDATE messages SET read=0 WHERE id=10;");
+        command(&w,REFRESH as u16);
+        assert_eq!(feed_subjects(&w),unread_last_early_date); // refresh preserves the open reader's group
+        w.await_body("Fixture body.");
+        let body = w.item(READER);
+        SetFocus(body);
+        assert!(super::dispatch_back(&w.slot,w.hwnd,&Msg { hwnd:body, message:WM_KEYDOWN, w_param:0x1b, ..Default::default() }));
+        assert_eq!(feed_subjects(&w),["Star","R","Fixture subject","Both","U"]);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2); // id 10 moved; old index now belongs to id 19
+        assert_eq!(GetFocus(),feed);
+        assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+        drop(w);
+        for next_key in [false,true] {
+            f.exec(c"UPDATE messages SET read=0 WHERE id=10;");
+            let w = Window::new(App::open(&f.path()));
+            let feed = w.item(FEED);
+            let body = w.item(READER);
+            w.show_offscreen();
+            SetWindowPos(w.hwnd,0,-30000,-30000,2200*dpi/96,480*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+            let activate = |index| {
+                SetFocus(feed);
+                SendMessageW(feed,LB_SETCURSEL,index,0);
+                SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+            };
+            activate(2); w.await_body("Fixture body."); // first visited id 10, now unread
+            f.exec(c"UPDATE messages SET read=1 WHERE id=10;");
+            command(&w,REFRESH as u16);
+            assert_eq!(feed_subjects(&w),["Star","R","Fixture subject","Both","U"]);
+            let bound = GetWindowLongPtrW(feed,GWLP_USERDATA);
+            activate(3); activate(0); // two additional distinct visits; no rebind
+            assert_eq!(GetWindowLongPtrW(feed,GWLP_USERDATA),bound);
+            if next_key {
+                SetFocus(body);
+                assert!(super::dispatch_reader_key(&w.slot,&Msg {hwnd:body,message:0x102,w_param:b'n'.into(),..Default::default()}));
+                assert_eq!(GetFocus(),body);
+            } else { activate(1); assert_eq!(GetFocus(),feed); }
+            // Visiting id 19 evicted the now-read oldest remembered id 10.
+            assert_eq!(feed_subjects(&w),unread_last_early_date);
+            assert_ne!(GetWindowLongPtrW(feed,GWLP_USERDATA),bound);
+            assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,19);
+            assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2);
         }
     }
 }
@@ -3247,6 +3398,46 @@ fn wide_reader_shortcuts_keep_focus_and_follow_the_open_message() {
         assert_eq!(active(), again);
         assert_eq!(GetFocus(), body);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 0);
+    }
+}
+
+#[test]
+fn crossing_a_flag_sorted_boundary_can_regroup_the_page_just_prepared_for_the_reader() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<599)
+          INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+          SELECT x,1,'Edge '||x,0,0,x,20 FROM n;
+        UPDATE messages SET uid='fixture-'||id;");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        SetWindowPos(w.hwnd,0,-30000,-30000,2200*dpi/96,480*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+        let feed = w.item(FEED);
+        let body = w.item(READER);
+        let activate = |pos| {
+            SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,pos,0);
+            SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+        };
+        SendMessageW(w.hwnd,WM_COMMAND,super::view::SORT_UNREAD.into(),0);
+        activate(0); w.await_body("Fixture body.");
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,10);
+        f.exec(c"UPDATE messages SET read=1 WHERE id=10;");
+        SendMessageW(w.hwnd,WM_COMMAND,REFRESH,0);
+        activate(1); activate(499); // at the old boundary, id 101; id 10 still ranks first
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,101);
+        SetFocus(body);
+        assert!(super::dispatch_reader_key(&w.slot,&Msg {hwnd:body,message:0x102,w_param:b'n'.into(),..Default::default()}));
+        // The staged next page had one row, id 100. Releasing id 10 moves id 100
+        // onto the full first page: never leave the obsolete one-row HWND mounted.
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,100);
+        assert_eq!(SendMessageW(feed,0x18b,0,0),500);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),499);
+        assert_eq!(feed_subjects(&w).last().map(String::as_str),Some("Edge 100"));
+        assert_eq!(GetFocus(),body);
     }
 }
 

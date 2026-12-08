@@ -18,12 +18,36 @@ pub(crate) enum StockLabel {
     SortDate, SortEarliest, SortLatest,
     AutoSelectFolder, NoFolderSelected, FolderNotFound,
     SortBy, SortArrival,
+    SortUnread, SortStarred, SortUnreadFirst, SortUnreadLast, SortStarredFirst, SortStarredLast,
 }
 
 impl StockLabel {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
         let slot = self as usize;
         ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
+    }
+}
+
+impl crate::store::SortField {
+    pub(crate) const fn label(self) -> StockLabel {
+        match self {
+            Self::Date => StockLabel::SortDate,
+            Self::Arrival => StockLabel::SortArrival,
+            Self::Unread => StockLabel::SortUnread,
+            Self::Starred => StockLabel::SortStarred,
+        }
+    }
+
+    pub(crate) const fn direction_label(self, order: crate::store::DateOrder) -> StockLabel {
+        use crate::store::DateOrder::{EarliestFirst, LatestFirst};
+        match (self, order) {
+            (Self::Date | Self::Arrival, LatestFirst) => StockLabel::SortLatest,
+            (Self::Date | Self::Arrival, EarliestFirst) => StockLabel::SortEarliest,
+            (Self::Unread, LatestFirst) => StockLabel::SortUnreadFirst,
+            (Self::Unread, EarliestFirst) => StockLabel::SortUnreadLast,
+            (Self::Starred, LatestFirst) => StockLabel::SortStarredFirst,
+            (Self::Starred, EarliestFirst) => StockLabel::SortStarredLast,
+        }
     }
 }
 
@@ -197,6 +221,18 @@ mod tests {
         assert_eq!(labels(&["pt", "ta"]), ["Auto-select folder", "None"]);
         assert_eq!(super::StockLabel::FolderNotFound.label(&["pt", "ar"]), "المجلد غير موجود");
         assert_eq!(super::StockLabel::FolderNotFound.label(&[]), "Folder not found");
+    }
+
+    #[test]
+    fn flag_sort_captions_name_the_group_that_comes_first() {
+        use crate::store::{DateOrder::{EarliestFirst, LatestFirst}, SortField::{Starred, Unread}};
+        let captions = |field: crate::store::SortField, ids: &[&str]| {
+            [field.label(), field.direction_label(LatestFirst), field.direction_label(EarliestFirst)].map(|label| label.label(ids))
+        };
+        assert_eq!(captions(Unread, &["ta"]), ["Read/unread", "Unread messages first", "Read messages first"]);
+        assert_eq!(captions(Starred, &["pt"]), ["Star", "Starred messages first", "Unstarred messages first"]);
+        assert_eq!(captions(Unread, &["pt", "ar"]), ["مقروء/غير مقروء", "الرسائل غير المقروءة أولا", "الرسائل المقروءة أولا"]);
+        assert_eq!(captions(Starred, &["pt", "fr"]), ["Étoile", "Courriels étoilés en premier", "Courriels sans étoile en premier"]);
     }
 
     #[test]

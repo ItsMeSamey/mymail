@@ -106,11 +106,12 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
     let row = window.app.borrow().adjacent_row(step);
     if let Some(index) = row {
         let mounted = gtk_list_box_get_row_at_index(window.feed, index as i32);
+        let before = window.app.borrow().flag_page_generation();
         if mounted.is_null() || !window.app.borrow_mut().admit_reader_row(index, |req| window.async_reader.request(req).is_ok()) {
             return 0;
         }
         window.inline_cids.retire();
-        window.show_open_row(mounted, index);
+        window.show_open_row(mounted, index, before);
         return 1;
     }
     if window.app.borrow_mut().cross_reader_page(step, |_, _| true, |req| window.async_reader.request(req).is_ok()).is_none() {
@@ -130,16 +131,37 @@ unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i
         let focus = gtk_window_get_focus(root);
         if window.publishing.get() || focus.is_null() || gtk_widget_get_mapped(focus) == 0
             || gtk_widget_is_ancestor(focus, window.reader_scroll) == 0 { return 0; }
-        let Some(index) = window.app.borrow().open_reader_row() else { return 0; };
-        let row = gtk_list_box_get_row_at_index(window.feed, index as i32);
-        if row.is_null() || gtk_widget_get_mapped(row) == 0 { return 0; }
+        let active = {
+            let app = window.app.borrow();
+            let Some(index) = app.open_reader_row() else { return 0 };
+            let row = gtk_list_box_get_row_at_index(window.feed, index as i32);
+            if row.is_null() || gtk_widget_get_mapped(row) == 0 { return 0; }
+            app.messages[index].0
+        };
+        let highlight = window.feed_row_id(gtk_list_box_get_selected_row(window.feed));
         window.async_reader.cancel();
-        window.app.borrow_mut().dismiss_reader();
+        let changed = window.app.borrow_mut().dismiss_reader();
         window.single.set(SinglePane::Feed);
-        window.mark_open(-1);
-        window.publish_body();
-        gtk_list_box_select_row(window.feed, row);
-        gtk_widget_grab_focus(row);
+        if changed {
+            // Returning to live flags can move the reader's row off this page.
+            // The keyboard target and independently highlighted message are IDs,
+            // not GTK row objects or old ordinals.
+            window.publish_messages(highlight.or(Some(active)));
+        } else {
+            window.mark_open(-1);
+            window.publish_body();
+        }
+        let by_id = |id| window.app.borrow().messages.iter().position(|r| r.0 == id)
+            .map(|i| gtk_list_box_get_row_at_index(window.feed, i as i32))
+            .filter(|&r| !r.is_null() && gtk_widget_get_mapped(r) != 0);
+        let cursor = if changed { highlight.and_then(by_id) } else { None };
+        if let Some(target) = by_id(active).or(cursor) {
+            gtk_widget_grab_focus(target);
+            gtk_list_box_select_row(window.feed, cursor.unwrap_or(target));
+        } else {
+            gtk_list_box_select_row(window.feed, std::ptr::null_mut());
+            gtk_widget_grab_focus(window.settings);
+        }
         return 1;
     }
     if window.single.get() != SinglePane::Reader || gtk_widget_get_mapped(window.back) == 0 {
@@ -352,6 +374,69 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         message_chosen(window.feed, opened, data);
         assert_eq!(active().id, 10);
         window.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn split_dismiss_restores_reader_focus_and_independent_highlight_after_releasing_flag_visits() {
+    use super::{async_reader::AsyncReader, Platform, Viewport};
+    use crate::{store::{InboxSort, SortField}, tests::Fixture, App};
+    use std::{ffi::{c_char, CStr}, ptr};
+    unsafe extern "C" { fn atk_object_get_name(object: Widget) -> *const c_char; }
+    let f = Fixture::new();
+    if !private_child(concat!(module_path!(), "::split_dismiss_restores_reader_focus_and_independent_highlight_after_releasing_flag_visits"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        UPDATE messages SET read=0,uid='A' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read,uid)
+        VALUES(12,1,'B',0,0,1000,0,'B'),(13,1,'C',0,0,900,0,'C');");
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut w = Box::new(Window::new(App::open(&f.path()), root, AsyncReader::new(&f.path()).unwrap()));
+        w.app.borrow_mut().set_inbox_sort(InboxSort::default().choose(SortField::Unread)).unwrap();
+        let data = ptr::from_mut(&mut *w).cast();
+        connect(root, data);
+        w.async_reader.connect(data).unwrap();
+        w.viewport.set(Some(Viewport { width: 1100, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop }));
+        w.present(root);
+        assert!(w.open_row(0) && w.open_row(1)); // first visit A, now reading B
+        f.exec(c"UPDATE messages SET deleted=1 WHERE id=10; UPDATE messages SET read=1 WHERE id=12;");
+        w.refresh_loaded();
+        let row = |i| gtk_list_box_get_row_at_index(w.feed, i);
+        // Check the actual mounted contents rather than deriving a row's ID
+        // from its ordinal in the (possibly already reordered) App model.
+        let name = |r| CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(r))).to_str().unwrap().to_owned();
+        assert_eq!((name(row(0)), name(row(1))), ("B".into(), "C".into()));
+        assert_eq!(w.app.borrow().message_id, Some(12));
+        gtk_list_box_select_row(w.feed, row(1)); // independent C highlight
+        gtk_widget_grab_focus(w.reader);
+        emit_key(root, 0xff1b, 0);
+        assert_eq!((name(row(0)), name(row(1))), ("C".into(), "B".into()));
+        assert!(row(2).is_null() && w.app.borrow().message_id.is_none());
+        assert_eq!(gtk_window_get_focus(root), row(1)); // B, not its previous index
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), row(0)); // C
+        assert_eq!(w.open_index.get(), -1);
+        // Evict a surviving stale A only on the fourth distinct activation.
+        // That same GTK click must paint and mark D in its new position, not
+        // reuse the old row object or a fourth slot now occupied by A.
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read,uid)
+            VALUES(14,1,'A2',0,0,2000,0,'A2'),(15,1,'N',0,0,800,0,'N'),(16,1,'D',0,0,700,0,'D');");
+        w.refresh_loaded();
+        assert!(w.open_row(0) && w.open_row(1) && w.open_row(2));
+        f.exec(c"UPDATE messages SET read=1 WHERE id=14;");
+        w.refresh_loaded();
+        assert_eq!((name(row(0)), name(row(3))), ("A2".into(), "D".into()));
+        super::message_chosen(w.feed, row(3), data);
+        assert_eq!(w.app.borrow().message_id, Some(16));
+        assert_eq!((name(row(2)), name(row(3))), ("D".into(), "A2".into()));
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), row(2));
+        assert_eq!(w.open_index.get(), 2);
+        w.async_reader.close();
         gtk_widget_destroy(root);
     }
 }

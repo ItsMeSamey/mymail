@@ -56,6 +56,7 @@ struct Window {
     prefs: pane_prefs::PanePrefs,
     inbox_settings: service_ui::InboxControls,
     shown_sort: Cell<crate::store::InboxSort>,
+    shown_alternatives: Cell<[bool; 3]>,
     reverse_key: Cell<gtk::KeyLatch>,
     startup_visit: Cell<u64>,
     sort_visit: Cell<u64>,
@@ -195,6 +196,7 @@ impl Window {
                 prefs,
                 inbox_settings,
                 shown_sort: Cell::default(),
+                shown_alternatives: Cell::default(),
                 reverse_key: Cell::default(),
                 startup_visit: Cell::new(0),
                 sort_visit: Cell::new(0),
@@ -250,15 +252,29 @@ impl Window {
         if self.publishing.get() { return false; }
         let Some(id) = self.app.borrow().messages.get(index).map(|row| row.0) else { return false };
         let row = gtk_list_box_get_row_at_index(self.feed, index as i32);
+        let before = self.app.borrow().flag_page_generation();
         if row.is_null() || !self.request_reader(id) { return false; }
-        self.show_open_row(row, index);
+        self.show_open_row(row, index, before);
         true
     }
-    unsafe fn show_open_row(&self, row: Widget, index: usize) {
-        gtk_list_box_select_row(self.feed, row);
-        self.mark_open(index as i32);
+    unsafe fn show_open_row(&self, row: Widget, index: usize, previous_page: u64) {
         self.single.set(SinglePane::Reader);
-        self.publish_body();
+        if self.app.borrow().flag_page_generation() != previous_page {
+            // The fourth distinct visit may release an older flag group and
+            // move this message. Resolve its native mark and cursor by ID.
+            let root = gtk_widget_get_toplevel(self.feed);
+            let focus = gtk_window_get_focus(root);
+            let owned = !focus.is_null() && (focus == row || gtk_widget_is_ancestor(focus, row) != 0);
+            self.publish_messages(None);
+            let selected = gtk_list_box_get_selected_row(self.feed);
+            if owned && !selected.is_null() && gtk_widget_get_mapped(selected) != 0 && gtk_window_get_focus(root).is_null() {
+                gtk_widget_grab_focus(selected);
+            }
+        } else {
+            gtk_list_box_select_row(self.feed, row);
+            self.mark_open(index as i32);
+            self.publish_body();
+        }
         gtk_label_select_region(self.title, 0, 0);
     }
     unsafe fn refresh_dates(&self) {
@@ -285,7 +301,7 @@ impl Window {
             let a = self.app.borrow();
             (a.profile_missing, a.can_choose_initial_account())
         };
-        let change = reload(&mut self.app.borrow_mut(), highlighted)?;
+        let mut change = reload(&mut self.app.borrow_mut(), highlighted)?;
         if change == crate::FeedChange::OtherMailbox {
             self.publishing.set(true);
             self.inbox_settings.sort_by.dismiss(self);
@@ -302,7 +318,11 @@ impl Window {
         if offer != was_offer { self.describe_with_status(self.account.open, offer); }
         let still_selected = self.app.borrow().message_id;
         if let Some(id) = still_selected {
+            let before = self.app.borrow().flag_page_generation();
             self.request_reader(id);
+            if change == crate::FeedChange::Unchanged && self.app.borrow().flag_page_generation() != before {
+                change = crate::FeedChange::SameFolder;
+            }
         }
         unsafe {
             if change == crate::FeedChange::Unchanged {
@@ -439,7 +459,6 @@ impl Window {
             {
                 let a = self.app.borrow();
                 self.inbox_settings.startup.bind(&a);
-                self.shown_sort.set(a.inbox_sort());
                 self.inbox_settings.bind_sort(&a, self);
                 self.pager.update(a.has_newer(), a.has_older());
                 if a.message_id.is_none() { self.single.set(SinglePane::Feed); }
@@ -735,11 +754,13 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
 unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
     use crate::store::DateOrder;
     let s = &*data.cast::<Window>();
+    // A native model rebind can emit changed with no selected row mid-update.
+    if s.publishing.get() { return; }
     let selected = gtk_combo_box_get_active(control);
     let previous = s.shown_sort.get();
     let before = i32::from(previous.order() == DateOrder::EarliestFirst);
     if selected == before { return; }
-    if !matches!(selected, 0 | 1) || s.publishing.get() || s.app.try_borrow_mut().is_err()
+    if !matches!(selected, 0 | 1) || s.app.try_borrow_mut().is_err()
         || gtk_widget_get_mapped(control) == 0 || gtk_widget_is_sensitive(control) == 0
     {
         gtk_combo_box_set_active(control, before);

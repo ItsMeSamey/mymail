@@ -28,6 +28,7 @@ unsafe extern "C" {
     fn g_object_ref(object: Pointer) -> Pointer;
     fn g_object_unref(object: Pointer);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
+    fn gtk_combo_box_text_remove_all(combo: Widget);
     fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
     fn gtk_container_remove(container: Widget, child: Widget);
     fn gtk_label_get_type() -> usize;
@@ -263,21 +264,25 @@ pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_na
 
 impl InboxControls {
     pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
-        use crate::{catalog::StockLabel, store::{DateOrder, SortField}};
+        use crate::store::DateOrder::{EarliestFirst, LatestFirst};
         let sort = app.inbox_sort();
-        let arrival = sort.field() == SortField::Arrival;
-        let available = app.arrival_sort_available();
+        let previous = window.shown_sort.replace(sort);
+        let field = sort.field();
+        let alternatives = super::settings_choice::ALTERNATIVES.map(|f| app.sort_field_available(f));
+        let changed = window.shown_alternatives.replace(alternatives) != alternatives;
+        let available = alternatives.contains(&true);
         let button = self.sort_by.button;
-        let restore = if !available && gtk_widget_get_mapped(button) != 0 {
+        let restore = if (changed || (previous != sort && self.sort_by.popup_mapped())) && gtk_widget_get_mapped(button) != 0 {
             let root = gtk_widget_get_toplevel(button);
             let focus = gtk_window_get_focus(root);
             let owned = !focus.is_null() && (focus == button || gtk_widget_is_ancestor(focus, button) != 0);
             self.sort_by.dismiss(window);
-            owned.then_some(root)
+            (owned && !available).then_some(root)
         } else { None };
-        let caption = if arrival { StockLabel::SortArrival } else { StockLabel::SortDate };
-        self.sort_by.bind_value(caption.label(super::captions::catalogs()), available);
-        let name = cstring(caption.label(super::captions::catalogs()));
+        let ids = super::captions::catalogs();
+        let caption = field.label().label(ids);
+        self.sort_by.bind_value(caption, available);
+        let name = cstring(caption);
         if std::ffi::CStr::from_ptr(gtk_label_get_text(self.order_caption)) != name.as_c_str() {
             gtk_label_set_text(self.order_caption, name.as_ptr());
             accessible_name(self.date_order, &name);
@@ -289,7 +294,17 @@ impl InboxControls {
         if restore.is_some_and(|root| app.store.is_some() && gtk_window_get_focus(root).is_null()) {
             gtk_widget_grab_focus(self.date_order);
         }
-        let index = i32::from(sort.order() == DateOrder::EarliestFirst);
+        if previous.field() != field {
+            // Withdraw any open direction popup before its labels change meaning.
+            gtk_combo_box_popdown(self.date_order);
+            let labels = |f: crate::store::SortField| [LatestFirst, EarliestFirst].map(|o| f.direction_label(o).label(ids));
+            let next = labels(field);
+            if labels(previous.field()) != next {
+                gtk_combo_box_text_remove_all(self.date_order);
+                for text in next { gtk_combo_box_text_append_text(self.date_order, cstring(text).as_ptr()); }
+            }
+        }
+        let index = i32::from(sort.order() == EarliestFirst);
         if gtk_combo_box_get_active(self.date_order) != index { gtk_combo_box_set_active(self.date_order, index); }
     }
 
