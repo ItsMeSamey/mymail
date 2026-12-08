@@ -5,7 +5,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainCon
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainContract.UseCase
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayAccounts
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayFoldersForAccount
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.GetDisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
@@ -37,17 +36,10 @@ val navigationDropDownDrawerModule: Module = module {
         )
     }
 
-    single<UseCase.GetDisplayTreeFolder> {
-        GetDisplayTreeFolder(
-            logger = get(),
-        )
-    }
-
     viewModel {
         DrawerViewModel(
             getDisplayAccounts = get(),
             getDisplayFoldersForAccount = get(),
-            getDisplayTreeFolder = get(),
         )
     }
 }

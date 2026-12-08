@@ -8,14 +8,12 @@ import kotlin.test.BeforeTest
 import kotlin.test.Test
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
-import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import kotlinx.coroutines.test.advanceUntilIdle
 import kotlinx.coroutines.test.runTest
@@ -32,7 +30,6 @@ import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
@@ -236,24 +233,67 @@ internal class DrawerViewModelTest {
     }
 
     @Test
-    fun `switching accounts before queued tree construction publishes only the new account folders`() = runTest {
-        val accounts = createDisplayAccountList(2)
-        val firstFolders = createDisplayFolderList(1)
-        val secondFolders = createDisplayFolderList(2)
-        val viewModel = createTestSubject(
-            displayAccountsFlow = MutableStateFlow(accounts),
-            displayFoldersFlow = MutableStateFlow(mapOf(accounts[0].id to firstFolders, accounts[1].id to secondFolders)),
-            folderTreeDispatcher = StandardTestDispatcher(testScheduler),
-        )
-
-        assertThat(viewModel.state.value.selectedAccountId).isEqualTo(accounts[0].id)
-        assertThat(viewModel.state.value.folders.size).isEqualTo(0)
-        viewModel.event(Event.SelectAccount(accounts[1].id))
-        assertThat(viewModel.state.value.folders.size).isEqualTo(0)
+    fun `late folder updates from the old account cannot replace the new selection`() = runTest {
+        val (first, second) = createDisplayAccountList(2)
+        val oldRow = createDisplayFolder(first.id, 9, "Clients/Work")
+        val newRow = createDisplayFolder(second.id, 9, "Clients/Work")
+        val folders = MutableStateFlow(mapOf(first.id to listOf(oldRow)))
+        val subject = createTestSubject(displayAccountsFlow = flowOf(listOf(first, second)), displayFoldersFlow = folders)
         advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolder).isEqualTo(oldRow)
 
-        assertThat(viewModel.state.value.selectedAccountId).isEqualTo(accounts[1].id)
-        assertThat(viewModel.state.value.folders).isEqualTo(secondFolders)
+        subject.event(Event.SelectAccount(second.id))
+        folders.value = mapOf(first.id to listOf(oldRow.copy(unreadMessageCount = 1)))
+        advanceUntilIdle()
+        assertThat(subject.state.value.folders).isEqualTo(emptyList())
+        subject.event(Event.OnFolderClick(oldRow))
+        folders.value = mapOf(second.id to listOf(newRow))
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolder).isEqualTo(newRow)
+        assertThat(subject.state.value.folders).isEqualTo(listOf(newRow))
+    }
+
+    @Test
+    fun `requested folder survives an empty first snapshot and clears when its mailbox is removed`() = runTest {
+        val account = createDisplayAccount()
+        val inbox = createDisplayFolder(account.id, 1, "Inbox")
+        val requested = createDisplayFolder(account.id, 2, "Projects/Work")
+        val folders = MutableStateFlow<Map<AccountId, List<DisplayFolder>>>(emptyMap())
+        val subject = createTestSubject(displayAccountsFlow = flowOf(listOf(account)), displayFoldersFlow = folders)
+        subject.event(Event.SelectFolder(requested.folderId))
+        folders.value = mapOf(account.id to emptyList())
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolderId).isEqualTo(requested.folderId)
+        assertThat(subject.state.value.selectedFolder).isEqualTo(null)
+
+        folders.value = mapOf(account.id to listOf(inbox, requested))
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolder).isEqualTo(requested)
+        folders.value = emptyMap()
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolderId).isEqualTo(null)
+    }
+
+    @Test
+    fun `nested folder names keep real identities across updates without selectable virtual parents`() = runTest {
+        val account = createDisplayAccount()
+        val first = createDisplayFolder(account.id, 41, "Customers/Work")
+        val second = createDisplayFolder(account.id, 42, "Suppliers/Work")
+        val folders = MutableStateFlow(mapOf(account.id to listOf(first, second)))
+        val subject = createTestSubject(displayAccountsFlow = flowOf(listOf(account)), displayFoldersFlow = folders)
+        advanceUntilIdle()
+        subject.event(Event.SelectFolder(second.folderId))
+        val refreshed = second.copy(unreadMessageCount = 11)
+        folders.value = mapOf(account.id to listOf(refreshed, first))
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolder).isEqualTo(refreshed)
+        assertThat(subject.state.value.folders.map { it.folderId }).isEqualTo(listOf(second.folderId, first.folderId))
+
+        subject.event(Event.SelectFolder("placeholder:${account.id}:Customers"))
+        assertThat(subject.state.value.selectedFolder).isEqualTo(null)
+        folders.value = mapOf(account.id to listOf(first, refreshed))
+        advanceUntilIdle()
+        assertThat(subject.state.value.selectedFolder).isEqualTo(first)
     }
 
     @Test
@@ -270,7 +310,6 @@ internal class DrawerViewModelTest {
         testSubject.event(Event.SelectAccount(null))
         assertThat(testSubject.state.value.folders.size).isEqualTo(0)
         assertThat(testSubject.state.value.selectedFolder).isEqualTo(null)
-        assertThat(testSubject.state.value.rootFolder).isEqualTo(State.EMPTY_FOLDER_TREE)
 
         folders.value = mapOf(account.id to createDisplayFolderList(4))
         advanceUntilIdle()
@@ -415,26 +454,14 @@ internal class DrawerViewModelTest {
 
     private fun createTestSubject(
         initialState: State = State(),
-        folderTreeDispatcher: CoroutineDispatcher = mainDispatcher.testDispatcher,
         displayAccountsFlow: Flow<List<DisplayAccount>> = flow { emit(emptyList()) },
         displayFoldersFlow: Flow<Map<AccountId, List<DisplayFolder>>> = flow { emit(emptyMap()) },
-        displayTreeFolder: DisplayTreeFolder = DisplayTreeFolder(
-            displayFolder = null,
-            displayName = null,
-            totalUnreadCount = 0,
-            totalStarredCount = 0,
-            children = persistentListOf(),
-        ),
     ): DrawerViewModel {
         return DrawerViewModel(
             initialState = initialState,
-            folderTreeDispatcher = folderTreeDispatcher,
             getDisplayAccounts = { displayAccountsFlow },
             getDisplayFoldersForAccount = { accountId ->
                 displayFoldersFlow.map { it[accountId] ?: emptyList() }
-            },
-            getDisplayTreeFolder = { folders, maxDepth ->
-                displayTreeFolder
             },
         )
     }
@@ -485,10 +512,8 @@ internal class DrawerViewModelTest {
         return MailDisplayFolder(
             accountId = accountId,
             folder = folder,
-            isInTopGroup = false,
             unreadMessageCount = unreadCount,
             starredMessageCount = starredCount,
-            pathDelimiter = "/",
         )
     }
 

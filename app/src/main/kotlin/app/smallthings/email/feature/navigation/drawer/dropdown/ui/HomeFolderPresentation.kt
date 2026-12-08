@@ -57,7 +57,7 @@ internal fun folderIcon(code: Int): Int = when (code) {
 }
 
 internal fun DisplayFolder.isChoiceFor(account: AccountId?): Boolean =
-    accountId == account && (this is UnifiedDisplayFolder || this is MailDisplayFolder && !isPlaceholder)
+    accountId == account && (this is UnifiedDisplayFolder || this is MailDisplayFolder)
 
 internal fun DrawerContract.State.folderChoices(): Map<String, DisplayFolder>? {
     val choices = LinkedHashMap<String, DisplayFolder>()

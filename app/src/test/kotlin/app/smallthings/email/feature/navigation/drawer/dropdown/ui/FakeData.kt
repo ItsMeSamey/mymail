@@ -10,7 +10,6 @@ import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
@@ -52,87 +51,14 @@ internal object FakeData {
     val DISPLAY_FOLDER = MailDisplayFolder(
         accountId = ACCOUNT_ID,
         folder = FOLDER,
-        isInTopGroup = false,
         unreadMessageCount = 14,
         starredMessageCount = 5,
-        pathDelimiter = "/",
-    )
-
-    val DISPLAY_TREE_FOLDER = DisplayTreeFolder(
-        displayFolder = null,
-        displayName = null,
-        totalUnreadCount = 14,
-        totalStarredCount = 5,
-        children = persistentListOf(
-            DisplayTreeFolder(
-                displayFolder = DISPLAY_FOLDER,
-                displayName = DISPLAY_FOLDER.folder.name,
-                totalUnreadCount = 14,
-                totalStarredCount = 5,
-                children = persistentListOf(),
-            ),
-        ),
-    )
-
-    val EMPTY_DISPLAY_TREE_FOLDER = DisplayTreeFolder(
-        displayFolder = null,
-        displayName = null,
-        totalUnreadCount = 0,
-        totalStarredCount = 0,
-        children = persistentListOf(),
     )
 
     val UNIFIED_FOLDER = UnifiedDisplayFolder(
         role = FolderRole.INBOX,
         unreadMessageCount = 123,
         starredMessageCount = 567,
-    )
-
-    val DISPLAY_TREE_FOLDER_WITH_UNIFIED_FOLDER = DisplayTreeFolder(
-        displayFolder = null,
-        displayName = null,
-        totalUnreadCount = 14,
-        totalStarredCount = 5,
-        children = persistentListOf(
-            DisplayTreeFolder(
-                displayFolder = UNIFIED_FOLDER,
-                displayName = null,
-                totalUnreadCount = 7,
-                totalStarredCount = 2,
-                children = persistentListOf(),
-            ),
-            DisplayTreeFolder(
-                displayFolder = DISPLAY_FOLDER,
-                displayName = DISPLAY_FOLDER.folder.name,
-                totalUnreadCount = 7,
-                totalStarredCount = 3,
-                children = persistentListOf(),
-            ),
-        ),
-    )
-
-    val DISPLAY_TREE_FOLDER_WITH_NESTED_FOLDERS = DisplayTreeFolder(
-        displayFolder = null,
-        displayName = null,
-        totalUnreadCount = 14,
-        totalStarredCount = 5,
-        children = persistentListOf(
-            DisplayTreeFolder(
-                displayFolder = DISPLAY_FOLDER,
-                displayName = DISPLAY_FOLDER.folder.name,
-                totalUnreadCount = 7,
-                totalStarredCount = 3,
-                children = persistentListOf(
-                    DisplayTreeFolder(
-                        displayFolder = null,
-                        displayName = null,
-                        totalUnreadCount = 7,
-                        totalStarredCount = 3,
-                        children = persistentListOf(),
-                    ),
-                ),
-            ),
-        ),
     )
 
     fun createAccountList(): PersistentList<MailDisplayAccount> {

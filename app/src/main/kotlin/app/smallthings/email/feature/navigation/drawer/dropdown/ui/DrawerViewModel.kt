@@ -3,19 +3,15 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 import androidx.lifecycle.viewModelScope
 import kotlinx.collections.immutable.persistentListOf
 import kotlinx.collections.immutable.toImmutableList
-import kotlinx.coroutines.CoroutineDispatcher
-import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainContract.UseCase
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
@@ -24,14 +20,11 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContrac
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.State
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerContract.ViewModel
 
-@Suppress("MagicNumber", "TooManyFunctions")
+@Suppress("TooManyFunctions")
 internal class DrawerViewModel(
     private val getDisplayAccounts: UseCase.GetDisplayAccounts,
     private val getDisplayFoldersForAccount: UseCase.GetDisplayFoldersForAccount,
-    private val getDisplayTreeFolder: UseCase.GetDisplayTreeFolder,
-    private val maxNestingLevel: Int = 2,
     initialState: State = State(),
-    private val folderTreeDispatcher: CoroutineDispatcher = Dispatchers.Default,
 ) : BaseViewModel<State, Event, Effect>(
     initialState = initialState,
 ),
@@ -64,25 +57,20 @@ internal class DrawerViewModel(
             .collectLatest { accountId ->
                 if (accountId == null) return@collectLatest
                 getDisplayFoldersForAccount(accountId).collectLatest { folders ->
-                    val tree = withContext(folderTreeDispatcher) {
-                        getDisplayTreeFolder(folders, maxNestingLevel)
-                    }
-                    updateFolders(accountId, folders, tree)
+                    updateFolders(accountId, folders)
                 }
             }
     }
 
-    private fun updateFolders(accountId: AccountId, displayFolders: List<DisplayFolder>, rootFolder: DisplayTreeFolder) {
+    private fun updateFolders(accountId: AccountId, displayFolders: List<DisplayFolder>) {
         updateState { current ->
             if (current.selectedAccountId != accountId) return@updateState current
             val selectedFolder = displayFolders.find { it.folderId == current.selectedFolderId }
-                ?: findFolderById(rootFolder, current.selectedFolderId)
                 ?: displayFolders.firstOrNull()
-                ?: rootFolder.children.firstOrNull()?.displayFolder
             current.copy(
-                rootFolder = rootFolder,
                 folders = displayFolders.toImmutableList(),
-                selectedFolderId = selectedFolder?.folderId,
+                // Empty snapshots can precede the first folder publication for a new account.
+                selectedFolderId = selectedFolder?.folderId ?: current.selectedFolderId.takeIf { current.selectedFolder == null },
                 selectedFolder = selectedFolder,
             )
         }
@@ -93,33 +81,9 @@ internal class DrawerViewModel(
         // The selection ID may already target the new mailbox while its folders are loading.
         return copy(
             selectedAccountId = accountId,
-            rootFolder = State.EMPTY_FOLDER_TREE,
             folders = persistentListOf(),
             selectedFolder = null,
         )
-    }
-
-    /**
-     * Recursively searches for a folder with the given ID in the DisplayTreeFolder hierarchy.
-     */
-    private fun findFolderById(treeFolder: DisplayTreeFolder, folderId: String?): DisplayFolder? {
-        if (folderId == null) return null
-
-        return if (treeFolder.displayFolder?.folderId == folderId) {
-            treeFolder.displayFolder
-        } else {
-            // Recursively search in children
-            var folder: DisplayFolder? = null
-            for (child in treeFolder.children) {
-                val found = findFolderById(child, folderId)
-                if (found != null) {
-                    folder = found
-                    break
-                }
-            }
-
-            folder
-        }
     }
 
     override fun event(event: Event) {
@@ -154,17 +118,10 @@ internal class DrawerViewModel(
     }
 
     private fun selectFolder(folderId: String?) {
-        // Find the folder with the given ID
-        val folder = folderId?.let {
-            state.value.folders.find { it.folderId == folderId }
-                // If not found, try to find it in the tree hierarchy
-                ?: findFolderById(state.value.rootFolder, folderId)
-        }
-
-        updateState {
-            it.copy(
+        updateState { current ->
+            current.copy(
                 selectedFolderId = folderId,
-                selectedFolder = folder,
+                selectedFolder = current.folders.find { it.folderId == folderId },
             )
         }
     }
@@ -177,10 +134,9 @@ internal class DrawerViewModel(
         }
     }
 
-    private fun openFolder(folder: DisplayFolder) {
+    private fun openFolder(displayed: DisplayFolder) {
         // A view can still deliver a click before it observes an account switch.
-        if (state.value.folders.none { it.folderId == folder.folderId }) return
-        // Update the selected type ID in the state
+        val folder = state.value.folders.find { it.folderId == displayed.folderId } ?: return
         selectFolder(folder.folderId)
 
         if (folder is MailDisplayFolder) {

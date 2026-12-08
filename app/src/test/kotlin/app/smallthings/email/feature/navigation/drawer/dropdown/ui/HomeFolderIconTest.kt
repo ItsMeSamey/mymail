@@ -15,7 +15,7 @@ class HomeFolderIconTest {
     fun accountAndUnifiedSpecialFoldersUseTheSameNativeIconCodes() {
         val regular = MailDisplayFolder(
             AccountIdFactory.of("00000000-0000-4000-8000-000000000001"),
-            Folder(1, "Example", FolderType.REGULAR, false), false, 0, 0, "/",
+            Folder(1, "Example", FolderType.REGULAR, false), 0, 0,
         )
         fun check(type: FolderType, role: FolderRole, code: Int) {
             assertEquals(code, folderIconCode(regular.copy(folder = regular.folder.copy(type = type))))

@@ -61,6 +61,7 @@ import org.robolectric.annotation.ConscryptMode
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.Folder
+import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.navigation.drawer.dropdown.DropDownDrawer
@@ -149,13 +150,13 @@ class NativeMailToolbarTest {
             hasAutoExpandFolder = false, unreadMessageCount = 0, starredMessageCount = 0, hasError = false)
         val second = first.copy(id = AccountIdFactory.create(), email = "two@example.invalid")
         val inbox = MailDisplayFolder(second.id, Folder(182L, "same", FolderType.REGULAR, false),
-            false, 101, 2, "/")
+            101, 2)
         val another = inbox.copy(folder = inbox.folder.copy(id = Long.MAX_VALUE), unreadMessageCount = 0)
         val foreign = inbox.copy(accountId = first.id)
-        val placeholder = inbox.copy(folder = inbox.folder.copy(id = 0L), isPlaceholder = true)
+        val unsupported = object : DisplayFolder by inbox {}
         val data = MutableStateFlow(DrawerContract.State(accounts = persistentListOf(unified, first, second),
             selectedAccountId = second.id, selectedFolderId = another.folderId,
-            folders = persistentListOf(inbox, another, foreign, placeholder)))
+            folders = persistentListOf(inbox, another, foreign, unsupported)))
         val vm = org.mockito.kotlin.mock<DrawerViewModel>()
         org.mockito.kotlin.whenever(vm.state).thenReturn(data)
         org.mockito.kotlin.whenever(vm.effect).thenReturn(MutableSharedFlow())

@@ -11,7 +11,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainCon
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.DomainContract.UseCase
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.MailDisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayAccount
 
 internal class GetDisplayFoldersForAccount(
     private val displayFolderRepository: DisplayFolderRepository,
@@ -30,10 +29,8 @@ internal class GetDisplayFoldersForAccount(
                     MailDisplayFolder(
                         accountId = accountId,
                         folder = displayFolder.folder,
-                        isInTopGroup = displayFolder.isInTopGroup,
                         unreadMessageCount = displayFolder.unreadMessageCount,
                         starredMessageCount = displayFolder.starredMessageCount,
-                        pathDelimiter = displayFolder.pathDelimiter,
                     )
                 }
             }

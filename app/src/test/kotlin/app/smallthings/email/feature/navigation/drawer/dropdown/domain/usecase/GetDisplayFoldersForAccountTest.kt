@@ -160,10 +160,8 @@ internal class GetDisplayFoldersForAccountTest {
             MailDisplayFolder(
                 accountId = ACCOUNT_ID,
                 folder = FakeData.FOLDER,
-                isInTopGroup = false,
                 unreadMessageCount = 0,
                 starredMessageCount = 0,
-                pathDelimiter = "/",
             ),
             MailDisplayFolder(
                 accountId = ACCOUNT_ID,
@@ -171,10 +169,8 @@ internal class GetDisplayFoldersForAccountTest {
                     id = 2,
                     name = "Folder 2",
                 ),
-                isInTopGroup = false,
                 unreadMessageCount = 1,
                 starredMessageCount = 0,
-                pathDelimiter = "/",
             ),
         )
 
@@ -184,10 +180,8 @@ internal class GetDisplayFoldersForAccountTest {
                 id = 3,
                 name = "Folder 3",
             ),
-            isInTopGroup = false,
             unreadMessageCount = 0,
             starredMessageCount = 0,
-            pathDelimiter = "/",
         )
     }
 }

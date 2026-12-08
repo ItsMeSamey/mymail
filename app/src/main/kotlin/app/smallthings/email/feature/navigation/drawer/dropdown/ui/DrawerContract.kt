@@ -7,7 +7,6 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayAccount
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayFolder
-import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.DisplayTreeFolder
 
 internal interface DrawerContract {
 
@@ -16,21 +15,10 @@ internal interface DrawerContract {
     data class State(
         val accounts: ImmutableList<DisplayAccount> = persistentListOf(),
         val selectedAccountId: AccountId? = null,
-        val rootFolder: DisplayTreeFolder = EMPTY_FOLDER_TREE,
         val folders: ImmutableList<DisplayFolder> = persistentListOf(),
         val selectedFolderId: String? = null,
         val selectedFolder: DisplayFolder? = null,
-    ) {
-        companion object {
-            val EMPTY_FOLDER_TREE = DisplayTreeFolder(
-                displayFolder = null,
-                displayName = null,
-                totalUnreadCount = 0,
-                totalStarredCount = 0,
-                children = persistentListOf(),
-            )
-        }
-    }
+    )
 
     sealed interface Event {
         data class SelectAccount(val accountId: AccountId?) : Event
