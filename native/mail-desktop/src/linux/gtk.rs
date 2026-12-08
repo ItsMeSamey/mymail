@@ -89,7 +89,7 @@ unsafe extern "C" {
     pub fn gtk_label_set_attributes(label: Widget, attrs: *mut PangoAttrList);
     pub fn gtk_style_context_remove_class(style: Widget, class: *const c_char);
     pub fn gtk_style_context_add_class(style: Widget, class: *const c_char);
-    fn gtk_container_foreach(
+    pub(super) fn gtk_container_foreach(
         container: Widget,
         callback: unsafe extern "C" fn(Widget, *mut c_void),
         data: *mut c_void,

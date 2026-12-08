@@ -25,7 +25,9 @@ unsafe extern "C" {
 }
 unsafe extern "C" {
     fn g_object_set_data_full(object: Pointer, key: *const c_char, value: Pointer, destroy: Destroy);
+    fn g_object_ref(object: Pointer) -> Pointer;
     fn g_object_unref(object: Pointer);
+    fn gtk_widget_get_parent(widget: Widget) -> Widget;
 }
 
 enum Request {
@@ -49,11 +51,63 @@ struct Reply {
     change_error: Option<std::io::Error>,
 }
 
+// At most one GTask. Zero means idle; every mapped presentation has a
+// nonzero epoch. Reopening while busy requests only a fresh observation.
+#[derive(Default)]
+struct StatusWork {
+    origin: Cell<u64>,
+    failure: Cell<Option<std::io::Error>>,
+}
+impl StatusWork {
+    fn begin(&self, visible: Option<u64>) -> bool {
+        let Some(visit) = visible else { return false };
+        if self.origin.get() != 0 { return false; }
+        self.origin.set(visit);
+        true
+    }
+
+    fn finish(&self, failed: Option<std::io::Error>, visible: impl Fn() -> Option<u64>,
+        publish: impl FnOnce(Option<&std::io::Error>)) -> bool {
+        let origin = self.origin.get();
+        if let Some(error) = failed { self.failure.set(Some(error)); }
+        if visible() == Some(origin) {
+            let error = self.failure.take();
+            publish(error.as_ref()); // may synchronously unmap/remap
+            if visible() != Some(origin) { self.failure.set(error); }
+        }
+        self.origin.set(0);
+        visible().is_some_and(|v| v != origin)
+    }
+}
+
 struct Controls {
     profile: PathBuf,
     panel: StatusControls,
-    busy: Cell<bool>,
+    popover: Widget,
+    visit: Cell<u64>,
+    status: StatusWork,
     destroyed: Cell<bool>,
+}
+
+impl Controls {
+    /// The pinned StatusMenu keeps its toggle, status and retry in the same box.
+    /// A GTK property or toggle signal can destroy that box during a shared
+    /// update. Hold its children for this call only, across all native setters.
+    unsafe fn with_panel(&self, update: impl FnOnce(&StatusControls)) {
+        struct Children(Vec<Widget>);
+        impl Drop for Children {
+            fn drop(&mut self) {
+                for &widget in &self.0 { unsafe { g_object_unref(widget) }; }
+            }
+        }
+        unsafe extern "C" fn retain(widget: Widget, data: Pointer) {
+            (*data.cast::<Children>()).0.push(g_object_ref(widget));
+        }
+        let mut children = Children(Vec::with_capacity(4));
+        gtk_container_foreach(gtk_widget_get_parent(self.panel.toggle()), retain,
+            ptr::from_mut(&mut children).cast());
+        update(&self.panel);
+    }
 }
 
 unsafe extern "C" fn free_box<T>(data: Pointer) {
@@ -82,10 +136,21 @@ unsafe extern "C" fn work(task: Pointer, _: Pointer, data: Pointer, _: Pointer) 
 
 unsafe extern "C" fn finish(_: Pointer, task: Pointer, data: Pointer) {
     let ui = Rc::from_raw(data.cast::<Controls>());
-    let reply = Box::from_raw(g_task_propagate_pointer(task, ptr::null_mut()).cast::<Reply>());
+    let Reply { observed, change_error } =
+        *Box::from_raw(g_task_propagate_pointer(task, ptr::null_mut()).cast::<Reply>());
     if ui.destroyed.get() { return; }
+    let refresh = ui.status.finish(change_error, || visible(&ui), |error| {
+        present(&ui, &observed, error);
+    });
+    if refresh { submit(ui, None); } // read only: never replay a SET
+}
 
-    let state = match &reply.observed {
+unsafe fn visible(ui: &Controls) -> Option<u64> {
+    (!ui.destroyed.get() && gtk_widget_get_mapped(ui.popover) != 0).then(|| ui.visit.get())
+}
+
+unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, error: Option<&std::io::Error>) {
+    let state = match observed {
         Ok(current) => match (current.enabled, current.running) {
             (true, true) => OnRunning,
             (true, false) => OnStopped,
@@ -95,46 +160,70 @@ unsafe extern "C" fn finish(_: Pointer, task: Pointer, data: Pointer) {
         Err(_) => ReadFailure,
     };
     let state = caption(state);
-    let failed_message = reply.change_error.as_ref().map(|_| {
+    let failed_message = error.map(|_| {
         cstring(&format!("{}\n{}", state.to_string_lossy(), caption(WriteFailure).to_string_lossy()))
     });
-    let diagnostic = reply.change_error.as_ref().or(reply.observed.as_ref().err())
+    let diagnostic = error.or(observed.as_ref().err())
         .map(|error| cstring(&error.to_string()));
-    ui.panel.settled(reply.observed.as_ref().ok().map(|s| s.enabled),
-        failed_message.as_deref().unwrap_or(state), diagnostic.as_deref());
-    ui.busy.set(false);
+    ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
+        failed_message.as_deref().unwrap_or(state), diagnostic.as_deref()));
 }
 
-unsafe fn submit(ui: &Controls, request: Request) {
-    if ui.destroyed.get() || ui.busy.replace(true) { return; }
-    let message = match &request {
-        Request::Read => Checking,
-        Request::Set { enabled, .. } => {
+unsafe fn submit(ui: Rc<Controls>, enabled: Option<bool>) {
+    if !ui.status.begin(visible(&ui)) { return; }
+    let (message, request) = match enabled {
+        None => (Checking, Request::Read),
+        Some(enabled) => {
             *CHANGES.lock().unwrap_or_else(|poison| poison.into_inner()) += 1;
-            if *enabled { Starting } else { Stopping }
+            (if enabled { Starting } else { Stopping },
+                Request::Set { enabled, profile: ui.profile.clone() })
         }
     };
-    ui.panel.pending(caption(message));
-    // Only the completion, never the worker, receives this reference.
-    let state = ptr::from_ref(ui);
-    Rc::increment_strong_count(state);
-    let task = g_task_new(ptr::null_mut(), ptr::null_mut(), finish, state.cast_mut().cast());
+    ui.with_panel(|panel| panel.pending(caption(message)));
+    if enabled.is_some() && visible(&ui).is_some_and(|v| v != ui.status.origin.get()) {
+        // If pending() reentered a different visit, its final Starting/Stopping
+        // label must not overwrite the new visit's Checking state.
+        ui.with_panel(|panel| panel.pending(caption(Checking)));
+    }
+    // The launching signal owns a strong lease across pending(), which can
+    // reenter. An admitted SET must finish even if its menu was just closed.
+    let task = g_task_new(ptr::null_mut(), ptr::null_mut(), finish, Rc::into_raw(ui).cast_mut().cast());
     g_task_set_task_data(task, Box::into_raw(Box::new(request)).cast(), Some(free_box::<Request>));
     g_task_run_in_thread(task, work);
     g_object_unref(task);
 }
 
-unsafe extern "C" fn read(_: Widget, data: Pointer) {
-    submit(&*data.cast::<Controls>(), Request::Read);
+unsafe fn lease(data: Pointer) -> Rc<Controls> {
+    let ui = data.cast::<Controls>();
+    Rc::increment_strong_count(ui);
+    Rc::from_raw(ui)
 }
-unsafe extern "C" fn toggle(_: Widget, data: Pointer) {
-    let ui = &*data.cast::<Controls>();
-    if !ui.busy.get() {
-        submit(ui, Request::Set {
-            enabled: ui.panel.active(), profile: ui.profile.clone(),
-        });
+
+unsafe extern "C" fn mapped(_: Widget, data: Pointer) {
+    let ui = lease(data);
+    if let Some(visit) = visible(&ui) {
+        let origin = ui.status.origin.get();
+        if origin == 0 { submit(ui, None); }
+        else if origin != visit { ui.with_panel(|panel| panel.pending(caption(Checking))); }
     }
 }
+unsafe extern "C" fn read(_: Widget, data: Pointer) {
+    submit(lease(data), None);
+}
+unsafe extern "C" fn toggle(_: Widget, data: Pointer) {
+    let ui = lease(data);
+    if ui.status.origin.get() == 0 && visible(&ui).is_some() {
+        let enabled = ui.panel.active();
+        submit(ui, Some(enabled));
+    }
+}
+// One physical edge per departure. GtkPopover::closed and GtkWidget::hide
+// are companion notifications and must not retire a subsequent mapped visit.
+unsafe extern "C" fn end_visit(_: Widget, data: Pointer) {
+    let ui = &*data.cast::<Controls>();
+    ui.visit.set(ui.visit.get().checked_add(1).expect("exhausted settings visits"));
+}
+
 unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
     (&*data.cast::<Controls>()).destroyed.set(true);
 }
@@ -144,11 +233,13 @@ pub(super) unsafe fn button(root: Widget, profile: &Path) -> Widget {
         caption(BackgroundService), caption(Retry), Some(super::storage_ui::action(root, profile)));
     let (check, retry) = (menu.controls.toggle(), menu.controls.retry());
     let ui = Rc::into_raw(Rc::new(Controls {
-        profile: profile.to_owned(), panel: menu.controls, busy: Cell::new(false), destroyed: Cell::new(false),
+        profile: profile.to_owned(), panel: menu.controls, popover: menu.popover,
+        visit: Cell::new(1), status: StatusWork::default(), destroyed: Cell::new(false),
     })).cast_mut().cast();
     g_object_set_data_full(menu.popover, c"mail-service-controls".as_ptr(), ui, Some(drop_controls));
     connect(menu.popover, c"destroy", destroyed as *const (), ui);
-    connect(menu.popover, c"show", read as *const (), ui);
+    connect(menu.popover, c"unmap", end_visit as *const (), ui);
+    connect(menu.popover, c"map", mapped as *const (), ui);
     connect(check, c"toggled", toggle as *const (), ui);
     connect(retry, c"clicked", read as *const (), ui);
     menu.button
