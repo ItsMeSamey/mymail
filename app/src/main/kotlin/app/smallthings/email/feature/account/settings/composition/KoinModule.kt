@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.activity.setup
 
-import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountSetupCompositionLauncher
 import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
@@ -23,7 +23,7 @@ val setUpModule = module {
         )
     }
 
-    single<FeatureLauncherExternalContract.AccountSetupCompositionLauncher> {
-        DefaultAccountSetupCompositionLauncher()
+    single {
+        AccountSetupCompositionLauncher(AccountSetupComposition.Companion::actionEditCompositionSettings)
     }
 }

@@ -9,6 +9,9 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
 import app.smallthings.email.feature.account.settings.api.AccountSettingsNavigation
 import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute
+import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute.CompositionSettings
+import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute.GeneralSettings
+import app.smallthings.email.feature.account.settings.api.AccountSettingsRoute.ManageIdentities
 import app.smallthings.email.feature.account.settings.impl.ui.general.GeneralSettingsScreen
 import app.smallthings.email.feature.account.settings.impl.ui.readingMail.ReadingMailSettingsScreen
 import app.smallthings.email.feature.account.settings.impl.ui.search.SearchSettingsScreen
@@ -21,7 +24,7 @@ internal class DefaultAccountSettingsNavigation(
         onBack: () -> Unit,
         onFinish: (AccountSettingsRoute) -> Unit,
     ) {
-        navGraphBuilder.register(AccountSettingsRoute.GeneralSettings.BASE_PATH, listOf("accountId")) { scope ->
+        navGraphBuilder.register(GeneralSettings.BASE_PATH, listOf("accountId")) { scope ->
             GeneralSettingsScreen(
                 context = scope.context,
                 lifecycleOwner = scope.lifecycleOwner,
@@ -40,10 +43,11 @@ internal class DefaultAccountSettingsNavigation(
                 onBack = onBack,
             )
         }
-        navGraphBuilder.registerOverviewAlias(AccountSettingsRoute.SyncAndNotificationSettings.BASE_PATH, onFinish)
-        navGraphBuilder.registerOverviewAlias(AccountSettingsRoute.FetchingMailSettings.BASE_PATH, onFinish)
-        navGraphBuilder.registerOverviewAlias(AccountSettingsRoute.SendingMailSettings.BASE_PATH, onFinish)
-        navGraphBuilder.registerOverviewAlias(AccountSettingsRoute.AdvancedFetchingMailSettings.BASE_PATH, onFinish)
+        val overview = ::GeneralSettings
+        navGraphBuilder.registerCommand(AccountSettingsRoute.SyncAndNotificationSettings.BASE_PATH, onFinish, overview)
+        navGraphBuilder.registerCommand(AccountSettingsRoute.FetchingMailSettings.BASE_PATH, onFinish, overview)
+        navGraphBuilder.registerCommand(AccountSettingsRoute.SendingMailSettings.BASE_PATH, onFinish, overview)
+        navGraphBuilder.registerCommand(AccountSettingsRoute.AdvancedFetchingMailSettings.BASE_PATH, onFinish, overview)
         navGraphBuilder.register(AccountSettingsRoute.SearchSettings.BASE_PATH, listOf("accountId")) { scope ->
             SearchSettingsScreen(
                 context = scope.context,
@@ -53,22 +57,17 @@ internal class DefaultAccountSettingsNavigation(
                 onBack = onBack,
             )
         }
-        navGraphBuilder.register(AccountSettingsRoute.CompositionSettings.BASE_PATH, listOf("accountId")) { scope ->
-            val accountId = requireNotNull(scope.arguments.getString("accountId"))
-            View(scope.context).also { it.post { onFinish(AccountSettingsRoute.CompositionSettings(accountId)) } }
-        }
-        navGraphBuilder.register(AccountSettingsRoute.ManageIdentities.BASE_PATH, listOf("accountId")) { scope ->
-            val accountId = requireNotNull(scope.arguments.getString("accountId"))
-            View(scope.context).also { it.post { onFinish(AccountSettingsRoute.ManageIdentities(accountId)) } }
-        }
+        navGraphBuilder.registerCommand(CompositionSettings.BASE_PATH, onFinish, ::CompositionSettings)
+        navGraphBuilder.registerCommand(ManageIdentities.BASE_PATH, onFinish, ::ManageIdentities)
     }
 
-    private fun NativeRouteRegistry.registerOverviewAlias(
+    private fun NativeRouteRegistry.registerCommand(
         basePath: String,
         onFinish: (AccountSettingsRoute) -> Unit,
+        destination: (String) -> AccountSettingsRoute,
     ) {
         register(basePath, listOf("accountId")) { scope ->
-            val route = AccountSettingsRoute.GeneralSettings(requireNotNull(scope.arguments.getString("accountId")))
+            val route = destination(requireNotNull(scope.arguments.getString("accountId")))
             val view = View(scope.context)
             scope.lifecycleOwner.lifecycle.addObserver(object : LifecycleEventObserver {
                 private var forwarded = false

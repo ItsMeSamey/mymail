@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.activity
 
-import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherExternalContract.AccountManageIdentitiesLauncher
 import app.smallthings.email.feature.mcp.api.McpAppNavigation
 import app.smallthings.email.legacy.ui.messageview.AttachmentLoadingController
 import app.smallthings.email.legacy.ui.messageview.DefaultAttachmentLoadingController
@@ -29,7 +29,7 @@ val activityModule = module {
     factory<AttachmentLoadingController> {
         DefaultAttachmentLoadingController(messagingController = get())
     }
-    single<FeatureLauncherExternalContract.AccountManageIdentitiesLauncher> {
-        DefaultAccountManageIdentitiesLauncher()
+    single {
+        AccountManageIdentitiesLauncher(ManageIdentities.Companion::start)
     }
 }

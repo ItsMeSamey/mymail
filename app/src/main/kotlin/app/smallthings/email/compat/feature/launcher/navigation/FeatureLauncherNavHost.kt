@@ -42,6 +42,7 @@ fun FeatureLauncherNavHost(
     }
     koin.get<AccountEditNavigation>().registerRoutes(routes, back) { activity.finish() }
     koin.get<AccountSettingsNavigation>().registerRoutes(routes, back) { route ->
+        if (activity.isFinishing) return@registerRoutes
         when (route) {
             is AccountSettingsRoute.CompositionSettings -> {
                 koin.get<AccountSetupCompositionLauncher>().launch(activity, route.accountId)
