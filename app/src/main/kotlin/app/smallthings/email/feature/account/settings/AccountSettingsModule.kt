@@ -40,9 +40,6 @@ import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.Sendin
 import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsBuilder
 import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsOptionsMapper
 import app.smallthings.email.feature.account.settings.impl.ui.sendingMail.SendingMailSettingsViewModel
-import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsBuilder
-import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsContract
-import app.smallthings.email.feature.account.settings.impl.ui.syncAndNotifications.SyncAndNotificationSettingsViewModel
 import org.koin.core.error.InstanceCreationException
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -185,18 +182,6 @@ val featureAccountSettingsModule = module {
 
     factory<SearchSettingsContract.SettingsBuilder> {
         SearchSettingBuilder(
-            resources = get<StringsResourceManager>(),
-        )
-    }
-
-    viewModel { params ->
-        SyncAndNotificationSettingsViewModel(
-            accountId = params.get(),
-        )
-    }
-
-    factory<SyncAndNotificationSettingsContract.SettingsBuilder> {
-        SyncAndNotificationSettingsBuilder(
             resources = get<StringsResourceManager>(),
         )
     }
