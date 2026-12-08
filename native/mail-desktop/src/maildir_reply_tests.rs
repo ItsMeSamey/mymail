@@ -238,7 +238,7 @@ fn v7_unchanged_reply_does_not_gain_thread_authority_by_upgrading() {
     fs::write(dir.join("old"),&wire).unwrap();
     refresh(&profile,1,0,0);
     // Reproduce an actual old row: the original header was not saved with it.
-    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
     sync::run_automatic(&profile).unwrap();
     {
         let old = crate::sync::sqlite::Db::open_readonly(&profile).unwrap();
@@ -267,7 +267,7 @@ fn incompatible_v7_mirror_is_not_adopted_based_only_on_its_version() {
     refresh(&profile,1,0,0);
     // A retained private desktop build used the same version number, but
     // owned a CID quota and a different repair table. Never drop those settings.
-    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         CREATE TABLE maildir_cid_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),limit_bytes INTEGER NOT NULL CHECK(limit_bytes IN (0,1048576,4194304,16777216,33554432)),revision INTEGER NOT NULL CHECK(revision>=0));
         INSERT INTO maildir_cid_settings VALUES(1,1048576,3); PRAGMA user_version=7; COMMIT");
