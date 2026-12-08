@@ -1,6 +1,7 @@
 //! User-initiated Maildir configuration and one-shot refresh.
-use super::{gtk::*, Window};
+use super::{captions::{caption, catalogs}, gtk::*, PaneLabel, Window};
 use crate::{linux_platform::worker, sync};
+use smallthingz_native_ui::common_action::CommonAction;
 use std::{
     cell::Cell,
     ffi::{c_char, c_void, CStr, OsStr},
@@ -58,7 +59,7 @@ impl Controls {
                 c"folder-open-symbolic",
                 c"Choose a local Maildir folder",
             ),
-            refresh: action(bar, c"view-refresh-symbolic", c"Refresh mail"),
+            refresh: action(bar, c"view-refresh-symbolic", caption(PaneLabel::SyncNow)),
             dialog: Cell::new(ptr::null_mut()),
             busy: Cell::new(false),
             pending_disable: Cell::new(0),
@@ -149,7 +150,7 @@ unsafe extern "C" fn choose(_: Widget, data: *mut c_void) {
         a.root,
         2,
         c"Choose folder".as_ptr(),
-        c"Cancel".as_ptr(),
+        cstring(CommonAction::Cancel.label(catalogs())).as_ptr(),
     );
     a.dialog.set(d);
     gtk_native_dialog_set_modal(d, 1);
@@ -218,11 +219,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
         match &done.result {
             Ok(outcome) => {
                 let more = matches!(outcome, sync::Outcome::MoreAvailable { .. });
-                let label = if more {
-                    c"Continue mail refresh"
-                } else {
-                    c"Refresh mail"
-                };
+                let label = caption(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
                 accessible_name(s.account.refresh, label);
                 gtk_widget_set_tooltip_text(s.account.refresh, label.as_ptr());
                 if matches!(outcome, sync::Outcome::NotConfigured) {
@@ -234,7 +231,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                         focus.restore(s, s.account.refresh);
                     }
                     if more {
-                        status(s, "More mail is available. Select Refresh to continue.");
+                        status(s, PaneLabel::MoreAvailable.label(catalogs()));
                     }
                 }
             }

@@ -185,18 +185,19 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
     let [compose, drafts] = labels.draft_menu();
     ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
     ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
-    for (parent, item, position, text, mnemonic) in [
-        (GetMenu(window), 1, 1, labels.pane(PaneLabel::Settings), 's'),
-        (menu, STORAGE as u32, 0, labels.storage_title(), 't'),
+    use super::locale::menu_caption;
+    for (parent, item, position, text) in [
+        (mail, REFRESH as u32, 0, labels.refresh_menu()),
+        (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
+        (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
         (
             menu,
             SERVICE as u32,
             0,
-            labels.pane(PaneLabel::BackgroundService),
-            'b',
+            menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
         ),
     ] {
-        let mut text = wide(&super::locale::menu_caption(text, mnemonic));
+        let mut text = wide(&text);
         let spec = MenuItem {
             size: std::mem::size_of::<MenuItem>() as u32,
             mask: 0x40,
@@ -223,7 +224,7 @@ unsafe fn menus(root: Hwnd, labels: &Catalogs) -> Result<(isize, isize), String>
                 (LOCAL_DRAFTS, &drafts),
                 (0, ""),
                 (CHOOSE, OPEN_MAILBOX),
-                (REFRESH, "&Refresh mailbox"),
+                (REFRESH, &labels.refresh_menu()),
                 (0, ""),
                 (NEWER, "&Newer messages"),
                 (OLDER, "&Older messages"),

@@ -1,5 +1,5 @@
 //! Owned modal dialogs for local, unsent drafts. Call outside the main View borrow.
-use super::{api::*, locale, theme::Theme};
+use super::{api::*, locale::{self, mnemonic}, theme::Theme};
 use crate::draft::{DraftSession, DraftSummary, Drafts, Field, SaveKind};
 use smallthingz_native_ui::{composer::RecipientEvent, mail::draft_labels::DraftLabel as L};
 use std::{
@@ -60,16 +60,6 @@ impl Labels {
 
     unsafe fn prompt(&self, w: Hwnd, message: L, title: L, flags: u32) -> i32 {
         MessageBoxW(w, wide(self.get(message)).as_ptr(), wide(self.get(title)).as_ptr(), flags)
-    }
-}
-
-// Preserve one distinct access key per control, also in non-Latin scripts.
-// Never interpret a literal ampersand from the translation as a second key.
-fn mnemonic(value: &str, shortcut: char) -> String {
-    if value.chars().any(|c| c.eq_ignore_ascii_case(&shortcut)) {
-        locale::menu_caption(value, shortcut)
-    } else {
-        format!("{} (&{})", value.replace('&', "&&"), shortcut.to_ascii_uppercase())
     }
 }
 

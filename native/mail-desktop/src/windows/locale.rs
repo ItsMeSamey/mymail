@@ -121,8 +121,22 @@ impl Catalogs {
         ]
     }
 
+    pub(super) fn refresh_menu(&self) -> String {
+        mnemonic(self.pane(PaneLabel::SyncNow), 'r')
+    }
+
     pub(super) fn pane(&self, label: PaneLabel) -> &'static str {
         self.pane[label.index()]
+    }
+}
+
+// Preserve one distinct access key per control, also in non-Latin scripts.
+// Never interpret a literal ampersand from the translation as a second key.
+pub(super) fn mnemonic(value: &str, shortcut: char) -> String {
+    if value.chars().any(|c| c.eq_ignore_ascii_case(&shortcut)) {
+        menu_caption(value, shortcut)
+    } else {
+        format!("{} (&{})", value.replace('&', "&&"), shortcut.to_ascii_uppercase())
     }
 }
 
@@ -193,6 +207,13 @@ mod tests {
         assert_eq!(resolve(&["zh-Hant-HK"]).pane(Folders), "信件匣");
         assert_eq!(resolve(&["zh-Hans-TW"]).pane(Folders), "文件夹");
         assert_eq!(resolve(&["sr-Latn-RS", "fr-FR"]).pane(Folders), "Dossiers");
+    }
+
+    #[test]
+    fn refresh_command_keeps_its_access_key_when_the_display_language_changes() {
+        assert_eq!(resolve(&["en-US"]).refresh_menu(), "Check mail (&R)");
+        assert_eq!(resolve(&["es-ES"]).refresh_menu(), "Comp&robar correo");
+        assert_eq!(resolve(&["zz"]).refresh_menu(), "Check mail (&R)");
     }
 
     #[test]
