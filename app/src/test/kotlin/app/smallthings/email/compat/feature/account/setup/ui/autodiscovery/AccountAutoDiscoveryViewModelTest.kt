@@ -1,6 +1,8 @@
 package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
 
+import app.smallthings.email.compat.autodiscovery.api.AuthenticationType
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
+import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.feature.account.common.data.InMemoryAccountStateRepository
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
@@ -216,6 +218,36 @@ class AccountAutoDiscoveryViewModelTest {
             event = Event.EmailAddressChanged("new@example.test"),
             expectedState = State(emailAddress = StringInputField(value = "new@example.test")),
         )
+    }
+
+    @Test
+    fun `OAuth discovery owns Next visibility until the address changes`() = runMviTest {
+        val defaults = AutoDiscoverySettingsFixture.settings
+        val incoming = defaults.incomingServerSettings as ImapServerSettings
+        val oauth = FakeAccountOAuthViewModel()
+        val address = "setup@example.test"
+        val subject = AccountAutoDiscoveryViewModel(
+            validator = FakeAccountAutoDiscoveryValidator(),
+            getAutoDiscovery = {
+                defaults.copy(incomingServerSettings = incoming.copy(authenticationTypes = listOf(AuthenticationType.OAuth2)))
+            },
+            oAuthViewModel = oauth,
+            accountStateRepository = InMemoryAccountStateRepository(),
+            initialState = State(emailAddress = StringInputField(value = address)),
+        )
+
+        subject.event(Event.OnNextClicked)
+        advanceUntilIdle()
+        val waiting = subject.state.value
+        assertThat(waiting.configStep).isEqualTo(ConfigStep.OAUTH)
+        assertThat(waiting.isNextButtonVisible).isEqualTo(false)
+        assertThat(oauth.state.value.emailAddress).isEqualTo(address)
+        subject.event(Event.OnNextClicked)
+        assertThat(subject.state.value).isEqualTo(waiting)
+
+        subject.event(Event.EmailAddressChanged("another@example.test"))
+        assertThat(subject.state.value.configStep).isEqualTo(ConfigStep.EMAIL_ADDRESS)
+        assertThat(subject.state.value.isNextButtonVisible).isEqualTo(true)
     }
 
     @Test

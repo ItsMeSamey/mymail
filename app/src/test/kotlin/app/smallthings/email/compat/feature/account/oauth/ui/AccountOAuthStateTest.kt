@@ -1,6 +1,5 @@
 package app.smallthings.email.compat.feature.account.oauth.ui
 
-import app.smallthings.email.compat.feature.account.common.ui.WizardNavigationBarState
 import app.smallthings.email.compat.feature.account.oauth.ui.AccountOAuthContract.State
 import assertk.all
 import assertk.assertThat
@@ -17,11 +16,9 @@ class AccountOAuthStateTest {
         assertThat(state).all {
             prop(State::hostname).isEqualTo("")
             prop(State::emailAddress).isEqualTo("")
-            prop(State::wizardNavigationBarState).isEqualTo(
-                WizardNavigationBarState(
-                    isNextEnabled = false,
-                ),
-            )
+            prop(State::perAccountPresetKey).isEqualTo("")
+            prop(State::customOauthClientId).isEqualTo(null)
+            prop(State::customOauthRedirectUri).isEqualTo(null)
             prop(State::isGoogleSignIn).isEqualTo(false)
             prop(State::error).isEqualTo(null)
             prop(State::isLoading).isEqualTo(false)

@@ -2,7 +2,6 @@ package app.smallthings.email.compat.feature.account.oauth.ui
 
 import android.content.Intent
 import app.smallthings.email.compat.feature.account.common.domain.entity.AuthorizationState
-import app.smallthings.email.compat.feature.account.common.ui.WizardNavigationBarState
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 
 interface AccountOAuthContract {
@@ -16,9 +15,6 @@ interface AccountOAuthContract {
     data class State(
         val hostname: String = "",
         val emailAddress: String = "",
-        val wizardNavigationBarState: WizardNavigationBarState = WizardNavigationBarState(
-            isNextEnabled = false,
-        ),
         val isGoogleSignIn: Boolean = false,
         val error: Error? = null,
         val isLoading: Boolean = false,
