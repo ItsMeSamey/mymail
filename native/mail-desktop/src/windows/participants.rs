@@ -55,7 +55,7 @@ impl SenderMenu {
         if menu == 0 { return None; }
         let [compose, address, name] = self.captions;
         let append = |id, text: String| AppendMenuW(menu, 0, id as usize, wide(&text).as_ptr()) != 0;
-        let ready = append(COMPOSE, locale::menu_caption(compose, 'c'))
+        let ready = append(COMPOSE, locale::mnemonic(compose, 'c'))
             && append(ADDRESS, locale::mnemonic(address, 'e'))
             && (self.name.is_none() || append(NAME_ADDRESS, locale::mnemonic(name, 'n')));
         let flags = 0x100 | 0x02 | if self.rtl { 0x8000 | 0x08 } else { 0 }; // RETURNCMD | RIGHTBUTTON

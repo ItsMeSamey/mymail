@@ -9,7 +9,7 @@ mod stock {
 pub(crate) enum StockLabel {
     CopyAddress, CopyNameAndAddress, MessageTo, UnknownRecipient,
     Inbox, Outbox, EmptyFolders, EmptyMessages, ReplyHeader, ReplyHeaderWithDate,
-    ComposeTitle, ReplyTitle,
+    ComposeTitle, ReplyTitle, ComposeMessageTo,
 }
 
 impl StockLabel {
@@ -126,6 +126,16 @@ mod tests {
         assert_eq!(DraftLabel::Compose.label(ids), "Создать");
         assert_eq!((ComposeTitle.label(ids), ReplyTitle.label(ids)), ("Новое", "Ответ"));
         assert_eq!((ComposeTitle.label(&[]), ReplyTitle.label(&[])), ("Compose", "Reply"));
+    }
+
+    #[test]
+    fn participant_compose_action_falls_back_per_key_not_per_editor_title() {
+        use super::StockLabel::{ComposeMessageTo, ComposeTitle};
+        let ids = &["hr", "fr"];
+        assert_eq!(ComposeTitle.label(ids), "Sastavi"); // Croatian supplies the editor title only.
+        assert_eq!(ComposeMessageTo.label(ids), "Rédiger un courriel pour");
+        assert_eq!(ComposeMessageTo.label(&["hr"]), "Compose message to");
+        assert_eq!(ComposeMessageTo.label(&["en", "fr"]), "Compose message to");
     }
 
     #[test]

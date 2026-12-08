@@ -1,7 +1,7 @@
 //! The actionable sender card retains the original name and mailbox labels. Keep each native
 //! menu item bound to the exact reader offer; never derive a route from its label.
 use super::super::{captions::catalogs, drafts, gtk::*, Window};
-use crate::{catalog::sender_copy_label, draft::DraftSession, reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
+use crate::{catalog::{sender_copy_label, StockLabel}, draft::DraftSession, reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
 use std::{cell::{Cell, RefCell}, ffi::{c_char, CStr}, ptr};
 
 unsafe extern "C" {
@@ -181,7 +181,8 @@ impl SenderMenu {
         if self.generation.get() != generation { return; }
         let Some(named) = self.offer.borrow().as_ref().map(|o| o.name.is_some()) else { return };
         let copy = |action| self.item(&cstring(sender_copy_label(action, catalogs())), c"edit-copy-symbolic", window);
-        let staged = MenuItems([self.item(drafts::compose_caption(), drafts::COMPOSE_ICON, window),
+        let compose_to = cstring(StockLabel::ComposeMessageTo.label(catalogs()));
+        let staged = MenuItems([self.item(&compose_to, drafts::COMPOSE_ICON, window),
             copy(SenderCopy::Address), if named { copy(SenderCopy::NameAndAddress) } else { ptr::null_mut() }]);
         for &item in staged.0.iter().filter(|item| !item.is_null()) {
             if self.generation.get() != generation { return; }

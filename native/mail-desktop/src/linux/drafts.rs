@@ -121,7 +121,7 @@ fn mnemonic(key: L, shortcut: char, more: bool) -> CString {
 }
 
 pub(super) const COMPOSE_ICON: &CStr = c"mail-message-new-symbolic";
-pub(super) fn compose_caption() -> &'static CStr { label(L::Compose) }
+fn compose_caption() -> &'static CStr { label(L::Compose) }
 
 pub(super) struct Controls {
     root: Widget,
@@ -1540,6 +1540,7 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
         fn gtk_menu_shell_get_selected_item(menu: Widget) -> Widget;
         fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, hide: i32);
         fn gtk_menu_item_activate(item: Widget);
+        fn gtk_menu_item_get_label(item: Widget) -> *const c_char;
         fn gtk_image_menu_item_get_image(item: Widget) -> Widget;
         fn atk_object_get_name(object: Widget) -> *const c_char;
         fn g_object_ref(object: Widget) -> Widget;
@@ -1566,7 +1567,10 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
             gtk_menu_shell_select_first(menu, 1);
             let item = gtk_menu_shell_get_selected_item(menu);
             assert!(!item.is_null());
-            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(item))), compose_caption());
+            let caption = crate::catalog::StockLabel::ComposeMessageTo.label(catalogs()).as_bytes();
+            assert_eq!(CStr::from_ptr(gtk_menu_item_get_label(item)).to_bytes(), caption);
+            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(item))).to_bytes(), caption);
+            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(window.drafts.compose))), compose_caption());
             assert_ne!(gtk_widget_get_mapped(gtk_image_menu_item_get_image(item)), 0);
             item
         };

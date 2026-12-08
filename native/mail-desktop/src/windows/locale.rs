@@ -18,8 +18,8 @@ pub(super) struct Catalogs {
     pub(super) folder_names: crate::catalog::FolderNames,
     pub(super) empty: crate::catalog::EmptyLabels,
     storage: &'static str,
-    pub(super) compose: &'static str,
-    pub(super) sender_copy: [&'static str; 2],
+    compose: &'static str,
+    pub(super) sender_actions: [&'static str; 3],
     drafts: &'static str,
     pub(super) no_subject: &'static str,
     pub(super) message_to: &'static str,
@@ -100,6 +100,7 @@ impl Catalogs {
     }
 
     pub(super) fn resolve(ids: &[&str]) -> Self {
+        use crate::reader_envelope::SenderCopy;
         use smallthingz_native_ui::mail::{draft_labels::DraftLabel, storage_labels::StorageLabel};
         Self {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
@@ -107,8 +108,11 @@ impl Catalogs {
             empty: crate::catalog::EmptyLabels::from_ids(ids),
             storage: StorageLabel::Title.label(ids),
             compose: DraftLabel::Compose.label(ids),
-            sender_copy: [crate::reader_envelope::SenderCopy::Address, crate::reader_envelope::SenderCopy::NameAndAddress]
-                .map(|action| crate::catalog::sender_copy_label(action, ids)),
+            sender_actions: [
+                crate::catalog::StockLabel::ComposeMessageTo.label(ids),
+                crate::catalog::sender_copy_label(SenderCopy::Address, ids),
+                crate::catalog::sender_copy_label(SenderCopy::NameAndAddress, ids),
+            ],
             drafts: DraftLabel::LocalDrafts.label(ids),
             no_subject: DraftLabel::NoSubject.label(ids),
             message_to: crate::catalog::StockLabel::MessageTo.label(ids),

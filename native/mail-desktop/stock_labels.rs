@@ -3,13 +3,13 @@ use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 // Order is shared with catalog::StockLabel.
-const KEYS: [&str; 12] = [
+const KEYS: [&str; 13] = [
     "action_copy_email_address", "action_copy_name_and_email_address",
     "message_to_label", "unknown_recipient",
     "special_mailbox_name_inbox", "special_mailbox_name_outbox",
     "folder_list_empty", "message_list_empty",
     "message_compose_reply_header_fmt", "message_compose_reply_header_fmt_with_date",
-    "compose_title_compose", "compose_title_reply",
+    "compose_title_compose", "compose_title_reply", "action_compose_message_to",
 ];
 
 fn catalog_directory() -> PathBuf {

@@ -1120,9 +1120,8 @@ impl View {
         match m {
             0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
                 let key = self.sender_card_key()?;
-                let [address, name] = self.labels.sender_copy;
                 self.modal = participants::SenderMenu::new(key, self.app.sender_offer(key)?,
-                    [self.labels.compose, address, name], self.sender, l, self.rtl).map(Modal::SenderMenu);
+                    self.labels.sender_actions, self.sender, l, self.rtl).map(Modal::SenderMenu);
             }
             REPLY_PRESS if l == self.reply => self.reply_press = self.header_key(),
             WM_SIZE => self.layout(),

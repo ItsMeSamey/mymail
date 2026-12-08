@@ -1605,15 +1605,23 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         check_title(ReplyTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(drafts.list().unwrap().len(), 2);
+        // The participant's action is not the Mail menu's Ctrl+N Compose.
+        window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(super::locale::Catalogs::resolve(&["fr"]));
+        let mut main_caption = [0u16; 128];
+        let count = GetMenuStringW(GetSubMenu(GetMenu(window.hwnd), 0), u32::from(super::view::NEW_DRAFT),
+            main_caption.as_mut_ptr(), main_caption.len() as i32, 0);
+        assert!(count > 0);
+        assert_eq!(String::from_utf16(&main_caption[..count as usize]).unwrap(), "&Rédiger…\tCtrl+N");
         // WM_CONTEXTMENU with (-1,-1) is the native Apps-key/Shift+F10 route.
         let sender = window.item(SENDER);
         SetFocus(sender);
         OBSERVE_SENDER_MENU.set(Some((window.hwnd, Some(0))));
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(sender, 0x007b, sender as usize, -1);
-        let labels = super::locale::Catalogs::current();
-        let captions = [super::locale::menu_caption(labels.compose, 'c'), super::locale::mnemonic(labels.sender_copy[0], 'e'),
-            super::locale::mnemonic(labels.sender_copy[1], 'n')];
+        let labels = super::locale::Catalogs::resolve(&["fr"]);
+        let [_, copy, copy_named] = labels.sender_actions;
+        let captions = ["Rédiger un &courriel pour".to_string(), super::locale::mnemonic(copy, 'e'),
+            super::locale::mnemonic(copy_named, 'n')];
         assert_eq!(SENDER_ITEMS.take().as_slice(), captions.as_slice());
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["sender@example.invalid","","","",""]);
@@ -1645,16 +1653,20 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
             let view = window.slot.view.borrow();
             assert_eq!(view.as_ref().unwrap().sender_copy(&old_menu, copy).as_deref(), Some(value));
         }
+        // Polish starts with N, already reserved for name+address. The
+        // participant's explicit C access key must not collide in either menu.
+        let polish = super::locale::Catalogs::resolve(&["pl"]).sender_actions;
         let bare = SenderMenu::new(old_menu.key, SenderOffer { address: "sender@example.invalid", name: None },
-            [labels.compose, labels.sender_copy[0], labels.sender_copy[1]], sender, -1, false).unwrap();
+            polish, sender, -1, false).unwrap();
         OBSERVE_SENDER_MENU.set(Some((window.hwnd, None)));
         assert!(bare.chosen(window.hwnd).is_none());
-        assert_eq!(SENDER_ITEMS.take().as_slice(), &captions[..2]);
+        assert_eq!(SENDER_ITEMS.take(), ["Nowa wiadomość do (&C)".to_owned(), super::locale::mnemonic(polish[1], 'e')]);
         assert_eq!(GetFocus(), sender);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         EnableWindow(sender, 0);
         assert!(window.slot.view.borrow().as_ref().unwrap().sender_copy(&old_menu, SenderCopy::Address).is_none());
         EnableWindow(sender, 1);
+        window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(super::locale::Catalogs::current());
         SetFocus(sender);
         DETAILS_KEY.set(DetailsKey::Tab);
         OBSERVE_DETAILS.set(window.hwnd);
