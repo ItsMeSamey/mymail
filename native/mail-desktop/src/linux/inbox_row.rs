@@ -11,7 +11,7 @@ pub(super) use cards::Cards;
 mod summary;
 mod date;
 mod status;
-pub(super) use status::compose_icon;
+pub(super) use status::{compose_icon, reader_arrow};
 #[cfg(test)]
 mod outgoing_tests;
 #[cfg(test)]

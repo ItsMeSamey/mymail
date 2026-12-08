@@ -17,7 +17,6 @@ const BACK: u16 = 104;
 const STATUS: u16 = 105;
 const SUBJECT: u16 = 106;
 pub(super) const SENDER: u16 = 107;
-pub(super) const REPLY_PRESS: u32 = 0x8068;
 pub(super) const REPLY: u16 = 0x7311;
 const HEADER_DATE: u16 = 0x7310;
 const SENDER_ADDRESS: u16 = 0x7312;
@@ -89,8 +88,7 @@ pub(super) struct View {
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
-    reply: Hwnd,
-    reply_press: Option<crate::reader_load::ReadRequest>,
+    reply: participants::activation::PublishedButton<crate::reader_navigation::ReaderVisit>,
     date: participants::date::Date,
     notice: Hwnd,
     show_notice: bool,
@@ -366,8 +364,7 @@ impl View {
         // SS_NOTIFY makes this read-only line hit-testable for the sender's
         // context menu without adding a button or another tab stop.
         let sender_address = control(root, "STATIC", "", SENDER_ADDRESS, 0x80 | 0x4000 | 0x200 | 0x100)?;
-        let reply = participants::activation::create(root, REPLY)?;
-        SetWindowTextW(reply, wide(labels.reply).as_ptr());
+        let reply = participants::activation::PublishedButton::new(root, REPLY, labels.reply)?;
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (mail, menu, preview_menu, date_menu) = menus(root, &labels)?;
@@ -404,7 +401,6 @@ impl View {
             sender,
             sender_address,
             reply,
-            reply_press: None,
             date,
             notice,
             show_notice: false,
@@ -486,7 +482,7 @@ impl View {
         SetWindowTextW(self.back_btn, wide(label(BackToList)).as_ptr());
         SetWindowTextW(self.compose, wide(self.labels.compose).as_ptr());
         self.folders.set_label(label(Folders));
-        SetWindowTextW(self.reply, wide(self.labels.reply).as_ptr());
+        SetWindowTextW(self.reply.hwnd(), wide(self.labels.reply).as_ptr());
         SetWindowTextW(self.feed, wide(label(Messages)).as_ptr());
         self.handles
             .set_labels(label(ResizeFolders), label(ResizeMessages));
@@ -685,6 +681,7 @@ impl View {
         }
         let previous_focus = GetFocus(); // before native placement can hide the focused HWND
         let was_offered = previous_focus != 0 && offered(previous_focus);
+        let was_reply = previous_focus == self.reply.hwnd();
         let bar_height = ((32. * self.scale_text * viewport.scale).ceil() as i32).max(28);
         let retry_height = if self.app.maildir_first_scan_pending() { bar_height.min(viewport.height / 3) } else { 0 };
         viewport.height -= retry_height;
@@ -860,8 +857,11 @@ impl View {
             height: reader.height - heading,
             ..reader
         };
-        let slot = if self.app.drawn_reply().is_some() { bar.min(rest.width).min(rest.height) } else { 0 };
-        place(self.reply, Area { x: if self.rtl { rest.x + rest.width - slot } else { rest.x },
+        let key = self.app.drawn_reply_visit();
+        let can_reply = self.reply.bind(self.root, REPLY, self.labels.reply, key)
+            .unwrap_or_else(|e| { self.error = Some(e); false });
+        let slot = if can_reply { bar.min(rest.width).min(rest.height) } else { 0 };
+        place(self.reply.hwnd(), Area { x: if self.rtl { rest.x + rest.width - slot } else { rest.x },
             y: rest.y, width: slot, height: slot }, false);
         let header = Area { x: rest.x + if self.rtl { 0 } else { slot }, width: rest.width - slot, ..rest };
         let lines = u8::from(self.show_sender || slot > 0) + u8::from(self.show_address);
@@ -887,11 +887,11 @@ impl View {
         // window. The same live chooser (or feed/editor) keeps its own focus.
         let transition = was_split != split;
         let folder_focus = previous_focus == hwnd || previous_focus == rail;
-        let reader_focus = [self.reader.hwnd(), self.sender, self.reply, self.subject,
+        let reader_focus = [self.reader.hwnd(), self.sender, self.reply.hwnd(), self.subject,
             self.sender_address, self.date.hwnd()].contains(&previous_focus);
         let pane_focus = transition && (self.handles.contains(previous_focus) ||
             previous_focus == self.back_btn || previous_focus == self.feed || reader_focus);
-        if was_offered && (pane_focus || folder_focus || previous_focus == self.compose)
+        if was_offered && (pane_focus || folder_focus || was_reply || previous_focus == self.compose)
             && !offered(previous_focus) && GetActiveWindow() == self.root
         {
             // Showing/hiding HWNDs can synchronously transfer focus. Honor a
@@ -930,7 +930,7 @@ impl View {
     pub(super) unsafe fn escape(&mut self, origin: Hwnd) -> bool {
         if !self.split { return self.back(); }
         if GetFocus() != origin || super::GetCapture() != 0 || GetWindowLongPtrW(origin, -16) as u32 & WS_VISIBLE == 0
-            || ![self.reader.hwnd(), self.sender, self.reply].contains(&origin) {
+            || ![self.reader.hwnd(), self.sender, self.reply.hwnd()].contains(&origin) {
             return false;
         }
         let Some(index) = self.app.open_reader_row() else { return false };
@@ -1008,14 +1008,13 @@ impl View {
             && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0).then_some(self.root)
     }
 
-    pub(super) unsafe fn reply_shortcut_target(&mut self) -> Option<(Hwnd, Hwnd)> {
-        let key = self.header_key()?;
-        let style = GetWindowLongPtrW(self.reply, -16) as u32;
-        if style & (WS_VISIBLE | WS_DISABLED) != WS_VISIBLE || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0
-            || self.painted_header != Some(Some(key))
-            || self.app.drawn_reply().is_none() { return None; }
-        self.reply_press = Some(key);
-        Some((self.root, self.reply))
+    pub(super) unsafe fn reply_shortcut_target(&self) -> Option<(Hwnd, Hwnd)> {
+        let visit = self.app.drawn_reply_visit()?;
+        let h = self.reply.hwnd();
+        if !offered(h) || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0
+            || self.painted_header != Some(self.header_key())
+            || !self.reply.accepts(h, Some(&visit)) { return None; }
+        Some((self.root, h))
     }
     pub(super) unsafe fn adjacent(&mut self, step: crate::reader_navigation::Step) -> bool {
         if usize::try_from(SendMessageW(self.feed, LB_GETCOUNT, 0, 0)) != Ok(self.app.messages.len()) { return false; }
@@ -1389,7 +1388,7 @@ impl View {
                 self.open_account,
                 self.subject,
                 self.sender,
-                self.reply,
+                self.reply.hwnd(),
                 self.date.hwnd(),
                 self.notice,
                 self.status,
@@ -1404,7 +1403,6 @@ impl View {
                 self.modal = participants::SenderMenu::new(key, self.app.sender_offer(key)?,
                     self.labels.sender_actions, self.sender, l, self.rtl).map(Modal::SenderMenu);
             }
-            REPLY_PRESS if l == self.reply => self.reply_press = self.header_key(),
             WM_SIZE => self.layout(),
             WM_DPICHANGED => {
                 if let Some(r) = (l as *const Rect).as_ref() {
@@ -1433,8 +1431,8 @@ impl View {
                 self.mail_status();
             }
             WM_COMMAND => match ((w & 0xffff) as u16, (w >> 16) as u16, l) {
-                (REPLY, 0, h) if h == self.reply => {
-                    if self.reply_press.take().is_some_and(|old| Some(old) != self.header_key()) { return Some(0); }
+                (REPLY, 0, h) if self.reply.accepts(h, self.app.drawn_reply_visit().as_ref()) && offered(h)
+                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
                     if let Some(seed) = self.app.drawn_reply().and_then(|drawn| {
                         self.app.reply_draft_with(drawn, |author, sent_ms| {
                             let date = sent_ms.and_then(super::quote_date::format);

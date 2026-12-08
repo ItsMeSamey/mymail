@@ -2618,7 +2618,60 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert!(view.sender_compose(&old_menu).is_none());
         assert!(view.sender_copy(&old_menu, SenderCopy::Address).is_none());
     }
+    // Use the same isolated LOCALAPPDATA for the real native editor.
+    unsafe { queued_reply_stays_with_the_button_that_advertised_it(); }
     println!("{PROOF}");
+}
+
+unsafe fn queued_reply_stays_with_the_button_that_advertised_it() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET header=CAST('From: a@example.invalid'||char(13,10) AS BLOB);
+        INSERT INTO message_parts SELECT 21,21,parent,mime_type,display_name,encoding,charset,data_location,
+            data,seq,CAST('From: b@example.invalid'||char(13,10) AS BLOB),content_id FROM message_parts WHERE id=20;
+        INSERT INTO messages VALUES(12,1,'Fixture subject',0,0,1699999980,21,NULL);");
+    let w = Window::new(App::open(&f.path()));
+    w.show_offscreen();
+    let width = (2200 * GetDpiForWindow(w.hwnd).max(96) / 96) as i32;
+    SetWindowPos(w.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE);
+    let id = super::view::REPLY;
+    let feed = w.item(FEED);
+    let select = |index, message| {
+        SendMessageW(feed, LB_SETCURSEL, index, 0);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        w.consume_open();
+        w.await_reader(|| w.visible(i32::from(id)) && w.slot.view.borrow().as_ref().unwrap()
+            .header_key().is_some_and(|key| key.id == message));
+        w.item(i32::from(id))
+    };
+    let a = select(0, 10);
+    assert_ne!(PostMessageW(w.hwnd, WM_COMMAND, usize::from(id), a), 0);
+    let b = select(1, 12); // same folder, subject and body; different genuine Reply
+    assert_ne!(a, b);
+    w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(super::locale::Catalogs::resolve(&["fr"]));
+    SendMessageW(w.hwnd, WM_SIZE, 0, 0);
+    assert_eq!(w.item(i32::from(id)), b); // same offer, same native keyboard/AT target
+
+    let mut stale = Msg::default();
+    assert_ne!(PeekMessageW(&mut stale, w.hwnd, WM_COMMAND, WM_COMMAND, 1), 0);
+    assert_eq!((stale.w_param, stale.l_param), (usize::from(id), a));
+    OBSERVE_REPLY.set(w.hwnd);
+    DispatchMessageW(&stale);
+    assert_eq!(OBSERVE_REPLY.replace(0), w.hwnd, "retired HWND opened a reply");
+    assert!(REPLY_FIELDS.take().is_none());
+    OBSERVE_REPLY.set(w.hwnd);
+    SendMessageW(w.hwnd, WM_COMMAND, usize::from(id), b); // live AT: no preceding key/mouse press
+    assert_eq!(REPLY_FIELDS.take().unwrap()[0].as_deref(), Some("b@example.invalid"));
+
+    // A WS_CHILD cannot be created without a parent. A later ordinary bind
+    // of the identical visit must recover, not cache that failed creation.
+    let mut control = super::participants::activation::PublishedButton::new(w.hwnd, 0x7330, "Fixture action").unwrap();
+    let placeholder = control.hwnd();
+    assert!(control.bind(0, 0x7330, "Fixture action", Some(1)).is_err());
+    assert!(!control.accepts(placeholder, Some(&1)));
+    assert!(control.bind(w.hwnd, 0x7330, "Fixture action", Some(1)).unwrap());
+    assert_ne!(control.hwnd(), placeholder);
+    assert!(control.accepts(control.hwnd(), Some(&1)));
 }
 
 #[test]

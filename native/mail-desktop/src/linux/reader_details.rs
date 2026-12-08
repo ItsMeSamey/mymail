@@ -1,4 +1,5 @@
 //! GTK disclosure for the selected reader. No envelope query or detail content on first paint.
+mod action;
 mod sender_menu;
 use sender_menu::SenderMenu;
 use super::{captions::caption, gtk::*, inbox_row, margins, Window};
@@ -10,8 +11,8 @@ use smallthingz_native_ui::mail::{
 use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
 
 unsafe extern "C" {
+    #[cfg(test)]
     fn gtk_widget_get_visible(w: Widget) -> i32;
-    fn gtk_box_reorder_child(parent: Widget, child: Widget, position: i32);
     fn gtk_label_get_layout(label: Widget) -> Widget;
     fn gtk_label_get_text(label: Widget) -> *const c_char;
     fn gtk_widget_get_allocated_width(widget: Widget) -> i32;
@@ -25,9 +26,8 @@ pub(super) struct Controls {
     sender_menu: SenderMenu,
     date: Widget,
     disclosure: DetailsPopover,
-    reply: Widget,
+    reply: action::Slot<crate::reader_navigation::ReaderVisit>,
     selection: Cell<Option<ReadRequest>>,
-    press: Cell<Option<ReadRequest>>,
 }
 
 impl Controls {
@@ -52,12 +52,7 @@ impl Controls {
         gtk_box_pack_start(root, sender_menu.slot, 1, 1, 0);
         gtk_box_pack_end(root, disclosure.button(), 0, 0, 0);
         gtk_box_pack_end(root, date, 0, 0, 0);
-        let reply = super::reply_button::new();
-        gtk_widget_show_all(reply);
-        gtk_widget_set_no_show_all(reply, 1);
-        gtk_widget_set_visible(reply, 0);
-        gtk_box_pack_start(root, reply, 0, 0, 0);
-        gtk_box_reorder_child(root, reply, 0);
+        let reply = action::Slot::new(super::reply_button::new, activate_reply as *const (), 0);
         gtk_widget_show_all(root);
         gtk_widget_set_no_show_all(address, 1);
         gtk_widget_set_visible(address, 0);
@@ -65,13 +60,12 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None), press: Cell::new(None) }
+        Self { root, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
         self.sender_menu.connect(state);
-        connect(self.reply, c"pressed", press_reply as *const (), state);
-        connect(self.reply, c"clicked", activate_reply as *const (), state);
+        self.reply.connect(state);
         connect(self.root, c"size-allocate", allocate as *const (), state);
         connect(self.disclosure.popover(), c"show", expand as *const (), state);
     }
@@ -82,12 +76,11 @@ impl Controls {
     }
 
     pub(super) unsafe fn reply_from_keyboard(&self, window: &Window) -> bool {
-        gtk_widget_get_mapped(self.reply) != 0 && gtk_widget_is_sensitive(self.reply) != 0
-            && open_reply(window)
+        open_reply(window, self.reply.widget())
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
-        gtk_widget_set_visible(self.reply, i32::from(app.drawn_reply().is_some()));
+        self.bind_reply(app);
         let key = app.reader_header_key();
         if self.selection.replace(key) == key { return; }
         self.dismiss();
@@ -107,6 +100,17 @@ impl Controls {
         gtk_widget_set_visible(self.root, i32::from(row.is_some()));
     }
 
+    fn fallback(&self, app: &App) -> Widget {
+        if app.reader_header_key().is_some() { self.disclosure.button() } else { ptr::null_mut() }
+    }
+
+    unsafe fn bind_reply(&self, app: &App) {
+        self.reply.bind(self.root, self.fallback(app), app.drawn_reply_visit());
+    }
+
+    #[cfg(test)]
+    pub(super) fn reply_button(&self) -> Widget { self.reply.widget() }
+
     #[cfg(test)]
     pub(super) fn sender_button(&self) -> Widget { self.sender_menu.button }
 
@@ -115,7 +119,8 @@ impl Controls {
         let visible = present && {
             let mut date_width = 0;
             pango_layout_get_pixel_size(gtk_label_get_layout(self.date), &mut date_width, ptr::null_mut());
-            let reply = if gtk_widget_get_visible(self.reply) != 0 { gtk_widget_get_allocated_width(self.reply) + 6 } else { 0 };
+            let button = self.reply.widget();
+            let reply = if !button.is_null() { gtk_widget_get_allocated_width(button) + 6 } else { 0 };
             let available = width - gtk_widget_get_allocated_width(self.disclosure.button()) - reply - 12;
             inline_date(available, date_width, (10. * 96. / 72.) * font_scale(self.sender), 1.)
         };
@@ -148,20 +153,16 @@ unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
     ui.disclosure.present(text);
 }
 
-unsafe extern "C" fn press_reply(_: Widget, state: Widget) {
-    let w = &*state.cast::<Window>();
-    w.details.press.set(w.details.selection.get());
-}
-unsafe extern "C" fn activate_reply(_: Widget, state: Widget) {
-    let w = &*state.cast::<Window>();
-    if w.details.press.take().is_some_and(|old| Some(old) != w.details.selection.get()) { return; }
-    open_reply(w);
+unsafe extern "C" fn activate_reply(button: Widget, state: Widget) {
+    open_reply(&*state.cast::<Window>(), button);
 }
 
-unsafe fn open_reply(w: &Window) -> bool {
+unsafe fn open_reply(w: &Window, button: Widget) -> bool {
+    let Some(key) = w.details.reply.offered(button) else { return false };
     let session = {
-        let Ok(app) = w.app.try_borrow() else { return false; };
-        app.drawn_reply().filter(|_| app.reader_header_key() == w.details.selection.get())
+        let Ok(app) = w.app.try_borrow() else { return false };
+        if app.drawn_reply_visit().as_ref() != Some(&key) { return false; }
+        app.drawn_reply()
             .and_then(|drawn| app.reply_draft_with(drawn, |author, sent_ms| {
                 let date = sent_ms.and_then(super::quote_date::local);
                 crate::reply_attribution::caption(super::captions::catalogs(), author, date.as_deref())
@@ -170,7 +171,12 @@ unsafe fn open_reply(w: &Window) -> bool {
     if let Some(session) = session {
         super::drafts::open_editor(&w.drafts, Some(session))
     } else {
-        gtk_widget_set_visible(w.details.reply, 0);
+        if let Ok(app) = w.app.try_borrow() {
+            if app.drawn_reply_visit().as_ref() == Some(&key) {
+                w.details.reply.deny(key);
+                w.details.bind_reply(&app);
+            }
+        }
         false
     }
 }

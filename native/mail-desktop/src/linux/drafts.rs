@@ -1144,6 +1144,101 @@ unsafe fn assert_editor_title(editor: &Editor, expected: crate::catalog::StockLa
     }
 }
 
+/// Hold the *accessible*, not the widget, exactly as an assistive client can.
+#[cfg(test)]
+struct HeldAction(Widget);
+#[cfg(test)]
+impl HeldAction {
+    unsafe fn new(button: Widget) -> Self {
+        unsafe extern "C" { fn g_object_ref(object: Widget) -> Widget; }
+        Self(g_object_ref(gtk_widget_get_accessible(button)))
+    }
+    unsafe fn invoke(&self) -> bool {
+        unsafe extern "C" { fn atk_action_do_action(object: Widget, index: i32) -> i32; }
+        atk_action_do_action(self.0, 0) != 0
+    }
+}
+#[cfg(test)]
+impl Drop for HeldAction {
+    fn drop(&mut self) {
+        unsafe extern "C" { fn g_object_unref(object: Widget); }
+        unsafe { g_object_unref(self.0); }
+    }
+}
+#[cfg(test)]
+unsafe fn await_action(mut current: impl FnMut() -> Widget) -> Widget {
+    use std::time::{Duration, Instant};
+    unsafe extern "C" { fn g_main_context_iteration(context: Widget, block: i32) -> i32; }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        let button = current();
+        if !button.is_null() && gtk_widget_get_mapped(button) != 0 { return button; }
+        assert!(Instant::now() < deadline, "no authenticated reader action published");
+        if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
+    }
+}
+
+#[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn retained_reply_accessible_cannot_reply_to_another_recipient() {
+    use super::{async_reader::AsyncReader, reader_back, Window};
+    use crate::{tests::Fixture, App};
+    unsafe extern "C" { fn atk_object_get_name(object: Widget) -> *const c_char; }
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::retained_reply_accessible_cannot_reply_to_another_recipient"), &fixture) { return; }
+    fixture.populate();
+    fixture.exec(c"UPDATE message_parts SET header=CAST('From: A <a@example.invalid>' || char(13,10)
+        || 'Reply-To: first@example.invalid' || char(13,10) AS BLOB) WHERE id=20;
+        INSERT INTO messages VALUES(12,1,'Second subject',0,0,1000,21,NULL);
+        INSERT INTO message_parts VALUES(21,21,-1,'text/plain',NULL,'8bit','utf-8',1,CAST('Second.' AS BLOB),0,
+          CAST('From: B <b@example.invalid>' || char(13,10) || 'Reply-To: second@example.invalid' || char(13,10) AS BLOB),NULL)");
+    let source = fixture.path();
+    let bytes = std::fs::read(&source).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 640);
+        let mut w = Box::new(Window::new(App::open(&source), root, AsyncReader::new(&source).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        w.details.connect(data);
+        w.async_reader.connect(data).unwrap();
+        super::gtk::connect(w.column, c"size-allocate", super::allocated as *const (), data);
+        w.present(root);
+        assert!(w.open_row(0));
+        let first = await_action(|| w.details.reply_button());
+        let a = HeldAction::new(first);
+        gtk_widget_grab_focus(first);
+        w.details.update(&w.app.borrow());
+        assert_eq!(gtk_window_get_focus(root), first);
+        assert_eq!(gtk_widget_get_accessible(w.details.reply_button()), a.0);
+        let label = smallthingz_native_ui::reader_actions::direct_reply::label(catalogs());
+        assert_eq!(CStr::from_ptr(atk_object_get_name(a.0)).to_str().unwrap(), label);
+
+        assert!(w.open_row(1));
+        assert!(w.details.reply_button().is_null() && !a.invoke());
+        let b = HeldAction::new(await_action(|| w.details.reply_button()));
+        assert_ne!(a.0, b.0);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(b.0)).to_str().unwrap(), label);
+        assert!(!a.invoke() && w.drafts.editor.borrow().is_none());
+        assert!(b.invoke());
+        {
+            let editors = w.drafts.editor.borrow();
+            let editor = editors.as_ref().expect("fresh accessible Reply opens the existing editor");
+            assert_editor_title(editor, crate::catalog::StockLabel::ReplyTitle);
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"second@example.invalid");
+            assert_eq!(editor.session.borrow().as_ref().unwrap().fields().subject, "Re: Second subject");
+        }
+        w.drafts.close();
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        assert!(!crate::app_data_dir().unwrap().join("drafts/local.sqlite3").exists());
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { super::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
 #[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]

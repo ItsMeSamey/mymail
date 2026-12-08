@@ -70,6 +70,15 @@ unsafe fn icon(width: i32, height: i32, draw: *const (), data: Widget) -> Widget
     area
 }
 
+unsafe extern "C" fn draw_reader_arrow(icon: Widget, cr: Widget, shape: Widget) -> i32 {
+    paint(icon, cr, *shape.cast::<&[Segment]>(), true)
+}
+
+/// A reader action uses its own app vector with the original mirror behavior.
+pub(in crate::linux) unsafe fn reader_arrow(shape: &'static &'static [Segment]) -> Widget {
+    icon(24, 24, draw_reader_arrow as *const (), std::ptr::from_ref(shape).cast_mut().cast())
+}
+
 pub(in crate::linux) unsafe fn compose_icon() -> Widget {
     icon(24, 24, draw_compose as *const (), std::ptr::null_mut())
 }

@@ -1,4 +1,4 @@
-//! Original Android icon contours. Only the Inbox status arrows mirror in RTL.
+//! Original Android icon contours. Both the Inbox and reader arrows mirror in RTL.
 use crate::store::RowStatus;
 
 pub(crate) const VIEWPORT: i32 = 5760;
@@ -14,7 +14,7 @@ pub(crate) enum Segment {
 include!(concat!(env!("OUT_DIR"), "/row_status_icons.rs"));
 
 /// Home's edit pencil uses the button's foreground, in the same orientation in LTR and RTL.
-pub(crate) const COMPOSE: &[Segment] = EDIT;
+pub(crate) use self::EDIT as COMPOSE;
 
 pub(crate) fn path(status: RowStatus) -> &'static [Segment] {
     match status {
@@ -31,7 +31,7 @@ mod tests {
 
     #[test]
     fn compose_and_status_contours_fit_the_native_point_buffer() {
-        let sizes = [COMPOSE, ANSWERED, FORWARDED, BOTH].map(|segments| {
+        let sizes = [COMPOSE, ANSWERED, FORWARDED, BOTH, REPLY, FORWARD].map(|segments| {
             segments.iter().map(|s| match s {
                 Segment::Move(..) | Segment::Line(..) => 1,
                 Segment::Cubic(..) => 3,
@@ -57,3 +57,10 @@ mod tests {
         }
     }
 }
+
+
+// Exercise the real build adapter without running a second build or changing an asset.
+#[cfg(test)]
+#[allow(dead_code)]
+#[path = "../row_status_icons.rs"]
+mod build_adapter;

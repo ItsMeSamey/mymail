@@ -1,6 +1,20 @@
 //! Reader navigation follows the published folder's local keyset order.
 use crate::{App, reader_load::ReadRequest, store::{MessageRow, PageRequest}};
 
+/// A mounted reader visit, not evidence that a particular action is permitted.
+#[derive(Clone, Debug)]
+pub(crate) struct ReaderVisit {
+    pub(crate) key: ReadRequest,
+    pub(crate) file: std::sync::Arc<std::fs::File>,
+}
+
+impl PartialEq for ReaderVisit {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key && std::sync::Arc::ptr_eq(&self.file, &other.file)
+    }
+}
+impl Eq for ReaderVisit {}
+
 #[derive(Clone, Copy)]
 pub(crate) enum Step { Previous, Next }
 
@@ -19,6 +33,11 @@ impl ReaderShortcut {
 }
 
 impl App {
+    pub(crate) fn drawn_reply_visit(&self) -> Option<ReaderVisit> {
+        self.drawn_reply()?;
+        Some(ReaderVisit { key: self.reader_header_key()?, file: self.source_file.clone()? })
+    }
+
     pub(crate) fn open_reader_row(&self) -> Option<usize> {
         let id = self.message_id?;
         self.messages.iter().position(|row| row.0 == id)
@@ -93,6 +112,32 @@ impl App {
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn reply_visit_matches_only_the_same_published_generation_and_original_account() {
+        let open = || {
+            let fixture = Fixture::new();
+            fixture.populate();
+            fixture.exec(c"UPDATE message_parts SET header=CAST('From: sender@example.invalid'||char(13,10) AS BLOB)");
+            let mut app = App::open(&fixture.path());
+            assert!(app.drawn_reply_visit().is_none());
+            app.select_message(10);
+            (fixture, app)
+        };
+        let (_a, mut a) = open();
+        let (_b, b) = open();
+        let first = a.drawn_reply_visit().unwrap();
+        assert_eq!(Some(&first), a.drawn_reply_visit().as_ref());
+        let other = b.drawn_reply_visit().unwrap();
+        assert_eq!(first.key, other.key);
+        assert_ne!(first, other);
+        a.dismiss_reader();
+        assert!(a.drawn_reply_visit().is_none());
+        a.select_message(10);
+        let reopened = a.drawn_reply_visit().unwrap();
+        assert!(std::sync::Arc::ptr_eq(&first.file, &reopened.file));
+        assert_ne!(first, reopened);
+    }
 
     #[test]
     fn dismissing_a_reader_retires_its_result_and_only_its_own_error() {

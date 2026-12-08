@@ -14,13 +14,11 @@ unsafe extern "system" {
 }
 #[link(name = "user32")]
 unsafe extern "system" {
-    fn GetParent(child: Hwnd) -> Hwnd;
     fn GetWindowTextW(h: Hwnd, out: *mut u16, size: i32) -> i32;
     fn GetWindowTextLengthW(h: Hwnd) -> i32;
     fn DrawTextW(dc: isize, text: *const u16, len: i32, area: *mut Rect, flags: u32) -> i32;
     fn DrawFocusRect(dc: isize, area: *const Rect) -> i32;
     fn SetCursor(cursor: isize) -> isize;
-    fn FillRect(dc: isize, rect: &Rect, brush: isize) -> i32;
 }
 #[link(name = "gdi32")]
 unsafe extern "system" {
@@ -40,12 +38,59 @@ pub(crate) unsafe fn create(root: Hwnd, id: u16) -> Result<Hwnd, String> {
     Ok(button)
 }
 
-unsafe extern "system" fn input(h: Hwnd, msg: u32, w: usize, l: isize, id: usize, control: usize) -> isize {
-    const RETURN: usize = 13;
-    if control == usize::from(crate::windows::view::REPLY)
-        && (msg == 0x201 || (msg == WM_KEYDOWN && matches!(w, 13 | 32) && l & (1 << 30) == 0)) {
-        SendMessageW(GetParent(h), crate::windows::view::REPLY_PRESS, 0, h);
+// BN_CLICKED has an HWND but no mailbox-generation token. Never give an
+// already published reader button another target, including unarmed AT invokes.
+pub(crate) struct PublishedButton<K> {
+    hwnd: Hwnd,
+    publication: Option<K>,
+}
+impl<K: PartialEq> PublishedButton<K> {
+    pub(crate) unsafe fn new(root: Hwnd, id: u16, caption: &str) -> Result<Self, String> {
+        let hwnd = create(root, id)?;
+        if SetWindowTextW(hwnd, wide(caption).as_ptr()) == 0 {
+            let err = last_error("Name reader action");
+            DestroyWindow(hwnd);
+            return Err(err);
+        }
+        Ok(Self { hwnd, publication: None })
     }
+    pub(crate) fn hwnd(&self) -> Hwnd { self.hwnd }
+    pub(crate) fn accepts(&self, hwnd: Hwnd, publication: Option<&K>) -> bool {
+        self.publication.is_some() && self.hwnd == hwnd && self.publication.as_ref() == publication
+    }
+    pub(crate) unsafe fn bind(&mut self, root: Hwnd, id: u16, caption: &str, next: Option<K>) -> Result<bool, String> {
+        if self.publication == next { return Ok(next.is_some()); }
+        self.publication = None; // revoke before reentry; never record a failed publication
+        ShowWindow(self.hwnd, SW_HIDE);
+        if next.is_none() { return Ok(false); }
+
+        // Keep the previous handle allocated until the new sibling exists, in
+        // the same tab/Z-order position. Neither HWND can admit a command yet.
+        const GWLP_ID: i32 = -12;
+        if GetWindowLongPtrW(self.hwnd, GWLP_ID) != 0
+            && SetWindowLongPtrW(self.hwnd, GWLP_ID, 0) != id as isize {
+            return Err(last_error("Retire reader action"));
+        }
+        let result = create(root, id).and_then(|new| {
+            if SetWindowTextW(new, wide(caption).as_ptr()) != 0
+                && SetWindowPos(new, self.hwnd, 0, 0, 0, 0, 3 | SWP_NOACTIVATE) != 0
+                && DestroyWindow(self.hwnd) != 0 { return Ok(new); }
+            let err = last_error("Replace reader action");
+            DestroyWindow(new);
+            Err(err)
+        });
+        match result {
+            Ok(new) => { self.hwnd = new; self.publication = next; Ok(true) }
+            Err(err) => {
+                SetWindowLongPtrW(self.hwnd, GWLP_ID, id as isize); // hidden and inert; the next normal layout can retry
+                Err(err)
+            }
+        }
+    }
+}
+
+unsafe extern "system" fn input(h: Hwnd, msg: u32, w: usize, l: isize, id: usize, _: usize) -> isize {
+    const RETURN: usize = 13;
     match (msg, w) {
         // IsDialogMessage must deliver Enter to this button, not the dialog default.
         (0x87, RETURN) => DefSubclassProc(h, msg, w, l) | 4, // DLGC_WANTMESSAGE
@@ -117,25 +162,16 @@ pub(crate) unsafe fn draw_item(l: isize,
         let top = (rect.top + rect.bottom - side) / 2;
         let previous = crate::windows::SetDCBrushColor(item.dc, if pressed {theme.accent_text} else {theme.text});
         let brush = GetStockObject(18); // DC_BRUSH
-        if compose {
-            let old = SelectObject(item.dc, brush);
-            if old != 0 && old != -1 {
-                crate::windows::rows::paint_icon_path(item.dc, Rect { left, top, right: left + side, bottom: top + side },
-                    crate::row_status_icon::COMPOSE, false); // ic_edit is not autoMirrored.
-                SelectObject(item.dc, old);
-            }
-        } else {
-            for (y, mut row) in smallthingz_native_ui::reader_actions::direct_reply::ICON.into_iter().enumerate() {
-                while row != 0 {
-                    let x = row.trailing_zeros();
-                    let n = (row >> x).trailing_ones();
-                    let start = if rtl { 24 - x - n } else { x } as i32;
-                    let y = y as i32;
-                    FillRect(item.dc, &Rect { left: left + side * start / 24, top: top + side * y / 24,
-                        right: left + side * (start + n as i32) / 24, bottom: top + side * (y + 1) / 24 }, brush);
-                    row &= !(((1 << n) - 1) << x);
-                }
-            }
+        let old = SelectObject(item.dc, brush);
+        if old != 0 && old != -1 {
+            let (path, mirror) = if compose {
+                (crate::row_status_icon::COMPOSE, false)
+            } else {
+                (crate::row_status_icon::REPLY, rtl)
+            };
+            crate::windows::rows::paint_icon_path(item.dc, Rect { left, top, right: left + side, bottom: top + side },
+                path, mirror);
+            SelectObject(item.dc, old);
         }
         crate::windows::SetDCBrushColor(item.dc, previous);
     } else {
