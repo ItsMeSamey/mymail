@@ -1,5 +1,6 @@
 """Generate Mail's registered platform bindings, notices, and Android libraries."""
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -147,16 +148,45 @@ def generate_resources(ui, mail, out):
 
 
 def generate_bindings(ui, engine, mail, out, release):
-    generate_resources(ui, mail, out / "res")
-    for destination, entry in release["bindings"].items():
-        copy_verified(ui / entry["source"], out / destination, entry["sha256"])
-    for source, entry in release["legal"].items():
-        root = engine if entry.get("repository") == "native-ui" else ui
-        verified(root / source, entry["sha256"])
-        if "existing" in entry:
-            verified(mail / entry["existing"], entry["sha256"])
-        else:
-            copy_verified(root / source, out / "assets" / entry["asset"], entry["sha256"])
+    # Gradle stages these two generated source trees wholesale. Reconcile them
+    # to the verified manifest even on incremental builds and empty selections.
+    languages = ("java", "kotlin")
+    out.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=out, prefix=".bindings-") as scratch:
+        stage = Path(scratch)
+        for lang in languages:
+            target = out / lang
+            if target.is_symlink() or (target.exists() and not target.is_dir()):
+                raise ValueError(f"Expected a generated binding directory: {target}")
+            (stage / lang).mkdir()
+        for destination, entry in release["bindings"].items():
+            path = Path(destination)
+            if (len(path.parts) < 2 or path.parts[0] not in languages or ".." in path.parts
+                    or path.as_posix() != destination):
+                raise ValueError(f"Invalid binding destination: {destination}")
+            copy_verified(ui / entry["source"], stage / path, entry["sha256"])
+
+        generate_resources(ui, mail, out / "res")
+        for source, entry in release["legal"].items():
+            root = engine if entry.get("repository") == "native-ui" else ui
+            verified(root / source, entry["sha256"])
+            if "existing" in entry:
+                verified(mail / entry["existing"], entry["sha256"])
+            else:
+                copy_verified(root / source, out / "assets" / entry["asset"], entry["sha256"])
+
+        # Same-filesystem renames; keep both previous trees until publication
+        # succeeds. Never prune sibling resources, assets or checked-in sources.
+        with ExitStack() as rollback:
+            for lang in languages:
+                target = out / lang
+                previous = stage / ("old-" + lang)
+                if target.exists():
+                    target.rename(previous)
+                    rollback.callback(previous.rename, target)
+                (stage / lang).rename(target)
+                rollback.callback(target.rename, stage / lang)
+            rollback.pop_all()
 
 
 def generate_libraries(ui, engine, mail, out, release, args):
