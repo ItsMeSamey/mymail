@@ -1,5 +1,7 @@
 //! Owned modal dialogs for local, unsent drafts. Call outside the main View borrow.
 mod disclosure;
+#[cfg(test)]
+mod failed_close_tests;
 use super::{api::*, locale::{self, mnemonic}, theme::Theme};
 use crate::draft::{DraftSession, DraftSummary, Drafts, Field, SaveKind};
 use smallthingz_native_ui::{composer::RecipientEvent, mail::draft_labels::DraftLabel as L};
@@ -421,9 +423,18 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
                     ending = true;
                     EndDialog(w, 1);
                 }
+                Err(_) if !explicit => {
+                    caption(w, STATUS, e.labels.get(L::RetrySave));
+                    // MB_OKCANCEL | MB_ICONWARNING | MB_DEFBUTTON2. Only OK abandons
+                    // this editor; the committed draft does not change.
+                    if e.labels.prompt(w, L::ConfirmCloseWithoutSaving, L::SaveFailed, 0x131) == OK as i32 {
+                        ending = true;
+                        EndDialog(w, 1);
+                    }
+                }
                 // A stale row belongs to its latest writer. Only an explicit
                 // user decision may create a new row from this editor.
-                Err(_) if explicit && e.changed.get() == 0 && e.session.borrow().key().is_some() => {
+                Err(_) if e.changed.get() == 0 && e.session.borrow().key().is_some() => {
                     if e.labels.prompt(w, L::ConfirmSaveAsNew, L::SaveFailed, 0x134) == 6 {
                         let copied = e.store.save_copy(&mut e.session.borrow_mut());
                         match copied {
