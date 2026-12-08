@@ -1531,7 +1531,7 @@ class MessageListAdapterTest : RobolectricTest() {
             initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
         )
         fun bind(state: MessageItemUi, preferences: MessageListPreferences = prefs) {
-            row.bindProjected(state, preferences, null, null, context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
+            row.bindProjected(state, preferences, null, context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
         }
         val root = FrameLayout(context).apply { addView(row) }
         withAttachedRow(root) {

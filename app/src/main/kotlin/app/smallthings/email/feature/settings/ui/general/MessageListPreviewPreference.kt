@@ -124,7 +124,7 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
             options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt), threadCount, options.excerptLines,
         ) ?: Row.UNAVAILABLE
         val displayed = row?.apply {
-            bindProjected(state, options, null, null, colors, plan)
+            bindProjected(state, options, null, colors, plan)
         } ?: NativeMessageItemView(context, state, options, null, {}, {}, {}, {},
             initialColors = colors, initialPlan = plan, projection = projection,
         ).also {

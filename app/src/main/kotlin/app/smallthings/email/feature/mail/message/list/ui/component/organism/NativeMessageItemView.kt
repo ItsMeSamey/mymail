@@ -43,7 +43,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
-import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
+import androidx.annotation.ColorInt
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import org.smallthingz.ui.NativeInboxRow as Row
@@ -54,12 +54,11 @@ class NativeMessageItemView internal constructor(
     context: Context,
     private var state: MessageItemUi,
     private var preferences: MessageListPreferences,
-    accountIndicator: MessageItemAccountIndicator?,
+    @ColorInt accountColor: Int?,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onFavouriteChange: (Boolean) -> Unit,
-    firstLineContentDescription: CharSequence? = null,
     private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     initialColors: NativeSemanticPalette,
     initialPlan: Long,
@@ -117,8 +116,7 @@ class NativeMessageItemView internal constructor(
     private val rowSurface = NativeWindowBackdrop.foreground(rowFill(), dark)
 
     private var hasBoundContent = true
-    private var boundAccountIndicator = accountIndicator
-    private var boundFirstLineDescription = firstLineContentDescription
+    private var boundAccountColor = accountColor
 
     private val header = MessageRowHeader(context).apply { invalidateProjection(initialPlan) }
 
@@ -161,8 +159,8 @@ class NativeMessageItemView internal constructor(
         content.addView(header, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         header.addView(View(context).apply {
             id = R.id.message_list_account_indicator
-            visibility = if (role(Row.ACCOUNT, accountIndicator != null)) VISIBLE else GONE
-            setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)
+            visibility = if (accountColor != null) VISIBLE else GONE
+            setBackgroundColor(accountColor ?: Color.TRANSPARENT)
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(3), dp(12)).apply { marginEnd = dp(4) })
         val status = ImageView(context).apply {
@@ -179,7 +177,7 @@ class NativeMessageItemView internal constructor(
         val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         header.addView(label(boldWhenUnread(firstText), firstSize, large = true).apply {
             id = R.id.message_list_first_line
-            contentDescription = firstLineContentDescription
+            contentDescription = firstLineDescription(firstText)
         }, LinearLayout.LayoutParams(0, LayoutParams.WRAP_CONTENT, 1f).apply { marginEnd = dp(6) })
         header.addView(label(state.threadCount.toString(), preferences.typography.subjectSizeSp, ink = previewColor).apply {
             id = R.id.message_list_thread_count
@@ -241,8 +239,7 @@ class NativeMessageItemView internal constructor(
     internal fun bindProjected(
         state: MessageItemUi,
         preferences: MessageListPreferences,
-        accountIndicator: MessageItemAccountIndicator?,
-        firstLineContentDescription: CharSequence?,
+        @ColorInt accountColor: Int?,
         resolvedColors: NativeSemanticPalette,
         projected: Long,
     ) {
@@ -259,8 +256,7 @@ class NativeMessageItemView internal constructor(
         val colorsChanged = colors !== resolvedColors
         this.state = state
         this.preferences = preferences
-        boundAccountIndicator = accountIndicator
-        boundFirstLineDescription = firstLineContentDescription
+        boundAccountColor = accountColor
         hasBoundContent = true
         plan = projected
         header.invalidateProjection(projected)
@@ -275,8 +271,8 @@ class NativeMessageItemView internal constructor(
         isSelected = selectedRow
         isActivated = activeRow
         findViewById<View>(R.id.message_list_account_indicator).apply {
-            visibility = if (role(Row.ACCOUNT, accountIndicator != null)) VISIBLE else GONE
-            setBackgroundColor(accountIndicator?.color ?: Color.TRANSPARENT)
+            visibility = if (accountColor != null) VISIBLE else GONE
+            setBackgroundColor(accountColor ?: Color.TRANSPARENT)
         }
         findViewById<ImageView>(R.id.message_list_status).apply {
             val icon = statusIcon()
@@ -291,7 +287,7 @@ class NativeMessageItemView internal constructor(
         val title = findViewById<MessageRowText>(R.id.message_list_first_line)
         title.updateStyle(foregroundColor, firstSize)
         if (textRolesChanged || !sameLabel(previousTitle, firstText)) title.text = boldWhenUnread(firstText)
-        title.contentDescription = firstLineContentDescription
+        title.contentDescription = firstLineDescription(firstText)
 
         val count = findViewById<MessageRowText>(R.id.message_list_thread_count)
         count.updateStyle(previewColor, preferences.typography.subjectSizeSp)
@@ -421,7 +417,7 @@ class NativeMessageItemView internal constructor(
         if (colors == next) return
         val nextPlan = if (plan == Row.UNAVAILABLE || projection == null) Row.UNAVAILABLE
             else projection.refreshSelectionPalette(next.surfaceVariant == next.surfaceContainerHigh)
-        bindProjected(state, preferences, boundAccountIndicator, boundFirstLineDescription, next, nextPlan)
+        bindProjected(state, preferences, boundAccountColor, next, nextPlan)
     }
 
     /** Cancel input before changing message identity, never for same-message state updates. */
@@ -492,8 +488,7 @@ class NativeMessageItemView internal constructor(
     fun unbind() {
         // Stop lifecycle refresh before cancellation callbacks can run on this recycled row.
         hasBoundContent = false
-        boundAccountIndicator = null
-        boundFirstLineDescription = null
+        boundAccountColor = null
         cancelBindingInput()
         (findViewById<View>(R.id.message_list_avatar_image) as? MessageAvatarImage)?.bind(null)
         for (id in intArrayOf(R.id.message_list_first_line, R.id.message_list_second_line,
@@ -510,6 +505,9 @@ class NativeMessageItemView internal constructor(
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
         }
+
+    private fun firstLineDescription(title: CharSequence): String? =
+        if (unread) context.getString(R.string.message_list_content_description_unread_prefix, title) else null
 
     private fun boldWhenUnread(value: CharSequence): CharSequence {
         if (!unread || value.isEmpty()) return value

@@ -16,7 +16,6 @@ import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlin.time.ExperimentalTime
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
-import app.smallthings.email.feature.mail.message.list.ui.component.config.MessageItemAccountIndicator
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
@@ -75,20 +74,13 @@ internal fun MessageItemContent(
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
     val state = item.toMessageItemUi(context, appearance, isSelected, isActive, avatar, plan)
-    val accountIndicator = if (plan.has(Row.ACCOUNT, appearance.showAccountIndicator)) {
-        MessageItemAccountIndicator(color = item.account.profile.color)
-    } else null
-    val firstLine = if (plan.has(Row.SENDER_TITLE, appearance.senderAboveSubject)) state.senders.displayName else state.subject
-    val unread = plan.has(Row.BOLD, !item.isRead)
-    val firstLineContentDescription = if (!unread) null else {
-        context.getString(R.string.message_list_content_description_unread_prefix, firstLine)
-    }
+    val accountColor = if (plan.has(Row.ACCOUNT, appearance.showAccountIndicator)) item.account.profile.color else null
     return recycledView?.apply {
-        bindProjected(state, preferences, accountIndicator, firstLineContentDescription, colors, plan)
+        bindProjected(state, preferences, accountColor, colors, plan)
     } ?: NativeMessageItemView(
-        context = context, state = state, preferences = preferences, accountIndicator = accountIndicator,
+        context = context, state = state, preferences = preferences, accountColor = accountColor,
         onClick = onClick, onLongClick = onLongClick, onAvatarClick = onAvatarClick,
-        onFavouriteChange = onFavouriteClick, firstLineContentDescription = firstLineContentDescription,
+        onFavouriteChange = onFavouriteClick,
         resolveColors = resolveColors, initialColors = colors, initialPlan = plan, projection = projection,
     )
 }
