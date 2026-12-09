@@ -132,6 +132,13 @@ fn decode_bytes(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), (
     match label.as_str() {
         "ascii" => out.extend(bytes.iter().map(|&b| if b.is_ascii() { u16::from(b) } else { 0xfffd })),
         "latin1" => out.extend(bytes.iter().copied().map(u16::from)),
+        "utf-16" | "utf-16le" | "utf-16be" => {
+            // Like CharsetSupport.decodeWordBytes, show a single replacement for
+            // a dangling byte after valid code units. Do not relax body decoding.
+            let even = bytes.len() & !1;
+            out.extend(crate::body_decode::strict_utf16(&label, &bytes[..even]).ok_or(())?.encode_utf16());
+            if even != bytes.len() { out.push(0xfffd); }
+        }
         // Avoid accepting WHATWG aliases such as ISO-8859-9 -> Windows-1254.
         // These explicit compatibility codecs are used by the desktop MIME reader.
         "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |

@@ -90,6 +90,25 @@ mod tests {
     }
 
     #[test]
+    fn utf16_headers_use_the_declared_byte_order_and_group_before_decoding() {
+        for (word, expected) in [
+            ("=?UTF-16?B?AEE=?=", "A"),            // no BOM: big endian
+            ("=?UTF-16?B?//5BAA==?=", "A"),        // little-endian BOM
+            ("=?UTF-16BE?B?/v8AQQ==?=", "\u{feff}A"),
+            ("=?UTF-16LE?B?//5BAA==?=", "\u{feff}A"),
+            ("=?UTF-16BE?B?2D0=?=\r\n\t=?utf-16be?b?3Iw=?=", "💌"),
+            ("=?UTF-16?Q?=00A=00?=", "A\u{fffd}"),
+            ("=?UTF-16?B?AA==?=", "\u{fffd}"),
+        ] {
+            assert_eq!(display(format!("X: {word}").as_bytes(), true), Some(format!("X: {expected}")));
+        }
+        for word in ["=?UTF-16LE?B?/v8AQQ==?=", "=?UTF-16BE?B?2D0=?=",
+            "=?UTF-16BE?B?AAo=?="] {
+            assert_eq!(display(format!("X: {word}").as_bytes(), true), None);
+        }
+    }
+
+    #[test]
     fn header_boundary_is_bounded_independently_of_wire_body() {
         let mut wire = b"X:".to_vec();
         wire.resize(MAX_HEADERS - 4, b'x');

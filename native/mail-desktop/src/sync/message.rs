@@ -47,34 +47,23 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
         "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
             .decode_without_bom_handling_and_without_replacement(data)?
             .into_owned(),
+        label @ ("utf-16" | "utf-16le" | "utf-16be")
+            if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) =>
+                crate::body_decode::strict_utf16(label, data)?.into_owned(),
         label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) => {
-            let (enc, bytes) = match label {
-                "utf-16" | "utf-16le" | "utf-16be" => {
-                    let default = if label == "utf-16le" { encoding_rs::UTF_16LE } else { encoding_rs::UTF_16BE };
-                    match encoding_rs::Encoding::for_bom(data).filter(|(enc, _)| *enc != encoding_rs::UTF_8) {
-                        Some((bom, n)) if label == "utf-16" => (bom, &data[n..]),
-                        Some((bom, _)) if bom != default => return None,
-                        // In an explicitly endian-labelled body U+FEFF is text.
-                        _ => (default, data),
-                    }
-                }
-                _ => {
-                    if label.trim_ascii() != label { return None; }
-                    let enc = if matches!(field, CharsetField::Body) {
-                        crate::body_decode::declared_body_encoding(label)
-                    } else {
-                        crate::body_decode::declared_encoding(label)
-                    }?;
-                    // Use the shared aliases only for the tested MIME codec families.
-                    // The Web label table also folds ISO, ASCII and TIS labels into
-                    // incompatible Windows encodings.
-                    if ![encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
-                        encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
-                        .contains(&enc) { return None; }
-                    (enc, data)
-                }
-            };
-            enc.decode_without_bom_handling_and_without_replacement(bytes)?.into_owned()
+            if label.trim_ascii() != label { return None; }
+            let enc = if matches!(field, CharsetField::Body) {
+                crate::body_decode::declared_body_encoding(label)
+            } else {
+                crate::body_decode::declared_encoding(label)
+            }?;
+            // Use the shared aliases only for the tested MIME codec families.
+            // The Web label table also folds ISO, ASCII and TIS labels into
+            // incompatible Windows encodings.
+            if ![encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
+                encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
+                .contains(&enc) { return None; }
+            enc.decode_without_bom_handling_and_without_replacement(data)?.into_owned()
         }
         _ => return None,
     };

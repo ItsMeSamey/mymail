@@ -35,6 +35,22 @@ pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
+/// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
+/// labels retain a matching BOM as text; contradicting BOMs remain unsupported.
+pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
+    let endian = match label {
+        "utf-16" | "utf-16be" => encoding_rs::UTF_16BE,
+        "utf-16le" => encoding_rs::UTF_16LE,
+        _ => return None,
+    };
+    let (encoding, bytes) = match Encoding::for_bom(bytes).filter(|(encoding, _)| *encoding != UTF_8) {
+        Some((bom, n)) if label == "utf-16" => (bom, &bytes[n..]),
+        Some((bom, _)) if bom != endian => return None,
+        _ => (endian, bytes),
+    };
+    encoding.decode_without_bom_handling_and_without_replacement(bytes)
+}
+
 pub(crate) fn declared_body_encoding(label: &str) -> Option<&'static Encoding> {
     declared_encoding(label).or_else(|| {
         // Android falls back to base ISO-2022-JP for unsupported numbered labels.
