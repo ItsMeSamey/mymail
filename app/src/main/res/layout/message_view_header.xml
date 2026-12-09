@@ -8,7 +8,7 @@
     android:orientation="vertical"
     >
 
-    <app.smallthings.email.legacy.ui.helper.BottomBaselineTextView
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
         android:id="@+id/subject"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

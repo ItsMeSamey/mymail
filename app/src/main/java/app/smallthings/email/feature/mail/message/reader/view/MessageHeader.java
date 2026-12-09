@@ -36,7 +36,6 @@ import app.smallthings.email.legacy.helper.MessageHelper;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.android.R;
-import app.smallthings.email.legacy.ui.helper.BottomBaselineTextView;
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter;
 import app.smallthings.email.legacy.ui.messageview.DisplayRecipients;
 import app.smallthings.email.legacy.ui.messageview.DisplayRecipientsExtractor;
@@ -66,7 +65,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     private final FontSizes fontSizes = LegacyMail.getFontSizes();
 
     private NativeReaderAccountBadge accountNameView;
-    private BottomBaselineTextView subjectView;
+    private TextView subjectView;
     private NativeContactAvatarView contactPictureView;
     private TextView fromView;
     private TextView fromAddressView;
