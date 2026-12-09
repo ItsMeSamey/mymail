@@ -13,7 +13,7 @@ import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
-import android.widget.TextView
+import org.smallthingz.ui.NativeRichTextView
 import android.widget.ImageView
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.SettingsSwitchMark
@@ -183,8 +183,8 @@ internal class ReverbPreferenceContent(
     private var group: FrameLayout? = null
     private var action: SettingsActionRow? = null
     private var toggle: SettingsToggleRow? = null
-    private var toggleTitle: TextView? = null
-    private var toggleSummary: TextView? = null
+    private var toggleTitle: NativeRichTextView? = null
+    private var toggleSummary: NativeRichTextView? = null
     private var toggleIcon: ImageView? = null
     private var dropdownOwner: ReverbDropdownOwner? = null
     private var dropdown: ReverbChoiceField<PreferenceChoice>? = null
@@ -257,11 +257,15 @@ internal class ReverbPreferenceContent(
         group = container
         val control: View = when (kind) {
             "toggle" -> {
-                val title = toggleLabel(16f, 24f, .5f).also { toggleTitle = it }
-                val summary = toggleLabel(12f, 16f, .4f).also { toggleSummary = it }
+                val owner = checkNotNull(preference)
+                val title = toggleLabel(.5f / 16f).also { toggleTitle = it }
+                val summary = toggleLabel(.4f / 12f).also { toggleSummary = it }
                 SettingsToggleRow(context, title, summary, SettingsSwitchMark(context, darkTheme = dark)) {
-                    dispatchPreferenceClick()
-                    paint()
+                    // Framework click feedback can synchronously rebind this RecyclerView holder.
+                    if (toggleTitle === title && preference === owner && owner.isSelectable) {
+                        dispatchPreferenceClick()
+                        if (toggleTitle === title) paint()
+                    }
                 }.also { toggle = it }
             }
             "dropdown" -> {
@@ -275,25 +279,16 @@ internal class ReverbPreferenceContent(
         addView(container, LayoutParams(-1, -2))
     }
 
-    private fun toggleLabel(sizeSp: Float, lineHeightSp: Float, trackingSp: Float): TextView =
-        object : TextView(context) {
-            init {
-                letterSpacing = trackingSp / sizeSp
-                includeFontPadding = false
-                updateMetrics()
-            }
+    private fun toggleLabel(tracking: Float) = NativeRichTextView(context).apply {
+        includeFontPadding = false
+        letterSpacing = tracking
+    }
 
-            private fun updateMetrics() {
-                val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, lineHeightSp)
-                setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-                setLineSpacing(metrics.lineHeightPxF - paint.getFontMetricsInt(null), 1f)
-            }
-
-            override fun onConfigurationChanged(newConfig: Configuration) {
-                super.onConfigurationChanged(newConfig)
-                updateMetrics()
-            }
-        }
+    private fun NativeRichTextView.bindToggleMetrics(sizeSp: Float, lineSp: Float) {
+        val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, lineSp)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+        setLineSpacing(metrics.lineHeightPxF - paint.getFontMetricsInt(null), 1f)
+    }
 
     private fun bindSwitch(selected: TwoStatePreference) {
         val row = toggle ?: return
@@ -334,6 +329,8 @@ internal class ReverbPreferenceContent(
         if (appearanceChanged) {
             bindPanel()
             action?.refreshMaterial()
+            toggleTitle?.bindToggleMetrics(16f, 24f)
+            toggleSummary?.bindToggleMetrics(12f, 16f)
         }
         isEnabled = selected.isEnabled
         if (selected is TwoStatePreference) bindSwitch(selected)

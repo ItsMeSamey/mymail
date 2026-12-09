@@ -194,6 +194,61 @@ class NativeSettingsPreferencesTest {
     }
 
     @Test
+    fun `rebound switch cannot forward an old platform click to the replacement preference`() {
+        val first = ReverbSwitchPreference(context()).apply { title = "First" }
+        val next = ReverbSwitchPreference(context()).apply { title = "Next" }
+        val holder = bind(first)
+        fun row() = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
+        val old = row()
+        old.setOnClickListener { next.onBindViewHolder(holder) }
+        old.performClick()
+        assertNotSame(old, row())
+        assertFalse(first.isChecked)
+        assertFalse(next.isChecked)
+        assertTrue(row().performClick())
+        assertTrue(next.isChecked)
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `cached switch keeps its labels and restores scaled rich text without activating`() {
+        val base = context().createConfigurationContext(Configuration().apply { fontScale = 1f })
+        val themed = ContextThemeWrapper(base, R.style.Theme_Email_Light)
+        val span = android.text.style.UnderlineSpan()
+        val description = android.text.SpannableString("تفاصيل").apply {
+            setSpan(span, 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        val preference = ReverbSwitchPreference(themed).apply { title = "Sync"; summary = description }
+        val holder = bind(preference)
+        val row = descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single()
+        val (title, detail) = descendants(row).filterIsInstance<org.smallthingz.ui.NativeRichTextView>().toList()
+        fun verify(label: org.smallthingz.ui.NativeRichTextView, size: Float, height: Float, tracking: Float) {
+            val metrics = org.smallthingz.ui.NativeSurfaceMaterial.textMetrics(themed, size, height)
+            assertEquals(metrics.sizePx, label.textSize, .001f)
+            assertEquals(metrics.lineHeightPxF - label.paint.getFontMetricsInt(null), label.lineSpacingExtra, .001f)
+            assertEquals(tracking / size, label.letterSpacing, .0001f)
+        }
+        val parent = holder.itemView.parent as ViewGroup
+        val oldSize = title.textSize
+        parent.removeView(holder.itemView)
+        val resources = themed.resources
+        resources.updateConfiguration(Configuration(resources.configuration).apply { fontScale = 1.6f }, resources.displayMetrics)
+        parent.addView(holder.itemView)
+        assertSame(row, descendants(holder.itemView).filterIsInstance<SettingsToggleRow>().single())
+        assertSame(title, descendants(row).filterIsInstance<org.smallthingz.ui.NativeRichTextView>().first())
+        verify(title, 16f, 24f, .5f)
+        verify(detail, 12f, 16f, .4f)
+        assertTrue(title.textSize > oldSize)
+        assertEquals(0, (detail.text as android.text.Spanned).getSpanStart(span))
+        assertEquals("Sync, تفاصيل", row.createAccessibilityNodeInfo().text.toString())
+        preference.summary = null
+        preference.onBindViewHolder(holder)
+        assertEquals(View.GONE, detail.visibility)
+        assertEquals("Sync", row.createAccessibilityNodeInfo().text.toString())
+        assertFalse(preference.isChecked)
+    }
+
+    @Test
     fun `toggle dispatch preserves rejected change and invokes preference click exactly once`() {
         var changes = 0
         var clicks = 0
