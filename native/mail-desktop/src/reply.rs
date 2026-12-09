@@ -306,6 +306,30 @@ mod tests {
     }
 
     #[test]
+    fn draft_uses_the_entire_selected_reply_to_and_rechecks_it_before_activation() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET header=CAST('From: Source <from@example.invalid>'||char(13,10)||
+            'Reply-To: Desk <\"west,team\"@example.invalid>,'||char(13,10)||
+            ' a@example.invalid, a@example.invalid'||char(13,10)||
+            'To: me@example.invalid'||char(13,10)||'Cc: cc@example.invalid'||char(13,10)||
+            'Bcc: hidden@example.invalid'||char(13,10)||'Message-ID: <first@thread>'||char(13,10) AS BLOB)");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+        let reply = app.reply_draft(&offer).unwrap();
+        assert_eq!(reply.fields().to, "\"west,team\"@example.invalid, a@example.invalid, a@example.invalid");
+        assert!(reply.fields().cc.is_empty() && reply.fields().bcc.is_empty() && reply.key().is_none());
+        assert_eq!(reply.fields().in_reply_to.as_ref().unwrap().message_id(), "<first@thread>");
+        f.exec(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),' a@example.invalid,',' b@example.invalid,') AS BLOB)");
+        assert!(app.reply_draft(&offer).is_none());
+        app.reload();
+        app.select_message(10);
+        let reply = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        assert_eq!(reply.fields().to, "\"west,team\"@example.invalid, b@example.invalid, a@example.invalid");
+    }
+
+    #[test]
     fn selected_incoming_reply_stays_local_and_rejects_retired_publications() {
         let f = Fixture::new();
         f.populate();

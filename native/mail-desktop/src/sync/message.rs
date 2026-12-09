@@ -264,7 +264,7 @@ pub(super) use message_envelope::recipient_headers;
 pub(crate) use message_envelope::{disclose_envelope, original_reply_people, HeaderBlock};
 #[path = "message_reply.rs"]
 mod message_reply;
-pub(crate) use message_reply::{cached_reply, direct_reply, draft_reply};
+pub(crate) use message_reply::{cached_reply, direct_reply, draft_reply, maildir_import_reply};
 pub(super) use message_reply::announcement_reply;
 
 #[path = "message_select.rs"]

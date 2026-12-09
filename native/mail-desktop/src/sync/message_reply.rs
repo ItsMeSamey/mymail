@@ -30,7 +30,7 @@ impl FieldSpan {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Purpose { Address, Announcement, Draft }
+enum Purpose { Address, Announcement, MaildirImport, Draft }
 
 /// A list that explicitly disallows posting has no list reply target.
 /// Field and continuation lines have already passed header syntax checks.
@@ -104,7 +104,13 @@ pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String,
     select_reply(header, whole_message, Purpose::Draft)
 }
 
+/// The Maildir schema retains one selected addr-spec, never a rendered address list.
+pub(crate) fn maildir_import_reply(header: &[u8]) -> Option<(String, Option<ReplyTarget>)> {
+    select_reply(header, true, Purpose::MaildirImport)
+}
+
 fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyTarget>)> {
+    let threaded = matches!(purpose, Purpose::Draft | Purpose::MaildirImport);
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post = FieldSpan::default();
     let mut sender = FieldSpan::default();
@@ -128,7 +134,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         let value = if line.starts_with(b" ") || line.starts_with(b"\t") {
             if !seen { return None }
             list_post.extend(start, offset);
-            if purpose == Purpose::Draft {
+            if threaded {
                 message_id.extend(start, offset);
                 sender.extend(start, offset);
             }
@@ -142,13 +148,13 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             if let Some(i) = slot {
                 if fields[i].replace(String::new()).is_some() { return None }
             }
-            in_references = purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"References");
+            in_references = threaded && name.eq_ignore_ascii_case(b"References");
             if in_references && !references.is_empty() { references.push(b' '); }
             if name.eq_ignore_ascii_case(b"List-Post") {
                 list_post.begin(start + colon + 1..offset);
-            } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Message-ID") {
+            } else if threaded && name.eq_ignore_ascii_case(b"Message-ID") {
                 message_id.begin(start + colon + 1..offset);
-            } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Sender") {
+            } else if threaded && name.eq_ignore_ascii_case(b"Sender") {
                 sender.begin(start + colon + 1..offset);
             }
             &line[colon+1..]
@@ -167,7 +173,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         Some(value) if !value.trim_matches([' ', '\t']).is_empty() => authors(value)?,
         // MimeMessage.getFrom() uses Sender only for absent/empty From. Never
         // promote a malformed From, a second sender, or a historical repair.
-        _ if purpose == Purpose::Draft && !sender.repeated && sender.bytes.as_ref()?.len() <= MAX_FROM => {
+        _ if threaded && !sender.repeated && sender.bytes.as_ref()?.len() <= MAX_FROM => {
             let people = authors(&sender.unfolded(header)?)?;
             if people.len() != 1 { return None; }
             people
@@ -177,15 +183,23 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
     // A verified Reply-To is unambiguous even for multiple authors.
     let address = if let Some(raw) = &fields[1] {
         if purpose == Purpose::Announcement { return None; }
-        let mut people = authors(raw)?;
-        (people.len() == 1).then(|| people.pop().unwrap().address)?
+        let mut people = authors(raw)?.into_iter();
+        let mut to = people.next()?.address;
+        // Only an explicit Reply-To in the selected original header can contribute
+        // more than one address. Never split a quoted local part or infer Reply All.
+        for person in people {
+            if purpose != Purpose::Draft { return None; }
+            to.push_str(", ");
+            to.push_str(&person.address);
+        }
+        to
     } else {
         if list_post.repeated { return None; }
         match list_post.bytes.map(|span| &header[span]) {
             // The old address-only Maildir repair must not invent a new stored
             // destination based on a later file. Fresh intake uses Draft.
             Some(field) if !posting_disabled(field) => {
-                if purpose != Purpose::Draft { return None; }
+                if !threaded { return None; }
                 list_recipient(field)?
             }
             None if purpose == Purpose::Announcement => return None,
@@ -333,6 +347,24 @@ mod tests {
                 assert_eq!(direct_reply(source, whole), None);
             }
             assert_eq!(announcement_reply(full.as_bytes()), None);
+        }
+    }
+
+    #[test]
+    fn original_reply_to_is_an_ordered_list_but_the_mirror_remains_one_address() {
+        let field = "From: author@example.invalid\r\nMessage-ID: <parent@id>\r\nReply-To: ";
+        let list = "\"West, desk\" <\"a,b\"@example.invalid>,\r\n second@example.invalid, second@example.invalid";
+        let raw = format!("{field}{list}\r\nBcc: blind@example.invalid\r\n");
+        for (header, whole) in [(raw.clone(), false), (format!("{raw}\r\nReply-To: body@invalid"), true)] {
+            let (to, parent) = draft_reply(header.as_bytes(), whole).unwrap();
+            assert_eq!(to, "\"a,b\"@example.invalid, second@example.invalid, second@example.invalid");
+            assert_eq!(parent.unwrap().message_id(), "<parent@id>");
+            assert!(direct_reply(header.as_bytes(), whole).is_none());
+            assert!(maildir_import_reply(header.as_bytes()).is_none());
+        }
+        for bad in ["", "a@b.invalid,", "a@b.invalid, broken <", "broken, a@b.invalid",
+                    "a@b.invalid\r\nReply-To: b@c.invalid"] {
+            assert!(draft_reply(format!("{field}{bad}\r\n\r\n").as_bytes(), true).is_none());
         }
     }
 

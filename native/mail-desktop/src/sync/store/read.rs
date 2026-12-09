@@ -130,7 +130,7 @@ pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, S
         parsed.html = None;
         (parsed, Vec::new())
     };
-    let route = crate::sync::draft_reply(&bytes, true).map(|(address, target)| {
+    let route = crate::sync::maildir_import_reply(&bytes).map(|(address, target)| {
         // Only publish an instant alongside an original renderable body. A later
         // body repair or an oversized header prefix does not establish this pair.
         let sent_ms = if version >= 11 && (result.text.is_some() || result.html.is_some()) {
