@@ -68,7 +68,7 @@ internal fun MessageItemContent(
         item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
-    val state = item.toMessageItemUi(context, formattedReceivedAt, preferences, flags, avatar, plan)
+    val state = item.toMessageItemUi(context, formattedReceivedAt, flags, avatar, plan)
     val accountColor = if (plan.has(Row.ACCOUNT, preferences.showAccountIndicator)) item.account.profile.color else null
     return recycledView?.apply {
         bindProjected(state, preferences, accountColor, colors, plan)
@@ -83,7 +83,6 @@ internal fun MessageItemContent(
 private fun MessageListItem.toMessageItemUi(
     context: Context,
     formattedReceivedAt: String,
-    preferences: MessageListPreferences,
     flags: Int,
     avatar: Avatar?,
     plan: Long,
@@ -96,10 +95,10 @@ private fun MessageListItem.toMessageItemUi(
     ),
     subject = when {
         plan.has(Row.NO_SUBJECT, subject.isNullOrEmpty()) -> context.getString(R.string.general_no_subject)
-        plan.has(Row.STRIP_SUBJECT, preferences.groupConversations && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
+        plan.has(Row.STRIP_SUBJECT, flags and Row.GROUPED != 0 && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
         else -> subject.orEmpty()
     },
     excerpt = if (plan.has(Row.ENCRYPTED_PREVIEW, isMessageEncrypted)) context.getString(R.string.preview_encrypted) else previewText,
     formattedReceivedAt = formattedReceivedAt,
-    threadCount = if (preferences.groupConversations) threadCount else 0,
+    threadCount = threadCount,
 )
