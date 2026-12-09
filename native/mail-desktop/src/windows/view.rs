@@ -610,7 +610,8 @@ impl View {
         let positions = (self.labels.folder_names != labels.folder_names && self.app.folders.iter()
             .any(|r| r.display_name(&self.labels.folder_names) != r.display_name(&labels.folder_names)))
             .then(|| (SendMessageW(rail, LB_GETTOPINDEX, 0, 0), SendMessageW(chooser, CB_GETTOPINDEX, 0, 0),
-                SendMessageW(chooser, CB_GETCURSEL, 0, 0)));
+                (SendMessageW(chooser, CB_GETDROPPEDSTATE, 0, 0) == 0)
+                    .then(|| SendMessageW(chooser, CB_GETCURSEL, 0, 0))));
         self.labels = labels;
         self.label_source_button();
         self.painted_header = None;
@@ -629,9 +630,9 @@ impl View {
         if let Some((top, chooser_top, browsed)) = positions {
             match self.refresh_folders() {
                 Ok(()) => {
-                    // The combo can have a browsed position that hasn't committed
-                    // a folder switch. Replacing captions is not an activation.
-                    if browsed >= 0 { SendMessageW(chooser, CB_SETCURSEL, browsed as usize, 0); }
+                    // A relabel closes an open popup. Keep the committed folder
+                    // installed by set_rows, not the retired popup's tentative highlight.
+                    if let Some(index) = browsed.filter(|&i| i >= 0) { SendMessageW(chooser, CB_SETCURSEL, index as usize, 0); }
                     if chooser_top >= 0 { SendMessageW(chooser, CB_SETTOPINDEX, chooser_top as usize, 0); }
                     if top >= 0 { SendMessageW(rail, LB_SETTOPINDEX, top as usize, 0); }
                 }

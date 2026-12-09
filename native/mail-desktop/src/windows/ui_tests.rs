@@ -2159,7 +2159,20 @@ fn folder_rail_and_folder_name_chooser_share_labels_but_activate_by_position() {
         SendMessageW(chooser, WM_KEYDOWN, 0x1b, 1);
         assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
         assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
-        // A new language must not commit a browsed-but-not-accepted choice.
+        // Retiring a live browse to replace translated titles is not a user
+        // acceptance. The closed field and rail must still name the same folder.
+        SetFocus(chooser);
+        SendMessageW(chooser, WM_KEYDOWN, 0x73, 1); // F4
+        SendMessageW(chooser, WM_KEYDOWN, 0x24, 1); // Home
+        assert_ne!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_ne!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        language("en");
+        assert_eq!(SendMessageW(chooser, 0x157, 0, 0), 0);
+        assert_eq!(SendMessageW(chooser, 0x147, 0, 0), local as isize);
+        assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
+        assert_eq!(window.text(FOLDERS), "Outbox");
+
+        // A closed field's retained native cursor does not activate a folder.
         SendMessageW(chooser, 0x14e, remote, 0);
         language("de");
         assert_eq!(SendMessageW(rail, LB_GETCURSEL, 0, 0), local as isize);
