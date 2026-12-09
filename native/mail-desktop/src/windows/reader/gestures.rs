@@ -52,24 +52,8 @@ pub(super) fn tab_link(
     end: i32,
     back: bool,
 ) -> Option<&NativeLink> {
-    if start < 0 || end < start {
-        return None;
-    }
-    if back {
-        let count = if start == end {
-            links.partition_point(|link| link.start < start)
-        } else {
-            links.partition_point(|link| link.end <= start)
-        };
-        count.checked_sub(1).and_then(|i| links.get(i))
-    } else {
-        let next = if start == end {
-            links.partition_point(|link| link.end <= end)
-        } else {
-            links.partition_point(|link| link.start < end)
-        };
-        links.get(next)
-    }
+    if start < 0 { return None; }
+    crate::reader_navigation::tab_link(links, start, end, back, |link| (link.start, link.end))
 }
 
 #[cfg(test)]

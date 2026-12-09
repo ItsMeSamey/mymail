@@ -551,6 +551,7 @@ impl Window {
         unsafe {
             {
                 let a = self.app.borrow();
+                self.link_hit.scene.take(); // Never act on coordinates while replacing the native buffer.
                 self.reader_links.update(&a);
                 let changed_visit = self.details.update(&a);
                 self.details.update_recipients(&a, self.prefs.appearance().show_correspondent_names);
@@ -569,17 +570,21 @@ impl Window {
                 }
                 if changed_visit { reader_subject::viewport::rewind(self.subject_scroll); }
                 gtk_widget_set_visible(self.subject_scroll, i32::from(subject.is_some()));
-                if a.message_id.is_none() && !a.messages.is_empty() {
+                let installed = if a.message_id.is_none() && !a.messages.is_empty() {
                     self.inline_cids.retire();
                     reader_text::clear(self.reader, caption(PaneLabel::SelectMessage));
+                    false
                 } else if let Some(req) = finished.filter(|&r| {
                     !a.reader.inline_cids.is_empty() && self.async_reader.needs_paint(r)
                 }) {
                     self.inline_cids.bind(self, req, &a.reader);
+                    self.inline_cids.matches(self.reader, Some(req))
                 } else if finished.is_some() || !self.inline_cids.matches(self.reader, a.reader_header_key()) {
                     self.inline_cids.retire();
                     reader_text::set(self.reader, &a.reader.text, &a.reader.spans);
-                }
+                    true
+                } else { true };
+                if installed { self.link_hit.scene.replace(a.drawn_link_scene()); }
                 self.publish_status(&a);
             }
             self.layout();

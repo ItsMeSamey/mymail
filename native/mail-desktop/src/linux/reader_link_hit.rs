@@ -1,4 +1,4 @@
-//! Deliberate inline link activation; an unmodified gesture stays entirely with GtkTextView.
+//! Inline keyboard traversal and deliberate link activation. Plain pointer gestures belong to GtkTextView.
 use super::{
     gtk::{self, KeyLatch, Widget},
     reader_links,
@@ -6,7 +6,7 @@ use super::{
     Window,
 };
 use crate::reader_link_copy::LinkCopyOffer;
-use std::{cell::Cell, ffi::c_int, mem::MaybeUninit};
+use std::{cell::{Cell, RefCell}, ffi::c_int, mem::MaybeUninit};
 
 const TEXT_WINDOW: c_int = 2; // GtkTextWindowType::Text
 const CONTROL: u32 = 1 << 2;
@@ -31,8 +31,12 @@ unsafe extern "C" {
         y: c_int,
     ) -> c_int;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
+    fn gtk_text_view_set_accepts_tab(view: Widget, accepts: c_int);
+    fn gtk_text_buffer_get_selection_bounds(buffer: Widget, start: *mut Iter, end: *mut Iter) -> c_int;
+    fn gtk_text_buffer_get_iter_at_offset(buffer: Widget, iter: *mut Iter, offset: c_int);
+    fn gtk_text_buffer_select_range(buffer: Widget, insert: *const Iter, bound: *const Iter);
+    fn gtk_text_view_scroll_mark_onscreen(view: Widget, mark: Widget);
     fn gtk_text_buffer_get_insert(buffer: Widget) -> Widget;
-    fn gtk_text_buffer_get_iter_at_mark(buffer: Widget, iter: *mut Iter, mark: Widget);
     fn gtk_text_buffer_get_has_selection(buffer: Widget) -> c_int;
     fn gtk_text_iter_get_offset(iter: *const Iter) -> c_int;
     fn gtk_drag_check_threshold(
@@ -61,12 +65,15 @@ struct Press {
 
 #[derive(Default)]
 pub(super) struct Hit {
+    pub(super) scene: RefCell<Option<(crate::reader_navigation::ReaderVisit, u64)>>,
     pointer: Cell<Option<Press>>,
     enter: Cell<KeyLatch>,
 }
 
 /// Call only after the Window Box has its final address. All callbacks belong to this child widget.
 pub(super) unsafe fn connect(view: Widget, state: Widget) {
+    // At either end, let GTK move focus out of the read-only message.
+    gtk_text_view_set_accepts_tab(view, 0);
     gtk::connect(view, c"button-press-event", press as *const (), state);
     gtk::connect(view, c"motion-notify-event", motion as *const (), state);
     gtk::connect(view, c"button-release-event", release as *const (), state);
@@ -78,15 +85,13 @@ pub(super) unsafe fn connect(view: Widget, state: Widget) {
     }
 }
 
-fn byte_index(text: &str, offset: c_int) -> Option<usize> {
+fn byte_boundary(text: &str, offset: c_int) -> Option<usize> {
     let n = usize::try_from(offset).ok()?;
-    if n >= text.len() {
-        return None;
-    }
-    if text.as_bytes()[..n].is_ascii() {
-        return Some(n);
-    }
-    text.char_indices().nth(n).map(|(i, _)| i)
+    if text.as_bytes().get(..n)?.is_ascii() { return Some(n); }
+    text.char_indices().map(|(i, _)| i).chain(std::iter::once(text.len())).nth(n)
+}
+fn byte_index(text: &str, offset: c_int) -> Option<usize> {
+    byte_boundary(text, offset).filter(|&n| n < text.len())
 }
 
 fn activation_modifiers(state: u32, mask: u32) -> bool {
@@ -138,6 +143,7 @@ unsafe fn hit_char(view: Widget, (bx, by): (c_int, c_int)) -> Option<c_int> {
 fn anchor(s: &Window, position: c_int) -> Option<LinkCopyOffer> {
     if s.publishing.get() { return None; }
     let app = s.app.try_borrow().ok()?;
+    if app.drawn_link_scene().as_ref()? != s.link_hit.scene.borrow().as_ref()? { return None; }
     app.offer_reader_link_at(byte_index(&app.reader.text, position)?)
 }
 unsafe extern "C" fn cancel(_: Widget, _: Widget, state: Widget) -> c_int {
@@ -221,18 +227,59 @@ unsafe extern "C" fn key_release(_: Widget, event: Widget, state: Widget) -> c_i
     }
     0
 }
+// GTK initializes both bounds to the insert mark when there is no selection and sorts
+// them when the selection runs backwards. They are character offsets, not byte indices.
+unsafe fn bounds(buffer: Widget) -> (c_int, c_int) {
+    let (mut a, mut b) = (MaybeUninit::<Iter>::uninit(), MaybeUninit::<Iter>::uninit());
+    gtk_text_buffer_get_selection_bounds(buffer, a.as_mut_ptr(), b.as_mut_ptr());
+    (gtk_text_iter_get_offset(a.as_ptr()), gtk_text_iter_get_offset(b.as_ptr()))
+}
+
+fn tab_range(doc: &mail_reader_document::ReaderDocument, (a, b): (c_int, c_int), back: bool) -> Option<(c_int, c_int)> {
+    let (a, b) = (byte_boundary(&doc.text, a)?, byte_boundary(&doc.text, b)?);
+    let link = crate::reader_navigation::tab_link(&doc.links, a, b, back, |l| (l.start, l.end))?;
+    let prefix = doc.text.get(..link.start)?;
+    let label = doc.text.get(link.start..link.end)?;
+    if label.is_empty() { return None; }
+    let start = c_int::try_from(prefix.chars().count()).ok()?;
+    Some((start, start.checked_add(c_int::try_from(label.chars().count()).ok()?)?))
+}
+
+fn keyboard_anchor(doc: &mail_reader_document::ReaderDocument, (a, b): (c_int, c_int), modified: bool) -> Option<usize> {
+    let start = byte_index(&doc.text, a)?;
+    let i = doc.link_index_at(start)?;
+    let link = &doc.links[i];
+    ((modified && a == b) || (a != b && start == link.start && byte_boundary(&doc.text, b) == Some(link.end))).then_some(i)
+}
+
 unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
-    if !enter_key(event) || !modified(event) {
-        return 0;
-    }
-    let buffer = gtk_text_view_get_buffer(view);
-    if gtk_text_buffer_get_has_selection(buffer) != 0 {
-        return 0;
-    }
-    let mut it = MaybeUninit::<Iter>::uninit();
-    gtk_text_buffer_get_iter_at_mark(buffer, it.as_mut_ptr(), gtk_text_buffer_get_insert(buffer));
+    let (mut key, mut mods) = (0, 0);
+    if gdk_event_get_keyval(event, &mut key) == 0 || gdk_event_get_state(event, &mut mods) == 0 { return 0; }
+    let mods = mods & gtk_accelerator_get_default_mod_mask();
+    let tab = matches!(key, 0xff09 | 0xfe20 | 0xff89) && mods & !1 == 0; // Tab, ISO_Left_Tab, KP_Tab
+    let modified = activation_modifiers(mods, u32::MAX);
+    if !tab && !(matches!(key, 0xff0d | 0xff8d) && (mods == 0 || modified)) { return 0; }
     let window = &*(state as *const Window);
-    let Some(offer) = anchor(window, gtk_text_iter_get_offset(it.as_ptr())) else { return 0 };
+    if window.publishing.get() { return 0; }
+    let buffer = gtk_text_view_get_buffer(view);
+    let range = bounds(buffer);
+    let Ok(app) = window.app.try_borrow() else { return 0 };
+    let Some(scene) = app.drawn_link_scene() else { return 0 };
+    if window.link_hit.scene.borrow().as_ref() != Some(&scene) { return 0; }
+    if tab {
+        let Some((start, end)) = tab_range(&app.reader, range, mods == 1 || key == 0xfe20) else { return 0 };
+        drop(app); // Selection/AT notifications may reenter Mail.
+        let (mut a, mut b) = (MaybeUninit::<Iter>::uninit(), MaybeUninit::<Iter>::uninit());
+        gtk_text_buffer_get_iter_at_offset(buffer, a.as_mut_ptr(), start);
+        gtk_text_buffer_get_iter_at_offset(buffer, b.as_mut_ptr(), end);
+        gtk_text_buffer_select_range(buffer, a.as_ptr(), b.as_ptr());
+        if gtk::gtk_widget_has_focus(view) != 0 && gtk_text_view_get_buffer(view) == buffer {
+            gtk_text_view_scroll_mark_onscreen(view, gtk_text_buffer_get_insert(buffer));
+        }
+        return 1;
+    }
+    let Some(offer) = keyboard_anchor(&app.reader, range, modified).and_then(|i| app.offer_reader_link(i)) else { return 0 };
+    drop(app);
     let latch = &window.link_hit.enter;
     let (next, fresh) = latch.get().press(gdk_event_get_time(event));
     latch.set(next);
@@ -260,6 +307,84 @@ mod tests {
         assert_eq!(byte_index(text, 7), None);
         assert_eq!(byte_index(text, -1), None);
     }
+    #[test]
+    fn keyboard_selection_indexes_the_drawn_unicode_anchor_not_a_neighbour() {
+        use mail_reader_document::ReaderDocument;
+        let doc = ReaderDocument::from_html("🎯<a href='mailto:a@example.invalid'>é</a><a href='mailto:b@example.invalid'>𝄞Z</a>尾").unwrap();
+        let pos = |i: usize| c_int::try_from(doc.text[..i].chars().count()).unwrap();
+        let first = &doc.links[0];
+        let second = &doc.links[1];
+        let a = (pos(first.start), pos(first.end));
+        let b = (pos(second.start), pos(second.end));
+        assert_eq!(tab_range(&doc, (0, 0), false), Some(a));
+        assert_eq!(tab_range(&doc, a, false), Some(b));
+        assert_eq!(tab_range(&doc, b, true), Some(a));
+        assert_eq!(tab_range(&doc, a, true), None);
+        assert_eq!(tab_range(&doc, b, false), None);
+        let end = pos(doc.text.len());
+        assert_eq!(tab_range(&doc, (end, end), true), Some(b));
+        assert_eq!(keyboard_anchor(&doc, b, false), Some(1));
+        assert_eq!(keyboard_anchor(&doc, (b.0, b.0), false), None);
+        assert_eq!(keyboard_anchor(&doc, (b.0, b.0), true), Some(1));
+        for partial in [(a.0, b.1), (b.0, b.1 - 1), (b.0 + 1, b.1)] {
+            assert_eq!(keyboard_anchor(&doc, partial, true), None);
+        }
+    }
+
+    #[test]
+    #[ignore = "requires a private GTK display"]
+    fn body_tab_selects_a_link_without_navigation_and_return_opens_its_unsent_editor() {
+        use crate::{App, linux::{async_reader::AsyncReader, first_launch_tests, gtk::*, reader_back, SinglePane}, tests::Fixture};
+        use std::ptr;
+        unsafe extern "C" { fn gtk_window_present(window: Widget); }
+        let f = Fixture::new();
+        if !reader_back::private_child(concat!(module_path!(), "::body_tab_selects_a_link_without_navigation_and_return_opens_its_unsent_editor"), &f) { return; }
+        f.populate();
+        f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST(
+            'Lead <a href="mailto:a@example.invalid">é</a> <a href="mailto:b@example.invalid">𝄞Z</a>' AS BLOB) WHERE id=20"#);
+        unsafe {
+            assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+            let root = gtk_window_new(0);
+            gtk_window_set_default_size(root, 1000, 640);
+            let mut w = Box::new(Window::new(App::open(&f.path()), root, AsyncReader::new(&f.path()).unwrap()));
+            let state = ptr::from_mut(&mut *w).cast();
+            super::connect(w.reader, state);
+            w.drafts.connect();
+            w.app.borrow_mut().select_message(10);
+            w.single.set(SinglePane::Reader);
+            w.present(root);
+            gtk_window_present(root);
+            first_launch_tests::resize(root, &w, 1000);
+            gtk_widget_grab_focus(w.reader);
+            let buffer = super::gtk_text_view_get_buffer(w.reader);
+            let mut start = MaybeUninit::<Iter>::uninit();
+            gtk_text_buffer_get_iter_at_offset(buffer, start.as_mut_ptr(), 0);
+            gtk_text_buffer_select_range(buffer, start.as_ptr(), start.as_ptr());
+            let first = tab_range(&w.app.borrow().reader, (0, 0), false).unwrap();
+            let second = tab_range(&w.app.borrow().reader, first, false).unwrap();
+            for (key, mods, target) in [(0xff09, 0, first), (0xff09, 0, second), (0xfe20, 1, first)] {
+                reader_back::emit_key(w.reader, key, mods);
+                assert_eq!(bounds(buffer), target);
+                assert!(!w.drafts.has_live_editor());
+            }
+            // Domain publication alone is not a new painted selection, even at the same coordinates.
+            let painted = w.app.borrow().drawn_link_scene().unwrap();
+            w.app.borrow_mut().select_message(10);
+            assert_ne!(w.app.borrow().drawn_link_scene().as_ref(), Some(&painted));
+            reader_back::emit_key(w.reader, 0xff0d, 0);
+            assert!(!w.drafts.has_live_editor());
+            w.publish_body();
+            let buffer = super::gtk_text_view_get_buffer(w.reader);
+            gtk_text_buffer_get_iter_at_offset(buffer, start.as_mut_ptr(), 0);
+            gtk_text_buffer_select_range(buffer, start.as_ptr(), start.as_ptr());
+            reader_back::emit_key(w.reader, 0xff09, 0);
+            reader_back::emit_key(w.reader, 0xff0d, 0);
+            assert!(w.drafts.has_live_editor());
+            w.drafts.close();
+            gtk_widget_destroy(root);
+        }
+    }
+
     #[test]
     fn held_return_only_activates_once_including_synthetic_repeat_pairs() {
         let (held, first) = KeyLatch::Ready.press(10);

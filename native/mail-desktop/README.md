@@ -69,6 +69,8 @@ Choose **Show headers** from that same menu to inspect and copy the message’s 
 
 Activating a `mailto:` link in a message opens an unsent draft in Mail, not a browser or another mail app. To copy its primary address instead, choose **Copy address to clipboard** from the link’s context menu. This copies only the decoded address before the query, not the subject, body or additional recipients. A link with no primary address has no Copy action. You can review and edit its recipients, subject and body. Opening the link does not save or send anything.
 
+With focus in the message body, use **Tab** or **Shift+Tab** to select a link, then **Enter** to open it. Tab leaves the body after the last link.
+
 To copy a web link without opening it, choose **Copy link to clipboard**. Choose **Copy link text to clipboard** to copy the words displayed in the message instead of the destination. On Linux, open the reader’s link list and right-click the link; on Windows, right-click the link in the message. With the link selected, **Shift+F10** opens the same menu. Copy uses the address, including its query and fragment, not the link’s displayed text.
 
 ## Linux application menu

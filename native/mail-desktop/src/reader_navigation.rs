@@ -1,6 +1,22 @@
 //! Reader navigation follows the published folder's local keyset order.
 use crate::{App, reader_load::ReadRequest, store::{MessageRow, PageRequest}};
 
+/// Traverse disjoint painted link ranges without wrapping or trapping focus. GTK uses UTF-8
+/// byte positions in the document; RichEdit uses native character positions in its mapped ranges.
+pub(crate) fn tab_link<T, P: Ord + Copy>(
+    links: &[T], start: P, end: P, back: bool, span: impl Fn(&T) -> (P, P),
+) -> Option<&T> {
+    if start > end { return None; }
+    let caret = start == end;
+    let i = if back {
+        links.partition_point(|link| if caret { span(link).0 < start } else { span(link).1 <= start })
+            .checked_sub(1)?
+    } else {
+        links.partition_point(|link| if caret { span(link).1 <= end } else { span(link).0 < end })
+    };
+    links.get(i)
+}
+
 /// A mounted reader visit, not evidence that a particular action is permitted.
 #[derive(Clone, Debug)]
 pub(crate) struct ReaderVisit {
