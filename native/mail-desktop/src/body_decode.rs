@@ -57,8 +57,8 @@ fn correct_single_byte<'a>(bytes: &[u8], text: Cow<'a, str>, koi8_u: bool) -> Co
     }).collect())
 }
 
-/// For a codec returned by legacy_display_encoding: an unmapped byte never
-/// makes a malformed word or a damaged richer alternative authoritative.
+/// Decode a verified single-byte Mail charset without inserting replacement characters.
+/// Only Latin-5 and KOI8-U need corrections to their Web tables here.
 pub(crate) fn strict_legacy_text<'a>(enc: &'static Encoding, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
     let text = enc.decode_without_bom_handling_and_without_replacement(bytes)?;
     Some(if enc == encoding_rs::KOI8_U || enc == encoding_rs::WINDOWS_1254 {
@@ -160,6 +160,11 @@ fn decode_input(
     let enc = if assume { None } else { declared_body_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
         let (text, _) = enc.decode_without_bom_handling(&body);
+        // The Web table maps undefined Windows-1251 byte 0x98 to a C1 control.
+        // Mail's tolerant physical reader uses the replacement character instead.
+        if enc == encoding_rs::WINDOWS_1251 && body.contains(&0x98) {
+            return Ok(text.replace('\u{98}', "�"));
+        }
         let koi8_u = label.eq_ignore_ascii_case("koi8-u");
         let latin = ["iso-8859-1", "latin1", "iso-8859-9"].iter().any(|s| label.eq_ignore_ascii_case(s));
         return Ok(if latin || koi8_u { correct_single_byte(&body, text, koi8_u) } else { text }.into_owned());
@@ -338,6 +343,7 @@ mod tests {
             ("binary", "windows-1252", b"\xff\xfeh\0", "h"),
             ("binary", "UTF-8", b"\xef\xbb\xbfa", "a"),
             ("8bit", "UTF-8", b"a\xffb", "a�b"),
+            ("8bit", "windows-1251", b"A\x98B", "A�B"),
             ("8bit", "", b"a\x80b", "a€b"),
             ("base64", "Shift_JIS", b"gqA=", "あ"),
             ("quoted-printable", "", b"=C3=A9", "é"),

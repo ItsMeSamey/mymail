@@ -183,6 +183,10 @@ impl PlainCharset {
                 Self::Utf16(label)
             } else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
+            // The original and Web Windows-1251 tables differ at 0x98 (replacement
+            // versus C1). lossless_plain refuses that control instead of seeding a draft.
+            else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(encoding_rs::WINDOWS_1251) }
+            else if label.eq_ignore_ascii_case("koi8-r") { Self::Legacy(encoding_rs::KOI8_R) }
             // Only the audited canonical single-byte tables, not every Web charset alias.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
@@ -547,6 +551,8 @@ mod tests {
             ("ISO-8859-14", "=A1", "Ḃ"),
             ("ISO-8859-15", "=A4", "€"),
             ("KOI8-U", "=AE=BE", "╝╬"),
+            ("KOI8-R", "=F0=CF=DE=D4=C1", "Почта"),
+            ("WiNdOwS-1251", "=CF=E8=F1=FC=EC=EE =88", "Письмо €"),
             ("windows-1256", "=D1=D3=C7=E1=C9=20=81=D3=CA", "رسالة پست"),
             ("macintosh", "R=8Esum=8E=20=81ngstr=9Am", "Résumé Ångström"),
         ] {
@@ -556,7 +562,7 @@ mod tests {
             assert!(ForwardSource::imap(raw.as_bytes(),encoded.as_bytes()).is_none());
             assert!(ForwardSource::imap(raw.as_bytes(),"wrong preview".as_bytes()).is_none());
         }
-        for (label, bytes) in [("ISO-8859-3", b"\xa5"), ("ISO-8859-9", b"\x80")] {
+        for (label, bytes) in [("ISO-8859-3", b"\xa5"), ("ISO-8859-9", b"\x80"), ("windows-1251", b"\x98")] {
             assert!(lossless_plain(bytes, PlainCharset::parse(label).unwrap(), "8bit").is_none());
         }
         assert!(PlainCharset::parse("x-mac-roman").is_none());
@@ -639,6 +645,9 @@ mod tests {
         f.exec(c"UPDATE message_parts SET header=CAST('Content-Type: text/plain'||char(13,10) AS BLOB)");
         assert!(read().1.forward.is_none());
         f.exec(c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; charset=UTF-8'||char(13,10) AS BLOB)");
+        assert!(read().1.forward.is_none()); // Unlabelled transfer still means 7bit on the wire.
+        f.exec(c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; charset=UTF-8'||char(13,10)||
+            'Content-Transfer-Encoding: 8bit'||char(13,10) AS BLOB)");
         assert!(read().1.forward.is_some());
     }
 

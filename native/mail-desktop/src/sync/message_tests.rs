@@ -567,6 +567,7 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
         ("UTF-16", &[0xfe, 0xff, 0xd8, 0x00]),      // Unpaired surrogate.
         ("UTF-16LE", &[0x41]),                      // Odd number of bytes.
         ("UTF-16BE", &[0xff, 0xfe, 0x41, 0x00]),    // Conflicting byte order.
+        ("windows-1251", &[0x98]),                   // Unassigned in the Mail decoder.
         ("CP1251", &[0x00]),                        // Forbidden decoded control.
         ("Big5", &[0xa4]),                          // Missing trailing byte.
         ("GBK", &[0xb0]),

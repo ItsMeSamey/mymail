@@ -739,7 +739,7 @@ struct TransferLetter {
 const FLOWED_QP: &[u8] = b"Caf=C3=\r\n=A9=20\r\nau port.\r\n  indented\r\n> Old=20\r\n> line=20\r\n>> Deeper\r\nSigned=20\r\n--=20\r\nCapitaine";
 const FLOWED_DECODED: &str = "Café \r\nau port.\r\n  indented\r\n> Old \r\n> line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine";
 
-const TRANSFERS: [TransferLetter; 8] = [
+const TRANSFERS: [TransferLetter; 10] = [
     TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
         wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
         decoded: "Français à bord.\r\n-- \r\nÉquipage", flowed: None },
@@ -764,6 +764,12 @@ const TRANSFERS: [TransferLetter; 8] = [
     TransferLetter { subject: "Wide sail", charset: "utf-16", encoding: "base64",
         wire_body: b"gjkAIABhAHIAcgBpAHYAZQBzAA0ACgAtAC0AIAANAAoAQQB2AGUAcgB5",
         decoded: "船 arrives\r\n-- \r\nAvery", flowed: None },
+    TransferLetter { subject: "Port letter", charset: "windows-1251", encoding: "base64",
+        wire_body: b"z+jx/OzuIOjnIO/u8PLgDQrW5e3gOiA1IIg=",
+        decoded: "Письмо из порта\r\nЦена: 5 €", flowed: None },
+    TransferLetter { subject: "Deck letter", charset: "koi8-r", encoding: "base64",
+        wire_body: b"8M/e1MEgzsEgws/S1NUNCrPW",
+        decoded: "Почта на борту\r\nЁж", flowed: None },
 ];
 
 impl TransferLetter {
@@ -796,7 +802,7 @@ impl TransferLetter {
         match self.charset {
             "utf-8" => self.decoded.len(),
             "utf-16le" | "utf-16" => 2 * self.decoded.encode_utf16().count(), // no BOM in these samples
-            "windows-1252" | "iso-8859-1" => self.decoded.chars().count(),
+            "windows-1252" | "iso-8859-1" | "windows-1251" | "koi8-r" => self.decoded.chars().count(),
             _ => unreachable!(),
         }
     }
@@ -893,6 +899,12 @@ fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_en
             let visit = publish_selected(&mut app);
             assert!(app.forward_draft(&visit, &[], format_date).unwrap().fields().body.ends_with("\n\nASCII"));
         }
+        if letter.charset == "windows-1251" {
+            // Correct encoding and byte count; the sole bad octet is recoverable
+            // in the read-only view, not an authentic character for an unsent draft.
+            f.exec(c"UPDATE message_parts SET data=CAST('QZhC' AS BLOB),decoded_body_size=3 WHERE id=20");
+            readable_without_forward(&mut app, MESSAGE, "A�B");
+        }
         if letter.charset == "iso-8859-1" {
             // Restore the correct original octet size and change ONLY the cache's
             // charset. Even identical displayed body text doesn't prove
@@ -904,11 +916,10 @@ fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_en
                 assert!(!q.row().unwrap());
             }
             readable_without_forward(&mut app, MESSAGE, &visible);
-            // The tolerant physical reader uses the Web label mapping for Latin-1;
-            // 0x80 renders as a euro, but that's not its ISO-8859-1 character.
+            // The reader preserves the ISO Latin-1 control, but a draft must refuse it.
             f.exec(c"UPDATE message_parts SET charset='iso-8859-1',data=CAST('Needs =80.' AS BLOB),
                 decoded_body_size=8 WHERE id=20");
-            readable_without_forward(&mut app, MESSAGE, "Needs €.");
+            readable_without_forward(&mut app, MESSAGE, "Needs \u{80}.");
         }
     }
 }
@@ -933,9 +944,11 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
     let f = Fixture::new();
     let profile = f.path();
     crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
-    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=6 WHERE id=1");
     {
         let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+        let state = db.prepare(c"UPDATE remote SET active=1,epoch=1,through_uid=?1 WHERE id=1").unwrap();
+        state.bind_int(1, TRANSFERS.len() as i64).unwrap();
+        assert!(!state.row().unwrap());
         for (index, letter) in TRANSFERS.iter().enumerate() {
             let q = db.prepare(c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,decoded,has_attachments)
                 VALUES(?1,1,?1,0,?2,?3,1,0,?4,0)").unwrap();
@@ -948,7 +961,7 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
         db.exec(c"INSERT INTO imap_dates(id,date_ms) SELECT id,0 FROM imap_messages").unwrap();
     }
     let mut app = App::open(&profile);
-    for letter in TRANSFERS.iter().filter(|letter| letter.charset.starts_with("utf-16")) {
+    for letter in TRANSFERS.iter().filter(|letter| letter.flowed.is_none()) {
         letter.open_forward(&mut app);
     }
     for letter in TRANSFERS.iter().filter(|letter| letter.flowed.is_some()) {
