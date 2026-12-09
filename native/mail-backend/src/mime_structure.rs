@@ -17,20 +17,21 @@ pub const MAX_COMPLETE: usize = 1 << 20;
 pub struct Root<'a> {
     pub fields: Fields,
     pub body: &'a [u8],
-    pub attachment_presence: Option<bool>,
+    /// Exact number of non-viewable parts for the attachment-only Mail extractor.
+    pub attachment_count: Option<usize>,
 }
 
 impl<'a> Root<'a> {
     pub fn prefix(raw: &'a [u8]) -> Option<Self> {
         let (fields, body) = read_headers(raw, true, false)?;
-        Some(Self { fields, body, attachment_presence: None })
+        Some(Self { fields, body, attachment_count: None })
     }
 
     /// Caller has verified that the full original message is present.
     pub fn complete(raw: &'a [u8]) -> Option<Self> {
         let mut root = Self::prefix(raw)?;
         if raw.len() <= MAX_COMPLETE {
-            root.attachment_presence = attachments::presence(&root.fields, root.body);
+            root.attachment_count = attachments::count(&root.fields, root.body);
         }
         Some(root)
     }
@@ -181,11 +182,11 @@ mod tests {
         assert_eq!(root.fields.subject.as_deref(), Some("Folded subject"));
         assert!(root.fields.sender.is_none());
         assert_eq!(root.body.as_ptr(), raw[raw.len() - 1..].as_ptr());
-        assert_eq!(root.attachment_presence, Some(true));
+        assert_eq!(root.attachment_count, Some(1));
         let prefix = Root::prefix(raw).unwrap();
         assert_eq!(prefix.body.as_ptr(), root.body.as_ptr());
         assert_eq!(prefix.fields.subject, root.fields.subject);
-        assert_eq!(prefix.attachment_presence, None);
+        assert_eq!(prefix.attachment_count, None);
         let repeated = b"Subject: A\nSubject: B\nContent-Type: image/png\n\nbody";
         assert!(Root::complete(repeated).is_none());
         // Nested envelopes aren't promoted to root display fields.
@@ -198,8 +199,8 @@ mod tests {
     fn complete_size_boundary_keeps_envelope_but_never_infers_a_partial_negative() {
         let mut raw = vec![b'x'; MAX_COMPLETE];
         raw[0] = b'\n';
-        assert_eq!(Root::complete(&raw).unwrap().attachment_presence, Some(false));
+        assert_eq!(Root::complete(&raw).unwrap().attachment_count, Some(0));
         raw.push(b'x');
-        assert_eq!(Root::complete(&raw).unwrap().attachment_presence, None);
+        assert_eq!(Root::complete(&raw).unwrap().attachment_count, None);
     }
 }

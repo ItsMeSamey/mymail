@@ -379,8 +379,9 @@ fn parse_root(root: Option<Root<'_>>, select: impl FnOnce(&Fields, &[u8]) -> Opt
         text: None,
         html: None,
     };
-    if let Some(Root { mut fields, body: data, attachment_presence }) = root {
-        parsed.attachment_presence = attachment_presence;
+    if let Some(Root { mut fields, body: data, attachment_count }) = root {
+        // The published mirror column is a boolean, not a count.
+        parsed.attachment_presence = attachment_count.map(|count| count != 0);
         parsed.subject = subject(fields.subject.take().unwrap_or_default());
         parsed.sender = fields.sender.take().and_then(|mut raw| {
             raw.truncate(raw.trim_end_matches([' ', '\t']).len());

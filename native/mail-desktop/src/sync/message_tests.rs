@@ -3,7 +3,9 @@ use super::parse;
 #[test]
 fn complete_sources_use_the_same_envelope_and_body_without_inferring_from_prefixes() {
     let raw = b"Subject: Project\r\nFrom: Desk <desk@example.invalid>\r\nContent-Type: multipart/mixed;boundary=m\r\n\r\n\
-        --m\r\nContent-Type: text/plain\r\n\r\nBrief\r\n--m\r\nContent-Type: application/pdf\r\n\r\nfile\r\n--m--\r\n";
+        --m\r\nContent-Type: text/plain\r\n\r\nBrief\r\n--m\r\nContent-Type: application/pdf\r\n\r\nfile\r\n--m\r\nContent-Type: image/png\r\n\r\nother\r\n--m--\r\n";
+    assert_eq!(mail_backend::mime_structure::Root::complete(raw).unwrap().attachment_count, Some(2));
+    // Both mirror formats publish a boolean; two attachments still set the same Inbox flag.
     let (maildir, images) = super::parse_maildir(raw);
     let complete = super::parse_complete(raw);
     let prefix = parse(raw);
