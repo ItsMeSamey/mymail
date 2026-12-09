@@ -143,7 +143,7 @@ mod tests {
         f.populate();
         f.exec(c"UPDATE message_parts SET mime_type='text/html',
             data=CAST('<p>☕ <a href=\"https://desk.invalid/\">Contact</a> /
-            <a href=\"MAILTO:%22Doe%2C%20Ada%22%20%3Cada%40desk.invalid%3E?to=team%40desk.invalid&amp;cc=c%40desk.invalid&amp;bcc=b%40desk.invalid&amp;subject=R%C3%A9%26%3F&amp;subject=ignored&amp;body=a+b%0D%0Ac&amp;in-reply-to=%3Cthread%40desk.invalid%3E\">Contact</a> /
+            <a style=\"text-decoration:none\" href=\"MAILTO:%22Doe%2C%20Ada%22%20%3Cada%40desk.invalid%3E?to=team%40desk.invalid&amp;cc=c%40desk.invalid&amp;bcc=b%40desk.invalid&amp;subject=R%C3%A9%26%3F&amp;subject=ignored&amp;body=a+b%0D%0Ac&amp;in-reply-to=%3Cthread%40desk.invalid%3E\">Contact</a> /
             <a href=\"mailto:?subject=Review\">Empty To</a> /
             <a href=\"mailto:x@desk.invalid?subject=a%0Ab\">Invalid header</a></p>' AS BLOB) WHERE id=20");
         let mut app = App::open(&f.path());
@@ -152,6 +152,9 @@ mod tests {
         let first = app.reader.text.find(caption).unwrap();
         let second = app.reader.text.rfind(caption).unwrap();
         assert_ne!(first, second);
+        let underlined = |byte| app.reader.spans.iter().any(|s| s.start <= byte && byte < s.end
+            && s.style.contains(mail_reader_document::InlineStyle::UNDERLINE));
+        assert!(underlined(first) && !underlined(second));
         let web = app.offer_reader_link_at(first).unwrap();
         assert!(matches!(app.reader_link_action(&web), Some(ReaderLinkAction::Web(s)) if s == "https://desk.invalid/"));
         let offer = app.offer_reader_link_at(second).unwrap();

@@ -131,6 +131,7 @@ struct Frame {
 }
 
 struct OpenLink {
+    underline: bool,
     depth: usize,
     start: usize,
     target: String,
@@ -459,7 +460,8 @@ impl Projection {
             *visible = *visible || !text.trim().is_empty();
             return;
         }
-        let ink = fmt.ink();
+        let mut ink = fmt.ink();
+        if self.link.as_ref().is_some_and(|link| link.underline) { ink |= InlineStyle::UNDERLINE; }
         match fmt.space {
             WhiteSpace::Preserve => {
                 self.flush(ink);
@@ -575,24 +577,6 @@ impl Projection {
         fmt.hidden |= hidden(name)
             || attr(&tag, "hidden").is_some()
             || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
-        if !fmt.hidden {
-            match name {
-                "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => fmt.bold = true,
-                "em" | "i" | "cite" => fmt.italic = true,
-                _ => {}
-            }
-            // A descendant cannot erase decoration lines painted by an ancestor.
-            let mut local = match name {
-                "s" | "del" | "strike" => InlineStyle::STRIKE,
-                "u" | "ins" => InlineStyle::UNDERLINE,
-                _ => InlineStyle::default(),
-            };
-            if let Some(css) = attr(&tag, "style") {
-                inline_format(css, parent, &mut fmt, &mut local);
-            }
-            fmt.additive |= local;
-        }
-        let mut end = boundary(name);
         if !fmt.hidden && name == "a" && self.witness.is_none() {
             // HTML anchors cannot nest. A visible new anchor ends an open link,
             // including when the new anchor has no supported destination.
@@ -602,11 +586,39 @@ impl Projection {
                     .filter(|t| self.href_bytes + t.len() <= MAX_HREF_BYTES)
                 {
                     self.link = Some(OpenLink {
-                        depth: self.stack.len(), start: self.out.text.len(), target: target.to_owned(),
+                        underline: false, depth: self.stack.len(), start: self.out.text.len(), target: target.to_owned(),
                     });
                 }
             }
         }
+        if !fmt.hidden {
+            match name {
+                "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => fmt.bold = true,
+                "em" | "i" | "cite" => fmt.italic = true,
+                _ => {}
+            }
+            // A descendant cannot erase decoration lines painted by an ancestor.
+            let anchor = if name == "a" { self.link.as_mut() } else { None };
+            let mut local = match name {
+                "a" if anchor.is_some() => InlineStyle::UNDERLINE,
+                "s" | "del" | "strike" => InlineStyle::STRIKE,
+                "u" | "ins" => InlineStyle::UNDERLINE,
+                _ => InlineStyle::default(),
+            };
+            if let Some(css) = attr(&tag, "style") {
+                inline_format(css, parent, &mut fmt, &mut local);
+            }
+            if let Some(anchor) = anchor {
+                // Follow the renderer's anchor default and local CSS resets.
+                // Tie that underline to the actual live link, not its stack
+                // frame: a nested anchor can end it before the frame closes.
+                anchor.underline = local.contains(InlineStyle::UNDERLINE);
+                if local.contains(InlineStyle::STRIKE) { fmt.additive |= InlineStyle::STRIKE; }
+            } else {
+                fmt.additive |= local;
+            }
+        }
+        let mut end = boundary(name);
         if !fmt.hidden {
             self.gap(end);
             fmt.additive |= match name {
@@ -794,7 +806,7 @@ mod tests {
         assert_eq!(doc.text, "aé旧💌zxy");
         assert_eq!(doc.runs().collect::<Vec<_>>(), [
             ("a", InlineStyle::default()), ("é", InlineStyle::STRIKE),
-            ("旧💌", InlineStyle::BOLD | InlineStyle::STRIKE), ("zx", InlineStyle::STRIKE),
+            ("旧💌", InlineStyle::BOLD | InlineStyle::STRIKE | InlineStyle::UNDERLINE), ("zx", InlineStyle::STRIKE),
             ("y", InlineStyle::default()),
         ]);
         let link = doc.links.first().unwrap();
@@ -941,6 +953,23 @@ mod tests {
         let labels: Vec<_> = doc.links.iter().map(|l| &doc.text[l.start..l.end]).collect();
         assert_eq!(doc.text, "AB C D EFG");
         assert_eq!(labels, ["AB", "C", "E"]);
+    }
+
+    #[test]
+    fn anchor_decoration_tracks_the_accepted_destination_and_local_css() {
+        let doc = project(concat!(
+            "<a href='https://a.invalid'><b>é</b><a href='/unknown'>X</a>Y</a>",
+            "<a href='mailto:me@example.invalid' style='text-decoration:none'>写</a>",
+            "<a href='https://c.invalid' style='text-decoration:line-through'>C</a>",
+            "<u><a href='https://d.invalid' style='text-decoration:none'>D</a></u>",
+            "<a href='https://e.invalid'><span style='text-decoration:none'>E</span></a>!",
+        )).unwrap();
+        assert_eq!(doc.runs().collect::<Vec<_>>(), [
+            ("é", InlineStyle::BOLD | InlineStyle::UNDERLINE), ("XY写", InlineStyle::default()),
+            ("C", InlineStyle::STRIKE), ("DE", InlineStyle::UNDERLINE), ("!", InlineStyle::default()),
+        ]);
+        let labels: Vec<_> = doc.links.iter().map(|l| &doc.text[l.start..l.end]).collect();
+        assert_eq!(labels, ["é", "写", "C", "D", "E"]);
     }
 
     #[test]
