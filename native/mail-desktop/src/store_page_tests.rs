@@ -245,6 +245,32 @@ fn only_an_exact_stored_text_state_can_supply_an_inbox_excerpt() {
 }
 
 #[test]
+fn stored_android_preview_reaches_the_last_character_in_the_row_and_its_spoken_summary() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN preview_type TEXT; ALTER TABLE messages ADD COLUMN preview TEXT");
+    let store = Store::open(&f.path()).unwrap();
+    for (text, end) in [("a".repeat(510) + "📬", '📬'), ("é".repeat(513), '…'), ("界".repeat(512), '界')] {
+        let preview = mail_backend::inbox_preview(&text, false, |_| unreachable!()).unwrap();
+        assert_eq!(preview.encode_utf16().count(), 512);
+        assert!(preview.ends_with(end));
+        // Synthetic letters only; no quoted text is interpolated into SQL.
+        let sql = std::ffi::CString::new(format!(
+            "UPDATE messages SET preview_type='text', preview='{preview}' WHERE id=10"
+        )).unwrap();
+        f.exec(&sql);
+        let page = store.message_page(1, PageRequest::Newest).unwrap();
+        let row = &page.rows[0];
+        assert_eq!(row.0, 10);
+        for selected in [false, true] {
+            let view = row.inbox_presentation("No subject", "To:", "Unknown", selected);
+            assert_eq!(view.excerpt, preview);
+            assert_eq!(view.spoken_summary().1, preview);
+        }
+    }
+}
+
+#[test]
 fn a_replaced_message_table_or_unrelated_application_id_cannot_claim_encrypted_preview() {
     let f = Fixture::new();
     f.populate();

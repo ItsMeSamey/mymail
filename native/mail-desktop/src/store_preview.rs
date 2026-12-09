@@ -8,8 +8,10 @@ use mail_reader_document::ReaderDocument;
 pub(super) fn stored(sql: &mut String, account: bool) {
     sql.push_str(",CASE (CASE WHEN typeof(m.preview_type)='text' THEN m.preview_type END) COLLATE BINARY");
     if account { sql.push_str(" WHEN 'encrypted' THEN 1"); }
-    // One result column: bounded text, a typed encrypted marker, or NULL.
-    sql.push_str(" WHEN 'text' THEN CASE WHEN typeof(m.preview)='text' THEN substr(m.preview,1,256) END END");
+    // The stock producer can store 512 UTF-16 units including its final ellipsis.
+    // SQLite counts scalars: 512 preserves every complete stock excerpt and
+    // still bounds a malformed or oversized stored value before copying it.
+    sql.push_str(" WHEN 'text' THEN CASE WHEN typeof(m.preview)='text' THEN substr(m.preview,1,512) END END");
 }
 
 // Verified by author_page_pin in the very same read snapshot. Keep the normal
