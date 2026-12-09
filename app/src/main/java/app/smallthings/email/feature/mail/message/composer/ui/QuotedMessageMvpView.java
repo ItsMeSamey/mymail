@@ -16,7 +16,9 @@ import app.smallthings.email.legacy.helper.CrLfConverter;
 import app.smallthings.email.legacy.mailstore.AttachmentResolver;
 import org.smallthingz.ui.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
-import app.smallthings.email.legacy.message.html.DisplayHtml;
+import app.smallthings.email.core.android.webkit.WebViewConfig;
+import app.smallthings.email.core.common.mail.html.HtmlSettings;
+import app.smallthings.email.legacy.message.html.DisplayHtmlFactory;
 import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.view.NativeMessageBodyView;
 import app.smallthings.email.legacy.view.WebViewConfigProvider;
@@ -24,7 +26,7 @@ import app.smallthings.email.core.preference.GeneralSettingsManager;
 
 
 public class QuotedMessageMvpView {
-    private final DisplayHtml displayHtml = DI.get(DisplayHtml.class);
+    private final DisplayHtmlFactory displayHtmlFactory = DI.get(DisplayHtmlFactory.class);
     private final WebViewConfigProvider webViewConfigProvider = DI.get(WebViewConfigProvider.class);
     private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
 
@@ -50,7 +52,6 @@ public class QuotedMessageMvpView {
         }
 
         mQuotedHTML = messageCompose.findViewById(R.id.quoted_html);
-        mQuotedHTML.configure(webViewConfigProvider.current());
         mMessageContentView = messageCompose.findViewById(R.id.message_content);
     }
 
@@ -89,8 +90,10 @@ public class QuotedMessageMvpView {
     }
 
     public void setQuotedHtml(String quotedContent, AttachmentResolver attachmentResolver) {
+        WebViewConfig appearance = webViewConfigProvider.current();
+        mQuotedHTML.configure(appearance);
         mQuotedHTML.displayQuote(
-                displayHtml.wrapMessageContent(quotedContent),
+                displayHtmlFactory.create(new HtmlSettings(appearance.getUseDarkMode())).wrapMessageContent(quotedContent),
                 attachmentResolver);
     }
 
