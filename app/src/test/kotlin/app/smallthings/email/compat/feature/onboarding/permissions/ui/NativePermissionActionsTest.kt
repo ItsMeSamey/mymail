@@ -6,6 +6,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.FrameLayout
 import androidx.activity.ComponentActivity
+import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.State
 import kotlin.test.Test
@@ -132,8 +133,10 @@ class NativePermissionActionsTest {
             layout(content.view)
             assertTrue(content.view.isAttachedToWindow && content.view.hasWindowFocus())
             assertEquals(View.VISIBLE, content.view.windowVisibility)
-            val next = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT)
-            val skip = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_SKIP)
+            val next = content.view.findViewById<View>(R.id.onboarding_permissions_next_button)
+            val skip = content.view.findViewById<View>(R.id.onboarding_permissions_skip_button)
+            assertEquals(next, content.view.findViewWithTag<View>("onboarding_permissions_next_button"))
+            assertEquals(skip, content.view.findViewWithTag<View>("onboarding_permissions_skip_button"))
             skip.performClick()
             assertEquals(1, clicks)
             val skipGate = skip.parent as ViewGroup
@@ -184,7 +187,7 @@ class NativePermissionActionsTest {
             layout(root)
             assertTrue(content.view.isAttachedToWindow && content.view.hasWindowFocus())
             assertEquals(View.VISIBLE, content.view.windowVisibility)
-            val next = content.view.findViewWithTag<View>(OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT)
+            val next = content.view.findViewById<View>(R.id.onboarding_permissions_next_button)
             next.performClick()
             assertEquals(1, clicks)
             assertTrue(next.requestFocus())

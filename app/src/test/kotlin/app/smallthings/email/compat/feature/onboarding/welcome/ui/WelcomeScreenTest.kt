@@ -75,10 +75,9 @@ class WelcomeScreenTest {
                 object : AppNameProvider { override val appName = "Fixture" })
             activity.setContentView(page)
             controller.windowFocusChanged(true)
-            val start = page.findViewWithTag<MaterialActionButton>(OnboardingWelcomeTestTags.TEST_TAG_BTN_WELCOME_GET_STARTED)
-            val siblings = start.parent as ViewGroup
-            val importAction = (0 until siblings.childCount).map(siblings::getChildAt)
-                .filterIsInstance<MaterialActionButton>().single { it !== start }
+            val start = page.findViewById<MaterialActionButton>(R.id.onboarding_welcome_start_button)
+            val importAction = page.findViewById<MaterialActionButton>(R.id.onboarding_welcome_import_button)
+            assertEquals(start, page.findViewWithTag<View>("onboarding_welcome_start_button"))
             start.performClick()
             importAction.performClick()
             (page as AutoCloseable).close()

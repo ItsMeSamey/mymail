@@ -45,10 +45,13 @@ private class WelcomeContent(
     }
     private val start = MaterialActionButton(
         context, MaterialActionButton.Role.FOOTER_CONTINUE, onStartClick,
-    ).apply { tag = OnboardingWelcomeTestTags.TEST_TAG_BTN_WELCOME_GET_STARTED }
+    ).apply {
+        id = R.id.onboarding_welcome_start_button
+        tag = "onboarding_welcome_start_button"
+    }
     private val importButton = MaterialActionButton(
         context, MaterialActionButton.Role.FOOTER_BACK, onImportClick,
-    )
+    ).apply { id = R.id.onboarding_welcome_import_button }
 
     init {
         isFillViewport = true

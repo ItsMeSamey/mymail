@@ -31,10 +31,16 @@ internal class PermissionsContent(context: Context, brandName: String, onEvent: 
         R.drawable.onboarding_permissions_notifications) { onEvent(Event.AllowNotificationsPermissionClicked) }
     private val next = style.button(context.getString(R.string.onboarding_permissions_next_button), true) {
         if (!closed && currentState?.isNextButtonVisible == true && actions.canActivate(true)) onEvent(Event.NextClicked)
-    }.apply { tag = OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_NEXT }
+    }.apply {
+        id = R.id.onboarding_permissions_next_button
+        tag = "onboarding_permissions_next_button"
+    }
     private val skip = style.button(context.getString(R.string.onboarding_permissions_skip_button), false) {
         if (!closed && currentState?.isNextButtonVisible == false && actions.canActivate(false)) onEvent(Event.NextClicked)
-    }.apply { tag = OnboardingPermissionsTestTags.TEST_TAG_BTN_PERMISSIONS_SKIP }
+    }.apply {
+        id = R.id.onboarding_permissions_skip_button
+        tag = "onboarding_permissions_skip_button"
+    }
 
     private val actions: NativePermissionActions = NativePermissionActions(context, next, skip)
 
