@@ -137,7 +137,10 @@ mod control {
             self.show(&doc.text, doc.runs(), theme, dpi);
             if self.rich {
                 let mut positions = links::native_links(doc);
-                positions.retain(|range| doc.links[range.index].web_target().is_some());
+                positions.retain(|range| {
+                    let link = &doc.links[range.index];
+                    link.web_target().is_some() || link.mailto_target().is_some()
+                });
                 if !positions.is_empty() {
                     let link = CharFormat {
                         size: size_of::<CharFormat>() as u32,
@@ -422,7 +425,7 @@ mod tests {
         ))
         .unwrap();
         let ranges = super::links::native_links(&doc);
-        assert_eq!(ranges.len(), 2);
+        assert_eq!(ranges.len(), 3);
         for (cp, target) in [
             (3, "https://example.invalid/first"),
             (6, "https://example.invalid/next"),
@@ -430,7 +433,9 @@ mod tests {
             let link = super::gestures::keyboard_link(&ranges, cp, cp).unwrap();
             assert_eq!(doc.links[link.index].web_target(), Some(target));
         }
-        assert!(super::gestures::at(&ranges, 9).is_none());
+        let mail = super::gestures::at(&ranges, 9).unwrap();
+        assert!(doc.links[mail.index].web_target().is_none());
+        assert_eq!(doc.links[mail.index].mailto_target(), Some("mailto:test@example.invalid"));
         let text = collect(&doc, 7);
         assert!(!text.contains(r"\field") && !text.contains("example.invalid"));
     }

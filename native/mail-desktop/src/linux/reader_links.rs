@@ -3,11 +3,10 @@
 #[path = "reader_links_copy.rs"]
 mod copy;
 use super::{gtk::*, Window};
-use crate::App;
+use crate::{reader_link_copy::{LinkCopyOffer, ReaderLinkAction}, App};
 use mail_reader_document::{ReaderDocument, ReaderLink};
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::mem::MaybeUninit;
 use std::ptr;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -19,21 +18,19 @@ impl Selection {
     }
 }
 
-fn selected_target<'a>(
-    doc: &'a ReaderDocument, opened: Option<Selection>, current: Option<Selection>, row: usize,
-    offered: &str,
-) -> Option<&'a str> {
-    if opened.is_none() || opened != current { return None; }
-    doc.links.get(row)?.web_target().filter(|target| *target == offered)
-}
-
 fn row_title(doc: &ReaderDocument, link: &ReaderLink) -> String {
-    let authority = link.target.split_once("://")
-        .and_then(|(_, rest)| rest.split(['/', '?', '#']).next()).unwrap_or("");
-    // GTK ellipsizes the end of narrow rows. Show the actual destination first.
+    let mail = link.mailto_target().is_some();
+    let authority = if mail {
+        smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::captions::catalogs())
+    } else {
+        link.target.split_once("://").and_then(|(_, rest)| rest.split(['/', '?', '#']).next()).unwrap_or("")
+    };
+    // Show web authority or the local action before the ellipsized author text.
+    // Never turn draft parameters (especially Bcc/body) into a chooser caption.
     let label = doc.text.get(link.start..link.end).unwrap_or_default().trim();
     let mut title: String = authority.chars().take(96).collect();
-    if label.is_empty() || label == link.target || label.eq_ignore_ascii_case(authority) {
+    if label.is_empty() || label == link.target || label.eq_ignore_ascii_case(authority)
+        || (mail && label.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))) {
         return title;
     }
     let label = if label.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
@@ -84,6 +81,7 @@ unsafe extern "C" {
     fn gtk_tree_model_get_iter(model: Widget, iter: *mut Iter, path: Widget) -> c_int;
     fn gtk_tree_model_get(model: Widget, iter: *const Iter, ...);
     fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
+    fn gtk_widget_in_destruction(widget: Widget) -> c_int;
     fn gtk_window_has_toplevel_focus(window: Widget) -> c_int;
     fn gdk_event_get_keyval(event: Widget, key: *mut u32) -> c_int;
     fn gtk_show_uri_on_window(window: Widget, uri: *const c_char, time: u32, error: *mut Widget) -> c_int;
@@ -102,6 +100,7 @@ pub(super) struct Controls {
     offered: Cell<Option<Selection>>,
     escape: Cell<Option<Selection>>,
     copy: copy::Context,
+    opening: RefCell<Option<(LinkCopyOffer, u32)>>,
 }
 
 impl Controls {
@@ -134,7 +133,7 @@ impl Controls {
         gtk_container_add(popover, scroll);
         gtk_widget_show_all(scroll);
         gtk_menu_button_set_popover(button, popover);
-        Self { button, popover, scroll, tree, offered: Cell::new(None), escape: Cell::new(None), copy: Default::default() }
+        Self { button, popover, scroll, tree, offered: Cell::new(None), escape: Cell::new(None), copy: Default::default(), opening: Default::default() }
     }
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
@@ -147,13 +146,16 @@ impl Controls {
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
-        self.copy.update(self.tree, app);
+        let scene = app.drawn_link_scene();
+        let changed = self.copy.scene.borrow().as_ref().is_some_and(|s| scene.as_ref() != Some(s));
         let key = Selection::current(app);
-        let visible = key.is_some() && !app.reader.links.is_empty();
-        if self.offered.get().is_some() && (self.offered.get() != key || !visible) {
+        let visible = scene.is_some();
+        if self.offered.get().is_some() && (self.offered.get() != key || !visible || changed) {
+            self.opening.take();
             self.offered.set(None);
             self.escape.set(None);
-            gtk_popover_popdown(self.popover);
+            let epoch = self.copy.reset(self.tree);
+            if self.copy.epoch.get() == epoch { gtk_popover_popdown(self.popover); }
         }
         gtk_widget_set_visible(self.button, i32::from(visible));
     }
@@ -163,13 +165,14 @@ unsafe extern "C" fn opened(_: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let c = &w.reader_links;
     c.escape.set(None);
+    c.opening.take();
     let epoch = c.copy.reset(c.tree);
     if c.copy.epoch.get() != epoch { return; }
     c.offered.set(None);
     let store = gtk_tree_view_get_model(c.tree);
     gtk_list_store_clear(store);
     let Some((key, scene, count)) = w.app.try_borrow().ok().and_then(|app|
-        Some((Selection::current(&app)?, app.drawn_link_scene(), app.reader.links.len()))) else { return };
+        Some((Selection::current(&app)?, app.drawn_link_scene()?, app.reader.links.len()))) else { return };
     if count == 0 { return; }
     for i in 0..count {
         if c.copy.epoch.get() != epoch { return; }
@@ -183,9 +186,9 @@ unsafe extern "C" fn opened(_: Widget, data: Widget) {
             1i32, target.as_ptr(), -1i32);
     }
     if c.copy.epoch.get() != epoch || !w.app.try_borrow().is_ok_and(|app|
-        Selection::current(&app) == Some(key) && app.drawn_link_scene() == scene) { return; }
+        Selection::current(&app) == Some(key) && app.drawn_link_scene().as_ref() == Some(&scene)) { return; }
     c.offered.set(Some(key));
-    c.copy.scene.replace(scene);
+    c.copy.scene.replace(Some(scene));
     gtk_scrolled_window_set_min_content_height(c.scroll, (count.min(7) as i32 * 32).max(40));
     if c.copy.epoch.get() != epoch { return; }
     let first = gtk_tree_path_new_first();
@@ -203,6 +206,7 @@ unsafe extern "C" fn dismiss(_: Widget, event: Widget, data: Widget) -> c_int {
     let c = &w.reader_links;
     let current = w.app.try_borrow().ok().and_then(|a| Selection::current(&a));
     if current.is_none() || current != c.offered.get() { return 0; }
+    c.opening.take();
     c.escape.set(current);
     gtk_popover_popdown(c.popover); // retain GTK's native closing transition
     1
@@ -218,10 +222,20 @@ unsafe extern "C" fn closed(_: Widget, data: Widget) {
     let c = &w.reader_links;
     let opened = c.offered.take();
     let escape = c.escape.take();
+    let opening = c.opening.take();
     let epoch = c.copy.reset(c.tree);
     if c.copy.epoch.get() != epoch { return; }
     gtk_list_store_clear(gtk_tree_view_get_model(c.tree));
-    if escape.is_none() || gtk_widget_get_mapped(c.button) == 0 || gtk_widget_is_sensitive(c.button) == 0 { return; }
+    if c.copy.epoch.get() != epoch || gtk_widget_get_mapped(c.button) == 0 || gtk_widget_is_sensitive(c.button) == 0 { return; }
+    if let Some((offer, time)) = opening {
+        let root = gtk_widget_get_toplevel(c.button);
+        if gtk_widget_get_mapped(c.popover) == 0 && gtk_window_has_toplevel_focus(root) != 0
+            && gtk_widget_in_destruction(root) == 0 {
+            activate_offer(w, &offer, time);
+        }
+        return;
+    }
+    if escape.is_none() { return; }
     let root = gtk_widget_get_toplevel(c.button);
     if gtk_window_has_toplevel_focus(root) == 0 { return; }
     let focus = gtk_window_get_focus(root);
@@ -234,41 +248,32 @@ unsafe extern "C" fn closed(_: Widget, data: Widget) {
 unsafe extern "C" fn activated(view: Widget, path: Widget, _: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let c = &w.reader_links;
+    if view != c.tree || c.opening.borrow().is_some() { return; }
+    let Some((_, offer)) = copy::model_offer(w, path, App::offer_reader_link) else { return };
+    c.opening.replace(Some((offer, gtk_get_current_event_time())));
     c.escape.set(None);
-    let mut depth = 0;
-    let index = gtk_tree_path_get_indices_with_depth(path, &mut depth);
-    if depth != 1 || index.is_null() || *index < 0 { return; }
-    let row = *index as usize;
-    let model = gtk_tree_view_get_model(view);
-    let mut iter = MaybeUninit::<Iter>::uninit();
-    if gtk_tree_model_get_iter(model, iter.as_mut_ptr(), path) == 0 { return; }
-    let mut target = ptr::null_mut::<c_char>();
-    gtk_tree_model_get(model, iter.as_ptr(), 1i32, &mut target as *mut *mut c_char, -1i32);
-    if target.is_null() { return; }
-    let url = w.app.try_borrow().ok().and_then(|app| {
-        selected_target(&app.reader, c.offered.get(), Selection::current(&app), row,
-            CStr::from_ptr(target).to_str().ok()?).and_then(|s| CString::new(s).ok())
-    });
-    g_free(target.cast());
-    gtk_popover_popdown(c.popover);
-    if let Some(url) = url { launch(w, &url); }
+    gtk_popover_popdown(c.popover); // unmap delivers this offer, never a fresh row lookup
 }
 
-/// Only an explicit Ctrl+click or a keyboard activation may call this.
-pub(super) unsafe fn activate_at(w: &Window, byte: usize) -> bool {
-    let url = w.app.try_borrow().ok().and_then(|app| {
-        Selection::current(&app)?;
-        CString::new(app.reader.link_at(byte)?.web_target()?).ok()
-    });
-    let Some(url) = url else { return false };
-    launch(w, &url);
-    true
+/// Deliberate inline gesture or an activated chooser row after popdown.
+pub(super) unsafe fn activate_offer(w: &Window, offer: &LinkCopyOffer, time: u32) -> bool {
+    if w.publishing.get() { return false; }
+    let action = w.app.try_borrow_mut().ok().and_then(|app| app.reader_link_action(offer));
+    match action {
+        Some(ReaderLinkAction::Compose(session)) => super::drafts::open_link_editor(&w.drafts, session, time),
+        Some(ReaderLinkAction::Web(target)) => {
+            let Ok(url) = CString::new(target) else { return false };
+            launch(w, &url, time);
+            true
+        }
+        None => false,
+    }
 }
 
-unsafe fn launch(w: &Window, url: &CStr) {
+unsafe fn launch(w: &Window, url: &CStr, time: u32) {
     let parent = gtk_widget_get_toplevel(w.reader_links.button);
     let mut error = ptr::null_mut();
-    if gtk_show_uri_on_window(parent, url.as_ptr(), gtk_get_current_event_time(), &mut error) == 0 {
+    if gtk_show_uri_on_window(parent, url.as_ptr(), time, &mut error) == 0 {
         w.set_notice("Unable to open this link in a browser.");
     }
     if !error.is_null() { g_error_free(error); }
@@ -277,26 +282,6 @@ unsafe fn launch(w: &Window, url: &CStr) {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn menu_requires_the_offered_message_revision_and_exact_current_target() {
-        let doc = ReaderDocument::from_html("<a href='https://example.invalid/one'>Go</a>").unwrap();
-        let key = Selection { folder: 3, message: 4, generation: 5 };
-        let url = "https://example.invalid/one";
-        assert_eq!(selected_target(&doc, Some(key), Some(key), 0, url), Some(url));
-        for stale in [
-            None, Some(Selection { folder: 1, ..key }), Some(Selection { message: 1, ..key }),
-            Some(Selection { generation: 8, ..key }),
-        ] {
-            assert_eq!(selected_target(&doc, Some(key), stale, 0, url), None);
-        }
-        assert_eq!(selected_target(&doc, None, None, 0, url), None);
-        assert_eq!(selected_target(&doc, Some(key), Some(key), 0, "https://other.invalid/"), None);
-        assert_eq!(selected_target(&doc, Some(key), Some(key), 1, url), None);
-        let mut changed = doc;
-        changed.links[0].target = "file:///unavailable".into();
-        assert_eq!(selected_target(&changed, Some(key), Some(key), 0, &changed.links[0].target), None);
-    }
 
     #[test]
     fn escape_only_returns_to_the_current_opener_not_after_replacement_or_other_focus() {
@@ -317,5 +302,10 @@ mod tests {
         assert_eq!(row_title(&plain_url, &plain_url.links[0]), "catalog.invalid");
         let long = ReaderDocument::from_html(&format!("<a href='https://catalog.invalid/r'>{}</a>", "ø".repeat(600))).unwrap();
         assert_eq!(row_title(&long, &long.links[0]), format!("catalog.invalid — {}…", "ø".repeat(64)));
+        let mail = ReaderDocument::from_html("<a href='MAILTO:one@example.invalid?bcc=hidden@example.invalid'>Café</a>").unwrap();
+        let compose = smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::super::captions::catalogs());
+        assert_eq!(row_title(&mail, &mail.links[0]), format!("{compose} — Café"));
+        let literal = ReaderDocument::from_html("<a href='mailto:?body=secret'>MAILTO:?body=other</a>").unwrap();
+        assert_eq!(row_title(&literal, &literal.links[0]), compose);
     }
 }

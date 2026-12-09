@@ -1,11 +1,17 @@
-//! The context menu copies the offered destination, not the rendered anchor, and never opens it.
-use crate::{reader_navigation::ReaderVisit, App};
+//! Reader actions belong to the exact link and body publication the user acted on.
+use crate::{draft::DraftSession, reader_navigation::ReaderVisit, App};
+use mail_reader_document::ReaderLink;
 
-#[derive(Debug)]
+#[derive(Debug, Eq, PartialEq)]
 pub(crate) struct LinkCopyOffer {
     scene: (ReaderVisit, u64),
     index: usize,
     pub(crate) target: String,
+}
+
+pub(crate) enum ReaderLinkAction {
+    Web(String),
+    Compose(DraftSession),
 }
 
 impl App {
@@ -14,16 +20,39 @@ impl App {
         Some((self.drawn_reader_visit()?, self.body_publication))
     }
 
+    fn link_offer(&self, index: usize, target: &str) -> Option<LinkCopyOffer> {
+        Some(LinkCopyOffer { scene: self.drawn_link_scene()?, index, target: target.to_owned() })
+    }
+
+    pub(crate) fn offer_reader_link(&self, index: usize) -> Option<LinkCopyOffer> {
+        let link = self.reader.links.get(index)?;
+        self.link_offer(index, link.web_target().or_else(|| link.mailto_target())?)
+    }
+
+    pub(crate) fn offer_reader_link_at(&self, byte: usize) -> Option<LinkCopyOffer> {
+        self.offer_reader_link(self.reader.link_index_at(byte)?)
+    }
+
     pub(crate) fn offer_link_copy(&self, index: usize) -> Option<LinkCopyOffer> {
-        let scene = self.drawn_link_scene()?;
-        let target = self.reader.links.get(index)?.web_target()?;
-        Some(LinkCopyOffer { scene, index, target: target.to_owned() })
+        self.link_offer(index, self.reader.links.get(index)?.web_target()?)
+    }
+
+    fn current_link(&self, offer: &LinkCopyOffer) -> Option<&ReaderLink> {
+        let link = self.reader.links.get(offer.index)?;
+        (self.drawn_link_scene()? == offer.scene && link.target == offer.target
+            && self.reader_page_current()).then_some(link)
     }
 
     pub(crate) fn link_to_copy(&self, offer: &LinkCopyOffer) -> Option<&str> {
-        if self.drawn_link_scene()? != offer.scene || !self.reader_page_current() { return None; }
-        let target = self.reader.links.get(offer.index)?.web_target()?;
-        (target == offer.target).then_some(target)
+        self.current_link(offer)?.web_target()
+    }
+
+    pub(crate) fn reader_link_action(&self, offer: &LinkCopyOffer) -> Option<ReaderLinkAction> {
+        let link = self.current_link(offer)?;
+        if let Some(web) = link.web_target() { return Some(ReaderLinkAction::Web(web.to_owned())); }
+        // Reuse desktop mailto launch semantics. Never hand a refused compose URI to the OS.
+        let fields = mail_backend::draft::mailto::parse(link.mailto_target()?).ok()?;
+        Some(ReaderLinkAction::Compose(DraftSession::unsaved(fields)))
     }
 }
 
@@ -40,6 +69,52 @@ mod tests {
         let mut app = App::open(&f.path());
         app.select_message(10);
         (f, app)
+    }
+
+    #[test]
+    fn authored_mailto_opens_only_an_unsaved_draft_for_the_exact_visible_anchor() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"UPDATE message_parts SET mime_type='text/html',
+            data=CAST('<p>☕ <a href=\"https://desk.invalid/\">Contact</a> /
+            <a href=\"MAILTO:%22Doe%2C%20Ada%22%20%3Cada%40desk.invalid%3E?to=team%40desk.invalid&amp;cc=c%40desk.invalid&amp;bcc=b%40desk.invalid&amp;subject=R%C3%A9%26%3F&amp;subject=ignored&amp;body=a+b%0D%0Ac&amp;in-reply-to=%3Cthread%40desk.invalid%3E\">Contact</a> /
+            <a href=\"mailto:?subject=Review\">Empty To</a> /
+            <a href=\"mailto:x@desk.invalid?subject=a%0Ab\">Invalid header</a></p>' AS BLOB) WHERE id=20");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let caption = "Contact";
+        let first = app.reader.text.find(caption).unwrap();
+        let second = app.reader.text.rfind(caption).unwrap();
+        assert_ne!(first, second);
+        let web = app.offer_reader_link_at(first).unwrap();
+        assert!(matches!(app.reader_link_action(&web), Some(ReaderLinkAction::Web(s)) if s == "https://desk.invalid/"));
+        let offer = app.offer_reader_link_at(second).unwrap();
+        assert_eq!(Some(&offer), app.offer_reader_link(1).as_ref());
+        assert!(app.offer_reader_link_at(second + caption.len()).is_none());
+        assert!(app.offer_link_copy(1).is_none() && app.link_to_copy(&offer).is_none());
+        let Some(ReaderLinkAction::Compose(draft)) = app.reader_link_action(&offer) else { panic!("not a local draft") };
+        assert!(draft.key().is_none() && !draft.is_dirty());
+        let fields = draft.fields();
+        assert_eq!(fields.to, "\"Doe, Ada\" <ada@desk.invalid>, team@desk.invalid");
+        assert_eq!((&*fields.cc, &*fields.bcc), ("c@desk.invalid", "b@desk.invalid"));
+        assert_eq!((&*fields.subject, &*fields.body), ("Ré&?", "a+b\nc"));
+        assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<thread@desk.invalid>");
+        assert!(!fields.request_read_receipt);
+        let empty = app.offer_reader_link(2).unwrap();
+        assert!(matches!(app.reader_link_action(&empty), Some(ReaderLinkAction::Compose(d)) if
+            d.fields().to.is_empty() && d.fields().subject == "Review"));
+        let invalid = app.offer_reader_link(3).unwrap();
+        assert!(app.reader_link_action(&invalid).is_none() && app.link_to_copy(&invalid).is_none());
+
+        // The new publication still contains the very same caption, index and URI.
+        app.select_message(10);
+        let fresh = app.offer_reader_link(1).unwrap();
+        assert_ne!(offer, fresh);
+        assert!(app.reader_link_action(&offer).is_none());
+        f.exec(c"UPDATE messages SET date=date+1 WHERE id=10");
+        assert!(app.reader_link_action(&fresh).is_none());
+        app.dismiss_reader();
+        assert!(app.reader_link_action(&fresh).is_none());
     }
 
     #[test]

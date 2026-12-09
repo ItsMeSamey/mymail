@@ -32,6 +32,7 @@ unsafe extern "C" {
     fn gtk_window_set_transient_for(window: Widget, parent: Widget);
     fn gtk_window_set_modal(window: Widget, modal: i32);
     fn gtk_window_present(window: Widget);
+    fn gtk_window_present_with_time(window: Widget, timestamp: u32);
     fn gtk_window_is_active(window: Widget) -> i32;
     fn gtk_grab_get_current() -> Widget;
     fn gtk_accelerator_get_default_mod_mask() -> u32;
@@ -242,6 +243,14 @@ unsafe extern "C" fn compose(button: Widget, data: Widget) {
 }
 
 pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) -> bool {
+    open_editor_at(host, seed, None)
+}
+
+pub(super) unsafe fn open_link_editor(host: &Controls, seed: DraftSession, time: u32) -> bool {
+    open_editor_at(host, Some(seed), Some(time))
+}
+
+unsafe fn open_editor_at(host: &Controls, seed: Option<DraftSession>, time: Option<u32>) -> bool {
     if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return false; }
     let Some(profile) = super::action_profile(&host.account) else { return false };
     let (tx, rx) = mpsc::sync_channel(1);
@@ -259,7 +268,11 @@ pub(super) unsafe fn open_editor(host: &Controls, seed: Option<DraftSession>) ->
     gtk_widget_show_all(editor.window);
     editor.page(Page::Edit);
     editor.focus_shown(focus);
+    let window = editor.window;
     *host.editor.borrow_mut() = Some(editor);
+    // GtkPopover can finish unmapping after the initiating GDK event. Transfer
+    // focus to the new editor with that gesture's timestamp, not a fresh one.
+    if let Some(time) = time { gtk_window_present_with_time(window, time); }
     true
 }
 
@@ -2126,3 +2139,6 @@ mod compose_feed_tests;
 
 #[cfg(test)]
 mod forward_tests;
+
+#[cfg(test)]
+mod reader_mailto_tests;

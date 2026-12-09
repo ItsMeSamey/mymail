@@ -51,11 +51,6 @@ impl Context {
         clear_menu(tree);
         epoch
     }
-
-    pub(super) unsafe fn update(&self, tree: Widget, app: &App) {
-        let changed = self.scene.borrow().as_ref().is_some_and(|s| app.drawn_link_scene().as_ref() != Some(s));
-        if changed { self.reset(tree); } // Never rebind the old list onto a new body, even at the same URI.
-    }
 }
 
 pub(super) unsafe fn connect(c: &Controls, window: Widget) {
@@ -93,12 +88,16 @@ unsafe fn selected_index(tree: Widget) -> Option<usize> {
 }
 
 unsafe fn offered(w: &Window, path: Widget) -> Option<(usize, LinkCopyOffer)> {
+    model_offer(w, path, App::offer_link_copy)
+}
+
+pub(super) unsafe fn model_offer(w: &Window, path: Widget, make: fn(&App, usize) -> Option<LinkCopyOffer>) -> Option<(usize, LinkCopyOffer)> {
     let c = &w.reader_links;
     if w.publishing.get() || gtk_widget_get_mapped(c.tree) == 0 || gtk_toggle_button_get_active(c.button) == 0 { return None; }
     let index = index(path)?;
     let app = w.app.try_borrow().ok()?;
     if c.copy.scene.borrow().as_ref()? != &app.drawn_link_scene()? { return None; }
-    let offer = app.offer_link_copy(index)?;
+    let offer = make(&app, index)?;
     let model = super::gtk_tree_view_get_model(c.tree);
     let mut iter = MaybeUninit::<Iter>::uninit();
     if super::gtk_tree_model_get_iter(model, iter.as_mut_ptr(), path) == 0 { return None; }

@@ -5,6 +5,7 @@ use super::{
     reader_text::Iter,
     Window,
 };
+use crate::reader_link_copy::LinkCopyOffer;
 use std::{cell::Cell, ffi::c_int, mem::MaybeUninit};
 
 const TEXT_WINDOW: c_int = 2; // GtkTextWindowType::Text
@@ -53,37 +54,8 @@ unsafe extern "C" {
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> c_int;
 }
 
-#[derive(PartialEq)]
-struct Anchor {
-    generation: u64,
-    folder: i64,
-    message: i64,
-    start: usize,
-    // Refresh may replace a retained document for this very same generation.
-    target: String,
-}
-
-impl Anchor {
-    fn matches(
-        &self,
-        generation: u64,
-        folder: i64,
-        message: i64,
-        start: usize,
-        target: &str,
-    ) -> bool {
-        (
-            self.generation,
-            self.folder,
-            self.message,
-            self.start,
-            self.target.as_str(),
-        ) == (generation, folder, message, start, target)
-    }
-}
-
 struct Press {
-    anchor: Anchor,
+    anchor: LinkCopyOffer,
     point: (c_int, c_int),
 }
 
@@ -163,17 +135,10 @@ unsafe fn hit_char(view: Widget, (bx, by): (c_int, c_int)) -> Option<c_int> {
     (gtk_text_view_get_iter_at_position(view, it.as_mut_ptr(), &mut trailing, bx, by) != 0)
         .then(|| gtk_text_iter_get_offset(it.as_ptr()))
 }
-fn anchor(s: &Window, position: c_int) -> Option<Anchor> {
+fn anchor(s: &Window, position: c_int) -> Option<LinkCopyOffer> {
+    if s.publishing.get() { return None; }
     let app = s.app.try_borrow().ok()?;
-    let byte = byte_index(&app.reader.text, position)?;
-    let link = app.reader.link_at(byte)?;
-    Some(Anchor {
-        generation: app.reader_generation,
-        folder: app.folder_id?,
-        message: app.message_id?,
-        start: link.start,
-        target: link.target.clone(),
-    })
+    app.offer_reader_link_at(byte_index(&app.reader.text, position)?)
 }
 unsafe extern "C" fn cancel(_: Widget, _: Widget, state: Widget) -> c_int {
     (&*(state as *const Window)).link_hit.pointer.take();
@@ -242,21 +207,8 @@ unsafe extern "C" fn release(view: Widget, event: Widget, state: Widget) -> c_in
     let Some(off) = hit_char(view, (x, y)) else {
         return 0;
     };
-    let byte = window.app.try_borrow().ok().and_then(|app| {
-        let byte = byte_index(&app.reader.text, off)?;
-        let link = app.reader.link_at(byte)?;
-        press
-            .anchor
-            .matches(
-                app.reader_generation,
-                app.folder_id?,
-                app.message_id?,
-                link.start,
-                &link.target,
-            )
-            .then_some(byte)
-    });
-    i32::from(byte.is_some_and(|byte| reader_links::activate_at(window, byte)))
+    if anchor(window, off).as_ref() != Some(&press.anchor) { return 0; }
+    i32::from(reader_links::activate_offer(window, &press.anchor, gdk_event_get_time(event)))
 }
 unsafe fn enter_key(event: Widget) -> bool {
     let mut key = 0;
@@ -280,16 +232,11 @@ unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
     let mut it = MaybeUninit::<Iter>::uninit();
     gtk_text_buffer_get_iter_at_mark(buffer, it.as_mut_ptr(), gtk_text_buffer_get_insert(buffer));
     let window = &*(state as *const Window);
-    let Some(byte) = window.app.try_borrow().ok().and_then(|app| {
-        let byte = byte_index(&app.reader.text, gtk_text_iter_get_offset(it.as_ptr()))?;
-        app.reader.link_at(byte).map(|_| byte)
-    }) else {
-        return 0;
-    };
+    let Some(offer) = anchor(window, gtk_text_iter_get_offset(it.as_ptr())) else { return 0 };
     let latch = &window.link_hit.enter;
     let (next, fresh) = latch.get().press(gdk_event_get_time(event));
     latch.set(next);
-    i32::from(!fresh || reader_links::activate_at(window, byte))
+    i32::from(!fresh || reader_links::activate_offer(window, &offer, gdk_event_get_time(event)))
 }
 
 #[cfg(test)]
@@ -312,22 +259,6 @@ mod tests {
         );
         assert_eq!(byte_index(text, 7), None);
         assert_eq!(byte_index(text, -1), None);
-    }
-    #[test]
-    fn pointer_release_requires_original_document_and_exact_link() {
-        let a = Anchor {
-            generation: 3,
-            folder: 10,
-            message: 1,
-            start: 8,
-            target: "https://example.invalid/a".into(),
-        };
-        assert!(a.matches(3, 10, 1, 8, "https://example.invalid/a"));
-        assert!(!a.matches(4, 10, 1, 8, "https://example.invalid/a"));
-        assert!(!a.matches(3, 11, 1, 8, "https://example.invalid/a"));
-        assert!(!a.matches(3, 10, 2, 8, "https://example.invalid/a"));
-        assert!(!a.matches(3, 10, 1, 9, "https://example.invalid/a"));
-        assert!(!a.matches(3, 10, 1, 8, "https://example.invalid/b"));
     }
     #[test]
     fn held_return_only_activates_once_including_synthetic_repeat_pairs() {

@@ -6,7 +6,7 @@ mod visibility_tests;
 
 pub use smallthingz_mail_text::{InlineStyle, TextSpan};
 
-/// An explicitly authored web link in visible text. Bounds are UTF-8 byte offsets.
+/// An explicitly authored link in visible text. Bounds are UTF-8 byte offsets.
 #[derive(Debug, PartialEq, Eq)]
 pub struct ReaderLink {
     pub start: usize,
@@ -16,6 +16,9 @@ pub struct ReaderLink {
 impl ReaderLink {
     /// Release a target to a native opener only after an explicit user action.
     pub fn web_target(&self) -> Option<&str> { html::web_target(&self.target) }
+
+    /// The authored URI for local draft parsing after an explicit user action.
+    pub fn mailto_target(&self) -> Option<&str> { html::mailto_target(&self.target) }
 }
 
 /// An offline image occurrence in logical order. The UTF-8 byte at `at` is
@@ -49,10 +52,13 @@ impl ReaderDocument {
     }
     pub fn from_plain(input: &str) -> Self { Self::from_plain_owned(input.to_owned()) }
 
-    /// Find the link at a native control's converted UTF-8 byte offset.
-    pub fn link_at(&self, byte_index: usize) -> Option<&ReaderLink> {
+    /// Find a link's source index from a native control's converted UTF-8 byte offset.
+    pub fn link_index_at(&self, byte_index: usize) -> Option<usize> {
         let i = self.links.partition_point(|link| link.end <= byte_index);
-        self.links.get(i).filter(|link| link.start <= byte_index)
+        (self.links.get(i)?.start <= byte_index).then_some(i)
+    }
+    pub fn link_at(&self, byte_index: usize) -> Option<&ReaderLink> {
+        self.links.get(self.link_index_at(byte_index)?)
     }
 
     /// Keep the decoded allocation when neither MIME nor the host needs normalization.

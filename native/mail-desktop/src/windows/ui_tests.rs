@@ -63,6 +63,7 @@ thread_local! {
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
     static DETAILS_KEY: Cell<DetailsKey> = const { Cell::new(DetailsKey::Off) };
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
+    static CLOSE_WITHOUT_SAVE: Cell<bool> = const { Cell::new(false) };
     static RESUME_ONLY_DRAFT: Cell<Hwnd> = const { Cell::new(0) };
     static EDITOR_TITLE: RefCell<Option<(Option<String>, Option<String>, bool)>> = const { RefCell::new(None) };
     static MOVE_LINK_CARET_IN_MENU: Cell<Hwnd> = const { Cell::new(0) };
@@ -120,7 +121,8 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
         SendMessageW(l, WM_SETTINGCHANGE, 0, 0);
         EDITOR_TITLE.replace(Some((before, control_text(l), GetFocus() == focus)));
         REPLY_FIELDS.replace(Some([200,201,202,203,204].map(|id| control_text(GetDlgItem(l, id)))));
-        SendMessageW(GetDlgItem(l,1), 0xf5, 0, 0); // stock Save and close button
+        let id = if CLOSE_WITHOUT_SAVE.replace(false) { 2 } else { 1 };
+        SendMessageW(GetDlgItem(l,id), 0xf5, 0, 0); // stock Close or Save and close
         return 0;
     }
     if m == 0x0121 && w == 0 && l != 0 && OBSERVE_DETAILS.get() == h // WM_ENTERIDLE, MSGF_DIALOGBOX
@@ -4378,8 +4380,59 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
     unsafe {
         queued_reply_stays_with_the_button_that_advertised_it();
         forward_button_and_shortcut_open_only_the_current_plain_source();
+        explicit_mailto_opens_only_the_current_reader_draft();
     }
     println!("{PROOF}");
+}
+
+// Use only the existing isolated editor fixture; opening an authored link isn't a save or send.
+unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
+    use super::reader::{dispatch_input_with, POINTER_MENU};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST('near <a href="mailto:office+tag@example.invalid?cc=c@example.invalid&amp;subject=Port%20notice&amp;body=Dock%20two">write here</a> end' AS BLOB) WHERE id=20"#);
+    let w = Window::new(App::open(&f.path()));
+    w.show_offscreen();
+    let feed = w.item(FEED);
+    SendMessageW(feed,LB_SETCURSEL,0,0); SendMessageW(feed,WM_KEYDOWN,13,1);
+    w.consume_open(); w.await_body("write here");
+    let h = w.item(READER);
+    let text = w.text(READER);
+    let from = text.split_once("write here").unwrap().0.encode_utf16().count();
+    let select = || { SetFocus(h); SendMessageW(h,0xb1,from,(from+10) as isize); };
+    let key = |vk| dispatch_input_with(&w.slot,w.hwnd,&Msg { hwnd:h,message:WM_KEYDOWN,w_param:vk,..Msg::default() },
+        |_| panic!("mailto isn't a clipboard action"));
+    let observe = || { OBSERVE_REPLY.set(w.hwnd); CLOSE_WITHOUT_SAVE.set(true); };
+    let check_editor = || {
+        assert_eq!(REPLY_FIELDS.take().unwrap().map(|x| x.unwrap()),
+            ["office+tag@example.invalid","c@example.invalid","","Port notice","Dock two"]);
+        let (_,_,focus_kept) = EDITOR_TITLE.take().unwrap();
+        assert!(focus_kept);
+        assert!(crate::draft::Drafts::open(&f.path()).unwrap().list().unwrap().is_empty());
+    };
+    select(); observe(); assert!(key(13)); check_editor(); // Enter on selected RichEdit anchor
+    let compose = super::locale::Catalogs::current().compose;
+    select(); OBSERVE_SENDER_MENU.set(Some((w.hwnd,Some(0)))); observe();
+    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [compose]); check_editor();
+
+    // EN_LINK clicks post to the owner: no modal under RichEdit's notification.
+    // A fresh click works; the same target after a source revision cannot open another editor.
+    let click = || {
+        SetFocus(h); SendMessageW(h,0xb1,from,from as isize);
+        let mut pt = Point::default();
+        SendMessageW(h,0xd6,&mut pt as *mut Point as usize,(from+2) as isize);
+        let pos = (u32::from((pt.y+2) as u16)<<16 | u32::from((pt.x+1) as u16)) as isize;
+        SendMessageW(h,0x201,1,pos); SendMessageW(h,0x202,0,pos);
+        w.take_post(POINTER_MENU)
+    };
+    let p = click(); observe();
+    SendMessageW(w.hwnd,p.message,p.w_param,p.l_param); check_editor();
+    let old = click();
+    f.exec(c"UPDATE messages SET subject='Changed after release' WHERE id=10");
+    observe(); SendMessageW(w.hwnd,old.message,old.w_param,old.l_param);
+    assert_eq!(OBSERVE_REPLY.replace(0), w.hwnd); // no editor even with the same displayed text/index
+    CLOSE_WITHOUT_SAVE.set(false);
+    assert!(REPLY_FIELDS.take().is_none());
 }
 
 // Reuse the existing HWND fixture's isolated draft store and modal observer.

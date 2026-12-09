@@ -6,8 +6,7 @@ use super::{
     links::NativeLink,
     ReaderControl,
 };
-use mail_reader_document::ReaderDocument;
-use crate::reader_link_copy::LinkCopyOffer;
+use crate::reader_link_copy::{LinkCopyOffer, ReaderLinkAction};
 use crate::windows::{view::View, participants::clipboard};
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
 use std::{
@@ -93,31 +92,25 @@ unsafe fn selected(hwnd: Hwnd) -> Range {
 enum Action {
     Pass,
     Handled,
-    Open(String),
-    Menu(Target),
+    Link(Target),
 }
 #[derive(Clone,Copy)]
 struct Target {
-    hwnd:Hwnd, generation:u64, link:NativeLink, point:Point, selection:Range, keyboard:bool,
+    hwnd:Hwnd, generation:u64, link:NativeLink, point:Point, selection:Range, keyboard:bool, context:bool,
 }
 struct Menu {
-    target:Target, copy:Option<LinkCopyOffer>, open_label:&'static str, copy_label:&'static str, rtl:bool,
-}
-fn destination(doc: &ReaderDocument, link: NativeLink) -> Action {
-    doc.links
-        .get(link.index)
-        .and_then(|v| v.web_target())
-        .map_or(Action::Pass, |uri| Action::Open(uri.to_owned()))
+    target:Target, offer:LinkCopyOffer, open_label:&'static str, copy_label:Option<&'static str>, rtl:bool,
 }
 fn modified(key: i32) -> bool {
     unsafe { GetKeyState(key) < 0 }
 }
 
-fn input(reader: &ReaderControl, doc: &ReaderDocument, msg: &Msg) -> Action {
+fn input(reader: &ReaderControl, msg: &Msg) -> Action {
     let state = &reader.links;
     let hwnd = reader.hwnd();
     match msg.message {
         DOWN | DOUBLE | RIGHT_DOWN | 0x206 | 0x1f | 0x215 => {
+            if matches!(msg.message, DOWN | DOUBLE | RIGHT_DOWN | 0x206) { state.pending.borrow_mut().take(); }
             state.press.borrow_mut().cancel();
             state.right.borrow_mut().cancel();
         }
@@ -178,15 +171,14 @@ fn input(reader: &ReaderControl, doc: &ReaderDocument, msg: &Msg) -> Action {
                 {
                     return if msg.l_param & (1 << 30) != 0 {
                         Action::Handled
-                    } else if menu {
+                    } else {
                         let mut point = Point::default();
-                        unsafe {
+                        if menu { unsafe {
                             GetCaretPos(&mut point);
                             ClientToScreen(hwnd, &mut point);
-                        }
-                        Action::Menu(Target {hwnd,generation:state.generation.get(),link,point,selection:range,keyboard:true})
-                    } else {
-                        destination(doc, link)
+                        } }
+                        Action::Link(Target {hwnd,generation:state.generation.get(),link,point,
+                            selection:range,keyboard:true,context:menu})
                     };
                 }
             }
@@ -216,13 +208,12 @@ pub(in crate::windows) fn dispatch_input_with(slot:&Slot,root:Hwnd,msg:&Msg,
         let Some(view) = view.as_ref() else {
             return false;
         };
-        let (reader, doc) = view.reader_content();
-        input(reader, doc, msg)
+        input(view.reader_control(), msg)
     };
     finish_with(slot,root,action,write)
 }
 
-unsafe fn notification(reader: &ReaderControl, doc: &ReaderDocument, lp: isize) -> Option<Action> {
+unsafe fn notification(reader: &ReaderControl, lp: isize) -> Option<Action> {
     if lp == 0 {
         return None;
     }
@@ -278,9 +269,10 @@ unsafe fn notification(reader: &ReaderControl, doc: &ReaderDocument, lp: isize) 
         }
         let mut point=p;
         if ClientToScreen(hwnd,&mut point)==0 { return Some(Action::Pass); }
-        return Some(Action::Menu(Target {hwnd,generation:state.generation.get(),link,point,selection,keyboard:false}));
+        return Some(Action::Link(Target {hwnd,generation:state.generation.get(),link,point,selection,keyboard:false,context:true}));
     }
     if event.message == DOWN {
+        state.pending.borrow_mut().take();
         state.press.borrow_mut().press(link.index, p.x, p.y);
         return Some(Action::Pass);
     }
@@ -295,7 +287,8 @@ unsafe fn notification(reader: &ReaderControl, doc: &ReaderDocument, lp: isize) 
     let selection_ok =
         range.start == range.end || (range.start == link.start && range.end == link.end);
     if state.press.borrow_mut().release(link.index) && selection_ok {
-        Some(destination(doc, link))
+        Some(Action::Link(Target {hwnd,generation:state.generation.get(),link,point:p,
+            selection:range,keyboard:false,context:false}))
     } else {
         Some(Action::Pass)
     }
@@ -305,22 +298,20 @@ pub(in super::super) unsafe fn dispatch_notify(slot: &Slot, root: Hwnd, lp: isiz
     if slot.link_popup.get() { return None; }
     let action = {
         let view=slot.view.try_borrow().ok()?;
-        let (reader,doc)=view.as_ref()?.reader_content();
-        notification(reader,doc,lp)?
+        notification(view.as_ref()?.reader_control(),lp)?
     };
-    if let Action::Menu(target)=action {
-        // Never enter TrackPopupMenuEx inside a RichEdit notification. Consume
-        // its native right-up only when the verified popup was actually queued.
+    if let Action::Link(target)=action {
+        // Menus and local editors must not run a nested loop inside EN_LINK.
+        // Leave ordinary left-button/caret handling to RichEdit.
         let Some(menu)=capture(slot,root,target) else {return Some(0)};
         let view=slot.view.try_borrow().ok()?;
-        let state=&view.as_ref()?.reader_content().0.links;
+        let state=&view.as_ref()?.reader_control().links;
         let ticket=state.serial.get().wrapping_add(1);
         state.serial.set(ticket);
         if PostMessageW(root,POINTER_MENU,ticket,target.hwnd)==0 { return Some(0); }
         state.pending.replace(Some((ticket,menu)));
-        Some(1)
+        Some(if target.context { 1 } else { 0 })
     } else {
-        finish(slot,root,action);
         Some(0) // original left-click/caret handling proceeds
     }
 }
@@ -331,7 +322,7 @@ pub(in super::super) fn dispatch_popup(slot:&Slot,root:Hwnd,ticket:usize,h:Hwnd)
 pub(in crate::windows) fn dispatch_popup_with(slot:&Slot,root:Hwnd,ticket:usize,h:Hwnd,
     write:impl FnOnce(&str)->std::io::Result<()>) {
     let menu=slot.view.try_borrow().ok().and_then(|v| {
-        let state=&v.as_ref()?.reader_content().0.links;
+        let state=&v.as_ref()?.reader_control().links;
         let mut pending=state.pending.borrow_mut();
         (pending.as_ref().is_some_and(|(id,m)|*id==ticket && m.target.hwnd==h)).then(||pending.take().unwrap().1)
     });
@@ -344,7 +335,7 @@ fn owner(slot:&Slot,root:Hwnd)->bool {
         && GetWindowLongPtrW(root,-16) as u32 & 0x0800_0000==0 }
 }
 fn current(v:&View,t:Target)->bool {
-    let (reader,_)=v.reader_content();
+    let reader=v.reader_control();
     let state=&reader.links;
     reader.hwnd()==t.hwnd && state.generation.get()==t.generation
         && gestures::at(&state.ranges.borrow(),t.link.start)==Some(&t.link)
@@ -355,8 +346,8 @@ fn capture(slot:&Slot,root:Hwnd,target:Target)->Option<Menu> {
     if !owner(slot,root) || slot.link_popup.get() {return None;}
     let v=slot.view.try_borrow().ok()?; let v=v.as_ref()?;
     if !current(v,target) { return None; }
-    let (copy,open_label,copy_label,rtl)=v.link_menu_offer(target.link.index);
-    Some(Menu { target,copy,open_label,copy_label,rtl })
+    let (offer,open_label,copy_label,rtl)=v.reader_link_offer(target.link.index)?;
+    Some(Menu { target,offer,open_label,copy_label,rtl })
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum Choice {Open,Copy}
@@ -365,11 +356,11 @@ impl Menu {
         let menu=CreatePopupMenu();
         if menu==0 {return None;}
         let append=|id,text:&str|AppendMenuW(menu,0,id,wide(text).as_ptr())!=0;
-        let ready=append(1,self.open_label) && (self.copy.is_none() || append(2,self.copy_label));
+        let ready=append(1,self.open_label) && self.copy_label.is_none_or(|label| append(2,label));
         let p=self.target.point;
         let choice=if ready { TrackPopupMenuEx(menu,0x102|if self.rtl{0x8008}else{0},p.x,p.y,root,ptr::null()) }else{0};
         DestroyMenu(menu);
-        match choice {1=>Some(Choice::Open),2 if self.copy.is_some()=>Some(Choice::Copy),_=>None}
+        match choice {1=>Some(Choice::Open),2 if self.copy_label.is_some()=>Some(Choice::Copy),_=>None}
     }
 }
 fn popup(slot:&Slot,root:Hwnd,menu:Menu,write:impl FnOnce(&str)->std::io::Result<()>) {
@@ -386,30 +377,41 @@ fn run_menu(slot:&Slot,root:Hwnd,menu:&Menu,write:impl FnOnce(&str)->std::io::Re
     struct Active<'a>(&'a Cell<bool>);
     impl Drop for Active<'_>{fn drop(&mut self){self.0.set(false);}}
     let _active=Active(&slot.link_popup);
-    let Some(pick)=(unsafe{menu.choose(root)}) else{return Ok(())};
+    let pick = if menu.target.context {
+        let Some(choice) = (unsafe { menu.choose(root) }) else { return Ok(()) };
+        choice
+    } else { Choice::Open };
     if !owner(slot,root) {return Ok(());}
-    let url=slot.view.try_borrow().ok().and_then(|v| {
-        let v=v.as_ref()?;
-        if !current(v,menu.target) {return None;}
-        match pick {
-            Choice::Copy=>v.link_copy_text(menu.copy.as_ref()?).map(str::to_owned),
-            Choice::Open=>v.reader_content().1.links.get(menu.target.link.index)?.web_target().map(str::to_owned),
+    match pick {
+        Choice::Copy => {
+            let text = slot.view.try_borrow().ok().and_then(|v| {
+                let v = v.as_ref()?;
+                if !current(v,menu.target) { return None; }
+                v.link_copy_text(&menu.offer).map(str::to_owned)
+            });
+            if let Some(text) = text { write(&text)?; }
         }
-    });
-    if let Some(url)=url {
-        match pick {Choice::Copy=>write(&url)?,Choice::Open=>launch(root,&url)}
+        Choice::Open => {
+            let action = slot.view.try_borrow().ok().and_then(|v| {
+                let v = v.as_ref()?;
+                if !current(v,menu.target) { return None; }
+                v.reader_link_action(&menu.offer)
+            });
+            match action {
+                Some((ReaderLinkAction::Web(uri), _)) => launch(root, &uri),
+                Some((ReaderLinkAction::Compose(seed), profile)) =>
+                    super::super::drafts::compose(root, &profile, Some(seed)).map_err(std::io::Error::other)?,
+                None => {}
+            }
+        }
     }
     Ok(())
-}
-fn finish(slot: &Slot, root: Hwnd, act: Action) -> bool {
-    finish_with(slot,root,act,|url|unsafe{clipboard::publish(root,url)})
 }
 fn finish_with(slot:&Slot,root:Hwnd,act:Action,write:impl FnOnce(&str)->std::io::Result<()>) -> bool {
     match act {
         Action::Pass => false,
         Action::Handled => true,
-        Action::Menu(t) => { if let Some(menu)=capture(slot,root,t) {popup(slot,root,menu,write);} true }
-        Action::Open(uri) => { launch(root,&uri); true }
+        Action::Link(t) => { if let Some(menu)=capture(slot,root,t) {popup(slot,root,menu,write);} true }
     }
 }
 

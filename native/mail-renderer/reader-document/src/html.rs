@@ -1,5 +1,5 @@
 //! Inert, streaming reading view. html5ever owns tokenization, entities and raw
-//! text. Authored web links are inert metadata for deliberate user activation;
+//! text. Authored links are inert metadata for deliberate user activation;
 //! no URL is opened and no author markup is submitted to a platform widget.
 mod cid;
 
@@ -278,17 +278,27 @@ fn attr<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {
         .map(|a| a.value.as_ref())
 }
 
-// Only retain explicit web links that native hosts can offer to open. Do not
+// Only retain explicit destinations for actions offered by native hosts. Do not
 // resolve relative destinations against a sender-controlled base or infer a URL
 // from the visible caption. Preserve the exact authored path, query and case.
+fn safe_href_chars(value: &str) -> bool {
+    !value.chars().any(|c| c.is_control() || c.is_whitespace() ||
+        matches!(c, '\\' | '<' | '>' | '"' | '\u{fffd}' | '\u{061c}' |
+            '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+}
+
+pub(super) fn mailto_target(value: &str) -> Option<&str> {
+    let value = value.trim_matches(' ');
+    if value.len() > MAX_HREF { return None; }
+    let (scheme, rest) = value.split_once(':')?;
+    (scheme.eq_ignore_ascii_case("mailto") && !rest.starts_with("//") && safe_href_chars(value)).then_some(value)
+}
+
 pub(super) fn web_target(value: &str) -> Option<&str> {
     let value = value.trim_matches(' ');
     if value.len() > MAX_HREF { return None; }
     let (scheme, rest) = value.split_once("://")?;
-    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
-        || value.chars().any(|c| c.is_control() || c.is_whitespace() ||
-            matches!(c, '\\' | '<' | '>' | '"' | '\u{fffd}' | '\u{061c}' |
-                '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}')) {
+    if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https")) || !safe_href_chars(value) {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
@@ -512,7 +522,7 @@ impl Projection {
             // including when the new anchor has no supported destination.
             self.finish_link();
             if self.out.links.len() < MAX_LINKS {
-                if let Some(target) = attr(&tag, "href").and_then(web_target)
+                if let Some(target) = attr(&tag, "href").and_then(|href| web_target(href).or_else(|| mailto_target(href)))
                     .filter(|t| self.href_bytes + t.len() <= MAX_HREF_BYTES)
                 {
                     self.link = Some(OpenLink {
@@ -800,7 +810,8 @@ mod tests {
 
     #[test]
     fn unsupported_destinations_remain_readable_and_plain_text_is_not_linkified() {
-        for href in ["/report", "//example.invalid/report", "file:///report", "mailto:a@example.invalid",
+        for href in ["/report", "//example.invalid/report", "file:///report", "mailto://example.invalid/address",
+            "x-mailto:p@example.invalid", "mailto&#10;:p@example.invalid", "mailto:p&#x202e;@example.invalid",
             "https:///receipt", "https://:443", "https://example.invalid:65536/",
             "https://example.invalid/a&#10;b", "https://example.invalid/&#x2067;t",
             "https://example.invalid/&#x202e;t"] {
@@ -811,6 +822,27 @@ mod tests {
         }
         let plain = ReaderDocument::from_plain("https://example.invalid/é");
         assert!(plain.links.is_empty());
+    }
+
+    #[test]
+    fn explicit_mailto_keeps_authored_bytes_for_draft_admission_only() {
+        let doc = project(concat!(
+            "<base href='mailto:base@example.invalid'><a href='relative'>é</a> ",
+            "<a href=' MAILTO:p%2Btag@example.invalid?subject=R%C3%A9&amp;body=A%0D%0AB '><b>写💌</b></a>",
+            "<a style='display:none' href='mailto:hidden@example.invalid'>hidden</a>",
+            "<a href='https://site.invalid/mailto:p'>web</a>",
+        )).unwrap();
+        assert_eq!(doc.text, "é 写💌web");
+        assert_eq!(doc.links.len(), 2);
+        let link = &doc.links[0];
+        assert_eq!((link.start, link.end), (3, 10));
+        assert_eq!(&doc.text[link.start..link.end], "写💌");
+        assert_eq!(link.mailto_target(), Some("MAILTO:p%2Btag@example.invalid?subject=R%C3%A9&body=A%0D%0AB"));
+        assert_eq!(link.web_target(), None);
+        assert_eq!(doc.links[1].mailto_target(), None);
+        let long = format!("mailto:{}", "é".repeat(MAX_HREF / 2));
+        assert!(project(&format!("<a href='{long}'>write</a>")).unwrap().links.is_empty());
+        assert!(ReaderDocument::from_plain("mailto:p@example.invalid").links.is_empty());
     }
 
     #[test]

@@ -65,6 +65,8 @@ To start an unrelated draft for the displayed sender, open the sender card on Li
 
 To copy the displayed subject, focus it and press **Ctrl+C**, or choose **Copy** from its context menu. On Linux, if part of the subject is selected, Copy uses just that selection. On Windows, Copy also works when the subject appears on the Details button.
 
+Activating a `mailto:` link in a message opens an unsent draft in Mail, not a browser or another mail app. You can review and edit its recipients, subject and body. Opening the link does not save or send anything.
+
 To copy a web link without opening it, choose **Copy link to clipboard**. On Linux, open the reader’s link list and right-click the link; on Windows, right-click the link in the message. With the link selected, **Shift+F10** opens the same menu. Copy uses the address, including its query and fragment, not the link’s displayed text.
 
 ## Linux application menu
