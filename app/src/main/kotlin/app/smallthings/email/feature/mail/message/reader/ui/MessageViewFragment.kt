@@ -1783,9 +1783,10 @@ class MessageViewFragment :
     }
 
     private var readerActionMenu: NativeReaderMenu? = null
+    private var readerMenuGeneration = 0L
+
     private fun ownsHeaderAction(owner: LocalMessage, anchor: View): Boolean =
-        (parentFragment as? MessageViewContainerFragment)?.stableReaderActionEpoch(this) != null &&
-            messageTopView.isSelectedReader() && message === owner && anchor.isAttachedToWindow && anchor.isShown && anchor.isEnabled && anchor.windowToken === view?.windowToken
+        messageTopView.isSelectedReader() && message === owner && anchor.isAttachedToWindow && anchor.isShown && anchor.isEnabled && anchor.windowToken === view?.windowToken
 
     private fun headerEntries(actionId: Int): List<NativeReaderMenu.Entry> = when (actionId) {
         R.id.reader_header_reply -> NativeReaderMenu.replyEntries(
@@ -1797,30 +1798,40 @@ class MessageViewFragment :
     }
 
     private fun onHeaderAction(owner: LocalMessage, anchor: View) {
+        val pane = parentFragment as? MessageViewContainerFragment ?: return
+        val epoch = pane.stableReaderActionEpoch(this) ?: return
         if (!ownsHeaderAction(owner, anchor)) return
-        retireReaderActionMenu()
-        val entries = headerEntries(anchor.id)
+        val token = anchor.windowToken ?: return
         val revision = actionRowRevision
-        var popup: NativeReaderMenu? = null
-        popup = NativeReaderMenu.choose(anchor, entries) { action ->
-            if (readerActionMenu === popup) {
+        val generation = withdrawReaderMenu()
+        fun current() = generation == readerMenuGeneration && revision == actionRowRevision &&
+            anchor.windowToken === token && parentFragment === pane &&
+            pane.stableReaderActionEpoch(this) == epoch && ownsHeaderAction(owner, anchor)
+
+        if (!current()) return // Closing the previous native window may reenter Mail.
+        val popup = NativeReaderMenu.choose(anchor, headerEntries(anchor.id)) { action ->
+            if (current() && headerEntries(anchor.id).any { it.id == action }) {
+                ++readerMenuGeneration // Consume either a direct action or a popup selection once.
                 readerActionMenu = null
-                if (revision == actionRowRevision && ownsHeaderAction(owner, anchor) &&
-                    headerEntries(anchor.id).any { it.id == action }
-                ) {
-                    runReaderMessageAction(action)
-                }
+                runReaderMessageAction(action)
             }
-        }
-        if (popup != null) {
+        } ?: return
+        if (current()) {
             readerActionMenu = popup
             popup.show()
+        } else {
+            popup.close()
         }
     }
 
-    internal fun retireReaderActionMenu() {
-        readerActionMenu?.close()
+    internal fun retireReaderActionMenu() { withdrawReaderMenu() }
+
+    private fun withdrawReaderMenu(): Long {
+        val generation = ++readerMenuGeneration
+        val old = readerActionMenu
         readerActionMenu = null
+        old?.close()
+        return generation
     }
 
     private fun runReaderMessageAction(action: Int) {
