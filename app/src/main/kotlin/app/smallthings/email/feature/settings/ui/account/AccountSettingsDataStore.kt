@@ -216,15 +216,6 @@ class AccountSettingsDataStore(
 
             "expunge_policy" -> updateValue { it.copy(expungePolicy = Expunge.valueOf(value)) }
             "quote_style" -> updateValue { it.copy(quoteStyle = QuoteStyle.valueOf(value)) }
-            "auto_select_folder" -> {
-                if (value == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
-                saveAutoSelectFolder(value)
-            }
-            "archive_folder" -> saveSpecialFolderSelection(FolderType.ARCHIVE, value)
-            "drafts_folder" -> saveSpecialFolderSelection(FolderType.DRAFTS, value)
-            "sent_folder" -> saveSpecialFolderSelection(FolderType.SENT, value)
-            "spam_folder" -> saveSpecialFolderSelection(FolderType.SPAM, value)
-            "trash_folder" -> saveSpecialFolderSelection(FolderType.TRASH, value)
             "account_combined_vibration" -> {
                 val vibration = value.toNotificationVibration()
                 updateNotificationValue { it.copy(vibration = vibration) }
@@ -386,11 +377,11 @@ class AccountSettingsDataStore(
 
     private fun saveAutoSelectFolder(
         value: String,
-        refreshTime: Long = account.lastFolderListRefreshTime,
-        displayed: SpecialFolderAssignment? = null,
+        refreshTime: Long,
+        displayed: SpecialFolderAssignment,
     ) {
         updateFolderSelection(refreshTime) { latest ->
-            if (displayed == null || latest.autoExpandFolderId == displayed.folderId && latest.importedAutoExpandFolder == displayed.importedServerId) {
+            if (latest.autoExpandFolderId == displayed.folderId && latest.importedAutoExpandFolder == displayed.importedServerId) {
                 latest.copy(autoExpandFolderId = extractFolderId(value), importedAutoExpandFolder = null)
             } else latest
         }
@@ -399,10 +390,9 @@ class AccountSettingsDataStore(
     private fun saveSpecialFolderSelection(
         type: FolderType,
         preferenceValue: String,
-        refreshTime: Long = account.lastFolderListRefreshTime,
-        displayed: SpecialFolderAssignment? = null,
+        refreshTime: Long,
+        displayed: SpecialFolderAssignment,
     ) {
-        if (preferenceValue == FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE) return
         val specialFolder = extractFolderId(preferenceValue)
 
         val specialFolderSelection = if (preferenceValue.startsWith(FolderListPreference.AUTOMATIC_PREFIX)) {
@@ -413,7 +403,7 @@ class AccountSettingsDataStore(
 
         val assignment = SpecialFolderAssignment(specialFolder, specialFolderSelection)
         updateFolderSelection(refreshTime) { latest ->
-            if (displayed == null || latest.specialFolderAssignment(type) == displayed) latest.withSpecialFolderAssignment(type, assignment)
+            if (latest.specialFolderAssignment(type) == displayed) latest.withSpecialFolderAssignment(type, assignment)
             else latest
         }
     }

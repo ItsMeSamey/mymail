@@ -110,11 +110,26 @@ class AccountSettingsDataStoreTest {
     }
 
     @Test
+    fun `unversioned folder choices do not stage account changes`() {
+        accountManager.failingSaveCount = 1
+        val folderKeys = listOf("auto_select_folder", "archive_folder", "drafts_folder", "sent_folder", "spam_folder", "trash_folder")
+        for (key in folderKeys) {
+            testSubject.putString(key, "MANUAL|42")
+        }
+
+        assertThat(accountManager.failingSaveCount).isEqualTo(1)
+        assertThat(testSubject.bindOverview(account)).isEqualTo(account)
+        assertThat(accountManager.findById(account.id)).isEqualTo(account)
+    }
+
+    @Test
     fun `explicit no folder clears the pending imported auto-expand choice`() {
-        accountManager.updateSync(account.id) { it.copy(importedAutoExpandFolder = "Imported") }
+        val imported = requireNotNull(accountManager.updateSync(account.id) { it.copy(importedAutoExpandFolder = "Imported") })
+        testSubject.bindOverview(imported)
+        val displayed = SpecialFolderAssignment(imported.autoExpandFolderId, SpecialFolderSelection.MANUAL, imported.importedAutoExpandFolder)
         val noFolder = FolderListPreference.MANUAL_PREFIX + FolderListPreference.NO_FOLDER_VALUE
 
-        testSubject.putString("auto_select_folder", noFolder)
+        testSubject.setFolderChoice(null, noFolder, imported.lastFolderListRefreshTime, displayed)
 
         assertThat(accountManager.findById(account.id)).isNotNull().all {
             prop(LegacyAccount::autoExpandFolderId).isNull()
@@ -129,12 +144,14 @@ class AccountSettingsDataStoreTest {
                 importedDraftsFolder = "Entwürfe")
         })
         testSubject.bindOverview(imported)
-        val pending = testSubject.getString("trash_folder", null)
+        val pending = requireNotNull(testSubject.getString("trash_folder", null))
+        val displayed = imported.specialFolderAssignment(FolderType.TRASH)
         assertThat(pending).isEqualTo(FolderListPreference.PENDING_IMPORTED_FOLDER_VALUE)
-        testSubject.putString("trash_folder", pending)
+        testSubject.setFolderChoice(FolderType.TRASH, pending, imported.lastFolderListRefreshTime, displayed)
         assertThat(accountManager.findById(account.id)?.importedTrashFolder).isEqualTo("Deleted Items")
 
-        testSubject.putString("trash_folder", FolderListPreference.MANUAL_PREFIX + FolderListPreference.NO_FOLDER_VALUE)
+        val noFolder = FolderListPreference.MANUAL_PREFIX + FolderListPreference.NO_FOLDER_VALUE
+        testSubject.setFolderChoice(FolderType.TRASH, noFolder, imported.lastFolderListRefreshTime, displayed)
 
         assertThat(accountManager.findById(account.id)).isNotNull().all {
             prop(LegacyAccount::importedTrashFolder).isNull()
