@@ -80,8 +80,6 @@ class DefaultAccountDefaultsProviderTest {
         assertThat(defaultedAccount.folderNotifyNewMailMode).isEqualTo(FolderMode.ALL)
         assertThat(defaultedAccount.isNotifySync).isFalse()
         assertThat(defaultedAccount.isNotifySelfNewMail).isTrue()
-        assertThat(defaultedAccount.isNotifyContactsMailOnly).isFalse()
-        assertThat(defaultedAccount.isIgnoreChatMessages).isFalse()
         assertThat(defaultedAccount.messagesNotificationChannelVersion).isEqualTo(0)
         assertThat(defaultedAccount.folderDisplayMode).isEqualTo(FolderMode.NOT_SECOND_CLASS)
         assertThat(defaultedAccount.folderSyncMode).isEqualTo(FolderMode.FIRST_CLASS)

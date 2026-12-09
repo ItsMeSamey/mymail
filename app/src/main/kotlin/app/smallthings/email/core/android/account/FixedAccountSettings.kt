@@ -18,8 +18,8 @@ internal object FixedAccountSettings {
     val DELETE_POLICY = DeletePolicy.ON_DELETE
 
     private const val MARK_READ_WHEN_DELETED = true
-    private const val NOTIFY_CONTACTS_ONLY = false
-    private const val IGNORE_CHAT = false
+    const val NOTIFY_CONTACTS_ONLY = false
+    const val IGNORE_CHAT = false
     private const val NOTIFY_SYNC = false
 
     fun applyTo(account: LegacyAccount): LegacyAccount = account.copy(
@@ -29,8 +29,6 @@ internal object FixedAccountSettings {
         isMarkMessageAsReadOnDelete = MARK_READ_WHEN_DELETED,
         messageFormat = DEFAULT_MESSAGE_FORMAT,
         isMessageFormatAuto = DEFAULT_MESSAGE_FORMAT_AUTO,
-        isNotifyContactsMailOnly = NOTIFY_CONTACTS_ONLY,
-        isIgnoreChatMessages = IGNORE_CHAT,
         isNotifySync = NOTIFY_SYNC,
     )
 

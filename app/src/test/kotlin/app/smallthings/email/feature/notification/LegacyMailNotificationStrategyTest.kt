@@ -1,11 +1,11 @@
 package app.smallthings.email.legacy.notification
 
-import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.preference.GeneralSettingsManager
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.logging.Log
 import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.legacy.mailstore.LocalMessage
@@ -31,8 +31,7 @@ class LegacyMailNotificationStrategyTest {
     private val generalSettings = mock<GeneralSettingsManager> {
         on { getConfig() } doAnswer { error("Legacy quiet periods must not control notification eligibility") }
     }
-    private val contacts = mock<ContactRepository>()
-    private val strategy = LegacyMailNotificationStrategy(contacts, generalSettings, accountManager)
+    private val strategy = LegacyMailNotificationStrategy(generalSettings, accountManager)
 
     @Before
     fun setUp() {
@@ -50,6 +49,17 @@ class LegacyMailNotificationStrategyTest {
         assertFalse(strategy.shouldNotifyForMessage(accountId, folder(enabled = false), message(), false))
         assertFalse(strategy.shouldNotifyForMessage(accountId, folder(), message(read = true), false))
         verifyNoInteractions(generalSettings)
+    }
+
+    @Test
+    fun `new unread chat mail from an unknown sender uses the ordinary notification policy`() {
+        val chat = mock<LocalMessage> {
+            on { getHeader("Chat-Version") } doReturn arrayOf("1.0")
+            on { from } doReturn arrayOf(Address("unknown@example.invalid"))
+        }
+
+        assertTrue(strategy.shouldNotifyForMessage(accountId, folder(), chat, isOldMessage = false))
+        assertFalse(strategy.shouldNotifyForMessage(accountId, folder(), chat, isOldMessage = true))
     }
 
     private fun folder(enabled: Boolean = true): LocalFolder = mock {

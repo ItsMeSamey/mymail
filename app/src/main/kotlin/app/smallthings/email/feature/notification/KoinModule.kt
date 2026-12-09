@@ -14,7 +14,6 @@ val notificationModule = module {
     single<NotificationResourceProvider> { LegacyMailNotificationResourceProvider(get()) }
     single<NotificationStrategy> {
         LegacyMailNotificationStrategy(
-            contactRepository = get(),
             generalSettingsManager = get(),
             accountManager = get(),
         )

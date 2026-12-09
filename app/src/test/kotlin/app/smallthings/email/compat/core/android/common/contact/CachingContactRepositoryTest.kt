@@ -112,29 +112,6 @@ internal class CachingContactRepositoryTest {
     }
 
     @Test
-    fun `hasAnyContactFor() returns false if no contact exists`() {
-        val result = testSubject.hasAnyContactFor(listOf(CONTACT_EMAIL_ADDRESS))
-
-        assertThat(result).isFalse()
-    }
-
-    @Test
-    fun `hasAnyContactFor() returns false if list is empty`() {
-        val result = testSubject.hasAnyContactFor(listOf())
-
-        assertThat(result).isFalse()
-    }
-
-    @Test
-    fun `hasAnyContactFor() returns true if contact exists`() {
-        dataSource.stub { on { hasContactFor(CONTACT_EMAIL_ADDRESS) } doReturn true }
-
-        val result = testSubject.hasAnyContactFor(listOf(CONTACT_EMAIL_ADDRESS))
-
-        assertThat(result).isTrue()
-    }
-
-    @Test
     fun invalidationDuringLookupKeepsTheNewerCachedContact() {
         var lookups = 0
         whenever(dataSource.getContactFor(CONTACT_EMAIL_ADDRESS)).thenAnswer {

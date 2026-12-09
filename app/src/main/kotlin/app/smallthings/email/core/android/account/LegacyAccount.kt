@@ -35,8 +35,6 @@ data class LegacyAccount(
     val isNotifyNewMail: Boolean = false,
     val folderNotifyNewMailMode: FolderMode = FolderMode.ALL,
     val isNotifySelfNewMail: Boolean = false,
-    val isNotifyContactsMailOnly: Boolean = false,
-    val isIgnoreChatMessages: Boolean = false,
     val legacyInboxFolder: String? = null,
     val importedDraftsFolder: String? = null,
     val importedSentFolder: String? = null,

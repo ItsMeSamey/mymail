@@ -225,8 +225,6 @@ class LegacyAccountStorageHandlerTest {
         assertThat(result.isMessageFormatAuto).isFalse()
         assertThat(result.quoteStyle).isEqualTo(QuoteStyle.HEADER)
         assertThat(result.isNotifySync).isFalse()
-        assertThat(result.isIgnoreChatMessages).isFalse()
-        assertThat(result.isNotifyContactsMailOnly).isFalse()
         assertThat(result.isSyncRemoteDeletions).isFalse()
         assertThat(result.isUploadSentMessages).isFalse()
         assertThat(result.automaticCheckIntervalMinutes).isEqualTo(30)
@@ -243,6 +241,10 @@ class LegacyAccountStorageHandlerTest {
         assertThat(editor.values["$ACCOUNT_ID.defaultQuotedTextShown"]).isEqualTo("true")
         assertThat(editor.values["$ACCOUNT_ID.replyAfterQuote"]).isEqualTo("false")
         assertThat(editor.values["$ACCOUNT_ID.stripSignature"]).isEqualTo("true")
+        for (key in listOf("ignoreChatMessages", "notifyContactsMailOnly")) {
+            assertThat(storage.getString("$ACCOUNT_ID.$key")).isEqualTo("true")
+            assertThat(editor.values["$ACCOUNT_ID.$key"]).isEqualTo("false")
+        }
         assertThat(storage.getString("$ACCOUNT_ID.messageReadReceipt")).isEqualTo("true")
         assertThat(editor.values["$ACCOUNT_ID.messageReadReceipt"]).isEqualTo("false")
         assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
@@ -463,8 +465,6 @@ class LegacyAccountStorageHandlerTest {
             isNotifyNewMail = true,
             folderNotifyNewMailMode = FolderMode.FIRST_CLASS,
             isNotifySelfNewMail = false,
-            isNotifyContactsMailOnly = true,
-            isIgnoreChatMessages = true,
             legacyInboxFolder = "INBOX",
             importedDraftsFolder = "Drafts",
             importedSentFolder = "Sent",

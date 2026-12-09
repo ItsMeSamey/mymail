@@ -11,8 +11,6 @@ interface ContactRepository {
 
     fun hasContactFor(emailAddress: EmailAddress): Boolean
 
-    fun hasAnyContactFor(emailAddresses: List<EmailAddress>): Boolean
-
     fun getPhotoUri(emailAddress: String): Uri?
 }
 
@@ -47,9 +45,6 @@ internal class CachingContactRepository(
 
         return dataSource.hasContactFor(emailAddress)
     }
-
-    override fun hasAnyContactFor(emailAddresses: List<EmailAddress>): Boolean =
-        emailAddresses.any { emailAddress -> hasContactFor(emailAddress) }
 
     override fun getPhotoUri(emailAddress: String): Uri? {
         return emailAddress.toEmailAddressOrNull()?.let { emailAddress ->
