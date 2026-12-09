@@ -1211,6 +1211,25 @@ fn feed_f5_uses_the_current_check_mail_command_once_and_only_on_the_feed() {
 }
 
 #[test]
+fn delayed_check_mail_does_not_republish_a_disabled_owner() {
+    let f = Fixture::new();
+    f.populate();
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let rows = feed_subjects(&w);
+        assert!(rows.iter().any(|s| s == "Fixture subject"));
+        f.exec(c"UPDATE messages SET subject='After modal dismissal' WHERE id=10");
+        EnableWindow(w.hwnd, 0);
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert_eq!(feed_subjects(&w), rows);
+        EnableWindow(w.hwnd, 1);
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        assert!(feed_subjects(&w).iter().any(|s| s == "After modal dismissal"));
+    }
+}
+
+#[test]
 fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job() {
     let f = Fixture::new();
     f.populate();

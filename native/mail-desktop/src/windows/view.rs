@@ -2381,7 +2381,10 @@ impl View {
                         self.source_started(result);
                     }
                 }
-                (REFRESH, 0, 0) if self.can_refresh(self.actions.busy()) => {
+                // The original menu also accepts a bare WM_COMMAND. Unlike a
+                // fresh positional menu action, it carries no enabled-owner check.
+                (REFRESH, 0, 0) if self.can_refresh(self.actions.busy())
+                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
                     match self.app.foreground_refresh() {
                         Ok(crate::ForegroundRefresh::LocalAccount) => {
                             let focus = GetFocus();
