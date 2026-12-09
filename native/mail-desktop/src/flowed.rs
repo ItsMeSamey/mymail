@@ -1,5 +1,6 @@
 //! Read format=flowed using the same MIME parameter and RFC 3676 backends as Android.
-use std::{ffi::c_void, slice};
+use std::{borrow::Cow, ffi::c_void, slice};
+use crate::body_decode::Utf32;
 use encoding_rs::Encoding;
 
 unsafe extern "C" {
@@ -71,19 +72,29 @@ fn ascii_eq(units: &[u16], ascii: &[u8]) -> bool {
         u8::try_from(u).is_ok_and(|a| a.eq_ignore_ascii_case(&b)))
 }
 
-fn charset(label: &[u16]) -> Option<&'static Encoding> {
-    Encoding::for_label_no_replacement(String::from_utf16(label).ok()?.as_bytes())
-}
+#[derive(Clone, Copy)]
+enum ParameterCharset { Utf16, Utf32(Utf32), Other(&'static Encoding) }
 
-// Java's generic UTF-16 accepts a byte-order mark and otherwise defaults to big endian.
-fn decode_octets<'a>(label: &[u16], mut bytes: &'a [u8]) -> Option<std::borrow::Cow<'a, str>> {
-    let enc = if ascii_eq(label, b"utf-16") {
-        if let Some((enc, skip)) = Encoding::for_bom(bytes).filter(|(e, _)| *e != encoding_rs::UTF_8) {
-            bytes = &bytes[skip..];
-            enc
-        } else { encoding_rs::UTF_16BE }
-    } else { charset(label)? };
-    Some(enc.decode_without_bom_handling(bytes).0)
+impl ParameterCharset {
+    fn named(label: &[u16]) -> Option<Self> {
+        let name = String::from_utf16(label).ok()?;
+        if name.eq_ignore_ascii_case("utf-16") { return Some(Self::Utf16); }
+        if let Some(codec) = Utf32::declared(&name) { return Some(Self::Utf32(codec)); }
+        Encoding::for_label_no_replacement(name.as_bytes()).map(Self::Other)
+    }
+
+    fn decode(self, mut bytes: &[u8]) -> Option<Cow<'_, str>> {
+        let enc = match self {
+            Self::Utf32(codec) => return codec.text(bytes).map(Cow::Owned),
+            Self::Other(enc) => enc,
+            // Java's generic UTF-16 consumes a BOM and defaults to big endian.
+            Self::Utf16 => match Encoding::for_bom(bytes) {
+                Some((enc, skip)) if enc != encoding_rs::UTF_8 => { bytes = &bytes[skip..]; enc }
+                _ => encoding_rs::UTF_16BE,
+            },
+        };
+        Some(enc.decode_without_bom_handling(bytes).0)
+    }
 }
 
 // Parameter values can contain an encoded word or adjacent words. The backend
@@ -93,11 +104,12 @@ fn word_matches(value: &[u16], expected: &[u8]) -> bool {
                         count: usize, out: *mut c_void) -> i32 {
         let label = unsafe { slice::from_raw_parts(name, len) };
         if data.is_null() {
-            if charset(label).is_none() { return 0; }
-            unsafe { mail_mime_append_chars(out, name, len); }
+            let Some(name) = header_charset(label) else { return 0 };
+            if ParameterCharset::named(&name).is_none() { return 0; }
+            unsafe { mail_mime_append_chars(out, name.as_ptr(), name.len()); }
         } else {
             let bytes = unsafe { slice::from_raw_parts(data, count) };
-            let Some(text) = decode_octets(label, bytes) else { return -1 };
+            let Some(text) = ParameterCharset::named(label).and_then(|codec| codec.decode(bytes)) else { return -1 };
             let units: Vec<_> = text.encode_utf16().collect();
             unsafe { mail_mime_append_chars(out, units.as_ptr(), units.len()); }
         }
@@ -221,23 +233,24 @@ fn flags(mut wire: &[u16]) -> Option<bool> {
             3 => (), // Duplicate or superseded parameter.
             4 => {
                 let mut decoded = String::new();
-                let recognized = target.is_some() && charset(value).is_some();
+                let mut codec = target.as_ref().and_then(|_| ParameterCharset::named(value));
                 loop {
                     let (&part, tail) = wire.split_first()?;
                     wire = tail;
                     if part == 7 { break; }
                     let chunk = field(&mut wire)?;
-                    if !recognized { continue; }
+                    let Some(encoding) = codec else { continue };
                     match part {
                         5 => {
                             let bytes: Vec<u8> = chunk.iter().map(|&u| u as u8).collect();
-                            decoded.push_str(&decode_octets(value, &bytes)?);
+                            if let Some(text) = encoding.decode(&bytes) { decoded.push_str(&text); }
+                            else { codec = None; } // A bad delsp does not undo a valid format.
                         }
                         6 => decoded.push_str(&String::from_utf16(chunk).ok()?),
                         _ => return None,
                     }
                 }
-                if let Some(target) = target { *target = recognized && decoded.as_bytes().eq_ignore_ascii_case(expected); }
+                if let Some(target) = target { *target = codec.is_some() && decoded.as_bytes().eq_ignore_ascii_case(expected); }
             }
             _ => return None,
         }
