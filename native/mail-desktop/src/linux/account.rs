@@ -154,8 +154,7 @@ impl Controls {
     unsafe fn refresh_input_open(&self) -> bool {
         let button = self.refresh();
         self.dialog.get().is_null() && !self.busy.get()
-            && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(button) != 0
-            && window_accepts_input(self.root, Some(button))
+            && actionable(button) && window_accepts_input(self.root, Some(button))
     }
 
     fn focused_command(&self, focus: Widget) -> Option<Command> {
@@ -311,6 +310,12 @@ enum Offer {
     Switch(u64, crate::store::AccountPickerOrigin),
 }
 
+// GtkButton::activate can finish after an ancestor is hidden or disabled.
+// Check the effective widget state at delivery, not its own visible/sensitive bits.
+unsafe fn actionable(button: Widget) -> bool {
+    gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(button) != 0
+}
+
 unsafe fn can_pick_maildir(s: &Window) -> bool {
     // A queued button action (or a terminating native chooser) can still
     // deliver its signal after another modal has taken this window.
@@ -333,19 +338,20 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     let s = &*data.cast::<Window>();
     let a = &s.account;
     if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
+    let button = match kind { Picker::Maildir => a.choose(), Picker::Welcome => a.open, Picker::Switch => a.switch };
+    if !actionable(button) { return; }
     let offer = match kind {
         Picker::Maildir if can_pick_maildir(s) => {
             let Some(origin) = s.app.borrow().maildir_picker_origin() else { return };
             Offer::Maildir(origin)
         }
         Picker::Maildir => return,
-        _ if !can_open_file(s, if kind == Picker::Switch { a.switch } else { a.open }) => return,
+        _ if !can_open_file(s, button) => return,
         _ => {
             let Ok(app) = s.app.try_borrow_mut() else { return };
             match kind {
                 Picker::Welcome if a.open_offered.get() && app.can_choose_initial_account() => Offer::Welcome(app.reader_generation),
-                Picker::Switch if gtk_widget_get_mapped(a.switch) != 0 && gtk_widget_is_sensitive(a.switch) != 0
-                    && !super::service_ui::changing_service(s.settings) => {
+                Picker::Switch if !super::service_ui::changing_service(s.settings) => {
                     let Some(origin) = app.account_picker_origin() else {
                         let still_offered = app.account_switch_source().is_some();
                         drop(app); // The status label emits GTK notifications.

@@ -279,6 +279,54 @@ fn opening_account_focus(startup: &Fixture, open_modal: bool) {
 
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn retired_welcome_actions_cannot_open_a_delayed_picker() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::retired_welcome_actions_cannot_open_a_delayed_picker"), &f) { return; }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let profile = f.path();
+        let root = gtk_window_new(0);
+        let mut s = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        s.account.connect(ptr::from_ref(&*s).cast_mut().cast());
+        s.present(root);
+        let before = s.app.borrow().status.clone();
+        unsafe extern "C" fn delivered(_: Widget, count: Widget) {
+            let count = &*count.cast::<Cell<usize>>();
+            count.set(count.get() + 1);
+        }
+        let clicks = Cell::new(0usize);
+        for button in [s.account.choose(), s.account.open] {
+            connect(button, c"clicked", delivered as *const (), ptr::from_ref(&clicks).cast_mut().cast());
+            for hidden in [false, true] {
+                let previous = clicks.get();
+                assert_ne!(gtk_widget_activate(button), 0);
+                assert_eq!(clicks.get(), previous);
+                if hidden { gtk_widget_set_visible(button, 0); }
+                else { gtk_widget_set_sensitive(root, 0); }
+                until(|| clicks.get() == previous + 1);
+                assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
+                assert!(s.app.borrow().profile_missing && !profile.exists());
+                assert_eq!(s.app.borrow().status, before);
+                if hidden { gtk_widget_set_visible(button, 1); }
+                else { gtk_widget_set_sensitive(root, 1); }
+            }
+            // Re-exposing the same action permits a fresh keyboard activation.
+            assert_ne!(gtk_widget_activate(button), 0);
+            until(|| !s.account.dialog.get().is_null());
+            g_signal_emit_by_name(s.account.dialog.get(), c"response".as_ptr(), -6i32);
+        }
+        assert_eq!(clicks.get(), 6);
+        assert!(s.account.dialog.get().is_null() && !profile.exists());
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept() {
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept"), &f) { return; }
