@@ -13,15 +13,11 @@ import app.smallthings.email.core.android.account.AccountDefaultsProvider.Compan
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT_AUTO
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_READ_RECEIPT
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTED_TEXT_SHOWN
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_PREFIX
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_STYLE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REMOTE_SEARCH_NUM_RESULTS
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REPLY_AFTER_QUOTE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_RINGTONE_URI
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SORT_ASCENDING
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SORT_TYPE
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_STRIP_SIGNATURE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_SYNC_INTERVAL
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.UNASSIGNED_ACCOUNT_NUMBER
@@ -106,10 +102,6 @@ class DefaultAccountDefaultsProviderTest {
         assertThat(defaultedAccount.isMessageFormatAuto).isEqualTo(DEFAULT_MESSAGE_FORMAT_AUTO)
         assertThat(defaultedAccount.isMessageReadReceipt).isEqualTo(DEFAULT_MESSAGE_READ_RECEIPT)
         assertThat(defaultedAccount.quoteStyle).isEqualTo(DEFAULT_QUOTE_STYLE)
-        assertThat(defaultedAccount.quotePrefix).isEqualTo(DEFAULT_QUOTE_PREFIX)
-        assertThat(defaultedAccount.isDefaultQuotedTextShown).isEqualTo(DEFAULT_QUOTED_TEXT_SHOWN)
-        assertThat(defaultedAccount.isReplyAfterQuote).isEqualTo(DEFAULT_REPLY_AFTER_QUOTE)
-        assertThat(defaultedAccount.isStripSignature).isEqualTo(DEFAULT_STRIP_SIGNATURE)
         assertThat(defaultedAccount.isSyncRemoteDeletions).isTrue()
         assertThat(defaultedAccount.openPgpKey).isEqualTo(NO_OPENPGP_KEY)
         assertThat(defaultedAccount.isRemoteSearchFullText).isFalse()

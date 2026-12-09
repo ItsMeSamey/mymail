@@ -68,7 +68,6 @@ public abstract class MessageBuilder {
     private QuotedTextMode quotedTextMode;
     private String quotedText;
     private InsertableHtmlContent quotedHtmlContent;
-    private boolean isReplyAfterQuote;
     private boolean isSignatureBeforeQuotedText;
     private boolean identityChanged;
     private boolean signatureChanged;
@@ -335,20 +334,17 @@ public abstract class MessageBuilder {
          * opens a saved draft.
          */
         boolean includeQuotedText = (isDraft || quotedTextMode == QuotedTextMode.SHOW);
-        boolean isReplyAfterQuote = (quoteStyle == QuoteStyle.PREFIX && this.isReplyAfterQuote);
 
         textBodyBuilder.setIncludeQuotedText(false);
         if (includeQuotedText) {
             if (simpleMessageFormat == SimpleMessageFormat.HTML && quotedHtmlContent != null) {
                 textBodyBuilder.setIncludeQuotedText(true);
                 textBodyBuilder.setQuotedTextHtml(quotedHtmlContent);
-                textBodyBuilder.setReplyAfterQuote(isReplyAfterQuote);
             }
 
             if (simpleMessageFormat == SimpleMessageFormat.TEXT && quotedText.length() > 0) {
                 textBodyBuilder.setIncludeQuotedText(true);
                 textBodyBuilder.setQuotedText(quotedText);
-                textBodyBuilder.setReplyAfterQuote(isReplyAfterQuote);
             }
         }
 
@@ -480,11 +476,6 @@ public abstract class MessageBuilder {
 
     public MessageBuilder setQuotedHtmlContent(InsertableHtmlContent quotedHtmlContent) {
         this.quotedHtmlContent = quotedHtmlContent;
-        return this;
-    }
-
-    public MessageBuilder setReplyAfterQuote(boolean isReplyAfterQuote) {
-        this.isReplyAfterQuote = isReplyAfterQuote;
         return this;
     }
 

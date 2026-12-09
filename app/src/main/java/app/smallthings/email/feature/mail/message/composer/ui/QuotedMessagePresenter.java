@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.ui.compose;
 
+import static app.smallthings.email.core.android.account.AccountDefaultsProvider.DEFAULT_QUOTED_TEXT_SHOWN;
+import static app.smallthings.email.core.android.account.AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX;
+import static app.smallthings.email.core.android.account.AccountDefaultsProvider.DEFAULT_STRIP_SIGNATURE;
 
 import java.util.Map;
 import java.util.Objects;
@@ -96,11 +99,12 @@ public class QuotedMessagePresenter {
         // Handle the original message in the reply
         // If we already have sourceMessageBody, use that.  It's pre-populated if we've got crypto going on.
         String content = BodyTextExtractor.getBodyTextFromMessage(messageViewInfo.rootPart, quotedTextFormat);
+        boolean stripSignature = DEFAULT_STRIP_SIGNATURE && (action == Mode.REPLY || action == Mode.REPLY_ALL);
 
         if (quotedTextFormat == SimpleMessageFormat.HTML) {
             // Strip signature.
             // closing tags such as </div>, </span>, </table>, </pre> will be cut off.
-            if (account.isStripSignature() && (action == Mode.REPLY || action == Mode.REPLY_ALL)) {
+            if (stripSignature) {
                 content = HtmlSignatureRemover.stripSignature(content);
             }
 
@@ -113,15 +117,15 @@ public class QuotedMessagePresenter {
             // TODO: Also strip the signature from the text/plain part
             view.setQuotedText(textQuoteCreator.quoteOriginalTextMessage(messageViewInfo.message,
                     BodyTextExtractor.getBodyTextFromMessage(messageViewInfo.rootPart, SimpleMessageFormat.TEXT),
-                    quoteStyle, account.getQuotePrefix(), account.isHideTimeZone()));
+                    quoteStyle, DEFAULT_QUOTE_PREFIX, account.isHideTimeZone()));
 
         } else if (quotedTextFormat == SimpleMessageFormat.TEXT) {
-            if (account.isStripSignature() && (action == Mode.REPLY || action == Mode.REPLY_ALL)) {
+            if (stripSignature) {
                 content = TextSignatureRemover.stripSignature(content);
             }
 
             view.setQuotedText(textQuoteCreator.quoteOriginalTextMessage(
-                    messageViewInfo.message, content, quoteStyle, account.getQuotePrefix(), account.isHideTimeZone()));
+                    messageViewInfo.message, content, quoteStyle, DEFAULT_QUOTE_PREFIX, account.isHideTimeZone()));
         }
 
         generatedQuoteSource = messageViewInfo;
@@ -178,8 +182,7 @@ public class QuotedMessagePresenter {
                 // TODO avoid using a getter from the view!
                 .setQuotedText(view.getQuotedText())
                 .setQuotedTextMode(savedQuoteMode(quotedTextMode))
-                .setQuotedHtmlContent(quotedHtmlContent)
-                .setReplyAfterQuote(false);
+                .setQuotedHtmlContent(quotedHtmlContent);
         return true;
     }
 
@@ -221,7 +224,7 @@ public class QuotedMessagePresenter {
 
     public void initFromReplyToMessage(MessageViewInfo messageViewInfo, Mode action)
             throws MessagingException {
-        populateUIWithQuotedMessage(messageViewInfo, account.isDefaultQuotedTextShown(), action);
+        populateUIWithQuotedMessage(messageViewInfo, DEFAULT_QUOTED_TEXT_SHOWN, action);
     }
 
     public void processDraftMessage(MessageViewInfo messageViewInfo, Map<IdentityField, String> k9identity)

@@ -205,6 +205,7 @@ class LegacyAccountStorageHandlerTest {
             "$ACCOUNT_ID.quotePrefix" to "| ",
             "$ACCOUNT_ID.stripSignature" to "false",
             "$ACCOUNT_ID.defaultQuotedTextShown" to "false",
+            "$ACCOUNT_ID.replyAfterQuote" to "true",
             "$ACCOUNT_ID.messageReadReceipt" to "true",
             "$ACCOUNT_ID.alwaysShowCcBcc" to "true",
             "$ACCOUNT_ID.notifyMailCheck" to "true",
@@ -223,9 +224,6 @@ class LegacyAccountStorageHandlerTest {
         assertThat(result.messageFormat).isEqualTo(MessageFormat.HTML)
         assertThat(result.isMessageFormatAuto).isFalse()
         assertThat(result.quoteStyle).isEqualTo(QuoteStyle.HEADER)
-        assertThat(result.quotePrefix).isEqualTo(">")
-        assertThat(result.isStripSignature).isTrue()
-        assertThat(result.isDefaultQuotedTextShown).isTrue()
         assertThat(result.isMessageReadReceipt).isFalse()
         assertThat(result.isNotifySync).isFalse()
         assertThat(result.isIgnoreChatMessages).isFalse()
@@ -242,6 +240,10 @@ class LegacyAccountStorageHandlerTest {
         assertThat(editor.values["$ACCOUNT_ID.displayCount"]).isEqualTo("0")
         assertThat(storage.getString("$ACCOUNT_ID.alwaysShowCcBcc")).isEqualTo("true")
         assertThat(editor.values["$ACCOUNT_ID.alwaysShowCcBcc"]).isEqualTo("false")
+        assertThat(editor.values["$ACCOUNT_ID.quotePrefix"]).isEqualTo(">")
+        assertThat(editor.values["$ACCOUNT_ID.defaultQuotedTextShown"]).isEqualTo("true")
+        assertThat(editor.values["$ACCOUNT_ID.replyAfterQuote"]).isEqualTo("false")
+        assertThat(editor.values["$ACCOUNT_ID.stripSignature"]).isEqualTo("true")
         assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
     }
 
@@ -256,19 +258,6 @@ class LegacyAccountStorageHandlerTest {
 
         assertThat(account.isMarkMessageAsReadOnView).isTrue()
         assertThat(editor.values[key]).isEqualTo("true")
-    }
-
-    @Test
-    fun `legacy reply placement should load and save with reply above the quote`() {
-        val key = "$ACCOUNT_ID.replyAfterQuote"
-        val storage = createStorageWithAccount(ACCOUNT_ID, mapOf(key to "true"))
-        val account = testSubject.load(ACCOUNT_ID, storage)
-        val editor = FakeStorageEditor()
-
-        testSubject.save(account.copy(isReplyAfterQuote = true), storage, editor)
-
-        assertThat(account.isReplyAfterQuote).isEqualTo(false)
-        assertThat(editor.values[key]).isEqualTo("false")
     }
 
     @Test
@@ -369,10 +358,9 @@ class LegacyAccountStorageHandlerTest {
     }
 
     @Test
-    fun `load should return defaults for saved null quote prefix and ringtone`() {
+    fun `load should return the default for a saved null ringtone`() {
         // Arrange
         val account = createAccountWithNonDefaultValues(ACCOUNT_ID).copy(
-            quotePrefix = null,
             notificationSettings = NotificationSettings(isRingEnabled = true, ringtone = null),
         )
 
@@ -380,7 +368,6 @@ class LegacyAccountStorageHandlerTest {
         val result = saveAndLoad(account)
 
         // Assert
-        assertThat(result.quotePrefix).isEqualTo(AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX)
         assertThat(result.notificationSettings.ringtone).isEqualTo(AccountDefaultsProvider.DEFAULT_RINGTONE_URI)
     }
 
@@ -518,9 +505,6 @@ class LegacyAccountStorageHandlerTest {
             isMessageFormatAuto = true,
             isMessageReadReceipt = true,
             quoteStyle = QuoteStyle.HEADER,
-            quotePrefix = "| ",
-            isDefaultQuotedTextShown = false,
-            isStripSignature = false,
             isSyncRemoteDeletions = false,
             openPgpProvider = "org.sufficientlysecure.keychain",
             openPgpKey = 42,

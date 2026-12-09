@@ -12,6 +12,7 @@ import app.smallthings.email.legacy.UiTestCoreResourceProvider
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Message
+import app.smallthings.email.legacy.mail.Message.RecipientType
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.TextBody
@@ -121,7 +122,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
 
         assertTrue(quotedText.contains("UTC"))
         assertFalse(quotedText.contains("GMT+02:00"))
-        assertTrue(quotedText.contains("Original body"))
+        assertTrue(quotedText.contains("\r\n>Original body"))
         assertTrue(presenter.includeQuotedText())
     }
 
@@ -147,6 +148,23 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         verify(view).showOrHideQuotedText(QuoteMode.SHOW, SimpleMessageFormat.HTML)
         assertTrue(quotedHtml.contains("Original body"))
         assertTrue(quotedText.contains("Original body"))
+    }
+
+    @Test
+    fun plainReplyStripsTheSourceSignatureAndPlainForwardRetainsIt() {
+        val signed = source(html = false, body = "Original body\r\n-- \r\nOriginal signature")
+        val reply = QuotedMessagePresenter(composer, view, account(hidden = false))
+        reply.onClickEditQuotedText()
+        reply.initFromReplyToMessage(signed, Mode.REPLY_ALL)
+        assertTrue(quotedText.contains("\r\n>Original body"))
+        assertFalse(quotedText.contains("Original signature"))
+        assertTrue(reply.includeQuotedText())
+
+        val forward = QuotedMessagePresenter(composer, view, account(hidden = false))
+        forward.onClickEditQuotedText()
+        forward.processMessageToForward(signed)
+        assertTrue(quotedText.endsWith("Original body\r\n-- \r\nOriginal signature"))
+        assertTrue(forward.includeQuotedText())
     }
 
     @Test
@@ -176,7 +194,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         val part = MimeBodyPart.create(TextBody(historical.toString()), "text/html")
         val draft = MessageViewInfo(source.message, false, part, "Draft", false,
             null, null, emptyList(), null, null, null, emptyList(), null)
-        val presenter = QuotedMessagePresenter(composer, view, account(false).copy(isReplyAfterQuote = true))
+        val presenter = QuotedMessagePresenter(composer, view, account(false))
 
         presenter.processDraftMessage(draft, mapOf(
             IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.QUOTE_STYLE to "PREFIX",
@@ -192,7 +210,6 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         assertTrue(presenter.builderSetProperties(builder))
         val captured = argumentCaptor<InsertableHtmlContent>()
         verify(builder).setQuotedHtmlContent(captured.capture())
-        verify(builder).setReplyAfterQuote(false)
         val restored = captured.firstValue
         assertEquals(bottom, restored.footerInsertionPoint)
         restored.setUserContent(authoredHtml)
@@ -282,18 +299,20 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     private fun account(hidden: Boolean) =
         UiFakeLegacyAccount.create(id = AccountIdFactory.create()).copy(
             quoteStyle = QuoteStyle.PREFIX,
-            quotePrefix = "> ",
-            isDefaultQuotedTextShown = true,
             isHideTimeZone = hidden,
         )
 
-    private fun source(html: Boolean): MessageViewInfo {
+    private fun source(
+        html: Boolean,
+        body: String = if (html) "<p>Original body</p>" else "Original body",
+    ): MessageViewInfo {
         val date = Date.from(ZonedDateTime.parse("2020-09-19T20:00:00Z").toInstant())
         val message = mock<Message> {
             on { sentDate } doReturn date
             on { from } doReturn arrayOf(Address("sender@example.invalid", "Sender"))
+            on { getRecipients(RecipientType.TO) } doReturn emptyArray<Address>()
+            on { getRecipients(RecipientType.CC) } doReturn emptyArray<Address>()
         }
-        val body = if (html) "<p>Original body</p>" else "Original body"
         val part = MimeBodyPart.create(TextBody(body), if (html) "text/html" else "text/plain")
         return MessageViewInfo(
             message, false, part, "Subject", false,

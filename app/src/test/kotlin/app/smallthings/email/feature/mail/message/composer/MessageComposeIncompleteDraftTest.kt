@@ -179,7 +179,6 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         identities = listOf(identity),
     ).copy(
         quoteStyle = QuoteStyle.PREFIX,
-        quotePrefix = ">",
         draftsFolderId = 7L,
         openPgpProvider = null,
         isUploadSentMessages = false,

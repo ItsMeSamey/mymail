@@ -266,13 +266,11 @@ class LegacyMcpAppSettingsTest {
     @Test
     fun `quote prefix reads its fixed default and rejects clear before commit`() {
         val key = "account_quote_prefix"
-        accounts.replace(account.copy(quotePrefix = null))
         assertEquals(">", settings.read(id, key))
         assertFalse(settings.describe(id, key).writable)
         val failure = runCatching { settings.write(id, key, "") { error("Unexpected commit") } }
         assertEquals(Reason.FIXED_SETTING, (failure.exceptionOrNull() as McpSettingException).reason)
         assertTrue(accounts.savedAccounts.isEmpty())
-        assertEquals(null, accounts.findById(account.id)?.quotePrefix)
         verifyNoInteractions(executor)
     }
 

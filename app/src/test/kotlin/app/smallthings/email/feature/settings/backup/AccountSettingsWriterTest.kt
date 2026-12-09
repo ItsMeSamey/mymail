@@ -139,11 +139,19 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
             "messageFormat" to "AUTO",
             "automaticCheckIntervalMinutes" to "30",
             "quoteStyle" to "HEADER",
+            "quotePrefix" to "| ",
+            "defaultQuotedTextShown" to "false",
+            "replyAfterQuote" to "true",
+            "stripSignature" to "false",
         )
         val validated = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true)
         assertThat(validated["maximumPolledMessageAge"]).isEqualTo(7)
         assertThat(validated["displayCount"]).isEqualTo(25)
         assertThat(validated["alwaysShowCcBcc"]).isEqualTo(true)
+        assertThat(validated["quotePrefix"]).isEqualTo("| ")
+        assertThat(validated["defaultQuotedTextShown"]).isEqualTo(false)
+        assertThat(validated["replyAfterQuote"]).isEqualTo(true)
+        assertThat(validated["stripSignature"]).isEqualTo(false)
         val account = createValidatedAccount(id).copy(settings = validated)
 
         get<AccountSettingsWriter>().write(account)
@@ -163,6 +171,10 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         assertThat(storage.getStringOrNull("$id.maximumPolledMessageAge")).isEqualTo("-1")
         assertThat(storage.getStringOrNull("$id.displayCount")).isEqualTo("0")
         assertThat(storage.getStringOrNull("$id.alwaysShowCcBcc")).isEqualTo("false")
+        assertThat(storage.getStringOrNull("$id.quotePrefix")).isEqualTo(">")
+        assertThat(storage.getStringOrNull("$id.defaultQuotedTextShown")).isEqualTo("true")
+        assertThat(storage.getStringOrNull("$id.replyAfterQuote")).isEqualTo("false")
+        assertThat(storage.getStringOrNull("$id.stripSignature")).isEqualTo("true")
     }
 
     @Test

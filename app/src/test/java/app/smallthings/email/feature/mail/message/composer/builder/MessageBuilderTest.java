@@ -547,7 +547,6 @@ public class MessageBuilderTest extends RobolectricTest {
                 .setQuotedTextMode(QuotedTextMode.NONE)
                 .setQuotedText("quoted text")
                 .setQuotedHtmlContent(new InsertableHtmlContent())
-                .setReplyAfterQuote(false)
                 .setSignatureBeforeQuotedText(false)
                 .setIdentityChanged(false)
                 .setSignatureChanged(false)

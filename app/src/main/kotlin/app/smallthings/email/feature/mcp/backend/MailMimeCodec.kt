@@ -110,18 +110,20 @@ class MailMimeCodec(
             }
         }.also(::validateHeader)
         val style = if (forward) QuoteStyle.HEADER else account.quoteStyle
-        val (plainContent, htmlContent) = quoteBodies(original, stripSignature = !forward && account.isStripSignature)
+        val (plainContent, htmlContent) = quoteBodies(
+            original, stripSignature = !forward && AccountDefaultsProvider.DEFAULT_STRIP_SIGNATURE,
+        )
         val html = account.messageFormat == MessageFormat.HTML ||
             (account.messageFormat == MessageFormat.AUTO && htmlContent != null)
         // A reply retains the source HTML but intentionally drops ordinary attachments. Until
         // the composer can track which related resources belong to a visible quote at send time,
-        // route CID-bearing sources to the editor, including quotes initially hidden in a draft.
+        // route CID-bearing sources to the editor.
         if (!forward && html && htmlContent != null && attachmentParts(original).any { !it.contentId.isNullOrBlank() }) {
             fail("inline_quote_requires_editor")
         }
         val format = if (html) MailBodyFormat.HTML else MailBodyFormat.PLAIN
         val quote = textQuoteCreator().quoteOriginalTextMessage(
-            original, plainContent, style, account.quotePrefix ?: AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX,
+            original, plainContent, style, AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX,
             account.isHideTimeZone,
         )
         val htmlQuote = if (html) {
@@ -133,7 +135,7 @@ class MailMimeCodec(
         val reference = MessageReference(account.id, command.key.folderId, uid)
         val source = ThawedDraft(
             account.identities.indexOf(identity), identity, command.body, format, quote, htmlQuote,
-            if (forward || account.isDefaultQuotedTextShown) QuotedTextMode.SHOW else QuotedTextMode.HIDE, style, reference,
+            QuotedTextMode.SHOW, style, reference,
         )
         val parentId = original.messageId?.takeIf { it.isNotEmpty() }?.let(::safeHeader)
         val references = parentId?.let {
@@ -605,7 +607,6 @@ class MailMimeCodec(
                 .setQuotedTextMode(source?.quotedMode ?: QuotedTextMode.NONE)
                 .setQuotedText(source?.quotedText.orEmpty())
                 .setQuotedHtmlContent(source?.quotedHtml)
-                .setReplyAfterQuote(false)
                 .setSignatureBeforeQuotedText(account.isSignatureBeforeQuotedText)
                 .setRequestReadReceipt(
                     original?.let { message -> RECEIPT_HEADERS.any { message.getHeader(it).isNotEmpty() } }

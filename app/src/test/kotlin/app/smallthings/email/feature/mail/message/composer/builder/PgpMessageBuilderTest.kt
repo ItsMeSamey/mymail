@@ -887,7 +887,6 @@ class PgpMessageBuilderTest : LegacyUiRobolectricTest() {
                 .setQuotedTextMode(QuotedTextMode.NONE)
                 .setQuotedText("quoted text")
                 .setQuotedHtmlContent(InsertableHtmlContent())
-                .setReplyAfterQuote(false)
                 .setSignatureBeforeQuotedText(false)
                 .setIdentityChanged(false)
                 .setSignatureChanged(false)

@@ -9,6 +9,10 @@ import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTED_TEXT_SHOWN
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_PREFIX
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REPLY_AFTER_QUOTE
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_STRIP_SIGNATURE
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.Flag
@@ -984,9 +988,9 @@ class LegacyMailBackend(
             account.archiveFolderId?.toString(), account.sentFolderId?.toString(), account.spamFolderId?.toString(),
             account.deletePolicy.name, account.expungePolicy.name, account.messageFormat.name,
             account.isMessageFormatAuto.toString(), account.isMessageReadReceipt.toString(),
-            account.quoteStyle.name, account.quotePrefix, account.isDefaultQuotedTextShown.toString(),
-            account.isReplyAfterQuote.toString(), account.isSignatureBeforeQuotedText.toString(),
-            account.isStripSignature.toString(), account.isMarkMessageAsReadOnDelete.toString(),
+            account.quoteStyle.name, DEFAULT_QUOTE_PREFIX, DEFAULT_QUOTED_TEXT_SHOWN.toString(),
+            DEFAULT_REPLY_AFTER_QUOTE.toString(), account.isSignatureBeforeQuotedText.toString(),
+            DEFAULT_STRIP_SIGNATURE.toString(), account.isMarkMessageAsReadOnDelete.toString(),
             account.openPgpProvider, account.openPgpKey.toString(), account.autocryptPreferEncryptMutual.toString(),
             account.isOpenPgpEncryptAllDrafts.toString(), account.isOpenPgpEncryptSubject.toString(),
             incoming.type, incoming.host, incoming.port.toString(), incoming.username,

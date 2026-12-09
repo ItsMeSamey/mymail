@@ -206,6 +206,10 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
             .putString("$id.idleRefreshMinutes", "6")
             .putString("$id.displayCount", "25")
             .putString("$id.alwaysShowCcBcc", "true")
+            .putString("$id.quotePrefix", "| ")
+            .putString("$id.defaultQuotedTextShown", "false")
+            .putString("$id.replyAfterQuote", "true")
+            .putString("$id.stripSignature", "false")
             .putString("$id.maximumPolledMessageAge", "7")
             .putString("$id.automaticCheckIntervalMinutes", "30")
             .commit()
@@ -219,6 +223,10 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(values["idleRefreshMinutes"]).isEqualTo("24")
         assertThat(values["displayCount"]).isEqualTo("0")
         assertThat(values["alwaysShowCcBcc"]).isEqualTo("false")
+        assertThat(values["quotePrefix"]).isEqualTo(">")
+        assertThat(values["defaultQuotedTextShown"]).isEqualTo("true")
+        assertThat(values["replyAfterQuote"]).isEqualTo("false")
+        assertThat(values["stripSignature"]).isEqualTo("true")
         assertThat(values["maximumPolledMessageAge"]).isEqualTo("-1")
         assertThat(values["automaticCheckIntervalMinutes"]).isEqualTo("30")
         assertThat(storageProvider.storage.getStringOrNull("$id.markMessageAsReadOnDelete")).isEqualTo("false")
@@ -226,6 +234,10 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(storageProvider.storage.getStringOrNull("$id.maximumPolledMessageAge")).isEqualTo("7")
         assertThat(storageProvider.storage.getStringOrNull("$id.displayCount")).isEqualTo("25")
         assertThat(storageProvider.storage.getStringOrNull("$id.alwaysShowCcBcc")).isEqualTo("true")
+        assertThat(storageProvider.storage.getStringOrNull("$id.quotePrefix")).isEqualTo("| ")
+        assertThat(storageProvider.storage.getStringOrNull("$id.defaultQuotedTextShown")).isEqualTo("false")
+        assertThat(storageProvider.storage.getStringOrNull("$id.replyAfterQuote")).isEqualTo("true")
+        assertThat(storageProvider.storage.getStringOrNull("$id.stripSignature")).isEqualTo("false")
     }
 
     @Test
