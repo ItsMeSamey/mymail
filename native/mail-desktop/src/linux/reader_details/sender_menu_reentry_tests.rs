@@ -61,6 +61,20 @@ fn nested_insert_retires_only_its_own_rows_and_never_retargets() {
         let card = &window.details.sender_menu;
         let owner = ptr::from_ref(&*window).cast_mut().cast();
         let probe = Probe { window: owner, next: Cell::new(None), native_popup: Cell::new(false), finalized: Cell::new(0), held: Cell::new(ptr::null_mut()) };
+        // A new connection to the same fixture can produce both the same
+        // key and the same native labels before the old card is repainted.
+        card.show_items(owner);
+        let items = card.offer.borrow().as_ref().unwrap().items.as_ref().unwrap().0;
+        let first = window.app.borrow().drawn_reader_visit().unwrap();
+        let mut reopened = App::open(&fixture.path());
+        assert_eq!(reopened.begin_reader(first.key.id), Some(first.key));
+        assert_ne!(reopened.drawn_reader_visit().unwrap(), first);
+        assert_eq!(reopened.sender_address(first.key), Some("first@example.invalid"));
+        for item in items {
+            assert!(card.activation(&window.app.borrow(), item).is_some());
+            assert!(card.activation(&reopened, item).is_none());
+        }
+        card.dismiss();
         let signal = g_signal_connect_data(card.menu, c"insert".as_ptr(),
             std::mem::transmute::<*const (), unsafe extern "C" fn()>(inserted as *const ()),
             ptr::from_ref(&probe).cast_mut().cast(), None, 0);
@@ -90,19 +104,19 @@ fn nested_insert_retires_only_its_own_rows_and_never_retargets() {
                 let app = window.app.borrow();
                 let bound_ref = card.offer.borrow();
                 let bound = bound_ref.as_ref().unwrap();
-                assert_eq!(Some(bound.key), app.reader_header_key());
+                assert_eq!(Some(bound.visit.key), app.reader_header_key());
                 let count = match interrupt { Interrupt::Dismiss => 0, Interrupt::Reopen => 3, Interrupt::Replace => 2 };
                 assert_eq!(visible.len(), count);
                 let admitted: Vec<_> = bound.items.iter().flat_map(|items| items.0.iter().copied())
                     .filter(|item| !item.is_null()).collect();
                 assert_eq!(visible, admitted, "no orphan row or stale publication");
                 if matches!(interrupt, Interrupt::Replace) {
-                    assert_ne!(bound.key, original);
+                    assert_ne!(bound.visit.key, original);
                     assert_eq!(&*bound.address, "next@example.invalid");
                     let stale = probe.held.replace(ptr::null_mut());
                     assert!(!stale.is_null() && card.activation(&app, stale).is_none());
                     g_object_unref(stale);
-                } else { assert_eq!(bound.key, original); }
+                } else { assert_eq!(bound.visit.key, original); }
                 assert_eq!(probe.finalized.get(), 1);
                 drop(bound_ref);
                 drop(app);
@@ -129,13 +143,13 @@ fn reentrant_card_notify_does_not_restore_stale_accessible_name_tooltip_or_visib
         let rebind = &*data.cast::<Rebind>();
         let Some(active) = rebind.next.take() else { return; };
         let w = &*rebind.window.cast::<Window>();
-        let key = w.app.borrow().reader_header_key().unwrap();
-        w.details.sender_menu.bind(active.then_some((key, SenderOffer { address: "current@example.invalid", name: Some("Current") })), "Current");
+        let visit = w.app.borrow().drawn_reader_visit().unwrap();
+        w.details.sender_menu.bind(active.then_some((visit, SenderOffer { address: "current@example.invalid", name: Some("Current") })), "Current");
     }
     unsafe {
         let (root, w) = mounted_sender_fixture(&fixture);
         let card = &w.details.sender_menu;
-        let key = w.app.borrow().reader_header_key().unwrap();
+        let visit = w.app.borrow().drawn_reader_visit().unwrap();
         let data = Rebind { window: ptr::from_ref(&*w).cast_mut().cast(), next: Cell::new(None) };
         let accessible = gtk_widget_get_accessible(card.button);
         for (widget, signal, next_active) in [
@@ -149,7 +163,7 @@ fn reentrant_card_notify_does_not_restore_stale_accessible_name_tooltip_or_visib
             let id = g_signal_connect_data(widget, signal.as_ptr(),
                 std::mem::transmute::<*const (), unsafe extern "C" fn()>(notify as *const ()),
                 ptr::from_ref(&data).cast_mut().cast(), None, 0);
-            card.bind(Some((key, SenderOffer { address: "stale@example.invalid", name: Some("Stale") })), "Stale");
+            card.bind(Some((visit.clone(), SenderOffer { address: "stale@example.invalid", name: Some("Stale") })), "Stale");
             g_signal_handler_disconnect(widget, id);
             assert!(data.next.get().is_none());
             assert_eq!(gtk_widget_get_visible(card.button) != 0, next_active);

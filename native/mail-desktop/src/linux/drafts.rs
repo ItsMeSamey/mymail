@@ -2047,6 +2047,7 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
         fn gtk_menu_shell_select_first(menu: Widget, sensitive: i32);
         fn gtk_menu_shell_get_selected_item(menu: Widget) -> Widget;
         fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, hide: i32);
+        fn g_signal_handler_disconnect(object: Widget, handler: std::ffi::c_ulong);
         fn gtk_menu_item_activate(item: Widget);
         fn gtk_menu_item_get_label(item: Widget) -> *const c_char;
         fn gtk_image_menu_item_get_image(item: Widget) -> Widget;
@@ -2083,6 +2084,19 @@ fn sender_context_menu_opens_a_new_draft_to_from_and_retires_stale_items() {
             item
         };
         // GTK uses the same native menu-shell activation for Return.
+        let interrupted = open(true);
+        let dialog = gtk_window_new(0);
+        gtk_window_set_transient_for(dialog, root);
+        gtk_window_set_modal(dialog, 1);
+        unsafe extern "C" fn reveal(_: Widget, dialog: Widget) { gtk_widget_show_all(dialog); }
+        let handler = g_signal_connect_data(menu, c"deactivate".as_ptr(),
+            std::mem::transmute::<*const (), unsafe extern "C" fn()>(reveal as *const ()), dialog, None, 0);
+        gtk_menu_shell_activate_item(menu, interrupted, 1);
+        assert_ne!(gtk_widget_get_mapped(dialog), 0);
+        assert!(window.drafts.editor.borrow().is_none());
+        g_signal_handler_disconnect(menu, handler);
+        gtk_widget_destroy(dialog);
+        gtk_widget_grab_focus(button);
         let first = open(true);
         gtk_menu_shell_activate_item(menu, first, 1);
         {

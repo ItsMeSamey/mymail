@@ -1748,22 +1748,22 @@ impl View {
         let text=self.app.reader_subject_for_copy(&offer.visit,self.labels.no_subject)?;
         (text==offer.text && super::subject::caption_matches(offer.host,&text)).then_some(text)
     }
-    unsafe fn sender_card_key(&self) -> Option<crate::reader_load::ReadRequest> {
+    unsafe fn sender_card_visit(&self) -> Option<crate::reader_navigation::ReaderVisit> {
         const DISABLED: u32 = 0x0800_0000;
-        let key = self.header_key()?;
-        (self.painted_header == Some(Some(key)) && self.show_sender
+        let visit = self.app.drawn_reader_visit()?;
+        (GetActiveWindow() == self.root && self.painted_header == Some(Some(visit.key)) && self.show_sender
             && GetWindowLongPtrW(self.sender, -16) as u32 & (WS_VISIBLE | DISABLED) == WS_VISIBLE
-            && GetWindowLongPtrW(self.root, -16) as u32 & DISABLED == 0).then_some(key)
+            && GetWindowLongPtrW(self.root, -16) as u32 & DISABLED == 0).then_some(visit)
     }
     pub(super) unsafe fn sender_compose(&self, menu: &participants::SenderMenu)
         -> Option<(std::path::PathBuf, crate::draft::DraftSession)> {
-        if self.sender_card_key()? != menu.key { return None; }
-        Some((self.app.profile.clone(), self.app.sender_draft(menu.key, &menu.offered)?))
+        if self.sender_card_visit()? != menu.visit { return None; }
+        Some((self.app.profile.clone(), self.app.sender_draft(menu.visit.key, &menu.offered)?))
     }
     pub(super) unsafe fn sender_copy(&self, menu: &participants::SenderMenu, copy: crate::reader_envelope::SenderCopy)
         -> Option<String> {
-        if GetActiveWindow() != self.root || self.sender_card_key()? != menu.key { return None; }
-        self.app.sender_copy(menu.key, menu.offer(), copy)
+        if self.sender_card_visit()? != menu.visit { return None; }
+        self.app.sender_copy(menu.visit.key, menu.offer(), copy)
     }
     pub(super) fn take_modal(&mut self) -> Option<Modal> {
         self.modal.take()
@@ -2202,8 +2202,9 @@ impl View {
                 self.modal=Some(Modal::SubjectMenu(super::subject::Menu { offer,point,labels:[self.labels.copy_action,self.labels.headers[0]],rtl:self.rtl }));
             }
             0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
-                let key = self.sender_card_key()?;
-                self.modal = participants::SenderMenu::new(key, self.app.sender_offer(key)?,
+                let visit = self.sender_card_visit()?;
+                let participant = self.app.sender_offer(visit.key)?;
+                self.modal = participants::SenderMenu::new(visit, participant,
                     self.labels.sender_actions, self.sender, l, self.rtl).map(Modal::SenderMenu);
             }
             WM_SIZE => self.layout(),

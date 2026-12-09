@@ -4447,10 +4447,25 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
             let view = window.slot.view.borrow();
             assert_eq!(view.as_ref().unwrap().sender_copy(&old_menu, copy).as_deref(), Some(value));
         }
+        // Identical local key and mailbox from a separately opened source
+        // must not authorize a previously offered Compose or clipboard action.
+        let mut reopened = App::open(&fixture.path());
+        reopened.select_folder(1);
+        assert_eq!(reopened.begin_reader(old_menu.visit.key.id), Some(old_menu.visit.key));
+        let visit = reopened.drawn_reader_visit().unwrap();
+        assert_ne!(visit, old_menu.visit);
+        let other = SenderMenu::new(visit, old_menu.offer(), labels.sender_actions, sender, -1, false).unwrap();
+        {
+            let view = window.slot.view.borrow();
+            let view = view.as_ref().unwrap();
+            assert!(view.sender_compose(&old_menu).is_some());
+            assert!(view.sender_compose(&other).is_none());
+            assert!(view.sender_copy(&other, SenderCopy::Address).is_none());
+        }
         // Polish starts with N, already reserved for name+address. The
         // participant's explicit C access key must not collide in either menu.
         let polish = super::locale::Catalogs::resolve(&["pl"]).sender_actions;
-        let bare = SenderMenu::new(old_menu.key, SenderOffer { address: "sender@example.invalid", name: None },
+        let bare = SenderMenu::new(old_menu.visit.clone(), SenderOffer { address: "sender@example.invalid", name: None },
             polish, sender, -1, false).unwrap();
         OBSERVE_SENDER_MENU.set(Some((window.hwnd, None)));
         assert!(bare.chosen(window.hwnd).is_none());

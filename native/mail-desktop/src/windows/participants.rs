@@ -9,7 +9,7 @@ use super::{
     locale::{self, Catalogs},
     surface::Surfaces,
 };
-use crate::{reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
+use crate::{reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, reader_navigation::ReaderVisit, App};
 use smallthingz_native_ui::mail::{desktop_details::{details_text, Disclosure}, pane_labels::PaneLabel};
 use std::cell::RefCell;
 
@@ -19,7 +19,7 @@ unsafe extern "system" {
 }
 
 pub(super) struct SenderMenu {
-    pub(super) key: ReadRequest,
+    pub(super) visit: ReaderVisit,
     pub(super) offered: String,
     name: Option<String>,
     point: Point,
@@ -41,10 +41,10 @@ pub(super) unsafe fn context_point(host:Hwnd,coords:isize,rtl:bool) -> Option<Po
 }
 
 impl SenderMenu {
-    pub(super) unsafe fn new(key: ReadRequest, offered: SenderOffer<'_>, captions: [&'static str; 3],
+    pub(super) unsafe fn new(visit: ReaderVisit, offered: SenderOffer<'_>, captions: [&'static str; 3],
         button: Hwnd, coords: isize, rtl: bool) -> Option<Self> {
         let point = context_point(button, coords, rtl)?;
-        Some(Self { key, offered: offered.address.to_owned(), name: offered.name.map(str::to_owned), point, captions, rtl })
+        Some(Self { visit, offered: offered.address.to_owned(), name: offered.name.map(str::to_owned), point, captions, rtl })
     }
 
     pub(super) fn offer(&self) -> SenderOffer<'_> {

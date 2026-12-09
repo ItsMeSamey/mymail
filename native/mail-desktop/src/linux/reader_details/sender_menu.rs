@@ -1,7 +1,7 @@
 //! The actionable sender card retains the original name and mailbox labels. Keep each native
 //! menu item bound to the exact reader offer; never derive a route from its label.
 use super::super::{captions::catalogs, drafts, gtk::*, Window};
-use crate::{catalog::{sender_copy_label, StockLabel}, draft::DraftSession, reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
+use crate::{catalog::{sender_copy_label, StockLabel}, draft::DraftSession, reader_envelope::{SenderCopy, SenderOffer}, reader_navigation::ReaderVisit, App};
 use std::{cell::{Cell, RefCell}, ffi::{c_char, CStr}, ptr};
 
 unsafe extern "C" {
@@ -37,7 +37,7 @@ impl Drop for MenuItems {
 }
 
 struct BoundOffer {
-    key: ReadRequest,
+    visit: ReaderVisit,
     address: Box<str>,
     name: Option<Box<str>>,
     // Compose, Copy address, optional Copy name and address.
@@ -139,24 +139,25 @@ impl SenderMenu {
         item
     }
 
-    pub(super) unsafe fn bind(&self, offered: Option<(ReadRequest, SenderOffer<'_>)>, name: &str) {
+    pub(super) unsafe fn bind(&self, offered: Option<(ReaderVisit, SenderOffer<'_>)>, name: &str) {
         let generation = self.invalidate();
         self.binding.set(generation);
         let current = || self.binding.get() == generation;
-        let next = offered.map(|(key, p)| BoundOffer { key, items: None, address: p.address.into(), name: p.name.map(Into::into) });
+        let participant = offered.as_ref().map(|(_, p)| *p);
+        let next = offered.map(|(visit, p)| BoundOffer { visit, items: None, address: p.address.into(), name: p.name.map(Into::into) });
         let previous = self.offer.replace(next);
         drop(previous);
         if !current() { return; }
-        let parent = if offered.is_some() { self.holder } else { self.slot };
+        let parent = if participant.is_some() { self.holder } else { self.slot };
         if gtk_widget_get_parent(self.author) != parent {
             // Keep one native label pair; consult its actual GTK parent even
             // if a previous binding was interrupted before moving the labels.
             gtk_widget_reparent(self.author, parent);
             if !current() { return; }
         }
-        gtk_widget_set_visible(self.chevron, i32::from(offered.is_some()));
+        gtk_widget_set_visible(self.chevron, i32::from(participant.is_some()));
         if !current() { return; }
-        if let Some((_, participant)) = offered {
+        if let Some(participant) = participant {
             let address = participant.address;
             let mailbox = cstring(address);
             if name.is_empty() { accessible_name(self.button, &mailbox); }
@@ -168,7 +169,7 @@ impl SenderMenu {
             if !current() { return; }
             gtk_widget_set_tooltip_text(self.button, ptr::null());
         }
-        if current() { gtk_widget_set_visible(self.button, i32::from(offered.is_some())); }
+        if current() { gtk_widget_set_visible(self.button, i32::from(participant.is_some())); }
     }
 
     unsafe fn show_items(&self, window: Widget) {
@@ -193,17 +194,18 @@ impl SenderMenu {
     }
 
     unsafe fn activation(&self, app: &App, item: Widget) -> Option<Activation> {
-        if gtk_widget_get_mapped(self.button) == 0 { return None; }
+        if gtk_widget_get_mapped(self.button) == 0 || !window_accepts_input(gtk_widget_get_toplevel(self.button), Some(self.menu)) { return None; }
         let offer = self.offer.borrow();
         let bound = offer.as_ref()?;
+        if app.drawn_reader_visit().as_ref() != Some(&bound.visit) { return None; }
         // A native item already retired by selection/reload never retargets.
         let action = match bound.items.as_ref()?.0.iter().position(|&current| current == item)? {
-            0 => return app.sender_draft(bound.key, &bound.address).map(Activation::Compose),
+            0 => return app.sender_draft(bound.visit.key, &bound.address).map(Activation::Compose),
             1 => SenderCopy::Address,
             _ => SenderCopy::NameAndAddress,
         };
         let exact = SenderOffer { address: &bound.address, name: bound.name.as_deref() };
-        app.sender_copy(bound.key, exact, action).map(Activation::Copy)
+        app.sender_copy(bound.visit.key, exact, action).map(Activation::Copy)
     }
 }
 
