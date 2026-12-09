@@ -199,7 +199,7 @@ fn hidden(name: &str) -> bool {
 
 // A semicolon inside a quoted font name, comment or function is not
 // the start of a declaration. No selectors, computed values or shader work.
-fn declarations(mut css: &str) -> impl Iterator<Item = &str> {
+fn declarations(mut css: &str) -> impl Iterator<Item = (&str, &str, bool)> {
     std::iter::from_fn(move || {
         if css.is_empty() { return None; }
         let b = css.as_bytes();
@@ -223,6 +223,15 @@ fn declarations(mut css: &str) -> impl Iterator<Item = &str> {
         let item = &css[..stop];
         css = css.get(stop + 1..).unwrap_or("");
         Some(item)
+    }).filter_map(|item| {
+        let (name, full) = item.split_once(':')?;
+        let (value, important) = match full.split_once('!') {
+            Some((value, priority)) if priority.trim().eq_ignore_ascii_case("important") => (value, true),
+            Some(_) => return None,
+            None => (full, false),
+        };
+        let value = value.trim();
+        (!value.is_empty()).then(|| (name.trim(), value, important))
     })
 }
 
@@ -261,12 +270,7 @@ fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut Inline
     // visibility:hidden, and neither may expose an inert or hidden ancestor.
     let (mut display, mut visibility) = ((false, false), (false, false));
     let (mut weight_important, mut style_important, mut family_important) = (false, false, false);
-    for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
-        let name = name.trim();
-        let (value, priority) = full.split_once('!').map_or((full.trim(), None),
-            |(v, p)| (v.trim(), Some(p.trim())));
-        let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
-        if priority.is_some() && !p { continue; }
+    for (name, value, p) in declarations(css) {
         if name.eq_ignore_ascii_case("display") || name.eq_ignore_ascii_case("visibility") {
             let (slot, hidden, shown): (_, &[&str], &[&str]) = if name.eq_ignore_ascii_case("display") {
                 (&mut display, &["none"], &["inline", "block", "inline-block", "contents", "list-item",

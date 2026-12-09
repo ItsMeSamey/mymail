@@ -48,6 +48,26 @@ fn winning_related_branch_reads_only_its_named_inline_sibling() {
 }
 
 #[test]
+fn effective_image_width_selects_the_body_and_its_local_mime_part_together() {
+    let f = related();
+    let store = Store::open(&f.path()).unwrap();
+    f.exec(cr#"UPDATE message_parts SET data=CAST('<img src="cid:Logo@local" alt="Badge" style="width:0!important;width:48px">' AS BLOB) WHERE id=24"#);
+    let (plain, plan) = store.read_scene_with_cids(1, 10).unwrap();
+    assert_eq!(plain.text, "Plain alternative");
+    assert!(plan.is_none());
+
+    f.exec(cr#"UPDATE message_parts SET data=CAST('<img src="cid:Logo@local" alt="Badge" style="width:48px!important;width:0">' AS BLOB) WHERE id=24"#);
+    let (html, plan) = store.read_scene_with_cids(1, 10).unwrap();
+    assert_eq!(html.text, " Badge");
+    let mut deliveries = 0;
+    store.read_cids(plan.unwrap(), || true, |cid, encoding, wire| {
+        assert_eq!((cid, encoding, wire), ("Logo@local", "base64", PIXEL));
+        deliveries += 1;
+    }).unwrap();
+    assert_eq!(deliveries, 1);
+}
+
+#[test]
 fn quoted_related_root_keeps_its_selected_letter_and_own_image() {
     let f = related();
     let s = Store::open(&f.path()).unwrap();

@@ -48,16 +48,21 @@ fn pixels(value: &str) -> Option<f32> {
 }
 
 fn tracker(tag: &Tag) -> bool {
-    let mut w = attr(tag, "width").and_then(pixels);
-    let mut h = attr(tag, "height").and_then(pixels);
+    let mut width = (attr(tag, "width").and_then(pixels), false);
+    let mut height = (attr(tag, "height").and_then(pixels), false);
     if let Some(css) = attr(tag, "style") {
-        for (prop, value) in declarations(css).filter_map(|d| d.split_once(':')) {
-            let target = if prop.trim().eq_ignore_ascii_case("width") { &mut w }
-                else if prop.trim().eq_ignore_ascii_case("height") { &mut h }
+        for (prop, value, important) in declarations(css) {
+            let size = if prop.eq_ignore_ascii_case("width") { &mut width }
+                else if prop.eq_ignore_ascii_case("height") { &mut height }
                 else { continue };
-            *target = pixels(value.split('!').next().unwrap_or(""));
+            if important || !size.1 {
+                // A relative or otherwise unresolved size gives no pixel
+                // evidence. Don't fall back to a lower-priority pixel hint.
+                *size = (pixels(value), important);
+            }
         }
     }
+    let (w, h) = (width.0, height.0);
     w == Some(0.0) || h == Some(0.0) || (w.is_some_and(|n| n <= 1.0) && h.is_some_and(|n| n <= 1.0))
 }
 
@@ -144,6 +149,30 @@ mod tests {
         let image = &doc.inline_cids[0];
         assert_eq!(&doc.text[1..], caption);
         assert!((508..=512).contains(&(image.label_end-1)) && doc.text.is_char_boundary(image.label_end));
+    }
+
+    #[test]
+    fn only_the_winning_dimensions_can_mark_a_local_image_as_decorative() {
+        for (css, shown) in [
+            ("width:8px!important;width:0px", true),
+            ("width:0px!important;width:8px", false),
+            ("height:1px !IMPORTANT;height:8px;width:1px", false),
+            ("width:1px!important;height:4px", true),
+            ("width:1px!important;width:4px !important", true),
+            ("width:4px;width:0px !bogus", true),
+            ("width:100% !important;width:1px", true),
+            ("width:0px;width: !important", false),
+        ] {
+            let html = format!("<img src='cid:badge' width=1 height=1 style='{css}' alt='Pass'>");
+            let doc = project(&html);
+            assert_eq!(doc.is_ok(), shown, "{css}");
+            assert_eq!(check(&html).is_ok(), shown, "{css}");
+            if let Ok(doc) = doc {
+                assert_eq!(doc.text, " Pass");
+                assert_eq!(doc.inline_cids.len(), 1);
+                assert_eq!(doc.inline_cids[0].cid, "badge");
+            }
+        }
     }
 
     #[test]
