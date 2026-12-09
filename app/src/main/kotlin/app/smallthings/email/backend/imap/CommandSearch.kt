@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.backend.imap
 
+import app.smallthings.email.legacy.backend.api.FolderDownloadPlan
 import app.smallthings.email.legacy.backend.api.MailboxSearchResult
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
 import app.smallthings.email.legacy.mail.store.imap.OpenMode
@@ -11,7 +12,7 @@ internal class CommandSearch(private val imapStore: ImapStore) {
         val folder = imapStore.getFolder(folderServerId)
         try {
             folder.open(OpenMode.READ_ONLY)
-            val matches = folder.searchStrict(query, fullText).sortedWith(UidReverseComparator())
+            val matches = FolderDownloadPlan.newestImapFirst(folder.searchStrict(query, fullText))
             return MailboxSearchResult(matches.map { it.uid }, folder.getUidValidity())
         } finally {
             folder.close()
@@ -29,13 +30,13 @@ internal class CommandSearch(private val imapStore: ImapStore) {
         try {
             folder.open(OpenMode.READ_ONLY)
 
-            return folder.search(
+            val matches = folder.search(
                 queryString = query,
                 requiredFlags = requiredFlags,
                 forbiddenFlags = forbiddenFlags,
                 performFullTextSearch = performFullTextSearch,
-            ).sortedWith(UidReverseComparator())
-                .map { it.uid }
+            )
+            return FolderDownloadPlan.newestImapFirst(matches).map { it.uid }
         } finally {
             folder.close()
         }

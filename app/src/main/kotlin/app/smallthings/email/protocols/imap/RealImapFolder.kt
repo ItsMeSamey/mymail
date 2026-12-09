@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.mail.store.imap
 
+import app.smallthings.email.legacy.backend.api.FolderDownloadPlan
 import app.smallthings.email.legacy.mail.Body
 import app.smallthings.email.legacy.mail.DefaultBodyFactory
 import app.smallthings.email.legacy.mail.internet.MimeMessage
@@ -1339,7 +1340,7 @@ internal class RealImapFolder(
                 val imapResponses = executeSimpleCommand(searchCommand)
                 val searchResponse = if (strict) SearchResponse.parseStrict(imapResponses) else SearchResponse.parse(imapResponses)
 
-                return getMessages(searchResponse, null)
+                return FolderDownloadPlan.newestImapFirst(searchResponse.numbers.map { ImapMessage(it.toString()) })
             } catch (ioe: IOException) {
                 throw ioExceptionHandler(connection, ioe)
             }

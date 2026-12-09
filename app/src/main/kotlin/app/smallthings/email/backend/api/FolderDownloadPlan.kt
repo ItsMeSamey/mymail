@@ -111,22 +111,42 @@ internal object FolderDownloadPlan {
     }
 
     fun newestImapFirst(
-        messages: MutableList<ImapMessage>, limit: Int, newestFirst: Boolean, compatibilityOrder: Comparator<Message>,
+        messages: List<ImapMessage>, limit: Int = 0, newestFirst: Boolean = false,
     ): List<ImapMessage> {
         val count = if (limit > 0) minOf(limit, messages.size) else messages.size
         // RealImapFolder already emits newest first. Filtering the input retains that order.
         if (newestFirst || messages.size < 2) return if (count == messages.size) messages else messages.subList(0, count)
+        // A folder search can already have been ordered by this planner. Check one UID per
+        // row before allocating a native buffer, retaining the original order for equal UIDs.
+        var previousUid = 0xffff_ffffL
+        val alreadyOrdered = messages.all { message ->
+            val uid = message.uid?.toLongOrNull() ?: return@all false
+            if (uid !in 1..previousUid) return@all false
+            previousUid = uid
+            true
+        }
+        if (alreadyOrdered) return if (count == messages.size) messages else messages.subList(0, count)
+
         val rows = LongArray(messages.size)
+        var validUids = true
         for (i in messages.indices) {
             val uid = messages[i].uid?.toLongOrNull()
             if (uid == null || uid !in 1..0xffff_ffffL) {
-                messages.sortWith(compatibilityOrder)
-                return messages.subList(0, count)
+                validUids = false
+                break
             }
             rows[i] = (uid shl 32) or i.toLong()
         }
-        MailNativeLibrary.load()
-        imapOrder(rows)
-        return List(count) { messages[rows[it].toInt()] }
+        if (validUids) {
+            val sorted = try {
+                MailNativeLibrary.load()
+                imapOrder(rows)
+                true
+            } catch (_: UnsatisfiedLinkError) {
+                false
+            }
+            if (sorted) return List(count) { messages[rows[it].toInt()] }
+        }
+        return messages.sortedByDescending { it.uid?.toLongOrNull() }.subList(0, count)
     }
 }

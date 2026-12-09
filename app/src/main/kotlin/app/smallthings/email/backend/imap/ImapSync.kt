@@ -330,7 +330,7 @@ internal class ImapSync(
         val smallMessages = mutableListOf<ImapMessage>()
         if (unsyncedMessages.isNotEmpty()) {
             val fetchMessages = FolderDownloadPlan.newestImapFirst(
-                unsyncedMessages, backendFolder.visibleLimit, newestFirst, UidReverseComparator(),
+                unsyncedMessages, backendFolder.visibleLimit, newestFirst,
             )
 
             Log.d(TAG, "SYNC: About to fetch %d unsynced messages for folder %s", fetchMessages.size, folder)

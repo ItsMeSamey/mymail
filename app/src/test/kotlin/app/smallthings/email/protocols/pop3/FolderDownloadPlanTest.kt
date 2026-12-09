@@ -5,7 +5,6 @@ import app.smallthings.email.legacy.backend.api.FolderDownloadPlan
 
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.LocalDownloadFlags
-import app.smallthings.email.legacy.backend.imap.UidReverseComparator
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.store.imap.ImapMessage
 import assertk.assertThat
@@ -63,12 +62,54 @@ class FolderDownloadPlanTest {
     }
 
     @Test
+    fun imapCompatibilityOrderRetainsNullInvalidAndEqualUids() {
+        val missing = ImapMessage("placeholder").apply { uid = null }
+        val invalid = ImapMessage("not-a-uid")
+        val overflow = ImapMessage("9223372036854775808")
+        val negative = ImapMessage("-3")
+        val first = ImapMessage("10")
+        val second = ImapMessage("010")
+        val aboveImap = ImapMessage("4294967296")
+        val maximum = ImapMessage("9223372036854775807")
+        val rows = listOf(missing, first, invalid, negative, second, maximum, overflow, aboveImap)
+
+        val result = FolderDownloadPlan.newestImapFirst(rows)
+        val expected = listOf(maximum, aboveImap, first, second, negative, missing, invalid, overflow)
+        assertThat(result.size).isEqualTo(expected.size)
+        for (i in expected.indices) assertThat(result[i] === expected[i]).isEqualTo(true)
+        assertThat(rows.map { it.uid }).isEqualTo(
+            listOf(null, "10", "not-a-uid", "-3", "010", "9223372036854775807", "9223372036854775808", "4294967296"),
+        )
+    }
+
+    @Test
+    fun imapCompatibilityOrderUsesTheExistingSignedAndUnicodeUidParser() {
+        val rows = listOf("١٠", "0", "+10", "-3", "９", "٠", "11").map(::ImapMessage)
+        val expected = listOf(rows[6], rows[0], rows[2], rows[4], rows[1], rows[5], rows[3])
+        val result = FolderDownloadPlan.newestImapFirst(rows)
+        assertThat(result.size).isEqualTo(expected.size)
+        for (i in expected.indices) assertThat(result[i] === expected[i]).isEqualTo(true)
+    }
+
+    @Test
+    fun imapAlreadyOrderedPrefixRetainsEqualRowsAndCallerOwnership() {
+        val first = ImapMessage("4294967295")
+        val second = ImapMessage("04294967295")
+        val rows = listOf(first, second, ImapMessage("2147483648"), ImapMessage("2"))
+        val limited = FolderDownloadPlan.newestImapFirst(rows, limit = 2)
+        assertThat(limited.size).isEqualTo(2)
+        assertThat(limited[0] === first).isEqualTo(true)
+        assertThat(limited[1] === second).isEqualTo(true)
+        assertThat(FolderDownloadPlan.newestImapFirst(rows) === rows).isEqualTo(true)
+    }
+
+    @Test
     fun imapLimitPreservesReturnedRowsAndStableUnsignedUidOrder() {
         val highest = ImapMessage("4294967295")
         val first = ImapMessage("10")
         val second = ImapMessage("010")
         val rows = mutableListOf(ImapMessage("2"), first, highest, second)
-        assertThat(FolderDownloadPlan.newestImapFirst(rows, 3, false, UidReverseComparator()))
+        assertThat(FolderDownloadPlan.newestImapFirst(rows, limit = 3))
             .isEqualTo(listOf(highest, first, second))
     }
 }
