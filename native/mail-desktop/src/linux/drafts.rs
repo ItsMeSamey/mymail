@@ -918,22 +918,7 @@ impl Editor {
                         let mut ids = self.rows.borrow_mut();
                         ids.clear();
                         for row in rows {
-                            let subject = if row.subject.trim().is_empty() {
-                                L::NoSubject.label(catalogs())
-                            } else {
-                                &row.subject
-                            };
-                            let short = |s: &str| {
-                                s.chars()
-                                    .take(64)
-                                    .map(|c| if c.is_control() { ' ' } else { c })
-                                    .collect::<String>()
-                            };
-                            let mut label = short(subject);
-                            if !row.to.is_empty() {
-                                label.push_str(" — ");
-                                label.push_str(&short(&row.to));
-                            }
+                            let mut label = row.picker_title(64, L::NoSubject.label(catalogs()));
                             if row.autosaved {
                                 label.push_str(" (");
                                 label.push_str(L::Autosaved.label(catalogs()));

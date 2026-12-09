@@ -21,6 +21,24 @@ pub(crate) use store::DraftSummary;
 use crate::profile_path::profile_key;
 use std::{fs, io, path::Path};
 
+impl DraftSummary {
+    /// The native chooser exposes only Subject and To. A blank To does not mean
+    /// there are no recipients: the draft may have only Cc or Bcc.
+    pub(crate) fn picker_title(&self, limit: usize, no_subject: &str) -> String {
+        let mut title = String::new();
+        let append = |out: &mut String, text: &str| {
+            out.extend(text.chars().take(limit).map(|c|
+                if c.is_control() || matches!(c, '\u{2028}' | '\u{2029}') { ' ' } else { c }));
+        };
+        append(&mut title, if self.subject.trim().is_empty() { no_subject } else { &self.subject });
+        if !self.to.trim().is_empty() {
+            title.push_str(" — ");
+            append(&mut title, &self.to);
+        }
+        title
+    }
+}
+
 const DRAFT_DIR: &str = "drafts";
 const DRAFT_DB: &str = "local.sqlite3";
 const DRAFT_RECEIPT: &str = "local.owner";
@@ -338,4 +356,17 @@ fn opening_reply_does_not_retarget_blank_compose_or_save_without_an_edit_checkpo
     assert!(app.body_text().ends_with("-- \nFooter"));
     assert_eq!(blank.fields(), &DraftFields::default());
     assert_eq!(std::fs::read(profile).unwrap(), before);
+}
+
+#[cfg(test)]
+#[test]
+fn picker_title_only_describes_fields_actually_shown() {
+    let mut row = DraftSummary { key: DraftKey { id: DraftId(1), revision: Revision(2) },
+        subject: " \t".into(), to: " \n".into(), autosaved: true };
+    assert_eq!(row.picker_title(64, "Sans objet"), "Sans objet");
+    row.subject = "🎯日\u{2028}éZ".into();
+    row.to = "名\u{2029}前\tX".into();
+    assert_eq!(row.picker_title(4, "Sans objet"), "🎯日 é — 名 前 ");
+    assert_eq!(row.subject, "🎯日\u{2028}éZ"); // display only; neither the raw draft nor its identity changes
+    assert_eq!(row.key.revision, Revision(2));
 }

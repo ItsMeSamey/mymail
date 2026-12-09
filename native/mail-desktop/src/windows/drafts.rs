@@ -191,18 +191,7 @@ unsafe extern "system" fn choose(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isi
             for row in &s.rows {
                 // Do not disclose Bcc or body in the list. A listbox item is
                 // also its native accessibility name, not a custom-painted row.
-                let preview = |s: &str, fallback: &str| {
-                    if s.trim().is_empty() {
-                        fallback.to_owned()
-                    } else {
-                        s.chars().take(120).map(|c| if c.is_control() { ' ' } else { c }).collect()
-                    }
-                };
-                let mut label = format!(
-                    "{} — {}",
-                    preview(&row.subject, s.labels.get(L::NoSubject)),
-                    preview(&row.to, s.labels.get(L::NoRecipient))
-                );
+                let mut label = row.picker_title(120, s.labels.get(L::NoSubject));
                 if row.autosaved {
                     label.push_str(" — ");
                     label.push_str(s.labels.get(L::Autosaved));
