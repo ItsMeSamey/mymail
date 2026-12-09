@@ -272,8 +272,11 @@ pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
 // Cursor.getInt narrows Android's stored INTEGER count to signed int32.
 // CursorWindow.getInt narrows getLong to a signed Java int. A stored NULL
 // reads as zero; an unsupported storage value stays unknown.
-const ACCOUNT_READ: &str = "((mail_cursor_long(m.read) & 4294967295)=1)";
-const ACCOUNT_STARRED: &str = "((mail_cursor_long(m.flagged) & 4294967295)=1)";
+macro_rules! account_flag {
+    ($column:literal) => { concat!("((mail_cursor_long(", $column, ") & 4294967295)=1)") };
+}
+const ACCOUNT_READ: &str = account_flag!("m.read");
+const ACCOUNT_STARRED: &str = account_flag!("m.flagged");
 pub(crate) const INVALID_FLAG_ORDER: &str = "This folder contains a message flag that cannot be sorted.";
 const ACCOUNT_ATTACHMENT: &str = "((mail_cursor_long(m.attachment_count) & 4294967295) BETWEEN 1 AND 2147483647)";
 pub(crate) const INVALID_ATTACHMENT_ORDER: &str = "This folder contains a count or date that cannot be used for attachment order.";
@@ -1254,9 +1257,14 @@ impl Store {
             }
             use std::fmt::Write;
             sql.push_str(",0");
-            // Android writes exactly zero or one for these two independent columns.
-            for (present, col, bit) in [(answered, "answered", crate::sync::REPLIED), (forwarded, "forwarded", crate::sync::PASSED)] {
-                if present { write!(sql, " | (typeof(m.{col})='integer' AND m.{col}=1)*{bit}").unwrap(); }
+            for (present, col, flag, bit) in [(answered, "m.answered", account_flag!("m.answered"), crate::sync::REPLIED),
+                (forwarded, "m.forwarded", account_flag!("m.forwarded"), crate::sync::PASSED)] {
+                if !present { continue; }
+                if source == DateSource::Account {
+                    write!(sql, " | coalesce({flag},0)*{bit}").unwrap();
+                } else {
+                    write!(sql, " | (typeof({col})='integer' AND {col}=1)*{bit}").unwrap();
+                }
             }
             if matches!(sort.field(), SortField::Arrival | SortField::Attachment) { sql.push(','); sql.push_str(sort.column(account_dates)); }
             if matches!(sort.field(), SortField::Unread | SortField::Starred) {

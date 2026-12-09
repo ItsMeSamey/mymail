@@ -17,23 +17,37 @@ fn current_table_status_survives_selection_but_changes_the_retained_publication(
     let mut app = App::open(&f.path());
     app.select_message(10);
     check(&app.messages[0], NoStatus);
-    f.exec(c"ALTER TABLE messages ADD COLUMN forwarded; UPDATE messages SET forwarded=1");
+    f.exec(c"ALTER TABLE messages ADD COLUMN forwarded; UPDATE messages SET forwarded='0x100000001tail'");
     assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     assert_eq!(app.message_id, Some(10));
     check(&app.messages[0], Forwarded);
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
     f.exec(c"ALTER TABLE messages ADD COLUMN answered;
-        UPDATE messages SET answered=1;
+        UPDATE messages SET answered=-4294967295;
         INSERT INTO messages(id,folder_id,subject,empty,deleted,answered,forwarded)
-        VALUES (20,1,'Answered',0,0,1,0),(21,1,'Invalid',0,0,2,'1'),
-            (22,1,'Invalid',0,0,x'31',1.0),(23,1,'Empty',1,0,1,1),(24,1,'Deleted',0,1,1,1)");
+        VALUES (20,1,'Answered',0,0,1,0),(21,1,'Text forward',0,0,2,'1'),
+            (22,1,'Real forward',0,0,x'31',1.0),(23,1,'Empty',1,0,1,1),(24,1,'Deleted',0,1,1,1),
+            (25,1,'Octal reply',0,0,'0100000000001tail',x'31'),(26,1,'Unknown',0,0,1e999,NULL)");
     assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     assert_eq!(app.message_id, Some(10));
-    assert_eq!(app.messages.len(), 4);
+    assert_eq!(app.messages.len(), 6);
     for row in &app.messages {
-        check(row, match row.0 { 10 => Both, 20 => Answered, 21 | 22 => NoStatus, id => panic!("unexpected row {id}") });
+        check(row, match row.0 { 10 => Both, 20 | 25 => Answered, 21 | 22 => Forwarded, 26 => NoStatus, id => panic!("unexpected row {id}") });
     }
-    f.exec(c"ALTER TABLE messages RENAME TO original; CREATE VIEW messages AS SELECT * FROM original");
+    f.exec(c"UPDATE messages SET answered=x'31' WHERE id=10");
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
+    assert_eq!(app.message_id, Some(10));
+    assert_eq!(app.body_text(), "Fixture body.");
+    check(app.messages.iter().find(|row| row.0==10).unwrap(), Forwarded);
+    // Losing the account marker leaves a readable physical export with strict integer bits.
+    f.exec(c"ALTER TABLE folders RENAME COLUMN server_id TO original_server;
+        UPDATE messages SET forwarded=1 WHERE id=22");
+    let store=Store::open(&f.path()).unwrap();
+    for row in &store.message_page(1, PageRequest::Newest).unwrap().rows {
+        check(row, match row.0 { 20 => Answered, 22 => Forwarded, _ => NoStatus });
+    }
+    f.exec(c"ALTER TABLE folders RENAME COLUMN original_server TO server_id;
+        ALTER TABLE messages RENAME TO original; CREATE VIEW messages AS SELECT * FROM original");
     assert!(app.select_folder(1));
     for row in &app.messages { check(row, NoStatus); }
 }
