@@ -1,5 +1,8 @@
 package app.smallthings.email.legacy.activity.setup.signature
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
+import app.smallthings.email.legacy.view.NativeMessageBodyView
+import app.smallthings.email.legacy.view.submission
 import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
@@ -281,6 +284,42 @@ class SignatureVisibilityTest : RobolectricTest() {
         clear.performClick()
         html.performClick()
         assertTrue(events.isEmpty())
+    }
+
+    @Test fun equalBindsKeepThePreviewDeadlineAndHiddenHtmlCannotReturnOnReopen() {
+        val content = SignatureContent(controller.get()) {}
+        closables += content
+        root.addView(content, FrameLayout.LayoutParams(-1, -2))
+        val config = WebViewConfig(false, true, 100)
+        val state = AccountSetupCompositionContract.State.EMPTY.copy(useSignature = true, saveSignatureAsHtml = true,
+            signature = "one", signaturePreviewHtmlText = "<p>one</p>", webViewConfig = config)
+        content.bind(state)
+        layout()
+        val body = descendants(content).filterIsInstance<NativeMessageBodyView>().single()
+        advance(200)
+        content.bind(state)
+        advance(120) // after the first deadline, before a restarted one
+        val first = requireNotNull(body.submission())
+        assertEquals("<p>one</p>", first.html)
+        content.bind(state.copy(webViewConfig = config.copy(textZoom = 150)))
+        advance(320)
+        val reconfigured = requireNotNull(body.submission())
+        assertNotEquals(first, reconfigured)
+        assertEquals(first.html, reconfigured.html)
+        val next = state.copy(signature = "two", signaturePreviewHtmlText = "<p>two</p>")
+        content.bind(next)
+        content.bind(next.copy(saveSignatureAsHtml = false))
+        assertNull(body.submission())
+        advance(320)
+        assertNull(body.submission())
+        content.bind(next)
+        assertSame(body, descendants(content).filterIsInstance<NativeMessageBodyView>().single())
+        advance(320)
+        assertEquals("<p>two</p>", body.submission()?.html)
+        content.bind(state)
+        content.close()
+        advance(320)
+        assertNull(body.submission())
     }
 
     private fun descendants(view: View): List<View> =

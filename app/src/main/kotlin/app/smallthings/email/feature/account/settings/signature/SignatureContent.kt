@@ -42,7 +42,7 @@ internal class SignatureContent(
     private var preview: NativeMessageBodyView? = null
     private var configuredPreview: WebViewConfig? = null
     private var pendingPreview: Runnable? = null
-    private var previewHtml: String? = null
+    private var requestedHtml: String? = null
 
     private val useSignature = toggle(R.string.account_settings_signature_use_label) {
         onEvent(Event.UseSignatureChange(it))
@@ -130,11 +130,12 @@ internal class SignatureContent(
 
     private fun bindPreview(state: AccountSetupCompositionContract.State) {
         val config = state.webViewConfig
-        val visible = state.useSignature && state.saveSignatureAsHtml && config != null
         previewVisibility.show(state.saveSignatureAsHtml && config != null)
-        if (!visible) {
+        if (!state.useSignature || !state.saveSignatureAsHtml || config == null) {
             pendingPreview?.let(handler::removeCallbacks)
             pendingPreview = null
+            if (requestedHtml != null) preview?.retire()
+            requestedHtml = null
             return
         }
         val webView = preview ?: NativeMessageBodyView(context).also {
@@ -144,19 +145,18 @@ internal class SignatureContent(
             it.isHorizontalScrollBarEnabled = false
             previewContainer.addView(it, fullWidth())
         }
+        val html = state.signaturePreviewHtmlText.orEmpty()
+        // Rebinding an unrelated control must not restart a pending render's deadline.
+        if (requestedHtml == html && configuredPreview == config) return
         if (configuredPreview != config) {
-            webView.configure(requireNotNull(config))
+            webView.configure(config)
             configuredPreview = config
         }
-        val html = state.signaturePreviewHtmlText.orEmpty()
-        if (previewHtml == html && pendingPreview == null) return
+        requestedHtml = html
         pendingPreview?.let(handler::removeCallbacks)
         pendingPreview = Runnable {
             pendingPreview = null
-            if (!closed && previewHtml != html) {
-                previewHtml = html
-                webView.displaySignature(html)
-            }
+            webView.displaySignature(html)
         }.also { handler.postDelayed(it, LegacyIdentitySignatureWebViewConfigurator.PREVIEW_DEBOUNCE.inWholeMilliseconds) }
     }
 
@@ -222,6 +222,7 @@ internal class SignatureContent(
             it.retire()
         }
         preview = null
+        requestedHtml = null
     }
 
     private fun fullWidth() = LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
