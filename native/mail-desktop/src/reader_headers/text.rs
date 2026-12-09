@@ -90,6 +90,15 @@ mod tests {
     }
 
     #[test]
+    fn undefined_windows_octets_can_be_shown_but_never_supply_a_forward_subject() {
+        for (label, octet) in [("windows-1255", "CA"), ("windows-1250", "81")] {
+            let word = format!("=?{label}?Q?A={octet}B?=");
+            assert_eq!(display(format!("Subject: {word}").as_bytes(), true).as_deref(), Some("Subject: A�B"));
+            assert!(crate::sync::forward_subject(word).is_none());
+        }
+    }
+
+    #[test]
     fn utf16_headers_use_the_declared_byte_order_and_group_before_decoding() {
         for (word, expected) in [
             ("=?UTF-16?B?AEE=?=", "A"),            // no BOM: big endian

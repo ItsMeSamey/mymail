@@ -35,15 +35,38 @@ pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
-// Only the canonical Mail spellings are admitted here. In particular, a
-// WHATWG alias must not silently change a draft, an address, or a body.
-pub(crate) fn legacy_display_encoding(label: &str) -> Option<&'static Encoding> {
-    if label.eq_ignore_ascii_case("iso-8859-9") { return Some(encoding_rs::WINDOWS_1254); }
-    let enc = declared_encoding(label)?;
-    (label.eq_ignore_ascii_case(enc.name()) && matches!(enc.name(),
+// Keep the MIME identity where the Web table is shared: Latin-5 and
+// Windows-1254 disagree on C1 octets and cannot corroborate one another.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LegacyCharset { Latin5, Table(&'static Encoding), Windows(&'static Encoding) }
+
+pub(crate) fn legacy_display_encoding(label: &str) -> Option<LegacyCharset> {
+    classify_legacy(label, declared_encoding(label)?)
+}
+
+fn classify_legacy(label: &str, enc: &'static Encoding) -> Option<LegacyCharset> {
+    if label.eq_ignore_ascii_case("iso-8859-9") { return Some(LegacyCharset::Latin5); }
+    if !label.eq_ignore_ascii_case(enc.name()) { return None; }
+    Some(match enc.name() {
         "ISO-8859-2" | "ISO-8859-3" | "ISO-8859-4" | "ISO-8859-5" | "ISO-8859-6" |
         "ISO-8859-7" | "ISO-8859-8" | "ISO-8859-10" | "ISO-8859-13" | "ISO-8859-14" |
-        "ISO-8859-15" | "KOI8-U" | "windows-1256" | "macintosh")).then_some(enc)
+        "ISO-8859-15" | "KOI8-U" | "windows-1256" | "macintosh" => LegacyCharset::Table(enc),
+        "windows-874" | "windows-1250" | "windows-1253" | "windows-1254" | "windows-1255" |
+        "windows-1257" | "windows-1258" => LegacyCharset::Windows(enc),
+        _ => return None,
+    })
+}
+
+// On these Windows code pages, the Web table can assign characters to bytes
+// Mail's platform codec leaves undefined (including 0xCA in Windows-1255).
+fn windows_undefined(enc: &'static Encoding, c: char) -> bool {
+    matches!(c, '\u{80}'..='\u{9f}') || (enc == encoding_rs::WINDOWS_1255 && c == '\u{05ba}')
+}
+
+fn windows_text<'a>(enc: &'static Encoding, bytes: &'a [u8]) -> Cow<'a, str> {
+    let (text, _) = enc.decode_without_bom_handling(bytes);
+    let unmapped = |c| windows_undefined(enc, c);
+    if text.contains(unmapped) { Cow::Owned(text.replace(unmapped, "�")) } else { text }
 }
 
 /// The caller has selected a single-byte MIME charset, not a Windows alias.
@@ -57,13 +80,28 @@ fn correct_single_byte<'a>(bytes: &[u8], text: Cow<'a, str>, koi8_u: bool) -> Co
     }).collect())
 }
 
-/// Decode a verified single-byte Mail charset without inserting replacement characters.
-/// Only Latin-5 and KOI8-U need corrections to their Web tables here.
-pub(crate) fn strict_legacy_text<'a>(enc: &'static Encoding, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
-    let text = enc.decode_without_bom_handling_and_without_replacement(bytes)?;
-    Some(if enc == encoding_rs::KOI8_U || enc == encoding_rs::WINDOWS_1254 {
-        correct_single_byte(bytes, text, enc == encoding_rs::KOI8_U)
-    } else { text })
+impl LegacyCharset {
+    pub(crate) fn header_text<const STRICT: bool>(self, bytes: &[u8]) -> Option<Cow<'_, str>> {
+        if !STRICT {
+            if let Self::Windows(enc) = self { return Some(windows_text(enc, bytes)); }
+        }
+        self.decode(bytes)
+    }
+
+    /// Strict import/Forward must never turn an undefined octet into authored text.
+    pub(crate) fn decode(self, bytes: &[u8]) -> Option<Cow<'_, str>> {
+        let enc = match self {
+            Self::Latin5 => encoding_rs::WINDOWS_1254,
+            Self::Table(enc) | Self::Windows(enc) => enc,
+        };
+        let text = enc.decode_without_bom_handling_and_without_replacement(bytes)?;
+        Some(match self {
+            Self::Latin5 => correct_single_byte(bytes, text, false),
+            Self::Table(enc) if enc == encoding_rs::KOI8_U => correct_single_byte(bytes, text, true),
+            Self::Windows(_) if text.chars().any(|c| windows_undefined(enc, c)) => return None,
+            _ => text,
+        })
+    }
 }
 
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
@@ -159,6 +197,9 @@ fn decode_input(
         || label.eq_ignore_ascii_case("ascii");
     let enc = if assume { None } else { declared_body_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
+        if let Some(LegacyCharset::Windows(codec)) = classify_legacy(label, enc) {
+            return Ok(windows_text(codec, &body).into_owned());
+        }
         let (text, _) = enc.decode_without_bom_handling(&body);
         // The Web table maps undefined Windows-1251 byte 0x98 to a C1 control.
         // Mail's tolerant physical reader uses the replacement character instead.
@@ -320,6 +361,22 @@ mod tests {
         }
         assert_eq!(decode("x-uuencode", "", b""), Err(DecodeError::TransferEncoding));
     }
+    #[test]
+    fn windows_mail_preserves_combining_marks_and_distinguishes_repair_from_import() {
+        for (label, bytes, expected) in [
+            ("WINDOWS-1255", b"A\xcaB".as_slice(), "A�B"),
+            ("windows-1257", b"\x9f", "�"),
+            ("windows-1258", b"e\xf2", "e\u{0323}"),
+            ("windows-1254", b"\x80", "€"),
+            ("ISO-8859-9", b"\x80", "\u{80}"),
+        ] {
+            assert_eq!(decode("8bit", label, bytes).as_deref(), Ok(expected));
+            let codec = legacy_display_encoding(label).unwrap();
+            assert_eq!(codec.decode(bytes).as_deref(), (!expected.contains('�')).then_some(expected));
+        }
+        assert!(legacy_display_encoding("tis-620").is_none()); // Not a synonym for Windows-874 in Mail.
+    }
+
     #[test]
     fn owned_utf8_keeps_the_storage_allocation() {
         for (tag, charset, body) in [

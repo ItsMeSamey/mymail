@@ -149,7 +149,7 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
                     crate::body_decode::declared_encoding(other),
                 _ => {
                     let legacy = crate::body_decode::legacy_display_encoding(other).ok_or(())?;
-                    out.extend(crate::body_decode::strict_legacy_text(legacy, bytes).ok_or(())?.encode_utf16());
+                    out.extend(legacy.header_text::<STRICT>(bytes).ok_or(())?.encode_utf16());
                     return Ok(());
                 }
             }.ok_or(())?;

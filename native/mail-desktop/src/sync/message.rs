@@ -52,14 +52,14 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
                 crate::body_decode::strict_utf16(label, data)?.into_owned(),
         label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) => {
             if label.trim_ascii() != label { return None; }
-            let enc = if matches!(field, CharsetField::Body) {
-                crate::body_decode::declared_body_encoding(label)
+            if let Some(codec) = crate::body_decode::legacy_display_encoding(label).filter(|_| matches!(field, CharsetField::Body)) {
+                codec.decode(data)?.into_owned()
             } else {
-                crate::body_decode::declared_encoding(label)
-            }?;
-            if matches!(field, CharsetField::Body) && crate::body_decode::legacy_display_encoding(label).is_some() {
-                crate::body_decode::strict_legacy_text(enc, data)?.into_owned()
-            } else {
+                let enc = if matches!(field, CharsetField::Body) {
+                    crate::body_decode::declared_body_encoding(label)
+                } else {
+                    crate::body_decode::declared_encoding(label)
+                }?;
                 // Body support must not change the admitted author or reply identities.
                 if !crate::body_decode::is_mail_display_codec(enc) { return None; }
                 enc.decode_without_bom_handling_and_without_replacement(data)?.into_owned()

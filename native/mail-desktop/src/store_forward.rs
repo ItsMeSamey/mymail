@@ -2,6 +2,7 @@
 //! the same physical message/root snapshot. The body is never read a second time.
 use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderKind, ReaderPart, Store};
 use std::borrow::Cow;
+use crate::body_decode::LegacyCharset;
 use crate::reader_envelope::{CompactRecipients, Envelope};
 use crate::sync::{disclose_envelope, HeaderBlock};
 
@@ -174,7 +175,7 @@ fn forward_id(value: &str) -> Option<String> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, Legacy(&'static encoding_rs::Encoding) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, Legacy(LegacyCharset) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
@@ -185,8 +186,8 @@ impl PlainCharset {
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
             // The original and Web Windows-1251 tables differ at 0x98 (replacement
             // versus C1). lossless_plain refuses that control instead of seeding a draft.
-            else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(encoding_rs::WINDOWS_1251) }
-            else if label.eq_ignore_ascii_case("koi8-r") { Self::Legacy(encoding_rs::KOI8_R) }
+            else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(LegacyCharset::Table(encoding_rs::WINDOWS_1251)) }
+            else if label.eq_ignore_ascii_case("koi8-r") { Self::Legacy(LegacyCharset::Table(encoding_rs::KOI8_R)) }
             // Only the audited canonical single-byte tables, not every Web charset alias.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
@@ -209,7 +210,7 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
         PlainCharset::Windows1252 | PlainCharset::Latin1 =>
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
         PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
-        PlainCharset::Legacy(enc) => crate::body_decode::strict_legacy_text(enc, bytes)?,
+        PlainCharset::Legacy(codec) => codec.decode(bytes)?,
     };
     // Test decoded characters, not the octets of a wide character. Stock only normalizes CRLF.
     if text.starts_with('\u{feff}') || text.ends_with('\r') || text.as_bytes().windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n')

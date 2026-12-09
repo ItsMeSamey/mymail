@@ -126,6 +126,11 @@ fn legacy_single_byte_forward_keeps_the_exact_selected_text_and_requires_matchin
     for (declared, stored, wire, expected, eligible) in [
         ("windows-1256", "WINDOWS-1256", b"\xd1\xd3\xc7\xe1\xc9 \x81\xd3\xca".as_slice(), "رسالة پست", true),
         ("macintosh", "macintosh", b"R\x8esum\x8e", "Résumé", true),
+        ("windows-1254", "WINDOWS-1254", b"\xddleti \x80", "İleti €", true),
+        ("ISO-8859-9", "windows-1254", b"same", "same", false),
+        ("windows-1254", "ISO-8859-9", b"same", "same", false),
+        ("windows-1255", "windows-1255", b"A\xcaB", "A�B", false),
+        ("windows-1250", "windows-1250", b"A\x81B", "A�B", false),
         ("KOI8-U", "koi8-u", b"\xae\xbe", "╝╬", true),
         // Even if this byte displays identically in both tables, the source
         // and the selected reader must agree about the declared encoding.
