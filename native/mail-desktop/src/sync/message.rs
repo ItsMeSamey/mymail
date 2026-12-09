@@ -299,7 +299,12 @@ fn leaf_body(fields: &Fields, data: &[u8], media: &framing::ContentType<'_>) -> 
     if data.len() > MAX_TEXT {
         return None;
     }
-    let mut text = charset(&data, media.charset.as_deref().unwrap_or(""), CharsetField::Body)?;
+    let label = media.charset.as_deref().or_else(|| {
+        if kind.eq_ignore_ascii_case("text/html") && encoding_rs::Encoding::for_bom(&data).is_none() {
+            crate::body_decode::html_charset(&data)
+        } else { None }
+    });
+    let mut text = charset(&data, label.unwrap_or(""), CharsetField::Body)?;
     // The stored reader consumes one initial BOM when reopening UTF-8 mirror text.
     let supported = |s: &str| s.len() <= MAX_TEXT &&
         !s.strip_prefix('\u{feff}').unwrap_or(s).trim_start().starts_with("-----BEGIN PGP MESSAGE-----");

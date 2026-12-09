@@ -22,11 +22,11 @@ impl std::fmt::Display for DecodeError {
 
 #[cfg(test)]
 fn decode(encoding: &str, charset: &str, bytes: &[u8]) -> Result<String, DecodeError> {
-    decode_input(encoding, charset, Cow::Borrowed(bytes))
+    decode_input(encoding, charset, false, Cow::Borrowed(bytes))
 }
 
-pub fn decode_owned(encoding: &str, charset: &str, bytes: Vec<u8>) -> Result<String, DecodeError> {
-    decode_input(encoding, charset, Cow::Owned(bytes))
+pub fn decode_owned(encoding: &str, charset: &str, html: bool, bytes: Vec<u8>) -> Result<String, DecodeError> {
+    decode_input(encoding, charset, html, Cow::Owned(bytes))
 }
 
 // Mail uses CP932 as a MIME alias for Shift_JIS.
@@ -94,16 +94,50 @@ pub(crate) fn declared_body_encoding(label: &str) -> Option<&'static Encoding> {
     })
 }
 
+// MessageExtractor checks this particular legacy declaration in the first 256
+// transfer-decoded bytes of HTML without a MIME charset. Not an HTML5 sniff:
+// other attributes, shorthand meta tags and the rest of the document are not input.
+pub(crate) fn html_charset(bytes: &[u8]) -> Option<&str> {
+    fn after<'a>(s: &'a [u8], token: &[u8]) -> Option<&'a [u8]> {
+        let (prefix, rest) = s.split_at_checked(token.len())?;
+        prefix.eq_ignore_ascii_case(token).then_some(rest)
+    }
+    let mut head = &bytes[..bytes.len().min(256)];
+    while let Some(i) = head.iter().position(|&b| b == b'<') {
+        head = &head[i + 1..];
+        let Some(rest) = after(head, b"meta http-equiv=") else { continue };
+        let rest = rest.strip_prefix(b"\"").unwrap_or(rest);
+        let Some(rest) = after(rest, b"content-type") else { continue };
+        let rest = rest.strip_prefix(b"\"").unwrap_or(rest);
+        let Some(rest) = after(rest, b" content=\"text/html; charset=") else { continue };
+        let line = rest.split(|b| matches!(*b, b'\r' | b'\n')).next()?;
+        // The Java capture is nonempty, even when the first two bytes are a terminator.
+        let Some(end) = line.get(1..).and_then(|s| s.windows(2).position(|w| w == b"\">"))
+            else { continue };
+        let label = std::str::from_utf8(&line[..=end]).ok()?;
+        // An unsupported hint does not invalidate a previously readable part.
+        if label.eq_ignore_ascii_case("iso-8859-1") || legacy_display_encoding(label).is_some()
+            || ["utf-8", "utf8", "latin1", "windows-1251", "windows-1252", "cp1252", "koi8-r", "shift_jis", "cp932",
+                "big5", "gbk", "euc-kr", "iso-2022-jp"].iter().any(|s| label.eq_ignore_ascii_case(s)) {
+            return Some(label);
+        }
+        break;
+    }
+    None
+}
+
 fn decode_input(
     encoding: &str,
     charset: &str,
+    html: bool,
     bytes: Cow<'_, [u8]>,
 ) -> Result<String, DecodeError> {
     let body = transfer(encoding, bytes)?;
     if let Some((enc, n)) = Encoding::for_bom(&body) {
         return Ok(enc.decode_without_bom_handling(&body[n..]).0.into_owned());
     }
-    let label = charset.trim().trim_matches('"');
+    let label = if html && charset.is_empty() { html_charset(&body).unwrap_or("") }
+        else { charset.trim().trim_matches('"') };
     let assume = label.is_empty() || label == "0" || label.eq_ignore_ascii_case("us-ascii")
         || label.eq_ignore_ascii_case("ascii");
     let enc = if assume { None } else { declared_body_encoding(label) };
@@ -274,7 +308,7 @@ mod tests {
         ] {
             let bytes = body.as_bytes().to_vec();
             let storage = bytes.as_ptr();
-            let decoded = decode_owned(tag, charset, bytes).unwrap();
+            let decoded = decode_owned(tag, charset, false, bytes).unwrap();
             assert_eq!(decoded, body);
             assert_eq!(decoded.as_ptr(), storage);
         }
@@ -291,9 +325,20 @@ mod tests {
             ("base64", "Shift_JIS", b"gqA=", "あ"),
             ("quoted-printable", "", b"=C3=A9", "é"),
         ] {
-            assert_eq!(decode_owned(encoding, charset, input.to_vec()).unwrap(), expected);
+            assert_eq!(decode_owned(encoding, charset, false, input.to_vec()).unwrap(), expected);
         }
-        assert_eq!(decode_owned("binary", "bad-charset", vec![255]), Err(DecodeError::Charset));
+        assert_eq!(decode_owned("binary", "bad-charset", false, vec![255]), Err(DecodeError::Charset));
+    }
+    #[test]
+    fn html_hint_keeps_existing_bom_plain_and_unknown_charset_behavior() {
+        let tag = b"<meta http-equiv=Content-Type content=\"text/html; charset=windows-1251\">";
+        let tail = b"<p>\xd1\x82</p>"; // UTF-8 for Cyrillic т.
+        let plain = [tag.as_slice(), tail.as_slice()].concat();
+        assert_eq!(decode_owned("8bit", "", false, plain.clone()).unwrap(), std::str::from_utf8(&plain).unwrap());
+        let bom = [b"\xef\xbb\xbf".as_slice(), plain.as_slice()].concat();
+        assert_eq!(decode_owned("8bit", "", true, bom).unwrap(), std::str::from_utf8(&plain).unwrap());
+        let unknown = "<meta http-equiv=Content-Type content=\"text/html; charset=unknown-codec\">т";
+        assert_eq!(decode_owned("8bit", "", true, unknown.as_bytes().into()).unwrap(), unknown);
     }
     #[test]
     fn qp_body_handles_wrapping_and_keeps_underscores() {

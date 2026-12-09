@@ -15,7 +15,7 @@ pub(crate) fn project(part: ReaderPart) -> Result<ReaderDocument, String> {
 pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), String>)
     -> Result<ReaderDocument, String> {
     check()?;
-    let decoded = body_decode::decode_owned(&part.encoding, &part.charset, part.bytes)
+    let decoded = body_decode::decode_owned(&part.encoding, &part.charset, matches!(part.kind, ReaderKind::Html), part.bytes)
         .map_err(|_| "Could not decode the stored message body.".to_owned())?;
     check()?;
     let scene = match part.kind {

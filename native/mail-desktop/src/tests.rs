@@ -241,6 +241,25 @@ fn selected_plain_and_html_parts_keep_the_declared_mail_character_set() {
 }
 
 #[test]
+fn selected_html_can_read_a_transfer_decoded_charset_hint_but_the_mime_header_wins() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET mime_type='text/html', encoding='quoted-printable', charset=NULL,
+        data=CAST('<meta http-equiv=3DContent-Type content=3D\"text/html; charset=3Dwindows-1251\"><p>=CF=E8=F1=FC=EC=EE</p>' AS BLOB)
+        WHERE id=20");
+    let read = || {
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        assert_eq!(app.message_id, Some(10));
+        app.body_text().to_owned()
+    };
+    assert_eq!(read(), "Письмо");
+    f.exec(c"UPDATE message_parts SET header=CAST('Content-Type: text/html; charset=iso-8859-1' AS BLOB)
+        WHERE id=20");
+    assert_eq!(read(), "Ïèñüìî");
+}
+
+#[test]
 fn stale_folder_move_delete_and_damaged_root_never_show_previous_text() {
     let f = Fixture::new();
     f.populate();

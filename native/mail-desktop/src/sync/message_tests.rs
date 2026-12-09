@@ -139,7 +139,7 @@ fn base64_import_requires_full_quartets_while_stored_bodies_accept_missing_paddi
         assert_eq!(message.subject, label);
         assert_eq!(message.authors[0].label.as_deref(), Some(label));
         assert_eq!(message.text.as_deref(), complete.then_some(text));
-        assert_eq!(crate::body_decode::decode_owned("base64", "utf-8", encoded.as_bytes().to_vec()).unwrap(), text);
+        assert_eq!(crate::body_decode::decode_owned("base64", "utf-8", false, encoded.as_bytes().to_vec()).unwrap(), text);
     }
 }
 
@@ -156,7 +156,7 @@ fn quoted_printable_retains_wire_and_cached_body_rules() {
         let imported = parse(raw.as_bytes());
         assert_eq!(imported.subject, label);
         assert_eq!(imported.text.as_deref(), wire);
-        let cached = crate::body_decode::decode_owned("quoted-printable", "utf-8", body.as_bytes().to_vec());
+        let cached = crate::body_decode::decode_owned("quoted-printable", "utf-8", false, body.as_bytes().to_vec());
         assert_eq!(cached.unwrap(), stored);
     }
 }
@@ -495,6 +495,27 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
         }
         assert_eq!(super::reader_subject(word.clone()).as_deref(), Some(expected));
         assert!(super::forward_subject(word).is_none());
+    }
+}
+
+#[test]
+fn only_an_early_complete_http_equiv_in_unlabelled_html_changes_the_display_decoder() {
+    const TAG: &str = r#"<META HTTP-EQUIV="Content-Type" CONTENT="text/html; CHARSET=windows-1251">"#;
+    for (mime, prefix, expected) in [
+        ("text/html", format!("{}{TAG}", " ".repeat(256 - TAG.len())), Some("Письмо")),
+        ("text/html", format!("{}{TAG}", " ".repeat(257 - TAG.len())), None),
+        ("text/plain", TAG.to_owned(), None),
+        ("text/html; charset=ISO-8859-1", TAG.to_owned(), Some("Ïèñüìî")),
+        ("text/html", r#"<meta charset="windows-1251">"#.to_owned(), None),
+        ("text/html", format!("{}{}", TAG.replace("windows-1251", "not-a-codec"), TAG), None),
+    ] {
+        let mut raw = format!("Content-Type: {mime}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{prefix}<p>").into_bytes();
+        raw.extend_from_slice(b"\xcf\xe8\xf1\xfc\xec\xee</p>");
+        let (local, _) = super::parse_maildir(&raw);
+        for message in [local, super::parse_complete(&raw)] {
+            assert_eq!(message.html, expected.map(|text| format!("{prefix}<p>{text}</p>")), "{mime}");
+            assert!(message.text.is_none());
+        }
     }
 }
 
