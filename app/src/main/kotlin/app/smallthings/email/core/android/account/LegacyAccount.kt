@@ -32,7 +32,6 @@ data class LegacyAccount(
     val oAuthState: String? = null,
     val alwaysBcc: String? = null,
     val automaticCheckIntervalMinutes: Int = 0,
-    val displayCount: Int = 0,
     val isNotifyNewMail: Boolean = false,
     val folderNotifyNewMailMode: FolderMode = FolderMode.ALL,
     val isNotifySelfNewMail: Boolean = false,

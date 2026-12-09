@@ -222,6 +222,7 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(storageProvider.storage.getStringOrNull("$id.markMessageAsReadOnDelete")).isEqualTo("false")
         assertThat(storageProvider.storage.getStringOrNull("$id.idleRefreshMinutes")).isEqualTo("6")
         assertThat(storageProvider.storage.getStringOrNull("$id.maximumPolledMessageAge")).isEqualTo("7")
+        assertThat(storageProvider.storage.getStringOrNull("$id.displayCount")).isEqualTo("25")
     }
 
     @Test

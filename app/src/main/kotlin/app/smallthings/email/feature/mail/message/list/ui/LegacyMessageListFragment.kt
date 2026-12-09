@@ -1586,10 +1586,8 @@ open class LegacyMessageListFragment :
             getString(R.string.status_loading_more)
         } else if (!currentFolder.moreMessages) {
             null
-        } else if (account.displayCount == 0) {
-            getString(R.string.message_list_load_more_messages_action)
         } else {
-            getString(R.string.load_more_messages_fmt, account.displayCount)
+            getString(R.string.message_list_load_more_messages_action)
         }
 
         updateFooterText(footerText)

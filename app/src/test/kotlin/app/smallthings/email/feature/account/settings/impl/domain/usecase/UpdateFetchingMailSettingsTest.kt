@@ -81,7 +81,6 @@ internal class UpdateFetchingMailSettingsTest {
                 clientCertificateAlias = null,
             ),
 
-            displayCount = 10,
             maximumAutoDownloadMessageSize = 1024,
             automaticCheckIntervalMinutes = 15,
             isSyncRemoteDeletions = false,

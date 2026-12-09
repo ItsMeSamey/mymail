@@ -5,14 +5,12 @@ import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalCo
 import kotlinx.collections.immutable.ImmutableList
 import kotlinx.collections.immutable.toImmutableList
 import app.smallthings.email.app.common.account.data.AccountDisplayOrderManager
-import app.smallthings.email.app.common.account.data.AccountFolderUpdater
 import app.smallthings.email.app.common.account.data.AccountLocalDataSource
 import app.smallthings.email.app.common.account.data.DefaultAccountDisplayOrderManager
 import app.smallthings.email.app.common.account.data.DefaultAccountProfileLocalDataSource
 import app.smallthings.email.app.common.account.data.DefaultLegacyAccountManager
 import app.smallthings.email.app.common.account.data.DefaultLegacyAccountRepository
 import app.smallthings.email.app.common.account.data.LegacyAccountCache
-import app.smallthings.email.app.common.account.data.LegacyAccountFolderUpdater
 import app.smallthings.email.app.common.account.data.LegacyAccountLocalDataSource
 import app.smallthings.email.app.common.account.data.LegacyInMemoryAccountCache
 import app.smallthings.email.core.android.account.AccountDefaultsProvider
@@ -55,19 +53,11 @@ internal val appCommonAccountModule = module {
         )
     }
 
-    single<AccountFolderUpdater> {
-        LegacyAccountFolderUpdater(
-            localStoreProvider = get(),
-            logger = get(),
-        )
-    }
-
     single {
         DefaultLegacyAccountManager(
             accountStorage = get(),
             accountCache = get(),
             accountDisplayOrderManager = get(),
-            accountFolderUpdater = get(),
         )
     } bind LegacyAccountManager::class
 

@@ -327,7 +327,7 @@ class LegacyAccountStorageHandler(
             editor.putString(keyGen.create("alwaysBcc"), alwaysBcc)
             editor.putInt(keyGen.create("automaticCheckIntervalMinutes"), automaticCheckIntervalMinutes)
             editor.putInt(keyGen.create("idleRefreshMinutes"), idleRefreshMinutes)
-            editor.putInt(keyGen.create("displayCount"), displayCount)
+            editor.putInt(keyGen.create("displayCount"), FixedAccountSettings.ALL_MESSAGES)
             editor.putBoolean(keyGen.create("notifyNewMail"), isNotifyNewMail)
             editor.putString(keyGen.create("folderNotifyNewMailMode"), folderNotifyNewMailMode.name)
             editor.putBoolean(keyGen.create("notifySelfNewMail"), isNotifySelfNewMail)

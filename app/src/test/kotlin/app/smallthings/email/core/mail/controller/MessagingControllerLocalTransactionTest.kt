@@ -21,6 +21,7 @@ import app.smallthings.email.legacy.notification.NotificationController
 import app.smallthings.email.compat.legacy.mailstore.CreateFolderInfo
 import app.smallthings.email.compat.legacy.mailstore.FolderSettings
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
+import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -70,6 +71,7 @@ import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.mailstore.AndroidStorageFilesProviderFactory
 import app.smallthings.email.legacy.mail.Message
@@ -91,6 +93,7 @@ import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
 import app.smallthings.email.legacy.mail.internet.TextBody
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
+import app.smallthings.email.legacy.mailstore.LegacyMailBackendFolder
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryException
@@ -205,8 +208,9 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             serverId = serverId,
             name = "Synthetic Inbox",
             type = FolderType.INBOX,
-            settings = FolderSettings(0, true, false, false, false, false),
+            settings = FolderSettings(50, true, false, false, false, false),
         ))).single()
+        store.setMoreMessages(folderId, MoreMessages.TRUE)
         val storageHandler: AccountStorageHandler by inject()
         val editor = FakeStorageEditor()
         storageHandler.save(
@@ -219,12 +223,22 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         val stored = FakeStorage(editor.values.filterValues { it != null }.mapValues { requireNotNull(it.value) })
         account = storageHandler.load(accountId, stored)
 
-        controller.loadMoreMessagesSynchronous(accountId, folderId)
+        faultTrigger("load_more_limit", "UPDATE OF visible_limit", "folders")
+        try {
+            controller.loadMoreMessagesSynchronous(accountId, folderId)
+        } finally {
+            dropFaultTrigger("load_more_limit")
+        }
 
         val config = argumentCaptor<SyncConfig>()
         verify(backend).sync(eq(serverId), config.capture(), any())
         assertNull(config.firstValue.earliestPollDate)
         assertFalse(config.firstValue.syncRemoteDeletions)
+        assertEquals(50, store.getFolder(folderId) { it.visibleLimit })
+        assertEquals(MoreMessages.TRUE, store.getFolder(folderId) { it.moreMessages })
+        val backendFolder = LegacyMailBackendFolder(store, saveData, serverId)
+        assertEquals(0, backendFolder.visibleLimit)
+        assertEquals(BackendFolder.MoreMessages.UNKNOWN, backendFolder.getMoreMessages())
     }
 
     @Test fun mcpQueuedDownloadPublishesCompleteBodyOnce() = checkBoundDownload(DownloadChange.NONE)
@@ -3356,6 +3370,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
 
         assertEquals("local clear fixture", messageSubject(messageId))
         assertEquals("synthetic part bytes", file.readText())
+        assertEquals(25, store.getFolder(folderId) { it.visibleLimit })
         folder.clearAllMessages()
         localStore.database.execute(false) { db ->
             db.rawQuery("SELECT 1 FROM messages WHERE id = ?", arrayOf(messageId.toString())).use { cursor ->
@@ -3363,6 +3378,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             }
         }
         assertFalse(file.exists())
+        assertEquals(0, store.getFolder(folderId) { it.visibleLimit })
         assertNoTransport()
     }
 

@@ -34,7 +34,7 @@ class AccountObservationStartupTest {
         whenever(storage.loadAll()).thenReturn(listOf(active, unfinished))
         whenever(storage.getById(id)).thenReturn(replacement)
         val manager = DefaultLegacyAccountManager(
-            storage, LegacyInMemoryAccountCache(), mock(), mock(), StandardTestDispatcher(testScheduler),
+            storage, LegacyInMemoryAccountCache(), mock(), StandardTestDispatcher(testScheduler),
         )
 
         val cold = mutableListOf<List<LegacyAccount>>()

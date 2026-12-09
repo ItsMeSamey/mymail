@@ -146,7 +146,7 @@ class DefaultSpecialFolderUpdaterTest {
         val restored = existing.copy()
         whenever(storage.loadAll()).thenReturn(listOf(existing))
         whenever(storage.getById(accountId)).thenReturn(restored)
-        val manager = DefaultLegacyAccountManager(storage, LegacyInMemoryAccountCache(), mock(), mock(), testDispatcher)
+        val manager = DefaultLegacyAccountManager(storage, LegacyInMemoryAccountCache(), mock(), testDispatcher)
         val updater = DefaultSpecialFolderUpdater(
             manager, remoteFolderQueryRepository, folderDetailsRepository,
             accountId, coroutineScope, TestLogger(), testDispatcher,

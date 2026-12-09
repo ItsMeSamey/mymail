@@ -30,7 +30,6 @@ internal class DefaultLegacyAccountManager(
     private val accountStorage: AccountLocalDataSource,
     private val accountCache: LegacyAccountCache,
     private val accountDisplayOrderManager: AccountDisplayOrderManager,
-    private val accountFolderUpdater: AccountFolderUpdater,
     private val backgroundDispatcher: CoroutineDispatcher = Dispatchers.IO,
 ) : LegacyAccountManager, ImportedAccountPublisher {
 
@@ -199,43 +198,28 @@ internal class DefaultLegacyAccountManager(
         accountId: AccountId,
         pendingFolderSettings: Map<String, String?> = emptyMap(),
         createAccount: (LegacyAccount?) -> LegacyAccount?,
-    ): LegacyAccount? {
-        val (savedAccount, isDisplayCountChanged) = accountLock.withLock {
-            loadAccountsIfNeeded()
-            val previousAccount = accountCache.findById(accountId)
-            val previousMailbox = previousAccount?.incomingServerSettings?.captureIncomingMailboxScope()
-            val account = createAccount(previousAccount) ?: return null
-            require(account.id == accountId) { "Account ID must not change: $accountId -> ${account.id}" }
-            // Folders, cached messages, and pending commands are tied to this account's original mailbox.
-            if (previousMailbox?.invoke(account.incomingServerSettings) == false) {
-                throw ExistingMailboxScopeChangeException()
-            }
-
-            val assignedAccount = ensureAssignedAccountNumber(account)
-            accountStorage.save(assignedAccount, pendingFolderSettings)
-            publishOverviewChoices(assignedAccount)
-            // Cache what was stored, not what was passed in, so the in-memory account matches storage
-            val storedAccount = checkNotNull(accountStorage.getById(assignedAccount.id)) {
-                "Account ${assignedAccount.id} was not found right after saving it"
-            }
-            publishOverviewChoices(storedAccount)
-            accountCache.update(storedAccount)
-
-            storedAccount to (previousAccount != null && previousAccount.displayCount != storedAccount.displayCount)
+    ): LegacyAccount? = accountLock.withLock {
+        loadAccountsIfNeeded()
+        val previousAccount = accountCache.findById(accountId)
+        val previousMailbox = previousAccount?.incomingServerSettings?.captureIncomingMailboxScope()
+        val account = createAccount(previousAccount) ?: return@withLock null
+        require(account.id == accountId) { "Account ID must not change: $accountId -> ${account.id}" }
+        // Folders, cached messages, and pending commands are tied to this account's original mailbox.
+        if (previousMailbox?.invoke(account.incomingServerSettings) == false) {
+            throw ExistingMailboxScopeChangeException()
         }
 
-        // Must run outside accountLock: this opens the message database, whose migrations call findById().
-        // Holding the lock here can deadlock with a thread that holds the database lock.
-        if (isDisplayCountChanged) {
-            resetVisibleLimits(accountId)
+        val assignedAccount = ensureAssignedAccountNumber(account)
+        accountStorage.save(assignedAccount, pendingFolderSettings)
+        publishOverviewChoices(assignedAccount)
+        // Cache what was stored, not what was passed in, so the in-memory account matches storage
+        val storedAccount = checkNotNull(accountStorage.getById(assignedAccount.id)) {
+            "Account ${assignedAccount.id} was not found right after saving it"
         }
+        publishOverviewChoices(storedAccount)
+        accountCache.update(storedAccount)
 
-        return savedAccount
-    }
-
-    private fun resetVisibleLimits(accountId: AccountId) {
-        val displayCount = findById(accountId)?.displayCount ?: return
-        accountFolderUpdater.resetVisibleLimits(accountId, displayCount)
+        storedAccount
     }
 
     fun delete(accountId: AccountId) = accountLock.withLock {

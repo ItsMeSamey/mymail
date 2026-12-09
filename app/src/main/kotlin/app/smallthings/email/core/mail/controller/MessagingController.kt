@@ -512,18 +512,12 @@ class MessagingController internal constructor(
     }
 
     fun loadMoreMessagesSynchronous(accountId: AccountId, folderId: Long) {
-        val account = accountManager.findById(accountId) ?: return
+        if (accountManager.findById(accountId) == null) return
 
         val messageStore = messageStoreManager.getMessageStore(accountId)
-        val visibleLimit = messageStore.getFolder(folderId, FolderDetailsAccessor::visibleLimit)
-        if (visibleLimit == null) {
+        if (messageStore.getFolder(folderId, FolderDetailsAccessor::id) == null) {
             logger.verbose(TAG) { "loadMoreMessages($accountId, $folderId): Folder not found" }
             return
-        }
-
-        if (visibleLimit > 0) {
-            val newVisibleLimit = visibleLimit + account.displayCount
-            messageStore.setVisibleLimit(folderId, newVisibleLimit)
         }
 
         synchronizeMailboxSynchronous(accountId, folderId, false, null, NotificationState())

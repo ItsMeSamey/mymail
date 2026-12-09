@@ -23,7 +23,6 @@ internal object FixedAccountSettings {
     private const val NOTIFY_SYNC = false
 
     fun applyTo(account: LegacyAccount): LegacyAccount = account.copy(
-        displayCount = ALL_MESSAGES,
         maximumAutoDownloadMessageSize = DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE,
         idleRefreshMinutes = IDLE_REFRESH_MINUTES,
         deletePolicy = DELETE_POLICY,

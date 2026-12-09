@@ -15,6 +15,7 @@ import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.legacy.mail.BodyPart;
 import app.smallthings.email.legacy.mail.BoundaryGenerator;
 import app.smallthings.email.legacy.mail.FetchProfile;
+import app.smallthings.email.core.android.account.FixedAccountSettings;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.core.common.mail.Flag;
@@ -1420,7 +1421,9 @@ public class LocalFolder {
 
         this.localStore.notifyChange();
 
-        setVisibleLimit(getAccount().getDisplayCount());
+        // Reset the stored limit only while the owning account still exists.
+        getAccount();
+        setVisibleLimit(FixedAccountSettings.ALL_MESSAGES);
     }
 
     private void resetLastChecked(SQLiteDatabase db) {

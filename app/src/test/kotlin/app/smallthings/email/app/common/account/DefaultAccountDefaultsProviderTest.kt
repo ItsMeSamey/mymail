@@ -80,7 +80,6 @@ class DefaultAccountDefaultsProviderTest {
         // assert
         assertThat(defaultedAccount.automaticCheckIntervalMinutes).isEqualTo(DEFAULT_SYNC_INTERVAL)
         assertThat(defaultedAccount.idleRefreshMinutes).isEqualTo(24)
-        assertThat(defaultedAccount.displayCount).isEqualTo(0)
         assertThat(defaultedAccount.accountNumber).isEqualTo(UNASSIGNED_ACCOUNT_NUMBER)
         assertThat(defaultedAccount.isNotifyNewMail).isTrue()
         assertThat(defaultedAccount.folderNotifyNewMailMode).isEqualTo(FolderMode.ALL)

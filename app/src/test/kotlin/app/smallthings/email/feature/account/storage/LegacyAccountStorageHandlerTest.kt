@@ -216,7 +216,6 @@ class LegacyAccountStorageHandlerTest {
         ))
         val result = testSubject.load(ACCOUNT_ID, storage)
 
-        assertThat(result.displayCount).isEqualTo(0)
         assertThat(result.maximumAutoDownloadMessageSize).isEqualTo(131_072)
         assertThat(result.idleRefreshMinutes).isEqualTo(24)
         assertThat(result.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
@@ -240,6 +239,8 @@ class LegacyAccountStorageHandlerTest {
         testSubject.save(result, storage, editor)
         assertThat(storage.getString("$ACCOUNT_ID.maximumPolledMessageAge")).isEqualTo("7")
         assertThat(editor.values["$ACCOUNT_ID.maximumPolledMessageAge"]).isEqualTo("-1")
+        assertThat(storage.getString("$ACCOUNT_ID.displayCount")).isEqualTo("25")
+        assertThat(editor.values["$ACCOUNT_ID.displayCount"]).isEqualTo("0")
         assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
     }
 
@@ -470,7 +471,6 @@ class LegacyAccountStorageHandlerTest {
             oAuthState = "oauth-state",
             alwaysBcc = "bcc@example.com",
             automaticCheckIntervalMinutes = 30,
-            displayCount = 100,
             isNotifyNewMail = true,
             folderNotifyNewMailMode = FolderMode.FIRST_CLASS,
             isNotifySelfNewMail = false,

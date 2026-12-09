@@ -119,7 +119,6 @@ class AccountCreatorTest {
         assertThat(result.outgoingServerSettings).isEqualTo(outgoingServerSettings)
         assertThat(result.oAuthState).isEqualTo("authorization-state")
         assertThat(result.automaticCheckIntervalMinutes).isEqualTo(30)
-        assertThat(result.displayCount).isEqualTo(0)
         assertThat(result.isNotifyNewMail).isFalse()
         assertThat(result.accountNumber).isEqualTo(UNASSIGNED_ACCOUNT_NUMBER)
         assertThat(result.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)

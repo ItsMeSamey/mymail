@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.mailstore
 
 import app.smallthings.email.compat.legacy.mailstore.FolderSettings
+import app.smallthings.email.core.android.account.FixedAccountSettings
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountId
@@ -16,10 +17,10 @@ class FolderSettingsProvider(
     fun getFolderSettings(folderServerId: String): FolderSettings {
         val storage = storageProvider.storage
         val prefix = "$accountId.$folderServerId"
-        val account = getAccountById(accountId)
+        checkNotNull(accountManager.findById(accountId)) { "Account not found: $accountId" }
 
         return FolderSettings(
-            visibleLimit = account.displayCount,
+            visibleLimit = FixedAccountSettings.ALL_MESSAGES,
             isVisible = storage.getBoolean("$prefix.visible", true),
             isSyncEnabled = storage.getBoolean("$prefix.syncEnabled", false),
             isNotificationsEnabled = storage.getBoolean("$prefix.notificationsEnabled", false),
@@ -29,10 +30,6 @@ class FolderSettingsProvider(
             removeImportedFolderSettings(prefix)
         }
     }
-
-    private fun getAccountById(accountId: AccountId) =
-        accountManager.findById(accountId)
-            ?: error("Account not found: $accountId")
 
     private fun removeImportedFolderSettings(prefix: String) {
         val editor = storageProvider.createStorageEditor()

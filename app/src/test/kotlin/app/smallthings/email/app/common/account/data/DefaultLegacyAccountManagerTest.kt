@@ -39,14 +39,12 @@ class DefaultLegacyAccountManagerTest {
     private val accountStorage = FakeAccountLocalDataSource()
     private val accountCache = LegacyInMemoryAccountCache()
     private val accountDisplayOrderManager = FakeAccountDisplayOrderManager()
-    private val accountFolderUpdater = FakeAccountFolderUpdater()
     private val testDispatcher = UnconfinedTestDispatcher()
 
     private val testSubject = DefaultLegacyAccountManager(
         accountStorage = accountStorage,
         accountCache = accountCache,
         accountDisplayOrderManager = accountDisplayOrderManager,
-        accountFolderUpdater = accountFolderUpdater,
         backgroundDispatcher = testDispatcher,
     )
 
@@ -542,60 +540,6 @@ class DefaultLegacyAccountManagerTest {
     }
 
     @Test
-    fun `updateSync should reset existing folder limits when display count changes`() {
-        val account = createFakeAccount("Account").copy(displayCount = 25)
-        accountStorage.accounts.add(account)
-
-        testSubject.updateSync(account.id) { it.copy(displayCount = 50) }
-
-        assertThat(accountFolderUpdater.resets).containsExactly(account.id to 50)
-        assertThat(accountStorage.savedAccounts.single().displayCount).isEqualTo(50)
-    }
-
-    @Test
-    fun `updateSync should not hold the account lock while resetting folder limits`() {
-        // Arrange
-        val account = createFakeAccount("Account").copy(displayCount = 25)
-        accountStorage.accounts.add(account)
-        val executor = Executors.newSingleThreadExecutor()
-        var accountFoundFromOtherThread: LegacyAccount? = null
-        // Simulates a message database migration on another thread that reads the account
-        accountFolderUpdater.onReset = {
-            accountFoundFromOtherThread = executor.submit<LegacyAccount?> { testSubject.findById(account.id) }
-                .get(OTHER_THREAD_TIMEOUT_SECONDS, TimeUnit.SECONDS)
-        }
-
-        try {
-            // Act
-            testSubject.updateSync(account.id) { it.copy(displayCount = 50) }
-        } finally {
-            executor.shutdownNow()
-        }
-
-        // Assert
-        assertThat(accountFoundFromOtherThread).isNotNull().prop(LegacyAccount::displayCount).isEqualTo(50)
-    }
-
-    @Test
-    fun `updateSync should not reset folder limits when display count is unchanged`() {
-        val account = createFakeAccount("Account").copy(displayCount = 25)
-        accountStorage.accounts.add(account)
-
-        testSubject.updateSync(account.id) { it.copy(name = "Renamed") }
-
-        assertThat(accountFolderUpdater.resets).isEmpty()
-    }
-
-    @Test
-    fun `createSync should not reset folder limits for a new account`() {
-        val account = createFakeAccount("New").copy(displayCount = 50)
-
-        testSubject.createSync(account)
-
-        assertThat(accountFolderUpdater.resets).isEmpty()
-    }
-
-    @Test
     fun `moveAccount should delegate to accountDisplayOrderManager and reload cache`() {
         val account1 = createFakeAccount("Account 1")
         val account2 = createFakeAccount("Account 2")
@@ -667,16 +611,6 @@ class DefaultLegacyAccountManagerTest {
                 ),
                 identities = emptyList(),
             )
-        }
-    }
-
-    private class FakeAccountFolderUpdater : AccountFolderUpdater {
-        val resets = mutableListOf<Pair<AccountId, Int>>()
-        var onReset: () -> Unit = {}
-
-        override fun resetVisibleLimits(accountId: AccountId, visibleLimit: Int) {
-            resets.add(accountId to visibleLimit)
-            onReset()
         }
     }
 

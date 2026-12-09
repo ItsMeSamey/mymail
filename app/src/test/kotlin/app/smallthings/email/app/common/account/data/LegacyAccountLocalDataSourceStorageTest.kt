@@ -247,7 +247,6 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
                 accountStorage = testSubject,
                 accountCache = LegacyInMemoryAccountCache(),
                 accountDisplayOrderManager = mock(),
-                accountFolderUpdater = mock(),
                 backgroundDispatcher = dispatcher,
             )
             val staged = InMemoryAccountStateRepository()
@@ -313,7 +312,6 @@ class LegacyAccountLocalDataSourceStorageTest : RobolectricTest() {
                 accountStorage = reopenedStorage,
                 accountCache = LegacyInMemoryAccountCache(),
                 accountDisplayOrderManager = mock(),
-                accountFolderUpdater = mock(),
                 backgroundDispatcher = dispatcher,
             )
             val reopenedState = InMemoryAccountStateRepository()
