@@ -1334,3 +1334,86 @@ fn attachment_codec_retains_legacy_subject_codes_and_rejects_multiple_fields() {
     }
     for invalid in [1024,u16::MAX] { assert!(InboxSort::decode(invalid).is_none()); }
 }
+
+#[test]
+fn physical_time_projection_preserves_cursorwindow_base_zero_dates_across_pages_and_reader_reanchors() {
+    use crate::store::{DateOrder::*,InboxSort,SortField::*};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD internal_date;
+        ALTER TABLE messages ADD read DEFAULT 0;
+        ALTER TABLE messages ADD flagged DEFAULT 1;
+        ALTER TABLE messages ADD uid;
+        UPDATE messages SET subject='Same',date='0x10tail',internal_date='010suffix',uid='selected' WHERE id=10;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1400)
+        INSERT INTO messages(id,folder_id,subject,date,internal_date,deleted,empty,uid)
+        SELECT x,1,'Same',
+            CASE x%8 WHEN 0 THEN '0x10tail' WHEN 1 THEN 2 WHEN 2 THEN '010suffix' WHEN 3 THEN NULL
+                WHEN 4 THEN x'3939' WHEN 5 THEN 1e999 WHEN 6 THEN 'junk' ELSE -2.9 END,
+            CASE x%4 WHEN 0 THEN '010suffix' WHEN 1 THEN 2 WHEN 2 THEN '0x10tail' ELSE x'3939' END,
+            0,0,'uid-'||x FROM n");
+    let timestamp=|id:i64| -> Option<i64> {
+        if id==10 { return Some(16); }
+        [Some(16),Some(2),Some(8),None,None,None,Some(0),Some(-2)][(id%8) as usize]
+    };
+    let arrival=|id:i64| if id==10 {8} else {[8,2,16,0][(id%4) as usize]};
+    let mut app=App::open(&f.path());
+    let mut fields=vec![Date,Arrival,Unread,Starred];
+    if verify_subject_support(&mut app) { fields.push(Subject); }
+    for field in fields {
+        for direction in [LatestFirst,EarliestFirst] {
+            let mut sort=InboxSort::default().with_order(direction);
+            if field!=Date { sort=sort.choose(field); }
+            if field==Arrival { sort=sort.with_order(direction); }
+            app.set_inbox_sort_with(sort,None,||Ok(())).unwrap();
+            assert!(app.select_folder(1));
+            let mut expected:Vec<i64>=(100..=1400).chain([10]).collect();
+            expected.sort_by_key(|&id| {
+                let key=if field==Arrival {arrival(id)} else {timestamp(id).unwrap_or(0)};
+                (if direction==EarliestFirst {key} else {-key},-id)
+            });
+            for (index,batch) in expected.chunks(500).enumerate() {
+                if index!=0 { assert!(app.turn_display_page(true)); }
+                assert_eq!(app.messages.iter().map(|r|r.0).collect::<Vec<_>>(),batch);
+                for row in &app.messages { assert_eq!(row.2.timestamp_ms,timestamp(row.0)); }
+            }
+            assert!(app.turn_display_page(false));
+            assert_eq!(app.messages[0].0,expected[500]);
+            // Reanchor by the actual selected row, including when its full time
+            // key compares differently from sqlite3_column_int64('0x10tail').
+            let (_,page)=app.store.as_ref().unwrap().page_at_message(1,10,sort).unwrap().unwrap();
+            assert_eq!((page.rows[0].0,page.rows[0].2.timestamp_ms),(10,Some(16)));
+        }
+    }
+    app.set_inbox_sort_with(InboxSort::default(),None,||Ok(())).unwrap();
+    assert!(app.select_folder(1));
+    app.select_message(10);
+    assert_eq!(app.body_text(),"Fixture body.");
+    let reverse=InboxSort::default().with_order(EarliestFirst);
+    app.set_inbox_sort_with(reverse,None,||Ok(())).unwrap();
+    assert_eq!(app.message_id,Some(10));
+    assert_eq!(app.messages[app.open_reader_row().unwrap()].2.timestamp_ms,Some(16));
+    assert_eq!(app.body_text(),"Fixture body.");
+    app.reload();
+    assert_eq!(app.message_id,Some(10));
+    assert_eq!(app.messages[app.open_reader_row().unwrap()].2.timestamp_ms,Some(16));
+}
+
+#[test]
+fn physical_date_producer_is_rechecked_after_external_wal_changes_on_one_store() {
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"PRAGMA journal_mode=WAL;
+        UPDATE messages SET date='0x10tail' WHERE id=10;
+        INSERT INTO messages(id,folder_id,date,deleted,empty) VALUES(20,1,2,0,0)");
+    let store=crate::store::Store::open(&f.path()).unwrap();
+    let page=|| store.message_page(1,crate::store::PageRequest::Newest).unwrap().rows
+        .into_iter().map(|r|(r.0,r.2.timestamp_ms)).collect::<Vec<_>>();
+    assert_eq!(page(),[(10,Some(16)),(20,Some(2))]);
+    f.exec(c"PRAGMA application_id=77");
+    assert_eq!(page(),[(20,Some(2)),(10,Some(0))]);
+    f.exec(c"PRAGMA application_id=0; ALTER TABLE folders RENAME COLUMN server_id TO unowned");
+    assert_eq!(page(),[(20,Some(2)),(10,Some(0))]);
+    f.exec(c"ALTER TABLE folders RENAME COLUMN unowned TO server_id");
+    assert_eq!(page(),[(10,Some(16)),(20,Some(2))]);
+}

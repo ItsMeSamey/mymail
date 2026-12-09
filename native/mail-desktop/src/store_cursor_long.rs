@@ -22,7 +22,7 @@ pub(super) fn register(db: Handle) -> Result<()> {
     const DETERMINISTIC: c_int = 0x800;
     let rc = unsafe { sqlite3_create_function_v2(db, c"mail_cursor_long".as_ptr(), 1,
         UTF8_DIRECTONLY | DETERMINISTIC, ptr::null_mut(), cursor_long, None, None, None) };
-    if rc == 0 { Ok(()) } else { Err("Unable to initialize message attachment sorting.".into()) }
+    if rc == 0 { Ok(()) } else { Err("Unable to initialize stored message number conversion.".into()) }
 }
 
 unsafe extern "C" fn cursor_long(context: Handle, _: c_int, argv: *mut Handle) {
