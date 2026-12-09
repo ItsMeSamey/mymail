@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import android.app.Activity
-import android.content.ClipboardManager as AndroidClipboardManager
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -10,7 +10,6 @@ import android.os.Message
 import android.view.Menu
 import android.view.MenuItem
 import app.smallthings.email.core.android.testing.RobolectricTest
-import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
 import app.smallthings.email.legacy.mailstore.MessageViewInfo
@@ -60,7 +59,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         activity = activityController.get()
         startKoin {
             modules(module {
-                single { ClipboardManager(activity) }
+                single { activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager }
                 single { mock<app.smallthings.email.legacy.view.WebViewConfigProvider>().also {
                     whenever(it.current()).thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false, true, 100))
                 } }
@@ -85,7 +84,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         assertEquals(listOf(activity.getString(R.string.webview_contextmenu_image_title)), menu.headings())
         assertFalse(menu.hasAction(R.string.webview_contextmenu_image_download_action))
         menu.click(R.string.webview_contextmenu_image_copy_action)
-        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(imageUrl, clipboard.primaryClip!!.getItemAt(0).text.toString())
         menu.click(R.string.webview_contextmenu_image_view_action)
         val intent = shadowOf(activity).nextStartedActivity
@@ -192,7 +191,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         assertEquals(listOf(linkUrl), menu.headings())
         assertTrue(menu.hasAction(R.string.webview_contextmenu_image_copy_action))
         menu.click(R.string.webview_contextmenu_link_copy_action)
-        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(linkUrl, clipboard.primaryClip!!.getItemAt(0).text.toString())
         menu.click(R.string.webview_contextmenu_image_copy_action)
         assertEquals(imageUrl, clipboard.primaryClip!!.getItemAt(0).text.toString())
@@ -205,7 +204,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
         val menu = checkNotNull(container.contentActionsFor(link, null, null))
         assertEquals(listOf(address), menu.headings())
         menu.click(R.string.webview_contextmenu_email_copy_action)
-        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
         assertEquals(address, clipboard.primaryClip!!.getItemAt(0).text.toString())
         menu.click(R.string.webview_contextmenu_email_send_action)
         val intent = shadowOf(activity).nextStartedActivity

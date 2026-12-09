@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.app.PendingIntent
 import android.content.res.Resources
 import android.net.Uri
@@ -9,7 +11,6 @@ import app.smallthings.email.compat.core.android.common.contact.CachingRepositor
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
-import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation
 import app.smallthings.email.legacy.mailstore.MessageRepository
@@ -182,13 +183,13 @@ internal class MessageDetailsViewModel(
     fun onCopyEmailAddressToClipboard(participant: Participant) {
         val label = resources.getString(R.string.clipboard_label_email_address)
         val emailAddress = participant.address.address
-        clipboardManager.setText(label, emailAddress)
+        clipboardManager.setPrimaryClip(ClipData.newPlainText(label, emailAddress))
     }
 
     fun onCopyNameAndEmailAddressToClipboard(participant: Participant) {
         val label = resources.getString(R.string.clipboard_label_name_and_email_address)
         val nameAndEmailAddress = participant.address.toString()
-        clipboardManager.setText(label, nameAndEmailAddress)
+        clipboardManager.setPrimaryClip(ClipData.newPlainText(label, nameAndEmailAddress))
     }
 }
 

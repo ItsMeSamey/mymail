@@ -1,6 +1,8 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.html.cleaner.ReaderEmptyBody
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.annotation.SuppressLint
 import android.app.DownloadManager
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
@@ -40,7 +42,6 @@ import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import app.smallthings.email.legacy.helper.MailTo
-import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentResolver
@@ -238,12 +239,12 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
                 MENU_ITEM_LINK_COPY -> {
                     val label = context.getString(R.string.webview_contextmenu_link_clipboard_label)
-                    clipboardManager.setText(label, linkUrl)
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText(label, linkUrl))
                 }
 
                 MENU_ITEM_LINK_TEXT_COPY -> {
                     val label = context.getString(R.string.webview_contextmenu_link_clipboard_label)
-                    nativeLinkText?.let { clipboardManager.setText(label, it) }
+                    nativeLinkText?.let { clipboardManager.setPrimaryClip(ClipData.newPlainText(label, it)) }
                 }
             }
             true
@@ -320,7 +321,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
                 MENU_ITEM_IMAGE_COPY -> {
                     val label = context.getString(R.string.webview_contextmenu_image_clipboard_label)
-                    clipboardManager.setText(label, imageUri.toString())
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText(label, imageUri.toString()))
                 }
             }
             true
@@ -382,7 +383,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
                 MENU_ITEM_PHONE_COPY -> {
                     val label = context.getString(R.string.webview_contextmenu_phone_clipboard_label)
-                    clipboardManager.setText(label, phoneNumber)
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText(label, phoneNumber))
                 }
             }
             true
@@ -434,7 +435,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
 
                 MENU_ITEM_EMAIL_COPY -> {
                     val label = context.getString(R.string.webview_contextmenu_email_clipboard_label)
-                    clipboardManager.setText(label, email)
+                    clipboardManager.setPrimaryClip(ClipData.newPlainText(label, email))
                 }
             }
             true

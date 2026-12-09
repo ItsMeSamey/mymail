@@ -9,6 +9,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.function.BiConsumer;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.annotation.SuppressLint;
 import android.content.Context;
 import android.content.res.Configuration;
@@ -45,7 +47,6 @@ import app.smallthings.email.legacy.activity.AlternateRecipientAdapter;
 import app.smallthings.email.legacy.activity.AlternateRecipientAdapter.AlternateRecipientListener;
 import app.smallthings.email.legacy.activity.compose.RecipientAdapter;
 import app.smallthings.email.legacy.activity.compose.RecipientLoader;
-import app.smallthings.email.legacy.helper.ClipboardManager;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.ui.compose.NativeRecipientPopupChrome;
@@ -599,7 +600,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         ClipboardManager clipboardManager = DI.get(ClipboardManager.class);
         String label = getContext().getResources().getString(R.string.clipboard_label_name_and_email_address);
         String nameAndEmailAddress = currentRecipient.address.toString();
-        clipboardManager.setText(label, nameAndEmailAddress);
+        clipboardManager.setPrimaryClip(ClipData.newPlainText(label, nameAndEmailAddress));
     }
 
     /**

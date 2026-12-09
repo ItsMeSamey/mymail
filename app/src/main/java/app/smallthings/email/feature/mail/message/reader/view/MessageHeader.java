@@ -4,6 +4,8 @@ package app.smallthings.email.legacy.view;
 
 import static app.smallthings.email.legacy.ui.ThemeExtensionsKt.resolveColorAttribute;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.text.TextUtils;
@@ -31,7 +33,6 @@ import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.LegacyMail;
 import app.smallthings.email.legacy.contacts.ContactPictureLoader;
-import app.smallthings.email.legacy.helper.ClipboardManager;
 import app.smallthings.email.legacy.helper.MessageHelper;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.legacy.mail.Message;
@@ -183,7 +184,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
 
     private void onAddSubjectToClipboard(String subject) {
         ClipboardManager clipboardManager = DI.get(ClipboardManager.class);
-        clipboardManager.setText("subject", subject);
+        clipboardManager.setPrimaryClip(ClipData.newPlainText("subject", subject));
 
         Toast.makeText(getContext(), createMessageForSubject(), Toast.LENGTH_LONG).show();
     }
