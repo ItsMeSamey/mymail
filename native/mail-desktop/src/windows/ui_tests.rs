@@ -564,7 +564,7 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
             SendMessageW(root,0x126,position(h,SUBJECT_REVERSE),sort_h);
             assert_eq!(prefs::inbox_sort(&kb).unwrap(),alpha);
             let context = ImmAssociateContext(feed,0);
-            assert!(super::dispatch_sort_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
+            assert!(super::dispatch_feed_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
             ImmAssociateContext(feed,context);
             assert_eq!(prefs::inbox_sort(&kb).unwrap(),reverse);
             assert_eq!(sort_menu(root),h); // check changes, but positions do not
@@ -986,6 +986,59 @@ fn compact_foreground_refresh_withdraws_a_changed_folder_epoch_without_reopening
         open(); // a genuine new Enter opens the new visit, not an automatic selection
         let new = visit().unwrap();
         assert_eq!((new.folder,new.id),(old.folder,old.id)); assert_ne!(new,old);
+    }
+}
+
+#[test]
+fn feed_f5_uses_the_current_check_mail_command_once_and_only_on_the_feed() {
+    let missing = Fixture::new();
+    let local = Fixture::new();
+    local.populate();
+    unsafe {
+        let w = Window::new(App::open(&missing.path()));
+        w.show_offscreen();
+        let (root,feed) = (w.hwnd,w.item(FEED));
+        let send = |hwnd,message,w_param,l_param| super::dispatch_feed_key(&w.slot,
+            &Msg {hwnd,message,w_param,l_param,..Default::default()});
+        let f5 = |h,lp| send(h,WM_KEYDOWN,0x74,lp);
+        let (retired,pos) = menu_leaf(root,REFRESH as u16);
+        assert!(!f5(GetFocus(),1)); // no feed at welcome
+        w.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(local.path()))).unwrap();
+        assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        let (mail,_) = menu_leaf(root,REFRESH as u16);
+        assert_ne!(mail,retired);
+        let context = ImmAssociateContext(feed,0);
+        SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0);
+        local.exec(c"UPDATE messages SET subject='First change' WHERE id=10");
+        SendMessageW(root,0x126,pos,retired);
+        SendMessageW(root,WM_COMMAND,REFRESH,0); // both receipt-less paths are retired
+        assert!(!send(feed,0x102,0x74,1)); // a real translated 't', not the virtual F5 key
+        assert!(!send(feed,0x104,0x74,1)); // WM_SYSKEYDOWN
+        assert!(!f5(feed,1 | (1<<29))); // Alt context
+        w.slot.picking_source.set(true); assert!(!f5(feed,1)); w.slot.picking_source.set(false);
+        EnableMenuItem(mail,REFRESH as u32,3); assert!(!f5(feed,1)); EnableMenuItem(mail,REFRESH as u32,0);
+        assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert!(f5(feed,1)); // real bound popup→REFRESH→synchronous read-only rebind
+        assert_eq!(feed_subjects(&w),["First change"]);
+        assert_eq!(GetFocus(),feed); assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),0);
+        local.exec(c"UPDATE messages SET subject='Second change' WHERE id=10");
+        assert!(f5(feed,1 | (1<<30)));
+        assert_eq!(feed_subjects(&w),["First change"]); // no reread on auto-repeat
+        assert!(f5(feed,1)); assert_eq!(feed_subjects(&w),["Second change"]);
+        // Open from a current page. Then change it on disk while compact hides the feed.
+        SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body.");
+        let body = w.item(READER);
+        local.exec(c"UPDATE messages SET subject='After reader' WHERE id=10");
+        assert!(!w.visible(FEED)); SetFocus(body);
+        assert!(!f5(body,1)); assert!(!f5(feed,1));
+        assert_eq!(feed_subjects(&w),["Second change"]); assert_eq!(GetFocus(),body);
+        SendMessageW(root,WM_COMMAND,BACK as usize,w.item(BACK));
+        assert_eq!(GetFocus(),feed); assert!(f5(feed,1));
+        assert_eq!(feed_subjects(&w),["After reader"]);
+        w.slot.view.borrow_mut().as_mut().unwrap().reserve_source_for_fixture(); // occupy the existing slot, no worker
+        local.exec(c"UPDATE messages SET subject='Not while busy' WHERE id=10");
+        assert!(!f5(feed,1)); assert_eq!(feed_subjects(&w),["After reader"]);
+        ImmAssociateContext(feed,context);
     }
 }
 
@@ -2457,7 +2510,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         SendMessageW(feed, WM_KEYDOWN, 0x0d, 1);
         w.consume_open(); w.await_body("Fixture body.");
         SetFocus(feed);
-        let sort_key = |hwnd, message, w_param, l_param| super::dispatch_sort_key(&w.slot,
+        let sort_key = |hwnd, message, w_param, l_param| super::dispatch_feed_key(&w.slot,
             &Msg { hwnd, message, w_param, l_param, ..Default::default() });
         let arrival_latest = ["Fixture subject", "Tie 19", "Tie 18", "Oldest", "Newest"];
         let arrival_early = ["Newest", "Oldest", "Tie 19", "Tie 18", "Fixture subject"];
@@ -2693,7 +2746,7 @@ fn attachment_sort_binds_the_physical_count_and_restores_the_wide_preference() {
         SendMessageW(w.hwnd,0x126,pos(h,UNATTACHED_FIRST),initial); // retired date directions
         assert!(checked(h,ATTACHED_FIRST));
         let ime = ImmAssociateContext(feed,0);
-        assert!(super::dispatch_sort_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
+        assert!(super::dispatch_feed_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
         ImmAssociateContext(feed,ime);
         let without_first = ["Missing count","Fixture subject","Plain","Count two","Count one"];
         assert_eq!(prefs::inbox_sort(&key).unwrap(),reverse);
@@ -2787,7 +2840,7 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2);
         assert_eq!(GetFocus(),feed);
         let context = ImmAssociateContext(feed,0); // this fixture's list only
-        assert!(super::dispatch_sort_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default()}));
+        assert!(super::dispatch_feed_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default()}));
         ImmAssociateContext(feed,context);
         let unread_last = ["R","Star","Fixture subject","U","Both"];
         assert_eq!(feed_subjects(&w),unread_last);
@@ -2801,7 +2854,7 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         assert_eq!(ids(h),expected(&[SORT_DATE,SORT_SUBJECT,SORT_STARRED,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]));
         // Star appears BEFORE Read/unread in the popup but AFTER it in the stock 'o' cycle.
         let context = ImmAssociateContext(feed,0);
-        assert!(super::dispatch_sort_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'o'.into(),l_param:1,..Default::default()}));
+        assert!(super::dispatch_feed_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'o'.into(),l_param:1,..Default::default()}));
         ImmAssociateContext(feed,context);
         let h = menu(&w);
         let starred_first = ["Both","Star","R","U","Fixture subject"];

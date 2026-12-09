@@ -656,7 +656,7 @@ impl View {
             check_radio(self.date_menu, DATE_CONTEXT, DATE_ISO, next.date_format.index());
         }
     }
-    fn offers_order(app: &App) -> bool {
+    fn has_feed(app: &App) -> bool {
         app.store.is_some() && !(app.maildir_first_scan_pending() && app.messages.is_empty())
     }
 
@@ -691,7 +691,7 @@ impl View {
     }
 
     fn restore_order(app: &mut App) -> (Option<String>, Option<String>) {
-        if !Self::offers_order(app) { return (None, None); }
+        if !Self::has_feed(app) { return (None, None); }
         let key = match app.inbox_order_pref_key() {
             Ok(key) => key, Err(error) => return (None, Some(error)),
         };
@@ -702,7 +702,7 @@ impl View {
     }
 
     fn order_available(&self) -> bool {
-        self.order_key.is_some() && Self::offers_order(&self.app)
+        self.order_key.is_some() && Self::has_feed(&self.app)
     }
 
     // The native list still contains the prior order at entry. Capture its ID
@@ -1426,16 +1426,23 @@ impl View {
         EnableMenuItem(self.menu, ORDER_MENU as u32, if available && self.order_fields.is_some() { 0 } else { DISABLED });
     }
 
-    pub(super) unsafe fn feed_sort_target(&self, focus: Hwnd, action: crate::reader_navigation::SortShortcut) -> Option<(Hwnd,isize,usize)> {
-        if focus != self.feed || !offered(focus) || !self.order_available() || self.order_fields.is_none()
-            || self.source_menus == SourceMenus::Withdrawn || GetActiveWindow() != self.root
-            || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
-        let next = self.app.inbox_shortcut_sort(action)?;
-        let id = if next.field() == self.app.inbox_sort().field() {
-            direction_commands(next.field())[usize::from(next.order() == DateOrder::EarliestFirst)]
-        } else { field_command(next.field()) };
-        let pos = (0..GetMenuItemCount(self.order_menu)).find(|&p| GetMenuItemID(self.order_menu,p) == u32::from(id))? as usize;
-        (self.menu_command(self.order_menu,pos) == Some(id)).then_some((self.root,self.order_menu,pos))
+    pub(super) unsafe fn feed_key_target(&self, focus: Hwnd, key: super::FeedKey) -> Option<(Hwnd,isize,usize)> {
+        if focus != self.feed || !offered(focus) || self.source_menus == SourceMenus::Withdrawn
+            || GetActiveWindow() != self.root || GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED != 0 { return None; }
+        let (menu,id) = match key {
+            super::FeedKey::CheckMail if self.can_refresh(self.actions.busy()) && Self::has_feed(&self.app) =>
+                (self.mail,REFRESH),
+            super::FeedKey::Sort(action) if self.order_available() && self.order_fields.is_some() => {
+                let next = self.app.inbox_shortcut_sort(action)?;
+                let id = if next.field() == self.app.inbox_sort().field() {
+                    direction_commands(next.field())[usize::from(next.order() == DateOrder::EarliestFirst)]
+                } else { field_command(next.field()) };
+                (self.order_menu,id)
+            }
+            _ => return None,
+        };
+        let pos = (0..GetMenuItemCount(menu)).find(|&p| GetMenuItemID(menu,p) == u32::from(id))? as usize;
+        (self.menu_command(menu,pos) == Some(id)).then_some((self.root,menu,pos))
     }
 
     unsafe fn mail_status(&mut self) {
@@ -1697,7 +1704,7 @@ impl View {
         }
         // A newly admitted Maildir/replacement cannot inherit the prior account's
         // check or write key. A failed preference read never blocks mailbox recovery.
-        if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
+        if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::has_feed(&self.app) {
             let before = self.app.inbox_sort();
             let (key, error) = if change == crate::FeedChange::OtherMailbox {
                 Self::restore_inbox_prefs(&mut self.app, &self.labels, self.rows.borrow().appearance.show_correspondent_names)

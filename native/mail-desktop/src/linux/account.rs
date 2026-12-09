@@ -148,6 +148,14 @@ impl Controls {
     pub(super) fn choose(&self) -> Widget { self.choose.get() }
     pub(super) fn refresh(&self) -> Widget { self.refresh.get() }
 
+    /// Feed inputs may invoke the displayed Check mail command, never a Retry
+    /// that happens to share its toolbar position.
+    pub(super) unsafe fn check_mail_offered(&self) -> bool {
+        let refresh = self.refresh();
+        self.refresh_action.get() == RefreshAction::Sync && self.dialog.get().is_null()
+            && !self.busy.get() && gtk_widget_get_mapped(refresh) != 0 && gtk_widget_is_sensitive(refresh) != 0
+    }
+
     fn focused_command(&self, focus: Widget) -> Option<Command> {
         [Command::Choose, Command::Refresh].into_iter().find(|c| c.widget(self) == focus)
     }

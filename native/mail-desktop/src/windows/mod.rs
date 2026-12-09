@@ -193,7 +193,7 @@ pub fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), 
                         if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
                             continue;
                         }
-                        if dispatch_back(&slot, window, &msg) || dispatch_sort_key(&slot, &msg) || dispatch_reader_key(&slot, &msg) {
+                        if dispatch_back(&slot, window, &msg) || dispatch_feed_key(&slot, &msg) || dispatch_reader_key(&slot, &msg) {
                             continue;
                         }
                         if IsDialogMessageW(window, &mut msg) == 0 {
@@ -223,14 +223,20 @@ unsafe extern "system" {
     fn ImmReleaseContext(hwnd: Hwnd, context: isize) -> i32;
 }
 
-unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
+enum FeedKey { CheckMail, Sort(crate::reader_navigation::SortShortcut) }
+
+unsafe fn dispatch_feed_key(slot: &Slot, msg: &Msg) -> bool {
     use crate::reader_navigation::ReaderShortcut;
-    // Only translated lowercase shortcuts from the feed, not VK codes or IME result messages.
-    if msg.message != 0x0102 { return false; }
-    let Some(ReaderShortcut::Sort(action)) = u32::try_from(msg.w_param).ok().and_then(ReaderShortcut::letter) else { return false };
+    let key = match (msg.message,msg.w_param) {
+        (WM_KEYDOWN,0x74) => FeedKey::CheckMail, // desktop F5, never WM_CHAR 't' (same numeric value)
+        (0x0102,letter) => match u32::try_from(letter).ok().and_then(ReaderShortcut::letter) {
+            Some(ReaderShortcut::Sort(action)) => FeedKey::Sort(action), _ => return false,
+        },
+        _ => return false,
+    };
     if msg.l_param & (1 << 29) != 0 || slot.picking_source.get() || modified_key()
         || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
-    let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.feed_sort_target(msg.hwnd,action));
+    let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.feed_key_target(msg.hwnd,key));
     let Some((root,menu,pos)) = target else { return false };
     // An open input method owns its input, including commits that arrive as WM_CHAR.
     let context = ImmGetContext(msg.hwnd);
@@ -239,7 +245,7 @@ unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
         ImmReleaseContext(msg.hwnd, context);
         if open { return false; }
     }
-    // Eat auto-repeat in the list, without changing the order or moving its highlight again.
+    // Consume repeats on an offered command without starting another operation.
     if msg.l_param & (1 << 30) == 0 {
         SendMessageW(root,0x126,pos,menu);
     }

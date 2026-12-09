@@ -413,6 +413,7 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
         let data = ptr::from_mut(&mut *window).cast();
         connect(window.column, c"size-allocate", allocated as *const (), data);
         connect(window.feed, c"row-activated", message_chosen as *const (), data);
+        reader_back::connect(root, data);
         window.account.connect(data);
         window.async_reader.connect(data).unwrap();
         window.present(root);
@@ -491,6 +492,49 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
         assert_eq!(window.app.borrow().message_id, Some(901));
         assert_reader_text(&window, "Fixture body.");
         assert_eq!(fs::read(&profile).unwrap(), after_epoch);
+
+        // F5 is a live feed command, not a window accelerator. The menu and
+        // reader retain their input; a focused row uses the original Check
+        // mail button and source-bound reload without losing the reader.
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,uid)
+                 VALUES(903,1,'Key arrival',0,0,1000,'44')");
+        let key_page = fs::read(&profile).unwrap();
+        let count = || window.app.borrow().messages.len();
+        service_ui::open_settings_without_service(&window);
+        reader_back::emit_key(root, 0xffc2, 0);
+        assert_eq!(count(), 2);
+        gtk_toggle_button_set_active(window.settings, 0);
+        gtk_widget_grab_focus(window.reader);
+        reader_back::emit_key(root, 0xffc2, 0);
+        assert_eq!(count(), 2);
+        gtk_widget_grab_focus(retained);
+        unsafe extern "C" { fn gtk_window_present(window: Widget); }
+        gtk_window_present(root);
+        let deadline = Instant::now() + Duration::from_secs(3);
+        while gtk_widget_has_focus(retained) == 0 {
+            assert!(Instant::now() < deadline, "the feed didn't receive keyboard focus");
+            g_main_context_iteration(ptr::null_mut(), 0);
+        }
+        reader_back::emit_key(root, 0xffc2, 4); // Ctrl+F5
+        assert_eq!(count(), 2);
+        gtk_widget_set_sensitive(check, 0);
+        reader_back::emit_key_at(root, 0xffc2, 0, 5, true);
+        gtk_widget_set_sensitive(check, 1);
+        reader_back::emit_key_at(root, 0xffc2, 0, 6, true); // admitted again, but still held
+        assert_eq!(count(), 2);
+        reader_back::emit_key_at(root, 0xffc2, 0, 7, false);
+        reader_back::emit_key_at(root, 0xffc2, 0, 8, true);
+        assert_eq!(count(), 3);
+        let generation = window.app.borrow().reader_generation;
+        reader_back::emit_key_at(root, 0xffc2, 0, 10, false);
+        reader_back::emit_key_at(root, 0xffc2, 0, 10, true); // X11 repeat
+        assert_eq!(window.app.borrow().reader_generation, generation);
+        let retained = gtk_list_box_get_row_at_index(window.feed, 1);
+        assert_eq!(gtk_window_get_focus(root), retained);
+        assert_eq!(window.feed_row_id(gtk_list_box_get_selected_row(window.feed)), Some(901));
+        assert_eq!(window.app.borrow().message_id, Some(901));
+        assert_eq!(gtk_widget_get_accessible(window.account.refresh()), accessible);
+        assert_eq!(fs::read(&profile).unwrap(), key_page);
 
         // Row IDs alone don't identify an account. A stale click may report
         // the replacement but must not publish or sync the foreign account.

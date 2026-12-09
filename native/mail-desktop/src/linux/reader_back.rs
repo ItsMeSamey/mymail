@@ -3,6 +3,7 @@ use crate::reader_navigation::{ReaderShortcut, SortShortcut, Step};
 use super::{back_clicked, gtk::*, SinglePane, Window};
 
 unsafe extern "C" {
+    fn gtk_button_clicked(button: Widget);
     fn gtk_grab_get_current() -> Widget;
     fn gtk_widget_is_focus(widget: Widget) -> i32;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
@@ -21,7 +22,7 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
     for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
-    super::gtk::connect(root, c"key-release-event", release_sort as *const (), data);
+    super::gtk::connect(root, c"key-release-event", release_feed_key as *const (), data);
     super::gtk::connect(root, c"focus-out-event", leave_window as *const (), data);
     g_signal_connect_data(
         root, c"key-press-event".as_ptr(),
@@ -42,27 +43,49 @@ fn sort_latch(window: &Window, action: SortShortcut) -> &std::cell::Cell<KeyLatc
     &window.sort_keys[match action { SortShortcut::Cycle => 0, SortShortcut::Reverse => 1 }]
 }
 
-unsafe extern "C" fn release_sort(_: Widget, event: Widget, data: Widget) -> i32 {
+const F5: u32 = 0xffc2; // GDK_KEY_F5
+
+unsafe fn focused_feed(w: &Window) -> bool {
+    let row = gtk_container_get_focus_child(w.feed);
+    !w.publishing.get() && gtk_toggle_button_get_active(w.settings) == 0
+        && gtk_widget_get_mapped(w.feed) != 0 && gtk_widget_is_sensitive(w.feed) != 0
+        && (gtk_widget_has_focus(w.feed) != 0 || (!row.is_null() && gtk_widget_has_focus(row) != 0))
+}
+
+unsafe extern "C" fn release_feed_key(_: Widget, event: Widget, data: Widget) -> i32 {
     // Release belongs to the toplevel even if rebuilding feed rows moved focus.
     let mut key = 0;
     if gdk_event_get_keyval(event, &mut key) != 0 {
         let action = char::from_u32(gdk_keyval_to_unicode(key))
             .and_then(|c| ReaderShortcut::letter(u32::from(c.to_ascii_lowercase())));
-        if let Some(ReaderShortcut::Sort(action)) = action {
-            let latch = sort_latch(&*data.cast::<Window>(), action);
-            if matches!(latch.get(), KeyLatch::Held) { latch.set(KeyLatch::Released(gdk_event_get_time(event))); }
+        let w = &*data.cast::<Window>();
+        let latch = if key == F5 { Some(&w.check_key) }
+            else if let Some(ReaderShortcut::Sort(action)) = action { Some(sort_latch(w, action)) } else { None };
+        if let Some(latch) = latch.filter(|l| matches!(l.get(), KeyLatch::Held)) {
+            latch.set(KeyLatch::Released(gdk_event_get_time(event)));
         }
     }
     0
 }
 unsafe extern "C" fn leave_window(_: Widget, _: Widget, data: Widget) -> i32 {
-    for latch in &(*data.cast::<Window>()).sort_keys { latch.set(KeyLatch::Ready); }
+    let w = &*data.cast::<Window>();
+    for latch in w.sort_keys.iter().chain([&w.check_key]) { latch.set(KeyLatch::Ready); }
     0
 }
 
 unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
     let Some(key) = plain_key(event) else { return 0 };
     let window = &*data.cast::<Window>();
+    if key == F5 {
+        if widget != window.feed || !focused_feed(window) { return 0; }
+        // Record even a refused press: holding F5 through a busy/Retry
+        // transition is not fresh authority to check the next publication.
+        let (state, fresh) = window.check_key.get().press(gdk_event_get_time(event));
+        window.check_key.set(state);
+        if !window.account.check_mail_offered() || window.app.try_borrow_mut().is_err() { return 0; }
+        if fresh { gtk_button_clicked(window.account.refresh()); }
+        return 1;
+    }
     let arrow = matches!(key, 0xff51 | 0xff53);
     let shortcut = match key {
         0xff51 => ReaderShortcut::Move(Step::Previous),
@@ -76,8 +99,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
             ReaderShortcut::Sort(action) => {
                 // This is a feed command, not a toplevel accelerator. Do not
                 // dispatch from a retained focus child in an inactive window.
-                if gtk_toggle_button_get_active(window.settings) != 0 || gtk_widget_is_sensitive(widget) == 0
-                    || (gtk_widget_has_focus(widget) == 0 && (row.is_null() || gtk_widget_has_focus(row) == 0)) { return 0; }
+                if !focused_feed(window) { return 0; }
                 let Ok(app) = window.app.try_borrow_mut() else { return 0 };
                 let Some(next) = app.inbox_shortcut_sort(action) else { return 0 };
                 drop(app);
@@ -506,7 +528,6 @@ unsafe fn exercise_subject_pages(window: &Window, fixture: &crate::tests::Fixtur
     use crate::store::{DateOrder, SortField};
     use crate::catalog::StockLabel::{PreviousPage, NextPage};
     unsafe extern "C" {
-        fn gtk_button_clicked(button: Widget);
         fn atk_object_get_name(object: Widget) -> *const std::ffi::c_char;
     }
     let sort = window.app.borrow().inbox_sort().choose(SortField::Subject).with_order(DateOrder::EarliestFirst);
