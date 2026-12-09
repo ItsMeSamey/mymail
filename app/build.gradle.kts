@@ -281,17 +281,7 @@ kotlin {
 }
 
 val generatedFlags = layout.buildDirectory.dir("generated/featureflags")
-val featureFlagTools = configurations.create("featureFlagTools") { isCanBeConsumed = false }
-val flagGenerator = isolated.rootProject.projectDirectory.file("scripts/GenerateFeatureFlags.java").asFile
-val flagCatalog = isolated.rootProject.projectDirectory.file("config/featureflag/email_mobile_featureflag.catalog.json").asFile
-val flagSchema = isolated.rootProject.projectDirectory.file("config/featureflag/email_mobile_featureflag.schema.json").asFile
-val generateFeatureFlags = tasks.register<JavaExec>("generateFeatureFlags") {
-    inputs.files(flagGenerator, flagCatalog, flagSchema)
-    outputs.dir(generatedFlags)
-    classpath = featureFlagTools
-    mainClass.set(flagGenerator.absolutePath)
-    args(flagCatalog, flagSchema, generatedFlags.get().asFile)
-}
+apply(from = isolated.rootProject.projectDirectory.file("gradle/featureflags.gradle").asFile)
 
 val testCoverageEnabled = providers
     .gradleProperty("testCoverageEnabled")
@@ -612,8 +602,6 @@ apply(from = isolated.rootProject.projectDirectory.file("native/mail-renderer/pa
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-distribution-inputs.gradle").asFile)
 
 dependencies {
-    add(featureFlagTools.name, libs.networknt.jsonSchemaValidator)
-
     implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")
     implementation(libs.androidx.activity)
     implementation(libs.androidx.annotation)
@@ -732,9 +720,6 @@ android {
         }
     }
 }
-
-tasks.named("preBuild") { dependsOn(generateFeatureFlags) }
-tasks.matching { it.name.endsWith("UnitTestJavaRes") }.configureEach { dependsOn(generateFeatureFlags) }
 
 androidComponents {
     beforeVariants(selector().withBuildType("delivery")) { builder ->

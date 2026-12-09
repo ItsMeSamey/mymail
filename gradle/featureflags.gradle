@@ -1,0 +1,29 @@
+// The existing Android sourceSets still need the legacy enum and raw paths.
+def root = isolated.rootProject.projectDirectory
+def src = root.dir('scripts/featureflags')
+def config = root.dir('config/featureflag')
+def schema = config.file('email_mobile_featureflag.schema.json').asFile
+def catalog = config.file('email_mobile_featureflag.catalog.json').asFile
+def gen = layout.buildDirectory.dir('generated/featureflags')
+def hostOs = System.getProperty('os.name')
+def windows = hostOs.startsWith('Windows')
+def bin = layout.buildDirectory.file('intermediates/hostTools/featureflags' + (windows ? '.exe' : ''))
+def rustc = providers.environmentVariable('RUSTC').orElse('rustc')
+
+def compile = tasks.register('compileFeatureFlagTool', Exec) {
+    inputs.files(src.file('main.rs'), src.file('json.rs'), schema)
+    inputs.property('compiler', rustc)
+    inputs.property('hostOs', hostOs)
+    inputs.property('hostArch', System.getProperty('os.arch'))
+    outputs.file(bin)
+    doFirst { bin.get().asFile.parentFile.mkdirs() }
+    commandLine rustc.get(), '--edition=2021', '--crate-name', 'mail_feature_flags',
+        '-C', 'debuginfo=0', '-C', 'strip=debuginfo', src.file('main.rs').asFile, '-o', bin.get().asFile
+}
+def generate = tasks.register('generateFeatureFlags', Exec) {
+    dependsOn compile
+    inputs.files(bin, catalog, schema)
+    outputs.dir(gen)
+    commandLine bin.get().asFile, '--legacy-android', catalog, schema, gen.get().asFile
+}
+tasks.matching { it.name == 'preBuild' || it.name.endsWith('UnitTestJavaRes') }.configureEach { dependsOn generate }
