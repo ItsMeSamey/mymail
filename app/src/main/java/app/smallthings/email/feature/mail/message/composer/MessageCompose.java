@@ -63,19 +63,18 @@ import app.smallthings.email.legacy.activity.compose.MessageComposeInAppNotifica
 import app.smallthings.email.legacy.activity.listener.RecipientExpanderListener;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment;
-import app.smallthings.email.legacy.message.html.DisplayHtml;
+import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator;
 import app.smallthings.email.core.android.account.AccountDefaultsProvider;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.feature.account.AccountIdFactory;
-import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer;
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
 import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
 import app.smallthings.email.legacy.view.NativeMessageBodyView;
-import app.smallthings.email.legacy.view.WebViewConfigProvider;
+import app.smallthings.email.core.android.webkit.WebViewConfig;
 import kotlin.Unit;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId;
@@ -243,9 +242,8 @@ public class MessageCompose extends BaseActivity implements
     private final LegacyAccountManager accountManager = DI.get(LegacyAccountManager.class);
     private final GetDefaultAccountId getDefaultAccountId = DI.get(GetDefaultAccountId.class);
     private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
-    private final WebViewConfigProvider webViewConfigProvider = DI.get(WebViewConfigProvider.class);
-    private final DisplayHtml displayHtml = DI.get(DisplayHtml.class);
-    private final HtmlSignatureSanitizer htmlSignatureSanitizer = DI.get(HtmlSignatureSanitizer.class);
+    private final LegacyIdentitySignatureWebViewConfigurator signaturePreview =
+            DI.get(LegacyIdentitySignatureWebViewConfigurator.class);
 
     private final IntentDataMapper indentDataMapper = DI.get(IntentDataMapper.class);
 
@@ -622,7 +620,6 @@ public class MessageCompose extends BaseActivity implements
             upperSignature.setVisibility(View.GONE);
             upperSignaturePreview.setVisibility(View.GONE);
         }
-        signatureHtmlPreview.configure(webViewConfigProvider.current());
         updateSignature();
         signatureView.addTextChangedListener(signTextWatcher);
 
@@ -1536,9 +1533,9 @@ public class MessageCompose extends BaseActivity implements
             // raw HTML so signatureView.getText() continues to feed the outgoing message.
             if (identity.getSignatureIsHtml() && signature != null) {
                 signatureView.setVisibility(View.GONE);
-                final String sanitizedSignature = htmlSignatureSanitizer.sanitize(signature);
-                final String document = displayHtml.wrapMessageContent(sanitizedSignature);
-                signatureHtmlPreview.displaySignature(document);
+                final WebViewConfig appearance = signaturePreview.buildWebConfig();
+                signatureHtmlPreview.configure(appearance);
+                signatureHtmlPreview.displaySignature(signaturePreview.buildSignatureHtmlPreviewText(signature, appearance));
                 signatureHtmlPreview.setVisibility(View.VISIBLE);
             } else {
                 signatureHtmlPreview.setVisibility(View.GONE);
