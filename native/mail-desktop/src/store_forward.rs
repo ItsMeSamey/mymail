@@ -174,12 +174,14 @@ fn forward_id(value: &str) -> Option<String> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Latin1, Windows1252, Legacy(&'static encoding_rs::Encoding) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, Legacy(&'static encoding_rs::Encoding) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
             else if label.eq_ignore_ascii_case("utf-8") { Self::Utf8 }
-            else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
+            else if let Some(label) = ["utf-16", "utf-16be", "utf-16le"].into_iter().find(|s| label.eq_ignore_ascii_case(s)) {
+                Self::Utf16(label)
+            } else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
             // Only the audited canonical single-byte tables, not every Web charset alias.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
@@ -187,12 +189,14 @@ impl PlainCharset {
 }
 
 fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) -> Option<Cow<'a, str>> {
-    if !direct_encoding(encoding) || encoding_rs::Encoding::for_bom(bytes).is_some() { return None; }
-    // The reader displays bare CR as LF, whereas the stock unsent editor
-    // normalizes only CRLF. Do not forward a different body than the original.
-    if bytes.ends_with(b"\r") || bytes.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n') { return None; }
+    if !direct_encoding(encoding) { return None; }
+    if let Some((bom, _)) = encoding_rs::Encoding::for_bom(bytes) {
+        // Only the generic UTF-16 declaration consumes its endian mark in both readers.
+        if charset != PlainCharset::Utf16("utf-16") || bom == encoding_rs::UTF_8 { return None; }
+    }
     let ascii = bytes.is_ascii();
-    if !ascii && (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit")) { return None; }
+    if (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit"))
+        && (!ascii || matches!(charset, PlainCharset::Utf16(_))) { return None; }
     let text = match charset {
         PlainCharset::Ascii if !ascii => return None,
         PlainCharset::Utf8 | PlainCharset::Ascii => Cow::Borrowed(std::str::from_utf8(bytes).ok()?),
@@ -200,9 +204,12 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
         PlainCharset::Latin1 if bytes.iter().any(|b| (0x80..=0x9f).contains(b)) => return None,
         PlainCharset::Windows1252 | PlainCharset::Latin1 =>
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
+        PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
         PlainCharset::Legacy(enc) => crate::body_decode::strict_legacy_text(enc, bytes)?,
     };
-    if text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
+    // Test decoded characters, not the octets of a wide character. Stock only normalizes CRLF.
+    if text.starts_with('\u{feff}') || text.ends_with('\r') || text.as_bytes().windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n')
+        || text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
     Some(text)
 }
 
@@ -348,6 +355,7 @@ impl Store {
         let (declared, kind) = plain_format(&fields)?;
         if kind != part.kind { return None; }
         let charset_kind = PlainCharset::parse(charset)?;
+        if matches!(charset_kind, PlainCharset::Utf16(_)) && (declared.is_empty() || fields.encoding.is_none()) { return None; }
         if declared.is_empty() {
             if !decoded.is_ascii() { return None; }
         } else if PlainCharset::parse(&declared)? != charset_kind { return None; }
@@ -498,6 +506,25 @@ mod tests {
             let raw = format!("Content-Type: {media}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
             assert!(ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_none());
         }
+    }
+
+    #[test]
+    fn wide_plain_text_requires_an_exact_decoded_body_and_agreeing_byte_order() {
+        let wide = PlainCharset::parse("UTF-16").unwrap();
+        assert_eq!(lossless_plain(b"\xff\xfeA\0", wide, "binary").as_deref(), Some("A"));
+        assert_eq!(lossless_plain(b"\xfe\xff\0A", wide, "binary").as_deref(), Some("A"));
+        for (label, bytes, cte) in [
+            ("utf-16", b"\0A".as_slice(), "7bit"), ("utf-16", b"\0A", ""),
+            ("utf-16", b"\0A\0\r\0B", "8bit"), ("utf-16", b"\xd8\x00", "8bit"),
+            ("utf-16", b"\0", "8bit"), ("utf-16", b"\0A\0\0", "8bit"),
+            ("utf-16be", b"\xff\xfeA\0", "binary"), ("utf-16le", b"\xff\xfeA\0", "binary"),
+            ("utf-16", b"\xfe\xff\xfe\xff\0A", "binary"), ("utf-16", b"\xef\xbb\xbfA", "binary"),
+        ] {
+            assert!(lossless_plain(bytes, PlainCharset::parse(label).unwrap(), cte).is_none());
+        }
+        let original = b"Content-Type: text/plain; charset=utf-16\r\nContent-Transfer-Encoding: base64\r\n\r\n//5BAD7Y7d3lZQ==";
+        assert!(ForwardSource::imap(original, "A🧭日".as_bytes()).is_some());
+        assert!(ForwardSource::imap(original, "A�日".as_bytes()).is_none());
     }
 
     #[test]

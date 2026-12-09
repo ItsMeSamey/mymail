@@ -739,7 +739,7 @@ struct TransferLetter {
 const FLOWED_QP: &[u8] = b"Caf=C3=\r\n=A9=20\r\nau port.\r\n  indented\r\n> Old=20\r\n> line=20\r\n>> Deeper\r\nSigned=20\r\n--=20\r\nCapitaine";
 const FLOWED_DECODED: &str = "Café \r\nau port.\r\n  indented\r\n> Old \r\n> line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine";
 
-const TRANSFERS: [TransferLetter; 6] = [
+const TRANSFERS: [TransferLetter; 8] = [
     TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
         wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
         decoded: "Français à bord.\r\n-- \r\nÉquipage", flowed: None },
@@ -758,6 +758,12 @@ const TRANSFERS: [TransferLetter; 6] = [
     TransferLetter { subject: "Spaces deleted", charset: "utf-8", encoding: "quoted-printable",
         wire_body: FLOWED_QP, decoded: FLOWED_DECODED, flowed: Some((true,
             "Caféau port.\r\n indented\r\n> Oldline\r\n>> Deeper\r\nSigned\r\n-- \r\nCapitaine")) },
+    TransferLetter { subject: "Wide harbor", charset: "utf-16le", encoding: "base64",
+        wire_body: b"SABhAHIAYgBvAHIAIAA82ArfDQAKAA1UDQAKAA0BIABiAGUAYQBjAG8AbgA=",
+        decoded: "Harbor 🌊\r\n名\r\nč beacon", flowed: None },
+    TransferLetter { subject: "Wide sail", charset: "utf-16", encoding: "base64",
+        wire_body: b"gjkAIABhAHIAcgBpAHYAZQBzAA0ACgAtAC0AIAANAAoAQQB2AGUAcgB5",
+        decoded: "船 arrives\r\n-- \r\nAvery", flowed: None },
 ];
 
 impl TransferLetter {
@@ -787,8 +793,12 @@ impl TransferLetter {
     }
 
     fn original_octets(&self) -> usize {
-        // The two legacy fixture charsets each store one octet per scalar.
-        if self.charset == "utf-8" { self.decoded.len() } else { self.decoded.chars().count() }
+        match self.charset {
+            "utf-8" => self.decoded.len(),
+            "utf-16le" | "utf-16" => 2 * self.decoded.encode_utf16().count(), // no BOM in these samples
+            "windows-1252" | "iso-8859-1" => self.decoded.chars().count(),
+            _ => unreachable!(),
+        }
     }
 
     fn open_forward(&self, app: &mut App) -> ReaderVisit {
@@ -938,6 +948,9 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
         db.exec(c"INSERT INTO imap_dates(id,date_ms) SELECT id,0 FROM imap_messages").unwrap();
     }
     let mut app = App::open(&profile);
+    for letter in TRANSFERS.iter().filter(|letter| letter.charset.starts_with("utf-16")) {
+        letter.open_forward(&mut app);
+    }
     for letter in TRANSFERS.iter().filter(|letter| letter.flowed.is_some()) {
         let visit = letter.open_forward(&mut app);
         let late = read(&app, visit.key);
