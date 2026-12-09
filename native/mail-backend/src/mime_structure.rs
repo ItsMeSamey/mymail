@@ -66,6 +66,14 @@ fn append_from(field: &mut Option<String>, line: &[u8]) {
     }
 }
 
+/// Match MimeHeader.RawField.value followed by MimeUtility.unfold: trim the
+/// entire value once, then remove line endings, not the whitespace at a fold.
+pub fn unfolded_subject(field: &[u8]) -> Option<String> {
+    let text = core::str::from_utf8(field).ok()?.trim_matches(|c: char|
+        (c.is_whitespace() && c != '\u{85}') || matches!(c, '\u{1c}'..='\u{1f}'));
+    Some(if text.contains(['\r', '\n']) { text.replace(['\r', '\n'], "") } else { text.to_owned() })
+}
+
 /// Consume one terminated physical header line within the caller's shared byte budget.
 pub fn header_line<'a>(rest: &mut &'a [u8], budget: &mut usize) -> Option<&'a [u8]> {
     let end = rest.iter().take(*budget).position(|&b| b == b'\n')?;
@@ -85,16 +93,22 @@ pub fn part_headers(raw: &[u8], need_id: bool) -> Option<(Fields, &[u8])> {
 fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[u8])> {
     let mut f = Fields::default();
     let mut value: Option<&mut String> = None;
+    let mut subject: Option<core::ops::Range<usize>> = None;
+    let mut continuing_subject = false;
     let (mut seen_from, mut continuing_from) = (false, false);
     let mut rest = raw;
     let mut budget = MAX_HEADERS;
     loop {
+        let start = raw.len() - rest.len();
         let line = header_line(&mut rest, &mut budget)?;
         if line.is_empty() {
+            if let Some(span) = subject { f.subject = Some(unfolded_subject(&raw[span])?); }
             return Some((f, rest));
         }
         if matches!(line.first(), Some(b' ' | b'\t')) {
-            if continuing_from {
+            if continuing_subject {
+                subject.as_mut()?.end = start + line.len();
+            } else if continuing_from {
                 append_from(&mut f.sender, line);
             } else if let Some(field) = value.as_deref_mut() {
                 field.push(' ');
@@ -105,6 +119,11 @@ fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[
         let colon = line.iter().position(|&v| v == b':')?;
         let name = &line[..colon];
         value = None;
+        continuing_subject = envelope && name.eq_ignore_ascii_case(b"Subject");
+        if continuing_subject {
+            if subject.replace(start + colon + 1..start + line.len()).is_some() { return None; }
+            continue;
+        }
         continuing_from = envelope && name.eq_ignore_ascii_case(b"From");
         if continuing_from {
             f.sender = (!seen_from).then(String::new);
@@ -112,9 +131,7 @@ fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[
             append_from(&mut f.sender, &line[colon + 1..]);
             continue;
         }
-        let field = if envelope && name.eq_ignore_ascii_case(b"Subject") {
-            &mut f.subject
-        } else if name.eq_ignore_ascii_case(b"Content-Type") {
+        let field = if name.eq_ignore_ascii_case(b"Content-Type") {
             &mut f.media
         } else if name.eq_ignore_ascii_case(b"Content-Disposition") {
             &mut f.disposition
@@ -143,6 +160,19 @@ fn read_headers(raw: &[u8], envelope: bool, need_id: bool) -> Option<(Fields, &[
 mod tests {
     use super::*;
     use alloc::vec;
+
+    #[test]
+    fn subject_trims_once_while_mime_parameters_keep_their_own_folding_rules() {
+        let raw = b"From: Writer <w@example.invalid>\r\nSubject: \r\n \t A  \r\n \tB  \r\nContent-Type: text/plain;\r\n \tcharset=utf-8\r\n\r\nBody";
+        let parsed = Root::prefix(raw).unwrap();
+        assert_eq!(parsed.fields.subject.as_deref(), Some("A   \tB"));
+        assert_eq!(parsed.fields.sender.as_deref(), Some("Writer <w@example.invalid>"));
+        assert_eq!(parsed.fields.media.as_deref(), Some("text/plain; charset=utf-8"));
+        assert_eq!(parsed.body, b"Body");
+        assert!(Root::prefix(b"Subject:\r\n blank\r\nsUbJeCt: second\r\n\r\n").is_none());
+        assert_eq!(unfolded_subject("\u{1c}\u{a0}inner\u{a0}\u{1f}".as_bytes()).as_deref(), Some("inner"));
+        assert_eq!(unfolded_subject("\u{85}inner\u{85}".as_bytes()).as_deref(), Some("\u{85}inner\u{85}"));
+    }
 
     #[test]
     fn complete_and_prefix_share_envelope_policy_but_only_complete_classifies() {

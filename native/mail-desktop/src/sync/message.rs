@@ -218,7 +218,10 @@ fn recover_subject_words(raw: &str) -> String {
     output
 }
 
-fn subject(raw: String) -> String {
+fn subject(mut raw: String) -> String {
+    // Keep folded words separated in a single-line list. Decoded controls
+    // still go through the display filter; only literal header tabs are WSP.
+    if raw.contains('\t') { raw = raw.replace('\t', " "); }
     const MAX_CHARS: usize = 1024;
     // The byte bound implies the character bound. Keep the unfolded buffer
     // when neither decoding nor control filtering can change it.

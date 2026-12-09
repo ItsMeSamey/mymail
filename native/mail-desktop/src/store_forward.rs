@@ -133,7 +133,7 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
             if subject.is_some() || field.len() > mail_backend::mime_structure::MAX_FROM { return None; }
             // RawField trims the complete value; MimeUtility.unfold then deletes
             // CR/LF only. WSP on either side of an interior fold is meaningful.
-            let value = std::str::from_utf8(field).ok()?.trim().replace(['\r','\n'], "");
+            let value = mail_backend::mime_structure::unfolded_subject(field)?;
             subject = Some(crate::sync::forward_subject(value)?);
         }
         if let Some(i) = [b"From".as_slice(), b"To", b"Cc"].iter()

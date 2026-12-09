@@ -35,6 +35,17 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
+fn complete_prefix_and_maildir_keep_spaces_from_the_original_folded_subject() {
+    let raw = b"Subject:  first   \r\n  second\r\n\tthird  \r\nFrom: writer@example.invalid\r\n\r\nBody";
+    let (maildir, _) = super::parse_maildir(raw);
+    for message in [maildir, super::parse_complete(raw), parse(raw)] {
+        assert_eq!(message.subject, "first     second third");
+        assert_eq!(message.text.as_deref(), Some("Body"));
+    }
+    assert_eq!(super::direct_reply(raw, true).as_deref(), Some("writer@example.invalid"));
+}
+
+#[test]
 fn inbox_titles_join_split_utf8_without_changing_the_reply_route() {
     for (subject, want) in [
         ("=?UTF-8?B?4g==?= =?utf-8?B?gqw=?=", "€"),
@@ -185,7 +196,7 @@ fn subject_reuses_short_plain_text_but_still_filters_and_limits_display() {
     let display = super::subject(raw);
     assert_eq!(display, "Réunion  demain");
     assert_eq!(display.as_ptr(), storage);
-    assert_eq!(super::subject("a\tb\u{0085}c".into()), "abc");
+    assert_eq!(super::subject("a\tb\u{0085}c".into()), "a bc");
     assert_eq!(super::subject("💌".repeat(1025)), "💌".repeat(1024));
 }
 
