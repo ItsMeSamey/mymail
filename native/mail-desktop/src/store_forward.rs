@@ -174,14 +174,15 @@ fn forward_id(value: &str) -> Option<String> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Latin1, Windows1252 }
+enum PlainCharset { Ascii, Utf8, Latin1, Windows1252, Legacy(&'static encoding_rs::Encoding) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
             else if label.eq_ignore_ascii_case("utf-8") { Self::Utf8 }
             else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
-            else { return None })
+            // Only the audited canonical single-byte tables, not every Web charset alias.
+            else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
 }
 
@@ -195,11 +196,11 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
     let text = match charset {
         PlainCharset::Ascii if !ascii => return None,
         PlainCharset::Utf8 | PlainCharset::Ascii => Cow::Borrowed(std::str::from_utf8(bytes).ok()?),
-        // Android decodes Latin-1 literally; the desktop reader's WHATWG
-        // alias maps C1 to CP1252 punctuation. Never forward a disagreement.
+        // C1 bytes are controls in Latin-1, even if the Web table displays punctuation.
         PlainCharset::Latin1 if bytes.iter().any(|b| (0x80..=0x9f).contains(b)) => return None,
         PlainCharset::Windows1252 | PlainCharset::Latin1 =>
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
+        PlainCharset::Legacy(enc) => crate::body_decode::strict_legacy_text(enc, bytes)?,
     };
     if text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
     Some(text)
@@ -506,6 +507,21 @@ mod tests {
             ("CP1252", "caf=E9", "café"),
             ("ISO-8859-1", "Cr=E8me", "Crème"),
             ("latin1", "=A3", "£"),
+            ("ISO-8859-2", "=F8", "ř"),
+            ("ISO-8859-3", "=A1al=20Maltija", "Ħal Maltija"),
+            ("ISO-8859-4", "V=BAstule", "Vēstule"),
+            ("ISO-8859-5", "=BF=D8=E1=EC=DC=DE", "Письмо"),
+            ("ISO-8859-6", "=C8=D1=EA=CF", "بريد"),
+            ("ISO-8859-7", "=C3=F1=DC=EC=EC=E1", "Γράμμα"),
+            ("ISO-8859-8", "=E3=E5=E0=F8", "דואר"),
+            ("ISO-8859-9", "=DDleti", "İleti"),
+            ("ISO-8859-10", "=AF", "Ŋ"),
+            ("ISO-8859-13", "=DEinut=EB", "Žinutė"),
+            ("ISO-8859-14", "=A1", "Ḃ"),
+            ("ISO-8859-15", "=A4", "€"),
+            ("KOI8-U", "=AE=BE", "╝╬"),
+            ("windows-1256", "=D1=D3=C7=E1=C9=20=81=D3=CA", "رسالة پست"),
+            ("macintosh", "R=8Esum=8E=20=81ngstr=9Am", "Résumé Ångström"),
         ] {
             let raw = format!("Content-Type: text/plain; charset=\"{label}\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n{encoded}");
             assert!(ForwardSource::imap(raw.as_bytes(),selected.as_bytes()).is_some());
@@ -513,6 +529,10 @@ mod tests {
             assert!(ForwardSource::imap(raw.as_bytes(),encoded.as_bytes()).is_none());
             assert!(ForwardSource::imap(raw.as_bytes(),"wrong preview".as_bytes()).is_none());
         }
+        for (label, bytes) in [("ISO-8859-3", b"\xa5"), ("ISO-8859-9", b"\x80")] {
+            assert!(lossless_plain(bytes, PlainCharset::parse(label).unwrap(), "8bit").is_none());
+        }
+        assert!(PlainCharset::parse("x-mac-roman").is_none());
         for byte in 0x80..=0x9f {
             assert!(lossless_plain(&[byte], PlainCharset::Latin1, "8bit").is_none());
             let printable = !matches!(byte, 0x81|0x8d|0x8f|0x90|0x9d);

@@ -122,6 +122,45 @@ fn stored_plain_format_reaches_the_unsent_forward_without_changing_the_original(
 }
 
 #[test]
+fn legacy_single_byte_forward_keeps_the_exact_selected_text_and_requires_matching_metadata() {
+    for (declared, stored, wire, expected, eligible) in [
+        ("windows-1256", "WINDOWS-1256", b"\xd1\xd3\xc7\xe1\xc9 \x81\xd3\xca".as_slice(), "رسالة پست", true),
+        ("macintosh", "macintosh", b"R\x8esum\x8e", "Résumé", true),
+        ("KOI8-U", "koi8-u", b"\xae\xbe", "╝╬", true),
+        // Even if this byte displays identically in both tables, the source
+        // and the selected reader must agree about the declared encoding.
+        ("ISO-8859-15", "ISO-8859-2", b"A", "A", false),
+    ] {
+        let f = complete_message();
+        let path = f.path();
+        {
+            let db = crate::sync::sqlite::Db::open(&path).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),
+                'charset=UTF-8',?1||char(13,10)||'Content-Transfer-Encoding: 8bit') AS BLOB),
+                charset=?2,data=?3,decoded_body_size=length(?3) WHERE id=20").unwrap();
+            q.bind_text(1, &format!("charset={declared}")).unwrap();
+            q.bind_text(2, stored).unwrap();
+            q.bind_blob(3, wire).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let before = fs::read(&path).unwrap();
+        let mut app = App::open(&path);
+        let request = app.begin_reader(MESSAGE).unwrap();
+        let result = read(&app, request);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.body_text(), expected, "{declared}");
+        let draft = app.drawn_forward_visit().and_then(|v| app.forward_draft(&v, &[], format_date));
+        assert_eq!(draft.is_some(), eligible);
+        if let Some(draft) = draft {
+            let fields = draft.fields();
+            assert!(fields.body.ends_with(&format!("\n\n{expected}")));
+            assert!(draft.key().is_none() && fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty());
+        }
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
 fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambiguous() {
     for (authorship, expected) in [
         ("Sender: Dispatch Desk <dispatch@example.invalid>", Some("Dispatch Desk <dispatch@example.invalid>")),
