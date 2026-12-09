@@ -2,7 +2,7 @@
 //! the accepted reader snapshot, not the current position of a toolbar button.
 use crate::{App, draft::{DraftFields, DraftSession}, reader_load::ReadRequest,
     reader_navigation::ReaderVisit, store::ForwardSource};
-use mail_backend::draft::{forward_subject, ReplyTarget};
+use mail_backend::draft::forward_subject;
 
 pub(crate) enum ForwardState {
     Unavailable,
@@ -31,15 +31,10 @@ impl App {
             Some(ms) => Some(date(ms).filter(|s| !s.is_empty() && super::header::single_line(s))?),
             None => None,
         };
-        let thread = match &source.message_id {
-            // References is just the original Message-ID, never its prior chain.
-            Some(id) => Some(ReplyTarget::from_stored(id.clone(), Some(String::new()))?),
-            None => None,
-        };
         let fields = DraftFields {
             subject: forward_subject(headers.subject.as_deref()),
             body: super::header::format(headers, self.body_text(), catalogs, sent.as_deref()),
-            in_reply_to: thread,
+            in_reply_to: source.thread.clone(),
             ..DraftFields::default()
         };
         current().then(|| DraftSession::forward(fields))

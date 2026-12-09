@@ -1,6 +1,7 @@
 //! Forward evidence is paired with the successful plain reader document, under
 //! the same physical message/root snapshot. The body is never read a second time.
 use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderKind, ReaderPart, Store};
+use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::borrow::Cow;
 use crate::body_decode::LegacyCharset;
 use crate::reader_envelope::{CompactRecipients, Envelope};
@@ -8,7 +9,7 @@ use crate::sync::{disclose_envelope, HeaderBlock};
 
 pub(crate) struct ForwardSource {
     pub(crate) headers: QuoteHeaders,
-    pub(crate) message_id: Option<String>,
+    pub(crate) thread: Option<ReplyTarget>,
 }
 
 #[derive(Default)]
@@ -25,7 +26,7 @@ enum HeaderSource<'a> { Account(Option<&'a str>), Wire, Retained }
 
 struct Original {
     envelope: Envelope,
-    id: Option<String>,
+    thread: Option<ReplyTarget>,
     sent_ms: Option<i64>,
     subject: Option<String>,
 }
@@ -108,7 +109,7 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
             let value = std::str::from_utf8(field.trim_ascii()).ok()?;
             if value.len() > 4096 { return None; }
             let id = forward_id(value)?;
-            if matches!(source, HeaderSource::Account(expected) if expected != Some(id.as_str())) { return None; }
+            if matches!(source, HeaderSource::Account(expected) if expected != Some(id.message_id())) { return None; }
             message_id = Some(id);
         } else if !matches!(source, HeaderSource::Account(_)) && name.eq_ignore_ascii_case(b"Date") {
             if sent_ms.is_some() { return None; }
@@ -164,13 +165,13 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
         if person.address.is_empty() || [&person.address, &person.name].iter().any(|s|
             s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))) { return None; }
     }
-    Some(Original { envelope, id: message_id, sent_ms, subject })
+    Some(Original { envelope, thread: message_id, sent_ms, subject })
 }
 
-fn forward_id(value: &str) -> Option<String> {
-    use mail_backend::draft::{ReplyId, ReplyTarget};
-    let target = ReplyTarget::direct(ReplyId::from_message_id(value)?, "");
-    (target.references()?.as_ref() == target.message_id()).then(|| target.message_id().to_owned())
+fn forward_id(value: &str) -> Option<ReplyTarget> {
+    // Forward references the original, never its ancestors. The optional
+    // References header has a tighter limit than the original identifier.
+    Some(ReplyTarget::direct(ReplyId::from_message_id(value)?, ""))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -269,7 +270,7 @@ impl ForwardSource {
 
     fn from_original(original: Original) -> Self {
         let [from, _, _, to, cc, _] = original.envelope.groups;
-        Self { headers: QuoteHeaders { from_to_cc: [from,to,cc], sent_ms: original.sent_ms, subject: original.subject }, message_id: original.id }
+        Self { headers: QuoteHeaders { from_to_cc: [from,to,cc], sent_ms: original.sent_ms, subject: original.subject }, thread: original.thread }
     }
 }
 
@@ -363,7 +364,10 @@ impl Store {
         if declared.is_empty() {
             if !decoded.is_ascii() { return None; }
         } else if PlainCharset::parse(&declared)? != charset_kind { return None; }
-        let original = original_headers(raw, &fields, encoding, HeaderSource::Account(message_id.as_deref()), missing, None)?;
+        let original = original_headers(raw, &fields, encoding, HeaderSource::Account(message_id.as_ref().map(ReplyTarget::message_id)), missing, None)?;
+        // Do not newly admit a long index-only ID: the complete original
+        // field must corroborate it when References cannot carry it.
+        if original.thread.is_none() && message_id.as_ref().is_some_and(|id| id.ancestors().is_none()) { return None; }
         let [from, _, _, to, cc, _] = original.envelope.groups;
         let mut from_to_cc = [from,to,cc];
         for (group, source) in from_to_cc.iter_mut().zip(packed) {
@@ -395,7 +399,7 @@ impl Store {
             if let Cow::Owned(plain) = decoded { part.bytes = plain; }
             part.encoding.clear();
         }
-        Some(ForwardSource { headers: QuoteHeaders { from_to_cc, sent_ms, subject }, message_id })
+        Some(ForwardSource { headers: QuoteHeaders { from_to_cc, sent_ms, subject }, thread: message_id })
     }
 }
 
@@ -444,7 +448,7 @@ mod tests {
         ] {
             let source = ForwardSource::imap(raw,b"Body").unwrap();
             assert_eq!(source.headers.subject.as_deref(),subject);
-            assert!(source.headers.sent_ms.is_none() && source.message_id.is_none());
+            assert!(source.headers.sent_ms.is_none() && source.thread.is_none());
         }
         let subject = ForwardSource::imap(b"Subject: Hello =?UTF-8?Q?caf=C3?=  \r\n   =?UTF-8?Q?=A9?=  end\r\n\r\nBody", b"Body").unwrap().headers.subject;
         assert_eq!(subject.as_deref(),Some("Hello café  end"));
@@ -583,7 +587,7 @@ mod tests {
         let store = Store::open(&f.path()).unwrap();
         let read = || store.read_body_with_metadata(1,10,|| Ok(()),crate::reader::project).unwrap();
         let forward = read().1.forward.unwrap();
-        assert_eq!(forward.message_id.as_deref(), Some("<own@example.invalid>"));
+        assert_eq!(forward.thread.as_ref().map(ReplyTarget::message_id), Some("<own@example.invalid>"));
         assert_eq!(forward.headers.from_to_cc.map(|v| v.len()), [1,1,0]);
         assert_eq!(forward.headers.sent_ms, Some(1700000000));
         for sql in [
@@ -596,7 +600,7 @@ mod tests {
             assert!(read().1.forward.is_none());
         }
         f.exec(c"UPDATE messages SET message_id=NULL");
-        assert!(read().1.forward.unwrap().message_id.is_none());
+        assert!(read().1.forward.unwrap().thread.is_none());
         f.exec(c"UPDATE messages SET message_id='<own@example.invalid>'");
         for sql in [
             c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; format=unknown'||char(13,10) AS BLOB)",

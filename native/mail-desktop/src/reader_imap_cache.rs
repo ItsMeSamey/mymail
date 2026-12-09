@@ -231,7 +231,7 @@ Replacement.' AS BLOB),1,0);
         let (body, metadata) = read(11).unwrap();
         assert_eq!(body.text,"Text\n-- \nSigned by Author");
         let source = metadata.forward.unwrap();
-        assert_eq!(source.message_id.as_deref(),Some("<own@example.invalid>"));
+        assert_eq!(source.thread.as_ref().map(|target| target.message_id()),Some("<own@example.invalid>"));
         assert_eq!(source.headers.subject.as_deref(),Some("Café"));
         assert_eq!(source.headers.sent_ms,Some(0));
         assert_eq!(source.headers.from_to_cc.map(|group| group.len()),[1,0,1]);

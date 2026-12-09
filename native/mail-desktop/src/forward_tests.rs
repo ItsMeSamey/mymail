@@ -208,6 +208,41 @@ fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambig
 }
 
 #[test]
+fn forward_preserves_the_verified_parent_when_it_cannot_fit_in_references() {
+    for (length, mismatch, admitted) in [(985, false, true), (986, false, true),
+        (4096, false, true), (986, true, false), (4097, false, false)] {
+        let fixture = complete_message();
+        let profile = fixture.path();
+        let parent = format!("<{}@x>", "a".repeat(length - 4));
+        {
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE messages SET message_id=?1 WHERE id=10").unwrap();
+            q.bind_text(1, &parent).unwrap();
+            assert!(!q.row().unwrap());
+            let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),
+                '<original@example.invalid>',?1) AS BLOB) WHERE id=20").unwrap();
+            q.bind_text(1, if mismatch { "<different@x>" } else { &parent }).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let mut app = App::open(&profile);
+        let key = app.begin_reader(MESSAGE).unwrap();
+        let result = read(&app, key);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.body_text(), BODY);
+        let visit = app.drawn_forward_visit();
+        assert_eq!(visit.is_some(), admitted);
+        if let Some(visit) = visit {
+            let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+            let fields = draft.fields();
+            assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty());
+            let target = fields.in_reply_to.as_ref().unwrap();
+            assert_eq!(target.message_id(), parent);
+            assert_eq!(target.references().as_deref(), (length <= 985).then_some(parent.as_str()));
+        }
+    }
+}
+
+#[test]
 fn forwarded_header_quotes_group_members_but_never_the_group_or_blind_recipient() {
     for (to, cc, quoted) in [
         ("Empty:;", "Undisclosed:;", Some("")),
