@@ -124,7 +124,7 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
             .position(|role| name.eq_ignore_ascii_case(role)).filter(|&i| missing[i]) {
             if seen & (1 << i) != 0 { return None; }
             seen |= 1 << i;
-            if field.contains(&b';') { return None; }
+            if i == 0 && field.contains(&b';') { return None; }
             if i == 0 && field.trim_ascii().is_empty() { empty_from = true; }
             else { fallback_headers.extend_from_slice(&raw[start..offset]); }
         }
@@ -157,13 +157,12 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
     if !disclose_envelope(HeaderBlock::StoredFields(&fallback_headers), groups, 128, &mut envelope) || envelope.incomplete {
         return None;
     }
-    if use_sender && envelope.groups[0].len() != 1 { return None; }
-    for (bit, group) in [&envelope.groups[0], &envelope.groups[3], &envelope.groups[4]].into_iter().enumerate() {
-        if seen & (1 << bit) != 0 && group.is_empty() { return None; }
-        for person in group {
-            if person.address.is_empty() || [&person.address, &person.name].iter().any(|s|
-                s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))) { return None; }
-        }
+    if (use_sender && envelope.groups[0].len() != 1) || (seen & 1 != 0 && envelope.groups[0].is_empty()) { return None; }
+    // A parsed To/Cc address-list can legitimately contain only empty groups.
+    // Mail omits that quote line; disclose_envelope already rejected invalid lists.
+    for person in [&envelope.groups[0], &envelope.groups[3], &envelope.groups[4]].into_iter().flatten() {
+        if person.address.is_empty() || [&person.address, &person.name].iter().any(|s|
+            s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))) { return None; }
     }
     Some(Original { envelope, id: message_id, sent_ms, subject })
 }

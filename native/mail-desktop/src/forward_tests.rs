@@ -208,6 +208,41 @@ fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambig
 }
 
 #[test]
+fn forwarded_header_quotes_group_members_but_never_the_group_or_blind_recipient() {
+    for (to, cc, quoted) in [
+        ("Empty:;", "Undisclosed:;", Some("")),
+        ("Desk: a@example.invalid, b@example.invalid;, a@example.invalid", "Empty:;",
+            Some("To: a@example.invalid, b@example.invalid, a@example.invalid\n")),
+        ("Undisclosed:;", "Desk: b@example.invalid;", Some("Cc: b@example.invalid\n")),
+        ("Desk: a@example.invalid;", "Broken: valid@example.invalid, unfinished <;", None),
+        ("a@example.invalid; b@example.invalid", "Empty:;", None),
+    ] {
+        let fixture = complete_message();
+        let profile = fixture.path();
+        {
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(replace(CAST(header AS TEXT),
+                'To: Old recipient <old@example.invalid>',?1),'Cc: copied@example.invalid',?2) AS BLOB) WHERE id=20").unwrap();
+            q.bind_text(1, &format!("To: {to}")).unwrap();
+            q.bind_text(2, &format!("Cc: {cc}")).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let mut app = App::open(&profile);
+        let request = app.begin_reader(MESSAGE).unwrap();
+        let result = read(&app, request);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.body_text(), BODY);
+        let offer = app.drawn_forward_visit();
+        let Some(lines) = quoted else { assert!(offer.is_none(), "{to} / {cc}"); continue };
+        let draft = app.forward_draft(&offer.unwrap(), &[], format_date).unwrap();
+        let fields = draft.fields();
+        assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty());
+        assert_eq!(fields.body, format!("\n-------- Original Message --------\nFrom: Writer <writer@example.invalid>\n\
+            Sent: fixture date\n{lines}Subject: Fixture subject\n\n{BODY}"));
+    }
+}
+
+#[test]
 fn identical_keys_in_different_physical_files_cannot_share_forward_authority() {
     let first = complete_message();
     let second = complete_message();
