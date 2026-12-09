@@ -13,8 +13,8 @@ import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultGlobalC
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultPlainTextMessagePreElementCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultSignatureCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.LegacyGlobalCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.impl.ui.MailPart
 import app.smallthings.email.feature.mail.message.reader.impl.ui.MessageReaderViewModel
+import app.smallthings.email.legacy.mail.Part
 import org.koin.core.module.dsl.viewModel
 import org.koin.dsl.module
 import org.koin.core.module.Module
@@ -45,7 +45,7 @@ val featureMessageReaderModule = module {
 
     includes(platformMessageReaderModule())
 
-    viewModel<MessageReaderViewContract.ViewModel<MailPart>> {
+    viewModel<MessageReaderViewContract.ViewModel<Part>> {
         MessageReaderViewModel(attachmentViewInfoMapper = get())
     }
 }

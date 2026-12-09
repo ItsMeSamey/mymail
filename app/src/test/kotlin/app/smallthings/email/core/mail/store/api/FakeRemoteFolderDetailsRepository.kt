@@ -2,6 +2,7 @@ package app.smallthings.email.compat.legacy.mailstore
 
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.api.RemoteFolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderDetailsRepository
 

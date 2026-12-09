@@ -1,8 +1,8 @@
 package app.smallthings.email.legacy.preferences
 
-import app.smallthings.email.compat.legacy.mailstore.RemoteFolderDetails
 import net.thunderbird.components.core.outcome.fold
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.feature.mail.folder.api.RemoteFolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.repository.RemoteFolderDetailsRepository
 
 class FolderSettingsProvider(private val remoteFolderDetailsRepository: RemoteFolderDetailsRepository) {

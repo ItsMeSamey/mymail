@@ -6,7 +6,6 @@ import app.smallthings.email.compat.legacy.mailstore.FakeRemoteFolderDetailsRepo
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingsChangedListener
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
-import app.smallthings.email.compat.legacy.mailstore.RemoteFolderDetails
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.isEqualTo
@@ -22,6 +21,7 @@ import net.thunderbird.components.core.logging.testing.TestLogger
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import app.smallthings.email.feature.mail.folder.api.RemoteFolderDetails
 import app.smallthings.email.feature.mail.folder.api.data.FolderError
 import org.mockito.kotlin.argumentCaptor
 import org.mockito.kotlin.mock

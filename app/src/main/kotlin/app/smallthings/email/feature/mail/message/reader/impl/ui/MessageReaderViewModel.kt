@@ -4,12 +4,13 @@ import kotlinx.collections.immutable.toPersistentList
 import app.smallthings.email.feature.mail.message.reader.api.domain.MessageReaderAction
 import app.smallthings.email.feature.mail.message.reader.api.domain.mapper.AttachmentViewInfoMapper
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
+import app.smallthings.email.legacy.mail.Part
 
 class MessageReaderViewModel(
-    private val attachmentViewInfoMapper: AttachmentViewInfoMapper<MailPart>,
-    initialState: MessageReaderViewContract.State<MailPart> = MessageReaderViewContract.State(),
-) : MessageReaderViewContract.ViewModel<MailPart>(state = initialState) {
-    override fun event(event: MessageReaderViewContract.Event<MailPart>) {
+    private val attachmentViewInfoMapper: AttachmentViewInfoMapper<Part>,
+    initialState: MessageReaderViewContract.State<Part> = MessageReaderViewContract.State(),
+) : MessageReaderViewContract.ViewModel<Part>(state = initialState) {
+    override fun event(event: MessageReaderViewContract.Event<Part>) {
         when (event) {
             is MessageReaderViewContract.Event.UpdateAttachments -> updateAttachments(event)
             is MessageReaderViewContract.Event.RefreshAttachment -> refreshAttachment(event)
@@ -38,7 +39,7 @@ class MessageReaderViewModel(
         }
     }
 
-    private fun refreshAttachment(event: MessageReaderViewContract.Event.RefreshAttachment<MailPart>) {
+    private fun refreshAttachment(event: MessageReaderViewContract.Event.RefreshAttachment<Part>) {
         val attachment = event.attachment
         if (!attachment.isContentAvailable) return
         updateState { state ->
@@ -53,7 +54,7 @@ class MessageReaderViewModel(
         }
     }
 
-    private fun updateAttachments(event: MessageReaderViewContract.Event.UpdateAttachments<MailPart>) {
+    private fun updateAttachments(event: MessageReaderViewContract.Event.UpdateAttachments<Part>) {
         val attachments = event.nonInlineAttachments + event.extraNonInlineAttachments
         updateState { state ->
             state.copy(
