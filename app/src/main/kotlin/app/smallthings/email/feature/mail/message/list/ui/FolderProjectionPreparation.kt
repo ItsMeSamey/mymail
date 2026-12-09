@@ -173,7 +173,7 @@ internal class FolderProjectionPreparation(
                 row.isInOutbox || row.folderId == row.account.draftsFolderId || row.account.isOpenPgpProviderConfigured()) null
             else Candidate(row.messageReference, row.databaseId, row.account, row.internalDate, choices.usesOriginal(row.messageReference))
         }
-        val appearance = Style(list.context.nativeReaderPalette(), settings.createForMessageView(),
+        val appearance = Style(list.context.nativeReaderPalette(), settings.current(),
             ReaderHtmlCache.shared.currentProjectionEpoch())
         val changed = plan != candidates || style != appearance
         val version = publication

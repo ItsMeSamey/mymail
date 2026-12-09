@@ -17,7 +17,7 @@ fun initializeReaderImageStore(application: Application) {
 
 val viewModule = module {
     single { ReaderImageStore(context = get(), settings = { get() }) }
-    single { WebViewConfigProvider(themeManager = get(), generalSettingsManager = get()) }
+    single { WebViewConfigProvider(themeManager = get(), visualSettings = get()) }
     factory {
         @OptIn(ExperimentalTime::class)
         RelativeDateTimeFormatter(context = get(), clock = get())

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.LegacyAccount
@@ -54,7 +55,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
             val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
                 HtmlSettings(useDarkMode = false), ShowPictures.NEVER, false)
             val configProvider = mock<WebViewConfigProvider>()
-            whenever(configProvider.createForMessageView()).thenReturn(config)
+            whenever(configProvider.current()).thenReturn(config)
             pool.warm()
             val press = PressedReaderDocument(pool, row, generation)
             try {
@@ -180,7 +181,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
         val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
             HtmlSettings(useDarkMode = false), ShowPictures.NEVER, false)
         val configProvider = mock<WebViewConfigProvider>()
-        whenever(configProvider.createForMessageView()).thenReturn(config)
+        whenever(configProvider.current()).thenReturn(config)
         val message = mock<LocalMessage>()
         val folder = mock<LocalFolder>()
         whenever(folder.databaseId).thenReturn(5)

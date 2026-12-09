@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import android.app.Activity
 import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.android.testing.RobolectricTest

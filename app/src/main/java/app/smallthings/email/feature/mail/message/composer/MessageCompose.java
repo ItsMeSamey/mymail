@@ -622,7 +622,7 @@ public class MessageCompose extends BaseActivity implements
             upperSignature.setVisibility(View.GONE);
             upperSignaturePreview.setVisibility(View.GONE);
         }
-        signatureHtmlPreview.configure(webViewConfigProvider.createForMessageCompose());
+        signatureHtmlPreview.configure(webViewConfigProvider.current());
         updateSignature();
         signatureView.addTextChangedListener(signTextWatcher);
 

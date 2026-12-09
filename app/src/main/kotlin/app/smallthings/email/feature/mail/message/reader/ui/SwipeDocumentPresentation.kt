@@ -127,7 +127,7 @@ internal class SwipeDocumentPresentation(
     ) {
         renderer.visibility = View.INVISIBLE
         renderer.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
-        val viewConfig = config.createForMessageView()
+        val viewConfig = config.current()
         if (originalColors) renderer.configure(viewConfig, true) else renderer.configure(viewConfig)
         renderer.isFocusable = false
         renderer.isLongClickable = false

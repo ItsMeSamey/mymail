@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import android.content.Context
 import android.net.Uri

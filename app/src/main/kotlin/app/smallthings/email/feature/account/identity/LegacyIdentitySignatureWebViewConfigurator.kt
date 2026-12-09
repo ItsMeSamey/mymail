@@ -26,7 +26,7 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
         val PREVIEW_DEBOUNCE = 300.milliseconds
     }
 
-    fun buildWebConfig(): WebViewConfig = webViewConfigProvider.createForMessageCompose()
+    fun buildWebConfig(): WebViewConfig = webViewConfigProvider.current()
 
     fun buildSignatureHtmlPreviewText(signature: String?): String? {
         val sanitized = htmlSignatureSanitizer.sanitize(html = signature ?: return null)

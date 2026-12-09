@@ -60,7 +60,7 @@ import app.smallthings.email.legacy.ui.messageview.ReaderBodyPool
 import app.smallthings.email.legacy.view.allowsPictures
 import app.smallthings.email.legacy.view.submission
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import app.smallthings.email.legacy.view.WebViewConfig
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import java.time.Duration
 import java.util.concurrent.CountDownLatch
@@ -260,7 +260,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             )
             val gate = SourceGate()
             ReflectionHelpers.setField(sourceFactory, "readerPreparation", gate)
-            val webConfig = mock<WebViewConfigProvider> { on { createForMessageView() }.thenReturn(WebViewConfig(false, false, 100)) }
+            val webConfig = mock<WebViewConfigProvider> { on { current() }.thenReturn(WebViewConfig(false, false, 100)) }
             loadKoinModules(module {
                 single { sourceFactory }
                 single { webConfig }

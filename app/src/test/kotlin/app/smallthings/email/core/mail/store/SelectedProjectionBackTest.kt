@@ -76,7 +76,7 @@ class SelectedProjectionBackTest : LegacyMailRobolectricTest() {
             pane = inflater.inflate(R.layout.message_container, scroller, false) as MessageContainerView
             scroller.addView(pane)
             val config = mock<WebViewConfigProvider>()
-            whenever(config.createForMessageView()).thenReturn(WebViewConfig(false, true, 100))
+            whenever(config.current()).thenReturn(WebViewConfig(false, true, 100))
             ReflectionHelpers.setField(pane, "webViewConfigProvider\$delegate", lazyOf(config))
             ReflectionHelpers.setField(pane, "displayHtml\$delegate", lazyOf(host.display))
             pane.mountRenderer()

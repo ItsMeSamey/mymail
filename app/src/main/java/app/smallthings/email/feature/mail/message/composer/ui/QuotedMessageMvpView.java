@@ -50,7 +50,7 @@ public class QuotedMessageMvpView {
         }
 
         mQuotedHTML = messageCompose.findViewById(R.id.quoted_html);
-        mQuotedHTML.configure(webViewConfigProvider.createForMessageCompose());
+        mQuotedHTML.configure(webViewConfigProvider.current());
         mMessageContentView = messageCompose.findViewById(R.id.message_content);
     }
 

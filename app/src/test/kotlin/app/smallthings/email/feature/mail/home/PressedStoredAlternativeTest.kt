@@ -54,7 +54,7 @@ import app.smallthings.email.legacy.ui.messageview.PressedReaderDocument
 import app.smallthings.email.legacy.ui.messageview.ReaderBodyPoolTest.Home
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.NativeReaderProjection
-import app.smallthings.email.legacy.view.WebViewConfig
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.allowsPictures
 import kotlinx.coroutines.CompletableDeferred
@@ -123,7 +123,7 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
             whenever(row.messageReference).thenReturn(reference)
             whenever(row.databaseId).thenReturn(initial.databaseId)
             whenever(row.account).thenReturn(account)
-            whenever(config.createForMessageView()).thenReturn(WebViewConfig(false, false, 100))
+            whenever(config.current()).thenReturn(WebViewConfig(false, false, 100))
             home.setContentView(host)
             controller.windowFocusChanged(true)
             val decor = home.window.decorView
@@ -172,7 +172,7 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
             ReaderOpenQaTrace.observeForQa { _, phase, _, _, _ -> marks.add(phase) }
             ReaderOpenQaTrace.setSelectionForQa("synthetic")
             body.nextSelectedProjectionTrace = ReaderOpenQaTrace.takeSelection()
-            body.configure(config.createForMessageView())
+            body.configure(config.current())
             body.display(checkNotNull(info.text), null, { null }, false) {}
             assertThat("selected-renderer-projection-${if (hit) "hit" else "miss"}" in marks, marks.toString()).isTrue()
             val request = ReflectionHelpers.getField<Any>(body, "message")

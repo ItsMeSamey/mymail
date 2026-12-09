@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import android.content.res.Configuration
 import android.graphics.Bitmap
 import android.graphics.Canvas

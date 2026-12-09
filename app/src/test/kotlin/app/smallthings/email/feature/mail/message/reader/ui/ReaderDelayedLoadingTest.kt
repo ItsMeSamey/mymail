@@ -1286,7 +1286,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         runBlocking { whenever(loaderFactory.neighborDocument(target.messageReference,target.databaseId,generation)).thenReturn(destination) }
         whenever(loaderFactory.currentPressedAccount(destPolicy)).thenReturn(account)
         val config = mock<WebViewConfigProvider>()
-        whenever(config.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false,false,100))
+        whenever(config.current()).thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false,false,100))
         whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
         val press = PressedReaderDocument(pool,origin,generation)
         pool.warm()
@@ -1472,7 +1472,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         })
         // Resolve the real configuration before launching a coroutine so fixture DI failures are direct.
         val readerConfig = org.koin.core.context.GlobalContext.get().get<WebViewConfigProvider>()
-        readerConfig.createForMessageView()
+        readerConfig.current()
         val pool = ReaderBodyPool(host)
         val context = object : android.content.ContextWrapper(host), ReaderBodyPool.Owner {
             override val readerBodyPool = pool
@@ -2962,7 +2962,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             val policy = PreparedReaderImagePolicy(reference, 31, 32, generation, HtmlSettings(useDarkMode = false),
                 account.showPictures, false)
             val config = mock<WebViewConfigProvider>()
-            whenever(config.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, false, 100))
+            whenever(config.current()).thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false, false, 100))
             loadKoinModules(module {
                 single<WebViewConfigProvider> { config }
                 single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> {
@@ -4039,9 +4039,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     private fun withRenderedReader(check: Session.() -> Unit) = exercise(focusWindow = true) {
         org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
-            val config = app.smallthings.email.legacy.view.WebViewConfig(false, false, 100)
+            val config = app.smallthings.email.core.android.webkit.WebViewConfig(false, false, 100)
             loadKoinModules(module {
-                single<WebViewConfigProvider> { mock { on { createForMessageView() }.thenReturn(config) } }
+                single<WebViewConfigProvider> { mock { on { current() }.thenReturn(config) } }
                 single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> { mock() }
             })
             ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(host))
@@ -6108,7 +6108,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         whenever(accounts.tryGetLoadedAccount(account.id)).thenReturn(account)
         loadKoinModules(module {
             single<WebViewConfigProvider> {
-                mock { on { createForMessageView() }.thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, true, 100)) }
+                mock { on { current() }.thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false, true, 100)) }
             }
             single<MessageLoaderHelperFactory> { factory }
             single<LegacyAccountManager> { accounts }

@@ -18,7 +18,7 @@ import app.smallthings.email.legacy.ui.messageview.MessageContainerView
 import app.smallthings.email.legacy.message.extractors.AttachmentInfoExtractor
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import app.smallthings.email.legacy.view.WebViewConfig
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.allowsPictures
 import app.smallthings.email.legacy.view.submission
@@ -62,7 +62,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
     private fun page(activity: Activity, info: MessageViewInfo, plain: Boolean, readable: Boolean = false): Pair<MessageContainerView, NativeMessageBodyView> {
         val container = LayoutInflater.from(activity).inflate(R.layout.message_container, null) as MessageContainerView
         val config = mock<WebViewConfigProvider>()
-        whenever(config.createForMessageView()).thenReturn(WebViewConfig(false, true, 100))
+        whenever(config.current()).thenReturn(WebViewConfig(false, true, 100))
         ReflectionHelpers.setField(container, "webViewConfigProvider\$delegate", lazyOf(config))
         ReflectionHelpers.setField(container, "displayHtml\$delegate", lazyOf(display))
         container.mountRenderer()

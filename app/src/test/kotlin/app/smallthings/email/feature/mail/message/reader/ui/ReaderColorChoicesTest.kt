@@ -9,7 +9,7 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.NativeReaderProjection
-import app.smallthings.email.legacy.view.WebViewConfig
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.allowsPictures
 import app.smallthings.email.legacy.view.submission
@@ -41,7 +41,7 @@ class ReaderColorChoicesTest : RobolectricTest() {
             assertThat(choices.usesOriginal(first)).isTrue()
             for (sibling in siblings) assertThat(choices.usesOriginal(sibling)).isFalse()
             val config = mock<WebViewConfigProvider>()
-            whenever(config.createForMessageView()).thenReturn(WebViewConfig(true, true, 100))
+            whenever(config.current()).thenReturn(WebViewConfig(true, true, 100))
             val renderer = NativeMessageBodyView(owner.get())
             val slot = FrameLayout(owner.get())
             val pool = mock<ReaderBodyPool>()

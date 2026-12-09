@@ -1035,7 +1035,7 @@ class MessageViewFragment :
                     !container.isSwipeTarget(ref) || view !== pane ||
                     !slot.isAttachedToWindow || !slot.isLaidOut || !pane.isLaidOut || pane.isLayoutRequested ||
                     slot.isLayoutRequested || slot.width <= 0 || cache.currentGeneration() != generation) return@launch
-                val cfg = readerConfig.createForMessageView()
+                val cfg = readerConfig.current()
                 val owner = ReaderHtmlCache.ProjectionOwner(cache.currentProjectionEpoch(), ref.accountId.toString(),
                     ref.folderId, row.databaseId, ref.uid, root, cfg.textZoom, cfg.autoFitWidth)
                 app.smallthings.email.legacy.view.ConfirmedForegroundWire.capture(

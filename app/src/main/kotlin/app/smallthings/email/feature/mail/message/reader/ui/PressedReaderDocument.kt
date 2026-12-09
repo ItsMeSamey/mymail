@@ -50,7 +50,7 @@ internal class PressedReaderDocument(
         private val configuration = Configuration(root.resources.configuration)
         fun current() = token != null && root.isAttachedToWindow && root.windowToken === token &&
             width > 0 && height > 0 && width == root.width && height == root.height &&
-            configuration == root.resources.configuration && config == settings.createForMessageView()
+            configuration == root.resources.configuration && config == settings.current()
     }
 
     suspend fun stageAuthored(host: FrameLayout, html: String, source: PreparedReaderImagePolicy,
@@ -60,7 +60,7 @@ internal class PressedReaderDocument(
         if (closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch || !host.isAttachedToWindow ||
             html.length > 16384 || source.reference != reference || source.databaseId != row.databaseId ||
             source.generation != generation) return
-        val window = PressWindow(host.rootView, config, config.createForMessageView())
+        val window = PressWindow(host.rootView, config, config.current())
         val prepared = NativeReaderProjection.capture(host.context, html, host.context.nativeReaderPalette(), window.config.useDarkMode, original)
         if (!resolve(prepared) || closed || !pool.hasReady || !eligible() || pool.pressEpoch != poolEpoch ||
             !window.current() || ReaderHtmlCache.shared.currentGeneration() != generation) return
@@ -81,7 +81,7 @@ internal class PressedReaderDocument(
         pool.pressedDocument = this
         policy = source
         try {
-            val viewConfig = config.createForMessageView()
+            val viewConfig = config.current()
             if (originalColors) view.configure(viewConfig, true) else view.configure(viewConfig)
             view.isFocusable = false
             view.isLongClickable = false

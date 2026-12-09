@@ -1,21 +1,18 @@
 package app.smallthings.email.legacy.view
 
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.LegacyMail
-import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettingsPreferenceManager
+import app.smallthings.email.core.ui.theme.api.ThemeManager
 
 class WebViewConfigProvider(
     private val themeManager: ThemeManager,
-    private val generalSettingsManager: GeneralSettingsManager,
+    private val visualSettings: DisplayVisualSettingsPreferenceManager,
 ) {
-    fun createForMessageView() = createWebViewConfig()
-
-    fun createForMessageCompose() = createWebViewConfig()
-
-    private fun createWebViewConfig(): WebViewConfig {
+    fun current(): WebViewConfig {
         return WebViewConfig(
             useDarkMode = themeManager.isDarkTheme,
-            autoFitWidth = generalSettingsManager.getConfig().display.visualSettings.isAutoFitWidth,
+            autoFitWidth = visualSettings.getConfig().isAutoFitWidth,
             textZoom = LegacyMail.fontSizes.messageViewContentAsPercent,
         )
     }

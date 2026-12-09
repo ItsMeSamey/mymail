@@ -62,7 +62,7 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
             modules(module {
                 single { ClipboardManager(activity) }
                 single { mock<app.smallthings.email.legacy.view.WebViewConfigProvider>().also {
-                    whenever(it.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, true, 100))
+                    whenever(it.current()).thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false, true, 100))
                 } }
             })
         }

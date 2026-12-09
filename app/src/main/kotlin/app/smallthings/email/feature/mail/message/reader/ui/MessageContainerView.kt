@@ -581,7 +581,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             (nativeBody?.width ?: 0) > 0 && textToDisplay.length in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX &&
             canStartAfterShowing()
         ) {
-            val owner = selectedProjectionOwner(messageViewInfo, textToDisplay, webViewConfigProvider.createForMessageView())
+            val owner = selectedProjectionOwner(messageViewInfo, textToDisplay, webViewConfigProvider.current())
             if (owner != null && ReaderHtmlCache.shared.hasCommittedWire(owner, textToDisplay)) {
                 val expected = documentGeneration
                 return {
@@ -694,7 +694,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         fun isCurrent() = !released && documentGeneration == generation
         val body = checkNotNull(nativeBody)
         nativeDocumentGeneration = null
-        val config = webViewConfigProvider.createForMessageView()
+        val config = webViewConfigProvider.current()
         body.retireForSelected()
         if (originalColors) body.configure(config, true) else body.configure(config)
         body.picturesBlocked = {

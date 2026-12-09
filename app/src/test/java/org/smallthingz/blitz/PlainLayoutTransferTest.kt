@@ -4,7 +4,7 @@ import android.app.Activity
 import android.content.res.Configuration
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import app.smallthings.email.legacy.view.WebViewConfig
+import app.smallthings.email.core.android.webkit.WebViewConfig
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import java.util.function.Supplier

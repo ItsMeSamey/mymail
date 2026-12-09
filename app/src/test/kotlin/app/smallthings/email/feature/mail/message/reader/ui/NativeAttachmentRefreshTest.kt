@@ -129,7 +129,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     private fun bodyContainer() = MessageContainerView(activity, null).also { body ->
         val provider = mock<WebViewConfigProvider>()
-        whenever(provider.createForMessageView()).thenReturn(WebViewConfig(false, true, 100))
+        whenever(provider.current()).thenReturn(WebViewConfig(false, true, 100))
         ReflectionHelpers.setField(body, "webViewConfigProvider\$delegate", lazyOf(provider))
     }
 
@@ -172,7 +172,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         ReflectionHelpers.setField(container, "nativeBody", body)
         var fit = false
         val config = mock<WebViewConfigProvider>()
-        whenever(config.createForMessageView()).thenAnswer { WebViewConfig(false, fit, 100) }
+        whenever(config.current()).thenAnswer { WebViewConfig(false, fit, 100) }
         ReflectionHelpers.setField(container, "webViewConfigProvider\$delegate", lazyOf(config))
         val html = "<table width='900'><tr><td>Wide newsletter</td></tr></table>"
         val message = MessageViewInfo(mock(), false, null, null, false, html, null,
@@ -205,7 +205,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     private fun checkUnsignedBody(extra: String?, hideDivider: Boolean) {
         val config = mock<WebViewConfigProvider>()
-        whenever(config.createForMessageView()).thenReturn(WebViewConfig(useDarkMode = false, autoFitWidth = true, textZoom = 100))
+        whenever(config.current()).thenReturn(WebViewConfig(useDarkMode = false, autoFitWidth = true, textZoom = 100))
         startKoin { modules(module { single { config } }) }
         try {
             val themed = ContextThemeWrapper(activity, ThemeR.style.Theme2_Main_Light)
