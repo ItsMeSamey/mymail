@@ -475,15 +475,10 @@ class RecipientPresenter @JvmOverloads constructor(
         recipientMvpView.requestFocusOnBccField()
     }
 
-    fun expandRecipientFields() {
-        if (bindNativeRecipientFields(expand = true)) return
-        recipientMvpView.setCcVisibility(true)
-        recipientMvpView.setBccVisibility(true)
-        updateRecipientExpanderVisibility()
-    }
+    fun expandRecipientFields() = bindRecipientFields(expand = true)
 
-    private fun bindNativeRecipientFields(expand: Boolean): Boolean {
-        if (!NativeComposer.isAvailable()) return false
+    private fun bindRecipientFields(expand: Boolean) {
+        check(NativeComposer.isAvailable()) { "Packaged composer component is missing" }
         val ccContent = !expand && (recipientMvpView.ccAddresses.isNotEmpty() || !recipientMvpView.isCcTextEmpty)
         val bccContent = !expand && (recipientMvpView.bccAddresses.isNotEmpty() || !recipientMvpView.isBccTextEmpty)
         val event = if (expand) NativeComposer.RecipientEvent.EXPAND else NativeComposer.RecipientEvent.LEAVE
@@ -495,26 +490,6 @@ class RecipientPresenter @JvmOverloads constructor(
                 (lastFocusedType == RecipientType.BCC && !bccContent))) {
             lastFocusedType = RecipientType.TO
         }
-        return true
-    }
-
-    private fun hideEmptyExtendedRecipientFields() {
-        if (bindNativeRecipientFields(expand = false)) return
-        if (recipientMvpView.ccAddresses.isEmpty() && recipientMvpView.isCcTextEmpty) {
-            recipientMvpView.setCcVisibility(false)
-            if (lastFocusedType == RecipientType.CC) {
-                lastFocusedType = RecipientType.TO
-            }
-        }
-
-        if (recipientMvpView.bccAddresses.isEmpty() && recipientMvpView.isBccTextEmpty) {
-            recipientMvpView.setBccVisibility(false)
-            if (lastFocusedType == RecipientType.BCC) {
-                lastFocusedType = RecipientType.TO
-            }
-        }
-
-        updateRecipientExpanderVisibility()
     }
 
     private fun updateRecipientExpanderVisibility() {
@@ -752,7 +727,7 @@ class RecipientPresenter @JvmOverloads constructor(
 
     fun onNonRecipientFieldFocused() {
         if (!forceShowCcBcc) {
-            hideEmptyExtendedRecipientFields()
+            bindRecipientFields(expand = false)
         }
     }
 
