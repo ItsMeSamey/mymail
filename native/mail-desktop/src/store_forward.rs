@@ -29,8 +29,21 @@ struct Original {
     subject: Option<String>,
 }
 
-fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, cache_charset: Option<&str>, encoding: &str,
-    source: HeaderSource<'_>, missing: [bool; 3], ascii: bool, mut retain: Option<&mut Vec<u8>>) -> Option<Original> {
+// Missing Content-Type or charset defaults to ASCII, not an inferred encoding.
+fn plain_charset(fields: &mail_backend::mime_structure::Fields) -> Option<Cow<'_, str>> {
+    let Some(value) = fields.media.as_deref() else { return Some(Cow::Borrowed("")); };
+    let media = mail_backend::mime_structure::framing::content_type(value)?;
+    if !media.kind.eq_ignore_ascii_case("text/plain") || media.named || media.boundary.is_some() { return None; }
+    // Other parameters can change the displayed body (notably format=flowed).
+    let mut params = value.split(';').skip(1);
+    if let Some(param) = params.next() {
+        if !param.split_once('=')?.0.trim().eq_ignore_ascii_case("charset") || params.next().is_some() { return None; }
+    }
+    Some(media.charset.unwrap_or(Cow::Borrowed("")))
+}
+
+fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, encoding: &str,
+    source: HeaderSource<'_>, missing: [bool; 3], mut retain: Option<&mut Vec<u8>>) -> Option<Original> {
     use mail_backend::mime_structure::framing;
     if !raw.ends_with(b"\n") { return None; }
     // Android stores header fields without the terminating empty line.
@@ -104,21 +117,6 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, c
     // MimeMessage can use Sender when From is absent. Do not quote a
     // sender-only original until that fallback can be reproduced in full.
     if missing[0] && seen & 1 == 0 && has_sender { return None; }
-    if let Some(value) = fields.media.as_deref() {
-        let ct = framing::content_type(value)?;
-        // The forward subset accepts only an optional single charset parameter.
-        // Other parameters can change the body representation (notably format=flowed).
-        let mut params = value.split(';').skip(1);
-        if let Some(param) = params.next() {
-            if !param.split_once('=')?.0.trim().eq_ignore_ascii_case("charset") || params.next().is_some() { return None; }
-        }
-        if !ct.kind.eq_ignore_ascii_case("text/plain") || ct.named || ct.boundary.is_some() { return None; }
-        if let Some(label) = ct.charset.as_deref() {
-            if cache_charset.is_some_and(|cache| !label.eq_ignore_ascii_case(cache)) { return None; }
-            if !label.eq_ignore_ascii_case("utf-8") &&
-                !(ascii && (label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii"))) { return None; }
-        } else if !ascii { return None; }
-    } else if !ascii { return None; }
     if let Some(value) = fields.disposition.as_deref() {
         let d = framing::disposition(value)?;
         if !d.kind.eq_ignore_ascii_case("inline") || d.named { return None; }
@@ -150,16 +148,35 @@ fn forward_id(value: &str) -> Option<String> {
     (target.references()?.as_ref() == target.message_id()).then(|| target.message_id().to_owned())
 }
 
-fn lossless_plain<'a>(bytes: &'a [u8], charset: &str, encoding: &str) -> Option<&'a str> {
-    if !direct_encoding(encoding) || bytes.starts_with(&[0xef,0xbb,0xbf]) { return None; }
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PlainCharset { Ascii, Utf8, Latin1, Windows1252 }
+impl PlainCharset {
+    fn parse(label: &str) -> Option<Self> {
+        Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
+            else if label.eq_ignore_ascii_case("utf-8") { Self::Utf8 }
+            else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
+            else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
+            else { return None })
+    }
+}
+
+fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) -> Option<Cow<'a, str>> {
+    if !direct_encoding(encoding) || encoding_rs::Encoding::for_bom(bytes).is_some() { return None; }
     // The reader displays bare CR as LF, whereas the stock unsent editor
     // normalizes only CRLF. Do not forward a different body than the original.
     if bytes.ends_with(b"\r") || bytes.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n') { return None; }
-    let text = std::str::from_utf8(bytes).ok()?;
-    let ascii_label = charset.is_empty() || charset.eq_ignore_ascii_case("us-ascii") || charset.eq_ignore_ascii_case("ascii");
-    if !charset.eq_ignore_ascii_case("utf-8") && !(ascii_label && text.is_ascii()) { return None; }
+    let ascii = bytes.is_ascii();
+    if !ascii && (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit")) { return None; }
+    let text = match charset {
+        PlainCharset::Ascii if !ascii => return None,
+        PlainCharset::Utf8 | PlainCharset::Ascii => Cow::Borrowed(std::str::from_utf8(bytes).ok()?),
+        // Android decodes Latin-1 literally; the desktop reader's WHATWG
+        // alias maps C1 to CP1252 punctuation. Never forward a disagreement.
+        PlainCharset::Latin1 if bytes.iter().any(|b| (0x80..=0x9f).contains(b)) => return None,
+        PlainCharset::Windows1252 | PlainCharset::Latin1 =>
+            encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
+    };
     if text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
-    if (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit")) && !text.is_ascii() { return None; }
     Some(text)
 }
 
@@ -201,10 +218,12 @@ impl ForwardSource {
     fn complete_wire(raw: &[u8], selected: &[u8], retain: Option<&mut Vec<u8>>) -> Option<Self> {
         let (fields, body) = mail_backend::mime_structure::part_headers(raw, false)?;
         let encoding = fields.encoding.as_deref().unwrap_or("7bit");
-        if original_transfer(body, encoding)?.as_ref() != selected { return None; }
-        let text = lossless_plain(selected, "utf-8", if direct_encoding(encoding) { encoding } else { "8bit" })?;
+        let charset = PlainCharset::parse(&plain_charset(&fields)?)?;
+        let bytes = original_transfer(body, encoding)?;
+        let text = lossless_plain(&bytes, charset, if direct_encoding(encoding) { encoding } else { "8bit" })?;
+        if text.as_bytes() != selected { return None; }
         let header = &raw[..raw.len() - body.len()];
-        let original = original_headers(header, &fields, None, encoding, HeaderSource::Wire, [true;3], text.is_ascii(), retain)?;
+        let original = original_headers(header, &fields, encoding, HeaderSource::Wire, [true;3], retain)?;
         Some(Self::from_original(original))
     }
 
@@ -226,11 +245,10 @@ impl Store {
             AND typeof(m.flags)='integer' AND m.flags BETWEEN 0 AND 63 AND (m.flags & 24)=0
             AND typeof(m.has_attachments)='integer' AND m.has_attachments=0", &[id]).ok()?;
         if !q.next().ok()? { return None; }
-        lossless_plain(selected, "utf-8", "8bit")?;
+        let _ = lossless_plain(selected, PlainCharset::Utf8, "8bit")?;
         let raw = q.bytes(0).ok()?;
         if !(raw == b"\r\n" || raw.ends_with(b"\n\r\n")) { return None; }
-        let original = original_headers(raw, &Default::default(), None, "", HeaderSource::Retained,
-            [true;3], true, None)?;
+        let original = original_headers(raw, &Default::default(), "", HeaderSource::Retained, [true;3], None)?;
         Some(ForwardSource::from_original(original))
     }
 
@@ -239,7 +257,6 @@ impl Store {
         let encoding = part.encoding.as_str();
         let decoded = original_transfer(&part.bytes, encoding)?;
         let transformed = !direct_encoding(encoding);
-        let text = lossless_plain(&decoded, charset, if transformed { "8bit" } else { encoding })?;
 
         let (_pin, origin) = self.page_shape().ok()?;
         if origin != DateSource::Account || !self.has_physical_reader_headers().ok()? { return None; }
@@ -289,8 +306,15 @@ impl Store {
         let mut prefix = raw.to_vec();
         prefix.extend_from_slice(b"\r\n");
         let (fields, rest) = mail_backend::mime_structure::part_headers(&prefix, false)?;
-        if !rest.trim_ascii().is_empty() { return None; }
-        let original = original_headers(raw, &fields, Some(charset), encoding, HeaderSource::Account(message_id.as_deref()), missing, text.is_ascii(), None)?;
+        // A cache may call an unlabelled direct part "8bit". On the wire an
+        // absent transfer header defaults to 7bit, just as in complete_wire.
+        if !rest.trim_ascii().is_empty() || (fields.encoding.is_none() && !part.bytes.is_ascii()) { return None; }
+        let declared = plain_charset(&fields)?;
+        let charset_kind = PlainCharset::parse(charset)?;
+        if declared.is_empty() {
+            if !decoded.is_ascii() { return None; }
+        } else if PlainCharset::parse(&declared)? != charset_kind { return None; }
+        let original = original_headers(raw, &fields, encoding, HeaderSource::Account(message_id.as_deref()), missing, None)?;
         let [from, _, _, to, cc, _] = original.envelope.groups;
         let mut from_to_cc = [from,to,cc];
         for (group, source) in from_to_cc.iter_mut().zip(packed) {
@@ -302,9 +326,15 @@ impl Store {
             }
             if group.iter().any(|p| p.address.chars().any(char::is_control)) { return None; }
         }
+        let text = lossless_plain(&decoded, charset_kind, if transformed { "8bit" } else { encoding })?;
         // Publish the exact bytes that proved this Forward to the renderer. Do
         // not alter the part on refusal: its normal tolerant reader still runs.
-        if transformed {
+        if let Cow::Owned(utf8) = text {
+            // Only hand off transcoded bytes after verifying the complete original root.
+            part.bytes = utf8.into_bytes();
+            part.charset = "utf-8".into();
+            part.encoding.clear();
+        } else if transformed {
             if let Cow::Owned(plain) = decoded { part.bytes = plain; }
             part.encoding.clear();
         }
@@ -384,6 +414,31 @@ mod tests {
             let raw = format!("Content-Type: {media}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
             assert!(ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_none());
         }
+    }
+
+    #[test]
+    fn forward_requires_the_same_decoded_unicode_as_the_cached_reader() {
+        for (label, encoded, selected) in [
+            ("windows-1252", "Prix=3A =80", "Prix: €"),
+            ("CP1252", "caf=E9", "café"),
+            ("ISO-8859-1", "Cr=E8me", "Crème"),
+            ("latin1", "=A3", "£"),
+        ] {
+            let raw = format!("Content-Type: text/plain; charset=\"{label}\"\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n{encoded}");
+            assert!(ForwardSource::imap(raw.as_bytes(),selected.as_bytes()).is_some());
+            assert!(ForwardSource::maildir_headers(raw.as_bytes(),selected.as_bytes()).is_some());
+            assert!(ForwardSource::imap(raw.as_bytes(),encoded.as_bytes()).is_none());
+            assert!(ForwardSource::imap(raw.as_bytes(),"wrong preview".as_bytes()).is_none());
+        }
+        for byte in 0x80..=0x9f {
+            assert!(lossless_plain(&[byte], PlainCharset::Latin1, "8bit").is_none());
+            let printable = !matches!(byte, 0x81|0x8d|0x8f|0x90|0x9d);
+            assert_eq!(lossless_plain(&[byte], PlainCharset::Windows1252, "8bit").is_some(), printable);
+        }
+        for bom in [b"\xef\xbb\xbf".as_slice(), b"\xff\xfe", b"\xfe\xff"] {
+            assert!(lossless_plain(bom, PlainCharset::Windows1252, "8bit").is_none());
+        }
+        assert!(lossless_plain(b"\xe9", PlainCharset::Latin1, "7bit").is_none());
     }
 
     #[test]

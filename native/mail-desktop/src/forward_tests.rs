@@ -377,25 +377,45 @@ fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline(
 
 struct TransferLetter {
     subject: &'static str,
+    charset: &'static str,
     encoding: &'static str,
-    wire_body: &'static str,
+    wire_body: &'static [u8],
     decoded: &'static str,
 }
 
-const TRANSFERS: [TransferLetter; 2] = [
-    TransferLetter { subject: "Crew note", encoding: "quoted-printable",
-        wire_body: "Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
+const TRANSFERS: [TransferLetter; 4] = [
+    TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
+        wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
         decoded: "Français à bord.\r\n-- \r\nÉquipage" },
-    TransferLetter { subject: "Pier note", encoding: "base64",
-        wire_body: "Q2Fmw6kgYXQgdGhlIHBp\r\nZXIuDQotLSANClJlbsOp",
+    TransferLetter { subject: "Pier note", charset: "utf-8", encoding: "base64",
+        wire_body: b"Q2Fmw6kgYXQgdGhlIHBp\r\nZXIuDQotLSANClJlbsOp",
         decoded: "Café at the pier.\r\n-- \r\nRené" },
+    TransferLetter { subject: "Harbor fare", charset: "windows-1252", encoding: "8bit",
+        wire_body: b"Caf\xe9: \x805.\r\n-- \r\nAndr\xe9",
+        decoded: "Café: €5.\r\n-- \r\nAndré" },
+    TransferLetter { subject: "Island note", charset: "iso-8859-1", encoding: "quoted-printable",
+        wire_body: b"Cura=E7ao =E0 bord.\r\n--=20\r\nAm=E9lie",
+        decoded: "Curaçao à bord.\r\n-- \r\nAmélie" },
 ];
 
 impl TransferLetter {
-    fn wire(&self) -> String {
-        format!("From: harbor@example.invalid\r\nTo: lists@example.invalid\r\nSubject: {}\r\n\
-            Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: {}\r\n\r\n{}",
-            self.subject, self.encoding, self.wire_body)
+    fn message_id(&self) -> String {
+        format!("<{}@fixture.invalid>", self.subject.to_ascii_lowercase().replace(' ', "-"))
+    }
+
+    fn wire(&self) -> Vec<u8> {
+        let mut wire = format!("From: harbor@example.invalid\r\nTo: lists@example.invalid\r\n\
+            Cc: copied@example.invalid\r\nBcc: private@example.invalid\r\nSubject: {}\r\n\
+            Message-ID: {}\r\nReferences: <ancestor@fixture.invalid>\r\n\
+            Content-Type: text/plain; charset={}\r\nContent-Transfer-Encoding: {}\r\n\r\n",
+            self.subject, self.message_id(), self.charset, self.encoding).into_bytes();
+        wire.extend_from_slice(self.wire_body);
+        wire
+    }
+
+    fn original_octets(&self) -> usize {
+        // The two legacy fixture charsets each store one octet per scalar.
+        if self.charset == "utf-8" { self.decoded.len() } else { self.decoded.chars().count() }
     }
 
     fn open_forward(&self, app: &mut App) -> ReaderVisit {
@@ -412,9 +432,22 @@ impl TransferLetter {
         assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
         assert_eq!(fields.subject, format!("Fwd: {}", self.subject));
         assert_eq!(fields.body, format!("\n-------- Original Message --------\nFrom: harbor@example.invalid\n\
-            To: lists@example.invalid\nSubject: {}\n\n{}", self.subject, visible));
+            To: lists@example.invalid\nCc: copied@example.invalid\nSubject: {}\n\n{}", self.subject, visible));
+        let thread = fields.in_reply_to.as_ref().unwrap();
+        let own_id = self.message_id();
+        assert_eq!(thread.message_id(), own_id.as_str());
+        assert_eq!(thread.references().as_deref(), Some(own_id.as_str()));
         visit
     }
+}
+
+fn readable_without_forward(app: &mut App, id: i64, expected: &str) {
+    app.reload();
+    let request = app.begin_reader(id).unwrap();
+    let result = read(app, request);
+    assert!(app.finish_reader(result));
+    assert_eq!(app.body_text(), expected);
+    assert!(app.drawn_forward_visit().is_none());
 }
 
 #[test]
@@ -424,12 +457,14 @@ fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_en
         let profile = f.path();
         {
             let db = crate::sync::sqlite::Db::open(&profile).unwrap();
-            let q = db.prepare(c"UPDATE message_parts SET data=?1,decoded_body_size=?2,encoding=?3,
-                header=CAST(CAST(header AS TEXT)||'Content-Transfer-Encoding: '||?3||char(13,10) AS BLOB)
+            let q = db.prepare(c"UPDATE message_parts SET data=?1,decoded_body_size=?2,encoding=?3,charset=?4,
+                header=CAST(replace(CAST(header AS TEXT),'charset=UTF-8','charset='||?4)||
+                    'Content-Transfer-Encoding: '||?3||char(13,10) AS BLOB)
                 WHERE id=20").unwrap();
-            q.bind_blob(1, letter.wire_body.as_bytes()).unwrap();
-            q.bind_int(2, letter.decoded.len() as i64).unwrap();
+            q.bind_blob(1, letter.wire_body).unwrap();
+            q.bind_int(2, letter.original_octets() as i64).unwrap();
             q.bind_text(3, letter.encoding).unwrap();
+            q.bind_text(4, letter.charset).unwrap();
             assert!(!q.row().unwrap());
         }
         let mut app = App::open(&profile);
@@ -437,21 +472,60 @@ fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_en
         let visible = letter.decoded.replace("\r\n", "\n");
         assert_eq!(app.body_text(), visible);
         let draft = app.forward_draft(&visit, &[], format_date).unwrap();
-        assert!(draft.fields().body.ends_with(&format!("\n\n{visible}")));
-        assert!(draft.fields().to.is_empty() && draft.fields().cc.is_empty() && draft.fields().bcc.is_empty());
-        assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@example.invalid>");
+        let fields = draft.fields();
+        assert!(draft.key().is_none() && !draft.is_dirty() && matches!(draft.title(), StockLabel::ForwardTitle));
+        assert_eq!(fields.subject, "Fwd: Fixture subject");
+        assert_eq!(fields.body, format!("\n-------- Original Message --------\nFrom: Writer <writer@example.invalid>\n\
+            Sent: fixture date\nTo: Old recipient <old@example.invalid>\nCc: copied@example.invalid\n\
+            Subject: Fixture subject\n\n{visible}"));
+        assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
+        let thread = fields.in_reply_to.as_ref().unwrap();
+        assert_eq!(thread.message_id(), "<original@example.invalid>");
+        assert_eq!(thread.references().as_deref(), Some("<original@example.invalid>"));
 
         // Android stores both the original wire BLOB and the number of decoded
         // octets. Mistaking the wire length for the latter must retire Forward
         // without pretending the ordinary reader can no longer decode the body.
-        f.exec(c"UPDATE message_parts SET decoded_body_size=length(data) WHERE id=20");
+        if letter.encoding == "8bit" {
+            // A direct part's wire length IS correct; instead substitute the UTF-8 editor length.
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET decoded_body_size=?1 WHERE id=20").unwrap();
+            q.bind_int(1, letter.decoded.len() as i64).unwrap();
+            assert!(!q.row().unwrap());
+        } else {
+            f.exec(c"UPDATE message_parts SET decoded_body_size=length(data) WHERE id=20");
+        }
         assert!(app.forward_draft(&visit, &[], format_date).is_none());
-        app.reload();
-        let key = app.begin_reader(MESSAGE).unwrap();
-        let result = read(&app, key);
-        assert!(app.finish_reader(result));
-        assert_eq!(app.body_text(), visible);
-        assert!(app.drawn_forward_visit().is_none());
+        readable_without_forward(&mut app, MESSAGE, &visible);
+
+        if letter.encoding == "8bit" {
+            // Correct octet count, unchanged bytes and charset; only the original
+            // transfer header is gone. Do not let the cached 8bit label upgrade it.
+            f.exec(c"UPDATE message_parts SET decoded_body_size=length(data),header=CAST(replace(
+                CAST(header AS TEXT),'Content-Transfer-Encoding: 8bit'||char(13,10),'') AS BLOB) WHERE id=20");
+            readable_without_forward(&mut app, MESSAGE, &visible);
+            f.exec(c"UPDATE message_parts SET data=X'4153434949',decoded_body_size=5 WHERE id=20");
+            app.reload();
+            let visit = publish_selected(&mut app);
+            assert!(app.forward_draft(&visit, &[], format_date).unwrap().fields().body.ends_with("\n\nASCII"));
+        }
+        if letter.charset == "iso-8859-1" {
+            // Restore the correct original octet size and change ONLY the cache's
+            // charset. Even identical displayed body text doesn't prove
+            // that the physical header and cached part declared the same encoding.
+            {
+                let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+                let q = db.prepare(c"UPDATE message_parts SET decoded_body_size=?1,charset='windows-1252' WHERE id=20").unwrap();
+                q.bind_int(1, letter.original_octets() as i64).unwrap();
+                assert!(!q.row().unwrap());
+            }
+            readable_without_forward(&mut app, MESSAGE, &visible);
+            // The tolerant physical reader uses the Web label mapping for Latin-1;
+            // 0x80 renders as a euro, but that's not its ISO-8859-1 character.
+            f.exec(c"UPDATE message_parts SET charset='iso-8859-1',data=CAST('Needs =80.' AS BLOB),
+                decoded_body_size=8 WHERE id=20");
+            readable_without_forward(&mut app, MESSAGE, "Needs €.");
+        }
     }
 }
 
@@ -461,10 +535,10 @@ fn offline_maildir_forwards_complete_transfer_decoded_letters_including_signatur
     let profile = f.path();
     let source = profile.with_file_name("maildir");
     for dir in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(dir)).unwrap(); }
-    for letter in &TRANSFERS { fs::write(source.join("new").join(letter.encoding), letter.wire()).unwrap(); }
+    for letter in &TRANSFERS { fs::write(source.join("new").join(letter.subject), letter.wire()).unwrap(); }
     let import = crate::sync::refresh_selected(&profile, Some(&source), |chosen| chosen.unwrap().scan(&profile))
         .map_err(|e| e.message).unwrap();
-    assert_eq!(import, crate::sync::Outcome::Synced { added: 2, updated: 0, removed: 0 });
+    assert_eq!(import, crate::sync::Outcome::Synced { added: TRANSFERS.len(), updated: 0, removed: 0 });
     fs::rename(&source, profile.with_file_name("offline")).unwrap();
     let mut app = App::open(&profile);
     for letter in &TRANSFERS { letter.open_forward(&mut app); }
@@ -475,7 +549,7 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
     let f = Fixture::new();
     let profile = f.path();
     crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
-    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=2 WHERE id=1");
+    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=4 WHERE id=1");
     {
         let db = crate::sync::sqlite::Db::open(&profile).unwrap();
         for (index, letter) in TRANSFERS.iter().enumerate() {
@@ -483,13 +557,33 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
                 VALUES(?1,1,?1,0,?2,?3,1,0,?4,0)").unwrap();
             q.bind_int(1, index as i64 + 1).unwrap();
             q.bind_text(2, letter.subject).unwrap();
-            q.bind_blob(3, letter.wire().as_bytes()).unwrap();
+            q.bind_blob(3, &letter.wire()).unwrap();
             q.bind_blob(4, letter.decoded.as_bytes()).unwrap();
             assert!(!q.row().unwrap());
         }
         db.exec(c"INSERT INTO imap_dates(id,date_ms) SELECT id,0 FROM imap_messages").unwrap();
     }
     let mut app = App::open(&profile);
+    TRANSFERS[3].open_forward(&mut app);
+    let cp1252 = &TRANSFERS[2];
+    let original_cp = cp1252.open_forward(&mut app);
+    let late = read(&app, original_cp.key);
+    assert!(late.forward.is_some());
+    // Replace the euro in the original while retaining its UTF-8 display
+    // projection, epoch, UID, subject, signature, and thread identity.
+    let mut replacement = cp1252.wire();
+    *replacement.iter_mut().find(|b| **b == 0x80).unwrap() = b'$';
+    {
+        let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+        let q = db.prepare(c"UPDATE imap_messages SET raw=?1 WHERE id=?2").unwrap();
+        q.bind_blob(1, &replacement).unwrap();
+        q.bind_int(2, original_cp.key.id).unwrap();
+        assert!(!q.row().unwrap());
+    }
+    assert!(app.forward_draft(&original_cp, &[], |_| None).is_none());
+    readable_without_forward(&mut app, original_cp.key.id, &cp1252.decoded.replace("\r\n", "\n"));
+    assert!(!app.finish_reader(late));
+    assert!(app.drawn_forward_visit().is_none());
     TRANSFERS[0].open_forward(&mut app);
     let original = TRANSFERS[1].open_forward(&mut app);
     // Same active UID, original wire bytes and UTF-8 body prefix. An altered
