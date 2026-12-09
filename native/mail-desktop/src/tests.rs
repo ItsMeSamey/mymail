@@ -221,6 +221,29 @@ fn stored_charset_is_respected_and_unnamed_attachments_are_not_opened_as_mail() 
 }
 
 #[test]
+fn selected_utf16_message_bodies_default_to_big_endian_only_without_a_bom() {
+    let f = Fixture::new();
+    f.populate();
+    for (sql, expected) in [
+        (c"UPDATE message_parts SET charset='UtF-16', data=x'0041d83ddc8c65e5' WHERE id=20", "A💌日"),
+        // Same selection after reopening the profile. The stored MIME header, not
+        // just the optional charset column, can declare a base64 HTML body.
+        (c"UPDATE message_parts SET mime_type='text/html', encoding='base64', charset=NULL,
+            header=CAST('Content-Type: text/html; charset=UTF-16' AS BLOB),
+            data=CAST('ADwAYgA+AEHYPdyMZeUAPAAvAGIAPg==' AS BLOB) WHERE id=20", "A💌日"),
+        (c"UPDATE message_parts SET data=CAST('//48AGIAPgBBAD3YjNzlZTwALwBiAD4A' AS BLOB) WHERE id=20", "A💌日"),
+        (c"UPDATE message_parts SET mime_type='text/plain', header=NULL, charset='UTF-16',
+            data=CAST('AEHA' AS BLOB) WHERE id=20", "A�"),
+    ] {
+        f.exec(sql);
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        assert_eq!(app.message_id, Some(10));
+        assert_eq!(app.body_text(), expected);
+    }
+}
+
+#[test]
 fn selected_plain_and_html_parts_keep_the_declared_mail_character_set() {
     let f = Fixture::new();
     f.populate();

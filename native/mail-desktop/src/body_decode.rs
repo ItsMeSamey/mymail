@@ -83,6 +83,9 @@ pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, s
 }
 
 pub(crate) fn declared_body_encoding(label: &str) -> Option<&'static Encoding> {
+    // The stored reader has already consumed any BOM. Mail's generic MIME
+    // UTF-16 defaults to big endian here; the Web label defaults to little endian.
+    if label.eq_ignore_ascii_case("utf-16") { return Some(encoding_rs::UTF_16BE); }
     declared_encoding(label).or_else(|| {
         // Android falls back to base ISO-2022-JP for unsupported numbered labels.
         const PREFIX: &[u8] = b"iso-2022-jp-";
