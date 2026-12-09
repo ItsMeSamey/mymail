@@ -1,6 +1,6 @@
 //! Forward evidence is paired with the successful plain reader document, under
 //! the same physical message/root snapshot. The body is never read a second time.
-use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderPart, Store};
+use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderKind, ReaderPart, Store};
 use std::borrow::Cow;
 use crate::reader_envelope::{CompactRecipients, Envelope};
 use crate::sync::{disclose_envelope, HeaderBlock};
@@ -30,16 +30,36 @@ struct Original {
 }
 
 // Missing Content-Type or charset defaults to ASCII, not an inferred encoding.
-fn plain_charset(fields: &mail_backend::mime_structure::Fields) -> Option<Cow<'_, str>> {
-    let Some(value) = fields.media.as_deref() else { return Some(Cow::Borrowed("")); };
+fn plain_format(fields: &mail_backend::mime_structure::Fields) -> Option<(Cow<'_, str>, ReaderKind)> {
+    let Some(value) = fields.media.as_deref() else { return Some((Cow::Borrowed(""), ReaderKind::Plain)); };
     let media = mail_backend::mime_structure::framing::content_type(value)?;
     if !media.kind.eq_ignore_ascii_case("text/plain") || media.named || media.boundary.is_some() { return None; }
-    // Other parameters can change the displayed body (notably format=flowed).
-    let mut params = value.split(';').skip(1);
-    if let Some(param) = params.next() {
-        if !param.split_once('=')?.0.trim().eq_ignore_ascii_case("charset") || params.next().is_some() { return None; }
+    // Admit only the ordinary, unique parameters the reader and original both
+    // understand. Never guess at an extension, duplicate or a repaired value.
+    let (mut charset, mut flowed, mut del_sp) = (false, false, None);
+    for param in value.split(';').skip(1) {
+        let (name, raw) = param.split_once('=')?;
+        let name = name.trim();
+        let v = raw.trim();
+        let v = v.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(v);
+        if name.eq_ignore_ascii_case("charset") && !charset { charset = true; }
+        else if name.eq_ignore_ascii_case("format") && !flowed && v.eq_ignore_ascii_case("flowed") { flowed = true; }
+        else if name.eq_ignore_ascii_case("delsp") && del_sp.is_none() {
+            del_sp = Some(if v.eq_ignore_ascii_case("yes") { true } else if v.eq_ignore_ascii_case("no") { false } else { return None });
+        } else { return None; }
     }
-    Some(media.charset.unwrap_or(Cow::Borrowed("")))
+    let kind = if flowed { ReaderKind::Flowed { del_sp: del_sp.unwrap_or(false) } }
+        else if del_sp.is_none() { ReaderKind::Plain } else { return None };
+    Some((media.charset.unwrap_or(Cow::Borrowed("")), kind))
+}
+
+// Mirrors store already reconstructed text. A flowed account root is still in
+// wire form. Use the same reader transform once; no second unstuffing on reopen.
+fn flowed_body(text: &str, del_sp: bool) -> Option<Cow<'_, str>> {
+    let body = crate::flowed::checked(text, del_sp)?;
+    // A soft join can reveal a marker, or unstuffing can expose a leading BOM
+    // that a second UTF-8 decode would strip. Neither is an exact Forward.
+    (!body.starts_with('\u{feff}') && !body.contains("-----BEGIN PGP ")).then_some(body)
 }
 
 fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, encoding: &str,
@@ -218,10 +238,13 @@ impl ForwardSource {
     fn complete_wire(raw: &[u8], selected: &[u8], retain: Option<&mut Vec<u8>>) -> Option<Self> {
         let (fields, body) = mail_backend::mime_structure::part_headers(raw, false)?;
         let encoding = fields.encoding.as_deref().unwrap_or("7bit");
-        let charset = PlainCharset::parse(&plain_charset(&fields)?)?;
+        let (declared, kind) = plain_format(&fields)?;
+        let charset = PlainCharset::parse(&declared)?;
         let bytes = original_transfer(body, encoding)?;
         let text = lossless_plain(&bytes, charset, if direct_encoding(encoding) { encoding } else { "8bit" })?;
-        if text.as_bytes() != selected { return None; }
+        if let ReaderKind::Flowed { del_sp } = kind {
+            if flowed_body(&text, del_sp)?.as_bytes() != selected { return None; }
+        } else if text.as_bytes() != selected { return None; }
         let header = &raw[..raw.len() - body.len()];
         let original = original_headers(header, &fields, encoding, HeaderSource::Wire, [true;3], retain)?;
         Some(Self::from_original(original))
@@ -309,7 +332,8 @@ impl Store {
         // A cache may call an unlabelled direct part "8bit". On the wire an
         // absent transfer header defaults to 7bit, just as in complete_wire.
         if !rest.trim_ascii().is_empty() || (fields.encoding.is_none() && !part.bytes.is_ascii()) { return None; }
-        let declared = plain_charset(&fields)?;
+        let (declared, kind) = plain_format(&fields)?;
+        if kind != part.kind { return None; }
         let charset_kind = PlainCharset::parse(charset)?;
         if declared.is_empty() {
             if !decoded.is_ascii() { return None; }
@@ -329,7 +353,15 @@ impl Store {
         let text = lossless_plain(&decoded, charset_kind, if transformed { "8bit" } else { encoding })?;
         // Publish the exact bytes that proved this Forward to the renderer. Do
         // not alter the part on refusal: its normal tolerant reader still runs.
-        if let Cow::Owned(utf8) = text {
+        let reconstructed = match kind {
+            ReaderKind::Flowed { del_sp } => match flowed_body(&text, del_sp)? {
+                Cow::Owned(body) => Some(body),
+                Cow::Borrowed(_) => None,
+            },
+            _ => None,
+        };
+        part.kind = ReaderKind::Plain; // Any required deflow succeeded above.
+        if let Cow::Owned(utf8) = reconstructed.map_or(text, Cow::Owned) {
             // Only hand off transcoded bytes after verifying the complete original root.
             part.bytes = utf8.into_bytes();
             part.charset = "utf-8".into();
@@ -383,7 +415,7 @@ mod tests {
             b"Subject: \x0c\r\n\r\nBody",
             b"Message-ID: invalid\r\n\r\nBody",
             b"Content-Type: multipart/signed; boundary=x\r\n\r\nBody",
-            b"Content-Type: text/plain; format=flowed\r\n\r\nBody",
+            b"Content-Type: text/plain; format=flowed; format=fixed\r\n\r\nBody",
             b"Content-Disposition: attachment; filename=a.txt\r\n\r\nBody",
             b"Content-Type: text/html\r\n\r\nBody",
             b"Content-Transfer-Encoding: quoted-printable\r\n\r\nBody=XX",
@@ -391,6 +423,21 @@ mod tests {
         assert!(ForwardSource::imap(b"\r\nBody",b"Cached body").is_none());
         assert!(ForwardSource::imap(b"\r\nA\rB",b"A\rB").is_none());
         assert!(ForwardSource::imap(b"\r\n-----BEGIN PGP SIGNED MESSAGE-----",b"-----BEGIN PGP SIGNED MESSAGE-----").is_none());
+    }
+
+    #[test]
+    fn flowed_admission_requires_one_unambiguous_format_and_exact_unstuffed_body() {
+        let accepts = |params: &str, body: &str, selected: &str| {
+            let raw = format!("Content-Type: text/plain; {params}\r\n\r\n{body}");
+            ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_some()
+        };
+        assert!(accepts("DelSp=\"YES\"; Charset=UTF-8; FORMAT=\"flowed\"", " two \r\nwords", "twowords"));
+        assert!(accepts("Format=flowed", " two \r\nwords", "two words"));
+        for params in ["delsp=yes", "format=flowed; delsp=maybe", "format=flowed; format=flowed",
+            "format*=UTF-8''flowed", "format=flowed; delsp=yes; DELSP=no", "format=flowed; x-note=yes"] {
+            assert!(!accepts(params, "Body", "Body"));
+        }
+        assert!(!accepts("format=flowed;delsp=yes", "-----BEGI \r\nN PGP MESSAGE-----", "-----BEGIN PGP MESSAGE-----"));
     }
 
     #[test]
@@ -409,7 +456,7 @@ mod tests {
             ("text/plain", "quoted-printable", "=ZZ", "=ZZ"),
             ("text/plain", "quoted-printable", "x \r\ny", "x \r\ny"),
             ("text/plain", "base64", "DQA=", "\r\0"),
-            ("text/plain; format=flowed", "quoted-printable", "=41", "A"),
+            ("text/plain; format=flowed", "quoted-printable", "=41=20\r\nB", "A \r\nB"),
         ] {
             let raw = format!("Content-Type: {media}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
             assert!(ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_none());
@@ -464,7 +511,7 @@ mod tests {
         f.exec(c"UPDATE messages SET message_id='<own@example.invalid>'");
         for sql in [
             c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; format=unknown'||char(13,10) AS BLOB)",
-            c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; format=flowed'||char(13,10) AS BLOB)",
+            c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; format=flowed; delsp=unknown'||char(13,10) AS BLOB)",
             c"UPDATE message_parts SET header=CAST('Content-Type: text/plain; charset=us-ascii'||char(13,10) AS BLOB)",
             c"UPDATE message_parts SET header=CAST('Content-Transfer-Encoding: 7bit'||char(13,10) AS BLOB)",
             c"UPDATE message_parts SET header=CAST('Content-Transfer-Encoding: base64'||char(13,10) AS BLOB)",

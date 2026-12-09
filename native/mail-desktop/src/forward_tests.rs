@@ -380,22 +380,35 @@ struct TransferLetter {
     charset: &'static str,
     encoding: &'static str,
     wire_body: &'static [u8],
-    decoded: &'static str,
+    decoded: &'static str, // After transfer/charset decoding, before RFC 3676 reconstruction.
+    flowed: Option<(bool, &'static str)>, // DelSp and exact selected UTF-8 projection.
 }
 
-const TRANSFERS: [TransferLetter; 4] = [
+// The first QP transport fold splits the encoded é; subsequent escaped spaces
+// are RFC 3676 flow markers, not transfer folds. Two leading spaces expose a
+// second, incorrect unstuffing. Changing quote depth and "-- " stop continuation.
+const FLOWED_QP: &[u8] = b"Caf=C3=\r\n=A9=20\r\nau port.\r\n  indented\r\n> Old=20\r\n> line=20\r\n>> Deeper\r\nSigned=20\r\n--=20\r\nCapitaine";
+const FLOWED_DECODED: &str = "Café \r\nau port.\r\n  indented\r\n> Old \r\n> line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine";
+
+const TRANSFERS: [TransferLetter; 6] = [
     TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
         wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
-        decoded: "Français à bord.\r\n-- \r\nÉquipage" },
+        decoded: "Français à bord.\r\n-- \r\nÉquipage", flowed: None },
     TransferLetter { subject: "Pier note", charset: "utf-8", encoding: "base64",
         wire_body: b"Q2Fmw6kgYXQgdGhlIHBp\r\nZXIuDQotLSANClJlbsOp",
-        decoded: "Café at the pier.\r\n-- \r\nRené" },
+        decoded: "Café at the pier.\r\n-- \r\nRené", flowed: None },
     TransferLetter { subject: "Harbor fare", charset: "windows-1252", encoding: "8bit",
         wire_body: b"Caf\xe9: \x805.\r\n-- \r\nAndr\xe9",
-        decoded: "Café: €5.\r\n-- \r\nAndré" },
+        decoded: "Café: €5.\r\n-- \r\nAndré", flowed: None },
     TransferLetter { subject: "Island note", charset: "iso-8859-1", encoding: "quoted-printable",
         wire_body: b"Cura=E7ao =E0 bord.\r\n--=20\r\nAm=E9lie",
-        decoded: "Curaçao à bord.\r\n-- \r\nAmélie" },
+        decoded: "Curaçao à bord.\r\n-- \r\nAmélie", flowed: None },
+    TransferLetter { subject: "Spaces kept", charset: "utf-8", encoding: "quoted-printable",
+        wire_body: FLOWED_QP, decoded: FLOWED_DECODED, flowed: Some((false,
+            "Café au port.\r\n indented\r\n> Old line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine")) },
+    TransferLetter { subject: "Spaces deleted", charset: "utf-8", encoding: "quoted-printable",
+        wire_body: FLOWED_QP, decoded: FLOWED_DECODED, flowed: Some((true,
+            "Caféau port.\r\n indented\r\n> Oldline\r\n>> Deeper\r\nSigned\r\n-- \r\nCapitaine")) },
 ];
 
 impl TransferLetter {
@@ -403,12 +416,23 @@ impl TransferLetter {
         format!("<{}@fixture.invalid>", self.subject.to_ascii_lowercase().replace(' ', "-"))
     }
 
+    fn content_type(&self) -> String {
+        let format = match self.flowed {
+            None => "", Some((false, _)) => "; format=flowed; delsp=no", Some((true, _)) => "; format=flowed; delsp=yes",
+        };
+        format!("text/plain; charset={}{format}", self.charset)
+    }
+
+    fn selected(&self) -> &str {
+        self.flowed.map_or(self.decoded, |(_, projected)| projected)
+    }
+
     fn wire(&self) -> Vec<u8> {
         let mut wire = format!("From: harbor@example.invalid\r\nTo: lists@example.invalid\r\n\
             Cc: copied@example.invalid\r\nBcc: private@example.invalid\r\nSubject: {}\r\n\
             Message-ID: {}\r\nReferences: <ancestor@fixture.invalid>\r\n\
-            Content-Type: text/plain; charset={}\r\nContent-Transfer-Encoding: {}\r\n\r\n",
-            self.subject, self.message_id(), self.charset, self.encoding).into_bytes();
+            Content-Type: {}\r\nContent-Transfer-Encoding: {}\r\n\r\n",
+            self.subject, self.message_id(), self.content_type(), self.encoding).into_bytes();
         wire.extend_from_slice(self.wire_body);
         wire
     }
@@ -423,7 +447,7 @@ impl TransferLetter {
         let request = app.begin_reader(id).unwrap();
         let result = read(app, request);
         assert!(app.finish_reader(result));
-        let visible = self.decoded.replace("\r\n", "\n");
+        let visible = self.selected().replace("\r\n", "\n");
         assert_eq!(app.body_text(), visible);
         let visit = app.drawn_forward_visit().unwrap();
         let draft = app.forward_draft(&visit, &[], |_| None).unwrap();
@@ -458,18 +482,19 @@ fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_en
         {
             let db = crate::sync::sqlite::Db::open(&profile).unwrap();
             let q = db.prepare(c"UPDATE message_parts SET data=?1,decoded_body_size=?2,encoding=?3,charset=?4,
-                header=CAST(replace(CAST(header AS TEXT),'charset=UTF-8','charset='||?4)||
+                header=CAST(replace(CAST(header AS TEXT),'text/plain; charset=UTF-8',?5)||
                     'Content-Transfer-Encoding: '||?3||char(13,10) AS BLOB)
                 WHERE id=20").unwrap();
             q.bind_blob(1, letter.wire_body).unwrap();
             q.bind_int(2, letter.original_octets() as i64).unwrap();
             q.bind_text(3, letter.encoding).unwrap();
             q.bind_text(4, letter.charset).unwrap();
+            q.bind_text(5, &letter.content_type()).unwrap();
             assert!(!q.row().unwrap());
         }
         let mut app = App::open(&profile);
         let visit = publish_selected(&mut app);
-        let visible = letter.decoded.replace("\r\n", "\n");
+        let visible = letter.selected().replace("\r\n", "\n");
         assert_eq!(app.body_text(), visible);
         let draft = app.forward_draft(&visit, &[], format_date).unwrap();
         let fields = draft.fields();
@@ -549,7 +574,7 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
     let f = Fixture::new();
     let profile = f.path();
     crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
-    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=4 WHERE id=1");
+    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=6 WHERE id=1");
     {
         let db = crate::sync::sqlite::Db::open(&profile).unwrap();
         for (index, letter) in TRANSFERS.iter().enumerate() {
@@ -558,12 +583,30 @@ fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
             q.bind_int(1, index as i64 + 1).unwrap();
             q.bind_text(2, letter.subject).unwrap();
             q.bind_blob(3, &letter.wire()).unwrap();
-            q.bind_blob(4, letter.decoded.as_bytes()).unwrap();
+            q.bind_blob(4, letter.selected().as_bytes()).unwrap();
             assert!(!q.row().unwrap());
         }
         db.exec(c"INSERT INTO imap_dates(id,date_ms) SELECT id,0 FROM imap_messages").unwrap();
     }
     let mut app = App::open(&profile);
+    for letter in TRANSFERS.iter().filter(|letter| letter.flowed.is_some()) {
+        let visit = letter.open_forward(&mut app);
+        let late = read(&app, visit.key);
+        assert!(late.forward.is_some());
+        // Same complete original, folder, UID and signature. The selected cache
+        // now holds the pre-deflow transfer instead of the displayed projection.
+        {
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE imap_messages SET decoded=?1 WHERE id=?2").unwrap();
+            q.bind_blob(1, letter.decoded.as_bytes()).unwrap();
+            q.bind_int(2, visit.key.id).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        assert!(app.forward_draft(&visit, &[], |_| None).is_none());
+        readable_without_forward(&mut app, visit.key.id, &letter.decoded.replace("\r\n", "\n"));
+        assert!(!app.finish_reader(late));
+        assert!(app.drawn_forward_visit().is_none());
+    }
     TRANSFERS[3].open_forward(&mut app);
     let cp1252 = &TRANSFERS[2];
     let original_cp = cp1252.open_forward(&mut app);

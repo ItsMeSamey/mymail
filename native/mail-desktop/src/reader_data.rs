@@ -397,17 +397,17 @@ impl Store {
             let mut part = ReaderPart { kind: *kind, require_readable, charset: charset.clone(),
                 encoding: encoding.clone(), bytes };
             if tree.len() == 1 && node.id == root_id && node.parent == -1 &&
-                *kind == ReaderKind::Plain && *location == 1 && !node.cid_conflict {
+                *kind != ReaderKind::Html && *location == 1 && !node.cid_conflict {
                 if let Some(slot) = metadata.as_deref_mut() {
-                    if self.is_mirror() {
+                    if !self.is_mirror() {
+                        slot.forward = self.selected_forward(folder, id, root_id, &mut part);
+                    } else if *kind == ReaderKind::Plain {
                         if let Some(known) = self.projected_imap_metadata(folder,id,&part.bytes) {
                             *slot = known;
                             read_root_header = true;
                         } else {
                             slot.forward = self.maildir_forward(folder, id, &part.bytes);
                         }
-                    } else {
-                        slot.forward = self.selected_forward(folder, id, root_id, &mut part);
                     }
                 }
             }

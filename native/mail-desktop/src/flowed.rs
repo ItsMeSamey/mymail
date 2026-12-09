@@ -35,15 +35,28 @@ pub(crate) fn reconstruct(text: String, del_sp: bool) -> String {
 }
 
 fn reconstruct_with(text: String, del_sp: bool, deflow: Deflow) -> String {
+    match checked_with(&text, del_sp, deflow) {
+        Some(std::borrow::Cow::Owned(result)) => result,
+        _ => text, // Ordinary display stays readable even if reconstruction refused.
+    }
+}
+
+/// Forward needs positive evidence; a refused reconstruction is not an unchanged body.
+pub(crate) fn checked(text: &str, del_sp: bool) -> Option<std::borrow::Cow<'_, str>> {
+    checked_with(text, del_sp, mail_deflow_v1)
+}
+
+fn checked_with(text: &str, del_sp: bool, deflow: Deflow) -> Option<std::borrow::Cow<'_, str>> {
+    use std::borrow::Cow;
     if !text.contains('\n') && !text.starts_with([' ', '>']) && !text.ends_with([' ', '\r']) {
-        return text;
+        return Some(Cow::Borrowed(text));
     }
     let mut input = Vec::new();
-    if input.try_reserve_exact(text.encode_utf16().count()).is_err() { return text; }
+    input.try_reserve_exact(text.encode_utf16().count()).ok()?;
     input.extend(text.encode_utf16());
     let mut result: Option<String> = None;
     let ok = unsafe { deflow(input.as_ptr(), input.len(), del_sp, (&raw mut result).cast(), finish_text) };
-    if ok { result.unwrap_or(text) } else { text }
+    if ok { result.map(Cow::Owned) } else { None }
 }
 
 fn field<'a>(wire: &mut &'a [u16]) -> Option<&'a [u16]> {
@@ -168,13 +181,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn optional_reconstruction_refusal_keeps_the_original_text_buffer() {
+    fn refused_reconstruction_is_distinct_from_proved_unchanged_text() {
         unsafe extern "C" fn refuse(_: *const u16, _: usize, _: bool, _: *mut c_void,
                                     _: extern "C" fn(*mut c_void, *const u16, usize)) -> bool { false }
         let original = String::from("  indented \r\ntext");
+        assert!(checked_with(&original, true, refuse).is_none());
         let buffer = original.as_ptr();
         let result = reconstruct_with(original, true, refuse);
         assert_eq!(result, "  indented \r\ntext");
         assert_eq!(result.as_ptr(), buffer);
+        assert!(matches!(checked_with("plain", true, refuse), Some(std::borrow::Cow::Borrowed("plain"))));
     }
 }
