@@ -20,8 +20,7 @@ pub(super) fn body(app: &App, offer: &super::Offer, text: &str, ids: &[&str],
     if app.reader_header_key()!=Some(offer.key) { return None; }
     let envelope=app.reader_details(offer.key).ok()?;
     let store=app.store.as_ref()?;
-    let fields=store.header_quote_fields(offer.key.folder,offer.key.id,envelope).ok()??;
-    if fields.subject.as_deref().unwrap_or("") != offer.source.subject { return None; }
+    let fields=store.header_quote_fields(offer.key.folder,offer.key.id,envelope,offer.source.subject.clone()).ok()??;
     let quote = format(&fields, text, ids, fields.sent_ms.and_then(date).as_deref());
     (app.reader_header_key()==Some(offer.key) && app.reader_page_current()
         && crate::draft::still_at(app.source_file.as_ref()?, &app.profile).ok()?).then_some(quote)

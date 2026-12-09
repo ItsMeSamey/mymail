@@ -326,6 +326,53 @@ fn reopened_offline_imap_forwards_the_selected_complete_original_not_a_display_r
 }
 
 #[test]
+fn offline_imap_reply_uses_the_original_subject_for_both_editor_and_header_quote() {
+    use crate::{reply::QuoteStyle, sync::sqlite::Db};
+    let f = Fixture::new();
+    let profile = f.path();
+    crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
+    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=1 WHERE id=1");
+    let db = Db::open(&profile).unwrap();
+    let first = "a".repeat(600);
+    let second = "b".repeat(600);
+    let wire = |suffix: &str| format!(
+        "From: writer@example.invalid\r\nReply-To: desk@example.invalid\r\nMessage-ID: <original@fixture.invalid>\r\n\
+         Subject: {first}  \r\n   {second} {suffix}\r\nContent-Type: text/plain\r\n\r\nBody");
+    let title = format!("{first}     {second} café");
+    let indexed: String = title.chars().take(1024).collect();
+    let q = db.prepare(c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,decoded,has_attachments)
+        VALUES(10,1,1,0,?1,?2,1,0,x'426f6479',0)").unwrap();
+    q.bind_text(1, &indexed).unwrap();
+    q.bind_blob(2, wire("=?UTF-8?Q?caf=C3=A9?=").as_bytes()).unwrap();
+    assert!(!q.row().unwrap());
+    drop(q);
+    db.exec(c"INSERT INTO imap_dates(id,date_ms) VALUES(10,0)").unwrap();
+    let mut app = App::open(&profile);
+    let visit = publish_selected(&mut app);
+    assert_eq!(app.messages[0].1, indexed);
+    let offer = app.drawn_reply().unwrap();
+    let draft = app.reply_draft_styled(offer, QuoteStyle::Header, &[], |_| None).unwrap();
+    let fields = draft.fields();
+    assert_eq!(fields.subject, format!("Re: {title}"));
+    assert!(fields.body.contains(&format!("\nSubject: {title}\n")));
+    assert_eq!(fields.to, "desk@example.invalid");
+    assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<original@fixture.invalid>");
+    assert_eq!(app.forward_draft(&visit, &[], |_| None).unwrap().fields().subject, format!("Fwd: {title}"));
+    // Change only the retained wire suffix, not the id, indexed label or decoded body.
+    let replace = db.prepare(c"UPDATE imap_messages SET raw=?1 WHERE id=10").unwrap();
+    replace.bind_blob(1, wire("replacement").as_bytes()).unwrap();
+    assert!(!replace.row().unwrap());
+    drop(replace);
+    assert!(app.reply_draft(offer).is_none());
+    assert!(app.forward_draft(&visit, &[], |_| None).is_none());
+    app.reload();
+    publish_selected(&mut app);
+    assert_eq!(app.messages[0].1, indexed);
+    assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().subject,
+        format!("Re: {first}     {second} replacement"));
+}
+
+#[test]
 fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline() {
     use crate::sync;
     let f = Fixture::new();
@@ -444,6 +491,40 @@ fn offline_forward_and_inbox_agree_on_complete_split_subject_words() {
     assert!(!fields.body.contains("private@example.invalid"));
     app.dismiss_reader();
     assert!(app.forward_draft(&visit, &[], |_| None).is_none());
+}
+
+#[test]
+fn reopened_maildir_reply_quotes_the_full_retained_subject_without_reopening_the_source() {
+    use crate::reply::QuoteStyle;
+    let f = Fixture::new();
+    let profile = f.path();
+    let mail = profile.with_file_name("mail");
+    for name in ["cur", "new", "tmp"] { fs::create_dir_all(mail.join(name)).unwrap(); }
+    let first = "a".repeat(700);
+    let tail = "x".repeat(600);
+    let title = format!("{first}   {tail}");
+    fs::write(mail.join("new/letter"), format!(
+        "From: author@example.invalid\r\nReply-To: team@example.invalid\r\nMessage-ID: <m@fixture.invalid>\r\n\
+         Subject: {first}\r\n   {tail}\r\nContent-Type: text/plain\r\n\r\nBody")).unwrap();
+    crate::sync::configure_maildir(&profile, &mail).unwrap();
+    crate::sync::run_pending(&profile).unwrap();
+    fs::rename(&mail, profile.with_file_name("offline")).unwrap();
+    let mut app = App::open(&profile);
+    assert_eq!(app.messages[0].1, title.chars().take(1024).collect::<String>());
+    let req = app.begin_reader(app.messages[0].0).unwrap();
+    assert!(app.finish_reader(read(&app, req)));
+    let stale = app.drawn_reply().unwrap();
+    let draft = app.reply_draft_styled(stale, QuoteStyle::Header, &[], |_| None).unwrap();
+    assert_eq!(draft.fields().to, "team@example.invalid");
+    assert_eq!(draft.fields().subject, format!("Re: {title}"));
+    assert!(draft.fields().body.contains(&format!("\nSubject: {title}\n")));
+    f.exec(c"UPDATE maildir_bodies SET forward_headers=NULL");
+    assert!(app.reply_draft(stale).is_none());
+    app.reload();
+    app.select_message(req.id);
+    let fresh = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(fresh.fields().to, "team@example.invalid");
+    assert_eq!(fresh.fields().subject, format!("Re: {}", app.messages[0].1));
 }
 
 #[test]

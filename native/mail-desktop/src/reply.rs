@@ -22,7 +22,7 @@ impl QuoteStyle {
 #[derive(PartialEq, Eq)]
 pub(crate) struct Source {
     pub recipient: String,
-    pub subject: String,
+    pub subject: Option<String>,
     pub parent: Option<ReplyTarget>,
 }
 
@@ -90,7 +90,7 @@ impl App {
             && (!displayed.is_empty() || style == QuoteStyle::Header);
         let (now, origin) = self.reply_evidence(drawn.key, quote && style == QuoteStyle::Prefix)?;
         if now != *drawn { return None; }
-        let subject = mail_backend::draft::reply_subject(now.source.subject);
+        let subject = mail_backend::draft::reply_subject(now.source.subject.unwrap_or_default());
         let mut fields = DraftFields { to: now.source.recipient, subject, in_reply_to: now.source.parent, ..DraftFields::default() };
         // Verify the displayed projection, including any signature, before formatting either style.
         if quote {

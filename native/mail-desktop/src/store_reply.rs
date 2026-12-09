@@ -82,24 +82,44 @@ impl Store {
             None => crate::sync::draft_reply(bytes, false),
         };
         let Some((recipient, parent)) = target else { return Ok(None); };
-        let Some(subject) = row.compose_subject()? else { return Ok(None); };
+        let Some(indexed) = row.compose_subject()? else { return Ok(None); };
+        // An imported row is a bounded Inbox label, not necessarily the
+        // original editable subject. Both sources below belong to this pinned row.
+        let original_imap = matches!(source_kind, Some(MirrorReply::OriginalImap))
+            && unsafe { crate::sync::owns_imap_header_source(self.0) }.unwrap_or(false);
+        let original_subject = if original_imap {
+            mail_backend::mime_structure::Root::prefix(bytes).and_then(|root| match root.fields.subject {
+                Some(raw) => crate::sync::forward_subject(raw).map(Some),
+                None => Some(None), // A complete header with no Subject, not a truncated prefix.
+            })
+        } else if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version: 13 })) {
+            self.retained_maildir_subject(folder, id)
+        } else { None };
+        // An unsupported or damaged wire field is not newly authorized: keep
+        // the prior, independently admitted local route and index behavior.
+        let subject = match original_subject {
+            Some(wire) => wire,
+            None if unsafe { super::sqlite3_column_type(row.raw, 0) } == 5
+                && self.page_shape()?.1 != super::DateSource::Account => None,
+            None => Some(indexed),
+        };
         // Attribution is optional, unlike routing. Keep the original row, source and
         // active IMAP epoch pinned while selecting the matching authors on activation.
         let attribution = if quote {
             let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11..=13 })) {
                 unsafe { (super::sqlite3_column_type(source.raw, 2) == 1).then(|| super::sqlite3_column_int64(source.raw, 2)) }
             } else { None };
-            self.quote_origin(&row, folder, id, source_kind, bytes, sent_ms).ok().flatten()
+            self.quote_origin(&row, folder, id, source_kind, bytes, sent_ms, original_imap).ok().flatten()
         } else { None };
         Ok(Some((Source { recipient, subject, parent }, attribution)))
     }
 
-    fn quote_origin(&self, row: &super::Statement<'_>, folder: i64, id: i64, kind: Option<crate::sync::MirrorReply>, bytes: &[u8], sent_ms: Option<i64>)
+    fn quote_origin(&self, row: &super::Statement<'_>, folder: i64, id: i64, kind: Option<crate::sync::MirrorReply>, bytes: &[u8], sent_ms: Option<i64>, original_imap: bool)
         -> Result<Option<Attribution>> {
         use crate::sync::{HeaderBlock, MirrorReply, original_reply_people};
         let people = match kind {
             Some(MirrorReply::IngestedMaildir { .. }) => row.selected_authors(id)?.map(|authors| (authors, sent_ms)),
-            Some(MirrorReply::OriginalImap) if unsafe { crate::sync::owns_imap_header_source(self.0)? } =>
+            Some(MirrorReply::OriginalImap) if original_imap =>
                 original_reply_people(HeaderBlock::MessagePrefix(bytes)),
             Some(MirrorReply::OriginalImap) => None,
             None => {
@@ -134,24 +154,18 @@ pub(crate) struct QuoteHeaders {
 }
 
 impl Store {
-    pub(crate) fn header_quote_fields(&self, folder: i64, id: i64, envelope: crate::reader_envelope::Envelope)
+    pub(crate) fn header_quote_fields(&self, folder: i64, id: i64, envelope: crate::reader_envelope::Envelope, subject: Option<String>)
         -> Result<Option<QuoteHeaders>> {
         use crate::sync::MirrorReply;
         let (_pin, origin) = self.page_shape()?;
         let physical = origin == super::DateSource::Account;
-        let mut row = self.prepare(c"SELECT subject,CASE WHEN ?3=0 THEN NULL WHEN date IS NULL THEN 0 ELSE mail_cursor_long(date) END
-            FROM main.messages WHERE folder_id=?1 AND id=?2 AND empty=0 AND deleted=0
-            AND (subject IS NULL OR (typeof(subject)='text' AND length(CAST(subject AS BLOB))<=?4))", &[folder,id,i64::from(physical),super::SUBJECT_SQL_PREFILTER])?;
+        // The caller supplies the subject from the revalidated Reply offer, not
+        // a second projection of the Inbox label. Keep this row pinned for the
+        // remaining envelope fields and reject any intervening publication.
+        let mut row = self.prepare(c"SELECT CASE WHEN ?3=0 THEN NULL WHEN date IS NULL THEN 0 ELSE mail_cursor_long(date) END
+            FROM main.messages WHERE folder_id=?1 AND id=?2 AND empty=0 AND deleted=0", &[folder,id,i64::from(physical)])?;
         if !row.next()? { return Ok(None); }
         self.check_page_version()?;
-        // Android LocalMessage projects a null physical subject to "" and a null date to epoch.
-        // Mirrors instead retain missing original MIME fields where their schema can represent absence.
-        let subject = if !physical && unsafe { super::sqlite3_column_type(row.raw,0) } == 5 {
-            None
-        } else {
-            let Some(subject) = row.compose_subject()? else { return Ok(None); };
-            Some(subject)
-        };
         let [from,_,_,to,cc,_] = envelope.groups;
         // Details marks incomplete disclosure globally. Never quote a partial address group.
         let mut groups = if envelope.incomplete { Default::default() } else { [from,to,cc] };
@@ -187,7 +201,7 @@ impl Store {
                     PackedGroup::Addresses(people) => *group = people,
                 }
             }
-            (unsafe { super::sqlite3_column_type(row.raw,1) } == 1).then(||unsafe { super::sqlite3_column_int64(row.raw,1) })
+            (unsafe { super::sqlite3_column_type(row.raw,0) } == 1).then(||unsafe { super::sqlite3_column_int64(row.raw,0) })
         };
         Ok(Some(QuoteHeaders {from_to_cc:groups,sent_ms,subject}))
     }

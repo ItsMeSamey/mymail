@@ -279,7 +279,7 @@ impl ForwardSource {
 }
 
 impl Store {
-    pub(super) fn maildir_forward(&self, folder: i64, id: i64, selected: &[u8]) -> Option<ForwardSource> {
+    fn retained_maildir_original(&self, folder: i64, id: i64) -> Option<Original> {
         if folder != 1 || id <= 0 || !unsafe { crate::sync::owns_maildir_forward_cache(self.0).ok()? } { return None; }
         // The selected root and this row share the same pinned reader snapshot.
         // v13 clears this evidence when existing body content or identity changes.
@@ -290,11 +290,19 @@ impl Store {
             AND typeof(m.flags)='integer' AND m.flags BETWEEN 0 AND 63 AND (m.flags & 24)=0
             AND typeof(m.has_attachments)='integer' AND m.has_attachments=0", &[id]).ok()?;
         if !q.next().ok()? { return None; }
-        let _ = lossless_plain(selected, PlainCharset::Utf8, "8bit")?;
         let raw = q.bytes(0).ok()?;
         if !(raw == b"\r\n" || raw.ends_with(b"\n\r\n")) { return None; }
-        let original = original_headers(raw, &Default::default(), "", HeaderSource::Retained, [true;3], None)?;
-        Some(ForwardSource::from_original(original))
+        original_headers(raw, &Default::default(), "", HeaderSource::Retained, [true;3], None)
+    }
+
+    /// Outer None means no verified original; inner None is a genuinely absent field.
+    pub(super) fn retained_maildir_subject(&self, folder: i64, id: i64) -> Option<Option<String>> {
+        Some(self.retained_maildir_original(folder, id)?.subject)
+    }
+
+    pub(super) fn maildir_forward(&self, folder: i64, id: i64, selected: &[u8]) -> Option<ForwardSource> {
+        let _ = lossless_plain(selected, PlainCharset::Utf8, "8bit")?;
+        self.retained_maildir_original(folder, id).map(ForwardSource::from_original)
     }
 
     pub(super) fn selected_forward(&self, folder: i64, id: i64, root: i64, part: &mut ReaderPart) -> Option<ForwardSource> {
