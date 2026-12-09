@@ -91,20 +91,7 @@ public class QuotedMessagePresenter {
      */
     public void populateUIWithQuotedMessage(MessageViewInfo messageViewInfo, boolean showQuotedText, Mode action)
             throws MessagingException {
-        MessageFormat origMessageFormat = account.getMessageFormat();
-
-        if (forcePlainText || origMessageFormat == MessageFormat.TEXT) {
-            // Use plain text for the quoted message
-            quotedTextFormat = SimpleMessageFormat.TEXT;
-        } else if (origMessageFormat == MessageFormat.AUTO) {
-            // Figure out which message format to use for the quoted text by looking if the source
-            // message contains a text/html part. If it does, we use that.
-            quotedTextFormat =
-                    (MimeUtility.findFirstPartByMimeType(messageViewInfo.rootPart, "text/html") == null) ?
-                            SimpleMessageFormat.TEXT : SimpleMessageFormat.HTML;
-        } else {
-            quotedTextFormat = SimpleMessageFormat.HTML;
-        }
+        quotedTextFormat = forcePlainText ? SimpleMessageFormat.TEXT : SimpleMessageFormat.HTML;
 
         // Handle the original message in the reply
         // If we already have sourceMessageBody, use that.  It's pre-populated if we've got crypto going on.
@@ -416,9 +403,5 @@ public class QuotedMessagePresenter {
 
     public boolean isForcePlainText() {
         return forcePlainText;
-    }
-
-    public boolean isQuotedTextText() {
-        return quotedTextFormat == SimpleMessageFormat.TEXT;
     }
 }

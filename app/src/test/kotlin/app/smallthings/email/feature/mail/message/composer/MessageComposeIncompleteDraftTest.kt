@@ -52,7 +52,6 @@ import app.smallthings.email.compat.html.cleaner.HtmlProcessor
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -61,6 +60,7 @@ import app.smallthings.email.legacy.activity.compose.AttachmentPresenter
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView
 import app.smallthings.email.legacy.activity.compose.RecipientMvpView.CryptoStatusDisplayType
 import app.smallthings.email.legacy.activity.compose.RecipientPresenter
+import app.smallthings.email.legacy.ui.compose.QuotedMessagePresenter
 import app.smallthings.email.legacy.view.RecipientSelectView
 import app.smallthings.email.legacy.activity.misc.Attachment as ComposerAttachment
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo
@@ -72,9 +72,13 @@ import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.helper.RetainFragment
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Multipart
+import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.message.Attachment.LoadingState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.legacy.mail.internet.TextBody
+import app.smallthings.email.legacy.message.SimpleMessageFormat
 import app.smallthings.email.legacy.mailstore.LocalMessage
 import app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.bodypart
 import app.smallthings.email.legacy.mail.testing.message.TestMessageConstructionUtils.multipart
@@ -123,6 +127,7 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 import org.smallthingz.ui.NativeChoiceField
 import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailComposerForm.QuoteMode
 
 /** Exercise notification startup before each Activity fixture replaces the account owner. */
 class ComposerDraftTestApp : LegacyUiTestApp() {
@@ -173,7 +178,6 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         email = identity.email!!,
         identities = listOf(identity),
     ).copy(
-        messageFormat = MessageFormat.TEXT,
         quoteStyle = QuoteStyle.PREFIX,
         quotePrefix = ">",
         draftsFolderId = 7L,
@@ -380,6 +384,38 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun visiblePlainQuoteAndInlinePgpOverrideFixedHtmlIndependently() {
+        val controller = start()
+        try {
+            val activity = controller.get()
+            val session = sessions.single()
+            session.local(complete())
+            session.decoded(viewInfo("Saved plain draft without format metadata"))
+            val quote = ReflectionHelpers.getField<QuotedMessagePresenter>(activity, "quotedMessagePresenter")
+
+            fun checkFormat(expected: SimpleMessageFormat) {
+                activity.updateMessageFormat()
+                assertEquals(expected, ReflectionHelpers.getField<SimpleMessageFormat>(activity, "currentMessageFormat"))
+            }
+
+            assertTrue(quote.isForcePlainText)
+            checkFormat(SimpleMessageFormat.HTML)
+            quote.showOrHideQuotedText(QuoteMode.SHOW)
+            checkFormat(SimpleMessageFormat.TEXT)
+            quote.showOrHideQuotedText(QuoteMode.HIDE)
+            checkFormat(SimpleMessageFormat.HTML)
+
+            activity.onOpenPgpInlineChange(true)
+            checkFormat(SimpleMessageFormat.TEXT)
+            activity.onOpenPgpInlineChange(false)
+            checkFormat(SimpleMessageFormat.HTML)
+            assertNoWrites()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test
     fun fullDraftTailAndUserEditReachSavedMimeWithoutSavingThePartialPrefix() {
         val controller = start()
         val activity = controller.get()
@@ -400,7 +436,8 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
         val saved = argumentCaptor<Message>()
         verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
-        val savedText = app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue)
+        assertNotNull(MimeUtility.findFirstPartByMimeType(saved.firstValue, "text/html"))
+        val savedText = savedPlainText(saved.firstValue)
         assertEquals((fullText + "\nuser edit").replace("\n", "\r\n"), savedText)
         assertTrue(savedText.contains(tail))
         verify(mail, never()).deleteDraft(any(), any())
@@ -492,7 +529,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         drainTasks()
         val saved = argumentCaptor<Message>()
         verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
-        assertTrue(app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue)
+        assertTrue(savedPlainText(saved.firstValue)
             .contains(tail + "\r\nunsaved local edit"))
         controller.stop().destroy()
     }
@@ -607,7 +644,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             val saved = argumentCaptor<Message>()
             verify(mail, times(1)).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), anyOrNull(), any())
             val savedBody = saved.firstValue.body as app.smallthings.email.legacy.mail.Multipart
-            val text = app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(savedBody.getBodyPart(0))
+            val text = savedPlainText(savedBody.getBodyPart(0))
             assertEquals("edited while downloading", text.trimEnd())
             assertArrayEquals(bytes, savedBody.getBodyPart(1).body.inputStream.use { it.readBytes() })
             verify(mail, never()).deleteDraft(any(), any())
@@ -1355,7 +1392,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             val saved = argumentCaptor<Message>()
             verify(mail).saveComposerDraft(eq(accountId), saved.capture(), eq(42L), isNull(), any())
             assertEquals(listOf("chosen@[192.0.2.1]"), saved.firstValue.getRecipients(Message.RecipientType.TO).map { it.address })
-            assertEquals("original text edited", app.smallthings.email.legacy.mail.internet.MessageExtractor.getTextFromPart(saved.firstValue))
+            assertEquals("original text edited", savedPlainText(saved.firstValue))
             verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
         } finally {
             controller.pause().stop().destroy()
@@ -1837,6 +1874,11 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
     private fun partial(): LocalMessage = mock { on { isSet(Flag.X_DOWNLOADED_PARTIAL) } doReturn true }
     private fun complete(): LocalMessage = mock { on { isSet(Flag.X_DOWNLOADED_FULL) } doReturn true }
+
+    private fun savedPlainText(message: Part): String {
+        val plainPart = checkNotNull(MimeUtility.findFirstPartByMimeType(message, "text/plain"))
+        return checkNotNull(MessageExtractor.getTextFromPart(plainPart))
+    }
 
     private fun viewInfo(text: String): MessageViewInfo {
         val message = MimeMessage().apply {

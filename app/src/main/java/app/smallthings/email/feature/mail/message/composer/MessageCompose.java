@@ -144,7 +144,6 @@ import app.smallthings.email.legacy.ui.helper.SizeFormatter;
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider;
 import app.smallthings.email.legacy.ui.compose.ComposerDraftDialog;
 import android.widget.TextView;
-import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.core.android.contact.ContactIntentHelper;
 import app.smallthings.email.core.featureflag.FeatureFlagProvider;
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey;
@@ -2238,44 +2237,12 @@ public class MessageCompose extends BaseActivity implements
         }
     }
 
-    private void setCurrentMessageFormat(SimpleMessageFormat format) {
-        // This method will later be used to enable/disable the rich text editing mode.
-
-        currentMessageFormat = format;
-    }
-
     public void updateMessageFormat() {
-        MessageFormat origMessageFormat = account.getMessageFormat();
-        SimpleMessageFormat messageFormat;
-        if (origMessageFormat == MessageFormat.TEXT) {
-            // The user wants to send text/plain messages. We don't override that choice under
-            // any circumstances.
-            messageFormat = SimpleMessageFormat.TEXT;
-        } else if (quotedMessagePresenter.isForcePlainText()
-                && quotedMessagePresenter.includeQuotedText()) {
-            // Right now we send a text/plain-only message when the quoted text was edited, no
-            // matter what the user selected for the message format.
-            messageFormat = SimpleMessageFormat.TEXT;
-        } else if (recipientPresenter.isForceTextMessageFormat()) {
-            // Right now we only support PGP inline which doesn't play well with HTML. So force
-            // plain text in those cases.
-            messageFormat = SimpleMessageFormat.TEXT;
-        } else if (origMessageFormat == MessageFormat.AUTO) {
-            if (action == Mode.COMPOSE || quotedMessagePresenter.isQuotedTextText() ||
-                    !quotedMessagePresenter.includeQuotedText()) {
-                // If the message format is set to "AUTO" we use text/plain whenever possible. That
-                // is, when composing new messages and replying to or forwarding text/plain
-                // messages.
-                messageFormat = SimpleMessageFormat.TEXT;
-            } else {
-                messageFormat = SimpleMessageFormat.HTML;
-            }
-        } else {
-            // In all other cases use HTML
-            messageFormat = SimpleMessageFormat.HTML;
-        }
-
-        setCurrentMessageFormat(messageFormat);
+        boolean quoteRequiresPlainText = quotedMessagePresenter.isForcePlainText() &&
+                quotedMessagePresenter.includeQuotedText();
+        currentMessageFormat = (quoteRequiresPlainText || recipientPresenter.isForceTextMessageFormat())
+                ? SimpleMessageFormat.TEXT
+                : SimpleMessageFormat.HTML;
     }
 
     @Override

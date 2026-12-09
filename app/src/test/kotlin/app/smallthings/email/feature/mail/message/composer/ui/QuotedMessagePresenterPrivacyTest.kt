@@ -2,7 +2,6 @@ package app.smallthings.email.legacy.ui.compose
 
 import android.os.Bundle
 import app.smallthings.email.compat.core.android.common.compat.BundleCompat
-import app.smallthings.email.core.android.account.MessageFormat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -20,6 +19,7 @@ import app.smallthings.email.legacy.mailstore.MessageViewInfo
 import app.smallthings.email.legacy.message.IdentityField
 import app.smallthings.email.legacy.message.MessageBuilder
 import app.smallthings.email.legacy.message.QuotedTextMode
+import app.smallthings.email.legacy.message.SimpleMessageFormat
 import app.smallthings.email.legacy.message.html.HtmlConverter
 import app.smallthings.email.legacy.message.quote.HtmlQuoteCreator
 import app.smallthings.email.legacy.message.quote.InsertableHtmlContent
@@ -111,7 +111,10 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     @Test
     fun switchingAccountsReformatsUntouchedPlainQuoteDate() {
         val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
+        presenter.onClickEditQuotedText()
+        verify(composer).loadQuotedTextForEdit()
         presenter.initFromReplyToMessage(source(html = false), Mode.REPLY)
+        verify(view).showOrHideQuotedText(QuoteMode.SHOW, SimpleMessageFormat.TEXT)
         assertTrue(quotedText.contains("GMT+02:00"))
 
         presenter.onSwitchAccount(account(hidden = true))
@@ -124,16 +127,26 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
 
     @Test
     fun switchingAccountsReformatsUntouchedHtmlAndPlainAlternatives() {
-        val presenter = QuotedMessagePresenter(composer, view, account(hidden = false, html = true))
+        val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
         presenter.initFromReplyToMessage(source(html = true), Mode.REPLY)
         assertTrue(quotedHtml.contains("GMT+02:00"))
 
-        presenter.onSwitchAccount(account(hidden = true, html = true))
+        presenter.onSwitchAccount(account(hidden = true))
 
         assertTrue(quotedHtml.contains("UTC"))
         assertFalse(quotedHtml.contains("GMT+02:00"))
         assertTrue(quotedHtml.contains("Original body"))
         assertTrue(quotedText.contains("UTC"))
+    }
+
+    @Test
+    fun ordinaryPlainSourceProducesHtmlQuoteAndTextAlternative() {
+        val presenter = QuotedMessagePresenter(composer, view, account(hidden = false))
+        presenter.initFromReplyToMessage(source(html = false), Mode.REPLY)
+
+        verify(view).showOrHideQuotedText(QuoteMode.SHOW, SimpleMessageFormat.HTML)
+        assertTrue(quotedHtml.contains("Original body"))
+        assertTrue(quotedText.contains("Original body"))
     }
 
     @Test
@@ -163,7 +176,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         val part = MimeBodyPart.create(TextBody(historical.toString()), "text/html")
         val draft = MessageViewInfo(source.message, false, part, "Draft", false,
             null, null, emptyList(), null, null, null, emptyList(), null)
-        val presenter = QuotedMessagePresenter(composer, view, account(false, true).copy(isReplyAfterQuote = true))
+        val presenter = QuotedMessagePresenter(composer, view, account(false).copy(isReplyAfterQuote = true))
 
         presenter.processDraftMessage(draft, mapOf(
             IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.QUOTE_STYLE to "PREFIX",
@@ -196,7 +209,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         val part = MimeBodyPart.create(TextBody(prefix + footer + authored + tail), "text/html")
         val draft = MessageViewInfo(mock(), false, part, "Draft", false,
             null, null, emptyList(), null, null, null, emptyList(), null)
-        val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+        val presenter = QuotedMessagePresenter(composer, view, account(false))
         presenter.processDraftMessage(draft, mapOf(
             IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.QUOTE_STYLE to "PREFIX",
             IdentityField.OFFSET to point.toString(), IdentityField.FOOTER_OFFSET to point.toString(),
@@ -224,7 +237,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
             }
             val draft = MessageViewInfo(mock(), false, MimeBodyPart.create(alternative), "Draft", false,
                 null, null, emptyList(), null, null, null, emptyList(), null)
-            val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+            val presenter = QuotedMessagePresenter(composer, view, account(false))
             presenter.processDraftMessage(draft, mapOf(
                 IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.LENGTH to "0", IdentityField.OFFSET to "0",
                 IdentityField.PLAIN_LENGTH to "0", IdentityField.PLAIN_OFFSET to if (below) plain.length.toString() else "0",
@@ -238,7 +251,7 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
     fun unusableSignedOrOverflowingHtmlRangesFailBeforePublishingAnEmptyReply() {
         val draft = source(html = true)
         for (range in listOf("-1" to "1", "2" to "-1", "2147483647" to "1")) {
-            val presenter = QuotedMessagePresenter(composer, view, account(false, true))
+            val presenter = QuotedMessagePresenter(composer, view, account(false))
             try {
                 presenter.processDraftMessage(draft, mapOf(
                     IdentityField.MESSAGE_FORMAT to "HTML", IdentityField.OFFSET to range.first,
@@ -262,13 +275,12 @@ class QuotedMessagePresenterPrivacyTest : LegacyUiRobolectricTest() {
         val part = MimeBodyPart().apply { setHeader("Content-Type", "text/html") }
         val draft = MessageViewInfo(mock(), false, part, "Draft", false,
             null, null, emptyList(), null, null, null, emptyList(), null)
-        QuotedMessagePresenter(composer, view, account(false, true))
+        QuotedMessagePresenter(composer, view, account(false))
             .processDraftMessage(draft, mapOf(IdentityField.MESSAGE_FORMAT to "HTML"))
     }
 
-    private fun account(hidden: Boolean, html: Boolean = false) =
+    private fun account(hidden: Boolean) =
         UiFakeLegacyAccount.create(id = AccountIdFactory.create()).copy(
-            messageFormat = if (html) MessageFormat.HTML else MessageFormat.TEXT,
             quoteStyle = QuoteStyle.PREFIX,
             quotePrefix = "> ",
             isDefaultQuotedTextShown = true,
