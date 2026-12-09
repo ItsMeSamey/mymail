@@ -30,7 +30,11 @@ class ReaderRefileMenuTest : RobolectricTest() {
         for (mask in 0..15) {
             val move = mask and 1 != 0
             val available = listOf(move, move && mask and 2 != 0, move && mask and 4 != 0, mask and 8 != 0)
-            menu.prepareRefileActions(available[0], available[1], available[2], available[3])
+            NativeMessageCapability.forReader(
+                loaded = true, outbox = false, supportsMove = { move }, supportsCopy = { mask and 8 != 0 },
+                archiveFolder = { if (mask and 2 != 0) 2L else 1L },
+                spamFolder = { if (mask and 4 != 0) 3L else null }, currentFolder = { 1L },
+            ).bindTo(menu)
             assertThat(refile.isVisible).isEqualTo(available.any { it })
             assertThat(menu.findItem(R.id.delete).isVisible).isEqualTo(true)
             actions.forEachIndexed { index, (direct, nested) ->

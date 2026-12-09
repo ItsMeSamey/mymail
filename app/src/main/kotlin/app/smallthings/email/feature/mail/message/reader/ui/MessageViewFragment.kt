@@ -88,7 +88,6 @@ import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.mail.message.reader.ui.NativeMessageCapability
-import app.smallthings.email.feature.mail.message.reader.ui.prepareRefileActions
 import app.smallthings.email.legacy.ui.helper.DisplayAddressHelper
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.ui.choosefolder.ChooseFolderActivity
@@ -1685,6 +1684,18 @@ class MessageViewFragment :
         }
     }
 
+    private inline fun currentRefileActions(
+        spamFolder: () -> Long? = { account.spamFolderId },
+    ) = NativeMessageCapability.forReader(
+        loaded = message != null,
+        outbox = isOutbox,
+        supportsMove = { messagingController.isMoveCapable(account.id) },
+        supportsCopy = { messagingController.isCopyCapable(account.id) },
+        archiveFolder = { account.archiveFolderId },
+        spamFolder = spamFolder,
+        currentFolder = { messageReference.folderId },
+    )
+
     @Suppress("LongMethod")
     private fun prepareMenu(menu: Menu) {
         menu.findItem(R.id.delete).apply {
@@ -1713,21 +1724,7 @@ class MessageViewFragment :
             menu.findItem(R.id.toggle_unread).icon = readToggleIcons?.forMessage(isMessageRead)
         }
 
-        val actions = NativeMessageCapability.forReader(
-            loaded = message != null,
-            outbox = isOutbox,
-            supportsMove = { messagingController.isMoveCapable(account.id) },
-            supportsCopy = { messagingController.isCopyCapable(account.id) },
-            archiveFolder = { account.archiveFolderId },
-            spamFolder = { account.spamFolderId },
-            currentFolder = { messageReference.folderId },
-        )
-        menu.prepareRefileActions(
-            canMove = actions.canMove,
-            canArchive = actions.canArchive,
-            canSpam = actions.canSpam,
-            canCopy = actions.canCopy,
-        )
+        currentRefileActions().bindTo(menu)
 
         prepareColorMenu(menu)
         prepareAttachmentMenu(menu)
@@ -2171,27 +2168,6 @@ class MessageViewFragment :
         }
     }
 
-    private fun onRefile(destinationFolderId: Long?) {
-        if (destinationFolderId == null || !messagingController.isMoveCapable(account.id)) {
-            return
-        }
-
-        if (!messagingController.isMoveCapable(messageReference)) {
-            Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
-            return
-        }
-
-        if (destinationFolderId == account.spamFolderId && interactionSettings.isConfirmSpam) {
-            pendingSpamConfirmation = Bundle().apply {
-                putString(ARG_REFERENCE, messageReference.toIdentityString())
-                putLong(SPAM_DESTINATION, destinationFolderId)
-            }
-            showDialog(R.id.dialog_confirm_spam)
-        } else {
-            refileMessage(destinationFolderId)
-        }
-    }
-
     private fun refileMessage(destinationFolderId: Long, reference: MessageReference = messageReference) {
         fragmentListener.performNavigationAfterMessageRemoval()
 
@@ -2246,8 +2222,7 @@ class MessageViewFragment :
     }
 
     fun onMove() = dispatchReaderAction {
-        if (message == null) return@dispatchReaderAction
-        check(messagingController.isMoveCapable(account.id))
+        if (!currentRefileActions().canMove) return@dispatchReaderAction
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -2265,8 +2240,7 @@ class MessageViewFragment :
     }
 
     fun onCopy() = dispatchReaderAction {
-        if (message == null) return@dispatchReaderAction
-        check(messagingController.isCopyCapable(account.id))
+        if (!currentRefileActions().canCopy) return@dispatchReaderAction
 
         if (!messagingController.isCopyCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -2291,7 +2265,7 @@ class MessageViewFragment :
     }
 
     fun onArchive() = dispatchReaderAction {
-        if (message == null || !account.hasArchiveFolder()) return@dispatchReaderAction
+        if (!currentRefileActions().canArchive) return@dispatchReaderAction
 
         if (!messagingController.isMoveCapable(messageReference)) {
             Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
@@ -2303,7 +2277,23 @@ class MessageViewFragment :
     }
 
     private fun onSpam() = dispatchReaderAction {
-        onRefile(account.spamFolderId)
+        val destinationFolderId = account.spamFolderId ?: return@dispatchReaderAction
+        if (!currentRefileActions { destinationFolderId }.canSpam) return@dispatchReaderAction
+
+        if (!messagingController.isMoveCapable(messageReference)) {
+            Toast.makeText(activity, R.string.move_copy_cannot_copy_unsynced_message, Toast.LENGTH_LONG).show()
+            return@dispatchReaderAction
+        }
+
+        if (interactionSettings.isConfirmSpam) {
+            pendingSpamConfirmation = Bundle().apply {
+                putString(ARG_REFERENCE, messageReference.toIdentityString())
+                putLong(SPAM_DESTINATION, destinationFolderId)
+            }
+            showDialog(R.id.dialog_confirm_spam)
+        } else {
+            refileMessage(destinationFolderId)
+        }
     }
 
     @Deprecated("Switch to Activity Result API")
