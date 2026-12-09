@@ -249,7 +249,7 @@ pub(super) fn private_child(name: &str, fixture: &crate::tests::Fixture) -> bool
 // On headless X11 a mapped window may remember a focus child without ever
 // receiving keyboard focus. Exercise shortcuts only after a real focus change.
 #[cfg(test)]
-unsafe fn activate_test_window(root: Widget) {
+pub(super) unsafe fn activate_test_window(root: Widget) {
     unsafe extern "C" {
         fn gtk_window_present(window: Widget);
         fn gtk_widget_get_window(widget: Widget) -> Widget;

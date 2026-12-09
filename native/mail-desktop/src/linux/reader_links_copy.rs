@@ -170,7 +170,7 @@ pub(in crate::linux) enum InlineOrigin {
 }
 
 pub(in crate::linux) unsafe fn show_inline(w: &Window, offer: LinkCopyOffer, at: InlineOrigin) -> bool {
-    if !offer.has_copy_action() { return false; }
+    if !offer.has_copy_action() || !window_accepts_input(w.root(), Some(w.reader)) { return false; }
     let origin = match &at {
         InlineOrigin::Pointer(_) => Origin::Pointer,
         InlineOrigin::Keyboard { range, .. } => Origin::Keyboard(*range),
@@ -179,6 +179,7 @@ pub(in crate::linux) unsafe fn show_inline(w: &Window, offer: LinkCopyOffer, at:
     let epoch = w.link_hit.dismiss_menu(w.reader);
     let can_post = || w.link_hit.menu_epoch.get() == epoch && !w.publishing.get()
         && gtk_widget_get_mapped(w.reader) != 0 && origin.current(w.reader)
+        && window_accepts_input(w.root(), Some(w.reader))
         && w.link_hit.scene.borrow().as_ref() == Some(&scene)
         && w.app.try_borrow().is_ok_and(|app| app.drawn_link_scene().as_ref() == Some(&scene));
     post(w, w.reader, origin, offer, can_post, |menu| match at {

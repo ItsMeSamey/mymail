@@ -96,6 +96,7 @@ pub(super) unsafe fn connect(view: Widget, state: Widget) {
     // At either end, let GTK move focus out of the read-only message.
     gtk_text_view_set_accepts_tab(view, 0);
     gtk::connect(view, c"unmap", unmap as *const (), state);
+    gtk::connect(view, c"grab-notify", grab_changed as *const (), state);
     gtk::connect(view, c"button-press-event", press as *const (), state);
     gtk::connect(view, c"motion-notify-event", motion as *const (), state);
     gtk::connect(view, c"button-release-event", release as *const (), state);
@@ -173,6 +174,12 @@ unsafe extern "C" fn cancel(_: Widget, _: Widget, state: Widget) -> c_int {
     (&*(state as *const Window)).link_hit.pointer.take();
     0
 }
+// A grab can come and go without moving the text cursor or keyboard focus.
+// Releasing the mouse later must not revive a gesture from before the grab.
+unsafe extern "C" fn grab_changed(_: Widget, was_shadowed: c_int, state: Widget) {
+    if was_shadowed == 0 { (&*state.cast::<Window>()).link_hit.pointer.take(); }
+}
+
 unsafe extern "C" fn focus_out(view: Widget, event: Widget, state: Widget) -> c_int {
     (&*(state as *const Window))
         .link_hit
@@ -188,6 +195,7 @@ unsafe extern "C" fn press(view: Widget, event: Widget, state: Widget) -> c_int 
     if !context && (!left(event) || !modified(event)) {
         return 0;
     }
+    if !gtk::window_accepts_input(window.root(), Some(view)) { return 1; }
     let Some(p) = point(view, event) else {
         return 0;
     };
@@ -220,6 +228,7 @@ unsafe extern "C" fn release(view: Widget, event: Widget, state: Widget) -> c_in
     let Some(press) = window.link_hit.pointer.take() else {
         return 0;
     };
+    if !gtk::window_accepts_input(window.root(), Some(view)) { return 0; }
     if !left(event)
         || !modified(event)
         || gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(view)) != 0
@@ -265,6 +274,8 @@ pub(super) unsafe fn selection(view: Widget) -> (c_int, c_int) {
 // selections and ordinary text keep GtkTextView's own context menu.
 unsafe extern "C" fn popup(view: Widget, state: Widget) -> c_int {
     let w = &*state.cast::<Window>();
+    // Returning false would allow the stock text menu to displace the grab too.
+    if !gtk::window_accepts_input(w.root(), Some(view)) { return 1; }
     if w.publishing.get() || gtk::gtk_widget_has_focus(view) == 0 { return 0; }
     w.link_hit.pointer.take();
     let range = selection(view);
@@ -315,6 +326,7 @@ unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
     let modified = activation_modifiers(mods, u32::MAX);
     if !tab && !(matches!(key, 0xff0d | 0xff8d) && (mods == 0 || modified)) { return 0; }
     let window = &*(state as *const Window);
+    if !gtk::window_accepts_input(window.root(), Some(view)) || gtk::gtk_widget_has_focus(view) == 0 { return 1; }
     if window.publishing.get() { return 0; }
     let buffer = gtk_text_view_get_buffer(view);
     let range = bounds(buffer);
@@ -391,7 +403,10 @@ mod tests {
     fn body_tab_selects_a_link_without_navigation_and_return_opens_its_unsent_editor() {
         use crate::{App, linux::{async_reader::AsyncReader, first_launch_tests, gtk::*, reader_back, SinglePane}, tests::Fixture};
         use std::ptr;
-        unsafe extern "C" { fn gtk_window_present(window: Widget); }
+        unsafe extern "C" {
+            fn gtk_grab_add(widget: Widget);
+            fn gtk_grab_remove(widget: Widget);
+        }
         let f = Fixture::new();
         if !reader_back::private_child(concat!(module_path!(), "::body_tab_selects_a_link_without_navigation_and_return_opens_its_unsent_editor"), &f) { return; }
         f.populate();
@@ -408,8 +423,8 @@ mod tests {
             w.app.borrow_mut().select_message(10);
             w.single.set(SinglePane::Reader);
             w.present(root);
-            gtk_window_present(root);
             first_launch_tests::resize(root, &w, 1000);
+            reader_back::activate_test_window(root);
             gtk_widget_grab_focus(w.reader);
             let buffer = super::gtk_text_view_get_buffer(w.reader);
             let mut start = MaybeUninit::<Iter>::uninit();
@@ -422,6 +437,21 @@ mod tests {
                 assert_eq!(bounds(buffer), target);
                 assert!(!w.drafts.has_live_editor());
             }
+            // A directed Tab/Return/Menu can arrive while the reader retains
+            // keyboard focus behind a grab. Do not select, compose, or post GTK's
+            // default menu. Dismissing the grab leaves the same link selected.
+            gtk_grab_add(w.settings);
+            assert_eq!(window_grab(root), w.settings);
+            assert_ne!(gtk_widget_has_focus(w.reader), 0);
+            reader_back::emit_key(w.reader, 0xff09, 0);
+            reader_back::emit_key(w.reader, 0xff0d, 0);
+            let mut handled = 0i32;
+            g_signal_emit_by_name(w.reader, c"popup-menu".as_ptr(), &raw mut handled);
+            assert_ne!(handled, 0);
+            assert_eq!(window_grab(root), w.settings);
+            assert_eq!(bounds(buffer), first);
+            assert!(!w.drafts.has_live_editor());
+            gtk_grab_remove(w.settings);
             // Domain publication alone is not a new painted selection, even at the same coordinates.
             let painted = w.app.borrow().drawn_link_scene().unwrap();
             w.app.borrow_mut().select_message(10);
