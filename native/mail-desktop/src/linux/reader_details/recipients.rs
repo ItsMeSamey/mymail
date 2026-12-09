@@ -1,6 +1,6 @@
 //! Passive reader envelope: the SDK chooses visible names; GTK measures the
 //! real labels and ellipsizes only the names, keeping the count separate.
-use super::{super::captions::catalogs, gtk::*, gtk_label_get_layout, pango_layout_get_pixel_size};
+use super::{super::captions::catalogs, gtk::*, gtk_label_get_layout, gtk_widget_get_preferred_width, pango_layout_get_pixel_size};
 use crate::{catalog::{format_reader_to, StockLabel}, reader_envelope::CompactRecipients};
 use smallthingz_native_ui::reader_header::{stui_reader_recipient_selection, stui_reader_recipient_slot};
 use std::{ffi::{c_char, c_void, CStr}, ptr};
@@ -59,27 +59,43 @@ impl Line {
     pub(super) unsafe fn bind(&self, recipients: Option<&CompactRecipients>, show_names: bool, width: i32) {
         let mut value = String::new();
         let mut tail = String::new();
-        let mut gap = 0;
-        if let Some(people) = recipients {
+        let mut badge_width = 0;
+        if let Some(people) = recipients.filter(|_| width > 0) {
             let ids = catalogs();
             let names: Vec<_> = people.names(show_names, StockLabel::ReaderMe.label(ids)).take(LIMIT).collect();
             if !names.is_empty() {
                 let mut host = Measure { line: self, names, template: StockLabel::ReaderTo.label(ids), prefix: StockLabel::ReaderExtraPrefix.label(ids) };
                 let selected = stui_reader_recipient_selection(host.names.len() as i32, LIMIT as i32, people.total() as i32,
-                    width.max(0), GAP, ptr::from_mut(&mut host).cast(), measure);
+                    width, GAP, ptr::from_mut(&mut host).cast(), measure);
                 value = host.label((selected >> 32) as usize);
                 let extra = selected as i32;
                 if extra > 0 {
                     tail = host.tail(extra);
-                    gap = stui_reader_recipient_slot(width.max(0), host.width(true, extra), GAP) as i32;
+                    badge_width = host.width(true, extra);
                 }
             }
         }
-        for (widget, text) in [(self.name, &value), (self.count, &tail)] {
+        let set_text = |widget, text: &str| {
             if CStr::from_ptr(gtk_label_get_text(widget)).to_bytes() != text.as_bytes() {
                 gtk_label_set_text(widget, cstring(text).as_ptr());
             }
+        };
+        set_text(self.name, &value);
+        let mut gap = 0;
+        if !tail.is_empty() {
+            // GtkBox won't allocate an ellipsized label below its theme/font minimum.
+            // Even a badge narrower than the row can otherwise be clipped to "+1"
+            // instead of "+12". Keep the first name and restore the badge on resize.
+            let mut minimum = 0;
+            gtk_widget_get_preferred_width(self.name, &mut minimum, ptr::null_mut());
+            let spare = width.saturating_sub(badge_width).saturating_sub(minimum);
+            if badge_width > 0 && spare >= 0 {
+                gap = (stui_reader_recipient_slot(width, badge_width, GAP) as i32).min(spare);
+            } else {
+                tail.clear();
+            }
         }
+        set_text(self.count, &tail);
         gtk_box_set_spacing(self.root, gap);
         gtk_widget_set_visible(self.count, i32::from(!tail.is_empty()));
         gtk_widget_set_visible(self.root, i32::from(!value.is_empty()));

@@ -117,6 +117,21 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
         assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
         assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);
         assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        // Width changes only reproject this visit: no cropped numeric badge, stale
+        // accessible text, replacement body, or lost selection on recovery.
+        for (width, expected_name, expected_tail) in [
+            (1, crate::catalog::reader_to(ids, "Ada"), ""),
+            (0, String::new(), ""),
+            (2048, full.clone(), tail.as_str()),
+        ] {
+            w.details.update_recipients_at(&w.app.borrow(), true, width);
+            let (name, count) = w.details.recipient_labels();
+            assert_eq!(name.to_str().unwrap(), expected_name);
+            assert_eq!(count.to_str().unwrap(), expected_tail);
+            assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
+            assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);
+            assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        }
         w.details.update_recipients(&w.app.borrow(), false);
         assert!(w.details.recipient_labels().0.to_str().unwrap().contains("a@example.invalid"));
         assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);

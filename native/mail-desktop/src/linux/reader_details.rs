@@ -123,7 +123,11 @@ impl Controls {
     }
 
     pub(super) unsafe fn update_recipients(&self, app: &App, show_names: bool) {
-        self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.root));
+        self.update_recipients_at(app, show_names, gtk_widget_get_allocated_width(self.root));
+    }
+
+    pub(super) unsafe fn update_recipients_at(&self, app: &App, show_names: bool, width: i32) {
+        self.recipients.bind(app.compact_reader_recipients(), show_names, width);
     }
 
     /// True only when the published reader visit changed, never for a same-visit body refresh.
@@ -215,7 +219,7 @@ unsafe extern "C" fn allocate(_: Widget, allocation: *const Allocation, state: *
     let w = &*state.cast::<Window>();
     w.details.place_date((*allocation).width);
     if let Ok(app) = w.app.try_borrow() {
-        w.details.update_recipients(&app, w.prefs.appearance().show_correspondent_names);
+        w.details.update_recipients_at(&app, w.prefs.appearance().show_correspondent_names, (*allocation).width);
     }
 }
 
