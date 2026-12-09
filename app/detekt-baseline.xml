@@ -140,7 +140,7 @@
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$override fun head: HeadFilterDecision</ID>
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$private fun Node.findPrecedingLineBreak: Node?</ID>
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$private fun Node.isFollowedByLineBreak: Boolean</ID>
-    <ID>ReturnCount:HttpUriParser.kt:HttpUriParser$override fun parseUri: UriMatch?</ID>
+    <ID>ReturnCount:HttpUriParser.kt:HttpUriParser$fun endOfUri: Int?</ID>
     <ID>ReturnCount:HttpUriParser.kt:HttpUriParser$private fun tryMatchAuthority: Int</ID>
     <ID>ReturnCount:HttpUriParser.kt:HttpUriParser$private fun tryMatchDomainName: Int</ID>
     <ID>ReturnCount:HttpUriParser.kt:HttpUriParser$private fun tryMatchIpv4Address: Int</ID>
@@ -195,7 +195,6 @@
     <ID>TooManyFunctions:CoreResourceProvider.kt:CoreResourceProvider</ID>
     <ID>TooManyFunctions:FolderSettingsFragment.kt:FolderSettingsFragment : PreferenceFragmentCompatConfirmationDialogFragmentListener</ID>
     <ID>TooManyFunctions:GeneralSettingsDataStore.kt:GeneralSettingsDataStore : PreferenceDataStore</ID>
-    <ID>TooManyFunctions:HttpUriParser.kt:HttpUriParser : UriParser</ID>
     <ID>TooManyFunctions:LegacyMailBackendFolder.kt:LegacyMailBackendFolder : BackendFolder</ID>
     <ID>TooManyFunctions:LegacyMailCoreResourceProvider.kt:LegacyMailCoreResourceProvider : CoreResourceProvider</ID>
     <ID>TooManyFunctions:LegacyMailMessageStore.kt:LegacyMailMessageStore : MessageStore</ID>

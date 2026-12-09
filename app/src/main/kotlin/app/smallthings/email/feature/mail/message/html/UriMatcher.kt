@@ -1,50 +1,22 @@
 package app.smallthings.email.legacy.message.html
 
 object UriMatcher {
-    private val SUPPORTED_URIS = run {
-        val httpUriParser = HttpUriParser()
-        val genericUriParser = GenericUriParser()
-        mapOf(
-            "http:" to httpUriParser,
-            "https:" to httpUriParser,
-            "mailto:" to genericUriParser,
-            "matrix:" to genericUriParser,
-            "rtsp:" to httpUriParser,
-            "xmpp:" to genericUriParser,
-        )
-    }
+    // Group 1 begins at the scheme (not the separator); group 2 selects the HTTP-style parser.
+    private val URI_SCHEME = Regex("""(?:^|[\s(<])((https?|rtsp):|(?:mailto|matrix|xmpp):)""", RegexOption.IGNORE_CASE)
 
-    private const val SCHEME_SEPARATORS = "\\s(\\n<"
-    private const val ALLOWED_SEPARATORS_PATTERN = "(?:^|[$SCHEME_SEPARATORS])"
-    private val URI_SCHEME = Regex(
-        "$ALLOWED_SEPARATORS_PATTERN(${SUPPORTED_URIS.keys.joinToString("|")})",
-        RegexOption.IGNORE_CASE,
-    )
+    private fun endOfUri(text: CharSequence, match: MatchResult, start: Int): Int? =
+        if (match.groups[2] != null) HttpUriParser.endOfUri(text, start) else GenericUriParser.endOfUri(text, start)
 
-    fun findUris(text: CharSequence): List<UriMatch> {
-        return URI_SCHEME.findAll(text).map { matchResult ->
-            val matchGroup = matchResult.groups[1]!!
-            val startIndex = matchGroup.range.first
-            val scheme = matchGroup.value.lowercase()
-            val parser = SUPPORTED_URIS[scheme] ?: throw AssertionError("Scheme not found: $scheme")
-
-            parser.parseUri(text, startIndex)
-        }.filterNotNull().toList()
-    }
-
-    @Suppress("ReturnCount")
-    fun isValidUri(text: CharSequence): Boolean {
-        val matchResult = URI_SCHEME.matchAt(text, 0) ?: return false
-
-        val matchGroup = matchResult.groups[1]!!
-        if (matchGroup.range.first != 0) {
-            return false
+    internal fun <T> findUris(text: CharSequence, range: (Int, Int) -> T): List<T> = buildList {
+        for (match in URI_SCHEME.findAll(text)) {
+            val start = match.groups[1]!!.range.first
+            val end = endOfUri(text, match, start) ?: continue
+            add(range(start, end))
         }
+    }
 
-        val scheme = matchGroup.value.lowercase()
-        val parser = SUPPORTED_URIS[scheme] ?: throw AssertionError("Scheme not found: $scheme")
-        val uriMatch = parser.parseUri(text, startPos = 0) ?: return false
-
-        return uriMatch.startIndex == 0 && uriMatch.endIndex == text.length
+    fun isValidUri(text: CharSequence): Boolean {
+        val match = URI_SCHEME.matchAt(text, 0) ?: return false
+        return match.groups[1]!!.range.first == 0 && endOfUri(text, match, 0) == text.length
     }
 }

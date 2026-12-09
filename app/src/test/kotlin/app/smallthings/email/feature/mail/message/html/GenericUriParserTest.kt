@@ -6,11 +6,10 @@ import assertk.assertions.hasMessage
 import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.isNotNull
-import assertk.assertions.prop
 import org.junit.Test
 
 class GenericUriParserTest {
-    private val parser = GenericUriParser()
+    private val parser = GenericUriParser
 
     @Test
     fun `mailto URIs`() {
@@ -72,7 +71,7 @@ class GenericUriParserTest {
     @Test
     fun `negative 'startPos' value`() {
         assertFailure {
-            parser.parseUri("test", -1)
+            parser.endOfUri("test", -1)
         }.isInstanceOf<IllegalArgumentException>()
             .hasMessage("Invalid 'startPos' value")
     }
@@ -80,15 +79,14 @@ class GenericUriParserTest {
     @Test
     fun `out of bounds 'startPos' value`() {
         assertFailure {
-            parser.parseUri("test", 4)
+            parser.endOfUri("test", 4)
         }.isInstanceOf<IllegalArgumentException>()
             .hasMessage("Invalid 'startPos' value")
     }
 
     private fun assertUriValid(input: String) {
-        val result = parser.parseUri(input, 0)
+        val result = parser.endOfUri(input, 0)
 
-        assertThat(result).isNotNull()
-            .prop(UriMatch::uri).isEqualTo(input)
+        assertThat(result).isNotNull().isEqualTo(input.length)
     }
 }

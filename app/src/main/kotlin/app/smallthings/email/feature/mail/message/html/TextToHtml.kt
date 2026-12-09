@@ -126,9 +126,9 @@ class TextToHtml private constructor(
         }
     }
 
-    internal fun appendHtmlAttributeEncoded(attributeValue: CharSequence) {
-        for (ch in attributeValue) {
-            when (ch) {
+    internal fun appendHtmlAttributeEncoded(start: Int, end: Int) {
+        for (i in start until end) {
+            when (val ch = text[i]) {
                 '&' -> html.append("&amp;")
                 '<' -> html.append("&lt;")
                 '"' -> html.append("&quot;")

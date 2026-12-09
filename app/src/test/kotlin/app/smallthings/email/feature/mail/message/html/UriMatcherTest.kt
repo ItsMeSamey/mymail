@@ -106,13 +106,23 @@ class UriMatcherTest {
         assertThat("<https://domain.example/>").isNotValidUri()
     }
 
+    @Test
+    fun escapedLinkKeepsItsOriginalRangeInTheReaderHtml() {
+        val source = StringBuilder("票💌 <https://h.invalid/a?x=1&y=2> mailto:desk%2B1@example.invalid")
+        val html = buildString { TextToHtml.appendAsHtmlFragment(this, source, true) }
+        assertThat(html).isEqualTo(
+            """<div dir="auto">票💌 &lt;<a href="https://h.invalid/a?x=1&amp;y=2">https://h.invalid/a?x=1&amp;y=2</a>&gt; """ +
+                """<a href="mailto:desk%2B1@example.invalid">mailto:desk%2B1@example.invalid</a></div>""",
+        )
+    }
+
     private fun assertNoMatch(text: String) {
-        val uriMatches = UriMatcher.findUris(text)
+        val uriMatches = UriMatcher.findUris(text) { start, end -> start until end }
         assertThat(uriMatches).isEmpty()
     }
 
     private fun assertUrisFound(text: String, vararg uris: String) {
-        val uriMatches = UriMatcher.findUris(text)
+        val uriMatches = UriMatcher.findUris(text) { start, end -> start until end }
         assertThat(uriMatches).hasSize(uris.size)
         var i = 0
         val end = uris.size
@@ -121,9 +131,9 @@ class UriMatcherTest {
             val startIndex = text.indexOf(uri)
             assertThat(startIndex).isNotEqualTo(-1)
             val uriMatch = uriMatches[i]
-            assertThat(uriMatch.startIndex).isEqualTo(startIndex)
-            assertThat(uriMatch.endIndex).isEqualTo(startIndex + uri.length)
-            assertThat(uriMatch.uri).isEqualTo(uri)
+            assertThat(uriMatch.first).isEqualTo(startIndex)
+            assertThat(uriMatch.last + 1).isEqualTo(startIndex + uri.length)
+            assertThat(text.substring(uriMatch)).isEqualTo(uri)
             i++
         }
     }

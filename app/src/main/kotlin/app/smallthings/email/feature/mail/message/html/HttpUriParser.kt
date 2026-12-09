@@ -9,14 +9,13 @@ import kotlin.math.min
  * [HttpUrl](https://github.com/square/okhttp/blob/master/okhttp/src/main/java/okhttp3/HttpUrl.java).
  * But much of the parsing parts have been left out.
  */
-internal class HttpUriParser : UriParser {
-    override fun parseUri(text: CharSequence, startPos: Int): UriMatch? {
+internal object HttpUriParser {
+    fun endOfUri(text: CharSequence, startPos: Int): Int? {
         require(startPos in text.indices) { "Invalid 'startPos' value" }
 
-        val matchResult = SCHEME_REGEX.find(text, startPos) ?: return null
-        if (matchResult.range.first != startPos) return null
+        val matchResult = SCHEME_REGEX.matchAt(text, startPos) ?: return null
 
-        val skipChar = getSkipChar(text, startPos)
+        val skipChar = if (text.getOrNull(startPos - 1) == '(') ')' else null
         var currentPos = matchResult.range.last + 1
 
         // Authority
@@ -41,17 +40,7 @@ internal class HttpUriParser : UriParser {
 
         currentPos = text.endIndexWithoutTrailingPunctuation(startPos, currentPos, skipChar)
 
-        val uri = text.subSequence(startPos, currentPos)
-        return UriMatch(startPos, currentPos, uri)
-    }
-
-    private fun getSkipChar(text: CharSequence, startPos: Int): Char? {
-        if (startPos == 0) return null
-
-        return when (text[startPos - 1]) {
-            '(' -> ')'
-            else -> null
-        }
+        return currentPos
     }
 
     private fun tryMatchAuthority(text: CharSequence, startPos: Int): Int {
@@ -272,27 +261,16 @@ internal class HttpUriParser : UriParser {
     private fun CharSequence.isTrailingPunctuation(position: Int): Boolean {
         if (position < lastIndex && this[position + 1] == '>') return false
 
-        return this[position] in CLAUSE_PUNCTUATION || isEndOfSentence(position)
+        return this[position] in CLAUSE_PUNCTUATION ||
+            (this[position] in ".?!" && (position == lastIndex || this[position + 1].isWhitespace()))
     }
 
-    // This checks if the URL ends in a character that should be ignored because it most likely indicates the end of
-    // a sentence rather than being part of the URL
-    private fun CharSequence.isEndOfSentence(position: Int): Boolean {
-        // We want to keep everything if the URL is wrapped in angle brackets.
-        // Example: <https://domain.example/path.>
-        if (position < lastIndex && this[position + 1] == '>') return false
-
-        return this[position] in ".?!" && (position == lastIndex || this[position + 1].isWhitespace())
-    }
-
-    companion object {
-        // This string represent character group sub-delim as described in RFC 3986
-        private const val SUB_DELIM = "!$&'()*+,;="
-        private const val CLAUSE_PUNCTUATION = ",;:'\""
-        private val SCHEME_REGEX = "(https?|rtsp)://".toRegex(RegexOption.IGNORE_CASE)
-        private val DOMAIN_REGEX =
-            "[\\da-z](?:[\\da-z-]*[\\da-z])*(?:\\.[\\da-z](?:[\\da-z-]*[\\da-z])*)*(?::(\\d{0,5}))?"
-                .toRegex(RegexOption.IGNORE_CASE)
-        private val IPv4_REGEX = "(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(:(\\d{0,5}))?".toRegex()
-    }
+    // This string represent character group sub-delim as described in RFC 3986
+    private const val SUB_DELIM = "!$&'()*+,;="
+    private const val CLAUSE_PUNCTUATION = ",;:'\""
+    private val SCHEME_REGEX = "(https?|rtsp)://".toRegex(RegexOption.IGNORE_CASE)
+    private val DOMAIN_REGEX =
+        "[\\da-z](?:[\\da-z-]*[\\da-z])*(?:\\.[\\da-z](?:[\\da-z-]*[\\da-z])*)*(?::(\\d{0,5}))?"
+            .toRegex(RegexOption.IGNORE_CASE)
+    private val IPv4_REGEX = "(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})\\.(\\d{1,3})(:(\\d{0,5}))?".toRegex()
 }

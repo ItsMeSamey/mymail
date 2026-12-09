@@ -10,7 +10,7 @@ import assertk.assertions.isNull
 import org.junit.Test
 
 class HttpUriParserTest {
-    private val parser = HttpUriParser()
+    private val parser = HttpUriParser
 
     @Test
     fun `missing domain`() {
@@ -94,7 +94,7 @@ class HttpUriParserTest {
         // not a fetchable URI anyway. The colon is excluded from the match.
         val input = "http://127.0.0.1:"
 
-        val uriMatch = parser.parseUri(input, 0)
+        val uriMatch = parser.endOfUri(input, 0)
 
         assertUriMatch("http://127.0.0.1", uriMatch)
     }
@@ -158,7 +158,7 @@ class HttpUriParserTest {
     fun `domain with trailing space`() {
         val text = "http://google.com/ "
 
-        val uriMatch = parser.parseUri(text, 0)
+        val uriMatch = parser.endOfUri(text, 0)
 
         assertUriMatch("http://google.com/", uriMatch)
     }
@@ -167,7 +167,7 @@ class HttpUriParserTest {
     fun `domain with trailing newline`() {
         val text = "http://google.com/\n"
 
-        val uriMatch = parser.parseUri(text, 0)
+        val uriMatch = parser.endOfUri(text, 0)
 
         assertUriMatch("http://google.com/", uriMatch)
     }
@@ -176,7 +176,7 @@ class HttpUriParserTest {
     fun `domain with trailing angle bracket`() {
         val text = "<http://google.com/>"
 
-        val uriMatch = parser.parseUri(text, 1)
+        val uriMatch = parser.endOfUri(text, 1)
 
         assertUriMatch("http://google.com/", uriMatch, 1)
     }
@@ -187,7 +187,7 @@ class HttpUriParserTest {
         val uri = "http://google.com/"
         val text = prefix + uri
 
-        val uriMatch = parser.parseUri(text, prefix.length)
+        val uriMatch = parser.endOfUri(text, prefix.length)
 
         assertUriMatch("http://google.com/", uriMatch, prefix.length)
     }
@@ -199,7 +199,7 @@ class HttpUriParserTest {
         val postfix = " postfix"
         val text = prefix + uri + postfix
 
-        val uriMatch = parser.parseUri(text, prefix.length)
+        val uriMatch = parser.endOfUri(text, prefix.length)
 
         assertUriMatch("http://google.com/", uriMatch, prefix.length)
     }
@@ -208,7 +208,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses`() {
         val input = "(https://domain.example/)"
 
-        val uriMatch = parser.parseUri(input, 1)
+        val uriMatch = parser.endOfUri(input, 1)
 
         assertUriMatch("https://domain.example/", uriMatch, 1)
     }
@@ -217,7 +217,7 @@ class HttpUriParserTest {
     fun `URI containing parentheses`() {
         val input = "https://domain.example/(parentheses)"
 
-        val uriMatch = parser.parseUri(input, 0)
+        val uriMatch = parser.endOfUri(input, 0)
 
         assertUriMatch("https://domain.example/(parentheses)", uriMatch, 0)
     }
@@ -226,7 +226,7 @@ class HttpUriParserTest {
     fun `URI containing parentheses wrapped in parentheses`() {
         val input = "(https://domain.example/(parentheses))"
 
-        val uriMatch = parser.parseUri(input, 1)
+        val uriMatch = parser.endOfUri(input, 1)
 
         assertUriMatch("https://domain.example/(parentheses)", uriMatch, 1)
     }
@@ -235,7 +235,7 @@ class HttpUriParserTest {
     fun `URI ending in dot at end of text`() {
         val input = "URL: https://domain.example/path."
 
-        val uriMatch = parser.parseUri(input, 5)
+        val uriMatch = parser.endOfUri(input, 5)
 
         assertUriMatch("https://domain.example/path", uriMatch, 5)
     }
@@ -243,7 +243,7 @@ class HttpUriParserTest {
     @Test
     fun `URI ending in dot with additional text`() {
         val input = "URL: https://domain.example/path. Some other text"
-        val uriMatch = parser.parseUri(input, 5)
+        val uriMatch = parser.endOfUri(input, 5)
         assertUriMatch("https://domain.example/path", uriMatch, 5)
     }
 
@@ -251,7 +251,7 @@ class HttpUriParserTest {
     fun `URI ending in multiple trailing punctuation characters`() {
         val input = "URL: https://domain.example/path,;"
 
-        val uriMatch = parser.parseUri(input, 5)
+        val uriMatch = parser.endOfUri(input, 5)
 
         assertUriMatch("https://domain.example/path", uriMatch, 5)
     }
@@ -260,7 +260,7 @@ class HttpUriParserTest {
     fun `URI wrapped in angle brackets ending in dot`() {
         val input = "URL: <https://domain.example/path.>"
 
-        val uriMatch = parser.parseUri(input, 6)
+        val uriMatch = parser.endOfUri(input, 6)
 
         assertUriMatch("https://domain.example/path.", uriMatch, 6)
     }
@@ -269,7 +269,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses ending in dot`() {
         val input = "URL: (https://domain.example/path.)"
 
-        val uriMatch = parser.parseUri(input, 6)
+        val uriMatch = parser.endOfUri(input, 6)
 
         assertUriMatch("https://domain.example/path.", uriMatch, 6)
     }
@@ -278,7 +278,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses followed by a dot`() {
         val input = "URL: (https://domain.example/path)."
 
-        val uriMatch = parser.parseUri(input, 6)
+        val uriMatch = parser.endOfUri(input, 6)
 
         assertUriMatch("https://domain.example/path", uriMatch, 6)
     }
@@ -287,7 +287,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses followed by a dot and some other text`() {
         val input = "URL: (https://domain.example/path). Some other text"
 
-        val uriMatch = parser.parseUri(input, 6)
+        val uriMatch = parser.endOfUri(input, 6)
 
         assertUriMatch("https://domain.example/path", uriMatch, 6)
     }
@@ -296,7 +296,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses followed by a comma`() {
         val input = "(https://discourse.llvm.org/t/rfc-clang-with-gcc2-c-abi/90825),"
 
-        val uriMatch = parser.parseUri(input, 1)
+        val uriMatch = parser.endOfUri(input, 1)
 
         assertUriMatch("https://discourse.llvm.org/t/rfc-clang-with-gcc2-c-abi/90825", uriMatch, 1)
     }
@@ -305,7 +305,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses followed by an apostrophe`() {
         val input = "(https://discourse.llvm.org/t/rfc-yet-another-strict-fp/90798)'"
 
-        val uriMatch = parser.parseUri(input, 1)
+        val uriMatch = parser.endOfUri(input, 1)
 
         assertUriMatch("https://discourse.llvm.org/t/rfc-yet-another-strict-fp/90798", uriMatch, 1)
     }
@@ -314,7 +314,7 @@ class HttpUriParserTest {
     fun `URI wrapped in parentheses followed by a question mark and some other text`() {
         val input = "URL: (https://domain.example/path)? Some other text"
 
-        val uriMatch = parser.parseUri(input, 6)
+        val uriMatch = parser.endOfUri(input, 6)
 
         assertUriMatch("https://domain.example/path", uriMatch, 6)
     }
@@ -322,7 +322,7 @@ class HttpUriParserTest {
     @Test
     fun `negative 'startPos' value`() {
         assertFailure {
-            parser.parseUri("test", -1)
+            parser.endOfUri("test", -1)
         }.isInstanceOf<IllegalArgumentException>()
             .hasMessage("Invalid 'startPos' value")
     }
@@ -330,29 +330,23 @@ class HttpUriParserTest {
     @Test
     fun `out of bounds 'startPos' value`() {
         assertFailure {
-            parser.parseUri("test", 4)
+            parser.endOfUri("test", 4)
         }.isInstanceOf<IllegalArgumentException>()
             .hasMessage("Invalid 'startPos' value")
     }
 
     private fun assertValidUri(uri: String) {
-        val uriMatch = parser.parseUri(uri, 0)
+        val uriMatch = parser.endOfUri(uri, 0)
 
         assertUriMatch(uri, uriMatch)
     }
 
-    private fun assertUriMatch(uri: String, uriMatch: UriMatch?, offset: Int = 0) {
-        assertThat(uriMatch).isNotNull().isEqualTo(
-            UriMatch(
-                startIndex = offset,
-                endIndex = offset + uri.length,
-                uri = uri,
-            ),
-        )
+    private fun assertUriMatch(uri: String, end: Int?, offset: Int = 0) {
+        assertThat(end).isNotNull().isEqualTo(offset + uri.length)
     }
 
     private fun assertInvalidUri(uri: String) {
-        val uriMatch = parser.parseUri(uri, 0)
+        val uriMatch = parser.endOfUri(uri, 0)
         assertThat(uriMatch).isNull()
     }
 }
