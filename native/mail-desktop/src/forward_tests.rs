@@ -9,7 +9,10 @@ const MESSAGE: i64 = 10;
 const BODY: &str = "Keep this line.\n-- \nSignature.";
 
 fn complete_message() -> Fixture {
-    let fixture = Fixture::new();
+    populate_complete(Fixture::new())
+}
+
+fn populate_complete(fixture: Fixture) -> Fixture {
     fixture.populate();
     fixture.exec(c"ALTER TABLE messages ADD COLUMN flags TEXT;
         ALTER TABLE messages ADD COLUMN attachment_count INTEGER;
@@ -468,6 +471,63 @@ fn recovered_offline_title_is_visible_but_cannot_seed_a_forward() {
     app.dismiss_reader();
     assert_eq!(app.messages[0].0, id);
     assert_eq!(app.messages[0].1, title);
+}
+
+#[test]
+fn physical_subject_admission_is_independent_of_sqlite_text_encoding() {
+    use crate::{reply::QuoteStyle, sync::sqlite::Db};
+    let set = |db: &Db, subject: &str| {
+        let q = db.prepare(c"UPDATE messages SET subject=?1 WHERE id=10").unwrap();
+        q.bind_text(1, subject).unwrap();
+        assert!(!q.row().unwrap());
+    };
+    for init in [c"PRAGMA encoding='UTF-8'; CREATE TABLE marker(id)",
+                 c"PRAGMA encoding='UTF-16le'; CREATE TABLE marker(id)",
+                 c"PRAGMA encoding='UTF-16be'; CREATE TABLE marker(id)"] {
+        let f = Fixture::new();
+        f.exec(init);
+        let f = populate_complete(f);
+        let profile = f.path();
+        let db = Db::open(&profile).unwrap();
+        // MIME BLOBs are real wire octets, not text cast to the database encoding.
+        let q = db.prepare(c"UPDATE message_parts SET header=?1,data=?2,decoded_body_size=?3 WHERE id=20").unwrap();
+        q.bind_blob(1, concat!("From: Writer <writer@example.invalid>\r\n",
+            "To: Reader <reader@example.invalid>\r\nMessage-ID: <original@example.invalid>\r\n",
+            "Content-Type: text/plain; charset=UTF-8\r\n").as_bytes()).unwrap();
+        q.bind_blob(2, BODY.as_bytes()).unwrap();
+        q.bind_int(3, BODY.len() as i64).unwrap();
+        assert!(!q.row().unwrap());
+        drop(q);
+        for (title, admitted) in [("a".repeat(4096), true), ("界".repeat(2048), true),
+            ("💌".repeat(1024), true), ("a".repeat(4097), false), ("界".repeat(2049), false),
+            (String::from("left\0right"), false), (String::from("left\u{2028}right"), false)] {
+            set(&db, &title);
+            let mut app = App::open(&profile);
+            let request = app.begin_reader(MESSAGE).unwrap();
+            assert!(app.finish_reader(read(&app, request)));
+            assert_eq!(app.body_text(), BODY);
+            assert_eq!(app.drawn_reply().is_some(), admitted);
+            assert_eq!(app.drawn_forward_visit().is_some(), admitted);
+            if !admitted { continue; }
+            let reply = app.drawn_reply().unwrap();
+            let visit = app.drawn_forward_visit().unwrap();
+            let draft = app.reply_draft_styled(reply, QuoteStyle::Header, &[], format_date).unwrap();
+            assert_eq!(draft.fields().subject, format!("Re: {title}"));
+            assert_eq!(draft.fields().to, "writer@example.invalid");
+            assert!(draft.fields().body.contains(&format!("\nSubject: {title}\n")));
+            let forward = app.forward_draft(&visit, &[], format_date).unwrap();
+            assert_eq!(forward.fields().subject, format!("Fwd: {title}"));
+            assert!(forward.fields().to.is_empty() && forward.fields().bcc.is_empty());
+            // For long labels even the visible prefix is unchanged. The old
+            // visit must never seed a draft from the replacement subject.
+            let mut changed = title.clone();
+            changed.pop();
+            changed.push('Z');
+            set(&db, &changed);
+            assert!(app.reply_draft(reply).is_none());
+            assert!(app.forward_draft(&visit, &[], format_date).is_none());
+        }
+    }
 }
 
 struct TransferLetter {

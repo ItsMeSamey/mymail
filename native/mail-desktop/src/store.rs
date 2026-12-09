@@ -452,7 +452,25 @@ impl Drop for Statement<'_> {
     }
 }
 
+// A local-account Subject that fit the original 4096-byte budget in *either*
+// supported SQLite text representation must behave the same in another profile.
+// The SQL prefilter therefore allows at most twice that size (ASCII in UTF-16).
+const SUBJECT_BYTES: usize = 4096;
+const SUBJECT_SQL_PREFILTER: i64 = (SUBJECT_BYTES * 2) as i64;
+
 impl Statement<'_> {
+    /// SQLite NULL is the empty subject on Android LocalMessage. Callers with
+    /// optional MIME fields keep their own NULL semantics. Never clip an edit.
+    fn compose_subject(&self) -> Result<Option<String>> {
+        let bytes = self.bytes(0)?;
+        let text = std::str::from_utf8(bytes).map_err(|_| "Unsupported text encoding.".to_owned())?;
+        if (bytes.len() > SUBJECT_BYTES && text.encode_utf16().count() > SUBJECT_BYTES / 2)
+            || text.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}')) {
+            return Ok(None);
+        }
+        Ok(Some(text.to_owned()))
+    }
+
     fn next(&mut self) -> Result<bool> {
         match unsafe { sqlite3_step(self.raw) } {
             100 => Ok(true),

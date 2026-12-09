@@ -323,17 +323,16 @@ impl Store {
                 AND instr(','||m.flags||',',',X_DOWNLOADED_PARTIAL,')=0
                 AND instr(','||m.flags||',',',DRAFT,')=0
                 AND instr(','||m.flags||',',',DELETED,')=0
-                AND (m.subject IS NULL OR (typeof(m.subject)='text' AND length(CAST(m.subject AS BLOB))<=4096))
+                AND (m.subject IS NULL OR (typeof(m.subject)='text' AND length(CAST(m.subject AS BLOB))<=?6))
                 AND (m.message_id IS NULL OR (typeof(m.message_id)='text' AND length(CAST(m.message_id AS BLOB))<=4096))
                 AND (p.charset IS NULL OR (typeof(p.charset)='text' AND length(CAST(p.charset AS BLOB))<=128))
                 AND (p.encoding IS NULL OR (typeof(p.encoding)='text' AND length(CAST(p.encoding AS BLOB))<=128))
                 AND typeof(p.decoded_body_size)='integer' AND p.decoded_body_size=?5
                 AND typeof(p.header)='blob' AND length(p.header) BETWEEN 1 AND 65536
                 AND p.data_location=1 AND typeof(p.data)='blob' AND length(p.data)=?4
-                AND (p.display_name IS NULL OR p.display_name='')", &[folder,id,root,part.bytes.len() as i64,decoded.len() as i64]).ok()?;
+                AND (p.display_name IS NULL OR p.display_name='')", &[folder,id,root,part.bytes.len() as i64,decoded.len() as i64,super::SUBJECT_SQL_PREFILTER]).ok()?;
         if !q.next().ok()? { return None; }
-        let subject = Some(q.string(0).ok()?);
-        if subject.as_deref().is_some_and(|s| s.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}'))) { return None; }
+        let subject = Some(q.compose_subject().ok()??);
         let stored_charset = q.string(3).ok()?;
         let stored_encoding = q.string(4).ok()?;
         if !stored_charset.is_empty() && !stored_charset.eq_ignore_ascii_case(charset) { return None; }

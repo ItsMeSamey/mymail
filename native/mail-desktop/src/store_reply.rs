@@ -35,8 +35,8 @@ impl Store {
             ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2
             AND f.role IN ('inbox','regular','archive','spam','trash')
             AND m.deleted=0 AND m.empty=0 AND m.encryption_type IS NULL
-            AND (m.subject IS NULL OR (typeof(m.subject)='text' AND length(CAST(m.subject AS BLOB))<=4096))",
-            &[folder, id])?;
+            AND (m.subject IS NULL OR (typeof(m.subject)='text' AND length(CAST(m.subject AS BLOB))<=?3))",
+            &[folder, id, super::SUBJECT_SQL_PREFILTER])?;
         if !row.next()? { return Ok(None); }
         // Keep this row at SQLITE_ROW: scope, authority, headers, and revision
         // must all describe the same publication even if sync runs concurrently.
@@ -82,8 +82,7 @@ impl Store {
             None => crate::sync::draft_reply(bytes, false),
         };
         let Some((recipient, parent)) = target else { return Ok(None); };
-        let subject = row.string(0)?;
-        if subject.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}')) { return Ok(None); }
+        let Some(subject) = row.compose_subject()? else { return Ok(None); };
         // Attribution is optional, unlike routing. Keep the original row, source and
         // active IMAP epoch pinned while selecting the matching authors on activation.
         let attribution = if quote {
@@ -142,14 +141,17 @@ impl Store {
         let physical = origin == super::DateSource::Account;
         let mut row = self.prepare(c"SELECT subject,CASE WHEN ?3=0 THEN NULL WHEN date IS NULL THEN 0 ELSE mail_cursor_long(date) END
             FROM main.messages WHERE folder_id=?1 AND id=?2 AND empty=0 AND deleted=0
-            AND (subject IS NULL OR (typeof(subject)='text' AND length(CAST(subject AS BLOB))<=4096))", &[folder,id,i64::from(physical)])?;
+            AND (subject IS NULL OR (typeof(subject)='text' AND length(CAST(subject AS BLOB))<=?4))", &[folder,id,i64::from(physical),super::SUBJECT_SQL_PREFILTER])?;
         if !row.next()? { return Ok(None); }
         self.check_page_version()?;
         // Android LocalMessage projects a null physical subject to "" and a null date to epoch.
         // Mirrors instead retain missing original MIME fields where their schema can represent absence.
         let subject = if !physical && unsafe { super::sqlite3_column_type(row.raw,0) } == 5 {
             None
-        } else { Some(row.string(0)?) };
+        } else {
+            let Some(subject) = row.compose_subject()? else { return Ok(None); };
+            Some(subject)
+        };
         let [from,_,_,to,cc,_] = envelope.groups;
         // Details marks incomplete disclosure globally. Never quote a partial address group.
         let mut groups = if envelope.incomplete { Default::default() } else { [from,to,cc] };
