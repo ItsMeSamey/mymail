@@ -32,6 +32,24 @@ fn replying_to_groups_flattens_only_the_explicit_recipients_in_order() {
 }
 
 #[test]
+fn direct_reply_keeps_all_original_authors_without_becoming_reply_all() {
+    let f = Fixture::new();
+    populate(&f);
+    // The Inbox's packed sender hint is not the authoritative From list.
+    f.exec(c"UPDATE message_parts SET header=CAST('From: \"Desk, West\" <west@example.invalid>,'||char(13,10)||
+        ' east@example.invalid, west@example.invalid'||char(13,10)||
+        'Sender: announcer@example.invalid'||char(13,10)||'List-Post: NO'||char(13,10)||
+        'To: inbox@example.invalid'||char(13,10)||'Cc: other@example.invalid'||char(13,10)||
+        'Message-ID: <multi@original>'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().to, "west@example.invalid, east@example.invalid, west@example.invalid");
+    assert!(draft.fields().cc.is_empty() && draft.fields().bcc.is_empty());
+    assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<multi@original>");
+}
+
+#[test]
 fn selected_first_from_opens_an_unrelated_unsaved_draft_not_a_reply() {
     let f = Fixture::new();
     populate(&f);

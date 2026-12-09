@@ -1,6 +1,6 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
-use super::{message_sender::{authors, mailboxes, MAX_MAILBOXES}, WordField, MAX_FROM, MAX_HEADERS};
+use super::{message_sender::{authors, mailboxes, Author, MAX_MAILBOXES}, WordField, MAX_FROM, MAX_HEADERS};
 use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::{borrow::Cow, ops::Range};
 
@@ -31,6 +31,19 @@ impl FieldSpan {
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose { Address, Announcement, MaildirImport, Draft }
+
+/// Only a fresh draft can represent an entire verified address list. The stored
+/// route is one addr-spec; never silently keep the first of several authors.
+fn reply_addresses(people: Vec<Author>, purpose: Purpose) -> Option<String> {
+    let mut people = people.into_iter();
+    let mut to = people.next()?.address;
+    for person in people {
+        if purpose != Purpose::Draft { return None; }
+        to.push_str(", ");
+        to.push_str(&person.address);
+    }
+    Some(to)
+}
 
 /// A list that explicitly disallows posting has no list reply target.
 /// Field and continuation lines have already passed header syntax checks.
@@ -177,7 +190,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
     // IMAP supplies a prefix of the full RFC822 message; a missing blank line
     // could hide a later Reply-To. Android stores only serialized header lines.
     if !terminated && (whole_message || header.len() > MAX_HEADERS) { return None }
-    let mut from = match fields[0].as_deref() {
+    let from = match fields[0].as_deref() {
         Some(value) if !value.trim_matches([' ', '\t']).is_empty() => authors(value)?,
         // MimeMessage.getFrom() uses Sender only for absent/empty From. Never
         // promote a malformed From, a second sender, or a historical repair.
@@ -192,23 +205,15 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         _ => return None,
     };
     // A verified Reply-To is unambiguous even for multiple authors.
-    let mut people = match &fields[1] {
+    let people = match &fields[1] {
         Some(_) if purpose == Purpose::Announcement => return None,
         // MimeMessage flattens a Reply-To address-list, unlike a From mailbox-list.
         // A well-formed empty group selects nobody; an invalid list aborts the reply.
         Some(raw) => mailboxes(raw, WordField::Author, threaded)?,
         None => Vec::new(),
-    }.into_iter();
-    let address = if let Some(first) = people.next() {
-        let mut to = first.address;
-        // A draft can retain the entire parsed Reply-To list. Never split a quoted
-        // local part or infer Reply All. The stored route still requires one mailbox.
-        for person in people {
-            if purpose != Purpose::Draft { return None; }
-            to.push_str(", ");
-            to.push_str(&person.address);
-        }
-        to
+    };
+    let address = if !people.is_empty() {
+        reply_addresses(people, purpose)?
     } else if !earlier_posts.is_empty() {
         // Every field must independently name one mailbox; never publish a partial list.
         if earlier_posts.len() == MAX_MAILBOXES { return None; } // The last field is separate.
@@ -231,7 +236,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
                 list_recipient(field)?
             }
             None if purpose == Purpose::Announcement => return None,
-            _ => (from.len() == 1).then(|| from.pop().unwrap().address)?,
+            _ => reply_addresses(from, purpose)?,
         }
     };
     let target = message_id.unfolded(header).and_then(|value| ReplyId::from_message_id(&value)).map(|id| ReplyTarget::direct(id,
