@@ -100,6 +100,13 @@ fn entry_accepts(text: &str, max_chars: i32) -> bool {
         && (max_chars <= 0 || text.len() <= max_chars as usize || text.chars().nth(max_chars as usize).is_none())
 }
 
+unsafe fn entry_selection(entry: Widget) -> (i32, i32) {
+    let (mut anchor, mut cursor) = (0i32, 0i32);
+    g_object_get(entry, c"selection-bound".as_ptr(), &mut anchor as *mut i32,
+        c"cursor-position".as_ptr(), &mut cursor as *mut i32, ptr::null::<c_char>());
+    (anchor, cursor)
+}
+
 fn label(key: L) -> &'static CStr {
     static LABELS: [OnceLock<CString>; L::ALL.len()] = [const { OnceLock::new() }; L::ALL.len()];
     LABELS[key.index()].get_or_init(|| cstring(key.label(catalogs())))
@@ -851,30 +858,31 @@ impl Editor {
         // GTK can truncate a stored entry. Until every entry round-trips,
         // leave the body (including its caret), recipient rows and title alone.
         self.binding.set(true);
-        let mut selection = [(0i32, 0i32); ENTRIES.len()];
-        for (i, index) in ENTRIES.into_iter().enumerate() {
-            let field = FIELDS[index];
-            let entry = self.inputs[index];
-            if previous.is_some() {
-                let (anchor, cursor) = &mut selection[i];
-                g_object_get(entry, c"selection-bound".as_ptr(), anchor as *mut i32,
-                    c"cursor-position".as_ptr(), cursor as *mut i32, ptr::null::<c_char>());
-            }
-            let text = fields.get(field);
-            gtk_entry_set_text(entry, cstring(text).as_ptr());
-            if CStr::from_ptr(gtk_entry_get_text(entry)).to_bytes() != text.as_bytes() {
-                if let Some(old) = previous {
-                    // Restore only the affected entries from the still-owned
-                    // original session, without copying a second draft body.
-                    for (&j, &(anchor, cursor)) in ENTRIES[..=i].iter().zip(&selection) {
-                        let input = self.inputs[j];
-                        gtk_entry_set_text(input, cstring(old.fields().get(FIELDS[j])).as_ptr());
-                        gtk_editable_select_region(input, anchor, cursor);
+        // A changed handler on any entry can also edit another entry. Snapshot
+        // all selections before the first signal, and validate the group after the last.
+        let old_entries = previous.map(|old| (old.fields(), ENTRIES.map(|i| entry_selection(self.inputs[i]))));
+        let matches = |i: usize, text: &str| {
+            CStr::from_ptr(gtk_entry_get_text(self.inputs[i])).to_bytes() == text.as_bytes()
+        };
+        let accepted = ENTRIES.into_iter().all(|i| {
+            let text = fields.get(FIELDS[i]);
+            gtk_entry_set_text(self.inputs[i], cstring(text).as_ptr());
+            matches(i, text)
+        }) && ENTRIES.into_iter().all(|i| matches(i, fields.get(FIELDS[i])));
+        if !accepted {
+            if let Some((old, selections)) = old_entries {
+                for i in ENTRIES {
+                    let text = old.get(FIELDS[i]);
+                    if !matches(i, text) {
+                        gtk_entry_set_text(self.inputs[i], cstring(text).as_ptr());
                     }
                 }
-                self.binding.set(false);
-                return false;
+                for (i, (anchor, cursor)) in ENTRIES.into_iter().zip(selections) {
+                    gtk_editable_select_region(self.inputs[i], anchor, cursor);
+                }
             }
+            self.binding.set(false);
+            return false;
         }
         let data = if body_len == 0 { c"".as_ptr() } else { fields.body.as_ptr().cast() };
         gtk_text_buffer_set_text(self.buffer, data, body_len);
@@ -1279,6 +1287,13 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
     }
     static TO_CHANGED: AtomicBool = AtomicBool::new(false);
     unsafe extern "C" fn changed(_: Widget, _: Widget) { TO_CHANGED.store(true, Ordering::Relaxed); }
+    unsafe extern "C" fn cross_edit(subject: Widget, data: Widget) {
+        if CStr::from_ptr(gtk_entry_get_text(subject)) == c"Cross field" {
+            let editor = &*data.cast::<Editor>();
+            gtk_entry_set_text(editor.inputs[0], c"other@example.invalid".as_ptr());
+            gtk_entry_set_text(editor.inputs[REPLY_TO], c"also-changed@example.invalid".as_ptr());
+        }
+    }
     unsafe fn caret(buffer: Widget) -> i32 {
         let mut offset: i32 = -1;
         g_object_get(buffer, c"cursor-position".as_ptr(), &mut offset, ptr::null::<c_char>());
@@ -1302,6 +1317,11 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
             to: "one@example.invalid".into(), subject: "Re: Notes".into(), body: "Draft text\n> Older text".into(),
             request_read_receipt: true, ..DraftFields::default()
         });
+        let mut cross = DraftSession::unsaved(DraftFields {
+            to: "candidate@example.invalid".into(), subject: "Cross field".into(),
+            body: "Not accepted".into(), ..DraftFields::default()
+        });
+        db.persist(&mut cross, SaveKind::Explicit).unwrap();
         db.persist(&mut bad, SaveKind::Explicit).unwrap();
         db.persist(&mut bad_reply_to, SaveKind::Explicit).unwrap();
         db.persist(&mut good, SaveKind::Explicit).unwrap();
@@ -1378,6 +1398,19 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         assert!(editor.screen.get() == Page::Choose);
         assert!(!TO_CHANGED.load(Ordering::Relaxed));
         gtk_entry_set_max_length(editor.inputs[3], 0);
+        // Resume through the live chooser. A Subject observer overwrites the
+        // already-accepted To; do not adopt the candidate key, body or title.
+        connect(editor.inputs[3], c"changed", cross_edit as *const (), ptr::from_ref(&*editor).cast_mut().cast());
+        open(cross.key().unwrap().id);
+        assert!(editor.screen.get() == Page::Choose);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(editor.status)), label(L::CannotDisplay));
+        assert!(editor.session.borrow().as_ref().is_some_and(|s| s.key().is_none() && s.fields().is_empty()));
+        assert!(ENTRIES.into_iter().all(|i| *gtk_entry_get_text(editor.inputs[i]) == 0));
+        assert_editor_title(&editor, crate::catalog::StockLabel::ReplyTitle);
+        assert_eq!(gtk_window_get_focus(editor.window), editor.open);
+        assert_eq!(editor.edits.get(), 0);
+        assert_eq!(caret(editor.buffer), 0);
+        TO_CHANGED.store(false, Ordering::Relaxed);
         open(id);
         assert!(TO_CHANGED.load(Ordering::Relaxed));
         assert_ne!(gtk_toggle_button_get_active(editor.receipt), 0);
