@@ -2,6 +2,17 @@ use super::*;
 use crate::tests::Fixture;
 
 #[test]
+fn stored_html_preserves_authored_line_breaks_and_the_following_emphasis() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET mime_type='text/html', encoding='7bit',
+        data=CAST('<br>First<br><br><br><b>Last</b><br>' AS BLOB) WHERE id=20");
+    let scene = Store::open(&f.path()).unwrap().read_scene(1, 10).unwrap();
+    assert_eq!(scene.text, "\nFirst\n\n\nLast");
+    assert!(scene.runs().any(|(s, style)| s == "Last" && style.contains(mail_reader_document::InlineStyle::BOLD)));
+}
+
+#[test]
 fn report_uses_only_its_first_stored_entity_and_its_readable_alternatives() {
     let f = Fixture::new();
     f.populate();

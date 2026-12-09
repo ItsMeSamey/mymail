@@ -127,6 +127,7 @@ struct Projection {
     stack: Vec<Frame>,
     out: ReaderDocument,
     pending: Gap,
+    breaks: usize, // authored <br>s, distinct from collapsible block margins
     link: Option<OpenLink>,
     href_bytes: usize,
     over_limit: bool,
@@ -369,9 +370,21 @@ impl Projection {
 
     fn flush(&mut self, next: InlineStyle) {
         let gap = std::mem::take(&mut self.pending);
-        let Some(&last) = self.out.text.as_bytes().last() else {
+        let breaks = std::mem::take(&mut self.breaks);
+        if breaks != 0 {
+            // Keep leading and repeated authored breaks, never an incidental leading margin.
+            // Block spacing can require a larger gap, but not another break on top of it.
+            let floor = if gap == Gap::Paragraph && !self.out.text.is_empty()
+                && !self.out.text.ends_with('\n') { 2 } else { 0 };
+            let count = breaks.max(floor);
+            if count > MAX_BYTES - self.out.text.len() {
+                self.over_limit = true;
+            } else {
+                self.out.text.extend(std::iter::repeat_n('\n', count));
+            }
             return;
-        };
+        }
+        let Some(&last) = self.out.text.as_bytes().last() else { return };
         let sep = match gap {
             Gap::None => "",
             Gap::Space if html_space(last) => "",
@@ -543,8 +556,11 @@ impl Projection {
                 _ => InlineStyle::default(),
             };
             match name {
-                "br" if self.pending >= Gap::Line => self.gap(Gap::Paragraph),
-                "br" | "hr" => self.gap(Gap::Line),
+                "br" => {
+                    self.breaks += 1;
+                    self.gap(if self.pending >= Gap::Line { Gap::Paragraph } else { Gap::Line });
+                }
+                "hr" => self.gap(Gap::Line),
                 "td" | "th" => end = Gap::Cell,
                 "img" => self.image(&tag, fmt),
                 "li" => {
@@ -742,6 +758,19 @@ mod tests {
             assert_eq!(project(html), Err("No readable message body"));
             assert_eq!(check(html), Err("No readable message body"));
         }
+    }
+
+    #[test]
+    fn authored_line_breaks_survive_in_visible_text_and_link_ranges() {
+        let doc = project("<br><br>é<br> <br><span hidden><br></span><br><a href='https://example.invalid'><b>✉</b></a><br><br>").unwrap();
+        assert_eq!(doc.text, "\n\né\n\n\n✉");
+        assert_eq!(doc.links.len(), 1);
+        assert_eq!(&doc.text[doc.links[0].start..doc.links[0].end], "✉");
+        assert_eq!(doc.spans.len(), 1);
+        assert_eq!(&doc.text[doc.spans[0].start..doc.spans[0].end], "✉");
+        assert_eq!(project("<pre>one\n<br>two</pre>").unwrap().text, "one\n\ntwo");
+        assert_eq!(project("<p>one</p><p>two</p>").unwrap().text, "one\n\ntwo");
+        assert!(check("<br><br><br>").is_err());
     }
 
     #[test]
