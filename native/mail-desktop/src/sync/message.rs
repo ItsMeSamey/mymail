@@ -156,8 +156,7 @@ fn decode_words(mut remaining: &str, field: WordField) -> String {
 /// Import requires intact transfer payloads. The stock word grouper can then
 /// join split scalars and stateful charsets, without accepting its lenient
 /// display-only base64 recovery. Address/routing fields do not use this path.
-fn complete_subject_words(raw: &str) -> Option<String> {
-    let mut tail = raw;
+fn intact_subject_transfers(mut tail: &str, recover: bool) -> Option<()> {
     while let Some((_, word)) = tail.split_once("=?") {
         let (name, rest) = word.split_once('?')?;
         let (_, payload) = rest.split_once('?')?;
@@ -168,8 +167,19 @@ fn complete_subject_words(raw: &str) -> Option<String> {
         let encoded = encoded_word(&tail[start..tail.len() - next.len()], WordField::Display)?;
         if (encoded.label.eq_ignore_ascii_case("us-ascii") || encoded.label.eq_ignore_ascii_case("ascii")
             || encoded.label == "0") && !encoded.bytes.is_ascii() { return None; }
+        // In the display recovery path an unknown charset is a boundary even
+        // without intervening literal text. The strict decoder still decides
+        // whether any recognized byte sequence can actually be decoded.
+        if recover && encoded.label != "0" && crate::body_decode::declared_encoding(encoded.label).is_none() {
+            return None;
+        }
         tail = next;
     }
+    Some(())
+}
+
+fn complete_subject_words(raw: &str) -> Option<String> {
+    intact_subject_transfers(raw, false)?;
     let decoded = flowed::decode_import_words(raw)?;
     (!decoded.chars().any(invalid_display_char)).then_some(decoded)
 }
@@ -183,6 +193,31 @@ pub(crate) fn forward_subject(raw: String) -> Option<String> {
         !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
 }
 
+/// The list can show a damaged word literally; it must not break the decoding
+/// of an independent run elsewhere in the same title. Forward never uses this
+/// recovery. Keep separators from the wire instead of splitting and rejoining.
+fn recover_subject_words(raw: &str) -> String {
+    fn append_run(output: &mut String, run: &str) {
+        if !run.contains("=?") { output.push_str(run); }
+        else if let Some(decoded) = complete_subject_words(run) { output.push_str(&decoded); }
+        else { output.push_str(&decode_words(run, WordField::Display)); }
+    }
+    let mut output = String::new();
+    let (mut start, mut pos) = (0, 0);
+    for part in raw.split_inclusive([' ', '\t']) {
+        let token = part.trim_end_matches([' ', '\t']);
+        if !token.is_empty() && (!token.contains("=?") || intact_subject_transfers(token, true).is_none()) {
+            append_run(&mut output, &raw[start..pos]);
+            output.push_str(token);
+            if output.len() > MAX_FROM { return output; }
+            start = pos + token.len();
+        }
+        pos += part.len();
+    }
+    append_run(&mut output, &raw[start..]);
+    output
+}
+
 fn subject(raw: String) -> String {
     const MAX_CHARS: usize = 1024;
     // The byte bound implies the character bound. Keep the unfolded buffer
@@ -191,7 +226,7 @@ fn subject(raw: String) -> String {
         return raw;
     }
     let text = if raw.contains("=?") {
-        complete_subject_words(&raw).unwrap_or_else(|| decode_words(&raw, WordField::Display))
+        complete_subject_words(&raw).unwrap_or_else(|| recover_subject_words(&raw))
     } else { raw };
     text.chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
 }

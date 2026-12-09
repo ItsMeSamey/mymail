@@ -443,6 +443,33 @@ fn offline_forward_and_inbox_agree_on_complete_split_subject_words() {
     assert!(app.forward_draft(&visit, &[], |_| None).is_none());
 }
 
+#[test]
+fn recovered_offline_title_is_visible_but_cannot_seed_a_forward() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let maildir = profile.with_file_name("maildir");
+    for dir in ["new", "cur", "tmp"] { fs::create_dir_all(maildir.join(dir)).unwrap(); }
+    fs::write(maildir.join("new/damaged"), concat!(
+        "From: A <a@example.invalid>\r\n",
+        "Subject: =?UTF-8?B?YR?= : (=?CP932?Q?=95?=\r\n =?Shift_JIS?Q?=F1=8D=90?=)\r\n",
+        "Content-Type: text/plain; charset=us-ascii\r\n\r\nReadable")).unwrap();
+    crate::sync::refresh_selected(&profile, Some(&maildir), |chosen| chosen.unwrap().scan(&profile))
+        .map_err(|e| e.message).unwrap();
+    fs::rename(&maildir, profile.with_file_name("offline")).unwrap();
+    let mut app = App::open(&profile);
+    assert_eq!(app.messages.len(), 1);
+    let id = app.messages[0].0;
+    let title = "=?UTF-8?B?YR?= : (報告)";
+    assert_eq!(app.messages[0].1, title);
+    let request = app.begin_reader(id).unwrap();
+    assert!(app.finish_reader(read(&app, request)));
+    assert_eq!(app.body_text(), "Readable");
+    assert!(app.drawn_forward_visit().is_none());
+    app.dismiss_reader();
+    assert_eq!(app.messages[0].0, id);
+    assert_eq!(app.messages[0].1, title);
+}
+
 struct TransferLetter {
     subject: &'static str,
     charset: &'static str,

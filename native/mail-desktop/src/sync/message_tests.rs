@@ -84,6 +84,23 @@ fn broken_encoded_titles_keep_the_literal_and_do_not_steal_a_neighbour() {
 }
 
 #[test]
+fn inbox_preserves_intact_runs_next_to_damaged_physical_subject_words() {
+    for (wire, expected) in [
+        ("=?UTF-16BE?B?2D0=?=  =?utf-16be?B?3Iw=?=  =?UTF-8?Q?bad=GG?=",
+         "💌  =?UTF-8?Q?bad=GG?="),
+        ("=?UTF-8?B?YR?= : (=?CP932?Q?=95?= =?Shift_JIS?Q?=F1=8D=90?=)",
+         "=?UTF-8?B?YR?= : (報告)"),
+        ("=?x-unmapped?Q?text?=  =?ISO-2022-JP?Q?=1B$BF|?= =?iso-2022-jp?Q?K\\=1B(B?=",
+         "=?x-unmapped?Q?text?=  日本"),
+    ] {
+        let message = format!("Subject: {wire}\r\nFrom: A <a@example.invalid>\r\n\r\nbody");
+        assert_eq!(parse(message.as_bytes()).subject, expected);
+        assert!(super::forward_subject(wire.into()).is_none());
+        assert_eq!(super::direct_reply(message.as_bytes(), true).as_deref(), Some("a@example.invalid"));
+    }
+}
+
+#[test]
 fn base64_import_requires_full_quartets_while_stored_bodies_accept_missing_padding() {
     for (encoded, text, complete) in [
         ("YR==", "a", true), ("YR", "a", false),
