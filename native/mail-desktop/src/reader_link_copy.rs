@@ -1,6 +1,19 @@
 //! Reader actions belong to the exact link and body publication the user acted on.
 use crate::{draft::DraftSession, reader_navigation::ReaderVisit, App};
 use mail_reader_document::ReaderLink;
+use std::borrow::Cow;
+
+/// Distinguish local actions by the path addressee. Query recipients and message
+/// content do not belong on the menu or in its accessible name.
+pub(crate) fn compose_link_caption(compose: &'static str, uri: &str) -> Cow<'static, str> {
+    let Some(recipient) = mail_backend::draft::mailto::path_recipient(uri) else { return Cow::Borrowed(compose) };
+    let mut caption = String::from(compose);
+    caption.push_str(" — ");
+    let mut chars = recipient.trim().chars();
+    caption.extend(chars.by_ref().take(96));
+    if chars.next().is_some() { caption.push('…'); }
+    Cow::Owned(caption)
+}
 
 #[derive(Debug, Eq, PartialEq)]
 pub(crate) struct LinkCopyOffer {

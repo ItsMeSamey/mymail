@@ -35,14 +35,31 @@ fn one_line(raw: &str) -> Result<Cow<'_, str>, &'static str> {
     Ok(text)
 }
 
-pub fn parse(link: &str) -> Result<DraftFields, &'static str> {
+fn parts(link: &str) -> Result<(&str, &str), &'static str> {
     let (scheme, rest) = link.split_once(':').ok_or(INVALID)?;
     if !scheme.eq_ignore_ascii_case("mailto") || rest.starts_with("//") || link.contains(char::is_control) {
         return Err(INVALID);
     }
     // Split the encoded URI before decoding. '+' is a literal mailbox character.
     let rest = rest.split('#').next().unwrap_or("");
-    let (path, query) = rest.split_once('?').unwrap_or((rest, ""));
+    Ok(rest.split_once('?').unwrap_or((rest, "")))
+}
+
+/// Primary addressee for a native link chooser. Never expose query headers.
+pub fn path_recipient(link: &str) -> Option<Cow<'_, str>> {
+    let address = one_line(parts(link).ok()?.0).ok()?;
+    // Do not strip format controls to manufacture a different addressee. Use
+    // Rust's printable Unicode tables. Literal quotes and quoted-pair
+    // backslashes are printable even though debug formatting would escape them.
+    if address.trim().is_empty() || address.contains('\u{fffd}') ||
+        address.split(['"', '\'', '\\']).any(|s| !s.escape_debug().eq(s.chars())) {
+        return None;
+    }
+    Some(address)
+}
+
+pub fn parse(link: &str) -> Result<DraftFields, &'static str> {
+    let (path, query) = parts(link)?;
     let mut result = DraftFields { to: one_line(path)?.into_owned(), ..DraftFields::default() };
     let (mut subject, mut body) = (false, false);
     let mut saw_thread = false;
@@ -78,6 +95,20 @@ pub fn parse(link: &str) -> Result<DraftFields, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn chooser_hints_decode_only_the_authored_path_not_recipient_headers() {
+        assert!(matches!(path_recipient("MAILTO:one+tag@desk.invalid?bcc=private#fragment"),
+            Some(Cow::Borrowed("one+tag@desk.invalid"))));
+        assert_eq!(path_recipient("mailto:%C3%89%20%3Cone%40desk.invalid%3E?to=nobody").as_deref(),
+            Some("É <one@desk.invalid>"));
+        for href in ["mailto:?to=one&bcc=two", "mailto:#private", "mailto://other",
+            "https://example.invalid", "mailto:%FF", "mailto:%00", "mailto:%20",
+            "mailto:left%E2%80%AEright@desk.invalid", "mailto:a%E2%81%A9b@desk.invalid",
+            "mailto:one%E2%80%8Btwo@example.invalid", "mailto:bad%EF%BF%BD@example.invalid"] {
+            assert_eq!(path_recipient(href), None);
+        }
+    }
 
     #[test]
     fn new_message_preserves_all_editable_fields() {

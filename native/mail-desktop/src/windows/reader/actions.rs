@@ -356,7 +356,16 @@ impl Menu {
         let menu=CreatePopupMenu();
         if menu==0 {return None;}
         let append=|id,text:&str|AppendMenuW(menu,0,id,wide(text).as_ptr())!=0;
-        let ready=append(1,self.open_label) && self.copy_label.is_none_or(|label| append(2,label));
+        let ready = if let Some(copy) = self.copy_label {
+            append(1, self.open_label) && append(2, copy)
+        } else {
+            // Only the authored path may distinguish mail addresses. Do not turn
+            // its literal ampersands into menu access keys or expose URI headers.
+            match crate::reader_link_copy::compose_link_caption(self.open_label, &self.offer.target) {
+                std::borrow::Cow::Borrowed(compose) => append(1, compose),
+                std::borrow::Cow::Owned(caption) => append(1, &caption.replace('&', "&&")),
+            }
+        };
         let p=self.target.point;
         let choice=if ready { TrackPopupMenuEx(menu,0x102|if self.rtl{0x8008}else{0},p.x,p.y,root,ptr::null()) }else{0};
         DestroyMenu(menu);

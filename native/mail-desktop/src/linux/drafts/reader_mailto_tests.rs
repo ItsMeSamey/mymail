@@ -6,6 +6,10 @@ use crate::{linux::{self, async_reader::AsyncReader, reader_back, SinglePane, Wi
 unsafe extern "C" {
     fn gtk_menu_button_get_popover(button: Widget) -> Widget;
     fn gtk_tree_view_get_model(tree: Widget) -> Widget;
+    fn atk_table_ref_at(table: Widget, row: i32, column: i32) -> Widget;
+    fn atk_table_get_n_columns(table: Widget) -> i32;
+    fn atk_object_get_name(object: Widget) -> *const c_char;
+    fn atk_text_get_text(text: Widget, start: i32, end: i32) -> *mut c_char;
     fn gtk_tree_path_new_from_indices(first: i32, ...) -> Widget;
     fn gtk_tree_path_free(path: Widget);
     fn gtk_tree_view_row_activated(tree: Widget, path: Widget, column: Widget);
@@ -14,7 +18,11 @@ unsafe extern "C" {
 }
 
 const HTML: &str = r#"<a href="https://example.invalid/public">Same</a>
-<a href="mailto:one%2Btag@example.invalid?cc=two@example.invalid&amp;subject=Local%20draft&amp;body=Line%201%0D%0ALine%202">Same</a>"#;
+<a href="mailto:one%2Btag@example.invalid?cc=two@example.invalid&amp;subject=Local%20draft&amp;body=Line%201%0D%0ALine%202">Same</a>
+<a href="mailto:%C3%89lodie@example.invalid?bcc=hidden@example.invalid">Same</a>
+<a href="mailto:?to=query@example.invalid&amp;cc=secret@example.invalid">Same</a>
+<a href="https://catalog.invalid/list">Contact: MaIlTo:?bcc=private@example.invalid</a>
+<a href="mailto:safe@example.invalid">Email: mai&#x2066;lto:?body=private</a>"#;
 
 #[test]
 #[ignore = "requires a private GTK display"]
@@ -61,9 +69,33 @@ fn chooser_rechecks_the_mailto_after_popdown_before_opening_the_unsent_editor() 
         let popup = gtk_menu_button_get_popover(button);
         let tree = gtk_bin_get_child(gtk_bin_get_child(popup));
         let path = gtk_tree_path_new_from_indices(1, -1i32);
-        let activate = || {
+        let activate = |check_cells: bool| {
             gtk_toggle_button_set_active(button, 1);
             until(|| gtk_widget_get_mapped(tree) != 0);
+            if check_cells {
+                let table = gtk_widget_get_accessible(tree);
+                assert_eq!(atk_table_get_n_columns(table), 1); // exact URI column is not presented
+                let compose = L::Compose.label(catalogs());
+                for (row, expected) in [
+                    (1, format!("{compose} — one+tag@example.invalid — Same")),
+                    (2, format!("{compose} — Élodie@example.invalid — Same")),
+                    (3, format!("{compose} — Same")),
+                    (4, "catalog.invalid".to_owned()),
+                    (5, format!("{compose} — safe@example.invalid")),
+                ] {
+                    let cell = atk_table_ref_at(table, row, 0);
+                    assert!(!cell.is_null());
+                    let name = atk_object_get_name(cell);
+                    assert!(!name.is_null());
+                    assert_eq!(CStr::from_ptr(name).to_bytes(), expected.as_bytes());
+                    let text = atk_text_get_text(cell, 0, -1);
+                    assert!(!text.is_null());
+                    assert_eq!(CStr::from_ptr(text).to_bytes(), expected.as_bytes());
+                    g_free(text.cast());
+                    g_object_unref(cell);
+                }
+                assert!(!w.drafts.has_live_editor());
+            }
             gtk_tree_view_row_activated(tree, path, gtk_tree_view_get_column(tree, 0));
             until(|| gtk_widget_get_mapped(popup) == 0);
         };
@@ -76,13 +108,13 @@ fn chooser_rechecks_the_mailto_after_popdown_before_opening_the_unsent_editor() 
         };
         let hook = Hook { window: ptr::from_ref(&*w), replace: Cell::new(true) };
         connect(gtk_tree_view_get_model(tree), c"row-deleted", removed as *const (), ptr::from_ref(&hook).cast_mut().cast());
-        activate();
+        activate(true);
         assert!(!hook.replace.get() && !w.drafts.has_live_editor());
         assert_ne!(w.app.borrow().offer_reader_link(1).as_ref(), Some(&before));
         // A pressed inline link from that retired publication cannot dispatch either.
         assert!(!linux::reader_links::activate_offer(&w, &before, 0));
         assert!(w.app.borrow().offer_link_copy(0).is_some() && w.app.borrow().offer_link_copy(1).is_none());
-        activate();
+        activate(false);
         until(|| w.drafts.has_live_editor());
         let body_entry = w.drafts.editor.borrow().as_ref().unwrap().inputs[4];
         until(|| gtk_widget_has_focus(body_entry) != 0); // recipient and subject already supplied

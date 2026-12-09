@@ -18,21 +18,46 @@ impl Selection {
     }
 }
 
-fn row_title(doc: &ReaderDocument, link: &ReaderLink) -> String {
-    let mail = link.mailto_target().is_some();
-    let authority = if mail {
-        smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::captions::catalogs())
-    } else {
-        link.target.split_once("://").and_then(|(_, rest)| rest.split(['/', '?', '#']).next()).unwrap_or("")
-    };
-    // Show web authority or the local action before the ellipsized author text.
-    // Never turn draft parameters (especially Bcc/body) into a chooser caption.
-    let label = doc.text.get(link.start..link.end).unwrap_or_default().trim();
-    let mut title: String = authority.chars().take(96).collect();
-    if label.is_empty() || label == link.target || label.eq_ignore_ascii_case(authority)
-        || (mail && label.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))) {
-        return title;
+// Scan the entire authored suffix, not just the retained 64 characters. A
+// control can be invisible (or dropped when painted/spoken) inside the scheme.
+// Don't alter ordinary Unicode captions or treat the words "mail to:" as a URI.
+fn contains_mailto(label: &str) -> bool {
+    const SCHEME: &[u8] = b"mailto:";
+    let mut matched = 0;
+    for c in label.chars() {
+        if c.eq_ignore_ascii_case(&char::from(SCHEME[matched])) {
+            matched += 1;
+            if matched == SCHEME.len() { return true; }
+        } else if matched != 0 && !c.is_whitespace() && (c.is_control()
+            || (!c.is_ascii() && c.escape_debug().ne(std::iter::once(c)))) {
+            continue;
+        } else {
+            matched = usize::from(c.eq_ignore_ascii_case(&'m'));
+        }
     }
+    false
+}
+
+fn row_title(doc: &ReaderDocument, link: &ReaderLink) -> String {
+    // Keep the local action or web authority ahead of the ellipsized author
+    // text. The shared compose caption discloses only a safe path recipient.
+    let label = doc.text.get(link.start..link.end).unwrap_or_default().trim();
+    let mut title = if let Some(uri) = link.mailto_target() {
+        let action = smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::captions::catalogs());
+        let caption = crate::reader_link_copy::compose_link_caption(action, uri);
+        let recipient = caption.strip_prefix(action).and_then(|s| s.strip_prefix(" — "));
+        if recipient == Some(label) || label.eq_ignore_ascii_case(action) {
+            return caption.into_owned();
+        }
+        caption.into_owned()
+    } else {
+        let authority = link.target.split_once("://")
+            .and_then(|(_, rest)| rest.split(['/', '?', '#']).next()).unwrap_or("");
+        let title = authority.chars().take(96).collect();
+        if label.eq_ignore_ascii_case(authority) { return title; }
+        title
+    };
+    if label.is_empty() || label == link.target || contains_mailto(label) { return title; }
     let label = if label.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("http://"))
         || label.get(..8).is_some_and(|s| s.eq_ignore_ascii_case("https://"))
     { label.split(['?', '#']).next().unwrap_or(label) } else { label };
@@ -295,6 +320,31 @@ mod tests {
     }
 
     #[test]
+    fn embedded_mailto_in_authored_text_is_not_promoted_to_either_kind_of_menu_item() {
+        let compose = smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::super::captions::catalogs());
+        for (target, safe) in [("https://catalog.invalid/r?q=actual", "catalog.invalid".to_owned()),
+                               ("mailto:team@example.invalid?body=actual", format!("{compose} — team@example.invalid"))] {
+            for label in ["Contact (MaIlTo:?bcc=hidden)", "prefix &#x202e;MAILTO:elsewhere?body=secret",
+                          "Contact: mai&#x2066;lto:?cc=private", "Contact: ma&#x200b;ilto:?to=private",
+                          "prefix mMailTo:elsewhere?subject=private"] {
+                let doc = ReaderDocument::from_html(&format!("<a href='{target}'>{label}</a>")).unwrap();
+                assert_eq!(row_title(&doc, &doc.links[0]), safe);
+                // Omit the authored suffix, not the destination of a later explicit activation.
+                assert_eq!(doc.links[0].web_target().or_else(|| doc.links[0].mailto_target()), Some(target));
+            }
+        }
+        assert!(contains_mailto("mAI\u{007f}LtO:?bcc=hidden"));
+        assert!(!contains_mailto("mail\tto: Taylor"));
+        let long = ReaderDocument::from_html(&format!(
+            "<a href='https://catalog.invalid'>{} mailto:?bcc=hidden</a>", "ø".repeat(70))).unwrap();
+        assert_eq!(row_title(&long, &long.links[0]), "catalog.invalid");
+        for label in ["Mail to: Élodie", "Airmail tomorrow", "Use the mailto scheme"] {
+            let doc = ReaderDocument::from_html(&format!("<a href='https://catalog.invalid'>{label}</a>")).unwrap();
+            assert_eq!(row_title(&doc, &doc.links[0]), format!("catalog.invalid — {label}"));
+        }
+    }
+
+    #[test]
     fn labels_show_readable_text_and_destination_not_the_request_query() {
         let doc = ReaderDocument::from_html("<a href='https://catalog.invalid/r?q=summary'>Read<br> Café</a>").unwrap();
         assert_eq!(row_title(&doc, &doc.links[0]), "catalog.invalid — Read Café");
@@ -304,8 +354,19 @@ mod tests {
         assert_eq!(row_title(&long, &long.links[0]), format!("catalog.invalid — {}…", "ø".repeat(64)));
         let mail = ReaderDocument::from_html("<a href='MAILTO:one@example.invalid?bcc=hidden@example.invalid'>Café</a>").unwrap();
         let compose = smallthingz_native_ui::mail::draft_labels::DraftLabel::Compose.label(super::super::captions::catalogs());
-        assert_eq!(row_title(&mail, &mail.links[0]), format!("{compose} — Café"));
+        assert_eq!(row_title(&mail, &mail.links[0]), format!("{compose} — one@example.invalid — Café"));
         let literal = ReaderDocument::from_html("<a href='mailto:?body=secret'>MAILTO:?body=other</a>").unwrap();
         assert_eq!(row_title(&literal, &literal.links[0]), compose);
+        for (target, label, expected) in [
+            ("one%2Btag%40example.invalid?to=secret&bcc=hidden", "Contact", " — one+tag@example.invalid — Contact"),
+            ("other@example.invalid?body=private", "Contact", " — other@example.invalid — Contact"),
+            ("?to=query@example.invalid&cc=copy&subject=private", "Contact", " — Contact"),
+            ("r%E2%80%AEname@example.invalid", "Contact", " — Contact"), // decoded bidi override
+            ("r%E2%80%8Bname@example.invalid", "Contact", " — Contact"), // zero-width space
+            ("same@example.invalid", "same@example.invalid", " — same@example.invalid"),
+        ] {
+            let doc = ReaderDocument::from_html(&format!("<a href='mailto:{target}'>{label}</a>")).unwrap();
+            assert_eq!(row_title(&doc, &doc.links[0]), format!("{compose}{expected}"));
+        }
     }
 }

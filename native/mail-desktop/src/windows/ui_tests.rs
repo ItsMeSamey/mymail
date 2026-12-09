@@ -4390,16 +4390,24 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
     use super::reader::{dispatch_input_with, POINTER_MENU};
     let f = Fixture::new();
     f.populate();
-    f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST('near <a href="mailto:office+tag@example.invalid?cc=c@example.invalid&amp;subject=Port%20notice&amp;body=Dock%20two">write here</a> end' AS BLOB) WHERE id=20"#);
+    f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST('near
+        <a href="mailto:office+tag@example.invalid?cc=c@example.invalid&amp;subject=Port%20notice&amp;body=Dock%20two">Contact</a> /
+        <a href="mailto:r%C3%A9ception%26dock@example.invalid?bcc=private@example.invalid">Contact</a> /
+        <a href="mailto:?to=query@example.invalid&amp;cc=crew@example.invalid&amp;subject=Private&amp;body=Test">Contact</a> end' AS BLOB) WHERE id=20"#);
     let w = Window::new(App::open(&f.path()));
     w.show_offscreen();
     let feed = w.item(FEED);
     SendMessageW(feed,LB_SETCURSEL,0,0); SendMessageW(feed,WM_KEYDOWN,13,1);
-    w.consume_open(); w.await_body("write here");
+    w.consume_open(); w.await_body("Contact");
     let h = w.item(READER);
     let text = w.text(READER);
-    let from = text.split_once("write here").unwrap().0.encode_utf16().count();
-    let select = || { SetFocus(h); SendMessageW(h,0xb1,from,(from+10) as isize); };
+    let starts: Vec<_> = text.match_indices("Contact").map(|(i,_)|text[..i].encode_utf16().count()).collect();
+    assert_eq!(starts.len(), 3);
+    let from = starts[0];
+    let select = |i:usize| {
+        SetFocus(h);
+        SendMessageW(h,0xb1,starts[i],(starts[i]+"Contact".len()) as isize);
+    };
     let key = |vk| dispatch_input_with(&w.slot,w.hwnd,&Msg { hwnd:h,message:WM_KEYDOWN,w_param:vk,..Msg::default() },
         |_| panic!("mailto isn't a clipboard action"));
     let observe = || { OBSERVE_REPLY.set(w.hwnd); CLOSE_WITHOUT_SAVE.set(true); };
@@ -4410,10 +4418,17 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
         assert!(focus_kept);
         assert!(crate::draft::Drafts::open(&f.path()).unwrap().list().unwrap().is_empty());
     };
-    select(); observe(); assert!(key(13)); check_editor(); // Enter on selected RichEdit anchor
+    select(0); observe(); assert!(key(13)); check_editor(); // Enter on selected RichEdit anchor
     let compose = super::locale::Catalogs::current().compose;
-    select(); OBSERVE_SENDER_MENU.set(Some((w.hwnd,Some(0)))); observe();
-    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [compose]); check_editor();
+    select(0); OBSERVE_SENDER_MENU.set(Some((w.hwnd,Some(0)))); observe();
+    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [format!("{compose} — office+tag@example.invalid")]); check_editor();
+    // All three anchors read "Contact". A popup distinguishes the decoded primary path,
+    // but no query recipient, subject or body becomes native menu text. A doubled '&'
+    // in GetMenuStringW is the literal ampersand, not a new user-controlled mnemonic.
+    for (i, caption) in [(1, format!("{compose} — réception&&dock@example.invalid")), (2, compose.to_owned())] {
+        select(i); OBSERVE_SENDER_MENU.set(Some((w.hwnd,None)));
+        assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [caption]);
+    }
 
     // EN_LINK clicks post to the owner: no modal under RichEdit's notification.
     // A fresh click works; the same target after a source revision cannot open another editor.
