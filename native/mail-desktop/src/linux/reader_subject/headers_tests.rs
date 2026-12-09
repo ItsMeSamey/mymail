@@ -52,7 +52,8 @@ fn subject_menu_opens_bound_selectable_headers_without_replacing_details() {
     if !reader_back::private_child(concat!(module_path!(), "::subject_menu_opens_bound_selectable_headers_without_replacing_details"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"UPDATE message_parts SET header=CAST('X-Hop: first'||char(13,10)||
-        'X-Hop: second'||char(13,10,9)||'continued' AS BLOB) WHERE id=20");
+        'X-Hop: second'||char(13,10,9)||'continued'||char(13,10)||'X-Note: =?ISO-8859-2?B?WmG/87Pm?='||
+        char(13,10,9)||'=?iso-8859-2?b?IGfqtmyx?=' AS BLOB) WHERE id=20");
     let other = Fixture::new();
     other.populate(); // same row IDs, no stored header
     unsafe {
@@ -82,7 +83,7 @@ fn subject_menu_opens_bound_selectable_headers_without_replacing_details() {
         let mut label: Widget = ptr::null_mut();
         find_text(panel, ptr::from_mut(&mut label).cast());
         assert!(!label.is_null());
-        assert_eq!(CStr::from_ptr(gtk_label_get_text(label)), c"X-Hop: first\n\nX-Hop: second\tcontinued");
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(label)), c"X-Hop: first\n\nX-Hop: second\tcontinued\n\nX-Note: Zażółć gęślą");
         gtk_toggle_button_set_active(button, 0);
         pump();
         assert_eq!(gtk_widget_get_mapped(panel), 0);

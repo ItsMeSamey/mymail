@@ -436,6 +436,36 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 }
 
 #[test]
+fn central_european_and_latin9_words_survive_inbox_reader_and_header_disclosure() {
+    for (label, a, b, first_text, expected) in [
+        ("iso-8859-2", "WmG/87Pm", "IGfqtmyx", "Zażółć", "Zażółć gęślą"),
+        ("iso-8859-15", "vHV2cmUg", "4CAxMCCk", "Œuvre ", "Œuvre à 10 €"),
+    ] {
+        let first = format!("=?{}?B?{a}?=", label.to_ascii_uppercase());
+        let second = format!("=?{label}?b?{b}?=");
+        let subject = format!("{first}\t{second}");
+        let wire = format!("Subject: {first}\r\n\t{second}\r\nFrom: {first} <a@example.invalid>\r\n\r\nBody");
+        let message = parse(wire.as_bytes());
+        assert_eq!(message.subject, expected);
+        assert_eq!(message.text.as_deref(), Some("Body"));
+        assert_eq!(message.authors[0].label.as_deref(), Some(first.as_str()));
+        assert_eq!(super::reader_subject(subject.clone()).as_deref(), Some(expected));
+        assert!(super::forward_subject(subject.replace('\t', " ")).is_none());
+        assert_eq!(crate::reader_headers::display(wire.as_bytes(), false).unwrap(),
+            format!("Subject: {expected}\n\nFrom: {first_text} <a@example.invalid>"));
+    }
+    // An untrusted word next to an intact one remains literal in the list.
+    let bad = "=?x-unknown?Q?bad?=";
+    let wire = format!("Subject: =?iso-8859-15?Q?=A4?=  {bad}\r\n\r\nBody");
+    assert_eq!(parse(wire.as_bytes()).subject, format!("€  {bad}"));
+    // Web aliases, differing KOI8-U tables and control characters are not admitted here.
+    for word in ["=?latin2?Q?=A1?=", "=?koi8-u?Q?=AE?=", "=?iso-8859-15?Q?=85?="] {
+        assert!(crate::reader_headers::display(format!("X: {word}").as_bytes(), true).is_none());
+        assert!(super::reader_subject(word.into()).is_none());
+    }
+}
+
+#[test]
 fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
     for (label, payload) in [
         ("CP932", &[0x82][..]),                     // Truncated double-byte character.

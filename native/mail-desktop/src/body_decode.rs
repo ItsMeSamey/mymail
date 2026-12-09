@@ -35,6 +35,14 @@ pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
+// Canonical RFC 2047 labels verified byte-for-byte with Mail's reader. Do not
+// accept the wider Web alias table or use these display additions for routing.
+pub(crate) fn extra_header_encoding(label: &str) -> Option<&'static Encoding> {
+    if label.eq_ignore_ascii_case("iso-8859-2") { Some(encoding_rs::ISO_8859_2) }
+    else if label.eq_ignore_ascii_case("iso-8859-15") { Some(encoding_rs::ISO_8859_15) }
+    else { None }
+}
+
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
 /// labels retain a matching BOM as text; contradicting BOMs remain unsupported.
 pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, str>> {

@@ -4399,7 +4399,8 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
 
 unsafe fn stored_headers_share_the_details_dialog_but_not_its_envelope() {
     let f=Fixture::new(); f.populate();
-    f.exec(c"UPDATE message_parts SET header=CAST('X-Trace: one'||char(13,10)||'X-Trace: two'||char(13,10)||'X-Port: Pier 8'||char(13,10) AS BLOB) WHERE id=20;
+    f.exec(c"UPDATE message_parts SET header=CAST('X-Trace: one'||char(13,10)||'X-Trace: two'||char(13,10)||'X-Port: Pier 8'||char(13,10)||
+        'X-Note: =?ISO-8859-15?B?vHV2cmUg?='||char(13,10,9)||'=?iso-8859-15?b?4CAxMCCk?='||char(13,10) AS BLOB) WHERE id=20;
         INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data,seq)
             VALUES(21,21,-1,'text/plain','8bit','utf-8',1,CAST('Second body.' AS BLOB),0);
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
@@ -4430,7 +4431,7 @@ unsafe fn stored_headers_share_the_details_dialog_but_not_its_envelope() {
     let (caption,body)=show(DetailsKey::ReadAndClose);
     assert_eq!(caption,title);
     assert!(READ_ONLY_SELECTION.replace(false));
-    assert_eq!(body.replace("\r\n","\n"),"X-Trace: one\n\nX-Trace: two\n\nX-Port: Pier 8");
+    assert_eq!(body.replace("\r\n","\n"),"X-Trace: one\n\nX-Trace: two\n\nX-Port: Pier 8\n\nX-Note: Œuvre à 10 €");
     assert_eq!(GetFocus(),host);
     open(1,"Second body."); // same HWND/title, different source root with no stored header
     assert!(w.slot.view.borrow().as_ref().unwrap().subject_headers(&old).is_none());

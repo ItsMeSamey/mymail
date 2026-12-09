@@ -142,13 +142,16 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
         }
         // Avoid accepting WHATWG aliases such as ISO-8859-9 -> Windows-1254.
         // These explicit compatibility codecs are used by the desktop MIME reader.
-        "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
-        "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" => {
-            let enc = crate::body_decode::declared_encoding(&label).ok_or(())?;
+        other => {
+            let enc = match other {
+                "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
+                "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" =>
+                    crate::body_decode::declared_encoding(other),
+                _ => crate::body_decode::extra_header_encoding(other),
+            }.ok_or(())?;
             let text = enc.decode_without_bom_handling_and_without_replacement(bytes).ok_or(())?;
             out.extend(text.encode_utf16());
         }
-        _ => return Err(()),
     }
     Ok(())
 }

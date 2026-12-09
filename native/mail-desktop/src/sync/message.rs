@@ -153,10 +153,13 @@ fn decode_words(mut remaining: &str, field: WordField) -> String {
     output
 }
 
+#[derive(Clone, Copy)]
+enum SubjectUse { Display, Recovery, Draft }
+
 /// Import requires intact transfer payloads. The stock word grouper can then
 /// join split scalars and stateful charsets, without accepting its lenient
 /// display-only base64 recovery. Address/routing fields do not use this path.
-fn intact_subject_transfers(mut tail: &str, recover: bool) -> Option<()> {
+fn intact_subject_transfers(mut tail: &str, usage: SubjectUse) -> Option<()> {
     while let Some((_, word)) = tail.split_once("=?") {
         let (name, rest) = word.split_once('?')?;
         let (_, payload) = rest.split_once('?')?;
@@ -167,10 +170,15 @@ fn intact_subject_transfers(mut tail: &str, recover: bool) -> Option<()> {
         let encoded = encoded_word(&tail[start..tail.len() - next.len()], WordField::Display)?;
         if (encoded.label.eq_ignore_ascii_case("us-ascii") || encoded.label.eq_ignore_ascii_case("ascii")
             || encoded.label == "0") && !encoded.bytes.is_ascii() { return None; }
+        // A display-only codec must not make a previously refused draft actionable.
+        if matches!(usage, SubjectUse::Draft) && crate::body_decode::extra_header_encoding(encoded.label).is_some() {
+            return None;
+        }
         // In the display recovery path an unknown charset is a boundary even
         // without intervening literal text. The strict decoder still decides
         // whether any recognized byte sequence can actually be decoded.
-        if recover && encoded.label != "0" && crate::body_decode::declared_encoding(encoded.label).is_none() {
+        if matches!(usage, SubjectUse::Recovery) && encoded.label != "0"
+            && crate::body_decode::declared_encoding(encoded.label).is_none() {
             return None;
         }
         tail = next;
@@ -178,15 +186,15 @@ fn intact_subject_transfers(mut tail: &str, recover: bool) -> Option<()> {
     Some(())
 }
 
-fn complete_subject_words(raw: &str) -> Option<String> {
-    intact_subject_transfers(raw, false)?;
+fn complete_subject_words(raw: &str, usage: SubjectUse) -> Option<String> {
+    intact_subject_transfers(raw, usage)?;
     let decoded = flowed::decode_import_words(raw)?;
     (!decoded.chars().any(invalid_display_char)).then_some(decoded)
 }
 
-fn checked_subject(raw: String, byte_limit: usize) -> Option<String> {
+fn checked_subject(raw: String, byte_limit: usize, usage: SubjectUse) -> Option<String> {
     if raw.len() > byte_limit || raw.chars().any(invalid_display_char) { return None; }
-    let value = if raw.contains("=?") { complete_subject_words(&raw)? } else { raw };
+    let value = if raw.contains("=?") { complete_subject_words(&raw, usage)? } else { raw };
     // Only the wire is syntax. Text produced by a validated word is not another header to decode.
     (value.len() <= byte_limit &&
         !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
@@ -195,7 +203,7 @@ fn checked_subject(raw: String, byte_limit: usize) -> Option<String> {
 /// Compose accepts the same bounded original field as before. It never takes
 /// its editable subject from the selected reader label.
 pub(crate) fn forward_subject(raw: String) -> Option<String> {
-    checked_subject(raw, MAX_FROM)
+    checked_subject(raw, MAX_FROM, SubjectUse::Draft)
 }
 
 /// A selected reader may display a complete retained Subject, even
@@ -203,7 +211,7 @@ pub(crate) fn forward_subject(raw: String) -> Option<String> {
 /// single-line presentation; a control produced by an encoded word is rejected.
 pub(crate) fn reader_subject(raw: String) -> Option<String> {
     let raw = if raw.contains('\t') { raw.replace('\t', " ") } else { raw };
-    checked_subject(raw, MAX_HEADERS)
+    checked_subject(raw, MAX_HEADERS, SubjectUse::Display)
 }
 
 /// The list can show a damaged word literally; it must not break the decoding
@@ -212,14 +220,14 @@ pub(crate) fn reader_subject(raw: String) -> Option<String> {
 fn recover_subject_words(raw: &str) -> String {
     fn append_run(output: &mut String, run: &str) {
         if !run.contains("=?") { output.push_str(run); }
-        else if let Some(decoded) = complete_subject_words(run) { output.push_str(&decoded); }
+        else if let Some(decoded) = complete_subject_words(run, SubjectUse::Display) { output.push_str(&decoded); }
         else { output.push_str(&decode_words(run, WordField::Display)); }
     }
     let mut output = String::new();
     let (mut start, mut pos) = (0, 0);
     for part in raw.split_inclusive([' ', '\t']) {
         let token = part.trim_end_matches([' ', '\t']);
-        if !token.is_empty() && (!token.contains("=?") || intact_subject_transfers(token, true).is_none()) {
+        if !token.is_empty() && (!token.contains("=?") || intact_subject_transfers(token, SubjectUse::Recovery).is_none()) {
             append_run(&mut output, &raw[start..pos]);
             output.push_str(token);
             if output.len() > MAX_FROM { return output; }
@@ -242,7 +250,7 @@ fn subject(mut raw: String) -> String {
         return raw;
     }
     let text = if raw.contains("=?") {
-        complete_subject_words(&raw).unwrap_or_else(|| recover_subject_words(&raw))
+        complete_subject_words(&raw, SubjectUse::Display).unwrap_or_else(|| recover_subject_words(&raw))
     } else { raw };
     text.chars().filter(|c| !c.is_control()).take(FEED_SUBJECT_CHARS).collect()
 }
