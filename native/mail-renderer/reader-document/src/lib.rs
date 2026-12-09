@@ -39,6 +39,9 @@ pub struct ReaderDocument {
     pub inline_cids: Vec<InlineCid>,
 }
 impl ReaderDocument {
+    /// Maximum number of distinct styled ranges in a native document.
+    pub const MAX_SPANS: usize = 16_384;
+
     pub fn from_html(input: &str) -> Result<Self, &'static str> { html::project(input) }
     /// Check renderability without materializing common bounded bodies. Inputs
     /// near an output limit use the exact projection and return the same errors.

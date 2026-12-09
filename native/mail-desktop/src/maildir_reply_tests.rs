@@ -202,6 +202,35 @@ fn reply_retains_authored_pre_line_breaks_from_the_visible_maildir_message() {
 }
 
 #[test]
+fn imported_fixed_and_flowed_quotes_style_the_same_text_used_for_reply() {
+    use mail_reader_document::InlineStyle;
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let new = register(&profile);
+    let cases = [
+        ("Fixed", "", "🙋 a > b\r\n >  昨日\r\n>> 💌\r\nend\r\n> last\r\n> ",
+         "🙋 a > b\n >  昨日\n>> 💌\nend\n> last\n> ", " >  昨日\n>> 💌\n"),
+        ("Flowed", "; format=flowed; delsp=yes", "🙋 a > b\r\n> 昨 \r\n> 日\r\n>> 💌\r\nend\r\n> last\r\n> ",
+         "🙋 a > b\n> 昨日\n>> 💌\nend\n> last\n> ", "> 昨日\n>> 💌\n"),
+    ];
+    for (subject, format, body, _, _) in cases {
+        fs::write(new.join(subject), format!("From: writer@example.invalid\r\nTo: me@example.invalid\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=UTF-8{format}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{body}")).unwrap();
+    }
+    refresh(&profile, 2, 0, 0);
+    let mut app = App::open(&profile);
+    for (subject, _, _, visible, first_quote) in cases {
+        select(&mut app, subject);
+        assert_eq!(app.body_text(), visible);
+        let quoted: Vec<_> = app.reader.runs().filter_map(|(line, style)|
+            style.contains(InlineStyle::QUOTE).then_some(line)).collect();
+        assert_eq!(quoted, [first_quote, "> last\n"]);
+        let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+        assert_eq!(draft.fields().body, format!("\n\n>{}", visible.replace('\n', "\n>")));
+        assert!(draft.key().is_none());
+    }
+}
+
+#[test]
 fn localized_imported_subject_reaches_reader_and_unsent_reply() {
     let fixture = Fixture::new();
     let profile = fixture.path();

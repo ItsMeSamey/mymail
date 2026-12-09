@@ -13,7 +13,7 @@ use std::cell::RefCell;
 
 const MAX_BYTES: usize = 1 << 20;
 const MAX_DEPTH: usize = 128;
-const MAX_SPANS: usize = 16_384;
+const MAX_SPANS: usize = ReaderDocument::MAX_SPANS;
 const MAX_LINKS: usize = 1024;
 const MAX_HREF: usize = 4096;
 const MAX_HREF_BYTES: usize = 64 * 1024;

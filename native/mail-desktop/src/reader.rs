@@ -1,3 +1,5 @@
+mod quotes;
+
 use mail_reader_document::ReaderDocument;
 use crate::{
     body_decode,
@@ -19,11 +21,11 @@ pub(crate) fn project_while(part: ReaderPart, check: impl Fn() -> Result<(), Str
         .map_err(|_| "Could not decode the stored message body.".to_owned())?;
     check()?;
     let scene = match part.kind {
-        ReaderKind::Plain => ReaderDocument::from_plain_owned(decoded),
+        ReaderKind::Plain => quotes::plain(decoded),
         ReaderKind::Flowed { del_sp } => {
             let text = crate::flowed::reconstruct(decoded, del_sp);
             check()?;
-            ReaderDocument::from_plain_owned(text)
+            quotes::plain(text)
         }
         ReaderKind::Html => {
             let scene = ReaderDocument::from_html_with_image_label(&decoded, crate::catalog::reader_image_label())
