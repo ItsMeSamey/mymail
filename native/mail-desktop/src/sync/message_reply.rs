@@ -181,6 +181,9 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         Some(value) if !value.trim_matches([' ', '\t']).is_empty() => authors(value)?,
         // MimeMessage.getFrom() uses Sender only for absent/empty From. Never
         // promote a malformed From, a second sender, or a historical repair.
+        // An absent author is not itself a destination. A complete original may
+        // still name its reply desk or list explicitly; never infer To/Cc/Bcc.
+        _ if threaded && sender.bytes.is_none() => Vec::new(),
         _ if threaded && !sender.repeated && sender.bytes.as_ref()?.len() <= MAX_FROM => {
             let people = authors(&sender.unfolded(header)?)?;
             if people.len() != 1 { return None; }
@@ -399,6 +402,30 @@ mod tests {
                 assert_eq!(direct_reply(source, whole), None);
             }
             assert_eq!(announcement_reply(full.as_bytes()), None);
+        }
+    }
+
+    #[test]
+    fn authorless_original_uses_only_an_explicit_reply_destination() {
+        for from in ["", "From: \r\n \t\r\n"] {
+            for (field, expected) in [
+                ("Reply-To: Replies <desk@example.invalid>\r\n", Some("desk@example.invalid")),
+                ("List-Post: <mailto:list@example.invalid>\r\n", Some("list@example.invalid")),
+                ("List-Post: NO\r\n", None), ("", None),
+            ] {
+                let head = format!("{from}{field}To: inbox@example.invalid\r\nBcc: hidden@example.invalid\r\n");
+                let full = format!("{head}\r\nReply-To: body@example.invalid\r\n");
+                for (source, whole) in [(head.as_bytes(), false), (full.as_bytes(), true)] {
+                    assert_eq!(draft_reply(source, whole).map(|r| r.0).as_deref(), expected);
+                    assert_eq!(direct_reply(source, whole), None);
+                }
+                assert_eq!(maildir_import_reply(full.as_bytes()).map(|r| r.0).as_deref(), expected);
+                assert_eq!(announcement_reply(full.as_bytes()), None);
+            }
+        }
+        for bad in ["From: invalid <\r\n", "From:\r\nFrom:\r\n", "Sender: invalid <\r\n",
+                    "Sender: a@b.invalid\r\nSender: c@d.invalid\r\n"] {
+            assert!(draft_reply(format!("{bad}Reply-To: desk@example.invalid\r\n").as_bytes(), false).is_none());
         }
     }
 
