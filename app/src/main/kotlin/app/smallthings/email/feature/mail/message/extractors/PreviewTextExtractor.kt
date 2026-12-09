@@ -7,10 +7,9 @@ import app.smallthings.email.legacy.mail.internet.MimeUtility.isSameMimeType
 import app.smallthings.email.legacy.message.html.HtmlConverter
 
 internal class PreviewTextExtractor {
-    @Throws(PreviewExtractionException::class)
-    fun extractPreview(textPart: Part): String {
+    fun extractPreview(textPart: Part): String? {
         val text = MessageExtractor.getTextFromPart(textPart, MAX_CHARACTERS_CHECKED_FOR_PREVIEW)
-            ?: throw PreviewExtractionException("Couldn't get text from part")
+            ?: return null
 
         return if (isSameMimeType(textPart.mimeType, "text/html")) {
             PreviewTextBackend.fromHtmlText(HtmlConverter.htmlToText(text))

@@ -1,103 +1,67 @@
 package app.smallthings.email.legacy.message.extractors;
 
-
 import app.smallthings.email.compat.legacy.message.extractors.PreviewResult;
-import app.smallthings.email.legacy.mail.Message;
-import app.smallthings.email.legacy.mail.Part;
-import app.smallthings.email.legacy.mail.internet.MimeMessage;
 import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType;
+import app.smallthings.email.legacy.logging.Log;
+import app.smallthings.email.legacy.mail.Body;
+import app.smallthings.email.legacy.mail.internet.MimeMessage;
+import app.smallthings.email.legacy.mail.internet.TextBody;
+import net.thunderbird.components.core.logging.testing.TestLogger;
 import org.junit.Before;
 import org.junit.Test;
 
-import static app.smallthings.email.legacy.message.MessageCreationHelper.createEmptyPart;
-import static app.smallthings.email.legacy.message.MessageCreationHelper.createTextPart;
 import static org.junit.Assert.assertEquals;
-import static org.junit.Assert.assertFalse;
-import static org.junit.Assert.assertTrue;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.verifyNoMoreInteractions;
-import static org.mockito.Mockito.when;
-
 
 public class MessagePreviewCreatorTest {
-    private TextPartFinder textPartFinder;
-    private PreviewTextExtractor previewTextExtractor;
-    private MessagePreviewCreator previewCreator;
+    private final MessagePreviewCreator creator = MessagePreviewCreator.newInstance();
 
     @Before
-    public void setUp() throws Exception {
-        textPartFinder = mock(TextPartFinder.class);
-        previewTextExtractor = mock(PreviewTextExtractor.class);
-
-        previewCreator = new MessagePreviewCreator(textPartFinder, previewTextExtractor);
+    public void setUp() {
+        Log.INSTANCE.setLogger(new TestLogger());
     }
 
     @Test
-    public void createPreview_withoutTextPart() {
-        Message message = createDummyMessage();
-        when(textPartFinder.findFirstTextPart(message)).thenReturn(null);
-
-        PreviewResult result = previewCreator.createPreview(message);
-
-        assertFalse(result.isPreviewTextAvailable());
-        assertEquals(PreviewType.NONE, result.getPreviewType());
-        verifyNoMoreInteractions(previewTextExtractor);
+    public void noTextPartOrMissingBodyHasNoPreview() {
+        check(message("image/gif", new TextBody("not a text part")), PreviewType.NONE, null);
+        check(message("text/plain", null), PreviewType.NONE, null);
+        // The finder accepted the part, but it no longer has a body at extraction time.
+        check(new MimeMessage() {
+            private boolean found;
+            @Override public String getMimeType() { return "text/plain"; }
+            @Override public Body getBody() {
+                if (found) return null;
+                found = true;
+                return new TextBody("withdrawn");
+            }
+        }, PreviewType.NONE, null);
     }
 
     @Test
-    public void createPreview_withEmptyTextPart() throws Exception {
-        Message message = createDummyMessage();
-        Part textPart = createEmptyPart("text/plain");
-        when(textPartFinder.findFirstTextPart(message)).thenReturn(textPart);
-
-        PreviewResult result = previewCreator.createPreview(message);
-
-        assertFalse(result.isPreviewTextAvailable());
-        assertEquals(PreviewType.NONE, result.getPreviewType());
-        verifyNoMoreInteractions(previewTextExtractor);
+    public void unreadableBodyAndUnexpectedFailureAreNotEmptyPreviews() {
+        check(message("text/plain", new TextBody(null)), PreviewType.ERROR, null);
+        check(message("text/plain", new TextBody("") {
+            @Override public String getRawText() { throw new IllegalStateException("fixture read failure"); }
+        }), PreviewType.ERROR, null);
     }
 
     @Test
-    public void createPreview_withTextPart() throws Exception {
-        Message message = createDummyMessage();
-        Part textPart = createTextPart("text/plain");
-        when(textPartFinder.findFirstTextPart(message)).thenReturn(textPart);
-        when(previewTextExtractor.extractPreview(textPart)).thenReturn("expected");
-
-        PreviewResult result = previewCreator.createPreview(message);
-
-        assertTrue(result.isPreviewTextAvailable());
-        assertEquals(PreviewType.TEXT, result.getPreviewType());
-        assertEquals("expected", result.getPreviewText());
+    public void plainAndHtmlUseTheRealPreviewBackend() {
+        check(message("text/plain", new TextBody("")), PreviewType.TEXT, "");
+        check(message("text/plain", new TextBody("one  two")), PreviewType.TEXT, "one two");
+        check(message("text/html", new TextBody("<b>one</b> two")), PreviewType.TEXT, "one two");
     }
 
-    @Test
-    public void createPreview_withPreviewTextExtractorThrowing() throws Exception {
-        Message message = createDummyMessage();
-        Part textPart = createTextPart("text/plain");
-        when(textPartFinder.findFirstTextPart(message)).thenReturn(textPart);
-        when(previewTextExtractor.extractPreview(textPart)).thenThrow(new PreviewExtractionException(""));
-
-        PreviewResult result = previewCreator.createPreview(message);
-
-        assertFalse(result.isPreviewTextAvailable());
-        assertEquals(PreviewType.ERROR, result.getPreviewType());
+    private static MimeMessage message(String type, Body body) {
+        return new MimeMessage() {
+            @Override public String getMimeType() { return type; }
+            @Override public Body getBody() { return body; }
+        };
     }
 
-    @Test
-    public void createPreview_withPreviewTextExtractorThrowingUnexpectedException() throws Exception {
-        Message message = createDummyMessage();
-        Part textPart = createTextPart("text/plain");
-        when(textPartFinder.findFirstTextPart(message)).thenReturn(textPart);
-        when(previewTextExtractor.extractPreview(textPart)).thenThrow(new IllegalStateException(""));
-
-        PreviewResult result = previewCreator.createPreview(message);
-
-        assertFalse(result.isPreviewTextAvailable());
-        assertEquals(PreviewType.ERROR, result.getPreviewType());
-    }
-
-    private Message createDummyMessage() {
-        return new MimeMessage();
+    private void check(MimeMessage message, PreviewType type, String text) {
+        PreviewResult result = creator.createPreview(message);
+        assertEquals(type, result.getPreviewType());
+        assertEquals(text != null, result.isPreviewTextAvailable());
+        if (text != null) assertEquals(text, result.getPreviewText());
     }
 }

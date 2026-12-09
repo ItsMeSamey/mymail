@@ -36,10 +36,11 @@ public class MessagePreviewCreator {
 
         try {
             String previewText = previewTextExtractor.extractPreview(textPart);
+            if (previewText == null) {
+                Log.w(TAG, "Failed to extract preview text");
+                return PreviewResult.error();
+            }
             return PreviewResult.text(previewText);
-        } catch (PreviewExtractionException e) {
-            Log.w(TAG, "Failed to extract preview text");
-            return PreviewResult.error();
         } catch (Exception e) {
             Log.e(TAG, "Unexpected error while trying to extract preview text");
             return PreviewResult.error();

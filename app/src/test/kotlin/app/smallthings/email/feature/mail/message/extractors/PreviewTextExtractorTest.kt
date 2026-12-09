@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.message.extractors
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isNull
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.message.MessageCreationHelper
 import app.smallthings.email.legacy.logging.Log
@@ -17,11 +18,11 @@ class PreviewTextExtractorTest {
         Log.logger = TestLogger()
     }
 
-    @Test(expected = PreviewExtractionException::class)
-    fun extractPreview_withEmptyBody_shouldThrow() {
+    @Test
+    fun extractPreview_withoutBody_returnsNoDecodedText() {
         val part = MimeBodyPart(null, "text/plain")
 
-        previewTextExtractor.extractPreview(part)
+        assertThat(previewTextExtractor.extractPreview(part)).isNull()
     }
 
     @Test
