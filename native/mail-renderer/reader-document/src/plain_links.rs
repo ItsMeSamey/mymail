@@ -1,6 +1,6 @@
 //! Literal URI ranges for decoded plain mail. Do not infer a destination
 //! from a name, a bare mailbox, HTML-looking text, or a truncated token.
-use super::{html, ReaderLink};
+use super::{html, InlineStyle, ReaderDocument, ReaderLink, TextSpan};
 
 pub(super) fn find(text: &str) -> Vec<ReaderLink> {
     let mut links = Vec::new();
@@ -34,6 +34,38 @@ pub(super) fn find(text: &str) -> Vec<ReaderLink> {
         }
     }
     links
+}
+
+// Both inputs are sorted and internally disjoint. A link may intersect a
+// styled range; overlapping native spans would cause the second to be skipped.
+pub(super) fn underlined(mut base: &[TextSpan], mut links: &[ReaderLink]) -> Option<Vec<TextSpan>> {
+    let mut spans: Vec<TextSpan> = Vec::new();
+    let mut pos = 0;
+    while !base.is_empty() || !links.is_empty() {
+        let mut end = usize::MAX;
+        let mut style = InlineStyle::default();
+        if let Some(s) = base.first() {
+            if pos < s.start { end = s.start; } else { end = s.end; style = s.style; }
+        }
+        if let Some(l) = links.first() {
+            if pos < l.start { end = end.min(l.start); }
+            else { end = end.min(l.end); style |= InlineStyle::UNDERLINE; }
+        }
+        if end <= pos { return None; }
+        if !style.is_empty() {
+            if let Some(last) = spans.last_mut().filter(|s| s.end == pos && s.style == style) {
+                last.end = end;
+            } else {
+                if spans.len() == ReaderDocument::MAX_SPANS { return None; }
+                spans.try_reserve(1).ok()?;
+                spans.push(TextSpan { start: pos, end, style });
+            }
+        }
+        pos = end;
+        if base.first().is_some_and(|s| s.end == end) { base = &base[1..]; }
+        if links.first().is_some_and(|l| l.end == end) { links = &links[1..]; }
+    }
+    Some(spans)
 }
 
 // Android retains punctuation immediately before '>' but not a sentence's
@@ -86,7 +118,6 @@ fn uri_tail(s: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::ReaderDocument;
 
     #[test]
     fn exact_literal_ranges_after_normalization_without_consuming_the_surrounding_text() {
@@ -106,6 +137,34 @@ mod tests {
         }
         assert!(ReaderDocument::from_plain(s).links.is_empty(), "status/control text is inert");
         assert!(ReaderDocument::from_html("<b>https://example.invalid</b>").unwrap().links.is_empty());
+    }
+
+    #[test]
+    fn link_ink_respects_unicode_quote_boundaries_and_excludes_punctuation() {
+        let text = "> 💌 https://x.invalid/p.\nhttps://y.invalid";
+        let quote_end = text.find('\n').unwrap() + 1;
+        let mut doc = ReaderDocument::from_plain(text);
+        doc.spans.push(TextSpan { start: 0, end: quote_end, style: InlineStyle::QUOTE });
+        let doc = doc.with_plain_links();
+        assert_eq!(doc.runs().collect::<Vec<_>>(), [
+            ("> 💌 ", InlineStyle::QUOTE),
+            ("https://x.invalid/p", InlineStyle::QUOTE | InlineStyle::UNDERLINE),
+            (".\n", InlineStyle::QUOTE),
+            ("https://y.invalid", InlineStyle::UNDERLINE),
+        ]);
+        assert!(doc.link_at(quote_end - 2).is_none());
+        assert_eq!(doc.link_at(quote_end).unwrap().target, "https://y.invalid");
+    }
+
+    #[test]
+    fn a_full_quote_budget_keeps_all_original_quotes_text_and_actions() {
+        let count = ReaderDocument::MAX_SPANS;
+        let mut doc = ReaderDocument::from_plain_owned(">\n".repeat(count) + "https://x.invalid");
+        doc.spans = (0..count).map(|i| TextSpan { start: 2*i, end: 2*i+1, style: InlineStyle::QUOTE }).collect();
+        let doc = doc.with_plain_links();
+        assert_eq!(doc.spans.len(), count);
+        assert!(doc.spans.iter().all(|s| s.style == InlineStyle::QUOTE));
+        assert_eq!(doc.link_at(2*count).unwrap().target, &doc.text[2*count..]);
     }
 
     #[test]

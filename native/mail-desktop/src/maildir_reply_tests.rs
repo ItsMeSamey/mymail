@@ -238,8 +238,8 @@ fn fixed_and_flowed_literal_links_use_the_current_reader_and_unsaved_compose_rou
     let new = register(&profile);
     let address = "mailto:desk%2B1@example.invalid?subject=Local%20note";
     let url = "https://example.invalid/check?q=42";
-    let fixed = format!("é💌 <{address}>\r\nVisit {url}.");
-    let flowed = format!("é💌 <{address}>\r\nVisit https://example.invalid/che \r\nck?q=42.");
+    let fixed = format!("é💌 <{address}>\r\n> Visit {url}.");
+    let flowed = format!("é💌 <{address}>\r\n> Visit https://example.invalid/che \r\n> ck?q=42.");
     for (subject, format, body) in [("Fixed links", "", &fixed), ("Flowed links", "; format=flowed; delsp=yes", &flowed)] {
         fs::write(new.join(subject), format!("From: writer@example.invalid\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8{format}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{body}")).unwrap();
     }
@@ -249,6 +249,9 @@ fn fixed_and_flowed_literal_links_use_the_current_reader_and_unsaved_compose_rou
     for subject in ["Fixed links", "Flowed links", "Fixed links"] {
         select(&mut app, subject);
         assert_eq!(app.body_text(), fixed.replace("\r\n", "\n"));
+        use mail_reader_document::InlineStyle;
+        let ink: Vec<_> = app.reader.runs().filter(|(_, s)| s.contains(InlineStyle::UNDERLINE)).collect();
+        assert_eq!(ink, [(address, InlineStyle::UNDERLINE), (url, InlineStyle::QUOTE | InlineStyle::UNDERLINE)]);
         if let Some(old) = previous.take() {
             assert!(app.reader_link_action(&old).is_none());
             assert!(app.link_to_copy(&old).is_none());

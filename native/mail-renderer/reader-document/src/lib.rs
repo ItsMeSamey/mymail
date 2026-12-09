@@ -59,9 +59,21 @@ impl ReaderDocument {
     /// Only a decoded message body gets interactive literal URI ranges. A
     /// status, preview or other plain control string remains non-actionable.
     pub fn from_plain_body(input: String) -> Self {
-        let mut doc = Self::from_plain_owned(input);
-        doc.links = plain_links::find(&doc.text);
-        doc
+        Self::from_plain_owned(input).with_plain_links()
+    }
+
+    /// Finish a normalized plain message after the caller has classified its
+    /// quote lines. Use the same ranges for hit testing and native underline.
+    pub fn with_plain_links(mut self) -> Self {
+        self.links = plain_links::find(&self.text);
+        if !self.links.is_empty() {
+            // At the style budget keep the original quote ranges and actions;
+            // never change the selectable text or publish half a decoration.
+            if let Some(spans) = plain_links::underlined(&self.spans, &self.links) {
+                self.spans = spans;
+            }
+        }
+        self
     }
 
     /// Find a link's source index from a native control's converted UTF-8 byte offset.

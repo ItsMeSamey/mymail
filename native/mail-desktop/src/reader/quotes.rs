@@ -9,15 +9,19 @@ unsafe extern "C" {
 }
 
 pub(super) fn plain(text: String) -> ReaderDocument {
-    let mut doc = ReaderDocument::from_plain_body(text);
-    if !doc.text.contains('>') { return doc; }
+    let mut doc = ReaderDocument::from_plain_owned(text);
+    classify(&mut doc);
+    doc.with_plain_links()
+}
+
+fn classify(doc: &mut ReaderDocument) {
+    if !doc.text.contains('>') { return; }
     let len = doc.text.encode_utf16().count();
     let mut input = Vec::new();
-    if len > i32::MAX as usize || input.try_reserve_exact(len).is_err() { return doc; }
+    if len > i32::MAX as usize || input.try_reserve_exact(len).is_err() { return; }
     input.extend(doc.text.encode_utf16());
     // The linked mail backend borrows both input and context synchronously.
-    unsafe { mail_section_spans_v1(input.as_ptr(), len, (&raw mut doc).cast(), receive); }
-    doc
+    unsafe { mail_section_spans_v1(input.as_ptr(), len, (doc as *mut ReaderDocument).cast(), receive); }
 }
 
 extern "C" fn receive(ctx: *mut c_void, data: *const i32, len: usize) {
