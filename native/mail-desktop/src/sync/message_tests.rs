@@ -35,6 +35,21 @@ fn unfolds_subject_and_decodes_encoded_words() {
 }
 
 #[test]
+fn selected_reader_and_draft_keep_separate_complete_subject_bounds() {
+    use mail_backend::mime_structure::{MAX_FROM, MAX_HEADERS};
+    for size in [MAX_FROM, MAX_FROM + 1, MAX_HEADERS, MAX_HEADERS + 1] {
+        let input = "a".repeat(size);
+        assert_eq!(super::reader_subject(input.clone()).as_deref(), (size <= MAX_HEADERS).then_some(input.as_str()));
+        assert_eq!(super::forward_subject(input.clone()).as_deref(), (size <= MAX_FROM).then_some(input.as_str()));
+    }
+    assert_eq!(super::reader_subject("First\tLast".into()).as_deref(), Some("First Last"));
+    assert!(super::forward_subject("First\tLast".into()).is_none());
+    for wire in ["bad=?UTF-8?Q?=09?=", "bad=?UTF-8?Q?=C3?=", "bad\rraw"] {
+        assert!(super::reader_subject(wire.into()).is_none());
+    }
+}
+
+#[test]
 fn complete_prefix_and_maildir_keep_spaces_from_the_original_folded_subject() {
     let raw = b"Subject:  first   \r\n  second\r\n\tthird  \r\nFrom: writer@example.invalid\r\n\r\nBody";
     let (maildir, _) = super::parse_maildir(raw);

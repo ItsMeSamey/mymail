@@ -212,9 +212,7 @@ impl Store {
                 let mut wire = self.imap_header_prefix(folder, id).ok()?;
                 if !wire.next().ok()? { return None; }
                 let raw = mail_backend::mime_structure::Root::prefix(wire.bytes(0).ok()?)?.fields.subject?;
-                // Don't treat a partial decode of damaged words as a complete heading.
-                let field = if raw.contains('\t') { raw.replace('\t', " ") } else { raw };
-                crate::sync::forward_subject(field)?
+                crate::sync::reader_subject(raw)?
             }
             _ => return None,
         };

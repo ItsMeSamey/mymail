@@ -374,6 +374,46 @@ fn offline_imap_reply_uses_the_original_subject_for_both_editor_and_header_quote
 }
 
 #[test]
+fn selected_offline_imap_heading_can_outgrow_the_forward_budget_without_offering_forward() {
+    use crate::sync::sqlite::Db;
+    let f = Fixture::new();
+    let profile = f.path();
+    crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
+    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=1 WHERE id=1");
+    let db = Db::open(&profile).unwrap();
+    let line = "郵".repeat(250);
+    let folded = format!("{line}\r\n\t").repeat(8);
+    let title = format!("{line} ").repeat(8) + "café";
+    let prefix: String = title.chars().take(crate::store::FEED_SUBJECT_CHARS).collect();
+    let bytes = |end: &str| format!("Subject: {folded}{end}\r\nContent-Type: text/plain\r\n\r\nBody");
+    let q = db.prepare(c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,decoded,has_attachments)
+        VALUES(10,1,1,0,?1,?2,1,0,x'426f6479',0)").unwrap();
+    q.bind_text(1, &prefix).unwrap();
+    q.bind_blob(2, bytes("=?UTF-8?Q?caf=C3=A9?=").as_bytes()).unwrap();
+    assert!(!q.row().unwrap());
+    drop(q);
+    db.exec(c"INSERT INTO imap_dates(id,date_ms) VALUES(10,0)").unwrap();
+    let mut app = App::open(&profile);
+    app.select_message(MESSAGE);
+    let first = app.drawn_reader_visit().unwrap();
+    assert_eq!(app.messages[app.open_reader_row().unwrap()].1, prefix);
+    assert_eq!(app.reader_subject_for_copy(&first, "No subject").as_deref(), Some(title.as_str()));
+    assert!(app.drawn_forward_visit().is_none() && app.drawn_reply().is_none());
+
+    // Same page ID and prefix, but the new tail cannot produce a complete single-line header.
+    let q = db.prepare(c"UPDATE imap_messages SET raw=?1 WHERE id=10").unwrap();
+    q.bind_blob(1, bytes("=?UTF-8?Q?bad=09tail?=").as_bytes()).unwrap();
+    assert!(!q.row().unwrap());
+    drop(q);
+    assert!(app.reader_subject_for_copy(&first, "No subject").is_none());
+    app.reload();
+    app.select_message(MESSAGE);
+    let second = app.drawn_reader_visit().unwrap();
+    assert_eq!(app.reader_subject_for_copy(&second, "No subject").as_deref(), Some(prefix.as_str()));
+    assert!(app.drawn_forward_visit().is_none() && app.drawn_reply().is_none());
+}
+
+#[test]
 fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline() {
     use crate::sync;
     let f = Fixture::new();

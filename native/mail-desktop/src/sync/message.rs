@@ -184,13 +184,26 @@ fn complete_subject_words(raw: &str) -> Option<String> {
     (!decoded.chars().any(invalid_display_char)).then_some(decoded)
 }
 
-/// Forward needs the complete decoded header rather than the list's clipped label.
-pub(crate) fn forward_subject(raw: String) -> Option<String> {
-    if raw.len() > MAX_FROM || raw.chars().any(invalid_display_char) { return None; }
+fn checked_subject(raw: String, byte_limit: usize) -> Option<String> {
+    if raw.len() > byte_limit || raw.chars().any(invalid_display_char) { return None; }
     let value = if raw.contains("=?") { complete_subject_words(&raw)? } else { raw };
     // Only the wire is syntax. Text produced by a validated word is not another header to decode.
-    (value.len() <= MAX_FROM &&
+    (value.len() <= byte_limit &&
         !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
+}
+
+/// Compose accepts the same bounded original field as before. It never takes
+/// its editable subject from the selected reader label.
+pub(crate) fn forward_subject(raw: String) -> Option<String> {
+    checked_subject(raw, MAX_FROM)
+}
+
+/// A selected reader may display a complete retained Subject, even
+/// when it is too large to use for Forward. Literal tabs match the Inbox's
+/// single-line presentation; a control produced by an encoded word is rejected.
+pub(crate) fn reader_subject(raw: String) -> Option<String> {
+    let raw = if raw.contains('\t') { raw.replace('\t', " ") } else { raw };
+    checked_subject(raw, MAX_HEADERS)
 }
 
 /// The list can show a damaged word literally; it must not break the decoding
