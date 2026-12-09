@@ -120,12 +120,7 @@ public class MessageExtractor {
             } catch (IOException e) { /* Ignore */ }
         }
 
-        FormatFlowedResult result = FormatFlowedHelper.checkFormatFlowed(part.getContentType());
-        if (result.isFormatFlowed()) {
-            return FlowedMessageUtils.deflow(text, result.isDelSp());
-        } else {
-            return text;
-        }
+        return FlowedMessageUtils.deflow(text, part.getContentType());
     }
 
     public static boolean hasMissingParts(Part part) {

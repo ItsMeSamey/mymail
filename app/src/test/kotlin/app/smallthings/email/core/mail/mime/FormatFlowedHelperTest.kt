@@ -1,18 +1,19 @@
 package app.smallthings.email.legacy.mail.internet
 
-import assertk.assertThat
-import assertk.assertions.isFalse
-import assertk.assertions.isTrue
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertSame
 import org.junit.Test
 
 class FormatFlowedHelperTest {
+    private fun header(delSp: Boolean) = if (delSp) "text/plain; format=flowed; delsp=yes" else "text/plain; format=flowed"
+
     @Test
     fun `the Android adapter agrees with the portable flowed reader`() {
         fun lines(s: String) = s.replace("\\r\\n", "\r\n")
         checkNotNull(javaClass.getResourceAsStream("/mime/flowed.tsv")).bufferedReader().useLines { cases ->
             cases.forEach { row ->
                 val (name, delSp, wire, expected) = row.split('\t')
-                org.junit.Assert.assertEquals(name, lines(expected), FlowedMessageUtils.deflow(lines(wire), delSp.toBooleanStrict()))
+                assertEquals(name, lines(expected), FlowedMessageUtils.deflow(lines(wire), header(delSp.toBooleanStrict())))
             }
         }
     }
@@ -21,67 +22,20 @@ class FormatFlowedHelperTest {
     fun `plain single line returns its original string`() {
         val text = "Café 🍜 with an interior\rcharacter"
         for (delSp in listOf(false, true)) {
-            org.junit.Assert.assertSame(text, FlowedMessageUtils.deflow(text, delSp))
-            org.junit.Assert.assertEquals(if (delSp) text else "$text ", FlowedMessageUtils.deflow("$text ", delSp))
-            org.junit.Assert.assertEquals(text, FlowedMessageUtils.deflow("$text\r", delSp))
+            assertSame(text, FlowedMessageUtils.deflow(text, header(delSp)))
+            assertEquals(if (delSp) text else "$text ", FlowedMessageUtils.deflow("$text ", header(delSp)))
+            assertEquals(text, FlowedMessageUtils.deflow("$text\r", header(delSp)))
         }
     }
 
     @Test
-    fun `plain text and format=flowed`() {
-        val contentTypeHeader = "text/plain; format=flowed"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isTrue()
-        assertThat(result.isDelSp).isFalse()
-    }
-
-    @Test
-    fun `plain text and format=flowed and delsp=yes`() {
-        val contentTypeHeader = "text/plain; format=flowed; delsp=yes"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isTrue()
-        assertThat(result.isDelSp).isTrue()
-    }
-
-    @Test
-    fun `plain text without format=flowed`() {
-        val contentTypeHeader = "text/plain"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isFalse()
-    }
-
-    @Test
-    fun `plain text without format=flowed but delsp=yes`() {
-        val contentTypeHeader = "text/plain; delsp=yes"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isFalse()
-        assertThat(result.isDelSp).isFalse()
-    }
-
-    @Test
-    fun `HTML and format=flowed`() {
-        val contentTypeHeader = "text/html; format=flowed"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isFalse()
-    }
-
-    @Test
-    fun `HTML and format=flowed and delsp=yes`() {
-        val contentTypeHeader = "text/html; format=flowed; delsp=yes"
-
-        val result = FormatFlowedHelper.checkFormatFlowed(contentTypeHeader)
-
-        assertThat(result.isFormatFlowed).isFalse()
-        assertThat(result.isDelSp).isFalse()
+    fun `only a plain flowed part reconstructs lines`() {
+        val text = "A \r\nB"
+        for (header in listOf(null, "text/plain", "text/plain; delsp=yes", "text/html; format=flowed",
+            "text/html; format=flowed; delsp=yes", "text/plain; format=fixed")) {
+            assertSame(text, FlowedMessageUtils.deflow(text, header))
+        }
+        assertEquals("A B", FlowedMessageUtils.deflow(text, "text/plain; format=flowed"))
+        assertEquals("AB", FlowedMessageUtils.deflow(text, "TEXT/PLAIN; FORMAT=\"Flowed\"; DelSp=YES"))
     }
 }

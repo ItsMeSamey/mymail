@@ -11,8 +11,14 @@ object FlowedMessageUtils {
     private const val CR = '\r'
     private const val LF = '\n'
 
+    /** Decode the actual part header; a missing or inapplicable format leaves the text untouched. */
     @JvmStatic
-    fun deflow(text: String, delSp: Boolean): String {
+    fun deflow(text: String, contentType: String?): String {
+        val mime = contentType?.let(MimeParameterDecoder::decode) ?: return text
+        if (!MimeUtility.isSameMimeType("text/plain", mime.value) ||
+            mime.parameters["format"]?.lowercase() != "flowed"
+        ) return text
+
         if (text.isEmpty()) return text
         if (text.first() != QUOTE && text.first() != SPACE &&
             text.last() != SPACE && text.last() != CR && text.indexOf(LF) < 0
@@ -21,7 +27,7 @@ object FlowedMessageUtils {
         }
 
         MailNativeLibrary.load()
-        return reconstruct(text, delSp)
+        return reconstruct(text, mime.parameters["delsp"]?.lowercase() == "yes")
     }
 
     @JvmStatic private external fun reconstruct(text: String, delSp: Boolean): String
