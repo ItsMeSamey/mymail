@@ -42,7 +42,7 @@ import org.robolectric.util.ReflectionHelpers
 /** Follows the production MIME extractor and container through submission to the Android-only JNI renderer. */
 @Config(sdk = [28])
 class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
-    private val display = DisplayHtml(HtmlSettings(false, false), object : CssClassNameProvider {
+    private val display = DisplayHtml(HtmlSettings(useDarkMode = false), object : CssClassNameProvider {
         override val defaultNamespaceClassName = "mail"
         override val rootClassName = "mail-root"
         override val mainContentClassName = "mail-main"

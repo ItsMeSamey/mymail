@@ -22,7 +22,6 @@ class DefaultHtmlSettingsProviderTest {
         val result = testSubject.create()
 
         assertThat(result.useDarkMode).isEqualTo(true)
-        assertThat(result.useFixedWidthFont).isEqualTo(false)
     }
 
     @Test
@@ -54,8 +53,8 @@ class DefaultHtmlSettingsProviderTest {
 
         testSubject.createForMessageView().wrapMessageContent("Reader")
         testSubject.createForMessageCompose().wrapMessageContent("Composer")
-        val light = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-        val dark = HtmlSettings(useDarkMode = true, useFixedWidthFont = false)
+        val light = HtmlSettings(useDarkMode = false)
+        val dark = HtmlSettings(useDarkMode = true)
         assertThat(applied.toList()).isEqualTo(listOf(light, light, dark, dark))
     }
 }

@@ -52,7 +52,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
             whenever(row.databaseId).thenReturn(21)
             val generation = ReaderHtmlCache.shared.currentGeneration()
             val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
-                HtmlSettings(false, false), ShowPictures.NEVER, false)
+                HtmlSettings(useDarkMode = false), ShowPictures.NEVER, false)
             val configProvider = mock<WebViewConfigProvider>()
             whenever(configProvider.createForMessageView()).thenReturn(config)
             pool.warm()
@@ -178,7 +178,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
         whenever(row.account).thenReturn(account)
         val generation = ReaderHtmlCache.shared.currentGeneration()
         val source = PreparedReaderImagePolicy(reference, 21, 22, generation,
-            HtmlSettings(false, false), ShowPictures.NEVER, false)
+            HtmlSettings(useDarkMode = false), ShowPictures.NEVER, false)
         val configProvider = mock<WebViewConfigProvider>()
         whenever(configProvider.createForMessageView()).thenReturn(config)
         val message = mock<LocalMessage>()

@@ -117,7 +117,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     private val mapper = DefaultAttachmentViewInfoMapper { "$it bytes" }
     private val readerDisplayHtml = DisplayHtml(
-        HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+        HtmlSettings(useDarkMode = false),
         object : CssClassNameProvider {
             override val defaultNamespaceClassName = "app"
             override val rootClassName = "app-root"

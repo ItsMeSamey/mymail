@@ -33,7 +33,7 @@ import org.smallthingz.blitz.MessageBodyView
 @RunWith(AndroidJUnit4::class)
 class NativeReaderPaletteContractTest {
     private val instrumentation = InstrumentationRegistry.getInstrumentation()
-    private val display = DisplayHtml(HtmlSettings(false, false), object : CssClassNameProvider {
+    private val display = DisplayHtml(HtmlSettings(useDarkMode = false), object : CssClassNameProvider {
         override val defaultNamespaceClassName = "mail"
         override val rootClassName = "mail-root"
         override val mainContentClassName = "mail-main"

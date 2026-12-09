@@ -90,7 +90,7 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
         val folder = store.getFolder(folderId)
         val reference = MessageReference(id, folderId, "pressed")
         val generation = ReaderHtmlCache.shared.currentGeneration()
-        val options = HtmlSettings(false, false)
+        val options = HtmlSettings(useDarkMode = false)
         val settings = mock<HtmlSettingsProvider>()
         val processors = mock<HtmlProcessorFactory>()
         val extractors: MessageViewInfoExtractorFactory

@@ -234,7 +234,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
                 HtmlSignatureSanitizer { error("Unexpected HTML signature in plain-text draft fixture") }
             }
             single<HtmlSettingsProvider> {
-                HtmlSettingsProvider { HtmlSettings(useDarkMode = false, useFixedWidthFont = false) }
+                HtmlSettingsProvider { HtmlSettings(useDarkMode = false) }
             }
             // App-owned boundaries omitted by the legacy LegacyUiTestApp; draft components stay real.
             single<ThemeProvider> {
@@ -587,7 +587,7 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         val html = HtmlProcessor(emptySet(), mock { on { headHtml } doReturn "" })
         val processor = mock<HtmlProcessorFactory> { on { create(any()) } doReturn html }
         return MessageViewInfoExtractorFactory(parts, processor, mock())
-            .create(HtmlSettings(useDarkMode = false, useFixedWidthFont = false))
+            .create(HtmlSettings(useDarkMode = false))
     }
 
     @Test

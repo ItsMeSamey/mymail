@@ -160,7 +160,7 @@ class SelectedReaderHtmlSourceTest {
             on { showPictures } doReturn ShowPictures.NEVER
         }
         val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
-        val normalSettings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val normalSettings = HtmlSettings(useDarkMode = false)
         val settings = mock<HtmlSettingsProvider> { on { create() } doReturn normalSettings }
         val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
         val policy = MessageLoaderHelperFactory.PreparedReaderImagePolicy(

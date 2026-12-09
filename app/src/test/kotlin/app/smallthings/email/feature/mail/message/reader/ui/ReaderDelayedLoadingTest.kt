@@ -1240,7 +1240,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val folderId = local.createLocalFolder("Swipe QA", app.smallthings.email.legacy.mail.FolderType.REGULAR)
         val store = koin.get<app.smallthings.email.compat.legacy.mailstore.MessageStoreManager>().getMessageStore(account.id)
         val creator = koin.get<app.smallthings.email.legacy.mailstore.SaveMessageDataCreator>()
-        val options = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val options = HtmlSettings(useDarkMode = false)
         val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(options)
         val processors = mock<app.smallthings.email.legacy.message.html.HtmlProcessorFactory>()
@@ -1514,7 +1514,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val directed = mode in setOf(HeldRowCase.DIRECTED_MISSING_SPARE, HeldRowCase.DIRECTED_CANCEL,
             HeldRowCase.DIRECTED_TRIM, HeldRowCase.DIRECTED_PICTURES)
         val policy = PreparedReaderImagePolicy(
-            reference, 317L, 71L, generation, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            reference, 317L, 71L, generation, HtmlSettings(useDarkMode = false),
             ShowPictures.NEVER, !directed || mode == HeldRowCase.DIRECTED_PICTURES,
         )
         val contentMarker = "held-replacement-body"
@@ -2807,7 +2807,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         var cacheReads = 0
         whenever(accounts.findById(owner.id)).thenAnswer { blockingReads++; loaded ?: owner }
         whenever(accounts.tryGetLoadedAccount(owner.id)).thenAnswer { cacheReads++; loaded }
-        val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val html = HtmlSettings(useDarkMode = false)
         val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(html)
         val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
@@ -2849,7 +2849,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Test
     fun stagedConsentRetiresWhenItsPolicyIsInvalidBeforeAnotherSwipe() = exercise {
         val policy = PreparedReaderImagePolicy(
-            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false),
             ShowPictures.ONLY_FROM_CONTACTS, true,
         )
         val realHeader = top.findViewById<MessageHeader>(R.id.header_container)
@@ -2873,7 +2873,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val factory = MessageLoaderHelperFactory(mock(), mock(), accounts, mock())
         val policy = PreparedReaderImagePolicy(
             reference, 317L, 71L, app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
-            HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true,
+            HtmlSettings(useDarkMode = false), account.showPictures, true,
         )
         var blockingReads = 0
         whenever(accounts.findById(account.id)).thenAnswer { blockingReads++; null }
@@ -2962,7 +2962,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             whenever(row.messageReference).thenReturn(reference)
             whenever(row.account).thenReturn(account)
             whenever(row.databaseId).thenReturn(31)
-            val policy = PreparedReaderImagePolicy(reference, 31, 32, generation, HtmlSettings(false, false),
+            val policy = PreparedReaderImagePolicy(reference, 31, 32, generation, HtmlSettings(useDarkMode = false),
                 account.showPictures, false)
             val config = mock<WebViewConfigProvider>()
             whenever(config.createForMessageView()).thenReturn(app.smallthings.email.legacy.view.WebViewConfig(false, false, 100))
@@ -3106,7 +3106,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
     private fun Session.startWithPreparedConsent(): PreparedReaderImagePolicy {
         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
-        val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val html = HtmlSettings(useDarkMode = false)
         val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(html)
         val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
@@ -3213,7 +3213,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 whenever(row.account).thenReturn(account)
                 val policy = PreparedReaderImagePolicy(reference, 2, 3,
                     app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
-                    HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true)
+                    HtmlSettings(useDarkMode = false), account.showPictures, true)
                 ReflectionHelpers.setField(reader, "pendingRow", row)
                 ReflectionHelpers.setField(reader, "pendingImagePolicy", policy)
                 whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(null)
@@ -3340,7 +3340,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Test
     fun selectedHeaderWithAReplacementPartDropsPendingConsent() = exercise {
         val projection = PreparedReaderImagePolicy(
-            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false),
             ShowPictures.NEVER, true,
         )
         whenever(loaderFactory.isCurrentReaderImagePolicy(projection)).thenReturn(true)
@@ -3388,7 +3388,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val html = "<p>Pending body</p><img src='https://fixture.invalid/image.png'>"
         val decoded = decodedBody(html = html)
         val projection = PreparedReaderImagePolicy(
-            reference, 2, 3, 1, HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+            reference, 2, 3, 1, HtmlSettings(useDarkMode = false),
             account.showPictures, true,
         )
         whenever(localMessage.databaseId).thenReturn(projection.databaseId)
@@ -3843,7 +3843,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         )
         projection.layoutSource()
         val policy = PreparedReaderImagePolicy(reference, row.databaseId, 71L, generation,
-            HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true)
+            HtmlSettings(useDarkMode = false), account.showPictures, true)
         val parent = spy(MessageViewContainerFragment())
         val entries = ReflectionHelpers.getField<MutableMap<ReaderPagePreparation.Source, MessageViewContainerFragment.ReadyNeighbor>>(
             parent, "neighborProjections")
@@ -6127,7 +6127,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                     on { rootClassName }.thenReturn("reader")
                     on { mainContentClassName }.thenReturn("body")
                 }
-                DisplayHtml(HtmlSettings(useDarkMode = false, useFixedWidthFont = false), cssClasses, emptyList())
+                DisplayHtml(HtmlSettings(useDarkMode = false), cssClasses, emptyList())
             }
         })
         val oldPaused = ShadowChoreographer.isPaused()

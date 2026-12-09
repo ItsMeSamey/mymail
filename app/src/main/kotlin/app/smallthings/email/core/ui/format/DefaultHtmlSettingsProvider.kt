@@ -10,6 +10,5 @@ internal class DefaultHtmlSettingsProvider(
 ) : HtmlSettingsProvider {
     override fun create(): HtmlSettings = HtmlSettings(
         useDarkMode = themeManager.appTheme == Theme.DARK,
-        useFixedWidthFont = false,
     )
 }

@@ -7,7 +7,6 @@ import org.intellij.lang.annotations.Language
 
 class DefaultPlainTextMessagePreElementCssStyleProvider(
     cssClassNameProvider: CssClassNameProvider,
-    useFixedWidthFont: Boolean,
 ) : PlainTextMessagePreElementCssStyleProvider {
 
     @Language("HTML")
@@ -16,7 +15,7 @@ class DefaultPlainTextMessagePreElementCssStyleProvider(
         |  pre.${cssClassNameProvider.plainTextMessagePreClassName} {
         |    white-space: pre-wrap;
         |    word-wrap: break-word;
-        |    font-family: ${if (useFixedWidthFont) "monospace" else "sans-serif"};
+        |    font-family: sans-serif;
         |    margin-top: 0px;
         |  }
         |</style>
@@ -28,7 +27,6 @@ class DefaultPlainTextMessagePreElementCssStyleProvider(
         override fun create(htmlSettings: HtmlSettings): PlainTextMessagePreElementCssStyleProvider {
             return DefaultPlainTextMessagePreElementCssStyleProvider(
                 cssClassNameProvider = cssClassNameProvider,
-                useFixedWidthFont = htmlSettings.useFixedWidthFont,
             )
         }
     }

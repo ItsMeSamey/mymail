@@ -236,7 +236,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             assertFalse(row.isMessageEncrypted || row.hasAttachments || row.isInOutbox)
             assertNotEquals(row.folderId, row.account.draftsFolderId)
             assertTrue(unread())
-            val options = HtmlSettings(false, false)
+            val options = HtmlSettings(useDarkMode = false)
             val settings = mock<HtmlSettingsProvider> { on { create() }.thenReturn(options) }
             val processor = HtmlProcessor(setOf("reader"), object : HtmlHeadPrefixProvider {
                 override val headHtml = "<meta name='viewport' content='width=device-width'>"
@@ -276,7 +276,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     ShadowChoreographer.setPaused(true)
                     ShadowChoreographer.setFrameDelay(Duration.ofMillis(16))
                     mockStatic(WebViewFeature::class.java).use { exerciseWindow(gesture, row, other, gate, marker, authored, ::authoritative,
-                        sourceFactory::currentPressedAccount, { whenever(settings.create()).thenReturn(HtmlSettings(true, false)) },
+                        sourceFactory::currentPressedAccount, { whenever(settings.create()).thenReturn(HtmlSettings(useDarkMode = true)) },
                         onPreparedSpareNavigation, sourceFactory, rows.filter { it.messageUid.startsWith("visible-") }.sortedBy { it.messageUid }) {
                         val partId = checkNotNull(folder.getReaderMessage(uid)).messagePartId
                         store.database.execute(true) { db ->

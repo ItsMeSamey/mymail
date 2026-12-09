@@ -113,7 +113,7 @@ class SelectedProjectionBackTest : LegacyMailRobolectricTest() {
             }
             append("</table></body></html>")
         }
-        val display = DisplayHtml(HtmlSettings(false, false), object : CssClassNameProvider {
+        val display = DisplayHtml(HtmlSettings(useDarkMode = false), object : CssClassNameProvider {
             override val defaultNamespaceClassName = "mail"
             override val rootClassName = "mail-root"
             override val mainContentClassName = "mail-main"

@@ -61,7 +61,6 @@ class DefaultGlobalCssStyleProviderTest {
     private fun createHtmlSettings(): HtmlSettings {
         return HtmlSettings(
             useDarkMode = false,
-            useFixedWidthFont = false,
         )
     }
 

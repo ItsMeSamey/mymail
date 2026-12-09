@@ -12,7 +12,7 @@ class MessageHtmlThemeSlotTest {
     private val slot = MessageHtmlThemeSlot.HEAD_PREFIX_HTML
     private val css = ":where(html) { color: #010203ff; }"
     private val display = DisplayHtml(
-        HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+        HtmlSettings(useDarkMode = false),
         object : CssClassNameProvider {
             override val defaultNamespaceClassName = "app"
             override val rootClassName = "app-root"

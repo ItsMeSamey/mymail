@@ -77,7 +77,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             assertTrue(selected.body is app.smallthings.email.legacy.mailstore.FileBackedBody)
             assertNull(folder.getFolderProjectionRoot("good", selected.databaseId + 1))
             val prepared = checkNotNull(folder.getFolderProjectionRoot("good", selected.databaseId))
-            val settings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+            val settings = HtmlSettings(useDarkMode = false)
             val processors = mock<HtmlProcessorFactory>()
             whenever(processors.create(settings)).thenReturn(HtmlProcessor(emptySet(), object : HtmlHeadProvider {
                 override val headHtml = ""
@@ -258,7 +258,7 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             storage.getMessageStore(id).saveRemoteMessage(folderId, uid, messages.createSaveMessageData(mime, MessageDownloadState.FULL))
             val folder = store.getFolder(folderId)
             val selected = checkNotNull(folder.getMessage(uid))
-            val options = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+            val options = HtmlSettings(useDarkMode = false)
             val settings = mock<HtmlSettingsProvider>()
             whenever(settings.create()).thenReturn(options)
             val processors = mock<HtmlProcessorFactory>()

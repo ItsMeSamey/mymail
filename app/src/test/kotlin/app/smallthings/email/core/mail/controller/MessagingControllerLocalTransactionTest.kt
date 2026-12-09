@@ -882,7 +882,7 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
         assertEquals(selected.messagePartId, advisory.messagePartId)
         val attachmentInfo: AttachmentInfoExtractor by inject()
         val processor = HtmlProcessor(setOf("reader"), object : HtmlHeadProvider { override val headHtml = "" })
-        val settings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
+        val settings = HtmlSettings(useDarkMode = false)
         val processors = mock<HtmlProcessorFactory>()
         whenever(processors.create(settings)).thenReturn(processor)
         val extractor = MessageViewInfoExtractorFactory(attachmentInfo, processors, TestCoreResourceProvider()).create(settings)

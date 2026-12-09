@@ -2,22 +2,18 @@ package app.smallthings.email.legacy.message.html
 
 import assertk.Assert
 import assertk.assertThat
-import assertk.assertions.atLeast
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
-import assertk.assertions.prop
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.PlainTextMessagePreElementCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.SignatureCssStyleProvider
+import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultPlainTextMessagePreElementCssStyleProvider
+import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultSignatureCssStyleProvider
 import org.jsoup.Jsoup
-import org.jsoup.nodes.Element
 import org.junit.Test
 
 class DisplayHtmlTest {
     val displayHtml = DisplayHtml(
-        htmlSettings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
+        htmlSettings = HtmlSettings(useDarkMode = false),
         cssClassNameProvider = FakeCssClassNameProvider(),
         cssStyleProviders = listOf(),
     )
@@ -37,31 +33,26 @@ class DisplayHtmlTest {
     }
 
     @Test
-    fun wrapMessageContent_addsPreCSS() {
-        val expectedStyleCssRule = ".my-custom-pre-class { mock-property: mock-value }"
-        val displayHtml = DisplayHtml(
-            htmlSettings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false),
-            cssClassNameProvider = FakeCssClassNameProvider(),
-            cssStyleProviders = listOf(
-                GlobalCssStyleProvider.Factory { FakeGlobalCssStyleProvider() },
-                PlainTextMessagePreElementCssStyleProvider.Factory {
-                    FakePlainTextMessagePreElementCssStyleProvider(
-                        style = "<style>$expectedStyleCssRule</style>",
-                    )
-                },
-                SignatureCssStyleProvider.Factory { FakeSignatureCssStyleProvider() },
-            ),
+    fun generatedPlainTextUsesThePlatformSansSerifInBothThemes() {
+        val classes = FakeCssClassNameProvider(plainTextMessagePreClassName = "generated-plain")
+        val factories = listOf(
+            DefaultSignatureCssStyleProvider.Factory(classes),
+            DefaultPlainTextMessagePreElementCssStyleProvider.Factory(classes),
         )
-        val html = displayHtml.wrapMessageContent("Some text")
-
-        assertThat(html).given { raw ->
-            val html = Jsoup.parse(raw)
-            assertThat(html.select("head > style"))
-                .atLeast(1) { element ->
-                    element
-                        .prop(Element::data)
-                        .isEqualTo(expectedStyleCssRule)
-                }
+        for (dark in listOf(false, true)) {
+            val display = DisplayHtml(HtmlSettings(useDarkMode = dark), classes, factories)
+            val html = display.wrapPlainTextForReader("<pre class='generated-plain'>a  b</pre>")
+            val doc = Jsoup.parse(html)
+            val styles = doc.select("head > style")
+            assertThat(styles).hasSize(2)
+            val preRule = styles.single { it.data().trimStart().startsWith("pre.generated-plain {") }
+            assertThat(preRule.data().trim().lines().map { it.trim() }).isEqualTo(
+                listOf(
+                    "pre.generated-plain {", "white-space: pre-wrap;", "word-wrap: break-word;",
+                    "font-family: sans-serif;", "margin-top: 0px;", "}",
+                ),
+            )
+            assertThat(doc.select("body > pre.generated-plain").single().wholeText()).isEqualTo("a  b")
         }
     }
 
@@ -93,16 +84,4 @@ class DisplayHtmlTest {
         override val plainTextMessagePreClassName: String = "mock plainTextMessagePreClassName",
         override val signatureClassName: String = "mock signatureClassName",
     ) : CssClassNameProvider
-
-    private class FakeGlobalCssStyleProvider(
-        override val style: String = "<style>.mock-style { mock-property: mock-value }</style>",
-    ) : GlobalCssStyleProvider
-
-    private class FakePlainTextMessagePreElementCssStyleProvider(
-        override val style: String = "<style>.mock-style { mock-property: mock-value }</style>",
-    ) : PlainTextMessagePreElementCssStyleProvider
-
-    private class FakeSignatureCssStyleProvider(
-        override val style: String = "<style>.mock-style { mock-property: mock-value }</style>",
-    ) : SignatureCssStyleProvider
 }

@@ -64,7 +64,7 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
         val storage: MessageStoreManager by inject()
         val data: SaveMessageDataCreator by inject()
         val attachments: AttachmentInfoExtractor by inject()
-        val settings = HtmlSettings(false, false)
+        val settings = HtmlSettings(useDarkMode = false)
         val factories = mock<HtmlProcessorFactory>()
         fun processor(head: String) = HtmlProcessor(emptySet(), object : HtmlHeadPrefixProvider {
             override val headHtml = head
