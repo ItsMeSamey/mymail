@@ -444,6 +444,96 @@ fn switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_w
 
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn settings_opens_only_the_published_imap_cache_without_running_sync() {
+    use crate::linux::service_ui::open_settings_without_service;
+    use std::fs;
+    let startup = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::settings_opens_only_the_published_imap_cache_without_running_sync"), &startup) { return; }
+    let local = Fixture::new();
+    local.populate();
+    let cache = Fixture::new();
+    // Fixture setup only: the supported writer creates its actual current schema.
+    // Both epochs contain UID 1; only the previously published one belongs on screen.
+    sync::configure_imap(&cache.path(), "cache.invalid", 993, "fixture", "INBOX").unwrap();
+    cache.exec(c"BEGIN; UPDATE remote SET active=7,epoch=8,through_uid=1,instance=417;
+        INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
+          SELECT id,epoch,1,4,subject,CAST('Subject: '||subject||char(13,10,13,10)||body AS BLOB),1,0,length('Subject: '||subject)+5
+          FROM (SELECT 10 AS id,7 AS epoch,'Published cache' AS subject,'Offline body.' AS body
+            UNION ALL SELECT 11,8,'Unpublished replacement','Wrong epoch.');
+        INSERT INTO imap_dates SELECT id,id FROM imap_messages; COMMIT;");
+    let original = fs::read(local.path()).unwrap();
+    let cached = fs::read(cache.path()).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 640);
+        let mut s = Box::new(Window::new(App::open(&startup.path()), root, AsyncReader::new(&startup.path()).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
+        s.account.connect(data);
+        s.async_reader.connect(data).unwrap();
+        s.present(root);
+        crate::linux::first_launch_tests::resize(root, &s, 1100);
+
+        // Welcome's picker still admits only a physical account. An explicitly
+        // selected mirror cannot set up either a service or the absent profile.
+        pick(&s, &cache.path(), -3, false);
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::NOT_LOCAL_ACCOUNT);
+        assert!(s.app.borrow().profile_missing && !s.account.busy.get());
+        assert_eq!(gtk_window_get_focus(root), s.account.open);
+        pick(&s, &local.path(), -3, false);
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
+
+        let show_settings = || {
+            if gtk_widget_get_mapped(s.account.switch) == 0 { open_settings_without_service(&s); }
+            until(|| gtk_widget_get_mapped(s.account.switch) != 0);
+        };
+        let old_commands = ToolbarOffer::retain(&s);
+        show_settings();
+        pick_from(&s, s.account.switch, &cache.path(), -3, || {});
+        old_commands.assert_bound(&s, true, true);
+        assert_eq!(s.app.borrow().profile, cache.path());
+        assert_eq!(s.app.borrow().messages.len(), 1);
+        assert_eq!(s.app.borrow().messages[0].0, 10); // same ID as the previous local reader
+        assert!(s.app.borrow().message_id.is_none() && s.app.borrow().body_text().is_empty());
+        let row = gtk_list_box_get_row_at_index(s.feed, 0);
+        assert!(!row.is_null() && gtk_window_get_focus(root) == row);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row))), c"Published cache");
+        assert!(gtk_list_box_get_row_at_index(s.feed, 1).is_null());
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(s.account.refresh()))), caption(PaneLabel::SyncNow));
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Offline body.");
+        let key = s.app.borrow().reader_header_key().unwrap();
+        show_settings();
+        pick_from(&s, s.account.switch, &local.path(), -6, || {});
+        assert_eq!(s.app.borrow().reader_header_key(), Some(key));
+        assert_eq!(gtk_window_get_focus(root), s.account.switch);
+        assert_eq!(fs::read(cache.path()).unwrap(), cached);
+
+        // An ordinary publisher can replace a registration in the same file
+        // during the chooser. Reject the stale source before touching the old
+        // reader, focus, visible rows or loader. Never press Check mail here.
+        show_settings();
+        pick_from(&s, s.account.switch, &local.path(), -3, || cache.exec(c"UPDATE remote SET instance=418"));
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        assert_eq!(s.app.borrow().reader_header_key(), Some(key));
+        assert_eq!(s.app.borrow().body_text(), "Offline body.");
+        assert_eq!(gtk_list_box_get_row_at_index(s.feed, 0), row);
+        assert_eq!(gtk_window_get_focus(root), s.account.switch);
+        assert!(!s.account.busy.get() && s.account.dialog.get().is_null());
+        assert_eq!(fs::read(local.path()).unwrap(), original);
+        assert!(!startup.path().exists());
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir() {
     let startup = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::occupied_unopened_startup_recovers_without_offering_or_writing_a_maildir"), &startup) { return; }

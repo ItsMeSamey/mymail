@@ -59,7 +59,7 @@ impl App {
 
     pub(crate) fn account_switch_source(&self) -> Option<AccountSwitchSource> {
         let source=self.refresh_source.as_ref()?;
-        if self.store.is_none() || matches!(source,sync::RefreshSource::Imap(..)) { return None; }
+        if self.store.is_none() || matches!(source,sync::RefreshSource::Imap { current_layout: false, .. }) { return None; }
         Some(AccountSwitchSource { file:self.source_file.clone()?, source:source.clone() })
     }
 
@@ -67,8 +67,15 @@ impl App {
         let (Some(held),Some(store))=(&self.source_file,&self.store) else { return false };
         Arc::ptr_eq(held,&expected.file) && self.refresh_source.as_ref()==Some(&expected.source)
             && store.check_foreground_file(held,&self.profile).is_ok()
-            && store.foreground_source(sync::SourceScope::OfflineOrMaildir).is_ok_and(|now| now.as_ref()==Some(&expected.source))
+            && store.foreground_source(sync::SourceScope::ActivePicker).is_ok_and(|now| now.as_ref()==Some(&expected.source))
             && store.check_foreground_file(held,&self.profile).is_ok()
+    }
+
+    /// A staged target also owns the displayed snapshot. An active epoch can
+    /// roll over without changing the configured IMAP mailbox or its instance.
+    pub(crate) fn switch_target_current(&self, expected: &AccountSwitchSource) -> bool {
+        self.switch_source_current(expected) && self.store.as_ref().is_some_and(|store|
+            store.data_version().is_ok_and(|version| version == self.startup.version))
     }
 
     /// Stage independently of the current App. An alias of the currently
@@ -82,8 +89,10 @@ impl App {
             }
             return Ok(None);
         }
-        let next = self.stage_chosen_account(path,file,sync::SourceScope::OfflineOrMaildir)?;
-        if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
+        let next = self.stage_chosen_account(path,file,sync::SourceScope::ActivePicker)?;
+        if !self.switch_source_current(expected) || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
+            return Err(SOURCE_CHANGED.into());
+        }
         Ok(Some(next))
     }
 
@@ -518,14 +527,10 @@ mod tests {
     }
 
     #[test]
-    fn active_picker_excludes_imap_and_forged_maildir_and_reads_cached_rows_with_source_offline() {
+    fn active_picker_excludes_forged_maildir_and_reads_cached_rows_with_source_offline() {
         let physical=Fixture::new(); physical.populate();
         let account=App::open(&physical.path());
         let visit=account.account_switch_source().unwrap();
-        let imap=Fixture::new();
-        sync::configure_imap(&imap.path(),"example.invalid",993,"test","INBOX").unwrap();
-        assert!(App::open(&imap.path()).account_switch_source().is_none());
-        assert!(account.open_another_account(&visit,&imap.path()).is_err());
         let (mirror, _, _, _)=opened_maildir();
         fs::rename(mirror.path().with_file_name("Maildir"),mirror.path().with_file_name("disconnected")).unwrap();
         let staged=account.open_another_account(&visit,&mirror.path()).unwrap().unwrap();
@@ -537,6 +542,48 @@ mod tests {
         assert!(account.open_another_account(&visit,&mirror.path()).is_err());
         assert_eq!(fs::read(mirror.path()).unwrap(),before);
         assert!(account.switch_source_current(&visit));
+    }
+
+    #[test]
+    fn active_picker_reads_only_the_registered_current_imap_cache_and_rechecks_its_epoch() {
+        let physical=Fixture::new(); physical.populate();
+        let mut original=App::open(&physical.path());
+        original.select_message(10);
+        let visit=original.account_switch_source().unwrap();
+        let cache=Fixture::new();
+        sync::configure_imap(&cache.path(),"example.invalid",993,"synthetic","INBOX").unwrap();
+        let welcome=App::open(&physical.path().with_extension("missing"));
+        assert!(welcome.open_existing_account(&cache.path()).is_err());
+        let empty=original.open_another_account(&visit,&cache.path()).unwrap().unwrap();
+        let empty_token=empty.account_switch_source().unwrap();
+        assert!(empty.messages.is_empty() && empty.switch_target_current(&empty_token));
+        cache.exec(c"UPDATE remote SET active=1,epoch=2,through_uid=1;
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,decoded)
+            VALUES(10,1,1,0,'Cached',x'61',1,0,x'6361636865'),(11,2,1,0,'Staging',x'62',1,0,x'6e6577');
+            INSERT INTO imap_dates(id,date_ms) VALUES(10,1000),(11,2000)");
+        assert!(empty.switch_source_current(&empty_token) && !empty.switch_target_current(&empty_token));
+        let bytes=fs::read(cache.path()).unwrap();
+        let mut staged=original.open_another_account(&visit,&cache.path()).unwrap().unwrap();
+        let target=staged.account_switch_source().unwrap();
+        assert!(staged.switch_target_current(&target));
+        assert_eq!(staged.messages.iter().map(|r|(r.0,r.1.as_str())).collect::<Vec<_>>(),[(10,"Cached")]);
+        assert!(staged.message_id.is_none());
+        staged.select_message(10);
+        assert_eq!(staged.body_text(),"cache");
+        let back=staged.open_another_account(&target,&physical.path()).unwrap().unwrap();
+        assert_eq!(back.messages[0].1,"Fixture subject");
+        assert!(back.message_id.is_none() && !back.switch_source_current(&visit));
+        assert_eq!(fs::read(cache.path()).unwrap(),bytes);
+        cache.exec(c"UPDATE remote SET active=epoch");
+        assert!(staged.switch_source_current(&target) && !staged.switch_target_current(&target));
+        cache.exec(c"UPDATE remote SET instance=instance+1");
+        assert!(!staged.switch_source_current(&target));
+        cache.exec(c"PRAGMA user_version=4");
+        assert!(original.open_another_account(&visit,&cache.path()).is_err());
+        cache.exec(c"PRAGMA user_version=5; DROP VIEW message_parts; CREATE VIEW message_parts AS SELECT 1 AS id");
+        assert!(original.open_another_account(&visit,&cache.path()).is_err());
+        assert_eq!(original.body_text(),"Fixture body.");
+        assert!(original.switch_source_current(&visit));
     }
 
     #[test]

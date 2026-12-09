@@ -431,7 +431,7 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
         match &offer {
             Offer::Switch(_, source) => {
                 if !current.switch_source_current(source)
-                    || !next.account_switch_source().is_some_and(|target| next.switch_source_current(&target)) {
+                    || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
                     return Err(crate::store::SOURCE_CHANGED.to_owned());
                 }
                 s.async_reader.replace_profile(&next.profile)?;

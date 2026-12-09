@@ -170,8 +170,8 @@ fn read(db: &Db) -> Result<(Mailbox, Cursor), String> {
 }
 
 // Bound the original decoder's input and require exactly one configured mailbox.
-fn bounded_registration(db: &Db, inbox_only: bool) -> Result<Option<(Mailbox, Cursor)>, String> {
-    if !matches!(scalar(db, c"PRAGMA user_version")?, 1..=5)
+fn bounded_registration(db: &Db, version: i64, inbox_only: bool) -> Result<Option<(Mailbox, Cursor)>, String> {
+    if !matches!(version, 1..=5)
         || !repair::canonical(db, SCHEMA, "remote", b"CREATE TABLE remote(")? { return Ok(None); }
     let q = db.prepare(c"SELECT id=1 AND typeof(mailbox)='text' AND length(CAST(mailbox AS BLOB)) BETWEEN 1 AND 8192
         AND (NOT ? OR mailbox='INBOX' COLLATE NOCASE)
@@ -184,17 +184,20 @@ fn bounded_registration(db: &Db, inbox_only: bool) -> Result<Option<(Mailbox, Cu
     read(db).map(Some)
 }
 
-pub(super) fn foreground_registration(db: &Db) -> Result<Option<(Mailbox,i64)>, String> {
-    let Some((mailbox, cursor)) = bounded_registration(db, false)? else { return Ok(None); };
+pub(super) const CURRENT_VERSION: i64 = 5;
+
+pub(super) fn foreground_registration(db: &Db, for_picker: bool) -> Result<Option<(Mailbox,i64,i64)>, String> {
     let version = scalar(db, c"PRAGMA user_version")?;
+    if for_picker && version != CURRENT_VERSION { return Ok(None); }
+    let Some((mailbox, cursor)) = bounded_registration(db, version, false)? else { return Ok(None); };
     if version == 1 { reconcile::verify_v1(db)?; } else { repair::verify(db, version)?; }
-    Ok(Some((mailbox, cursor.instance)))
+    Ok(Some((mailbox, cursor.instance, version)))
 }
 
 /// A single INBOX in the original folder view, backed by its own valid registration.
 pub(super) fn owns_folder_inbox(db: &Db) -> Result<bool, String> {
     Ok(repair::canonical(db, SCHEMA, "folders", b"CREATE VIEW folders AS ")?
-        && bounded_registration(db, true)?.is_some())
+        && bounded_registration(db, scalar(db, c"PRAGMA user_version")?, true)?.is_some())
 }
 
 /// Check this same open database before interpreting app-owned author rows.

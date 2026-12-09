@@ -1524,7 +1524,7 @@ impl View {
             .and_then(|_| {
                 if owner == 0 || GetWindowLongPtrW(self.root,GWLP_USERDATA) != owner
                     || expected.is_some_and(|source| !original.switch_source_current(source))
-                    || !self.app.switch_source_current(&target) {
+                    || !self.app.switch_target_current(&target) {
                     Err(String::from(crate::store::SOURCE_CHANGED))
                 } else {
                     if reader.is_none() { self.bodies.bind_first_profile(&self.app.profile)?; }

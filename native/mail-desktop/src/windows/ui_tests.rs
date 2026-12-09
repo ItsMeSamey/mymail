@@ -766,6 +766,107 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
 }
 
 #[test]
+fn cached_imap_account_choice_commits_only_the_staged_epoch_and_retires_the_old_reader() {
+    use super::{source::Pick, view::{SERVICE,SWITCH_ACCOUNT}};
+    let welcome = Fixture::new();
+    let physical = Fixture::new();
+    physical.populate();
+    let cache = Fixture::new();
+    // Only setup creates the registration. Never open a transport, start a Check mail
+    // job, or configure a provider from the picker; all reader bytes are local.
+    crate::sync::configure_imap(&cache.path(),"example.invalid",993,"fixture","INBOX").unwrap();
+    cache.exec(c"UPDATE remote SET active=1,epoch=2,through_uid=1;
+        WITH header(h) AS (VALUES('Content-Type: text/plain; charset=utf-8'||char(13,10,13,10))),
+            payload(id,epoch,subject,body) AS (VALUES(11,1,'Old cached epoch','Old cache body.'),
+                                                (10,2,'Current cached epoch','Current cache body.'))
+        INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
+        SELECT id,epoch,1,4,subject,CAST(h||body AS BLOB),1,0,length(h)+1 FROM payload CROSS JOIN header;
+        INSERT INTO imap_dates(id,date_ms) VALUES(11,NULL),(10,NULL);");
+    let before = std::fs::read(cache.path()).unwrap();
+    type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
+    #[link(name="comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(h:Hwnd,proc:Sub,id:usize,data:usize)->i32;
+        fn RemoveWindowSubclass(h:Hwnd,proc:Sub,id:usize)->i32;
+        fn DefSubclassProc(h:Hwnd,m:u32,w:usize,l:isize)->isize;
+    }
+    unsafe extern "system" fn advance_epoch(h:Hwnd,m:u32,w:usize,l:isize,id:usize,data:usize)->isize {
+        if m == LB_ADDSTRING {
+            RemoveWindowSubclass(h,advance_epoch,id);
+            // Stack-owned input outlives this synchronous picker call. Don't let a
+            // failing fixture assertion unwind through a Win32 callback.
+            let (fixture,advanced) = &*(data as *const (&Fixture,Cell<bool>));
+            advanced.set(std::panic::catch_unwind(|| fixture.exec(c"UPDATE remote SET active=2")).is_ok());
+        }
+        DefSubclassProc(h,m,w,l)
+    }
+    unsafe {
+        let w = Window::new(App::open(&welcome.path()));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let feed = w.item(FEED);
+        let dpi = GetDpiForWindow(root).max(96) as i32;
+        SetWindowPos(root,0,-30000,-30000,1800*dpi/96,520*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+        let pick = |first:bool| {
+            let mut slot = w.slot.view.borrow_mut();
+            let v = slot.as_mut().unwrap();
+            if first { v.message(WM_COMMAND,OPEN_ACCOUNT as usize,w.item(OPEN_ACCOUNT),w.slot.palette.get()); }
+            else {
+                let (menu,pos) = menu_leaf(root,SWITCH_ACCOUNT);
+                v.message(0x126,pos,menu,w.slot.palette.get());
+            }
+            let Some(super::Modal::Pick(p)) = v.take_modal() else { panic!("no account picker"); };
+            assert!(matches!((first,p),(true,Pick::ExistingAccount {..}) | (false,Pick::SwitchAccount {..})));
+            p
+        };
+        let visit = || w.slot.view.borrow().as_ref().unwrap().header_key();
+        let open = || {
+            SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0);
+            SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.take_post(body::READY)
+        };
+        let initial = pick(true);
+        assert_eq!(w.slot.pick_source(root,initial,|_| Ok(Some(cache.path()))).as_deref(),Some(crate::store::NOT_LOCAL_ACCOUNT));
+        assert!(w.visible(OPEN_ACCOUNT) && !welcome.path().exists());
+        assert_eq!(std::fs::read(cache.path()).unwrap(),before);
+        assert!(w.slot.pick_source(root,pick(true),|_| Ok(Some(physical.path()))).is_none());
+        let mut wake_a = open(); DispatchMessageW(&mut wake_a);
+        let a = visit().unwrap();
+        assert_eq!(a.id,10); assert!(w.text(READER).contains("Fixture body."));
+        SetFocus(w.item(READER));
+        let request = pick(false);
+        let (old_settings,service_pos) = menu_leaf(root,SERVICE);
+        let race = (&cache,Cell::new(false));
+        assert_ne!(SetWindowSubclass(feed,advance_epoch,1,(&race as *const _) as usize),0);
+        let refused = w.slot.pick_source(root,request,|_| Ok(Some(cache.path())));
+        RemoveWindowSubclass(feed,advance_epoch,1); // harmless if the callback removed it
+        assert!(race.1.get());
+        assert_eq!(refused.as_deref(),Some(crate::store::SOURCE_CHANGED));
+        assert_eq!(visit(),Some(a)); assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert!(w.text(READER).contains("Fixture body.")); assert_eq!(GetFocus(),w.item(READER));
+        let committed = std::fs::read(cache.path()).unwrap();
+        assert!(w.slot.pick_source(root,pick(false),|_| Ok(Some(cache.path()))).is_none());
+        assert_eq!(feed_subjects(&w),["Current cached epoch"]);
+        assert!(visit().is_none() && !w.visible(CHOOSE) && !w.visible(OPEN_ACCOUNT));
+        assert!(w.slot.pick_source(root,request,|_| panic!("retired account picker")).is_none());
+        let mut wake_b = open();
+        assert_ne!(wake_a.w_param,wake_b.w_param);
+        SendMessageW(root,body::READY,wake_a.w_param,0);
+        assert!(!w.text(READER).contains("Current cache body."));
+        DispatchMessageW(&mut wake_b);
+        assert_eq!(visit().unwrap().id,a.id); assert!(w.text(READER).contains("Current cache body."));
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let v = slot.as_mut().unwrap();
+            assert!(v.menu_input(0x126,service_pos,old_settings).is_none());
+            assert!(v.menu_input(WM_COMMAND,REFRESH,0).is_none()); // stale bare command, not a manual Check mail
+        }
+        assert!(w.slot.pick_source(root,pick(false),|_| Ok(Some(physical.path()))).is_none());
+        assert!(visit().is_none()); assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert_eq!(std::fs::read(cache.path()).unwrap(),committed);
+    }
+}
+
+#[test]
 fn same_row_ids_do_not_publish_another_account_body_or_reply() {
     let a = Fixture::new();
     let b = Fixture::new();
