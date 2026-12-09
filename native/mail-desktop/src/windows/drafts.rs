@@ -344,21 +344,24 @@ unsafe extern "system" {
 }
 
 unsafe fn fit_editor(w: Hwnd) {
-    if let Some(work) = monitor_work_area(w) { fit_height(w, work); }
+    if let Some(work) = monitor_work_area(w) { fit_work_area(w, work); }
 }
 
-// 4101 has a fixed modal frame. Don't leave its footer below the actual monitor, and
-// restore its ordinary template height when a larger work area becomes available.
-unsafe fn fit_height(w: Hwnd, work: Rect) {
+// Fit the fixed 4101 template to this monitor (including an offset taskbar).
+// Always start from its dialog-unit size so moving back restores both axes.
+unsafe fn fit_work_area(w: Hwnd, work: Rect) {
     let (mut frame, mut client) = (Rect::default(), Rect::default());
-    let mut ideal = Rect { bottom: 208, ..Default::default() };
+    let mut ideal = Rect { right: 280, bottom: 208, ..Default::default() };
     if GetWindowRect(w, &mut frame) == 0 || GetClientRect(w, &mut client) == 0
-        || MapDialogRect(w, &mut ideal) == 0 || work.bottom <= work.top { return; }
-    let old = frame.bottom - frame.top;
-    let height = (ideal.bottom + old - client.bottom).clamp(1, work.bottom-work.top);
-    let y = frame.top.clamp(work.top, work.bottom-height);
-    if y != frame.top || height != old {
-        SetWindowPos(w, 0, frame.left, y, frame.right-frame.left, height, SWP_NOZORDER | SWP_NOACTIVATE);
+        || MapDialogRect(w, &mut ideal) == 0 || work.right <= work.left || work.bottom <= work.top { return; }
+    let old_width = frame.right - frame.left;
+    let old_height = frame.bottom - frame.top;
+    let width = (ideal.right + old_width - client.right).clamp(1, work.right - work.left);
+    let height = (ideal.bottom + old_height - client.bottom).clamp(1, work.bottom - work.top);
+    let x = frame.left.clamp(work.left, work.right - width);
+    let y = frame.top.clamp(work.top, work.bottom - height);
+    if x != frame.left || y != frame.top || width != old_width || height != old_height {
+        SetWindowPos(w, 0, x, y, width, height, SWP_NOZORDER | SWP_NOACTIVATE);
     }
 }
 
@@ -1013,11 +1016,19 @@ mod tests {
                 assert_ne!(MapDialogRect(w, &mut r), 0);
                 r.bottom
             };
-            for h in [145, 120, 208] {
-                let work = Rect { top: full.top, bottom: full.top + units(h) + extra, ..Default::default() };
-                fit_height(w, work);
+            for (dx, h) in [(width, 145), (width * 2 / 3, 120), (width, 208)] {
+                let left = full.left + (width - dx) / 2;
+                let work = Rect { left, right: left + dx, top: full.top, bottom: full.top + units(h) + extra };
+                fit_work_area(w, work);
                 let (outer, body) = (bounds(w), bounds(item(204)));
+                assert_eq!((outer.left, outer.right), (work.left, work.right));
                 assert!(outer.top >= work.top && outer.bottom <= work.bottom);
+                for id in [REPLY_TO, TO, 201, 202, 203, 204, STATUS, DISCARD as i32, OK as i32, CANCEL as i32] {
+                    let child = bounds(item(id));
+                    assert!(outer.left <= child.left && child.left < child.right && child.right <= outer.right);
+                }
+                assert_eq!(item(REPLY_TO), reply);
+                assert_eq!(read_text(w, REPLY_TO).unwrap(), "  Desk <partial@  ");
                 let slots = [REPLY_TO, TO, 201, 202, 203, 204, STATUS, OK as i32].map(|id| bounds(item(id)));
                 assert!(slots.windows(2).all(|pair| pair[0].bottom <= pair[1].top));
                 assert!(slots[..6].iter().all(|r| r.bottom-r.top >= units(14)-1));
