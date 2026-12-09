@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.helper;
 
 
+import app.smallthings.email.legacy.mail.internet.MimeUtility;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
@@ -11,35 +12,35 @@ public class UtilityTest {
 
     @Test
     public void stripNewLines_removesLeadingCarriageReturns() {
-        String result = Utility.stripNewLines("\r\rTest");
+        String result = MimeUtility.unfold("\r\rTest");
 
         assertEquals("Test", result);
     }
 
     @Test
     public void stripNewLines_removesLeadingLineFeeds() {
-        String result = Utility.stripNewLines("\n\nTest\n\n");
+        String result = MimeUtility.unfold("\n\nTest\n\n");
 
         assertEquals("Test", result);
     }
 
     @Test
     public void stripNewLines_removesTrailingCarriageReturns() {
-        String result = Utility.stripNewLines("Test\r\r");
+        String result = MimeUtility.unfold("Test\r\r");
 
         assertEquals("Test", result);
     }
 
     @Test
     public void stripNewLines_removesMidCarriageReturns() {
-        String result = Utility.stripNewLines("Test\rTest");
+        String result = MimeUtility.unfold("Test\rTest");
 
         assertEquals("TestTest", result);
     }
 
     @Test
     public void stripNewLines_removesMidLineFeeds() {
-        String result = Utility.stripNewLines("Test\nTest");
+        String result = MimeUtility.unfold("Test\nTest");
 
         assertEquals("TestTest", result);
     }

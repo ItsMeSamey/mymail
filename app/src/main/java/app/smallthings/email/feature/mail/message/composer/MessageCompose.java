@@ -114,7 +114,7 @@ import app.smallthings.email.legacy.helper.IdentityHelper;
 import app.smallthings.email.legacy.helper.MailTo;
 import app.smallthings.email.legacy.helper.ReplyToParser;
 import app.smallthings.email.legacy.helper.SimpleTextWatcher;
-import app.smallthings.email.legacy.helper.Utility;
+import app.smallthings.email.legacy.mail.internet.MimeUtility;
 import app.smallthings.email.core.android.network.ConnectivityManager;
 import app.smallthings.email.core.common.mail.Flag;
 import app.smallthings.email.legacy.mail.Message;
@@ -1147,7 +1147,7 @@ public class MessageCompose extends BaseActivity implements
             recipientPresenter.builderSetProperties(builder);
         }
 
-        builder.setSubject(Utility.stripNewLines(subjectView.getText().toString()))
+        builder.setSubject(MimeUtility.unfold(subjectView.getText().toString()))
                 .setSentDate(new Date())
                 .setHideTimeZone(privacyAccount.isHideTimeZone())
                 .setUserAgent(privacyAccount.isHideUserAgent() ? null
