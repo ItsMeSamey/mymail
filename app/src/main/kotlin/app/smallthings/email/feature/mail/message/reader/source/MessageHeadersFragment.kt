@@ -5,25 +5,20 @@ import android.os.Bundle
 import android.text.SpannableString
 import android.text.SpannableStringBuilder
 import android.text.style.StyleSpan
-import android.view.LayoutInflater
 import android.view.View
-import android.view.ViewGroup
 import androidx.fragment.app.Fragment
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.legacy.mail.Header
 import app.smallthings.email.legacy.mail.internet.MimeUtility
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.extensions.withArguments
-import app.smallthings.email.legacy.ui.base.loader.observeLoading
+import app.smallthings.email.legacy.ui.base.loader.LoaderState
+import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import org.koin.androidx.viewmodel.ext.android.viewModel
 
-class MessageHeadersFragment : Fragment() {
+class MessageHeadersFragment : Fragment(R.layout.message_view_headers) {
     private val messageHeadersViewModel: MessageHeadersViewModel by viewModel()
-
-    override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        return inflater.inflate(R.layout.message_view_headers, container, false)
-    }
 
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
@@ -35,13 +30,17 @@ class MessageHeadersFragment : Fragment() {
 
         val messageHeaderView = view.findViewById<NativeXmlTextView>(R.id.message_source)
 
-        messageHeadersViewModel.loadHeaders(messageReference).observeLoading(
-            owner = viewLifecycleOwner,
-            loadingView = view.findViewById(R.id.message_headers_loading),
-            errorView = view.findViewById(R.id.message_headers_error),
-            dataView = view.findViewById(R.id.message_headers_data),
-        ) { headers ->
-            populateHeadersList(messageHeaderView, headers)
+        val pages = view as ToolableViewAnimator
+        messageHeadersViewModel.loadHeaders(messageReference).observe(viewLifecycleOwner) { state ->
+            pages.displayedChildId = when (state) {
+                LoaderState.Loading -> R.id.message_headers_loading
+                LoaderState.Error -> R.id.message_headers_error
+                is LoaderState.Data -> {
+                    populateHeadersList(messageHeaderView, state.data)
+                    R.id.message_headers_data
+                }
+            }
+            pages.visibility = View.VISIBLE
         }
     }
 
