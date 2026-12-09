@@ -55,6 +55,26 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
             Some("writer@example.invalid"),
         ),
         (
+            "Original sender",
+            "Sender: Posting service\r\n <relay@example.invalid>\r\nMessage-ID: <delegated@id>\r\n".into(),
+            Some("relay@example.invalid"),
+        ),
+        (
+            "Empty author",
+            "From: \r\n \t\r\nSender: relay@example.invalid\r\nReply-To: desk@example.invalid\r\n".into(),
+            Some("desk@example.invalid"),
+        ),
+        (
+            "Author before relay",
+            format!("Sender: relay@example.invalid\r\n{FROM}"),
+            Some("writer@example.invalid"),
+        ),
+        (
+            "Broken author",
+            "From: broken <\r\nSender: relay@example.invalid\r\n".into(),
+            None,
+        ),
+        (
             "Malformed",
             format!("{FROM}Reply-To: not a mailbox\r\n"),
             None,
@@ -137,6 +157,9 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
                 }
             );
             assert_eq!(draft.fields().body, "\n\n>Only visible text.");
+            if subject == "Original sender" {
+                assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<delegated@id>");
+            }
             if matches!(subject, "List" | "List with alternate sites") {
                 assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@list>");
             }

@@ -2,7 +2,7 @@
 //! from display text. Keep routing fields distinct from encoded display words.
 use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
 use mail_backend::draft::{ReplyId, ReplyTarget};
-use std::ops::Range;
+use std::{borrow::Cow, ops::Range};
 
 #[derive(Default)]
 struct FieldSpan {
@@ -21,16 +21,11 @@ impl FieldSpan {
         if let Some(range) = self.bytes.as_mut().filter(|r| r.end == start) { range.end = end; }
     }
 
-    fn message_id(self, header: &[u8]) -> Option<ReplyId> {
+    fn unfolded<'a>(self, header: &'a [u8]) -> Option<Cow<'a, str>> {
         let value = std::str::from_utf8(&header[self.bytes?]).ok()?.strip_suffix('\n')?;
         let value = value.strip_suffix('\r').unwrap_or(value);
-        // The scanner admitted only physical continuations of this very field.
-        // Unfold LF-only source too, keeping the actual leading WSP on each line.
-        if value.contains('\n') {
-            ReplyId::from_message_id(&value.lines().collect::<String>())
-        } else {
-            ReplyId::from_message_id(value)
-        }
+        // Preserve leading WSP on every continuation.
+        Some(if value.contains('\n') { Cow::Owned(value.lines().collect()) } else { Cow::Borrowed(value) })
     }
 }
 
@@ -112,6 +107,7 @@ pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String,
 fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyTarget>)> {
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post = FieldSpan::default();
+    let mut sender = FieldSpan::default();
     let mut message_id = FieldSpan::default();
     let mut references = Vec::new();
     let mut in_references = false;
@@ -132,7 +128,10 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         let value = if line.starts_with(b" ") || line.starts_with(b"\t") {
             if !seen { return None }
             list_post.extend(start, offset);
-            if purpose == Purpose::Draft { message_id.extend(start, offset); }
+            if purpose == Purpose::Draft {
+                message_id.extend(start, offset);
+                sender.extend(start, offset);
+            }
             line
         } else {
             seen = true;
@@ -149,6 +148,8 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
                 list_post.begin(start + colon + 1..offset);
             } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Message-ID") {
                 message_id.begin(start + colon + 1..offset);
+            } else if purpose == Purpose::Draft && name.eq_ignore_ascii_case(b"Sender") {
+                sender.begin(start + colon + 1..offset);
             }
             &line[colon+1..]
         };
@@ -162,7 +163,17 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
     // IMAP supplies a prefix of the full RFC822 message; a missing blank line
     // could hide a later Reply-To. Android stores only serialized header lines.
     if !terminated && (whole_message || header.len() > MAX_HEADERS) { return None }
-    let mut from = authors(fields[0].as_deref()?)?;
+    let mut from = match fields[0].as_deref() {
+        Some(value) if !value.trim_matches([' ', '\t']).is_empty() => authors(value)?,
+        // MimeMessage.getFrom() uses Sender only for absent/empty From. Never
+        // promote a malformed From, a second sender, or a historical repair.
+        _ if purpose == Purpose::Draft && !sender.repeated && sender.bytes.as_ref()?.len() <= MAX_FROM => {
+            let people = authors(&sender.unfolded(header)?)?;
+            if people.len() != 1 { return None; }
+            people
+        }
+        _ => return None,
+    };
     // A verified Reply-To is unambiguous even for multiple authors.
     let address = if let Some(raw) = &fields[1] {
         if purpose == Purpose::Announcement { return None; }
@@ -181,7 +192,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             _ => (from.len() == 1).then(|| from.pop().unwrap().address)?,
         }
     };
-    let target = message_id.message_id(header).map(|id| ReplyTarget::direct(id,
+    let target = message_id.unfolded(header).and_then(|value| ReplyId::from_message_id(&value)).map(|id| ReplyTarget::direct(id,
         std::str::from_utf8(&references).unwrap_or("")));
     Some((address, target))
 }
@@ -302,6 +313,26 @@ mod tests {
                     assert_eq!(target.unwrap().message_id(), "<true@original>");
                 }
             }
+        }
+    }
+
+    #[test]
+    fn sender_recovery_requires_one_verified_original_and_never_upgrades_a_cached_route() {
+        for (fields, want) in [
+            ("Sender: a@example.invalid\r\n", Some("a@example.invalid")),
+            ("Sender: a@example.invalid\r\nSender: a@example.invalid\r\n", None),
+            ("Sender: a@example.invalid, b@example.invalid\r\n", None),
+            ("Sender: broken <\r\n", None),
+            ("From:\r\nFrom:\r\nSender: a@example.invalid\r\n", None),
+            ("", None),
+        ] {
+            let head = format!("{fields}List-Post: NO\r\n");
+            let full = format!("{head}\r\nSender: body@example.invalid\r\n");
+            for (source, whole) in [(head.as_bytes(), false), (full.as_bytes(), true)] {
+                assert_eq!(draft_reply(source, whole).map(|(to, _)| to).as_deref(), want);
+                assert_eq!(direct_reply(source, whole), None);
+            }
+            assert_eq!(announcement_reply(full.as_bytes()), None);
         }
     }
 
