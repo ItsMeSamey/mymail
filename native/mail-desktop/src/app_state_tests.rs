@@ -1550,3 +1550,97 @@ fn sender_order_uses_complete_visible_names_and_transactionally_reanchors_contex
     app.reload();
     assert_eq!(app.inbox_sort(),sort);
 }
+
+fn sender_intent_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD sender_list TEXT;
+        UPDATE messages SET sender_list='alpha@example.invalid',date=1 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,date,empty,deleted,sender_list) VALUES
+        (20,1,'Later Zulu',15,0,0,'zulu@example.invalid'),(21,1,'Earlier Zulu',10,0,0,'zulu@example.invalid'),
+        (31,2,'Archived',7,0,0,'elsewhere@example.invalid');
+        INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data,seq) VALUES
+        (30,30,-1,'text/plain','8bit','utf-8',1,CAST('Archive message.' AS BLOB),0);
+        UPDATE messages SET message_part_id=30 WHERE id=31");
+    f
+}
+
+#[test]
+fn saved_sender_waits_for_the_same_accounts_unique_visible_inbox() {
+    use crate::store::{DateOrder::EarliestFirst, InboxSort, SenderContext, SortField::Sender};
+    let fixture = sender_intent_fixture();
+    // A hidden second claimant still makes the visible Inbox ambiguous.
+    fixture.exec(c"INSERT INTO folders VALUES(3,'Duplicate','inbox',0,'regular')");
+    let mut app = App::open(&fixture.path());
+    let context = SenderContext { show_names: true, unknown_sender: "<Unknown Sender>" };
+    app.set_sender_context_with(context, None, || Ok(())).unwrap();
+    let saved = InboxSort::default().with_order(EarliestFirst).choose(Sender).with_order(EarliestFirst);
+    assert!(!app.sort_field_available(Sender));
+    app.set_inbox_sort(saved).unwrap(); // preference restore, not an unavailable menu command
+    assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (saved.for_source(false), Some(saved)));
+    assert!(app.select_folder(2));
+    app.select_message(31);
+    assert_eq!(app.body_text(), "Archive message.");
+    fixture.exec(c"DELETE FROM folders WHERE id=3; UPDATE folders SET visible=0 WHERE id=1");
+    app.reload();
+    assert_eq!((app.folder_id, app.message_id, app.deferred_inbox_sort), (Some(2), Some(31), Some(saved)));
+    fixture.exec(c"UPDATE folders SET visible=1 WHERE id=1");
+    app.reload();
+    assert_eq!((app.folder_id, app.message_id, app.inbox_sort()), (Some(2), Some(31), saved.for_source(false)));
+    assert!(!app.sort_field_available(Sender)); // recovery does not retarget Archive or its reader
+    assert!(app.select_folder(1));
+    if crate::store::subject_mapping_available() {
+        assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (saved, None));
+        // Reverse alphabetical, then earliest Date on the equal senders.
+        assert_eq!(app.messages.iter().map(|row| row.0).collect::<Vec<_>>(), [21,20,10]);
+    } else {
+        assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (saved.for_source(false), Some(saved)));
+    }
+}
+
+#[test]
+fn explicit_date_choice_replaces_deferred_sender_even_when_no_folder_is_visible() {
+    use crate::store::{DateOrder::EarliestFirst, InboxSort, SenderContext, SortField::Sender};
+    let fixture = sender_intent_fixture();
+    fixture.exec(c"UPDATE folders SET visible=0");
+    let mut app = App::open(&fixture.path());
+    let context = SenderContext { show_names: true, unknown_sender: "<Unknown Sender>" };
+    app.set_sender_context_with(context, None, || Ok(())).unwrap();
+    let saved = InboxSort::default().with_order(EarliestFirst).choose(Sender).with_order(EarliestFirst);
+    app.set_inbox_sort(saved).unwrap();
+    app.reload();
+    let date = saved.for_source(false);
+    assert_eq!((app.folder_id, app.inbox_sort(), app.deferred_inbox_sort), (None, date, Some(saved)));
+    let mut writes = 0;
+    // Choosing the same visible Date is a real change of intent. A failed
+    // preference write may not cancel the deferred Sender order.
+    assert!(app.set_inbox_sort_with(date, None, || Err("write refused".into())).is_err());
+    assert_eq!(app.deferred_inbox_sort, Some(saved));
+    app.set_inbox_sort_with(date, None, || { writes += 1; Ok(()) }).unwrap();
+    assert_eq!(writes, 1);
+    fixture.exec(c"UPDATE folders SET visible=1 WHERE id=1");
+    app.reload();
+    assert_eq!((app.folder_id, app.inbox_sort(), app.deferred_inbox_sort), (Some(1), date, None));
+    assert_eq!(app.messages.iter().map(|row| row.0).collect::<Vec<_>>(), [10,21,20]);
+}
+
+#[cfg(unix)]
+#[test]
+fn displaced_account_with_matching_ids_does_not_inherit_deferred_sender() {
+    use crate::store::{DateOrder::EarliestFirst, InboxSort, SenderContext, SortField::Sender};
+    let original = sender_intent_fixture();
+    let replacement = sender_intent_fixture();
+    original.exec(c"UPDATE folders SET visible=0 WHERE id=1");
+    let mut app = App::open(&original.path());
+    let context = SenderContext { show_names: true, unknown_sender: "<Unknown Sender>" };
+    app.set_sender_context_with(context, None, || Ok(())).unwrap();
+    let saved = InboxSort::default().choose(Sender).with_order(EarliestFirst);
+    app.set_inbox_sort(saved).unwrap();
+    assert_eq!((app.folder_id, app.deferred_inbox_sort), (Some(2), Some(saved)));
+    std::fs::rename(replacement.path(), original.path()).unwrap();
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::OtherMailbox);
+    app.set_sender_context_with(context, None, || Ok(())).unwrap();
+    assert!(app.select_folder(1));
+    assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (InboxSort::default(), None));
+    assert_eq!(app.messages.iter().map(|row| row.0).collect::<Vec<_>>(), [20,21,10]);
+}
