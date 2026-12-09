@@ -13,7 +13,6 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.FolderNotFoundException
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.legacy.storage.RobolectricTest
 import app.smallthings.email.legacy.logging.Log
 import net.thunderbird.components.core.logging.testing.TestLogger
@@ -71,11 +70,24 @@ class RetrieveFolderOperationsTest : RobolectricTest() {
     }
 
     @Test
+    fun `read existing stored folder keys without changing their spelling`() {
+        val keys = listOf("regular", "inbox", "outbox", "sent", "trash", "drafts", "archive", "spam")
+        assertThat(FolderType.entries.map { it.databaseValue }).isEqualTo(keys)
+        for ((role, key) in FolderType.entries.zip(keys)) {
+            val id = sqliteDatabase.createFolder(type = key)
+            assertThat(retrieveFolderOperations.getFolder(id) { it.type }).isEqualTo(role)
+        }
+
+        val invalid = sqliteDatabase.createFolder(type = "Inbox")
+        assertFailure { retrieveFolderOperations.getFolder(invalid) { it.type } }.isInstanceOf<AssertionError>()
+    }
+
+    @Test
     fun `get local folder`() {
         val name = "Local outbox"
         val folderId = sqliteDatabase.createFolder(
             name = name,
-            type = FolderType.OUTBOX.toDatabaseFolderType(),
+            type = FolderType.OUTBOX.databaseValue,
             serverId = null,
             isLocalOnly = true,
             inTopGroup = true,

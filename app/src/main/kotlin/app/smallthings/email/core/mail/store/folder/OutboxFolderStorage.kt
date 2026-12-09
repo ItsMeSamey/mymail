@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.mailstore.folder
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LocalStore
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 
 /** Uses the caller's SQLite transaction/thread; never dispatches to a different thread. */
 internal object OutboxFolderStorage {
@@ -11,7 +10,7 @@ internal object OutboxFolderStorage {
         localStore.database.execute(createIfMissing) { database ->
             val existing = database.rawQuery(
                 "SELECT id FROM folders WHERE type = ?",
-                arrayOf(FolderType.OUTBOX.toDatabaseFolderType()),
+                arrayOf(FolderType.OUTBOX.databaseValue),
             ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else -1L }
             if (existing != -1L || !createIfMissing) {
                 existing

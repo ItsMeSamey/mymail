@@ -94,7 +94,7 @@ class SpecialLocalFoldersCreator(
     ): Long {
         val existing = database.rawQuery(
             "SELECT id FROM folders WHERE local_only = 1 AND type = ? ORDER BY id LIMIT 1",
-            arrayOf(type.toDatabaseFolderType()),
+            arrayOf(type.databaseValue),
         ).use { cursor -> if (cursor.moveToFirst()) cursor.getLong(0) else null }
         return existing ?: store.createLocalFolder(name, type).also { id ->
             check(id > 0) { "Could not prepare new account folder" }

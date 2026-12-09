@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.storage.messages
 import android.content.ContentValues
 import app.smallthings.email.compat.legacy.mailstore.CreateFolderInfo
 import app.smallthings.email.legacy.mailstore.LockableDatabase
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.feature.account.AccountId
 
 internal class CreateFolderOperations(
@@ -24,7 +23,7 @@ internal class CreateFolderOperations(
                     put("notifications_enabled", folderSettings.isNotificationsEnabled)
                     put("server_id", folder.serverId)
                     put("local_only", false)
-                    put("type", folder.type.toDatabaseFolderType())
+                    put("type", folder.type.databaseValue)
                     put("account_id", accountId.toString())
                 }
 

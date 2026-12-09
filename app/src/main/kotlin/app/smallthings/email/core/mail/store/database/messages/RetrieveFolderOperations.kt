@@ -9,7 +9,6 @@ import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.FolderNotFoundException
 import app.smallthings.email.legacy.mailstore.LockableDatabase
-import app.smallthings.email.legacy.mailstore.toFolderType
 import app.smallthings.email.feature.search.legacy.SearchConditionTreeNode
 import app.smallthings.email.feature.search.sql.SqlWhereClause
 
@@ -204,7 +203,7 @@ private class CursorFolderAccessor(val cursor: Cursor) : FolderDetailsAccessor {
         get() = cursor.getString(1)
 
     override val type: FolderType
-        get() = cursor.getString(2).toFolderType()
+        get() = FolderType.fromDatabaseValue(cursor.getString(2))
 
     override val serverId: String?
         get() = cursor.getString(3)

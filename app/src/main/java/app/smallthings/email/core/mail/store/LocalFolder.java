@@ -201,7 +201,7 @@ public class LocalFolder {
         name = cursor.getString(LocalStore.FOLDER_NAME_INDEX);
         localOnly = cursor.getInt(LocalStore.LOCAL_ONLY_INDEX) == 1;
         String typeString = cursor.getString(LocalStore.TYPE_INDEX);
-        type = FolderTypeConverter.fromDatabaseFolderType(typeString);
+        type = FolderType.fromDatabaseValue(typeString);
     }
 
     public boolean isOpen() {
@@ -230,7 +230,7 @@ public class LocalFolder {
     public void setType(FolderType type) {
         this.type = type;
         try {
-            updateFolderColumn("type", FolderTypeConverter.toDatabaseFolderType(type));
+            updateFolderColumn("type", type.getDatabaseValue());
         } catch (MessagingException e) {
             throw new RuntimeException(e);
         }

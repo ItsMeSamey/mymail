@@ -5,7 +5,6 @@ import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import kotlin.time.ExperimentalTime
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
@@ -85,7 +84,7 @@ class DefaultOutboxFolderManager(
                 """.trimMargin()
                 db.rawQuery(
                     query,
-                    arrayOf(FolderType.OUTBOX.toDatabaseFolderType()),
+                    arrayOf(FolderType.OUTBOX.databaseValue),
                 ).use { cursor ->
                     if (cursor.moveToFirst()) {
                         hasPendingMessages = cursor.getInt(0) > 0

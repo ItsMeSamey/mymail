@@ -7,7 +7,6 @@ import app.smallthings.email.compat.legacy.mailstore.MessageMapper
 import app.smallthings.email.compat.legacy.message.extractors.PreviewResult
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.compat.legacy.message.extractors.PreviewResult.PreviewType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.feature.search.sql.SqlWhereClause
@@ -257,7 +256,7 @@ private class CursorMessageAccessor(val cursor: Cursor, val includesThreadCount:
         get() = if (includesThreadCount) cursor.getInt(19) else 0
 }
 
-private val OUTBOX_TYPE = FolderType.OUTBOX.toDatabaseFolderType()
+private val OUTBOX_TYPE = FolderType.OUTBOX.databaseValue
 
 private val AGGREGATED_MESSAGES_COLUMNS = arrayOf(
     "date",

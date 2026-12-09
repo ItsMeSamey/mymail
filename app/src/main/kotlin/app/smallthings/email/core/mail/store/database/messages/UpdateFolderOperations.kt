@@ -7,7 +7,6 @@ import android.content.ContentValues
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
-import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.feature.mail.folder.api.FolderDetails
 
 internal class UpdateFolderOperations(private val lockableDatabase: LockableDatabase) {
@@ -15,7 +14,7 @@ internal class UpdateFolderOperations(private val lockableDatabase: LockableData
         lockableDatabase.execute(false) { db ->
             val values = ContentValues().apply {
                 put("name", name.replace("\\[(Gmail|Google Mail)]/".toRegex(), ""))
-                put("type", type.toDatabaseFolderType())
+                put("type", type.databaseValue)
             }
 
             db.update("folders", values, "server_id = ?", arrayOf(folderServerId))

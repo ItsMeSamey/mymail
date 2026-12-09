@@ -716,7 +716,7 @@ public class LocalStore {
             values.put("name", folderName);
             values.putNull("server_id");
             values.put("local_only", 1);
-            values.put("type", FolderTypeConverter.toDatabaseFolderType(type));
+            values.put("type", type.getDatabaseValue());
             values.put("visible_limit", visibleLimit);
             values.put("more_messages", moreMessages.getDatabaseName());
             values.put("visible", true);
