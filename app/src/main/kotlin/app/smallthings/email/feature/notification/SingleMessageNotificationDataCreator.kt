@@ -2,14 +2,12 @@ package app.smallthings.email.legacy.notification
 
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.core.common.notification.NotificationActionTokens
+import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.preference.NotificationQuickDelete
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
-import app.smallthings.email.core.preference.notification.NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.feature.account.AccountId
 import org.smallthingz.ui.NativeMailNotification
-import org.smallthingz.ui.NativeUi
 
 internal class SingleMessageNotificationDataCreator(
     private val interactionPreferences: InteractionSettingsPreferenceManager,
@@ -37,8 +35,8 @@ internal class SingleMessageNotificationDataCreator(
             isSilent = true,
             timestamp = timestamp,
             content = content,
-            actions = createSingleNotificationActions(account, plan),
-            wearActions = createSingleNotificationWearActions(account, plan),
+            actions = PortableNotificationPresentation.singleActions(plan),
+            wearActions = PortableNotificationPresentation.singleWearActions(plan),
             addLockScreenNotification = addLockScreenNotification,
         )
     }
@@ -55,15 +53,15 @@ internal class SingleMessageNotificationDataCreator(
                 isSilent = silent,
                 timestamp = timestamp,
                 content = data.activeNotifications.first().content,
-                actions = createSingleNotificationActions(data.account, plan),
-                wearActions = createSingleNotificationWearActions(data.account, plan),
+                actions = PortableNotificationPresentation.singleActions(plan),
+                wearActions = PortableNotificationPresentation.singleWearActions(plan),
                 addLockScreenNotification = false,
             ),
         )
     }
 
     private fun nativePlan(account: LegacyAccount): Long {
-        if (!NativeUi.hasComponent(NativeUi.MAIL_NOTIFICATIONS)) return -1L
+        MailNativeLibrary.load()
         val notification = notificationSettings
         val interaction = interactionSettings
         return NativeMailNotification.single(
@@ -79,106 +77,4 @@ internal class SingleMessageNotificationDataCreator(
 
     private fun getNotificationId(accountId: AccountId) = notificationIdRegistry
         .getOrAllocate(accountId, AccountNotificationKind.NewMailSummary).value
-
-    private fun createSingleNotificationActions(account: LegacyAccount, plan: Long): List<NotificationAction> {
-        if (plan >= 0) return PortableNotificationPresentation.singleActions(plan)
-
-        val order = parseActionsOrder(notificationSettings.messageActionsOrder)
-        val cutoff = notificationSettings.messageActionsCutoff.coerceIn(
-            0,
-            NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN,
-        )
-
-        return resolveActions(
-            order = order,
-            cutoff = cutoff,
-            hasArchiveFolder = account.hasArchiveFolder(),
-            isDeleteEnabled = isDeleteActionEnabled(),
-            hasSpamFolder = account.hasSpamFolder(),
-            isSpamEnabled = !interactionSettings.isConfirmSpam,
-        )
-    }
-
-    private fun createSingleNotificationWearActions(account: LegacyAccount, plan: Long): List<WearNotificationAction> {
-        if (plan >= 0) return PortableNotificationPresentation.singleWearActions(plan)
-
-        return buildList {
-            add(WearNotificationAction.Reply)
-            add(WearNotificationAction.MarkAsRead)
-
-            if (isDeleteActionAvailableForWear()) {
-                add(WearNotificationAction.Delete)
-            }
-
-            if (account.hasArchiveFolder()) {
-                add(WearNotificationAction.Archive)
-            }
-
-            if (isSpamActionAvailableForWear(account)) {
-                add(WearNotificationAction.Spam)
-            }
-        }
-    }
-
-    private fun resolveActions(
-        order: List<NotificationAction>,
-        cutoff: Int,
-        hasArchiveFolder: Boolean,
-        isDeleteEnabled: Boolean,
-        hasSpamFolder: Boolean,
-        isSpamEnabled: Boolean,
-    ): List<NotificationAction> {
-        return order.take(cutoff).filter { action ->
-            action.isAvailable(
-                hasArchiveFolder = hasArchiveFolder,
-                isDeleteEnabled = isDeleteEnabled,
-                hasSpamFolder = hasSpamFolder,
-                isSpamEnabled = isSpamEnabled,
-            )
-        }
-    }
-
-    private fun parseActionsOrder(tokens: List<String>): List<NotificationAction> {
-        return NotificationActionTokens.normalizeOrder(
-            persistedTokens = tokens,
-            supportedActions = listOf(
-                NotificationActionTokens.REPLY to NotificationAction.Reply,
-                NotificationActionTokens.MARK_AS_READ to NotificationAction.MarkAsRead,
-                NotificationActionTokens.DELETE to NotificationAction.Delete,
-                NotificationActionTokens.STAR to NotificationAction.Star,
-                NotificationActionTokens.ARCHIVE to NotificationAction.Archive,
-                NotificationActionTokens.SPAM to NotificationAction.Spam,
-            ),
-        )
-    }
-
-    private fun isDeleteActionEnabled(): Boolean {
-        return notificationSettings.notificationQuickDeleteBehaviour != NotificationQuickDelete.NEVER
-    }
-
-    // We don't support confirming actions on Wear devices. So don't show the action when confirmation is enabled.
-    private fun isDeleteActionAvailableForWear(): Boolean {
-        return !interactionSettings.isConfirmDeleteFromNotification
-    }
-
-    // We don't support confirming actions on Wear devices. So don't show the action when confirmation is enabled.
-    private fun isSpamActionAvailableForWear(account: LegacyAccount): Boolean {
-        return account.hasSpamFolder() && !interactionSettings.isConfirmSpam
-    }
-}
-
-private fun NotificationAction.isAvailable(
-    hasArchiveFolder: Boolean,
-    isDeleteEnabled: Boolean,
-    hasSpamFolder: Boolean,
-    isSpamEnabled: Boolean,
-): Boolean {
-    return when (this) {
-        NotificationAction.Reply -> true
-        NotificationAction.MarkAsRead -> true
-        NotificationAction.Delete -> isDeleteEnabled
-        NotificationAction.Archive -> hasArchiveFolder
-        NotificationAction.Spam -> hasSpamFolder && isSpamEnabled
-        NotificationAction.Star -> true
-    }
 }

@@ -15,7 +15,7 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.update
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.preference.LockScreenNotificationVisibility
 import app.smallthings.email.core.preference.NotificationQuickDelete
 import app.smallthings.email.core.preference.interaction.InteractionSettings
@@ -24,17 +24,12 @@ import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import org.junit.Test
-import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
-import org.mockito.kotlin.stubbing
 
 class SingleMessageNotificationDataCreatorTest {
 
     private val accountId = AccountIdFactory.create()
     private val account = createAccount()
-    private val accountManager = mock<LegacyAccountManager> {
-        on { findById(accountId) } doReturn account
-    }
+    private val accountManager = FakeLegacyAccountManager(listOf(account))
     private val notificationIdRegistry = DefaultAccountNotificationIdRegistry(accountManager)
     private val fakeInteractionPreferences = FakeInteractionSettingsPreferenceManager()
     private val fakeNotificationPreferences = FakeNotificationPreferenceManager()
@@ -100,6 +95,15 @@ class SingleMessageNotificationDataCreatorTest {
         assertThat(result.actions).contains(NotificationAction.MarkAsRead)
         assertThat(result.wearActions).contains(WearNotificationAction.Reply)
         assertThat(result.wearActions).contains(WearNotificationAction.MarkAsRead)
+    }
+
+    @Test
+    fun `unavailable actions keep their configured slot and duplicates consume no slot`() {
+        accountManager.replace(account.copy(spamFolderId = null))
+        fakeNotificationPreferences.setMessageActions(listOf("unknown", "spam", "spam", "star", "reply"), cutoff = 2)
+        val result = notificationDataCreator.createSingleNotificationData(accountId, 17, createNotificationContent(), 3, false)
+        assertThat(result.actions).isEqualTo(listOf(NotificationAction.Star))
+        assertThat(result.wearActions).doesNotContain(WearNotificationAction.Spam)
     }
 
     @Test
@@ -176,9 +180,7 @@ class SingleMessageNotificationDataCreatorTest {
     @Test
     fun `archive action with archive folder`() {
         val accountWithArchive = account.copy(archiveFolderId = 1L)
-        stubbing(accountManager) {
-            on { findById(accountId) } doReturn accountWithArchive
-        }
+        accountManager.replace(accountWithArchive)
         val content = createNotificationContent()
 
         val result = notificationDataCreator.createSingleNotificationData(
@@ -195,9 +197,7 @@ class SingleMessageNotificationDataCreatorTest {
     @Test
     fun `archive action without archive folder`() {
         val accountWithoutArchive = account.copy(archiveFolderId = null)
-        stubbing(accountManager) {
-            on { findById(accountId) } doReturn accountWithoutArchive
-        }
+        accountManager.replace(accountWithoutArchive)
         val content = createNotificationContent()
 
         val result = notificationDataCreator.createSingleNotificationData(
@@ -214,9 +214,7 @@ class SingleMessageNotificationDataCreatorTest {
     @Test
     fun `spam action with spam folder and without spam confirmation`() {
         val accountWithSpam = account.copy(spamFolderId = 1L)
-        stubbing(accountManager) {
-            on { findById(accountId) } doReturn accountWithSpam
-        }
+        accountManager.replace(accountWithSpam)
         fakeInteractionPreferences.setConfirmSpam(false)
         val content = createNotificationContent()
 
@@ -234,9 +232,7 @@ class SingleMessageNotificationDataCreatorTest {
     @Test
     fun `spam action with spam folder and with spam confirmation`() {
         val accountWithSpam = account.copy(spamFolderId = 1L)
-        stubbing(accountManager) {
-            on { findById(accountId) } doReturn accountWithSpam
-        }
+        accountManager.replace(accountWithSpam)
         fakeInteractionPreferences.setConfirmSpam(true)
         val content = createNotificationContent()
 
@@ -254,9 +250,7 @@ class SingleMessageNotificationDataCreatorTest {
     @Test
     fun `spam action without spam folder and without spam confirmation`() {
         val accountWithoutSpam = account.copy(spamFolderId = null)
-        stubbing(accountManager) {
-            on { findById(accountId) } doReturn accountWithoutSpam
-        }
+        accountManager.replace(accountWithoutSpam)
         fakeInteractionPreferences.setConfirmSpam(false)
         val content = createNotificationContent()
 

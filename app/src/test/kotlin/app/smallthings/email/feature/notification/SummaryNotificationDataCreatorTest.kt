@@ -15,7 +15,15 @@ import kotlin.time.Clock
 import kotlin.time.ExperimentalTime
 import kotlin.time.Instant
 import app.smallthings.email.core.android.account.LegacyAccount
-import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.core.common.appConfig.PlatformConfigProvider
+import app.smallthings.email.core.preference.GeneralSettingsManager
+import app.smallthings.email.core.preference.PreferenceManager
+import app.smallthings.email.core.preference.interaction.InteractionSettingKey
+import app.smallthings.email.core.preference.interaction.InteractionSettings
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
+import kotlinx.coroutines.flow.flowOf
 import app.smallthings.email.core.preference.GeneralSettings
 import app.smallthings.email.core.preference.LockScreenNotificationVisibility
 import app.smallthings.email.core.preference.NotificationQuickDelete
@@ -25,17 +33,12 @@ import app.smallthings.email.core.preference.notification.NotificationPreference
 import app.smallthings.email.core.preference.privacy.PrivacySettings
 import app.smallthings.email.core.testing.TestClock
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.notification.api.NotificationId
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
 import org.koin.dsl.module
-import org.mockito.kotlin.any
-import org.mockito.kotlin.doAnswer
-import org.mockito.kotlin.doReturn
-import org.mockito.kotlin.mock
 
 private const val TIMESTAMP = 0L
 
@@ -45,12 +48,7 @@ class SummaryNotificationDataCreatorTest {
     private val accountId = AccountIdFactory.create()
 
     private val account = createAccount()
-    private val accountManager = mock<LegacyAccountManager> {
-        on { findById(accountId) } doReturn account
-    }
-    private val notificationIdRegistry = mock<AccountNotificationIdRegistry> {
-        on { getOrAllocate(any(), any()) } doReturn NotificationId(1)
-    }
+    private val accountManager = FakeLegacyAccountManager(listOf(account))
     private val testClock = TestClock()
     private var generalSettings = GeneralSettings(
         display = DisplaySettings(),
@@ -60,22 +58,32 @@ class SummaryNotificationDataCreatorTest {
             quietTimeEnds = "00:00",
         ),
         privacy = PrivacySettings(),
-        platformConfigProvider = FakePlatformConfigProvider(),
+        platformConfigProvider = object : PlatformConfigProvider { override val isDebug = true },
     )
 
-    private val singleMessageNotificationDataCreator = SingleMessageNotificationDataCreator(
-        interactionPreferences = mock {
-            on { getConfig() } doAnswer { generalSettings.interaction }
-        },
-        notificationPreference = mock { on { getConfig() } doReturn generalSettings.notification },
-        accountManager = accountManager,
-        notificationIdRegistry = notificationIdRegistry,
-    )
+    // These projections read current settings; posting notifications and writing preferences
+    // aren't part of this fixture. Both the single and grouped paths use the real Rust plans.
+    private class ReadConfig<T>(private val read: () -> T) : PreferenceManager<T> {
+        override fun getConfig() = read()
+        override fun getConfigFlow() = flowOf(read())
+        override fun save(config: T): Unit = error("Unexpected preference write")
+    }
 
     private val notificationDataCreator = SummaryNotificationDataCreator(
-        singleMessageNotificationDataCreator = singleMessageNotificationDataCreator,
-        generalSettingsManager = mock {
-            on { getConfig() } doAnswer { generalSettings }
+        singleMessageNotificationDataCreator = SingleMessageNotificationDataCreator(
+            interactionPreferences = object : InteractionSettingsPreferenceManager,
+                PreferenceManager<InteractionSettings> by ReadConfig({ generalSettings.interaction }) {
+                override fun updateChoice(key: InteractionSettingKey, update: (InteractionSettings) -> InteractionSettings): Unit =
+                    error("Unexpected preference write")
+            },
+            notificationPreference = object : NotificationPreferenceManager,
+                PreferenceManager<NotificationPreference> by ReadConfig({ generalSettings.notification }) {},
+            accountManager = accountManager,
+            notificationIdRegistry = DefaultAccountNotificationIdRegistry(accountManager),
+        ),
+        generalSettingsManager = object : GeneralSettingsManager, PreferenceManager<GeneralSettings> by ReadConfig({ generalSettings }) {
+            @Deprecated("Use getConfig") override fun getSettings() = getConfig()
+            @Deprecated("Use getConfigFlow") override fun getSettingsFlow() = getConfigFlow()
         },
     )
 
@@ -114,14 +122,7 @@ class SummaryNotificationDataCreatorTest {
         setQuietTime(true)
         val notificationData = createNotificationData()
 
-        val result = SummaryNotificationDataCreator(
-            singleMessageNotificationDataCreator = singleMessageNotificationDataCreator,
-            generalSettingsManager = mock {
-                on { getConfig() } doReturn generalSettings.copy(
-                    notification = generalSettings.notification.copy(isQuietTimeEnabled = true),
-                )
-            },
-        ).createSummaryNotificationData(
+        val result = notificationDataCreator.createSummaryNotificationData(
             notificationData,
             silent = false,
         )
@@ -151,14 +152,7 @@ class SummaryNotificationDataCreatorTest {
         setQuietTime(true)
         val notificationData = createNotificationDataWithMultipleMessages()
 
-        val result = SummaryNotificationDataCreator(
-            singleMessageNotificationDataCreator = singleMessageNotificationDataCreator,
-            generalSettingsManager = mock {
-                on { getConfig() } doReturn generalSettings.copy(
-                    notification = generalSettings.notification.copy(isQuietTimeEnabled = true),
-                )
-            },
-        ).createSummaryNotificationData(
+        val result = notificationDataCreator.createSummaryNotificationData(
             notificationData,
             silent = false,
         )
@@ -196,6 +190,20 @@ class SummaryNotificationDataCreatorTest {
         )
         assertThat(summaryNotificationData.isSilent).isTrue()
         assertThat(summaryNotificationData.timestamp).isEqualTo(TIMESTAMP)
+    }
+
+    @Test
+    fun `summary counts inactive mail but keeps only the first five active lines`() {
+        val rows = List(7) { i -> createNotificationContent().copy(
+            messageReference = MessageReference(accountId, 1, "active-$i"), summary = "Row $i",
+        ) }
+        val data = createNotificationData(contentList = rows).copy(
+            inactiveNotifications = listOf(InactiveNotificationHolder(TIMESTAMP, createNotificationContent())),
+        )
+        val result = notificationDataCreator.createSummaryNotificationData(data, silent = true) as SummaryInboxNotificationData
+        assertThat(result.content).isEqualTo(rows.take(5).map { it.summary })
+        assertThat(result.additionalMessagesCount).isEqualTo(3)
+        assertThat(result.messageReferences).isEqualTo(rows.map { it.messageReference })
     }
 
     @Test
