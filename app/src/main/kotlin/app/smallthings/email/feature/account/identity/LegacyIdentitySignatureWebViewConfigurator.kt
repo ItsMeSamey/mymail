@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.activity.account.identity
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
 import app.smallthings.email.legacy.message.html.DisplayHtmlFactory
-import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import kotlin.time.Duration.Companion.milliseconds
@@ -19,7 +19,6 @@ import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatu
 internal class LegacyIdentitySignatureWebViewConfigurator(
     private val webViewConfigProvider: WebViewConfigProvider,
     private val displayHtmlFactory: DisplayHtmlFactory,
-    private val htmlSettingsProvider: HtmlSettingsProvider,
     private val htmlSignatureSanitizer: HtmlSignatureSanitizer,
 ) {
     companion object {
@@ -28,9 +27,9 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
 
     fun buildWebConfig(): WebViewConfig = webViewConfigProvider.current()
 
-    fun buildSignatureHtmlPreviewText(signature: String?): String? {
-        val sanitized = htmlSignatureSanitizer.sanitize(html = signature ?: return null)
-        return displayHtmlFactory.create(htmlSettingsProvider.create()).wrapMessageContent(sanitized)
+    fun buildSignatureHtmlPreviewText(signature: String, config: WebViewConfig): String {
+        val sanitized = htmlSignatureSanitizer.sanitize(html = signature)
+        return displayHtmlFactory.create(HtmlSettings(useDarkMode = config.useDarkMode)).wrapMessageContent(sanitized)
     }
 
     @OptIn(FlowPreview::class)
@@ -38,9 +37,9 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
         scope: CoroutineScope,
         lifecycle: Lifecycle,
         webview: NativeMessageBodyView,
-        webViewConfig: WebViewConfig = buildWebConfig(),
     ): (String?) -> Unit {
-        webview.configure(webViewConfig)
+        var applied = buildWebConfig()
+        webview.configure(applied)
         val signatureHtml = MutableStateFlow<String?>(null)
 
         scope.launch {
@@ -49,7 +48,12 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
                     .debounce(PREVIEW_DEBOUNCE)
                     .filterNotNull()
                     .collect { signature ->
-                        webview.displaySignature(buildSignatureHtmlPreviewText(signature).orEmpty())
+                        val config = buildWebConfig()
+                        if (config != applied) {
+                            webview.configure(config)
+                            applied = config
+                        }
+                        webview.displaySignature(buildSignatureHtmlPreviewText(signature, config))
                     }
             }
         }

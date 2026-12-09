@@ -116,12 +116,12 @@ class AccountSetupCompositionViewModelTest {
         val darkConfig = lightConfig.copy(useDarkMode = true)
         val configurator = mock<LegacyIdentitySignatureWebViewConfigurator>()
         whenever(configurator.buildWebConfig()).thenReturn(lightConfig)
-        whenever(configurator.buildSignatureHtmlPreviewText("Unsaved signature")).thenReturn("light preview")
+        whenever(configurator.buildSignatureHtmlPreviewText("Unsaved signature", lightConfig)).thenReturn("light preview")
         val testSubject = createTestSubject(configurator)
         testSubject.event(Event.SenderNameChange("Unsaved sender"))
         testSubject.event(Event.SignatureChange("Unsaved signature"))
         whenever(configurator.buildWebConfig()).thenReturn(darkConfig)
-        whenever(configurator.buildSignatureHtmlPreviewText("Unsaved signature")).thenReturn("dark preview")
+        whenever(configurator.buildSignatureHtmlPreviewText("Unsaved signature", darkConfig)).thenReturn("dark preview")
 
         testSubject.event(Event.AppearanceChanged)
 
@@ -134,7 +134,9 @@ class AccountSetupCompositionViewModelTest {
     }
 
     private fun createTestSubject(
-        configurator: LegacyIdentitySignatureWebViewConfigurator = mock(),
+        configurator: LegacyIdentitySignatureWebViewConfigurator = mock {
+            on { buildWebConfig() }.thenReturn(WebViewConfig(false, true, 100))
+        },
     ) = AccountSetupCompositionViewModel(
         legacyAccountManager = accountManager,
         resources = FakeStringsResourceManager(),

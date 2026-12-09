@@ -63,10 +63,7 @@ internal class AccountSetupCompositionViewModel(
 
             is Event.SignatureChange -> updateState { state ->
                 account = account.copy(signature = event.signature)
-                state.copy(
-                    signature = account.signature ?: "",
-                    signaturePreviewHtmlText = account.signature.buildSignatureHtmlPreviewText(),
-                )
+                state.copy(signature = account.signature.orEmpty()).withSignaturePreview()
             }
 
             is Event.SavePressed -> {
@@ -81,12 +78,7 @@ internal class AccountSetupCompositionViewModel(
 
             is Event.OnFormatSignatureAsHtmlCheck -> handleOnFormatSignatureAsHtmlCheck(event)
 
-            Event.AppearanceChanged -> updateState { state ->
-                state.copy(
-                    webViewConfig = legacyIdentitySignatureWebViewConfigurator.buildWebConfig(),
-                    signaturePreviewHtmlText = state.signature.buildSignatureHtmlPreviewText(),
-                )
-            }
+            Event.AppearanceChanged -> updateState { it.withSignaturePreview() }
         }
     }
 
@@ -106,9 +98,7 @@ internal class AccountSetupCompositionViewModel(
                     Pair(2, resources.stringResource(R.string.account_settings_signature__location_after_quoted_text))
                 },
                 saveSignatureAsHtml = account.signatureIsHtml,
-                signaturePreviewHtmlText = account.signature.buildSignatureHtmlPreviewText(),
-                webViewConfig = legacyIdentitySignatureWebViewConfigurator.buildWebConfig(),
-            )
+            ).withSignaturePreview()
         }
     }
 
@@ -149,10 +139,12 @@ internal class AccountSetupCompositionViewModel(
         updateState { it.copy(saveSignatureAsHtml = event.checked) }
     }
 
-    private fun String?.buildSignatureHtmlPreviewText(): String? {
-        val previewContent = takeUnless { it.isNullOrBlank() }
-            ?: resources.stringResource(R.string.account_settings_signature_preview_empty)
-
-        return legacyIdentitySignatureWebViewConfigurator.buildSignatureHtmlPreviewText(signature = previewContent)
+    private fun State.withSignaturePreview(): State {
+        val preview = signature.ifBlank { resources.stringResource(R.string.account_settings_signature_preview_empty) }
+        val config = legacyIdentitySignatureWebViewConfigurator.buildWebConfig()
+        return copy(
+            webViewConfig = config,
+            signaturePreviewHtmlText = legacyIdentitySignatureWebViewConfigurator.buildSignatureHtmlPreviewText(preview, config),
+        )
     }
 }
