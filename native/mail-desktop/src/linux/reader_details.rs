@@ -108,12 +108,13 @@ impl Controls {
         self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.actions));
     }
 
-    pub(super) unsafe fn update(&self, app: &App) {
+    /// True only when the published reader visit changed, never for a same-visit body refresh.
+    pub(super) unsafe fn update(&self, app: &App) -> bool {
         self.bind_reply(app);
         self.bind_forward(app);
         let key = app.reader_header_key();
         let visit = app.drawn_reader_visit();
-        if *self.selection.borrow() == visit { return; }
+        if *self.selection.borrow() == visit { return false; }
         self.selection.replace(visit);
         self.dismiss();
         let row = key.and_then(|k| app.messages.iter().find(|r| r.0 == k.id));
@@ -130,6 +131,7 @@ impl Controls {
         gtk_label_set_text(self.date, date.as_deref().unwrap_or(c"").as_ptr());
         self.place_date(gtk_widget_get_allocated_width(self.root));
         gtk_widget_set_visible(self.root, i32::from(row.is_some()));
+        true
     }
 
     fn fallback(&self, app: &App) -> Widget {

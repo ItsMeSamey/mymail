@@ -98,6 +98,7 @@ struct Window {
     reader: Widget,
     reader_scroll: Widget,
     title: Widget,
+    subject_scroll: Widget,
     shell: SplitPanes,
     status: Widget,
     reader_described_by_status: Cell<bool>,
@@ -179,7 +180,8 @@ impl Window {
                 gtk_widget_get_style_context(reader_links.button),
                 c"flat".as_ptr(),
             );
-            gtk_box_pack_start(reader_header, title, 1, 1, 0);
+            let subject_scroll = reader_subject::viewport::new(title);
+            gtk_box_pack_start(reader_header, subject_scroll, 1, 1, 0);
             gtk_box_pack_end(reader_header, reader_links.button, 0, 0, 0);
             gtk_box_pack_start(article, reader_header, 0, 1, 0);
             let details = reader_details::Controls::new();
@@ -246,7 +248,7 @@ impl Window {
                 pager,
                 reader,
                 reader_scroll,
-                title,
+                title, subject_scroll,
                 shell,
                 status,
                 reader_described_by_status: Cell::new(false),
@@ -550,7 +552,7 @@ impl Window {
             {
                 let a = self.app.borrow();
                 self.reader_links.update(&a);
-                self.details.update(&a);
+                let changed_visit = self.details.update(&a);
                 self.details.update_recipients(&a, self.prefs.appearance().show_correspondent_names);
                 let subject = a
                     .message_id
@@ -565,7 +567,8 @@ impl Window {
                 } else if !CStr::from_ptr(gtk_label_get_text(self.title)).to_bytes().is_empty() {
                     gtk_label_set_text(self.title, c"".as_ptr());
                 }
-                gtk_widget_set_visible(self.title, i32::from(subject.is_some()));
+                if changed_visit { reader_subject::viewport::rewind(self.subject_scroll); }
+                gtk_widget_set_visible(self.subject_scroll, i32::from(subject.is_some()));
                 if a.message_id.is_none() && !a.messages.is_empty() {
                     self.inline_cids.retire();
                     reader_text::clear(self.reader, caption(PaneLabel::SelectMessage));

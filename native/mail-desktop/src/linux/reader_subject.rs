@@ -1,4 +1,5 @@
 //! Reader actions on the subject's native context menu. GtkLabel still owns text selection and range Copy.
+pub(super) mod viewport;
 use super::{captions, gtk::*, AccountRef, Window};
 use crate::{catalog::StockLabel, reader_navigation::ReaderVisit, App};
 use std::{cell::RefCell, ffi::{c_char, c_ulong, CStr}, ptr, rc::Rc};
