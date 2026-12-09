@@ -66,6 +66,9 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
         ),
         ("Reply desk without author", "Reply-To: desk@example.invalid\r\n".into(), Some("desk@example.invalid")),
         ("List without author", "From:\r\nList-Post: <mailto:list@example.invalid>\r\n".into(), Some("list@example.invalid")),
+        ("One group member", format!("{FROM}Reply-To: Desk: desk@example.invalid;\r\n"), Some("desk@example.invalid")),
+        ("Two group members", format!("{FROM}Reply-To: Desk: a@example.invalid, b@example.invalid;\r\n"), None),
+        ("Empty reply group", format!("{FROM}Reply-To: Desk:;\r\nList-Post: <mailto:list@example.invalid>\r\n"), Some("list@example.invalid")),
         ("No original destination", "List-Post: NO\r\n".into(), None),
         (
             "Author before relay",

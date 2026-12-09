@@ -13,6 +13,25 @@ fn populate(f: &Fixture) {
 }
 
 #[test]
+fn replying_to_groups_flattens_only_the_explicit_recipients_in_order() {
+    let f = Fixture::new();
+    populate(&f);
+    f.exec(c"UPDATE message_parts SET header=CAST('From: writer@example.invalid'||char(13,10)||
+        'Reply-To: Nobody:;, Team: \"West, desk\" <west@example.invalid>,'||char(13,10)||
+        ' east@example.invalid;, west@example.invalid'||char(13,10)||
+        'To: inbox@example.invalid'||char(13,10)||'Bcc: private@example.invalid'||char(13,10)||
+        'List-Post: <mailto:list@example.invalid>'||char(13,10)||
+        'Message-ID: <thread@example.invalid>'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    let fields = draft.fields();
+    assert_eq!(fields.to, "west@example.invalid, east@example.invalid, west@example.invalid");
+    assert!(fields.cc.is_empty() && fields.bcc.is_empty());
+    assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<thread@example.invalid>");
+}
+
+#[test]
 fn selected_first_from_opens_an_unrelated_unsaved_draft_not_a_reply() {
     let f = Fixture::new();
     populate(&f);

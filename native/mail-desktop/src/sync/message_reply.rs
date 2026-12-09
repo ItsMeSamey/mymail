@@ -1,6 +1,6 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
-use super::{message_sender::{authors, MAX_MAILBOXES}, MAX_FROM, MAX_HEADERS};
+use super::{message_sender::{authors, mailboxes, MAX_MAILBOXES}, WordField, MAX_FROM, MAX_HEADERS};
 use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::{borrow::Cow, ops::Range};
 
@@ -192,10 +192,15 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         _ => return None,
     };
     // A verified Reply-To is unambiguous even for multiple authors.
-    let address = if let Some(raw) = &fields[1] {
-        if purpose == Purpose::Announcement { return None; }
-        let mut people = authors(raw)?.into_iter();
-        let mut to = people.next()?.address;
+    let mut people = match &fields[1] {
+        Some(_) if purpose == Purpose::Announcement => return None,
+        // MimeMessage flattens a Reply-To address-list, unlike a From mailbox-list.
+        // A well-formed empty group selects nobody; an invalid list aborts the reply.
+        Some(raw) => mailboxes(raw, WordField::Author, threaded)?,
+        None => Vec::new(),
+    }.into_iter();
+    let address = if let Some(first) = people.next() {
+        let mut to = first.address;
         // A draft can retain the entire parsed Reply-To list. Never split a quoted
         // local part or infer Reply All. The stored route still requires one mailbox.
         for person in people {
@@ -444,6 +449,23 @@ mod tests {
         for bad in ["", "a@b.invalid,", "a@b.invalid, broken <", "broken, a@b.invalid",
                     "a@b.invalid\r\nReply-To: b@c.invalid"] {
             assert!(draft_reply(format!("{field}{bad}\r\n\r\n").as_bytes(), true).is_none());
+        }
+    }
+
+    #[test]
+    fn only_complete_originals_can_select_group_members_or_skip_empty_groups() {
+        for (reply, expected) in [
+            ("Solo: first@example.invalid;", Some("first@example.invalid")),
+            ("Nobody:;, Also empty:;", Some("writer@example.invalid")),
+            ("Team: ok@example.invalid, broken <;", None),
+            ("Missing end: ok@example.invalid", None),
+            ("Team: ok@example.invalid; stray", None),
+        ] {
+            let header = format!("From: writer@example.invalid\r\nReply-To: {reply}\r\n\r\n");
+            assert_eq!(draft_reply(header.as_bytes(), true).map(|r| r.0).as_deref(), expected);
+            assert!(direct_reply(header.as_bytes(), true).is_none());
+            assert!(announcement_reply(header.as_bytes()).is_none());
+            assert!(cached_reply(reply.as_bytes()).is_none());
         }
     }
 
