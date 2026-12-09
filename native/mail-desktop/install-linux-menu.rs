@@ -144,7 +144,17 @@ fn install(binary: Option<PathBuf>, prefix: Option<PathBuf>) -> io::Result<()> {
         write(&data, format!("icons/hicolor/{size}x{size}/apps/{APP}.png"), png)?;
     }
     refresh_icon_cache(&data.join("icons/hicolor"))?;
-    write(&data, format!("applications/{APP}.desktop"), launcher.as_bytes())
+    write(&data, format!("applications/{APP}.desktop"), launcher.as_bytes())?;
+    // A desktop entry can be read by ID before it appears in the mailto handler list.
+    // Update this installation's index, never the user's preferred applications.
+    let status = process::Command::new("update-desktop-database").arg(data.join("applications")).status();
+    match status {
+        Ok(s) if s.success() => Ok(()),
+        result => {
+            let reason = match result { Ok(s) => s.to_string(), Err(e) => e.to_string() };
+            Err(io::Error::other(format!("launcher copied but update-desktop-database failed ({reason}); ensure desktop-file-utils is installed and rerun the installer")))
+        }
+    }
 }
 
 fn main() {

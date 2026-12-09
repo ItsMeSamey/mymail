@@ -42,6 +42,7 @@ test -s "$theme/icon-theme.cache"
 # Exercise updater failures without using anything in the user's PATH or profile.
 tools="$tmp/updaters"
 mkdir "$tools"
+ln -s "$(command -v update-desktop-database)" "$tools/update-desktop-database"
 export XDG_DATA_HOME="$tmp/uncached"
 theme="$XDG_DATA_HOME/icons/hicolor"
 entry="$XDG_DATA_HOME/applications/$app.desktop"

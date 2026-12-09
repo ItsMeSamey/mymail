@@ -70,6 +70,7 @@ assert Path(icon.get_filename()) == share / (
     f"icons/hicolor/48x48/apps/{sys.argv[1]}.png")
 assert icon.load_icon().get_width() == 48
 assert app.supports_uris() and "x-scheme-handler/mailto" in app.get_supported_types()
+assert entry in {handler.get_id() for handler in Gio.AppInfo.get_all_for_type("x-scheme-handler/mailto")}
 assert "Compose" in app.list_actions()
 marker = Path(os.environ["MAIL_INSTALL_MARKER"] + ".args")
 def expect(dispatch, args):
@@ -126,3 +127,4 @@ export XDG_DATA_DIRS="$prefix/share:/usr/share"
 check_menu updated
 
 sh tests/linux-menu-cache.sh "$installer"
+sh tests/linux-menu-handlers.sh "$installer"
