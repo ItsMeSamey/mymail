@@ -9,6 +9,14 @@ import org.junit.Test
 
 class HtmlSignatureRemoverTest {
     @Test
+    fun `signature-only body is removed but a signature inside a quotation is retained`() {
+        val quoted = "<blockquote>old<br>-- <br>quoted signature</blockquote>"
+        assertThat(stripSignature("-- <br>signature")).isEqualTo("<html><head></head></html>")
+        assertThat(stripSignature(quoted + "<div><span>-- </span><br>signature</div>"))
+            .isEqualTo("<html><head></head><body>" + quoted + "</body></html>")
+    }
+
+    @Test
     fun `signature after break delimiter without document wrapper`() {
         val html =
             """This is the body text<br>-- <br>Sent from my Android device with Email. Please excuse my brevity."""
