@@ -206,9 +206,9 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
         assert!(w.open_row(0));
         let title = w.title;
         gtk_widget_grab_focus(title);
-        let open = || {
+        let open = |source: Widget| {
             let mut handled = 0i32;
-            g_signal_emit_by_name(title, c"popup-menu".as_ptr(), &mut handled);
+            g_signal_emit_by_name(source, c"popup-menu".as_ptr(), &mut handled);
             let menu = captured.take();
             assert!(handled != 0 && !menu.is_null());
             assert!(!added.get().is_null() && gtk_widget_get_visible(added.get()) != 0);
@@ -221,17 +221,38 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
         assert_eq!(atk_object_get_role(gtk_widget_get_accessible(title)), atk_role_for_name(c"heading".as_ptr()));
         gtk_label_select_region(title, 1, 4);
         assert!(keyboard_text(&w, title).is_none());
-        let (menu, custom) = open();
+        let (menu, custom) = open(title);
         assert!(custom.is_null(), "range Copy stays native");
         gtk_menu_shell_cancel(menu);
         g_object_unref(menu);
         let (mut start, mut end) = (0, 0);
         assert_ne!(gtk_label_get_selection_bounds(title, &mut start, &mut end), 0);
         assert_eq!((start, end), (1, 4));
+        // The scroll pane's keyboard menu must be the very same heading menu:
+        // range Copy stays native and opening it must not reselect the whole title.
+        unsafe extern "C" {
+            fn gtk_window_present(window: Widget);
+            fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+        }
+        gtk_window_present(root);
+        gtk_widget_grab_focus(w.subject_scroll);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(2);
+        while gtk_widget_has_focus(w.subject_scroll) == 0 {
+            assert!(std::time::Instant::now() < deadline, "scroll pane never received focus");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        }
+        gtk_label_select_region(title, 1, 4);
+        let (menu, custom) = open(w.subject_scroll);
+        assert!(custom.is_null());
+        gtk_menu_shell_cancel(menu);
+        g_object_unref(menu);
+        assert_ne!(gtk_label_get_selection_bounds(title, &mut start, &mut end), 0);
+        assert_eq!((start, end), (1, 4));
+        gtk_widget_grab_focus(title);
 
         gtk_label_select_region(title, 2, 2);
         assert_eq!(keyboard_text(&w, title).as_deref(), Some(expected));
-        let (menu, item) = open();
+        let (menu, item) = open(title);
         assert!(!item.is_null());
         if let Some(builtin) = disabled_native_copy(menu) { assert_eq!(gtk_widget_get_visible(builtin), 0); }
         g_object_ref(item);
@@ -243,7 +264,7 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
         g_object_unref(item);
         g_object_unref(menu);
 
-        let (menu, posted) = open();
+        let (menu, posted) = open(title);
         assert!(!posted.is_null());
         g_object_ref(posted);
         // Same row and caption re-opened; the old menu can't copy for the new visit.
@@ -255,7 +276,7 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
         assert_eq!(keyboard_text(&w, title).as_deref(), Some(expected));
         gtk_label_set_text(title, c"Old painted title".as_ptr());
         assert!(keyboard_text(&w, title).is_none());
-        let (menu, unavailable) = open();
+        let (menu, unavailable) = open(title);
         assert!(unavailable.is_null(), "no full-copy item for stale initial paint");
         gtk_menu_shell_cancel(menu);
         g_object_unref(menu);
@@ -264,7 +285,7 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
 
         let blank = w.app.borrow().messages.iter().position(|m| m.0 == 12).unwrap();
         assert!(w.open_row(blank));
-        let (menu, posted) = open();
+        let (menu, posted) = open(title);
         assert!(!posted.is_null());
         g_object_ref(posted);
         assert_eq!(menu_text(posted, title, captions::no_subject()).as_deref(), Some(captions::no_subject()));

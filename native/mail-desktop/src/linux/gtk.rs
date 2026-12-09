@@ -236,7 +236,7 @@ mod tests {
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
     fn g_signal_lookup(name: *const c_char, ty: usize) -> c_uint;
-    fn g_signal_emit_by_name(instance: Widget, name: *const c_char, ...);
+    pub(super) fn g_signal_emit_by_name(instance: Widget, name: *const c_char, ...);
     pub fn g_object_get(object: Widget, property: *const c_char, ...);
     pub fn g_signal_connect_data(
         instance: Widget,

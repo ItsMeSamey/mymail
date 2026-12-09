@@ -1,6 +1,7 @@
 //! Reader shortcuts run only on their native input owners.
 use crate::reader_navigation::{ReaderShortcut, SortShortcut, Step};
 use super::{back_clicked, gtk::*, SinglePane, Window};
+use std::ptr;
 
 unsafe extern "C" {
     fn gtk_button_clicked(button: Widget);
@@ -18,7 +19,10 @@ unsafe extern "C" {
 
 pub(super) unsafe fn connect(root: Widget, data: Widget) {
     let window = &*data.cast::<Window>();
-    super::gtk::connect(window.title, c"key-press-event", subject_key as *const (), data);
+    for owner in [window.title, window.subject_scroll] {
+        super::gtk::connect(owner, c"key-press-event", subject_key as *const (), data);
+    }
+    super::gtk::connect(window.subject_scroll, c"popup-menu", subject_popup as *const (), data);
     super::gtk::connect(window.title, c"populate-popup", super::reader_subject::populate as *const (), data);
     for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
@@ -32,14 +36,32 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
     );
 }
 
-unsafe extern "C" fn subject_key(label: Widget, event: Widget, data: Widget) -> i32 {
+// GTK gives the viewport keyboard focus for native scrolling. Use the original
+// heading menu; it owns the selection and validates Show headers against its visit.
+unsafe extern "C" fn subject_popup(pane: Widget, data: Widget) -> i32 {
+    let w = &*data.cast::<Window>();
+    if pane != w.subject_scroll || gtk_widget_has_focus(pane) == 0 || w.publishing.get()
+        || gtk_widget_get_mapped(w.title) == 0 || gtk_widget_is_sensitive(w.title) == 0
+        || !gtk_grab_get_current().is_null() { return 0; }
+    let mut shown = 0i32;
+    g_signal_emit_by_name(w.title, c"popup-menu".as_ptr(), &raw mut shown);
+    shown
+}
+
+unsafe extern "C" fn subject_key(owner: Widget, event: Widget, data: Widget) -> i32 {
     let (mut key, mut mods) = (0, 0);
     if gdk_event_get_keyval(event, &mut key) == 0 || !matches!(key, 0x63 | 0x43) // c or Caps Lock C
         || gdk_event_get_state(event, &mut mods) == 0
         || mods & (gtk_accelerator_get_default_mod_mask() | 0x1f00) != 4 // GDK_CONTROL_MASK only
-        || !gtk_grab_get_current().is_null() || gtk_widget_has_focus(label) == 0 { return 0; }
+        || !gtk_grab_get_current().is_null() || gtk_widget_has_focus(owner) == 0 { return 0; }
     let w = &*data.cast::<Window>();
-    i32::from(super::reader_subject::keyboard_text(w, label).is_some_and(|s| copy_text(label, &s)))
+    if owner == w.subject_scroll && !w.publishing.get() && gtk_widget_get_mapped(w.title) != 0
+        && gtk_widget_is_sensitive(w.title) != 0
+        && gtk_label_get_selection_bounds(w.title, ptr::null_mut(), ptr::null_mut()) != 0 {
+        g_signal_emit_by_name(w.title, c"copy-clipboard".as_ptr());
+        return 1;
+    }
+    i32::from(super::reader_subject::keyboard_text(w, w.title).is_some_and(|s| copy_text(w.title, &s)))
 }
 
 unsafe fn plain_key(event: Widget) -> Option<u32> {
