@@ -12,7 +12,6 @@ import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxS
 import app.smallthings.email.core.preference.display.visualSettings.DefaultDisplayVisualSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DefaultMessageListPreferencesManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.interaction.DefaultInteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.interaction.InteractionSettings
 import app.smallthings.email.core.preference.network.DefaultNetworkSettingsPreferenceManager
@@ -198,23 +197,40 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
-    fun `old density is compact on load save and imported preference notification`() = runTest {
-        val provider = TestStorageProvider(mapOf("messageListDensity" to "Relaxed"))
+    fun `legacy density is ignored by the inbox and normalized by saves`() = runTest {
+        val key = "messageListDensity"
+        val oldStorage = mapOf(
+            key to "Relaxed",
+            "changeRegisteredNameColor" to "false",
+            "colorizeMissingContactPictures" to "true",
+            "isUseBackgroundAsUnreadIndicator" to "true",
+            "showContactPicture" to "true",
+        )
+        val provider = TestStorageProvider(oldStorage)
         val manager = DefaultMessageListPreferencesManager(
             TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
         )
+        val initial = manager.getConfig()
+        assertEquals(DisplayMessageListSettings(), initial)
+        assertEquals(oldStorage, provider.values)
 
-        assertEquals(UiDensity.Compact, manager.getConfig().uiDensity)
-        manager.save(DisplayMessageListSettings(uiDensity = UiDensity.Default, previewLines = 4))
-        assertEquals("Relaxed", provider.values["messageListDensity"])
+        manager.save(initial)
+        assertEquals(oldStorage, provider.values)
         testScheduler.runCurrent()
-        assertEquals("Compact", provider.values["messageListDensity"])
-        assertEquals(4, manager.getConfig().previewLines)
+        assertEquals(oldStorage + (key to "Compact"), provider.values)
+        assertEquals(initial, manager.getConfig())
 
-        provider.values["messageListDensity"] = "Relaxed"
+        provider.values[key] = "Default"
         manager.receive(PreferenceScope.ALL)
-        assertEquals(UiDensity.Compact, manager.getConfig().uiDensity)
-        assertEquals(4, manager.getConfig().previewLines)
+        assertEquals(initial, manager.getConfig())
+        manager.saveChanges(initial, initial.copy(previewLines = 4))
+        provider.values["showContactPicture"] = "false"
+        manager.receive(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
+        testScheduler.runCurrent()
+        assertEquals("Compact", provider.values[key])
+        assertEquals("4", provider.values["messageListPreviewLines"])
+        assertEquals("false", provider.values["showContactPicture"])
+        assertEquals(initial.copy(previewLines = 4, isShowContactPicture = false), manager.getConfig())
     }
 
     @Test

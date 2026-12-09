@@ -122,14 +122,14 @@ internal fun MessageListAppearance.rowPreferences(previous: MessageListPreferenc
     val subject = fontSizes.messageListSubject.messageListSizeSp()
     val preview = fontSizes.messageListPreview.messageListSizeSp()
     val date = fontSizes.messageListDate.messageListSizeSp()
-    if (previous != null && previous.density == density && previous.groupConversations == showingThreadedList &&
+    if (previous != null && previous.groupConversations == showingThreadedList &&
         previous.showMessageAvatar == showContactPicture && previous.showFavouriteButton == stars &&
         previous.senderAboveSubject == senderAboveSubject && previous.excerptLines == previewLines &&
         previous.dateTimeFormat == dateTimeFormat && previous.typography.senderSizeSp == sender &&
         previous.typography.subjectSizeSp == subject && previous.typography.previewSizeSp == preview &&
         previous.typography.dateSizeSp == date) return previous
     return MessageListPreferences(
-        density = density, groupConversations = showingThreadedList,
+        groupConversations = showingThreadedList,
         showMessageAvatar = showContactPicture, showFavouriteButton = stars, senderAboveSubject = senderAboveSubject,
         excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
         typography = MessageListTypography(senderSizeSp = sender, subjectSizeSp = subject,

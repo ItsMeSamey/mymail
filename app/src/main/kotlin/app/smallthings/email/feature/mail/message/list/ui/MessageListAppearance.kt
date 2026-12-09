@@ -6,7 +6,6 @@ import app.smallthings.email.legacy.FontSizes
 import kotlinx.parcelize.IgnoredOnParcel
 import kotlinx.parcelize.Parcelize
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 
 @Parcelize
 data class MessageListAppearance(
@@ -21,7 +20,6 @@ data class MessageListAppearance(
      * Whether to show an account color indicator on the left side of the message item.
      */
     val showAccountIndicator: Boolean,
-    val density: UiDensity,
     val dateTimeFormat: MessageListDateTimeFormat,
 ) : Parcelable
 
@@ -45,7 +43,6 @@ internal class MessageListRowSettings(private val fonts: FontSizes, private val 
             showContactPicture = settings.isShowContactPicture,
             showingThreadedList = false,
             showAccountIndicator = showAccountIndicator,
-            density = settings.uiDensity,
             dateTimeFormat = settings.dateTimeFormat,
         )
         // FontSizes is mutated in place by settings and import. Compare the four row values by value.

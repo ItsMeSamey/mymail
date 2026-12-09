@@ -5,7 +5,6 @@ import app.smallthings.email.core.preference.display.coreSettings.writeFixedDisp
 import app.smallthings.email.core.preference.display.inboxSettings.fixedInboxKeys
 import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
-import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.network.NetworkSettings
 import app.smallthings.email.core.preference.notification.NotificationPreference
@@ -27,11 +26,7 @@ object FixedSettingsPolicy {
     fun normalize(settings: DisplayVisualSettings): DisplayVisualSettings = settings.copy(
         isUseMessageViewFixedWidthFont = false,
         bodyContentType = BodyContentType.TEXT_HTML,
-        messageListSettings = normalize(settings.messageListSettings),
     )
-
-    fun normalize(settings: DisplayMessageListSettings): DisplayMessageListSettings =
-        settings.copy(uiDensity = UiDensity.Compact)
 
     fun normalize(settings: NetworkSettings): NetworkSettings = settings.copy(backgroundOps = BackgroundOps.ALWAYS)
 
@@ -54,7 +49,7 @@ object FixedSettingsPolicy {
     fun storageValues(isDebugBuild: Boolean): Map<String, String> = buildMap {
         writeFixedDisplayCoreValues(::put)
         put("animations", AnimationPreference.FOLLOW_SYSTEM.name)
-        put("messageListDensity", UiDensity.Compact.name)
+        put(DisplayMessageListSettingKey.MessageListDensity.value, UiDensity.Compact.name)
         put("showUnifiedInbox", "true")
         put(DisplayMessageListSettingKey.UseBackgroundAsUnreadIndicator.value, "true")
         fixedInboxKeys.forEach { key -> put(key, "true") }

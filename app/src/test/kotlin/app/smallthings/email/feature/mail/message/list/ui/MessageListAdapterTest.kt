@@ -102,7 +102,6 @@ import app.smallthings.email.core.common.action.SwipeActions
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
@@ -1615,7 +1614,7 @@ class MessageListAdapterTest : RobolectricTest() {
         // In-memory models exercise real Glide ownership without contacts, a URI or network.
         val firstBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        val prefs = MessageListPreferences(UiDensity.Compact, true, true, true, false, 1, DATE_TIME_FORMAT)
+        val prefs = MessageListPreferences(true, true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
             state = MessageItemUi.State.Unread,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
@@ -2180,7 +2179,6 @@ class MessageListAdapterTest : RobolectricTest() {
         showContactPicture: Boolean = true,
         showingThreadedList: Boolean = true,
         showAccountIndicator: Boolean = false,
-        density: UiDensity = UiDensity.Default,
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
         formatDate: (Long) -> String = { "12:34" },
     ): MessageListAdapter {
@@ -2192,7 +2190,6 @@ class MessageListAdapterTest : RobolectricTest() {
             showContactPicture,
             showingThreadedList,
             showAccountIndicator,
-            density,
             dateTimeFormat = dateTimeFormat,
         )
 

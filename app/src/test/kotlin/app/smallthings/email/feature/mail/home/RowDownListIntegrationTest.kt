@@ -30,7 +30,6 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
@@ -326,7 +325,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             val appearance = MessageListAppearance(
                 previewLines = 0, stars = false, senderAboveSubject = false, showContactPicture = false,
                 showingThreadedList = false, showAccountIndicator = false,
-                density = UiDensity.Compact, dateTimeFormat = MessageListDateTimeFormat.Contextual,
+                dateTimeFormat = MessageListDateTimeFormat.Contextual,
             )
             val adapter = MessageListAdapter(LayoutInflater.from(window), fragment, { appearance },
                 mock()) { "12:34" }

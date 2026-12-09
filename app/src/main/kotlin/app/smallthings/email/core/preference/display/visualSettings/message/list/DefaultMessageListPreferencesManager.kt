@@ -45,12 +45,10 @@ class DefaultMessageListPreferencesManager(
         synchronized(admissionLock) { admit(previous, next) }
 
     private fun admit(previous: DisplayMessageListSettings, next: DisplayMessageListSettings) {
-        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        writes.admit(previous, next, ::encode, policyKeys)
         preferences.value = loadPreferences()
         writes.scheduleFlush(scope, ioDispatcher)
     }
-
-    private fun normalize(value: DisplayMessageListSettings): DisplayMessageListSettings = FixedSettingsPolicy.normalize(value)
 
     private fun encode(storageEditor: StorageEditor, config: DisplayMessageListSettings) {
         storageEditor.putBoolean(DisplayMessageListSettingKey.ChangeRegisteredNameColor.value, false)
@@ -66,7 +64,7 @@ class DefaultMessageListPreferencesManager(
             config.isShowCorrespondentNames,
         )
         storageEditor.putInt(DisplayMessageListSettingKey.MessageListPreviewLines.value, config.previewLines)
-        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDensity.value, config.uiDensity)
+        storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDensity.value, UiDensity.Compact)
         storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDateTimeFormat.value, config.dateTimeFormat)
     }
 
@@ -87,15 +85,11 @@ class DefaultMessageListPreferencesManager(
             DisplayMessageListSettingKey.MessageListPreviewLines.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_PREVIEW_LINES,
         ),
-        uiDensity = storage.getEnumOrDefault(
-            DisplayMessageListSettingKey.MessageListDensity.value,
-            MESSAGE_LIST_SETTINGS_DEFAULT_UI_DENSITY,
-        ),
         dateTimeFormat = storage.getEnumOrDefault(
             DisplayMessageListSettingKey.MessageListDateTimeFormat.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_DATE_TIME_FORMAT,
         ),
-    ).let { FixedSettingsPolicy.normalize(it) }
+    )
 
     override fun getConfig(): DisplayMessageListSettings = preferences.value
     override fun getConfigFlow(): Flow<DisplayMessageListSettings> = preferences

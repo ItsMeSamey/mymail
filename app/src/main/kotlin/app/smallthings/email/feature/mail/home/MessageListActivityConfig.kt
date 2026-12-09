@@ -4,7 +4,6 @@ import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 
 data class MessageListActivityConfig(
     val appTheme: AppTheme,
@@ -13,7 +12,6 @@ data class MessageListActivityConfig(
     val isShowContactName: Boolean,
     val isShowContactPicture: Boolean,
     val messageListPreviewLines: Int,
-    val messageListDensity: UiDensity,
     val fontSizeMessageListSubject: Int,
     val fontSizeMessageListSender: Int,
     val fontSizeMessageListDate: Int,
@@ -42,7 +40,6 @@ data class MessageListActivityConfig(
                 isShowContactName = messageListPreferences.isShowContactName,
                 isShowContactPicture = messageListPreferences.isShowContactPicture,
                 messageListPreviewLines = messageListPreferences.previewLines,
-                messageListDensity = messageListPreferences.uiDensity,
                 fontSizeMessageListSubject = LegacyMail.fontSizes.messageListSubject,
                 fontSizeMessageListSender = LegacyMail.fontSizes.messageListSender,
                 fontSizeMessageListDate = LegacyMail.fontSizes.messageListDate,

@@ -28,6 +28,7 @@ import kotlinx.coroutines.test.runTest
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
+import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.account.avatar.AvatarImageRepository
@@ -76,6 +77,43 @@ class SettingsImporterTest : LegacyMailRobolectricTest() {
         @Suppress("UNCHECKED_CAST")
         val wire = language as Settings.SettingsDescription<String>
         assertThat(wire.toPrettyString(wire.fromString("fr"))).isEqualTo("default")
+    }
+
+    @Test
+    fun historicDensityTokensImportAndExportAsCompact() = runTest {
+        val key = "messageListDensity"
+        val versions = GeneralSettingsDescriptions.SETTINGS.getValue(key)
+        assertThat(versions.keys.toList()).isEqualTo(listOf(86))
+        val wire = versions.getValue(86) as Settings.EnumSetting<*>
+        assertThat(wire.defaultValue).isEqualTo(UiDensity.Default)
+        assertThat(wire.fromPrettyString("Compact")).isEqualTo(UiDensity.Compact)
+        assertThat(wire.fromPrettyString("Default")).isEqualTo(UiDensity.Default)
+        assertThat(wire.fromPrettyString("Relaxed")).isEqualTo(UiDensity.Relaxed)
+
+        val input = """
+            <k9settings format="1" version="86">
+              <global><value key="$key">Relaxed</value><value key="messageListPreviewLines">4</value></global>
+            </k9settings>
+        """.trimIndent().byteInputStream()
+        val result = settingsImporter.importSettings(input, globalSettings = true, accountUuids = emptyList())
+        assertThat(result.globalSettings).isTrue()
+        val provider = get<StorageProvider>()
+        assertThat(provider.storage.getString(key)).isEqualTo("Compact")
+        assertThat(provider.storage.getString("messageListPreviewLines")).isEqualTo("4")
+
+        assertThat(provider.createStorageEditor().putString(key, "Relaxed").commit()).isTrue()
+        val output = ByteArrayOutputStream()
+        SettingsExporter(
+            contentResolver = org.robolectric.RuntimeEnvironment.getApplication().contentResolver,
+            accountManager = get(),
+            storageProvider = provider,
+            folderSettingsProvider = get(),
+            folderQueryRepository = get(),
+            notificationSettingsUpdater = mock(),
+            filePrefixProvider = mock(),
+        ).exportPreferences(output, includeGlobals = true, accountUuids = emptySet(), includePasswords = false)
+        assertThat(output.toString()).contains("<value key=\"$key\">Compact</value>")
+        assertThat(provider.storage.getString(key)).isEqualTo("Relaxed")
     }
 
     @Test

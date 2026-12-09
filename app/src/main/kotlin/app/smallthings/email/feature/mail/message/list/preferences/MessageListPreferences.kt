@@ -1,15 +1,13 @@
 package app.smallthings.email.feature.mail.message.list.preferences
 
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 
 /**
  * Represents the user's preferences for the message list view.
  *
  * This data class holds various settings that control the appearance and behavior of the message list,
- * such as layout density, conversation grouping, and display options for individual messages.
+ * such as conversation grouping and display options for individual messages.
  *
- * @property density The visual density of the message list items (e.g., compact, default).
  * @property groupConversations Whether to group messages by conversation.
  * @property showMessageAvatar Whether to display the contact's avatar.
  * @property showFavouriteButton Whether to display a button to mark a message as a favourite (starred).
@@ -18,7 +16,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
  * @property dateTimeFormat The format for displaying the date and time of messages.
  */
 data class MessageListPreferences(
-    val density: UiDensity,
     val groupConversations: Boolean,
     val showMessageAvatar: Boolean,
     val showFavouriteButton: Boolean,

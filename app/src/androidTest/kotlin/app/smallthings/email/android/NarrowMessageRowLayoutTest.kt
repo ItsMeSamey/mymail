@@ -6,7 +6,6 @@ import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
-import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
@@ -43,7 +42,6 @@ class NarrowMessageRowLayoutTest {
                     threadCount = 12,
                 )
                 val preferences = MessageListPreferences(
-                    density = UiDensity.Compact,
                     groupConversations = true,
                     showMessageAvatar = true,
                     showFavouriteButton = true,
