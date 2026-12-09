@@ -270,6 +270,11 @@ pub struct MessageCursor {
 #[derive(Clone, Copy, Debug)]
 pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
 // Cursor.getInt narrows Android's stored INTEGER count to signed int32.
+// CursorWindow.getInt narrows getLong to a signed Java int. A stored NULL
+// reads as zero; an unsupported storage value stays unknown.
+const ACCOUNT_READ: &str = "((mail_cursor_long(m.read) & 4294967295)=1)";
+const ACCOUNT_STARRED: &str = "((mail_cursor_long(m.flagged) & 4294967295)=1)";
+pub(crate) const INVALID_FLAG_ORDER: &str = "This folder contains a message flag that cannot be sorted.";
 const ACCOUNT_ATTACHMENT: &str = "((mail_cursor_long(m.attachment_count) & 4294967295) BETWEEN 1 AND 2147483647)";
 pub(crate) const INVALID_ATTACHMENT_ORDER: &str = "This folder contains a count or date that cannot be used for attachment order.";
 const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
@@ -891,6 +896,9 @@ impl Store {
             // Place unsupported values first, so admission cannot publish a partial folder.
             let invalid = if order.field == SortField::Attachment && anchor.is_none() {
                 format!("(({group}) IS NULL OR {date} IS NULL) DESC,")
+            } else if anchor.is_none() {
+                let actual = if order.field == SortField::Unread { ACCOUNT_READ } else { ACCOUNT_STARRED };
+                format!("(({actual}) IS NULL) DESC,")
             } else { String::new() };
             visit(&seek, &format!("{invalid}({group}) {flags},{date} {dates},m.id {ids}"), &bindings, [None; 2])?;
             return Ok(());
@@ -1021,8 +1029,8 @@ impl Store {
     }
 
     fn flag_visit(&self, folder: i64, id: i64, current_page: bool) -> Result<Option<FlagOverride>> {
-        let read = if self.2 & 8 != 0 { "m.read" } else { "NULL" };
-        let starred = if self.2 & 16 != 0 { "m.flagged" } else { "NULL" };
+        let read = if self.2 & 8 != 0 { ACCOUNT_READ } else { "NULL" };
+        let starred = if self.2 & 16 != 0 { ACCOUNT_STARRED } else { "NULL" };
         let local = if self.2 & LOCAL_ONLY_COLUMN != 0 {
             " OR (f.server_id IS NULL AND typeof(f.local_only)='integer' AND f.local_only=1)"
         } else { "" };
@@ -1041,9 +1049,9 @@ impl Store {
         let Some(uid) = text(0) else { return Ok(None) };
         let server = if unsafe { sqlite3_column_type(q.raw,1) } == 5 { None }
             else if let Some(s) = text(1) { Some(s) } else { return Ok(None) };
-        let bit = |col| unsafe { sqlite3_column_int64(q.raw, col) as i32 == 1 };
+        let bit = |col| unsafe { (sqlite3_column_type(q.raw, col) == 1).then(|| sqlite3_column_int64(q.raw, col) == 1) };
         Ok(Some(FlagOverride { folder, id, server, uid,
-            unread: (self.2 & 8 != 0).then(|| !bit(2)), starred: (self.2 & 16 != 0).then(|| bit(3)), changed: 0 }))
+            unread: bit(2).map(|read| !read), starred: bit(3), changed: 0 }))
     }
 
     fn flat_thread_filter(&self) -> Result<&'static str> {
@@ -1053,13 +1061,12 @@ impl Store {
 
     fn sort_group(&self, folder: i64, field: SortField) -> String {
         use std::fmt::Write;
-        let (col, predicate) = match field {
+        let actual = match field {
             SortField::Attachment => return ACCOUNT_ATTACHMENT.to_owned(),
-            SortField::Unread => ("m.read", "!="),
-            SortField::Starred => ("m.flagged", "="),
+            SortField::Unread => format!("NOT {ACCOUNT_READ}"),
+            SortField::Starred => ACCOUNT_STARRED.to_owned(),
             _ => return String::new(),
         };
-        let actual = format!("((coalesce(CAST({col} AS INTEGER),0) & 4294967295){predicate}1)");
         let mut cases = String::new();
         for (i, v) in self.5.borrow().iter().enumerate().filter(|(_,v)| v.folder==folder) {
             let Some(matched) = v.bit(field) else { continue };
@@ -1207,13 +1214,10 @@ impl Store {
         if self.2 & 6 == 6 || account_preview {
             store_preview::stored(&mut sql, account_preview);
         } else { sql.push_str(",NULL"); }
-        let flag_sort = matches!(sort.field(), SortField::Unread | SortField::Starred);
-        sql.push_str(if self.2 & 8 == 0 { ",NULL" } else if flag_sort {
-            ",(coalesce(CAST(m.read AS INTEGER),0) & 4294967295)=1"
-        } else { ",m.read" });
-        sql.push_str(if self.2 & 16 == 0 { ",NULL" } else if flag_sort {
-            ",(coalesce(CAST(m.flagged AS INTEGER),0) & 4294967295)=1"
-        } else { ",m.flagged" });
+        for (bit, physical, other) in [(8, ACCOUNT_READ, "m.read"), (16, ACCOUNT_STARRED, "m.flagged")] {
+            sql.push(',');
+            sql.push_str(if self.2 & bit == 0 { "NULL" } else if source == DateSource::Account { physical } else { other });
+        }
         if self.2 & PACKED_TO != 0 {
             // The uncorrelated folder lookup is constant for the selected page. Folder names and
             // remote mirror display strings are not evidence that these are outgoing messages.
@@ -1285,6 +1289,9 @@ impl Store {
                 // Capture the revision while this SELECT holds its snapshot.
                 if page_version < 0 { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; return Ok(true); }
+                if flag_sort && unsafe { sqlite3_column_type(stmt.raw, if sort.field()==SortField::Unread {5} else {6}) } == 5 {
+                    return Err(INVALID_FLAG_ORDER.into());
+                }
                 if sort.field()==SortField::Attachment && (unsafe { sqlite3_column_type(stmt.raw,last_col) } == 5
                     || attachment_col.is_none_or(|col| unsafe { sqlite3_column_type(stmt.raw,col) } == 5)) {
                     return Err(INVALID_ATTACHMENT_ORDER.into());

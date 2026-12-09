@@ -1417,3 +1417,63 @@ fn physical_date_producer_is_rechecked_after_external_wal_changes_on_one_store()
     f.exec(c"ALTER TABLE folders RENAME COLUMN unowned TO server_id");
     assert_eq!(page(),[(10,Some(16)),(20,Some(2))]);
 }
+
+#[test]
+fn physical_flags_keep_their_cursorwindow_values_across_display_paging_and_reader_visits() {
+    use crate::store::{InboxSort, SortField::{Date, Starred, Unread}};
+    let f=Fixture::new(); f.populate();
+    f.exec(c"ALTER TABLE messages ADD read; ALTER TABLE messages ADD flagged; ALTER TABLE messages ADD uid;
+        UPDATE messages SET read='0x100000001tail',flagged=-4294967295,uid='selected' WHERE id=10;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1199)
+        INSERT INTO messages(id,folder_id,subject,date,empty,deleted,read,flagged,uid)
+        SELECT x,1,'case',x,0,0,
+            CASE x%4 WHEN 0 THEN '0x1tail' WHEN 1 THEN NULL WHEN 2 THEN 2 ELSE 1.9 END,
+            CASE x%4 WHEN 0 THEN 4294967297 WHEN 1 THEN '0100000000001tail' WHEN 2 THEN -1 ELSE 0 END,
+            'uid-'||x FROM n");
+    let mut app=App::open(&f.path());
+    for field in [Date,Starred,Unread] {
+        let sort=if field==Date { InboxSort::default() } else { InboxSort::default().choose(field) };
+        app.set_inbox_sort_with(sort,None,||Ok(())).unwrap();
+        assert!(app.select_folder(1));
+        let mut expected=(100..=1199).chain([10]).collect::<Vec<i64>>();
+        let bits=|id:i64| (id==10 || matches!(id%4,0|3), id==10 || matches!(id%4,0|1));
+        expected.sort_by_key(|&id| {
+            let (read,starred)=bits(id);
+            (match field { Unread=>read, Starred=>!starred, _=>false }, if id==10 {-1700000000} else {-id})
+        });
+        for (i,chunk) in expected.chunks(500).enumerate() {
+            if i>0 { assert!(app.turn_display_page(true)); }
+            assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(),chunk);
+            for row in &app.messages {
+                let (read,starred)=bits(row.0);
+                assert_eq!((row.2.read,row.2.starred),(Some(read),Some(starred)));
+            }
+        }
+        assert!(app.turn_display_page(false));
+        assert_eq!(app.messages[0].0,expected[500]);
+    }
+    let starred=InboxSort::default().choose(Starred);
+    app.set_inbox_sort_with(starred,None,||Ok(())).unwrap();
+    app.select_message(10);
+    f.exec(c"UPDATE messages SET flagged=0 WHERE id=10");
+    app.reload();
+    assert_eq!(app.messages[0].0,10);
+    assert_eq!(app.messages[0].2.starred,Some(false));
+    assert_eq!(app.body_text(),"Fixture body.");
+    // A BLOB is undecodable even when its bytes spell '1'. It can't inherit a
+    // previously known star on this visit or disable sorting by the valid read bit.
+    f.exec(c"UPDATE messages SET flagged=x'31' WHERE id=10");
+    app.reload();
+    assert_eq!(app.message_id,Some(10));
+    assert_eq!(app.inbox_sort().field(),Date);
+    assert!(!app.sort_field_available(Starred) && app.sort_field_available(Unread));
+    assert_eq!(app.messages[app.open_reader_row().unwrap()].2.starred,None);
+    assert!(app.set_inbox_sort_with(starred,None,||panic!("invalid star persisted")).is_err());
+    app.set_inbox_sort_with(InboxSort::default().choose(Unread),None,||Ok(())).unwrap();
+    assert_eq!(app.body_text(),"Fixture body.");
+    f.exec(c"UPDATE messages SET flagged='0x1!' WHERE id=10");
+    app.reload();
+    assert!(app.sort_field_available(Starred));
+    app.set_inbox_sort_with(starred,None,||Ok(())).unwrap();
+    assert_eq!(app.messages[app.open_reader_row().unwrap()].2.starred,Some(true));
+}
