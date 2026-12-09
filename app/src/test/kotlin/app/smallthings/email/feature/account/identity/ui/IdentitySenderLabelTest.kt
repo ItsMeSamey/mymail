@@ -5,9 +5,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import org.junit.Test
 
-class IdentityFormatterTest {
-    private val formatter = IdentityFormatter()
-
+class IdentitySenderLabelTest {
     @Test
     fun senderLabelShowsOnlyTheAddress() {
         val address = "sender@example.invalid"
@@ -17,14 +15,22 @@ class IdentityFormatterTest {
             Identity(email = address),
         )
         for (identity in identities) {
-            assertThat(formatter.getDisplayName(identity)).isEqualTo(address)
+            assertThat(identity.senderAddressLabel).isEqualTo(address)
         }
+    }
+
+    @Test
+    fun paddingOnlyChangesTheLabelNotTheSelectedAddress() {
+        val raw = "\u00a0sender@example.invalid\t"
+        val identity = Identity(email = raw)
+        assertThat(identity.senderAddressLabel).isEqualTo("sender@example.invalid")
+        assertThat(identity.email).isEqualTo(raw)
     }
 
     @Test
     fun incompleteIdentitiesHaveNoSenderAddress() {
         for (value in listOf(null, "", "  ")) {
-            assertThat(formatter.getDisplayName(Identity(name = "Name", email = value))).isEqualTo("")
+            assertThat(Identity(name = "Name", email = value).senderAddressLabel).isEqualTo("")
         }
     }
 }

@@ -14,7 +14,6 @@ import app.smallthings.email.core.ui.nativeui.NativeNotice
 import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.android.R
-import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import app.smallthings.email.legacy.ui.settings.bindNativeSettingsPanel
 import app.smallthings.email.legacy.ui.settings.createNativeSettingsActionRow
 import org.koin.android.ext.android.inject
@@ -22,7 +21,6 @@ import org.smallthingz.ui.SettingsActionRow
 import kotlin.math.roundToInt
 
 open class ChooseIdentity : BaseListActivity() {
-    private val identityFormatter: IdentityFormatter by inject()
     protected val accountManager: LegacyAccountManager by inject()
     protected lateinit var account: LegacyAccount
         private set
@@ -73,7 +71,7 @@ open class ChooseIdentity : BaseListActivity() {
         rowAdapter.setNotifyOnChange(false)
         rowAdapter.clear()
         rowAdapter.addAll(identities.mapIndexed { index, identity ->
-            val address = identityFormatter.getDisplayName(identity).ifEmpty {
+            val address = identity.senderAddressLabel.ifEmpty {
                 getString(R.string.account_setup_auto_discovery_validation_error_email_address_required)
             }
             IdentityItem(index, identity, address)

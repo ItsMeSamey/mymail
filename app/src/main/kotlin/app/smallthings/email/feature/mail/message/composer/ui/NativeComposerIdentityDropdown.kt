@@ -9,7 +9,6 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
-import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import java.util.function.BiConsumer
 import java.util.function.BooleanSupplier
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
@@ -21,7 +20,6 @@ class NativeComposerIdentityDropdown(
     private val staticLabel: TextView,
     private val staticValue: TextView,
     private val accounts: LegacyAccountManager,
-    private val formatter: IdentityFormatter,
     private val canSelect: BooleanSupplier,
     private val onChoice: BiConsumer<LegacyAccount, Identity>,
 ) : AutoCloseable {
@@ -52,7 +50,7 @@ class NativeComposerIdentityDropdown(
         }
         val content = ReverbChoiceContent(
             staticLabel.text.toString(), selectedOption, choices,
-            optionLabel = { sender -> formatter.getDisplayName(sender.identity).ifEmpty { missingAddress } },
+            optionLabel = { sender -> sender.identity.senderAddressLabel.ifEmpty { missingAddress } },
         )
         group.bindTheme()
         val control = field?.also { it.bind(content) } ?: group.field(host.context, content, onSelected = ::choose)
@@ -61,7 +59,7 @@ class NativeComposerIdentityDropdown(
                 host.addView(it.view, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT,
                     FrameLayout.LayoutParams.WRAP_CONTENT))
             }
-        staticValue.text = formatter.getDisplayName(selected.identity).ifEmpty { missingAddress }
+        staticValue.text = selected.identity.senderAddressLabel.ifEmpty { missingAddress }
         val fallback = if (control.view.visibility == View.VISIBLE) View.GONE else View.VISIBLE
         staticLabel.visibility = fallback
         staticValue.visibility = fallback

@@ -13,6 +13,9 @@ data class Identity(
     val signatureIsHtml: Boolean = false,
     val replyTo: String? = null,
 ) : Parcelable {
+    // Display only: selection and persisted identity keep the original address.
+    val senderAddressLabel: String get() = email.orEmpty().trim()
+
     // TODO remove when callers are converted to Kotlin
     fun withName(name: String?) = copy(name = name)
     fun withSignature(signature: String?) = copy(signature = signature)

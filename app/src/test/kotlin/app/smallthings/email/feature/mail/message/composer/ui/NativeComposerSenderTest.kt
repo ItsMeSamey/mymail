@@ -12,7 +12,6 @@ import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.UiFakeLegacyAccount
-import app.smallthings.email.legacy.ui.identity.IdentityFormatter
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -52,7 +51,7 @@ class NativeComposerSenderTest {
         var selected = first
         lateinit var control: NativeComposerIdentityDropdown
         control = NativeComposerIdentityDropdown(host, from, value, FakeLegacyAccountManager(listOf(account, second)),
-            IdentityFormatter(), { true }) { owner, identity ->
+            { true }) { owner, identity ->
             assertThat(owner.id).isEqualTo(second.id)
             selected = identity
             control.bind(owner, identity)

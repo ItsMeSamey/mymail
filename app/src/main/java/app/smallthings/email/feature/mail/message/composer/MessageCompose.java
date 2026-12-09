@@ -72,7 +72,6 @@ import app.smallthings.email.feature.account.AccountIdFactory;
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
-import app.smallthings.email.legacy.ui.identity.IdentityFormatter;
 import app.smallthings.email.legacy.view.NativeMessageBodyView;
 import app.smallthings.email.core.android.webkit.WebViewConfig;
 import kotlin.Unit;
@@ -460,7 +459,7 @@ public class MessageCompose extends BaseActivity implements
 
         identityDropdown = new NativeComposerIdentityDropdown(
                 findViewById(R.id.identity_dropdown), findViewById(R.id.identity_label), findViewById(R.id.identity),
-                accountManager, DI.get(IdentityFormatter.class), this::canChooseIdentity, this::onAccountChosen);
+                accountManager, this::canChooseIdentity, this::onAccountChosen);
 
         ReplyToView replyToView = new ReplyToView(this);
         replyToPresenter = new ReplyToPresenter(replyToView);
