@@ -147,7 +147,6 @@ import org.junit.Assert.assertThrows
 import org.openintents.openpgp.util.OpenPgpIntentStarter
 import org.koin.core.context.loadKoinModules
 import org.koin.core.module.dsl.viewModel
-import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -6120,7 +6119,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                 }
             }
             viewModel<MessageReaderViewContract.ViewModel<Part>> { readerModel }
-            single(named("MessageView")) {
+            single {
                 val cssClasses = mock<CssClassNameProvider> {
                     on { rootClassName }.thenReturn("reader")
                     on { mainContentClassName }.thenReturn("body")

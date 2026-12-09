@@ -60,7 +60,6 @@ import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
-import org.koin.core.qualifier.named
 import org.smallthingz.ui.NativeWindowBackdrop
 
 private val unsignedDividerStripes = intArrayOf(R.id.unsigned_divider_start, R.id.unsigned_divider_end)
@@ -70,7 +69,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     LinearLayout(context, attrs),
     KoinComponent {
 
-    private val displayHtml: DisplayHtml by inject(named("MessageView"))
+    private val displayHtml: DisplayHtml by inject()
     private val webViewConfigProvider: WebViewConfigProvider by inject()
     private val clipboardManager: ClipboardManager by inject()
 

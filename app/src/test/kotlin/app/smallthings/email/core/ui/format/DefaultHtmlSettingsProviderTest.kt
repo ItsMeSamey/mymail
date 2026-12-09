@@ -8,7 +8,14 @@ import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.FeatureFlagResult
 import app.smallthings.email.core.ui.theme.api.ThemeManager
 import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
-import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
+import app.smallthings.email.legacy.message.html.DisplayHtml
+import app.smallthings.email.legacy.message.html.htmlModule
+import app.smallthings.email.legacy.ui.uiModule
+import app.smallthings.email.core.common.inject.factoryListOf
+import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
+import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
+import org.koin.dsl.koinApplication
+import org.koin.dsl.module
 import org.junit.Test
 
 class DefaultHtmlSettingsProviderTest {
@@ -40,21 +47,29 @@ class DefaultHtmlSettingsProviderTest {
             applied.add(settings)
             object : GlobalCssStyleProvider { override val style = "" }
         }
-        val testSubject = DisplayHtmlUiFactory(
-            cssClassNameProvider = DefaultCssClassNameProvider(FeatureFlagProvider { FeatureFlagResult.Disabled }, "test"),
-            cssStyleProviders = listOf(css),
-            htmlSettingsProvider = DefaultHtmlSettingsProvider(themes),
-        )
-        testSubject.createForMessageView().wrapMessageContent("Reader")
-        testSubject.createForMessageCompose().wrapMessageContent("Composer")
-
-        themes.isDarkTheme = true
-
-        testSubject.createForMessageView().wrapMessageContent("Reader")
-        testSubject.createForMessageCompose().wrapMessageContent("Composer")
-        val light = HtmlSettings(useDarkMode = false)
-        val dark = HtmlSettings(useDarkMode = true)
-        assertThat(applied.toList()).isEqualTo(listOf(light, light, dark, dark))
+        val graph = koinApplication {
+            modules(htmlModule, uiModule, module {
+                single<ThemeManager> { themes }
+                single<CssClassNameProvider> {
+                    DefaultCssClassNameProvider(FeatureFlagProvider { FeatureFlagResult.Disabled }, "test")
+                }
+                factoryListOf<CssStyleProvider.Factory>({ css })
+            })
+        }
+        try {
+            val first = graph.koin.get<DisplayHtml>()
+            first.wrapMessageContent("Reader")
+            graph.koin.get<DisplayHtml>().wrapMessageContent("Composer")
+            themes.isDarkTheme = true
+            graph.koin.get<DisplayHtml>().wrapMessageContent("Reader")
+            graph.koin.get<DisplayHtml>().wrapMessageContent("Signature")
+            first.wrapMessageContent("Already open")
+            val light = HtmlSettings(useDarkMode = false)
+            val dark = HtmlSettings(useDarkMode = true)
+            assertThat(applied.toList()).isEqualTo(listOf(light, light, dark, dark, light))
+        } finally {
+            graph.close()
+        }
     }
 }
 

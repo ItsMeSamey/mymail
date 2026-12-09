@@ -18,7 +18,6 @@ import app.smallthings.email.legacy.job.SyncDebugWorker
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.message.html.DisplayHtml
 import app.smallthings.email.legacy.message.html.DisplayHtmlFactory
-import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
 import kotlin.test.Test
 import net.openid.appauth.AppAuthConfiguration
 import app.smallthings.email.app.common.feature.account.AccountRemoverWorker
@@ -65,7 +64,6 @@ class DependencyInjectionTest {
                     List::class,
                 ),
                 definition<DisplayHtmlFactory>(List::class),
-                definition<DisplayHtmlUiFactory>(List::class),
                 definition<FoldableStateObserver>(Activity::class),
                 definition<MailSyncWorker>(WorkerParameters::class),
                 definition<SyncDebugWorker>(WorkerParameters::class),

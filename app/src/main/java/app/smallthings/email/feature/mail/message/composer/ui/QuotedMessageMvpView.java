@@ -18,14 +18,13 @@ import org.smallthingz.ui.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.legacy.message.html.DisplayHtml;
 import app.smallthings.email.android.R;
-import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
 import app.smallthings.email.legacy.view.NativeMessageBodyView;
 import app.smallthings.email.legacy.view.WebViewConfigProvider;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
 
 
 public class QuotedMessageMvpView {
-    private final DisplayHtml displayHtml = DI.get(DisplayHtmlUiFactory.class).createForMessageCompose();
+    private final DisplayHtml displayHtml = DI.get(DisplayHtml.class);
     private final WebViewConfigProvider webViewConfigProvider = DI.get(WebViewConfigProvider.class);
     private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
 

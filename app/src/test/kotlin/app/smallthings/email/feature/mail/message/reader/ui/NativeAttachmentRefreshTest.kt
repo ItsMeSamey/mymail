@@ -60,7 +60,6 @@ import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.startKoin
 import org.koin.core.context.stopKoin
-import org.koin.core.qualifier.named
 import org.koin.dsl.module
 import org.mockito.kotlin.any
 import org.mockito.kotlin.anyOrNull
@@ -487,7 +486,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     @Test
     @Config(sdk = [29])
     fun zeroHeightAttachmentOnlyBodyCanPresentItsNativeCards() {
-        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        startKoin { modules(module { single { readerDisplayHtml } }) }
         try {
             val frame = FrameFixture(true)
             // The extractor can wrap an empty source in a nonempty HTML document.
@@ -577,7 +576,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
     @Test
     @Config(sdk = [29])
     fun emptyMessagePresentsItsLocalizedStatusDocumentWithoutAttachments() {
-        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        startKoin { modules(module { single { readerDisplayHtml } }) }
         try {
             val frame = FrameFixture(true)
             frame.bind(null, emptyList())
@@ -690,7 +689,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         assertPlainCardWindow("<pre>Converted text</pre>", ReaderEmptyBody.classify("<img src='https://fixture.invalid/i'>", false), false)
 
     private fun assertPlainCardWindow(formatted: String, evidence: ReaderEmptyBody, expected: Boolean) {
-        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        startKoin { modules(module { single { readerDisplayHtml } }) }
         try {
             assertCardWindowThenBody(formatted, evidence, plainPresentation = true, expectWindow = expected)
         } finally {
@@ -880,7 +879,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @Test
     fun switchingToPlainTextPassesTheGeneratedDocumentToTheReader() {
-        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        startKoin { modules(module { single { readerDisplayHtml } }) }
         try {
             val formatted = "<pre>Plain &amp; escaped</pre>"
             val info = MessageViewInfo(mock(), false, null, null, false, "<p>HTML alternative</p>", formatted,
@@ -902,7 +901,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
     @Test
     fun decodeErrorInPlainTextModeShowsLocalizedEmptyMessage() {
-        startKoin { modules(module { single(named("MessageView")) { readerDisplayHtml } }) }
+        startKoin { modules(module { single { readerDisplayHtml } }) }
         try {
             val info = MessageViewInfo.createWithErrorState(mock(), false)
             container.displayMessageViewContainer(

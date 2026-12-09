@@ -9,7 +9,8 @@ val setUpModule = module {
     factory {
         LegacyIdentitySignatureWebViewConfigurator(
             webViewConfigProvider = get(),
-            displayHtmlUiFactory = get(),
+            displayHtmlFactory = get(),
+            htmlSettingsProvider = get(),
             htmlSignatureSanitizer = get(),
         )
     }

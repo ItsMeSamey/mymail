@@ -70,7 +70,6 @@ import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.feature.account.AccountIdFactory;
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer;
-import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory;
 import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
 import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
@@ -245,7 +244,7 @@ public class MessageCompose extends BaseActivity implements
     private final GetDefaultAccountId getDefaultAccountId = DI.get(GetDefaultAccountId.class);
     private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
     private final WebViewConfigProvider webViewConfigProvider = DI.get(WebViewConfigProvider.class);
-    private final DisplayHtml displayHtml = DI.get(DisplayHtmlUiFactory.class).createForMessageCompose();
+    private final DisplayHtml displayHtml = DI.get(DisplayHtml.class);
     private final HtmlSignatureSanitizer htmlSignatureSanitizer = DI.get(HtmlSignatureSanitizer.class);
 
     private final IntentDataMapper indentDataMapper = DI.get(IntentDataMapper.class);

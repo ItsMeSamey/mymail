@@ -2,7 +2,8 @@ package app.smallthings.email.legacy.activity.account.identity
 
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.repeatOnLifecycle
-import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
+import app.smallthings.email.legacy.message.html.DisplayHtmlFactory
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import kotlin.time.Duration.Companion.milliseconds
@@ -17,7 +18,8 @@ import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatu
 
 internal class LegacyIdentitySignatureWebViewConfigurator(
     private val webViewConfigProvider: WebViewConfigProvider,
-    private val displayHtmlUiFactory: DisplayHtmlUiFactory,
+    private val displayHtmlFactory: DisplayHtmlFactory,
+    private val htmlSettingsProvider: HtmlSettingsProvider,
     private val htmlSignatureSanitizer: HtmlSignatureSanitizer,
 ) {
     companion object {
@@ -28,7 +30,7 @@ internal class LegacyIdentitySignatureWebViewConfigurator(
 
     fun buildSignatureHtmlPreviewText(signature: String?): String? {
         val sanitized = htmlSignatureSanitizer.sanitize(html = signature ?: return null)
-        return displayHtmlUiFactory.createForMessageCompose().wrapMessageContent(sanitized)
+        return displayHtmlFactory.create(htmlSettingsProvider.create()).wrapMessageContent(sanitized)
     }
 
     @OptIn(FlowPreview::class)
