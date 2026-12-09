@@ -13,7 +13,6 @@ import androidx.preference.TwoStatePreference
 import androidx.recyclerview.widget.ConcatAdapter
 import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.compat.legacy.ui.folder.DisplayFolderRepository
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase.PollingReconciliation
 import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
@@ -228,7 +227,6 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                 )
             }
             single { FolderNameFormatter(context.resources) }
-            single { FolderIconProvider() }
             viewModel {
                 ManageFoldersViewModel(mock<DisplayFolderRepository> {
                     on { getDisplayFoldersFlow(account.id, true) } doReturn flow {
@@ -1780,7 +1778,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
             val trash = activity.getString(R.string.special_mailbox_name_trash)
             assertEquals("Deleted Items", alias.displayName)
             assertEquals(listOf(archive, trash), alias.roles)
-            assertEquals(FolderIconProvider().getFolderIcon(FolderType.TRASH), alias.folderIconResource)
+            assertEquals(R.drawable.ic_delete, alias.folderIconResource)
             assertEquals(activity.getString(R.string.special_mailbox_name_outbox), adapter.currentList.last().displayName)
             assertTrue(adapter.currentList.last().roles.isEmpty())
             awaitPopulatedFolderWindow(folders, listOf(21L, 22L))

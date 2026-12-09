@@ -2,10 +2,11 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.content.Context
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
+import app.smallthings.email.compat.legacy.ui.folder.folderDrawable
+import app.smallthings.email.compat.legacy.ui.folder.iconCode
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
-import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
 import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.UnifiedDisplayFolder
@@ -20,16 +21,7 @@ internal fun unifiedName(role: FolderRole) = when (role) {
     FolderRole.TRASH -> R.string.navigation_drawer_dropdown_unified_trash_title
 }
 internal fun folderIconCode(folder: DisplayFolder): Int = when (folder) {
-    is MailDisplayFolder -> when (folder.folder.type) {
-        FolderType.REGULAR -> 0
-        FolderType.INBOX -> 1
-        FolderType.OUTBOX -> 2
-        FolderType.SENT -> 3
-        FolderType.TRASH -> 4
-        FolderType.DRAFTS -> 5
-        FolderType.ARCHIVE -> 6
-        FolderType.SPAM -> 7
-    }
+    is MailDisplayFolder -> folder.folder.type.iconCode()
     is UnifiedDisplayFolder -> when (folder.role) {
         FolderRole.INBOX -> 1
         FolderRole.OUTBOX -> 2
@@ -42,18 +34,7 @@ internal fun folderIconCode(folder: DisplayFolder): Int = when (folder) {
     else -> 0
 }
 
-internal fun folderIcon(folder: DisplayFolder): Int = folderIcon(folderIconCode(folder))
-
-internal fun folderIcon(code: Int): Int = when (code) {
-    1 -> R.drawable.ic_inbox
-    2 -> R.drawable.ic_outbox
-    3 -> R.drawable.ic_send
-    4 -> R.drawable.ic_delete
-    5 -> R.drawable.ic_draft
-    6 -> R.drawable.ic_archive
-    7 -> R.drawable.ic_report
-    else -> R.drawable.ic_folder
-}
+internal fun folderIcon(folder: DisplayFolder): Int = folderDrawable(folderIconCode(folder))
 
 internal fun DisplayFolder.isChoiceFor(account: AccountId?): Boolean =
     accountId == account && (this is UnifiedDisplayFolder || this is MailDisplayFolder)

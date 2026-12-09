@@ -20,7 +20,6 @@ import kotlinx.coroutines.launch
 import app.smallthings.email.legacy.ui.messageview.NativeReaderMenu
 import androidx.fragment.app.setFragmentResult
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.legacy.activity.MessageCompose
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.mail.Address
@@ -30,7 +29,6 @@ import app.smallthings.email.legacy.ui.base.extensions.withArguments
 import app.smallthings.email.legacy.logging.Log
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.koin.core.parameter.parametersOf
 import org.openintents.openpgp.util.OpenPgpIntentStarter
 
 private const val TAG = "MessageDetailsFragment"
@@ -43,7 +41,6 @@ class MessageDetailsFragment : DialogFragment() {
     private val addToContactsLauncher: AddToContactsLauncher by inject()
     private val showContactLauncher: ShowContactLauncher by inject()
     private val contactPictureLoader: ContactPictureLoader by inject()
-    private val folderIconProvider: FolderIconProvider by inject { parametersOf(requireContext().theme) }
 
     private lateinit var messageReference: MessageReference
 
@@ -69,7 +66,7 @@ class MessageDetailsFragment : DialogFragment() {
         val errorView = view.findViewById<View>(R.id.message_details_error)
         val recyclerView = owner.recyclerView
         val adapter = MessageDetailsAdapter(
-            contactPictureLoader, folderIconProvider, owner::acceptsContentAction, viewModel::onCryptoStatusClicked,
+            contactPictureLoader, owner::acceptsContentAction, viewModel::onCryptoStatusClicked,
             contactAction = { person ->
                 person.contactLookupUri?.let(::showContact) ?: addToContacts(person.address)
             },

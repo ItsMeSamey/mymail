@@ -8,7 +8,6 @@ import android.view.View
 import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
 import app.smallthings.email.core.android.testing.RobolectricFrameRule
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
@@ -31,7 +30,7 @@ class MessageDetailsInputTest : LegacyUiRobolectricTest() {
         host.setTheme(R.style.Theme_Email_Light)
         controller.setup().visible().use {
             val selected = mutableListOf<Participant>()
-            val adapter = MessageDetailsAdapter(mock(), FolderIconProvider(), { true }, {},
+            val adapter = MessageDetailsAdapter(mock(), { true }, {},
                 contactAction = { selected.add(it) }, overflowAction = { _, _, person -> selected.add(person) })
             val list = RecyclerView(host).apply {
                 layoutManager = LinearLayoutManager(host)

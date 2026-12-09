@@ -13,7 +13,7 @@ import androidx.appcompat.widget.TooltipCompat
 import androidx.core.view.isVisible
 import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.android.R
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
+import app.smallthings.email.compat.legacy.ui.folder.drawableResource
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.mailstore.MessageDate
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
@@ -27,7 +27,6 @@ import org.smallthingz.ui.MailMessageDetails.Row
 
 internal class MessageDetailsAdapter(
     private val pictures: ContactPictureLoader,
-    private val folderIcons: FolderIconProvider,
     private val acceptsAction: () -> Boolean,
     private val cryptoAction: () -> Unit,
     private val contactAction: (Participant) -> Unit,
@@ -162,7 +161,7 @@ internal class MessageDetailsAdapter(
             Kind.Folder -> {
                 val folder = checkNotNull(page.details.folder)
                 view.findViewById<TextView>(R.id.folder_name).text = folder.displayName
-                view.findViewById<ImageView>(R.id.folder_icon).setImageResource(folderIcons.getFolderIcon(folder.type))
+                view.findViewById<ImageView>(R.id.folder_icon).setImageResource(folder.type.drawableResource())
             }
             Kind.Divider -> Unit
         }

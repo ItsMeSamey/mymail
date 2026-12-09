@@ -17,7 +17,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
+import app.smallthings.email.compat.legacy.ui.folder.drawableResource
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
@@ -34,14 +34,12 @@ import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.folder.FolderType
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.koin.core.parameter.parametersOf
 
 @Suppress("TooManyFunctions")
 class ChooseFolderActivity : BaseActivity() {
     private val viewModel: ChooseFolderViewModel by viewModel()
     private val messagingController: MessagingController by inject()
     private val folderNameFormatter: FolderNameFormatter by inject()
-    private val folderIconProvider: FolderIconProvider by inject { parametersOf(theme) }
 
     private lateinit var recyclerView: RecyclerView
     private lateinit var emptyState: MailParagraph
@@ -143,7 +141,7 @@ class ChooseFolderActivity : BaseActivity() {
             .filterNot { it.folder.id == currentFolderId }
             .map { displayFolder ->
                 val databaseId = displayFolder.folder.id
-                val folderIconResource = folderIconProvider.getFolderIcon(displayFolder.folder.type)
+                val folderIconResource = displayFolder.folder.type.drawableResource()
                 val displayName = folderNameFormatter.displayName(displayFolder.folder)
 
                 FolderListItem(databaseId, folderIconResource, displayName)

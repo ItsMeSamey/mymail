@@ -21,7 +21,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.specialFolderAssignment
 import app.smallthings.email.legacy.ui.settings.account.FolderRole
-import app.smallthings.email.compat.legacy.ui.folder.FolderIconProvider
+import app.smallthings.email.compat.legacy.ui.folder.drawableResource
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
@@ -31,13 +31,11 @@ import app.smallthings.email.legacy.ui.base.livedata.observeNotNull
 import app.smallthings.email.legacy.ui.base.toolbar.NativeSearchView
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.koin.core.parameter.parametersOf
 
 class ManageFoldersFragment : AccountSettingsFragment() {
     private val viewModel: ManageFoldersViewModel by viewModel()
     private val folderNameFormatter: FolderNameFormatter by inject()
     private val messagingController: MessagingController by inject()
-    private val folderIconProvider: FolderIconProvider by inject { parametersOf(requireActivity().theme) }
 
     private lateinit var accountId: AccountId
     private val folders by lazy { viewModel.getFolders(accountId) }
@@ -143,7 +141,7 @@ class ManageFoldersFragment : AccountSettingsFragment() {
             val labels = if (folder.isLocalOnly) emptyList() else assignedRoles[folder.id].orEmpty().map { getString(it.label) }
             FolderListItem(
                 folderId = folder.id,
-                folderIconResource = folderIconProvider.getFolderIcon(type),
+                folderIconResource = type.drawableResource(),
                 displayName = folderNameFormatter.displayName(if (folder.type == type) folder else folder.copy(type = type)),
                 roles = labels,
             )

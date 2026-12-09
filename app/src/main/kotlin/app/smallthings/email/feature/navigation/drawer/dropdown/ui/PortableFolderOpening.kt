@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 
 import android.content.Context
+import app.smallthings.email.compat.legacy.ui.folder.folderDrawable
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.display.DisplayFolder
 import app.smallthings.email.feature.mail.folder.display.MailDisplayFolder
@@ -60,7 +61,7 @@ internal class PortableFolderOpening : AutoCloseable {
 
     fun option(context: Context, id: String?, previous: ChoiceDecoration?): ChoiceDecoration? {
         val at = offsets[id] ?: return null
-        val leading = previous?.leading ?: context.homeOptionIcon(folderIcon(words[at + 1] and 7))
+        val leading = previous?.leading ?: context.homeOptionIcon(folderDrawable(words[at + 1] and 7))
         return context.homeOptionContent(leading, words[at + 2], words[at + 4], previous,
             unreadForm = words[at + 3], starredForm = words[at + 5])
     }
