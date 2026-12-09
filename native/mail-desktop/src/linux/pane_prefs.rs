@@ -207,10 +207,13 @@ impl PanePrefs {
         // Reread to retain unrelated settings changed since this window opened.
         let _guard = lock_parent(path)?;
         let original = read(path)?;
-        if widths(&original) == Some(current) {
-            return Ok(());
-        }
-        write_key(path, &original, KEY, Some(&format!("{} {}", current.0, current.1)))
+        let saved = widths(&original);
+        let (folders, feed) = saved.unwrap_or(self.initial);
+        // Another window may have resized the other divider since this one opened.
+        let folders = if current.0 == self.initial.0 { folders } else { current.0 };
+        let feed = if current.1 == self.initial.1 { feed } else { current.1 };
+        if saved == Some((folders, feed)) { return Ok(()); }
+        write_key(path, &original, KEY, Some(&format!("{folders} {feed}")))
     }
 }
 
@@ -493,6 +496,34 @@ mod tests {
         state.restore_widths(165., 348.);
         prefs.close(&state).unwrap();
         assert_eq!(read(&path).unwrap(), "other=keep\npreview-lines=6\nsender-above-subject=false\npane-widths=165 348\n");
+    }
+
+    #[test]
+    fn windows_resizing_different_dividers_preserve_both_choices() {
+        let fixture = crate::tests::Fixture::new();
+        let path = fixture.path().with_file_name("presentation.conf");
+        for feed_first in [false, true] {
+            fs::write(&path, "other=keep\npane-widths=160 350\n").unwrap();
+            let mut folders = PaneState::default();
+            let mut feed = PaneState::default();
+            let a = PanePrefs::load(&mut folders, Some(path.clone()));
+            let b = PanePrefs::load(&mut feed, Some(path.clone()));
+            folders.restore_widths(147.5, 350.);
+            feed.restore_widths(160., 395.);
+            let ((first, first_state), (second, second_state)) = if feed_first { ((&b, &feed), (&a, &folders)) }
+                else { ((&a, &folders), (&b, &feed)) };
+            first.close(first_state).unwrap();
+            let before = read(&path).unwrap();
+            let guard = lock_parent(&path).unwrap();
+            assert_eq!(second.close(second_state).unwrap_err().kind(), io::ErrorKind::WouldBlock);
+            assert_eq!(read(&path).unwrap(), before);
+            drop(guard);
+            second.close(second_state).unwrap();
+            assert_eq!(read(&path).unwrap(), "other=keep\npane-widths=147.5 395\n");
+            let mut restored = PaneState::default();
+            PanePrefs::load(&mut restored, Some(path.clone()));
+            assert_eq!(restored.remembered_widths(), (147.5, 395.));
+        }
     }
 
     #[test]

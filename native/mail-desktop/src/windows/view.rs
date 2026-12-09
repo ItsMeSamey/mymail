@@ -173,7 +173,7 @@ pub(super) struct View {
     pane: PaneState,
     single: SinglePane,
     split: bool,
-    changed_by_drag: bool,
+    drag_start: Option<(Divider, PaneState)>,
     scale_text: f32,
     rtl: bool,
     theme: Theme,
@@ -587,7 +587,7 @@ impl View {
             modal: None,
             single: SinglePane::Feed,
             split: false,
-            changed_by_drag: false,
+            drag_start: None,
             scale_text: prefs::text_scale(),
             rtl: prefs::rtl(),
             theme,
@@ -1049,6 +1049,13 @@ impl View {
             platform: Platform::Desktop,
         }
     }
+    fn finish_pane_drag(&mut self) {
+        self.pane.end_drag();
+        if let Some((divider, start)) = self.drag_start.take() {
+            let width = prefs::width(&self.pane, divider);
+            if width != prefs::width(&start, divider) { prefs::save_width(divider, width); }
+        }
+    }
     pub(super) unsafe fn layout(&mut self) {
         let mut viewport = self.viewport();
         if viewport.width <= 0 || viewport.height <= 0 {
@@ -1097,11 +1104,7 @@ impl View {
             if let Err(error) = feed_input::bind(rail) { self.error = Some(error); }
         }
         if was_split && !split {
-            self.pane.end_drag();
-            if self.changed_by_drag {
-                prefs::save(&self.pane);
-                self.changed_by_drag = false;
-            }
+            self.finish_pane_drag();
         }
         let zero = Area::default();
         let bar = bar_height.min(viewport.height);
@@ -2442,19 +2445,20 @@ impl View {
                 let before = self.pane.remembered_widths();
                 match m {
                     splitters::BEGIN_DRAG => {
-                        self.changed_by_drag = false;
                         self.pane.begin_drag(d, l as i32);
+                        self.pane.drag_to(vp, l as i32); // snapshot the actual displayed width at the origin
+                        self.drag_start = Some((d, self.pane));
                     }
                     splitters::DRAG_TO => {
-                        self.pane.drag_to(vp, l as i32);
-                        self.changed_by_drag |= before != self.pane.remembered_widths();
+                        if let Some((_, mut start)) = self.drag_start.filter(|(divider, _)| *divider == d) {
+                            // Resolve this point from the original logical preference, not the previous
+                            // rounded/clamped point. A return to the starting display keeps it exactly.
+                            start.drag_to(vp, l as i32);
+                            self.pane = start;
+                        }
                     }
                     splitters::END_DRAG => {
-                        self.pane.end_drag();
-                        if self.changed_by_drag {
-                            prefs::save(&self.pane);
-                            self.changed_by_drag = false;
-                        }
+                        if self.drag_start.is_some_and(|(divider, _)| divider == d) { self.finish_pane_drag(); }
                     }
                     _ => {
                         let delta = if m == splitters::SET_TO {
@@ -2469,7 +2473,11 @@ impl View {
                         };
                         self.pane.nudge(vp, d, delta);
                         if before != self.pane.remembered_widths() {
-                            prefs::save(&self.pane);
+                            // An explicit key/AT change supersedes the pointer on this divider.
+                            // Finish any other active divider before retiring its stale snapshot.
+                            if self.drag_start.is_some_and(|(divider, _)| divider == d) { self.drag_start = None; }
+                            self.finish_pane_drag();
+                            prefs::save_width(d, prefs::width(&self.pane, d));
                         }
                     }
                 }

@@ -1,6 +1,6 @@
 //! Per-user presentation preferences. Widths are stored in logical pixels,
 //! independent of the display DPI and current window size.
-use smallthingz_native_ui::mail::adaptive_layout::PaneState;
+use smallthingz_native_ui::mail::adaptive_layout::{Divider, PaneState};
 use crate::{calendar::InboxDateFormat, store::{InboxSort, PreviewLines}};
 use std::ffi::c_void;
 use std::ptr;
@@ -61,23 +61,31 @@ fn read_value<const N: usize>(subkey: &str, name: &str, flags: u32) -> std::io::
 }
 
 pub(super) fn load(state: &mut PaneState) {
-    if let Some(data) = read::<8>(PRESENTATION, WIDTHS, RRF_RT_REG_BINARY) {
-        let [a, b, c, d, e, f, g, h] = data;
-        state.restore_widths(f32::from_le_bytes([a, b, c, d]), f32::from_le_bytes([e, f, g, h]));
-    }
+    presentation_key(|key| {
+        // Retain the old pair as a read-only fallback for each unmigrated divider.
+        if let Some([a,b,c,d,e,f,g,h]) = read::<8>(key, WIDTHS, RRF_RT_REG_BINARY) {
+            state.restore_widths(f32::from_le_bytes([a,b,c,d]), f32::from_le_bytes([e,f,g,h]));
+        }
+        let load = |divider, fallback| read::<4>(key, width_key(divider), RRF_RT_REG_DWORD)
+            .map(f32::from_le_bytes).filter(|n| n.is_finite() && *n > 0.).unwrap_or(fallback);
+        let (folders, feed) = state.remembered_widths();
+        state.restore_widths(load(Divider::Folders, folders), load(Divider::Feed, feed));
+    });
 }
 
-pub(super) fn save(state: &PaneState) {
+fn width_key(divider: Divider) -> &'static str {
+    match divider { Divider::Folders => "FolderPaneWidth", Divider::Feed => "FeedPaneWidth" }
+}
+
+pub(super) fn width(state: &PaneState, divider: Divider) -> f32 {
     let (folders, feed) = state.remembered_widths();
-    let mut data = [0; 8];
-    data[..4].copy_from_slice(&folders.to_le_bytes());
-    data[4..].copy_from_slice(&feed.to_le_bytes());
-    // One registry value publishes both widths together. A read-only profile
-    // still keeps the user's chosen dimensions for this window's lifetime.
-    unsafe {
-        RegSetKeyValueW(HKCU, wide(PRESENTATION).as_ptr(), wide(WIDTHS).as_ptr(), REG_BINARY,
-            data.as_ptr().cast(), data.len() as u32);
-    }
+    match divider { Divider::Folders => folders, Divider::Feed => feed }
+}
+
+pub(super) fn save_width(divider: Divider, width: f32) {
+    // No read/modify/write of a pair: another window/process owns its own commit.
+    // As before, an unwritable preference doesn't roll back the local layout.
+    let _ = write_dword(width_key(divider), width.to_bits());
 }
 
 // List presentation is a user preference, not a fact about this mailbox.
@@ -166,6 +174,15 @@ pub(super) fn inbox_sort(name: &str) -> Result<InboxSort, String> {
         Some(raw) => u16::try_from(raw).ok().and_then(InboxSort::decode)
             .ok_or_else(|| "Unrecognized message order preference.".to_owned()),
     }
+}
+
+#[cfg(test)]
+pub(super) fn fixture_legacy_widths(folders: f32, feed: f32) {
+    let data = [folders.to_le_bytes(), feed.to_le_bytes()].concat();
+    presentation_key(|key| assert_eq!(unsafe {
+        RegSetKeyValueW(HKCU, wide(key).as_ptr(), wide(WIDTHS).as_ptr(), REG_BINARY,
+            data.as_ptr().cast(), data.len() as u32)
+    }, 0));
 }
 
 #[cfg(test)]

@@ -11,6 +11,8 @@ mod gtk;
 mod inbox_row;
 mod inline_cids;
 mod pane_prefs;
+mod pane_gesture;
+mod splitter;
 mod reader_back;
 mod reader_subject;
 mod reader_details;
@@ -77,6 +79,8 @@ struct Window {
     viewport: Cell<Option<Viewport>>,
     publishing: Cell<bool>,
     arranging: Cell<bool>,
+    divider_bounds: [Cell<Option<splitter::Bounds>>; 2],
+    gesture: Cell<Option<pane_gesture::Start>>,
     pending_layout: Cell<u32>,
     pending_focus: refresh_focus::PendingRow,
     column: Widget,
@@ -224,6 +228,8 @@ impl Window {
                 viewport: Cell::new(None),
                 publishing: Cell::new(false),
                 arranging: Cell::new(false),
+                divider_bounds: Default::default(),
+                gesture: Cell::new(None),
                 pending_layout: Cell::new(0),
                 pending_focus: Default::default(),
                 column,
@@ -750,7 +756,10 @@ unsafe extern "C" fn allocated(w: Widget, a: *const Allocation, data: *mut c_voi
                 || o.rtl != v.rtl
                 || o.font_scale != v.font_scale
         });
-        if changed { s.inbox_settings.fit(s.settings, v); }
+        if changed {
+            s.gesture.set(None);
+            s.inbox_settings.fit(s.settings, v);
+        }
         if changed && s.pending_layout.get() == 0 {
             // GTK is already allocating both GtkPaned children. Publish topology
             // from the next main-loop turn, after this allocation completes.
@@ -1008,23 +1017,23 @@ unsafe extern "C" fn position_changed(pane: Widget, _: Widget, data: *mut c_void
         if !v.uses_split() {
             return;
         }
-        // GtkPaned also changes position during automatic allocation. Only
-        // actual native handle input can replace the user's remembered width.
+        let Some(index) = s.shell.dividers().iter().position(|&p| p == pane) else { return };
         let event = gtk_get_current_event();
-        if event.is_null() {
-            return;
-        }
-        let user = match gdk_event_get_event_type(event) {
-            3..=7 | 37..=39 => gdk_event_get_window(event) == gtk_paned_get_handle_window(pane),
-            8 => gtk_widget_has_focus(pane) != 0,
-            _ => false,
+        let pointer = if event.is_null() {
+            if !splitter::admits_value(s, pane, index) { return; }
+            false // Native AtkValue setters run without a GDK event.
+        } else {
+            let kind = gdk_event_get_event_type(event);
+            let pointer = matches!(kind, 3..=7 | 37..=39);
+            let owned = (pointer && gdk_event_get_window(event) == gtk_paned_get_handle_window(pane))
+                || (kind == 8 && gtk_widget_has_focus(pane) != 0);
+            gdk_event_free(event);
+            if !owned { return; }
+            pointer
         };
-        gdk_event_free(event);
-        if !user {
-            return;
-        }
+        if !pointer { s.gesture.set(None); }
         let layout = s.panes.borrow().layout(v, s.single.get());
-        let (div, old) = if pane == s.shell.root() {
+        let (div, old) = if index == 0 {
             (Divider::Folders, layout.folders.width)
         } else {
             (Divider::Feed, layout.feed.width)
@@ -1098,7 +1107,8 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         // The content column keeps tracking resizes while setup hides the split panes.
         connect(state.column, c"size-allocate", allocated as *const (), data);
         for pane in state.shell.dividers() {
-            connect(pane, c"notify::position", position_changed as *const (), data);
+            splitter::connect(pane, data);
+            pane_gesture::connect(pane, data);
         }
         folder_descriptions::connect_to(&state, data);
         connect(state.folders.chooser(), c"changed", combo_changed as *const (), data);

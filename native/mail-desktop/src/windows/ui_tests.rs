@@ -4956,6 +4956,98 @@ fn expanded_folder_descriptions_belong_only_to_the_native_popup_items() {
 }
 
 #[test]
+fn independent_windows_commit_only_the_divider_they_moved() {
+    use super::splitters::{BEGIN_DRAG, DRAG_TO, END_DRAG, NUDGE};
+    let f = Fixture::new();
+    f.populate();
+    let legacy_feed = 2600.125;
+    super::prefs::fixture_legacy_widths(104., legacy_feed);
+    unsafe {
+        let resize = |w: &Window, logical: u32| {
+            let width = (logical * GetDpiForWindow(w.hwnd).max(96) / 96) as i32;
+            assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        };
+        let open = || {
+            let w = Window::new(App::open(&f.path()));
+            w.show_offscreen();
+            resize(&w, 3600);
+            w
+        };
+        let widths = |w: &Window| [RAIL, FEED].map(|id| {
+            let mut r = Rect::default();
+            assert_ne!(GetWindowRect(w.item(id), &mut r), 0);
+            r.right - r.left
+        });
+        let deliver = |w: &Window, kind| {
+            let m = w.take_post(kind);
+            SendMessageW(w.hwnd, kind, m.w_param, m.l_param);
+        };
+        let a = open();
+        let b = open();
+        let original = widths(&a);
+        let scale = GetDpiForWindow(a.hwnd).max(96) as f32 / 96.;
+        assert_eq!(original, [104., legacy_feed].map(|v| (v * scale).round() as i32));
+        assert_eq!(widths(&b), original);
+
+        SendMessageW(a.item(FOLDER_DIVIDER), WM_KEYDOWN, if super::prefs::rtl() { 0x25 } else { 0x27 }, 1);
+        deliver(&a, NUDGE);
+        let folders = widths(&a)[0];
+        assert!(folders > original[0]);
+        assert_eq!(widths(&b), original); // B's in-memory folder width is stale.
+        let handle = b.item(FEED_DIVIDER);
+        SendMessageW(handle, 0x0201, 1, 1); // press; capture the native slider
+        deliver(&b, BEGIN_DRAG);
+        SendMessageW(handle, 0x0200, 1, 33);
+        deliver(&b, DRAG_TO);
+        let feed = widths(&b)[1];
+        assert_ne!(feed, original[1]);
+        let mut during = smallthingz_native_ui::mail::adaptive_layout::PaneState::default();
+        super::prefs::load(&mut during);
+        let (saved_folders, saved_feed) = during.remembered_widths();
+        assert_eq!((saved_folders * scale).round() as i32, folders);
+        assert_eq!(saved_feed, legacy_feed); // movement isn't committed yet: still the legacy fallback
+        SendMessageW(handle, 0x001f, 0, 0); // WM_CANCELMODE releases capture and finishes this drag
+        deliver(&b, END_DRAG);
+
+        // A's clamped display is neither its logical preference nor B's newer value.
+        // Queue a genuine move and return at the original HWND position before delivering either.
+        resize(&a, 2200);
+        let clamped = widths(&a)[1];
+        assert!(clamped < original[1]);
+        let stale = a.item(FEED_DIVIDER);
+        SendMessageW(stale, 0x0201, 1, 1);
+        deliver(&a, BEGIN_DRAG);
+        let mirrored = GetWindowLongPtrW(stale, -20) as u32 & 0x0040_0000 != 0;
+        let inward: i16 = if super::prefs::rtl() != mirrored { 33 } else { -31 };
+        SendMessageW(stale, 0x0200, 1, inward as u16 as isize);
+        SendMessageW(stale, 0x0200, 1, 1);
+        deliver(&a, DRAG_TO);
+        assert!(widths(&a)[1] < clamped);
+        deliver(&a, DRAG_TO);
+        assert_eq!(widths(&a)[1], clamped);
+        SendMessageW(stale, 0x001f, 0, 0);
+        deliver(&a, END_DRAG);
+        resize(&a, 3600);
+        assert_eq!(widths(&a), [folders, original[1]]); // preserved underlying width, not just pixels
+        assert_eq!(widths(&open()), [folders, feed]); // A didn't overwrite B's durable choice
+
+        // A newer keyboard action supersedes a held pointer on the same trackbar.
+        SendMessageW(handle, 0x0201, 1, 1);
+        deliver(&b, BEGIN_DRAG);
+        SendMessageW(handle, WM_KEYDOWN, 0x27, 1);
+        deliver(&b, NUDGE);
+        let nudged = widths(&b)[1];
+        assert_ne!(nudged, feed);
+        SendMessageW(handle, 0x0200, 1, 33);
+        deliver(&b, DRAG_TO);
+        SendMessageW(handle, 0x001f, 0, 0);
+        deliver(&b, END_DRAG);
+        assert_eq!(widths(&b)[1], nudged);
+        assert_eq!(widths(&open()), [folders, nudged]);
+    }
+}
+
+#[test]
 fn native_split_handles_receive_the_top_level_system_color_change() {
     use super::splitters::WM_SYSCOLORCHANGE;
     type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
