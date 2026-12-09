@@ -80,7 +80,7 @@ impl Projection {
             self.text(label, fmt);
             return;
         }
-        self.flush(fmt.style);
+        self.flush(fmt.ink());
         let at = self.out.text.len();
         self.run(" ", InlineStyle::default());
         self.text(label, fmt);

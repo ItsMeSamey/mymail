@@ -105,9 +105,20 @@ enum WhiteSpace { #[default] Collapse, Preserve, PreserveBreaks }
 
 #[derive(Copy, Clone, Default)]
 struct Format {
-    style: InlineStyle,
+    additive: InlineStyle, // decorations, family and quote roles
+    bold: bool,
+    italic: bool,
     hidden: bool,
     space: WhiteSpace,
+}
+
+impl Format {
+    fn ink(self) -> InlineStyle {
+        let mut style = self.additive;
+        if self.bold { style |= InlineStyle::BOLD; }
+        if self.italic { style |= InlineStyle::ITALIC; }
+        style
+    }
 }
 
 struct Frame {
@@ -240,17 +251,26 @@ fn decoration(value: &str, shorthand: bool) -> Option<InlineStyle> {
 
 // Honor common inline declarations. The reader paints lines using the
 // host's own ink; unsupported CSS stays with the full renderer.
-fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
+fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut InlineStyle) {
     let mut important = false;
     let mut space_important = false;
+    let (mut weight_important, mut style_important) = (false, false);
     for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
         let name = name.trim();
         let (value, priority) = full.split_once('!').map_or((full.trim(), None),
             |(v, p)| (v.trim(), Some(p.trim())));
+        if (name.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
+            || (name.eq_ignore_ascii_case("visibility")
+                && (value.eq_ignore_ascii_case("hidden") || value.eq_ignore_ascii_case("collapse")))
+        {
+            fmt.hidden = true;
+            continue;
+        }
+        let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
+        if priority.is_some() && !p { continue; }
         let longhand = name.eq_ignore_ascii_case("text-decoration-line");
         if longhand || name.eq_ignore_ascii_case("text-decoration") {
-            let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
-            if (priority.is_none() || p) && (!important || p) {
+            if !important || p {
                 if let Some(line) = decoration(value, !longhand) {
                     *local = line;
                     important = p;
@@ -258,9 +278,24 @@ fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
             }
             continue;
         }
-        if name.eq_ignore_ascii_case("white-space") {
-            let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
-            if !p && (priority.is_some() || space_important) { continue; }
+        if name.eq_ignore_ascii_case("font-weight") {
+            if weight_important && !p { continue; }
+            fmt.bold = if value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("unset") { parent.bold }
+                else if value.eq_ignore_ascii_case("normal") || value.eq_ignore_ascii_case("initial") { false }
+                else if value.eq_ignore_ascii_case("bold") { true }
+                else if let Some(n) = value.parse::<f32>().ok().filter(|n| (1.0..=1000.0).contains(n)) {
+                    n >= 600.0 // The native document has regular and bold faces, not variable weights.
+                } else { continue };
+            weight_important = p;
+        } else if name.eq_ignore_ascii_case("font-style") {
+            if style_important && !p { continue; }
+            fmt.italic = if value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("unset") { parent.italic }
+                else if value.eq_ignore_ascii_case("normal") || value.eq_ignore_ascii_case("initial") { false }
+                else if value.eq_ignore_ascii_case("italic") || value.eq_ignore_ascii_case("oblique") { true }
+                else { continue };
+            style_important = p;
+        } else if name.eq_ignore_ascii_case("white-space") {
+            if space_important && !p { continue; }
             fmt.space = if ["pre", "pre-wrap", "break-spaces"].iter().any(|v| value.eq_ignore_ascii_case(v)) {
                 WhiteSpace::Preserve
             } else if value.eq_ignore_ascii_case("pre-line") {
@@ -269,11 +304,6 @@ fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
                 WhiteSpace::Collapse
             } else { continue };
             space_important = p;
-        } else if (name.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
-            || (name.eq_ignore_ascii_case("visibility")
-                && (value.eq_ignore_ascii_case("hidden") || value.eq_ignore_ascii_case("collapse")))
-        {
-            fmt.hidden = true;
         }
     }
 }
@@ -429,24 +459,25 @@ impl Projection {
             *visible = *visible || !text.trim().is_empty();
             return;
         }
+        let ink = fmt.ink();
         match fmt.space {
             WhiteSpace::Preserve => {
-                self.flush(fmt.style);
-                self.run(text, fmt.style);
+                self.flush(ink);
+                self.run(text, ink);
             }
-            WhiteSpace::Collapse => self.collapsed(text, fmt.style),
+            WhiteSpace::Collapse => self.collapsed(text, ink),
             WhiteSpace::PreserveBreaks => {
                 // HTML tokenization has normalized source CRLF. Like the Android text view,
                 // preserve LF itself, not adjacent collapsible padding (including across tags).
                 for line in text.split_inclusive('\n') {
                     if let Some(words) = line.strip_suffix('\n') {
-                        self.collapsed(words, fmt.style);
+                        self.collapsed(words, ink);
                         if self.pending == Gap::Space { self.pending = Gap::None; }
-                        self.flush(fmt.style);
-                        self.run("\n", fmt.style);
+                        self.flush(ink);
+                        self.run("\n", ink);
                         if self.over_limit { return; }
                     } else {
-                        self.collapsed(line, fmt.style);
+                        self.collapsed(line, ink);
                     }
                 }
             }
@@ -538,22 +569,28 @@ impl Projection {
             "p" => self.close_optional(&["p"], &["td", "th", "body"]),
             _ => {}
         }
-        let mut fmt = self.format();
+        let parent = self.format();
+        let mut fmt = parent;
         if name == "pre" { fmt.space = WhiteSpace::Preserve; }
         fmt.hidden |= hidden(name)
             || attr(&tag, "hidden").is_some()
             || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
         if !fmt.hidden {
-            // A descendant cannot erase lines painted by an ancestor.
+            match name {
+                "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => fmt.bold = true,
+                "em" | "i" | "cite" => fmt.italic = true,
+                _ => {}
+            }
+            // A descendant cannot erase decoration lines painted by an ancestor.
             let mut local = match name {
                 "s" | "del" | "strike" => InlineStyle::STRIKE,
-                "u" => InlineStyle::UNDERLINE,
+                "u" | "ins" => InlineStyle::UNDERLINE,
                 _ => InlineStyle::default(),
             };
             if let Some(css) = attr(&tag, "style") {
-                inline_format(css, &mut fmt, &mut local);
+                inline_format(css, parent, &mut fmt, &mut local);
             }
-            fmt.style |= local;
+            fmt.additive |= local;
         }
         let mut end = boundary(name);
         if !fmt.hidden && name == "a" && self.witness.is_none() {
@@ -572,12 +609,8 @@ impl Projection {
         }
         if !fmt.hidden {
             self.gap(end);
-            fmt.style |= match name {
-                "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => {
-                    InlineStyle::BOLD
-                }
-                "em" | "i" | "cite" => InlineStyle::ITALIC,
-                "code" | "kbd" | "samp" | "pre" => InlineStyle::MONOSPACE,
+            fmt.additive |= match name {
+                "code" | "kbd" | "samp" | "pre" | "tt" => InlineStyle::MONOSPACE,
                 "blockquote" => InlineStyle::QUOTE,
                 _ => InlineStyle::default(),
             };
@@ -794,6 +827,32 @@ mod tests {
     }
 
     #[test]
+    fn inherited_font_emphasis_resets_locally_and_resumes_after_the_element() {
+        let bold = InlineStyle::BOLD;
+        let italic = InlineStyle::ITALIC;
+        let html = r#"<b style="font-style:italic">A<span style="font-weight:400">é<i style="FONT-STYLE:normal">票</i>💌</span>B</b><ins><tt>C</tt></ins>"#;
+        assert_eq!(project(html).unwrap().runs().collect::<Vec<_>>(), [
+            ("A", bold | italic), ("é", italic), ("票", InlineStyle::default()),
+            ("💌", italic), ("B", bold | italic), ("C", InlineStyle::UNDERLINE | InlineStyle::MONOSPACE),
+        ]);
+        let overrides = r#"<b style="font-weight:inherit">X<i style="font-style:unset">Y</i></b><i>Z<b style="font-weight:initial">é</b></i>"#;
+        assert_eq!(project(overrides).unwrap().runs().collect::<Vec<_>>(), [
+            ("XY", InlineStyle::default()), ("Zé", italic),
+        ]);
+        for (css, expected) in [
+            ("font-weight:600; font-style:oblique", bold | italic),
+            ("font-weight:599.5; font-style:normal", InlineStyle::default()),
+            ("font-weight:700!important; font-weight:normal; font-style:italic", bold | italic),
+            ("font-weight:bold!important; font-weight:400 !IMPORTANT", InlineStyle::default()),
+            ("font-style:italic!important; font-style:normal; font-weight:bold !bad", italic),
+            ("font-weight:650; font-weight:1001!important; font-style:normal !unknown", bold),
+        ] {
+            let message = format!(r#"<span style="{css}">text</span>"#);
+            assert_eq!(project(&message).unwrap().runs().collect::<Vec<_>>(), [("text", expected)], "{css}");
+        }
+    }
+
+    #[test]
     fn strike_budget_matches_admission_and_no_readable_body() {
         let message = "<s>A</s>.".repeat(MAX_SPANS);
         assert_eq!(project(&message).unwrap().spans.len(), MAX_SPANS);
@@ -829,7 +888,7 @@ mod tests {
     #[test]
     fn strings_of_words_preserve_style_across_whitespace_and_token_edges() {
         let mut p = Projection::default();
-        let bold = Format { style: InlineStyle::BOLD, ..Format::default() };
+        let bold = Format { bold: true, ..Format::default() };
         p.text("  Café du ", bold);
         p.text(" matin  déjà\t servi ", bold);
         p.text("à la carte ", Format::default());

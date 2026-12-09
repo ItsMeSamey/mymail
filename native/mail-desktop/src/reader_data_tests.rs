@@ -2,6 +2,20 @@ use super::*;
 use crate::tests::Fixture;
 
 #[test]
+fn stored_html_keeps_literal_font_emphasis_in_the_published_reader_ranges() {
+    use mail_reader_document::InlineStyle;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET mime_type='text/html',charset='utf-8',encoding='8bit',
+        data=CAST('<b>A<em style=\"font-weight:normal\">é</em>B</b><span style=\"font-weight:700!important;font-weight:normal;font-style:italic\">票💌</span>' AS BLOB) WHERE id=20");
+    let scene = Store::open(&f.path()).unwrap().read_scene(1, 10).unwrap();
+    assert_eq!(scene.runs().collect::<Vec<_>>(), [
+        ("A", InlineStyle::BOLD), ("é", InlineStyle::ITALIC), ("B", InlineStyle::BOLD),
+        ("票💌", InlineStyle::BOLD | InlineStyle::ITALIC),
+    ]);
+}
+
+#[test]
 fn stored_html_preserves_authored_line_breaks_and_the_following_emphasis() {
     let f = Fixture::new();
     f.populate();
