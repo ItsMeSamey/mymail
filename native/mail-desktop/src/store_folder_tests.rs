@@ -264,3 +264,32 @@ fn intrinsic_maildir_inbox_is_read_only_offline_and_legacy_bad_registration_fall
     f.exec(c"DELETE FROM mirror WHERE rowid=2; UPDATE mirror SET source=x'01'");
     assert_eq!(first().display_name(&labels()), "Inbox");
 }
+
+#[test]
+fn registered_imap_displays_decoded_folder_names_without_changing_the_mailbox_identity() {
+    let f = Fixture::new();
+    let wire = "R&-D/&U,BTFw-";
+    crate::sync::configure_imap(&f.path(), "example.invalid", 993, "synthetic", "R&D/台北").unwrap();
+    let app = App::open(&f.path());
+    let row = &app.folders[0];
+    assert_eq!((row.id, row.display_name(&labels())), (1, "R&D/台北"));
+    assert_eq!((row.item(app.folder_id, &labels()).label, app.folder_id), ("R&D/台北", Some(1)));
+    assert!(matches!(app.refresh_source, Some(crate::sync::RefreshSource::Imap { ref mailbox, .. }) if mailbox.mailbox == wire));
+
+    let store = Store::open(&f.path()).unwrap();
+    let label = || store.folder_list().unwrap().0.remove(0).name;
+    // A shifted character straddles the old wire-prefix boundary.
+    f.exec(c"UPDATE remote SET mailbox=replace(hex(zeroblob(255)),'0','a')||'&U,BTFw-tail'");
+    assert_eq!(label(), format!("{}台北", "a".repeat(510)));
+    f.exec(c"UPDATE remote SET mailbox='R&bad'");
+    assert_eq!(label(), "R&bad");
+    f.exec(c"UPDATE remote SET mailbox='R&-D',host='invalid host'");
+    assert_eq!(label(), "R&-D");
+    f.exec(c"UPDATE remote SET host='example.invalid'; DROP VIEW folders;
+        CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible,'regular' AS type FROM remote");
+    assert_eq!(label(), "R&-D");
+    let physical = Fixture::new();
+    physical.populate();
+    physical.exec(c"UPDATE folders SET name='R&-D' WHERE id=1");
+    assert_eq!(App::open(&physical.path()).folders[0].name, "R&-D");
+}

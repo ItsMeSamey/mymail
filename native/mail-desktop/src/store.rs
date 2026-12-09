@@ -746,10 +746,13 @@ impl Store {
 
     #[cfg(test)]
     pub fn folder_list(&self) -> Result<(Vec<FolderRow>, bool)> {
-        self.startup_folder_list().map(|(rows, limited, _)| (rows, limited))
+        let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
+        pin.next()?;
+        let origin = self.foreground_source(crate::sync::SourceScope::All).ok().flatten();
+        self.startup_folder_list(origin.as_ref()).map(|(rows, limited, _)| (rows, limited))
     }
 
-    pub(crate) fn startup_folder_list(&self) -> Result<(Vec<FolderRow>, bool, bool)> {
+    pub(crate) fn startup_folder_list(&self, origin: Option<&crate::sync::RefreshSource>) -> Result<(Vec<FolderRow>, bool, bool)> {
         let (schema, mut stmt) = self.prepare_folder_query(
             "SELECT id,title,server_title,role,canonical,local_outbox,startup_server FROM classified ORDER BY
                 CASE WHEN role='inbox' AND stored_type='inbox' THEN 0 WHEN role='inbox' THEN 1
@@ -777,6 +780,17 @@ impl Store {
                 FolderLabel::Inbox
             } else if unsafe { sqlite3_column_int64(stmt.raw, 5) } == 1 { FolderLabel::Outbox }
             else { FolderLabel::Stored };
+            if id == 1 && name_label == FolderLabel::Stored {
+                if let Some(crate::sync::RefreshSource::Imap { mailbox, .. }) = origin {
+                    // Decode the complete verified registration, before clipping the label. The
+                    // SQL title may end inside a shift sequence at its 512-character boundary.
+                    if let Some(decoded) = crate::imap_name::display(&mailbox.mailbox) {
+                        let end = decoded.char_indices().nth(512).map_or(decoded.len(), |(index, _)| index);
+                        let label = list_title(&decoded.as_bytes()[..end]);
+                        if !label.is_empty() { name = label; }
+                    }
+                }
+            }
             let startup_server = std::str::from_utf8(stmt.bytes(6)?).ok()
                 .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0')).map(Box::from);
             rows.push(FolderRow { id, name, role, name_label, startup_server });

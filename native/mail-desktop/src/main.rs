@@ -4,6 +4,7 @@ use std::{env, ffi::OsString, path::{Path, PathBuf}, process::ExitCode};
 use mail_reader_document::ReaderDocument;
 mod body_decode;
 mod flowed;
+mod imap_name;
 mod reader;
 mod reader_load;
 mod reader_navigation;
@@ -276,7 +277,7 @@ impl App {
             }
         }
         let version = store.data_version()?;
-        let (folders, limited, supports_startup) = store.startup_folder_list()?;
+        let (folders, limited, supports_startup) = store.startup_folder_list(origin.as_ref())?;
         self.startup.available = supports_startup && origin == Some(sync::RefreshSource::LocalAccount);
         self.folder_limit = limited;
         self.folders = folders;

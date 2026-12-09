@@ -213,7 +213,7 @@ pub fn configure_imap(
             host: host.to_owned(),
             port,
             account: account.to_owned(),
-            mailbox: mailbox.to_owned(),
+            mailbox: crate::imap_name::registration(mailbox)?,
         },
     )
 }
