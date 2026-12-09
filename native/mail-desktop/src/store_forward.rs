@@ -188,9 +188,9 @@ impl PlainCharset {
             } else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
             else if label.eq_ignore_ascii_case("euc-kr") { Self::EucKr }
-            // The original and Web Windows-1251 tables differ at 0x98 (replacement
-            // versus C1). lossless_plain refuses that control instead of seeding a draft.
-            else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(LegacyCharset::Table(encoding_rs::WINDOWS_1251)) }
+            else if label.eq_ignore_ascii_case("windows-1251") || label.eq_ignore_ascii_case("cp1251") {
+                Self::Legacy(LegacyCharset::Windows(encoding_rs::WINDOWS_1251))
+            }
             else if label.eq_ignore_ascii_case("koi8-r") { Self::Legacy(LegacyCharset::Table(encoding_rs::KOI8_R)) }
             // Only labels verified against Mail, not every alias in the Web tables.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
@@ -556,6 +556,7 @@ mod tests {
         for (label, encoded, selected) in [
             ("windows-1252", "Prix=3A =80", "Prix: €"),
             ("CP1252", "caf=E9", "café"),
+            ("cP1251", "=CF=F0=E8=E2=E5=F2", "Привет"),
             ("ISO-8859-1", "Cr=E8me", "Crème"),
             ("latin1", "=A3", "£"),
             ("ISO-8859-2", "=F8", "ř"),
@@ -582,7 +583,7 @@ mod tests {
             assert!(ForwardSource::imap(raw.as_bytes(),encoded.as_bytes()).is_none());
             assert!(ForwardSource::imap(raw.as_bytes(),"wrong preview".as_bytes()).is_none());
         }
-        for (label, bytes) in [("ISO-8859-3", b"\xa5"), ("ISO-8859-9", b"\x80"), ("windows-1251", b"\x98")] {
+        for (label, bytes) in [("ISO-8859-3", b"\xa5"), ("ISO-8859-9", b"\x80"), ("windows-1251", b"\x98"), ("cp1251", b"\x98")] {
             assert!(lossless_plain(bytes, PlainCharset::parse(label).unwrap(), "8bit").is_none());
         }
         assert!(PlainCharset::parse("x-mac-roman").is_none());

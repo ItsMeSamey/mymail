@@ -132,6 +132,11 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
     match label.as_str() {
         "ascii" => out.extend(bytes.iter().map(|&b| if b.is_ascii() { u16::from(b) } else { 0xfffd })),
         "latin1" => out.extend(bytes.iter().copied().map(u16::from)),
+        "windows-1251" | "cp1251" | "windows-1252" | "cp1252" => {
+            let enc = crate::body_decode::declared_encoding(&label).ok_or(())?;
+            let codec = crate::body_decode::LegacyCharset::Windows(enc);
+            out.extend(codec.header_text::<STRICT>(bytes).ok_or(())?.encode_utf16());
+        }
         "euc-kr" if STRICT => out.extend(crate::body_decode::strict_euc_kr(bytes).ok_or(())?.encode_utf16()),
         "utf-16" | "utf-16le" | "utf-16be" => {
             // Like CharsetSupport.decodeWordBytes, show a single replacement for
@@ -145,7 +150,7 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
         // These explicit compatibility codecs are used by the desktop MIME reader.
         other => {
             let enc = match other {
-                "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
+                "utf-8" | "utf8" | "koi8-r" |
                 "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" =>
                     crate::body_decode::declared_encoding(other),
                 _ => {

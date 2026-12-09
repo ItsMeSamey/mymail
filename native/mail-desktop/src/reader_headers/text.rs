@@ -91,10 +91,20 @@ mod tests {
 
     #[test]
     fn undefined_windows_octets_can_be_shown_but_never_supply_a_forward_subject() {
-        for (label, octet) in [("windows-1255", "CA"), ("windows-1250", "81"), ("cP1255", "CA")] {
+        for (label, octet) in [("windows-1251", "98"), ("cp1251", "98"), ("windows-1252", "81"),
+            ("cp1252", "9D"), ("windows-1255", "CA"), ("windows-1250", "81"), ("cP1255", "CA")] {
             let word = format!("=?{label}?Q?A={octet}B?=");
             assert_eq!(display(format!("Subject: {word}").as_bytes(), true).as_deref(), Some("Subject: A�B"));
             assert!(crate::sync::forward_subject(word).is_none());
+        }
+    }
+
+    #[test]
+    fn windows_subject_aliases_preserve_the_valid_original_for_display_and_forward() {
+        for (label, wire, expected) in [("cP1251", "=CF=F0=E8=E2=E5=F2", "Привет"), ("CP1252", "=80", "€")] {
+            let word = format!("=?{label}?Q?{wire}?=");
+            assert_eq!(display(format!("Subject: {word}").as_bytes(), true), Some(format!("Subject: {expected}")));
+            assert_eq!(crate::sync::forward_subject(word).as_deref(), Some(expected));
         }
     }
 

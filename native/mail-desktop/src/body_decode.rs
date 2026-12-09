@@ -226,12 +226,12 @@ fn decode_input(
         if let Some(LegacyCharset::Windows(codec)) = legacy {
             return Ok(windows_text(codec, &body).into_owned());
         }
-        let (text, _) = enc.decode_without_bom_handling(&body);
-        // The Web table maps undefined Windows-1251 byte 0x98 to a C1 control.
-        // Mail's tolerant physical reader uses the replacement character instead.
-        if enc == encoding_rs::WINDOWS_1251 && body.contains(&0x98) {
-            return Ok(text.replace('\u{98}', "�"));
+        // Web aliases for Latin-1 share the Windows-1252 table but have real C1 characters.
+        if enc == encoding_rs::WINDOWS_1251 || (enc == WINDOWS_1252 &&
+            (label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252"))) {
+            return Ok(windows_text(enc, &body).into_owned());
         }
+        let (text, _) = enc.decode_without_bom_handling(&body);
         let koi8_u = label.eq_ignore_ascii_case("koi8-u");
         let latin = matches!(legacy, Some(LegacyCharset::Latin5))
             || label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1");
@@ -429,6 +429,8 @@ mod tests {
             ("binary", "UTF-8", b"\xef\xbb\xbfa", "a"),
             ("8bit", "UTF-8", b"a\xffb", "a�b"),
             ("8bit", "windows-1251", b"A\x98B", "A�B"),
+            ("8bit", "CP1252", b"A\x80\x81\x8dB", "A€��B"),
+            ("8bit", "latin1", b"A\x80\x81B", "A\u{80}\u{81}B"),
             ("8bit", "", b"a\x80b", "a€b"),
             ("base64", "Shift_JIS", b"gqA=", "あ"),
             ("quoted-printable", "", b"=C3=A9", "é"),
