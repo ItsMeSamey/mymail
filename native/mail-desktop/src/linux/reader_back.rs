@@ -64,12 +64,11 @@ unsafe extern "C" fn subject_key(owner: Widget, event: Widget, data: Widget) -> 
     i32::from(super::reader_subject::keyboard_text(w, w.title).is_some_and(|s| copy_text(w.title, &s)))
 }
 
-unsafe fn plain_key(root: Widget, event: Widget) -> Option<u32> {
+unsafe fn plain_key(event: Widget) -> Option<u32> {
     let mut key = 0;
     let mut state = 0;
     (gdk_event_get_keyval(event, &mut key) != 0 && gdk_event_get_state(event, &mut state) != 0
-        && state & (gtk_accelerator_get_default_mod_mask() | 0x1f00) == 0
-        && window_grab(root).is_null()).then_some(key)
+        && state & (gtk_accelerator_get_default_mod_mask() | 0x1f00) == 0).then_some(key)
 }
 
 fn sort_latch(window: &Window, action: SortShortcut) -> &std::cell::Cell<KeyLatch> {
@@ -108,9 +107,9 @@ unsafe extern "C" fn leave_window(_: Widget, _: Widget, data: Widget) -> i32 {
 
 unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
     let window = &*data.cast::<Window>();
-    let Some(key) = plain_key(window.root(), event) else { return 0 };
+    let Some(key) = plain_key(event) else { return 0 };
     if key == F5 {
-        if widget != window.feed || !focused_feed(window) { return 0; }
+        if widget != window.feed || !focused_feed(window) || !window_accepts_input(window.root(), None) { return 0; }
         // Record even a refused press: holding F5 through a busy/Retry
         // transition is not fresh authority to check the next publication.
         let (state, fresh) = window.check_key.get().press(gdk_event_get_time(event));
@@ -125,6 +124,8 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
         0xff53 => ReaderShortcut::Move(Step::Next),
         _ => match ReaderShortcut::letter(gdk_keyval_to_unicode(key)) { Some(action) => action, None => return 0 },
     };
+    // A transient modal can own input before focus moves, even without a grab in our group.
+    if !window_accepts_input(window.root(), None) { return 0; }
     if widget == window.feed {
         if !focused_feed(window) { return 0; }
         return match shortcut {
@@ -185,7 +186,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
 }
 
 unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i32 {
-    if plain_key(root, event) != Some(0xff1b) || gtk_window_is_active(root) == 0 { return 0; }
+    if plain_key(event) != Some(0xff1b) || gtk_window_is_active(root) == 0 || !window_accepts_input(root, None) { return 0; }
     let window = &*data.cast::<Window>();
     if window.viewport.get().is_some_and(|v| v.uses_split()) {
         let focus = gtk_window_get_focus(root);
@@ -381,6 +382,9 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
     use crate::{tests::Fixture, App};
     use std::{ffi::c_char, ptr};
     unsafe extern "C" {
+        fn gtk_window_set_transient_for(window: Widget, parent: Widget);
+        fn gtk_window_set_modal(window: Widget, modal: i32);
+        fn gtk_window_set_accept_focus(window: Widget, accept: i32);
         fn gtk_window_group_new() -> Widget;
         fn gtk_window_group_add_window(group: Widget, window: Widget);
         fn g_object_unref(object: Widget);
@@ -453,6 +457,23 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         assert_eq!(active(), first);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
         gtk_grab_remove(window.settings);
+        // GTK's modal flag and grab have different owners when a transient
+        // is in another window group. Focus alone cannot authorize a queued key.
+        let dialog = gtk_window_new(0);
+        gtk_window_set_transient_for(dialog, root);
+        let dialog_group = gtk_window_group_new();
+        gtk_window_group_add_window(dialog_group, dialog);
+        gtk_window_set_accept_focus(dialog, 0);
+        gtk_window_set_modal(dialog, 1);
+        gtk_widget_show_all(dialog);
+        assert!(window_grab(root).is_null());
+        assert_eq!(mapped_modal(root), dialog);
+        emit_key(window.reader, u32::from(b'n'), 0);
+        emit_key(root, 0xff1b, 0);
+        assert_eq!(active(), first);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
+        gtk_widget_destroy(dialog);
+        g_object_unref(dialog_group);
         gtk_grab_add(other_root);
         assert!(window_grab(root).is_null());
         emit_key(root, u32::from(b'n'), 0);
