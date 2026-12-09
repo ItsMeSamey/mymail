@@ -9,7 +9,6 @@ import androidx.lifecycle.asLiveData
 import androidx.lifecycle.viewModelScope
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.backend.FolderRoleBackend
-import app.smallthings.email.backend.ProviderRole
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -91,7 +90,7 @@ class AccountSettingsViewModel(
                                 compareByDescending<RemoteFolder> { it.type == FolderType.INBOX }
                                     .thenBy(String.CASE_INSENSITIVE_ORDER) { it.name },
                             )
-                            val automatic = FolderRoleBackend.preview(sorted) { ProviderRole.from(it.type) }
+                            val automatic = FolderRoleBackend.preview(sorted) { it.type }
                             RemoteFolderLoadState.Loaded(RemoteFolderInfo(sorted, automatic))
                         },
                         onFailure = { RemoteFolderLoadState.Failed },

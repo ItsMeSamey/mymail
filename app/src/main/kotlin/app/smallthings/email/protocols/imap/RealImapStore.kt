@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.mail.store.imap
 
 import app.smallthings.email.backend.FolderRoleBackend
-import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -174,7 +173,7 @@ internal open class RealImapStore(
             if (role >= 0) {
                 // The LIST/LSUB parser has already decoded the wire name, or retained negotiated UTF-8.
                 val displayName = serverId.removePrefix(combinedPrefix.orEmpty())
-                folderMap[serverId] = FolderListItem(serverId, displayName, ProviderRole.entries[role].type, pathDelimiter)
+                folderMap[serverId] = FolderListItem(serverId, displayName, FolderType.fromNativeRole(role), pathDelimiter)
             }
         }
 

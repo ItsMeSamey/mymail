@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.feature.account.setup.domain.usecase
 
 import app.smallthings.email.backend.FolderRoleBackend
-import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
 import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
@@ -32,7 +31,7 @@ class GetSpecialFolderOptions(
                 )
 
             if (!operation.isCurrent()) throw superseded()
-            val automatic = FolderRoleBackend.preview(remoteFolders) { ProviderRole.from(it.type) }
+            val automatic = FolderRoleBackend.preview(remoteFolders) { it.type }
             val options = remoteFolders.map { folder ->
                 if (folder.type == FolderType.REGULAR) {
                     SpecialFolderOption.Regular(folder)
@@ -40,19 +39,19 @@ class GetSpecialFolderOptions(
                     SpecialFolderOption.Special(remoteFolder = folder)
                 }
             }
-            fun choices(role: ProviderRole): List<SpecialFolderOption> {
-                val suggested = automatic[role.type]?.let { folder ->
+            fun choices(role: FolderType): List<SpecialFolderOption> {
+                val suggested = automatic[role]?.let { folder ->
                     SpecialFolderOption.Special(isAutomatic = true, remoteFolder = folder)
                 } ?: SpecialFolderOption.None(isAutomatic = true)
                 return listOf(suggested, SpecialFolderOption.None()) + options
             }
             SpecialFolderOptions(
-                automaticSelectionComplete = ProviderRole.selectable.all { automatic[it.type] != null },
-                archiveSpecialFolderOptions = choices(ProviderRole.Archive),
-                draftsSpecialFolderOptions = choices(ProviderRole.Drafts),
-                sentSpecialFolderOptions = choices(ProviderRole.Sent),
-                spamSpecialFolderOptions = choices(ProviderRole.Spam),
-                trashSpecialFolderOptions = choices(ProviderRole.Trash),
+                automaticSelectionComplete = FolderRoleBackend.selectable.all { automatic[it] != null },
+                archiveSpecialFolderOptions = choices(FolderType.ARCHIVE),
+                draftsSpecialFolderOptions = choices(FolderType.DRAFTS),
+                sentSpecialFolderOptions = choices(FolderType.SENT),
+                spamSpecialFolderOptions = choices(FolderType.SPAM),
+                trashSpecialFolderOptions = choices(FolderType.TRASH),
             )
         }
     }

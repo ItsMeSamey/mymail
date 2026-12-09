@@ -1,7 +1,6 @@
 package app.smallthings.email.compat.legacy.mailstore.folder
 
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
-import app.smallthings.email.compat.legacy.mailstore.RemoteFolderTypeMapper.toFolderType
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -34,7 +33,7 @@ class DefaultRemoteFolderDetailsRepository(
                             id = folder.id,
                             serverId = folder.serverIdOrThrow(),
                             name = folder.name,
-                            type = folder.type.toFolderType(),
+                            type = folder.type.remoteType,
                         ),
                         isInTopGroup = folder.isInTopGroup,
                         isSyncEnabled = folder.isSyncEnabled,

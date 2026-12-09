@@ -13,6 +13,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.backend.FolderRoleBackend
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
@@ -208,6 +209,19 @@ class GetSpecialFolderOptionsTest {
             )()
             assertThat(options.automaticSelectionComplete).isEqualTo(missing == 0)
         }
+    }
+
+    @Test
+    fun `native discovery and setup agree when wire order differs from Android folder order`() {
+        val expected = listOf(FolderType.TRASH, FolderType.SENT, FolderType.DRAFTS, FolderType.SPAM, FolderType.ARCHIVE)
+        val flags = listOf("\\Trash", "\\Sent", "\\Drafts", "\\Junk", "\\Archive")
+        val wire = FolderRoleBackend.discover("test.invalid", false, flags.indices.toList(),
+            { "opaque-$it" }, { listOf(flags[it]) })
+        val roles = wire.map { FolderType.fromNativeRole(it) }
+        assertThat(roles).isEqualTo(expected)
+        // Real native preview must use the same stable type, not the Android ordinal.
+        val preview = FolderRoleBackend.preview(roles.indices.reversed().toList()) { roles[it] }
+        expected.forEachIndexed { index, type -> assertThat(preview[type]).isEqualTo(index) }
     }
 
     private companion object {

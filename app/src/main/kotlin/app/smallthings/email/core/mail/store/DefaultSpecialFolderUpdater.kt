@@ -20,7 +20,6 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.backend.AccountFolderPlan
 import app.smallthings.email.backend.FolderRoleBackend
-import app.smallthings.email.backend.ProviderRole
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
@@ -111,10 +110,10 @@ class DefaultSpecialFolderUpdater(
     private fun planForRefresh(folders: List<RemoteFolder>, original: LegacyAccount, current: LegacyAccount): AccountFolderPlan {
         // The writer preserves a manual import received after the query began. Its old local ID
         // stays reserved even when the catalog can now resolve the imported server name.
-        val pending = if (current === original) emptyList() else ProviderRole.selectable.mapNotNull { role ->
-            val saved = current.specialFolderAssignment(role.type)
+        val pending = if (current === original) emptyList() else FolderRoleBackend.selectable.mapNotNull { role ->
+            val saved = current.specialFolderAssignment(role)
             saved.takeIf { it.selection == SpecialFolderSelection.MANUAL && it.importedServerId != null &&
-                it.folderId != null && it != original.specialFolderAssignment(role.type) }
+                it.folderId != null && it != original.specialFolderAssignment(role) }
         }
         if (pending.isEmpty()) return FolderRoleBackend.reconcile(folders, current::specialFolderAssignment)
 
@@ -266,7 +265,6 @@ private class AccountField<T>(
 // Compare the imported server ID together with the resolved ID and selection mode when merging a refresh.
 private val SPECIAL_FOLDER_FIELDS: List<AccountField<*>> = listOf(
     AccountField({ it.inboxFolderId }) { copy(inboxFolderId = it) },
-) + ProviderRole.selectable.map { role ->
-    val type = role.type
+) + FolderRoleBackend.selectable.map { type ->
     AccountField({ it.specialFolderAssignment(type) }) { withSpecialFolderAssignment(type, it) }
 }
