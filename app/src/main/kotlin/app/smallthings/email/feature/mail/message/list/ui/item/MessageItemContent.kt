@@ -6,16 +6,13 @@ import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import android.text.Spanned
 import android.text.SpannedString
-import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.helper.Utility
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.contacts.NativeContactAvatarRequestStyle
-import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import kotlin.time.ExperimentalTime
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
-import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
@@ -49,13 +46,12 @@ internal fun MessageItemContent(
     onLongClick: () -> Unit,
     onAvatarClick: () -> Unit,
     onFavouriteClick: (Boolean) -> Unit,
-    appearance: MessageListAppearance,
+    preferences: MessageListPreferences,
     recycledView: NativeMessageItemView? = null,
     resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     projection: Row?,
 ): NativeMessageItemView {
     val colors = resolveColors(context)
-    val preferences = appearance.rowPreferences(recycledView?.boundPreferences)
     var flags = preferences.inboxRowFlags(item.isRead, item.subject, item.previewText)
     if (isSelected) flags = flags or Row.SELECTED
     if (isActive) flags = flags or Row.ACTIVE
@@ -63,17 +59,17 @@ internal fun MessageItemContent(
     if (item.isAnswered) flags = flags or Row.ANSWERED
     if (item.isForwarded) flags = flags or Row.FORWARDED
     if (item.hasAttachments) flags = flags or Row.ATTACHMENTS
-    if (appearance.showAccountIndicator) flags = flags or Row.ACCOUNT_INDICATOR
+    if (preferences.showAccountIndicator) flags = flags or Row.ACCOUNT_INDICATOR
     if (item.isMessageEncrypted) flags = flags or Row.ENCRYPTED
     if (colors.surfaceVariant == colors.surfaceContainerHigh) flags = flags or Row.SELECTION_COLORS_COLLIDE
-    val plan = projection?.project(flags, item.threadCount, appearance.previewLines) ?: Row.UNAVAILABLE
+    val plan = projection?.project(flags, item.threadCount, preferences.excerptLines) ?: Row.UNAVAILABLE
     val avatar = when {
-        !plan.has(Row.AVATAR_ACTION, appearance.showContactPicture) -> null
+        !plan.has(Row.AVATAR_ACTION, preferences.showMessageAvatar) -> null
         item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
-    val state = item.toMessageItemUi(context, formattedReceivedAt, appearance, flags, avatar, plan)
-    val accountColor = if (plan.has(Row.ACCOUNT, appearance.showAccountIndicator)) item.account.profile.color else null
+    val state = item.toMessageItemUi(context, formattedReceivedAt, preferences, flags, avatar, plan)
+    val accountColor = if (plan.has(Row.ACCOUNT, preferences.showAccountIndicator)) item.account.profile.color else null
     return recycledView?.apply {
         bindProjected(state, preferences, accountColor, colors, plan)
     } ?: NativeMessageItemView(
@@ -87,7 +83,7 @@ internal fun MessageItemContent(
 private fun MessageListItem.toMessageItemUi(
     context: Context,
     formattedReceivedAt: String,
-    appearance: MessageListAppearance,
+    preferences: MessageListPreferences,
     flags: Int,
     avatar: Avatar?,
     plan: Long,
@@ -100,32 +96,10 @@ private fun MessageListItem.toMessageItemUi(
     ),
     subject = when {
         plan.has(Row.NO_SUBJECT, subject.isNullOrEmpty()) -> context.getString(R.string.general_no_subject)
-        plan.has(Row.STRIP_SUBJECT, appearance.showingThreadedList && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
+        plan.has(Row.STRIP_SUBJECT, preferences.groupConversations && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
         else -> subject.orEmpty()
     },
     excerpt = if (plan.has(Row.ENCRYPTED_PREVIEW, isMessageEncrypted)) context.getString(R.string.preview_encrypted) else previewText,
     formattedReceivedAt = formattedReceivedAt,
-    threadCount = if (appearance.showingThreadedList) threadCount else 0,
+    threadCount = if (preferences.groupConversations) threadCount else 0,
 )
-
-internal fun MessageListAppearance.rowPreferences(previous: MessageListPreferences? = null): MessageListPreferences {
-    val sender = fontSizes.messageListSender.messageListSizeSp()
-    val subject = fontSizes.messageListSubject.messageListSizeSp()
-    val preview = fontSizes.messageListPreview.messageListSizeSp()
-    val date = fontSizes.messageListDate.messageListSizeSp()
-    if (previous != null && previous.groupConversations == showingThreadedList &&
-        previous.showMessageAvatar == showContactPicture &&
-        previous.senderAboveSubject == senderAboveSubject && previous.excerptLines == previewLines &&
-        previous.dateTimeFormat == dateTimeFormat && previous.typography.senderSizeSp == sender &&
-        previous.typography.subjectSizeSp == subject && previous.typography.previewSizeSp == preview &&
-        previous.typography.dateSizeSp == date) return previous
-    return MessageListPreferences(
-        groupConversations = showingThreadedList,
-        showMessageAvatar = showContactPicture, senderAboveSubject = senderAboveSubject,
-        excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
-        typography = MessageListTypography(senderSizeSp = sender, subjectSizeSp = subject,
-            previewSizeSp = preview, dateSizeSp = date),
-    )
-}
-
-private fun Int.messageListSizeSp(): Float? = takeIf { it != FontSizes.FONT_DEFAULT && it > 0 }?.toFloat()

@@ -12,7 +12,7 @@ import android.widget.FrameLayout
 import androidx.recyclerview.widget.RecyclerView.ViewHolder
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.legacy.contacts.ContactPictureLoader
-import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.sameActionIdentity
 
@@ -24,7 +24,7 @@ class NativeMessageViewHolder(
     private val onLongClick: (MessageListItem) -> Unit,
     private val onAvatarClick: (MessageListItem) -> Unit,
     private val onFavouriteClick: (MessageListItem, Boolean) -> Unit,
-    private val appearance: () -> MessageListAppearance,
+    private val appearance: () -> MessageListPreferences,
     private val contactsPictureLoader: ContactPictureLoader,
     private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     private val groupingGeneration: () -> Long = { 0L },
@@ -68,7 +68,7 @@ class NativeMessageViewHolder(
         val generation = groupingGeneration()
         val settings = appearance()
         val identityChanged = boundGeneration != generation || previous == null || previous.uniqueId != item.uniqueId ||
-            !previous.sameActionIdentity(item, settings.showingThreadedList)
+            !previous.sameActionIdentity(item, settings.groupConversations)
         if (identityChanged) {
             retirePress()
             boundItem = null
@@ -82,7 +82,7 @@ class NativeMessageViewHolder(
             context = container.context, item = item, isActive = isActive, isSelected = isSelected,
             formattedReceivedAt = formattedReceivedAt, contactsPictureLoader = contactsPictureLoader,
             onClick = click, onLongClick = longClick, onAvatarClick = avatarClick,
-            onFavouriteClick = favouriteClick, appearance = settings, recycledView = retained,
+            onFavouriteClick = favouriteClick, preferences = settings, recycledView = retained,
             resolveColors = resolveColors, projection = rowProjection,
         )
         row = updated
@@ -128,7 +128,7 @@ class NativeMessageViewHolder(
             onLongClick: (MessageListItem) -> Unit,
             onFavouriteClick: (MessageListItem, Boolean) -> Unit,
             onAvatarClick: (MessageListItem) -> Unit,
-            appearance: () -> MessageListAppearance,
+            appearance: () -> MessageListPreferences,
             resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
             groupingGeneration: () -> Long = { 0L },
             onRowDown: (MessageListItem) -> (() -> Unit)? = { null },

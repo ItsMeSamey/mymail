@@ -50,7 +50,7 @@ import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.AppLanguageManager
 import app.smallthings.email.legacy.ui.messagelist.MessageListAdapter
-import app.smallthings.email.legacy.ui.messagelist.MessageListAppearance
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.MessageListItemMapper
@@ -322,9 +322,9 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             ReflectionHelpers.setField(fragment, "fragmentListener", route)
             ReflectionHelpers.setField(fragment, "isActive", true)
             ReflectionHelpers.setField(fragment, "lastMessageClick", -1_000L)
-            val appearance = MessageListAppearance(
-                previewLines = 0, senderAboveSubject = false, showContactPicture = false,
-                showingThreadedList = false, showAccountIndicator = false,
+            val appearance = MessageListPreferences(
+                excerptLines = 0, senderAboveSubject = false, showMessageAvatar = false,
+                groupConversations = false, showAccountIndicator = false,
                 dateTimeFormat = MessageListDateTimeFormat.Contextual,
             )
             val adapter = MessageListAdapter(LayoutInflater.from(window), fragment, { appearance },

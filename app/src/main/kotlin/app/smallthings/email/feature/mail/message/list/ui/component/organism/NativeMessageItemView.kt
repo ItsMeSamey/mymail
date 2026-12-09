@@ -64,7 +64,6 @@ class NativeMessageItemView internal constructor(
     initialPlan: Long,
     private val projection: Row?,
 ) : FrameLayout(context) {
-    internal val boundPreferences: MessageListPreferences get() = preferences
     private var plan = initialPlan
     private var colors = initialColors
 

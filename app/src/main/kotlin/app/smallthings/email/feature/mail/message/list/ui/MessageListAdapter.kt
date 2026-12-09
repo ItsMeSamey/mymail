@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import android.content.Context
 import android.view.LayoutInflater
 import android.view.View.OnClickListener
@@ -37,7 +38,7 @@ private const val TYPE_IN_APP_NOTIFICATION_BANNER_INLINE_LIST = 2
 class MessageListAdapter internal constructor(
     private val layoutInflater: LayoutInflater,
     private val listItemListener: MessageListItemActionListener,
-    private val appearance: () -> MessageListAppearance,
+    private val appearance: () -> MessageListPreferences,
     private val contactsPictureLoader: ContactPictureLoader,
     private val formatDate: (Long) -> String,
 ) : RecyclerView.Adapter<ViewHolder>() {
@@ -87,7 +88,7 @@ class MessageListAdapter internal constructor(
     internal suspend fun submitMessages(
         next: List<MessageListViewItem>,
         dispatcher: CoroutineDispatcher = mailboxDiffDispatcher,
-        threaded: Boolean = appearance().showingThreadedList,
+        threaded: Boolean = appearance().groupConversations,
         hasUnsyncedFolders: Boolean = false,
     ): Boolean {
         val ticket = ++submission

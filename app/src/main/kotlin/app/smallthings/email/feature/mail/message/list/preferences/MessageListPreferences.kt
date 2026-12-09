@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mail.message.list.preferences
 
+import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 
 /**
@@ -21,12 +22,23 @@ data class MessageListPreferences(
     val excerptLines: Int,
     val dateTimeFormat: MessageListDateTimeFormat,
     val typography: MessageListTypography = MessageListTypography(),
+    val showAccountIndicator: Boolean = false,
 )
 
-/** Optional configured font sizes; null preserves the familiar row defaults. */
+/** Snapshot the actual stored values; default and nonpositive sizes retain the row's theme. */
 data class MessageListTypography(
-    val senderSizeSp: Float? = null,
-    val subjectSizeSp: Float? = null,
-    val previewSizeSp: Float? = null,
-    val dateSizeSp: Float? = null,
-)
+    private val sender: Int = FontSizes.FONT_DEFAULT,
+    private val subject: Int = FontSizes.FONT_DEFAULT,
+    private val preview: Int = FontSizes.FONT_DEFAULT,
+    private val date: Int = FontSizes.FONT_DEFAULT,
+) {
+    internal constructor(fonts: FontSizes) : this(fonts.messageListSender, fonts.messageListSubject,
+        fonts.messageListPreview, fonts.messageListDate)
+
+    val senderSizeSp = sender.sizeSp()
+    val subjectSizeSp = subject.sizeSp()
+    val previewSizeSp = preview.sizeSp()
+    val dateSizeSp = date.sizeSp()
+
+    private fun Int.sizeSp(): Float? = if (this > 0) toFloat() else null
+}

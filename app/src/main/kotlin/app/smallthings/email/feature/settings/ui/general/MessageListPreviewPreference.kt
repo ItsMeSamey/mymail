@@ -24,7 +24,6 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListRowSettings
 import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
-import app.smallthings.email.legacy.ui.messagelist.item.rowPreferences
 import org.smallthingz.ui.NativeInboxRow as Row
 import kotlin.math.roundToInt
 import java.util.Calendar
@@ -54,9 +53,8 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
 
     internal fun update(display: DisplaySettings, fonts: FontSizes) {
         val grouped = display.inboxSettings.isThreadedViewEnabled
-        val appearance = MessageListRowSettings(fonts, showAccountIndicator = false).apply { update(display) }
+        val options = MessageListRowSettings(fonts, showAccountIndicator = false).apply { update(display) }
             .forGrouping(grouped)
-        val options = appearance.rowPreferences()
         val names = display.visualSettings.messageListSettings
         val sender = MessageHelper.toFriendly(address, names.isShowCorrespondentNames, contactRepository = null)
         val color = ContactLetterBitmapCreator(letters, context).calcUnknownContactColor(address)

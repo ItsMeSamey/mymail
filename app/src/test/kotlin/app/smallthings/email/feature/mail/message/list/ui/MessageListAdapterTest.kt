@@ -45,6 +45,7 @@ import org.mockito.kotlin.eq
 import org.mockito.kotlin.isNull as isNullArgument
 import org.mockito.kotlin.times
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
+import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
@@ -511,14 +512,19 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(settings.dateTimeFormat).isEqualTo(MessageListDateTimeFormat.ISO)
         for (grouped in listOf(false, true)) {
             val current = settings.forGrouping(grouped)
-            assertThat(current.previewLines).isEqualTo(0)
+            assertThat(current.excerptLines).isEqualTo(0)
             assertThat(current.dateTimeFormat).isEqualTo(settings.dateTimeFormat)
             assertTrue(current.showAccountIndicator)
-            assertThat(current.showingThreadedList).isEqualTo(grouped)
+            assertThat(current.groupConversations).isEqualTo(grouped)
         }
+        val published = settings.forGrouping(false)
         fonts.messageListSender = LARGE
+        // A late rebind sees the mutation; it doesn't swallow the pending refresh for detached holders.
+        assertThat(settings.forGrouping(true).typography.senderSizeSp).isEqualTo(LARGE.toFloat())
+        assertThat(published.typography.senderSizeSp).isNull()
         assertTrue(settings.update(imported))
-        assertThat(settings.forGrouping(false).fontSizes.messageListSender).isEqualTo(LARGE)
+        assertThat(settings.forGrouping(false).typography.senderSizeSp).isEqualTo(LARGE.toFloat())
+        assertSame(settings.forGrouping(false).typography, settings.forGrouping(true).typography)
         assertFalse(settings.update(imported))
     }
 
@@ -1381,7 +1387,11 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     fun mutableFontsRebind_shouldRestoreDefaultAfterCustomSize() {
         val fonts = createFontSizes()
-        val adapter = createAdapter(fontSizes = fonts)
+        val display = DisplaySettings()
+        val settings = MessageListRowSettings(fonts, showAccountIndicator = false)
+        assertTrue(settings.update(display))
+        val adapter = MessageListAdapter(LayoutInflater.from(context), listItemListener,
+            { settings.forGrouping(false) }, contactsPictureLoader) { "12:34" }
         val item = createMessageListItem()
         val root = adapter.createAndBindView(item) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
@@ -1391,10 +1401,14 @@ class MessageListAdapterTest : RobolectricTest() {
         holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
         assertThat(title.textSize).isEqualTo(22f)
+        assertTrue(settings.update(display))
+        adapter.onViewRecycled(holder)
         fonts.messageListSubject = FONT_DEFAULT
         holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
         root.measureRow(320, View.LAYOUT_DIRECTION_RTL)
 
+        assertTrue(settings.update(display))
+        assertFalse(settings.update(display))
         assertThat(root.firstLineView === title).isTrue()
         assertThat(title.textSize).isEqualTo(FIRST_LINE_DEFAULT_FONT_SIZE)
     }
@@ -2189,14 +2203,10 @@ class MessageListAdapterTest : RobolectricTest() {
         dateTimeFormat: MessageListDateTimeFormat = DATE_TIME_FORMAT,
         formatDate: (Long) -> String = { "12:34" },
     ): MessageListAdapter {
-        val appearance = MessageListAppearance(
-            fontSizes,
-            previewLines,
-            senderAboveSubject,
-            showContactPicture,
-            showingThreadedList,
-            showAccountIndicator,
-            dateTimeFormat = dateTimeFormat,
+        val appearance = MessageListPreferences(
+            groupConversations = showingThreadedList, showMessageAvatar = showContactPicture,
+            senderAboveSubject = senderAboveSubject, excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
+            showAccountIndicator = showAccountIndicator, typography = MessageListTypography(fontSizes),
         )
 
         @OptIn(ExperimentalTime::class)
