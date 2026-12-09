@@ -1135,13 +1135,18 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
-    fun nativeStarClick_shouldToggleBoundItemFlag() {
+    fun nativeStarClick_shouldPublishDesiredStateForCurrentBoundItem() {
         val item = createMessageListItem(uniqueId = 17L)
         val view = createAdapter().createAndBindView(item)
 
-        view.starView.performClick()
+        val star = view.starView
+        star.performClick()
+        verify(listItemListener).onSetMessageStarred(item, true)
 
-        verify(listItemListener).onToggleMessageFlag(item)
+        val starred = item.copy(isStarred = true)
+        (view.tag as NativeMessageViewHolder).bind(starred, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
+        star.performClick()
+        verify(listItemListener).onSetMessageStarred(starred, false)
     }
 
     @Test
@@ -1341,7 +1346,7 @@ class MessageListAdapterTest : RobolectricTest() {
     fun identityRebind_shouldUseCurrentMessageForEveryAction() {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")
-        val second = first.copy(uniqueId = 2, messageUid = "second", subject = "Second")
+        val second = first.copy(uniqueId = 2, messageUid = "second", subject = "Second", isStarred = true)
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
 
@@ -1352,7 +1357,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
         verify(listItemListener).onMessageClicked(second)
         verify(listItemListener).onToggleMessageSelection(second)
-        verify(listItemListener).onToggleMessageFlag(second)
+        verify(listItemListener).onSetMessageStarred(second, false)
         assertThat(holder.uniqueId).isEqualTo(2L)
         assertThat(root.firstLineView.text.toString()).isEqualTo("Second")
     }
@@ -1449,7 +1454,7 @@ class MessageListAdapterTest : RobolectricTest() {
                 looper.idleFor(1, TimeUnit.MILLISECONDS)
             }
             verify(listItemListener).onToggleMessageSelection(item)
-            verify(listItemListener).onToggleMessageFlag(item)
+            verify(listItemListener).onSetMessageStarred(item, true)
             verify(listItemListener, never()).onMessageRowDown(item)
             verify(listItemListener, never()).onMessageClicked(item)
         }

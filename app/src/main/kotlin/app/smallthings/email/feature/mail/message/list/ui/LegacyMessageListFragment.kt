@@ -1641,8 +1641,8 @@ open class LegacyMessageListFragment :
         toggleMessageSelect(item)
     }
 
-    override fun onToggleMessageFlag(item: MessageListItem) {
-        setFlag(item, Flag.FLAGGED, !item.isStarred)
+    override fun onSetMessageStarred(item: MessageListItem, starred: Boolean) {
+        setFlag(item, Flag.FLAGGED, starred)
     }
 
     private fun setFlag(messageListItem: MessageListItem, flag: Flag, newState: Boolean) {

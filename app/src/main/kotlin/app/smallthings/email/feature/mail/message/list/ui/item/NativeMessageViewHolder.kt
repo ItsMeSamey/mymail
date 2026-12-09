@@ -23,7 +23,7 @@ class NativeMessageViewHolder(
     private val onClick: (MessageListItem) -> Unit,
     private val onLongClick: (MessageListItem) -> Unit,
     private val onAvatarClick: (MessageListItem) -> Unit,
-    private val onFavouriteClick: (MessageListItem) -> Unit,
+    private val onFavouriteClick: (MessageListItem, Boolean) -> Unit,
     private val appearance: () -> MessageListAppearance,
     private val contactsPictureLoader: ContactPictureLoader,
     private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
@@ -59,7 +59,9 @@ class NativeMessageViewHolder(
     }
     private val longClick = { retirePress(); actionableItem?.let(onLongClick); Unit }
     private val avatarClick = { actionableItem?.let(onAvatarClick); Unit }
-    private val favouriteClick: (Boolean) -> Unit = { actionableItem?.let(onFavouriteClick); Unit }
+    private val favouriteClick: (Boolean) -> Unit = { starred ->
+        actionableItem?.let { onFavouriteClick(it, starred) }
+    }
 
     fun bind(item: MessageListItem, isActive: Boolean, isSelected: Boolean, formattedReceivedAt: String) {
         val previous = boundItem
@@ -124,7 +126,7 @@ class NativeMessageViewHolder(
             contactsPictureLoader: ContactPictureLoader,
             onClick: (MessageListItem) -> Unit,
             onLongClick: (MessageListItem) -> Unit,
-            onFavouriteClick: (MessageListItem) -> Unit,
+            onFavouriteClick: (MessageListItem, Boolean) -> Unit,
             onAvatarClick: (MessageListItem) -> Unit,
             appearance: () -> MessageListAppearance,
             resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },

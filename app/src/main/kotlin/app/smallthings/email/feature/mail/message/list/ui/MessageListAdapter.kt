@@ -303,7 +303,7 @@ class MessageListAdapter internal constructor(
             contactsPictureLoader = contactsPictureLoader,
             onClick = { listItemListener.onMessageClicked(it) },
             onLongClick = { listItemListener.onToggleMessageSelection(it) },
-            onFavouriteClick = { listItemListener.onToggleMessageFlag(it) },
+            onFavouriteClick = listItemListener::onSetMessageStarred,
             onAvatarClick = { listItemListener.onToggleMessageSelection(it) },
             appearance = appearance,
             resolveColors = ::colorsFor,
@@ -450,7 +450,7 @@ interface MessageListItemActionListener {
     fun onMessageRowUp(cancelPress: () -> Unit) = Unit
     fun onMessageClicked(messageListItem: MessageListItem)
     fun onToggleMessageSelection(item: MessageListItem)
-    fun onToggleMessageFlag(item: MessageListItem)
+    fun onSetMessageStarred(item: MessageListItem, starred: Boolean)
     fun onFooterClicked()
     fun filterInAppNotificationEvents(notification: InAppNotification): Boolean
     fun onNotificationActionClicked(action: NotificationAction)
