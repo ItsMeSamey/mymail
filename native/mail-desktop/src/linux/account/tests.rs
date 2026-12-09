@@ -202,6 +202,28 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         assert_eq!(gtk_window_get_focus(root), open);
         assert_ne!(gtk_widget_get_mapped(open), 0);
         let welcome = ToolbarOffer::retain(&s);
+        // Stage exactly as a successful Open response does, but make a real
+        // same-file commit after preference restoration and before publication.
+        let generation = s.app.borrow().reader_generation;
+        let mut staged = s.app.borrow().open_existing_account(&source).unwrap();
+        s.prefs.restore_account(&mut staged);
+        assert_eq!(staged.messages[0].1, "Fixture subject");
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        selected.exec(c"BEGIN; UPDATE messages SET subject='Revised subject' WHERE id=10;
+            UPDATE message_parts SET data=CAST('Revised body.' AS BLOB) WHERE id=20; COMMIT;");
+        let revised = std::fs::read(&source).unwrap();
+        publish_chosen(&s, staged, None);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), crate::store::SOURCE_CHANGED.as_bytes());
+        assert!(s.app.borrow().can_choose_initial_account() && s.app.borrow().messages.is_empty());
+        assert_eq!(s.app.borrow().reader_generation, generation);
+        assert!(s.app.borrow().reader_header_key().is_none());
+        assert!(gtk_list_box_get_row_at_index(s.feed, 0).is_null());
+        assert_eq!(super::super::action_profile(&account), Some(startup.path()));
+        assert_ne!(gtk_widget_get_mapped(open), 0);
+        assert_eq!(gtk_window_get_focus(root), open);
+        welcome.assert_bound(&s, false, false);
+
+        // The real OPEN now stages the committed revision and binds its reader.
         pick(&s, &source, -3, false);
         welcome.assert_bound(&s, true, true);
         assert_eq!(super::super::action_profile(&account).as_deref(), Some(source.as_path()));
@@ -213,10 +235,10 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         assert!(s.app.borrow().message_id.is_none());
         gtk_button_clicked(open); // A directly emitted stale click cannot switch accounts.
         assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
-        assert_eq!(s.app.borrow().messages[0].1, "Fixture subject");
+        assert_eq!(s.app.borrow().messages[0].1, "Revised subject");
         assert!(s.open_row(0));
-        until(|| s.app.borrow().body_text() == "Fixture body.");
-        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        until(|| s.app.borrow().body_text() == "Revised body.");
+        assert_eq!(std::fs::read(&source).unwrap(), revised);
         assert!(!startup.path().exists());
         s.account.close();
         s.async_reader.close();

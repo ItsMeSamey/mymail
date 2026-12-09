@@ -423,20 +423,25 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
         Err(error) => { s.set_notice(&error); return; }
     };
     s.prefs.restore_account(&mut next);
-    let switching = matches!(offer, Offer::Switch(..));
+    let previous = if let Offer::Switch(_, source) = &offer { Some(source) } else { None };
+    publish_chosen(s, next, previous);
+}
+
+unsafe fn publish_chosen(s: &Window, next: crate::App, previous: Option<&crate::store::AccountSwitchSource>) {
     let focus = gtk_window_get_focus(s.account.root);
     let give_focus = focus.is_null() || focus == s.account.open
-        || (switching && (focus == s.account.switch || focus == s.settings));
+        || (previous.is_some() && (focus == s.account.switch || focus == s.settings));
     let result = s.refresh_prepared(|current, _| {
-        match &offer {
-            Offer::Switch(_, source) => {
-                if !current.switch_source_current(source)
-                    || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
-                    return Err(crate::store::SOURCE_CHANGED.to_owned());
-                }
-                s.async_reader.replace_profile(&next.profile)?;
-            }
-            _ => s.async_reader.bind_first_profile(&next.profile)?,
+        // The selected file and its staged page can change while restoring
+        // preferences, even on the first Open. Never bind a stale reader.
+        if previous.is_some_and(|source| !current.switch_source_current(source))
+            || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
+            return Err(crate::store::SOURCE_CHANGED.to_owned());
+        }
+        if previous.is_some() {
+            s.async_reader.replace_profile(&next.profile)?;
+        } else {
+            s.async_reader.bind_first_profile(&next.profile)?;
         }
         *current = next;
         Ok(crate::FeedChange::OtherMailbox)
