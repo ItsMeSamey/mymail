@@ -53,6 +53,22 @@ import org.robolectric.util.ReflectionHelpers
 @SQLiteMode(SQLiteMode.Mode.LEGACY)
 @ConscryptMode(ConscryptMode.Mode.OFF)
 class DetachedMessageActionTest : RobolectricTest() {
+    @Test
+    fun folderResultRequiresBothAPositiveDestinationAndItsDisplayName() {
+        val contract = ChooseFolderResultContract(ChooseFolderActivity.Action.MOVE)
+        val result = Intent()
+        assertNull(contract.parseResult(Activity.RESULT_OK, result))
+        result.putExtra(ChooseFolderActivity.RESULT_SELECTED_FOLDER_ID, Long.MAX_VALUE)
+        assertNull(contract.parseResult(Activity.RESULT_OK, result))
+        result.putExtra(ChooseFolderActivity.RESULT_FOLDER_DISPLAY_NAME, "Local")
+        assertNull(contract.parseResult(Activity.RESULT_CANCELED, result))
+        assertEquals(ChooseFolderResultContract.Result(Long.MAX_VALUE, "Local", null), contract.parseResult(Activity.RESULT_OK, result))
+        for (id in listOf(-1L, 0L)) {
+            result.putExtra(ChooseFolderActivity.RESULT_SELECTED_FOLDER_ID, id)
+            assertNull(contract.parseResult(Activity.RESULT_OK, result))
+        }
+    }
+
     private val accountId = AccountIdFactory.of("00000000-0000-4000-8000-000000009077")
     private val message = MessageReference(accountId, 1L, "test-message")
     private val messages = listOf(message)

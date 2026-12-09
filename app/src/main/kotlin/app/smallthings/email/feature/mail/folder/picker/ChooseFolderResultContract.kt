@@ -24,13 +24,14 @@ class ChooseFolderResultContract(
     }
 
     override fun parseResult(resultCode: Int, intent: Intent?): Result? {
-        return intent.takeIf { resultCode == Activity.RESULT_OK }?.let {
-            Result(
-                folderId = it.getLongExtra(ChooseFolderActivity.RESULT_SELECTED_FOLDER_ID, -1L),
-                folderDisplayName = it.getStringExtra(ChooseFolderActivity.RESULT_FOLDER_DISPLAY_NAME)!!,
-                messageReference = it.getStringExtra(ChooseFolderActivity.RESULT_MESSAGE_REFERENCE),
-            )
-        }
+        if (resultCode != Activity.RESULT_OK || intent == null) return null
+        val id = intent.getLongExtra(ChooseFolderActivity.RESULT_SELECTED_FOLDER_ID, -1L)
+        if (id <= 0L) return null
+        return Result(
+            folderId = id,
+            folderDisplayName = intent.getStringExtra(ChooseFolderActivity.RESULT_FOLDER_DISPLAY_NAME) ?: return null,
+            messageReference = intent.getStringExtra(ChooseFolderActivity.RESULT_MESSAGE_REFERENCE),
+        )
     }
 
     data class Input(

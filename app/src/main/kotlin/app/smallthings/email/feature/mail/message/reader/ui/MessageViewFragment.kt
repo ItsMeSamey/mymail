@@ -185,11 +185,11 @@ class MessageViewFragment :
         }
     private val chooseFolderForCopyLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
         registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.COPY)) { result ->
-            onChooseFolderCopyResult(result)
+            onChosenFolder(result, move = false)
         }
     private val chooseFolderForMoveLauncher: ActivityResultLauncher<ChooseFolderResultContract.Input> =
         registerForActivityResult(ChooseFolderResultContract(ChooseFolderActivity.Action.MOVE)) { result ->
-            onChooseFolderMoveResult(result)
+            onChosenFolder(result, move = true)
         }
 
     private lateinit var messageTopView: MessageTopView
@@ -2378,36 +2378,34 @@ class MessageViewFragment :
         Toast.makeText(requireContext(), R.string.message_view_status_attachment_not_saved, Toast.LENGTH_LONG).show()
     }
 
-    private fun onChooseFolderMoveResult(result: ChooseFolderResultContract.Result?) {
+    private fun onChosenFolder(result: ChooseFolderResultContract.Result?, move: Boolean) {
         if (result == null) return
-
-        val destinationFolderId = result.folderId
-        val messageReferenceString = result.messageReference
-        val messageReference = MessageReference.parse(messageReferenceString)
-        if (this.messageReference != messageReference) return
-
-        setLastSelectedFolderId(destinationFolderId)
-
-        fragmentListener.performNavigationAfterMessageRemoval()
-
-        moveMessage(messageReference, destinationFolderId)
-    }
-
-    private fun onChooseFolderCopyResult(result: ChooseFolderResultContract.Result?) {
-        if (result == null) return
-
-        val destinationFolderId = result.folderId
-        val messageReferenceString = result.messageReference
-        val messageReference = MessageReference.parse(messageReferenceString)
-        if (this.messageReference != messageReference) return
-
-        setLastSelectedFolderId(destinationFolderId)
-
-        copyMessage(messageReference, destinationFolderId)
-    }
-
-    private fun setLastSelectedFolderId(folderId: Long) {
-        lastSelectedFolderStore.set(account.id, folderId)
+        val reference = messageReference
+        if (result.messageReference != reference.toIdentityString()) return
+        val pager = parentFragment as? MessageViewContainerFragment ?: return
+        if (!isActive || !pager.isActive || pager.messageReference != reference) return
+        // A returned choice isn't a new menu grant. Recheck the mounted reader's Rust
+        // action mask if loaded, and the message capability even after recreation.
+        val bound = message
+        if (bound != null) {
+            if (bound.makeMessageReference() != reference || bound.isSet(Flag.DELETED)) return
+            val actions = currentRefileActions()
+            if (!(if (move) actions.canMove else actions.canCopy)) return
+        } else {
+            // The activity result can precede the restored body loader.
+            if (pager.currentReaderRow(reference)?.isInOutbox == true) return
+            val accountCapable = if (move) messagingController.isMoveCapable(reference.accountId)
+                else messagingController.isCopyCapable(reference.accountId)
+            if (!accountCapable) return
+        }
+        val capable = if (move) messagingController.isMoveCapable(reference) else messagingController.isCopyCapable(reference)
+        if (!capable) return
+        lastSelectedFolderStore.set(reference.accountId, result.folderId)
+        if (move) {
+            refileMessage(result.folderId, reference)
+        } else {
+            messagingController.copyMessage(reference.accountId, reference.folderId, reference, result.folderId)
+        }
     }
 
     @OptIn(ExperimentalTime::class)
@@ -2478,14 +2476,6 @@ class MessageViewFragment :
         messageTopView.setHeaders(message, account, true)
 
         invalidateMenu()
-    }
-
-    private fun moveMessage(reference: MessageReference, folderId: Long) {
-        messagingController.moveMessage(account.id, messageReference.folderId, reference, folderId)
-    }
-
-    private fun copyMessage(reference: MessageReference, folderId: Long) {
-        messagingController.copyMessage(account.id, messageReference.folderId, reference, folderId)
     }
 
     private fun showDialog(dialogId: Int) {
