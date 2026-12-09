@@ -26,7 +26,7 @@ pub(crate) enum StockLabel {
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
-    Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount,
+    Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction,
 }
 
 impl StockLabel {
@@ -179,6 +179,7 @@ pub(crate) fn append_preference(ids: &mut Vec<String>, locale: &str) {
         "en-GB" => Some("en"),
         "pt-BR" | "pt-PT" => Some("pt"),
         "ta-IN" => Some("ta"),
+        "nb-NO" => Some("nb"),
         _ => None,
     };
     if !ids.contains(&id) {
@@ -221,6 +222,7 @@ fn preferred_id(locale: &str) -> Option<String> {
         "pt" if region == "BR" => "pt-BR",
         "pt" => "pt-PT",
         "ta" => "ta-IN",
+        "nb" if region == "NO" => "nb-NO",
         "en" if region == "GB" => "en-GB",
         _ => return Some(lang),
     };
@@ -230,6 +232,20 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn app_captions_fill_individual_missing_slots() {
+        use super::StockLabel::{CopyAction, ReplyHeader, QuoteHeader};
+        assert_eq!(CopyAction.label(&["ast", "fr"]), "Copiar");
+        assert_eq!(ReplyHeader.label(&["ast", "bs"]), "%a je napisao:");
+        assert_eq!(super::reader_to(&["bs"], "Lou"), "za Lou");
+        let mut ids = Vec::new();
+        for locale in ["nb_NO.UTF-8", "fr"] { append_preference(&mut ids, locale); }
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        assert_eq!(ids, ["nb-NO", "nb", "fr"]);
+        assert_eq!(QuoteHeader.label(&ids), "Toptekst (som Outlook)");
+        assert_eq!(CopyAction.label(&ids), "Kopier");
+    }
 
     #[test]
     fn compact_reader_uses_the_localized_template_without_reformatting_names() {
@@ -324,7 +340,7 @@ mod tests {
     fn auto_select_folder_and_none_fall_back_per_key() {
         use super::StockLabel::{AutoSelectFolder, NoFolderSelected};
         let labels = |ids: &[&str]| [AutoSelectFolder, NoFolderSelected].map(|key| key.label(ids));
-        assert_eq!(labels(&["ar", "fr"]), ["Choix automatique du dossier", "بدون"]);
+        assert_eq!(labels(&["ar", "fr"]), ["تحديد المجلد تلقائيًا", "بدون"]);
         assert_eq!(labels(&["pt", "ta"]), ["Auto-select folder", "None"]);
         assert_eq!(super::StockLabel::FolderNotFound.label(&["pt", "ar"]), "المجلد غير موجود");
         assert_eq!(super::StockLabel::FolderNotFound.label(&[]), "Folder not found");

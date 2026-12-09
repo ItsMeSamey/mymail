@@ -1,9 +1,9 @@
-//! Project stock Mail captions from the same Mail component checkout Cargo selected for the UI.
+//! Project the selected Mail SDK and residual app resources into one stock caption table.
 use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 // Order is shared with catalog::StockLabel.
-const KEYS: [&str; 69] = [
+const KEYS: [&str; 70] = [
     "action_copy_email_address", "action_copy_name_and_email_address",
     "message_to_label", "unknown_recipient",
     "special_mailbox_name_inbox", "special_mailbox_name_outbox",
@@ -30,7 +30,7 @@ const KEYS: [&str; 69] = [
     "message_compose_quote_header_to", "message_compose_quote_header_cc", "message_compose_quote_header_subject",
     "message_view_recipients_format", "message_view_additional_recipient_prefix", "message_view_to_me_text",
     "forward_action", "compose_title_forward", "compose_source_unavailable", "read_receipt",
-    "home_folder_unread_count", "home_folder_starred_count",
+    "home_folder_unread_count", "home_folder_starred_count", "copy_action",
 ];
 
 fn catalog_directory() -> PathBuf {
@@ -149,6 +149,42 @@ fn reply_template(node: roxmltree::Node<'_, '_>, dated: bool) -> String {
     text
 }
 
+type CaptionRow = [Option<String>; KEYS.len()];
+
+fn read_captions(file: &Path, row: &mut CaptionRow) {
+    let xml = fs::read_to_string(file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    let doc = roxmltree::Document::parse(&xml).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
+    assert!(doc.root_element().has_tag_name("resources"), "Invalid catalog: {}", file.display());
+    for node in doc.root_element().children().filter(|n| n.has_tag_name("string")) {
+        if let Some(i) = KEYS.iter().position(|&key| node.attribute("name") == Some(key)) {
+            let value = match KEYS[i] {
+                "message_compose_reply_header_fmt" => reply_template(node, false),
+                "message_compose_reply_header_fmt_with_date" => reply_template(node, true),
+                "message_view_recipients_format" => recipient_template(node),
+                "home_folder_unread_count" | "home_folder_starred_count" => count_template(node),
+                _ => label(node),
+            };
+            assert!(row[i].replace(value).is_none(), "Duplicate caption in {}", file.display());
+        }
+    }
+}
+
+fn app_locale(directory: &str) -> Option<String> {
+    if directory == "values" { return Some("en".into()); }
+    let mut parts = directory.strip_prefix("values-")?.split('-');
+    let lang = parts.next()?;
+    if !(2..=3).contains(&lang.len()) || !lang.bytes().all(|b| b.is_ascii_lowercase()) { return None; }
+    match parts.next() {
+        None => Some(lang.to_owned()),
+        Some(region) if parts.next().is_none() => {
+            let region = region.strip_prefix('r')?;
+            (region.len() == 2 && region.bytes().all(|b| b.is_ascii_uppercase()))
+                .then(|| format!("{lang}-{region}"))
+        }
+        _ => None,
+    }
+}
+
 pub fn generate(out: &Path) {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=stock_labels.rs");
@@ -159,22 +195,8 @@ pub fn generate(out: &Path) {
         let entry = entry.unwrap();
         if !fs::metadata(entry.path()).unwrap().is_dir() { continue; }
         let file = entry.path().join("strings.xml");
-        let xml = fs::read_to_string(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        let doc = roxmltree::Document::parse(&xml).unwrap_or_else(|e| panic!("{}: {e}", file.display()));
-        assert!(doc.root_element().has_tag_name("resources"), "Invalid catalog: {}", file.display());
-        let mut row: [Option<String>; KEYS.len()] = std::array::from_fn(|_| None);
-        for node in doc.root_element().children().filter(|n| n.has_tag_name("string")) {
-            if let Some(i) = KEYS.iter().position(|&key| node.attribute("name") == Some(key)) {
-                let value = match KEYS[i] {
-                    "message_compose_reply_header_fmt" => reply_template(node, false),
-                    "message_compose_reply_header_fmt_with_date" => reply_template(node, true),
-                    "message_view_recipients_format" => recipient_template(node),
-                    "home_folder_unread_count" | "home_folder_starred_count" => count_template(node),
-                    _ => label(node),
-                };
-                assert!(row[i].replace(value).is_none(), "Duplicate caption in {}", file.display());
-            }
-        }
+        let mut row = std::array::from_fn(|_| None);
+        read_captions(&file, &mut row);
         if row.iter().any(Option::is_some) {
             rows.insert(entry.file_name().into_string().expect("Catalog language ID"), row);
         }
@@ -182,6 +204,28 @@ pub fn generate(out: &Path) {
     let english = rows.get("en").expect("English Mail catalog").each_ref()
         .map(|label| label.as_deref().expect("English Mail caption"));
     let mut rust = format!("pub(super) const DEFAULT: [&str; {}] = {english:?};\n", KEYS.len());
+    let resources = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../app/src/main/res");
+    println!("cargo:rerun-if-changed={}", resources.display());
+    for entry in fs::read_dir(resources).expect("Read Mail app resources") {
+        let entry = entry.unwrap();
+        let Some(id) = app_locale(&entry.file_name().to_string_lossy()) else { continue };
+        let mut app = std::array::from_fn(|_| None);
+        for file in fs::read_dir(entry.path()).unwrap() {
+            let file = file.unwrap().path();
+            if file.extension().is_some_and(|ext| ext == "xml") { read_captions(&file, &mut app); }
+        }
+        if !app.iter().any(Option::is_some) { continue; }
+        let row = rows.entry(id).or_insert_with(|| std::array::from_fn(|_| None));
+        for (i, value) in app.into_iter().enumerate() {
+            if let Some(value) = value {
+                if let Some(shared) = &row[i] {
+                    assert_eq!(shared, &value, "Conflicting caption {} in {}", KEYS[i], entry.path().display());
+                } else {
+                    row[i] = Some(value);
+                }
+            }
+        }
+    }
     rust.push_str("pub(super) fn lookup(id: &str, slot: usize) -> Option<&'static str> { match id {\n");
     for (id, row) in rows {
         write!(rust, "{id:?}").unwrap();
