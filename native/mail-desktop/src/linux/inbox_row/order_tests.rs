@@ -888,3 +888,110 @@ fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
         assert_eq!(std::fs::read(&path).unwrap(), changed_source);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn arrivals_follow_top_or_keep_the_visible_message_and_one_pixel_offset() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::arrivals_follow_top_or_keep_the_visible_message_and_one_pixel_offset"), &f) { return; }
+    f.populate();
+    f.exec(c"WITH RECURSIVE a(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM a WHERE n<60)
+        INSERT INTO messages(id,folder_id,subject,date,deleted,empty)
+        SELECT 100+n,1,'Inbox',100000-n,0,0 FROM a UNION ALL SELECT 200+n,2,'Archive',100000-n,0,0 FROM a;");
+    let path = f.path();
+    unsafe {
+        unsafe extern "C" {
+            fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+            fn gtk_window_present(window: Widget);
+            fn gtk_adjustment_get_page_size(adjustment: Widget) -> f64;
+        }
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 580);
+        let mut w = Box::new(Window::new(App::open(&path), root, AsyncReader::new(&path).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        connect(w.feed, c"row-activated", linux::message_chosen as *const (), data);
+        w.present(root);
+        gtk_window_present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        let adj = gtk_list_box_get_adjustment(w.feed);
+        let expect = |id, offset| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+            loop {
+                while g_main_context_iteration(ptr::null_mut(), 0) != 0 {}
+                let y = gtk_adjustment_get_value(adj);
+                let row = gtk_list_box_get_row_at_y(w.feed, y as i32);
+                if !row.is_null() && allocation(row).height > 1 && w.feed_row_id(row) == Some(id)
+                    && y - f64::from(allocation(row).y) == offset { break; }
+                assert!(std::time::Instant::now() < deadline, "expected message {id} at pixel offset {offset}, got {:?} at adjustment {y}", w.feed_row_id(row));
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            assert!(w.app.borrow().message_id.is_none());
+        };
+        // A retained keyboard selection away from the viewport is not actual focus.
+        let offscreen = gtk_list_box_get_row_at_index(w.feed, 35);
+        gtk_list_box_select_row(w.feed, offscreen);
+        gtk_widget_grab_focus(w.settings);
+        assert_eq!(gtk_window_get_focus(root), w.settings);
+        gtk_adjustment_set_value(adj, 0.);
+        expect(10, 0.);
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,date,deleted,empty) VALUES(301,1,'First arrival',1800000000,0,0)");
+        w.refresh_loaded();
+        expect(301, 0.);
+        gtk_adjustment_set_value(adj, 1.);
+        expect(301, 1.);
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,date,deleted,empty) VALUES(302,1,'Second arrival',1900000000,0,0)");
+        w.refresh_loaded();
+        expect(301, 1.);
+        // A pending arrival belongs to the original folder. A user scroll in Archive
+        // must survive the Inbox allocation that was queued before the switch.
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,date,deleted,empty) VALUES(303,1,'Third arrival',2000000000,0,0)");
+        w.refresh_loaded();
+        let archive = w.app.borrow().folders.iter().position(|row| row.id == 2).unwrap();
+        w.choose_folder(archive as i32, true);
+        gtk_adjustment_set_value(adj, 5.);
+        expect(201, 5.);
+
+        // Start exactly at the top with an actually focused, fully visible row near
+        // the bottom. Focus acquisition may scroll by itself, so re-establish and
+        // verify the initial viewport after grabbing focus.
+        gtk_adjustment_set_value(adj, 0.);
+        let height = gtk_adjustment_get_page_size(adj);
+        let bottom = gtk_list_box_get_row_at_y(w.feed, height as i32 - 1);
+        assert!(!bottom.is_null() && gtk_list_box_row_get_index(bottom) > 1);
+        let row = gtk_list_box_get_row_at_index(w.feed, gtk_list_box_row_get_index(bottom) - 1);
+        let focused = w.feed_row_id(row).unwrap();
+        gtk_widget_grab_focus(row);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while gtk_widget_has_focus(row) == 0 {
+            assert!(std::time::Instant::now() < deadline, "feed row did not acquire keyboard focus");
+            g_main_context_iteration(ptr::null_mut(), 0);
+        }
+        gtk_adjustment_set_value(adj, 0.);
+        expect(201, 0.);
+        assert_eq!(gtk_window_get_focus(root), row);
+        assert!(allocation(row).y > 0 && f64::from(allocation(row).y + allocation(row).height) <= height);
+        f.exec(c"WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i<50)
+            INSERT INTO messages(id,folder_id,subject,date,deleted,empty)
+            SELECT 400+i,2,'Archive arrival',2100000000+i,0,0 FROM n");
+        w.refresh_loaded();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        loop {
+            while g_main_context_iteration(ptr::null_mut(), 0) != 0 {}
+            let index = w.app.borrow().messages.iter().position(|message| message.0 == focused).unwrap();
+            let row = gtk_list_box_get_row_at_index(w.feed, index as i32);
+            let y = gtk_adjustment_get_value(adj);
+            let a = allocation(row);
+            if gtk_widget_has_focus(row) != 0 && gtk_window_get_focus(root) == row && a.height > 1 && y > 0.
+                && f64::from(a.y) >= y && f64::from(a.y + a.height) <= y + gtk_adjustment_get_page_size(adj) { break; }
+            assert!(std::time::Instant::now() < deadline, "the surviving focused row must remain visible");
+            std::thread::sleep(std::time::Duration::from_millis(2));
+        }
+        assert!(w.app.borrow().message_id.is_none());
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}

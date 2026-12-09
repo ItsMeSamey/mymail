@@ -1928,7 +1928,11 @@ impl View {
         sort_primary: Option<String>, reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, String>) {
         let row_at = |index: isize| usize::try_from(index).ok()
             .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
-        let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
+        let cursor = SendMessageW(self.feed, LB_GETCURSEL, 0, 0);
+        let highlighted = row_at(cursor);
+        let visible_caret = highlighted.is_some() && GetActiveWindow() == self.root && offered(self.feed)
+            && feed_input::focused_row_bounds(self.feed, cursor as usize)
+                .is_some_and(|(row, client)| row.bottom > client.top && row.top < client.bottom);
         let top = SendMessageW(self.feed, LB_GETTOPINDEX, 0, 0);
         // A list already at the top should show arrivals there.
         let anchor = if top > 0 { row_at(top) } else { None };
@@ -2002,13 +2006,22 @@ impl View {
             if self.app.message_id.is_none() { self.refresh_reader(); }
             self.refresh_dates()
         } else {
-            let highlight = change.position(&self.app.messages, highlighted).map(|i| self.app.messages[i].0);
-            let feed = self.refresh_feed(highlight);
+            let highlight = change.position(&self.app.messages, highlighted);
+            let feed = self.refresh_feed(highlight.map(|i| self.app.messages[i].0));
             if feed.is_ok() && change.keeps_folder() {
-                if top == 0 {
-                    SendMessageW(self.feed, LB_SETTOPINDEX, 0, 0);
-                } else if let Some(i) = change.position(&self.app.messages, anchor) {
-                    SendMessageW(self.feed, LB_SETTOPINDEX, i, 0);
+                let anchor = if top == 0 { Some(0) } else { change.position(&self.app.messages, anchor) };
+                if let Some(mut first) = anchor {
+                    // Keep the normal viewport unless it would hide the surviving,
+                    // previously visible keyboard caret. Never scroll for the open reader.
+                    if let Some(i) = highlight.filter(|_| visible_caret && GetActiveWindow() == self.root && offered(self.feed)) {
+                        if let Some((row, client)) = feed_input::focused_row_bounds(self.feed, i) {
+                            let h = (row.bottom - row.top) as usize;
+                            let height = (client.bottom - client.top) as usize;
+                            if i < first { first = i; }
+                            else if i - first >= height.div_ceil(h) { first = i + 1 - (height / h).max(1); }
+                        }
+                    }
+                    SendMessageW(self.feed, LB_SETTOPINDEX, first, 0);
                 }
             }
             feed

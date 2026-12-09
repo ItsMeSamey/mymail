@@ -88,6 +88,7 @@ struct Window {
     folder_counts: folder_descriptions::Counts,
     rail_scroll: Widget,
     feed: Widget,
+    feed_publication: Cell<u64>,
     open_index: Cell<i32>,
     pager: FeedPager,
     reader: Widget,
@@ -234,6 +235,7 @@ impl Window {
                 folder_counts: Default::default(),
                 rail_scroll,
                 feed,
+                feed_publication: Cell::new(0),
                 open_index: Cell::new(-1),
                 pager,
                 reader,
@@ -301,11 +303,34 @@ impl Window {
         self.refresh_using(|a| Ok::<_, std::convert::Infallible>(a.reload_comparing_rows(true))).unwrap()
     }
     unsafe fn refresh_using<E>(&self, reload: impl FnOnce(&mut App) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
-        self.refresh_prepared(|a, _| {
+        let publication = self.feed_publication.get();
+        let viewport = inbox_row::ArrivalAnchor::capture(self.feed, &self.app.borrow().messages);
+        let focus = refresh_focus::RowFocus::capture(self, gtk_widget_get_toplevel(self.feed));
+        let visible_focus = focus.as_ref().and_then(|f| f.visible_feed_id(self.feed));
+        let change = self.refresh_prepared(|a, _| {
             let change = reload(a)?;
             if change == crate::FeedChange::OtherMailbox { self.prefs.restore_account(a); }
             Ok(change)
-        })
+        })?;
+        // A nested GTK publication supersedes both the saved focus and the viewport.
+        let expected = publication.wrapping_add(u64::from(change != crate::FeedChange::Unchanged));
+        if self.feed_publication.get() != expected { return Ok(change); }
+        let target = viewport.filter(|_| change.keeps_folder() && change != crate::FeedChange::Unchanged)
+            .and_then(|anchor| {
+                let app = self.app.borrow();
+                let target = anchor.bind(self.feed, &app.messages)?;
+                let focused = visible_focus.and_then(|id| app.messages.iter().position(|m| m.0 == id));
+                Some((target, focused))
+            });
+        if let Some(focus) = focus {
+            let fallback = if self.app.borrow().profile_missing { self.account.choose() } else { self.account.refresh() };
+            focus.restore(self, fallback, change);
+        }
+        // Giving the keyboard back to a surviving row can itself scroll the
+        // list. Apply the visual anchor last unless it would hide that previously
+        // visible, still-focused message. Never select or activate to scroll.
+        if let Some((target, focused)) = target { target.restore(self.feed, focused); }
+        Ok(change)
     }
     unsafe fn feed_row_id(&self, row: Widget) -> Option<i64> {
         if row.is_null() { return None; }
@@ -460,6 +485,7 @@ impl Window {
         }
     }
     unsafe fn publish_messages(&self, highlight: Option<i64>) {
+        self.feed_publication.set(self.feed_publication.get().wrapping_add(1));
         sort_feedback::cancel(self.status);
         unsafe {
             self.publishing.set(true);

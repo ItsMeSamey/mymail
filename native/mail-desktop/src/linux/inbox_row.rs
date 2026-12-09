@@ -23,13 +23,18 @@ unsafe extern "C" {
     fn gtk_list_box_get_adjustment(list: Widget) -> Widget;
     fn gtk_list_box_get_row_at_y(list: Widget, y: i32) -> Widget;
     fn gtk_adjustment_get_value(adj: Widget) -> f64;
+    fn gtk_adjustment_get_lower(adj: Widget) -> f64;
+    fn gtk_adjustment_get_page_size(adj: Widget) -> f64;
     fn gtk_adjustment_set_value(adj: Widget, value: f64);
     fn gtk_widget_get_allocation(w: Widget, out: *mut Allocation);
+    fn gtk_widget_get_parent(w: Widget) -> Widget;
     fn gtk_container_check_resize(w: Widget);
     fn gtk_label_set_single_line_mode(label: Widget, single: i32);
 }
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn g_object_ref(object: Widget) -> Widget;
+    fn g_object_unref(object: Widget);
     fn g_object_set_data(object: Widget, key: *const c_char, data: Widget);
     fn g_object_get_data(object: Widget, key: *const c_char) -> Widget;
 }
@@ -156,6 +161,16 @@ unsafe fn allocation(row: Widget) -> Allocation {
     gtk_widget_get_allocation(row, a.as_mut_ptr());
     a.assume_init()
 }
+fn intersects(a: &Allocation, top: f64, height: f64) -> bool {
+    height > 0. && f64::from(a.y) < top + height && f64::from(a.y) + f64::from(a.height) > top
+}
+pub(super) unsafe fn row_in_view(feed: Widget, index: usize) -> bool {
+    let row = gtk_list_box_get_row_at_index(feed, index as i32);
+    let adj = gtk_list_box_get_adjustment(feed);
+    let focus = gtk_window_get_focus(gtk_widget_get_toplevel(feed));
+    !row.is_null() && !adj.is_null() && !focus.is_null() && gtk_widget_has_focus(focus) != 0
+        && gtk_widget_get_mapped(row) != 0 && intersects(&allocation(row), gtk_adjustment_get_value(adj), gtk_adjustment_get_page_size(adj))
+}
 impl ScrollAnchor {
     pub(super) unsafe fn capture(feed: Widget) -> Option<Self> {
         if gtk_widget_get_mapped(feed) == 0 { return None; }
@@ -169,13 +184,79 @@ impl ScrollAnchor {
 
     pub(super) unsafe fn restore(self, feed: Widget) {
         if gtk_widget_get_mapped(feed) == 0 { return; }
-        gtk_container_check_resize(gtk_widget_get_toplevel(feed));
-        let row = gtk_list_box_get_row_at_index(feed, self.index);
-        let adj = gtk_list_box_get_adjustment(feed);
-        if row.is_null() || adj.is_null() { return; }
-        let a = allocation(row);
-        gtk_adjustment_set_value(adj, f64::from(a.y) + self.offset.clamp(0., f64::from((a.height - 1).max(0))));
+        if let Some(row) = ViewportRow::bind(feed, self.index, Some(self.offset)) {
+            row.restore(feed, None);
+        }
     }
+}
+
+// The old ordinal is meaningful only on its original page. Retain an ID across
+// a same-folder data refresh, except at the actual scroll origin: arrivals
+// belong at the top there, even if the previous first message survives.
+pub(super) enum ArrivalAnchor { Top, Message(i64, f64) }
+impl ArrivalAnchor {
+    pub(super) unsafe fn capture(feed: Widget, messages: &[MessageRow]) -> Option<Self> {
+        if gtk_widget_get_mapped(feed) == 0 { return None; }
+        let adj = gtk_list_box_get_adjustment(feed);
+        if adj.is_null() { return None; }
+        if gtk_adjustment_get_value(adj) == gtk_adjustment_get_lower(adj) { return Some(Self::Top); }
+        let anchor = ScrollAnchor::capture(feed)?;
+        Some(Self::Message(messages.get(usize::try_from(anchor.index).ok()?)?.0, anchor.offset))
+    }
+
+    pub(super) unsafe fn bind(self, feed: Widget, messages: &[MessageRow]) -> Option<ViewportRow> {
+        let (index, offset) = match self {
+            Self::Top => (0, None),
+            Self::Message(id, offset) => (messages.iter().position(|m| m.0 == id)? as i32, Some(offset)),
+        };
+        ViewportRow::bind(feed, index, offset)
+    }
+}
+
+// Hold this exact mounted successor through native focus/size notifications.
+// A nested rebuild cannot turn its former index into another scroll target.
+pub(super) struct ViewportRow { row: Widget, offset: Option<f64> }
+impl ViewportRow {
+    unsafe fn bind(feed: Widget, index: i32, offset: Option<f64>) -> Option<Self> {
+        let row = gtk_list_box_get_row_at_index(feed, index);
+        (!row.is_null()).then(|| Self { row: g_object_ref(row), offset })
+    }
+
+    pub(super) unsafe fn restore(self, feed: Widget, focused: Option<usize>) {
+        let mounted = || gtk_widget_get_mapped(self.row) != 0 && gtk_widget_get_parent(self.row) == feed;
+        if !mounted() { return; }
+        gtk_container_check_resize(gtk_widget_get_toplevel(feed));
+        if !mounted() { return; }
+        let adj = gtk_list_box_get_adjustment(feed);
+        if adj.is_null() { return; }
+        let mut value = match self.offset {
+            None => gtk_adjustment_get_lower(adj),
+            Some(offset) => {
+                let a = allocation(self.row);
+                if a.y < 0 || a.height <= 0 { return; }
+                f64::from(a.y) + offset.clamp(0., f64::from(a.height - 1))
+            }
+        };
+        if let Some(index) = focused {
+            let row = gtk_list_box_get_row_at_index(feed, index as i32);
+            let focus = gtk_window_get_focus(gtk_widget_get_toplevel(feed));
+            if !row.is_null() && !focus.is_null() && gtk_widget_has_focus(focus) != 0
+                && (focus == row || gtk_widget_is_ancestor(focus, row) != 0) {
+                let a = allocation(row);
+                let page = gtk_adjustment_get_page_size(adj);
+                if page > 0. && !intersects(&a, value, page) {
+                    // Small prepends can leave a focused row in view. Only a
+                    // real conflict moves the viewport enough to reveal it.
+                    let start = f64::from(a.y);
+                    value = if start < value { start } else { start + f64::from(a.height).min(page) - page };
+                }
+            }
+        }
+        gtk_adjustment_set_value(adj, value);
+    }
+}
+impl Drop for ViewportRow {
+    fn drop(&mut self) { unsafe { g_object_unref(self.row); } }
 }
 
 pub(super) unsafe fn reproject(feed: Widget, messages: &[MessageRow], open: Option<i64>, appearance: InboxAppearance) {

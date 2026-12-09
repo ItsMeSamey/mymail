@@ -1219,6 +1219,59 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
         w.await_body("Fixture body.");
         let reader_key = || w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
         assert_eq!((reader_key().folder, reader_key().id), (1, 10));
+        // A focused visible row is the native keyboard target, independently of
+        // reader 10. A whole viewport of arrivals must not scroll it out of sight.
+        let row_rect = |index: usize| {
+            let mut r = Rect::default();
+            assert_ne!(SendMessageW(feed, 0x0198, index, (&mut r as *mut Rect) as isize), -1);
+            r
+        };
+        let mut viewport = Rect::default();
+        assert_ne!(GetClientRect(feed, &mut viewport), 0);
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        SendMessageW(feed, LB_SETTOPINDEX, 0, 0);
+        let before = row_rect(1);
+        assert!(before.top < viewport.bottom && before.bottom > viewport.top);
+        let target = feed_subjects(&w)[1].clone();
+        let burst = (viewport.bottom - viewport.top) / (before.bottom - before.top) + 3;
+        f.exec(&std::ffi::CString::new(format!("WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL
+            SELECT x+1 FROM n WHERE x<{burst}) INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            SELECT 2000+x,1,'Earlier arrival '||x,0,0,1710000000+x FROM n")).unwrap());
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        let moved = SendMessageW(feed, LB_GETCURSEL, 0, 0);
+        assert_eq!(moved, 1 + burst as isize);
+        assert_eq!(feed_subjects(&w)[moved as usize], target);
+        assert!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0) > 0);
+        let after = row_rect(moved as usize);
+        assert!(after.top < viewport.bottom && after.bottom > viewport.top);
+        assert_eq!(GetFocus(), feed);
+        w.await_reader(|| w.slot.view.borrow().as_ref().unwrap().header_key().is_some());
+        assert_eq!((reader_key().folder, reader_key().id), (1, 10));
+
+        // Browse far down the native list, then scroll back to the top without
+        // changing that highlight. Prepending must expose the arrival, not the
+        // former first row or the offscreen cursor restored by LB_SETCURSEL.
+        SetFocus(feed);
+        SendMessageW(feed, LB_SETCURSEL, 40, 0);
+        SendMessageW(feed, LB_SETTOPINDEX, 0, 0);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 40);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 0);
+        assert!(row_rect(40).top >= viewport.bottom);
+        let cursor_subject = feed_subjects(&w)[40].clone();
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+            VALUES(4999,1,'Arrival visible at the top',0,0,1750000000)");
+        SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);
+        let subjects = feed_subjects(&w);
+        let cursor = SendMessageW(feed, LB_GETCURSEL, 0, 0);
+        assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 0);
+        assert_eq!(subjects[0], "Arrival visible at the top");
+        assert_eq!(cursor, 41);
+        assert_eq!(subjects[cursor as usize], cursor_subject);
+        assert_eq!(GetFocus(), feed);
+        w.await_reader(|| w.slot.view.borrow().as_ref().unwrap().header_key().is_some());
+        assert_eq!((reader_key().folder, reader_key().id), (1, 10));
+
         SendMessageW(feed, LB_SETCURSEL, 6, 0); // browsed row differs from the open reader
         SendMessageW(feed, LB_SETTOPINDEX, 3, 0);
         SetFocus(feed);
@@ -1235,7 +1288,7 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
         assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 4);
         w.await_body("Refreshed offline body.");
         assert_eq!((reader_key().folder, reader_key().id), (1, 10));
-        assert_eq!(w.text(SUBJECT), "Fixture subject");
+        assert_eq!(w.text(SENDER), "Fixture subject"); // no From: the title occupies the Details button
         assert_eq!(GetFocus(), feed);
 
         // Browse Archive without committing it. An independent feed update
@@ -1303,7 +1356,7 @@ fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job
         };
         assert_eq!(error.as_deref(), Some("The mailbox source changed. Reopen the intended profile."));
         assert_eq!(reader_key(), original);
-        assert_eq!(w.text(SUBJECT), "Fixture subject");
+        assert_eq!(w.text(SENDER), "Fixture subject"); // no From: the title occupies the Details button
         assert!(w.text(READER).contains("Refreshed offline body."));
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 7);
         assert_eq!(SendMessageW(feed, LB_GETTOPINDEX, 0, 0), 4);

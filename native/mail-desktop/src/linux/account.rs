@@ -526,8 +526,6 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
     let done = &*data.cast::<Done>();
     if done.alive.load(Ordering::Acquire) {
         let s = &*(done.window as *const Window);
-        // Capture before reload: keyboard focus and the open message need not coincide.
-        let focus = super::refresh_focus::RowFocus::capture(s, s.account.root);
         s.account.finish();
         match &done.result {
             Ok(outcome) => {
@@ -537,12 +535,9 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                     s.refresh_dates();
                     s.set_notice("Choose a local Maildir folder before refreshing.");
                 } else {
-                    let change = s.refresh_loaded();
+                    s.refresh_loaded();
                     if !s.app.borrow().maildir_first_scan_pending() {
                         s.account.label_refresh(if more { PaneLabel::ContinueSync } else { PaneLabel::SyncNow });
-                    }
-                    if let Some(focus) = focus {
-                        focus.restore(s, s.account.refresh(), change);
                     }
                     if more {
                         s.set_notice(PaneLabel::MoreAvailable.label(catalogs()));
@@ -553,11 +548,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 if done.first_scan_retry {
                     // The retained registration may have been withdrawn or replaced.
                     // Republish the page, never redispatch this request against it.
-                    let change = s.refresh_loaded();
-                    if let Some(focus) = focus {
-                        let fallback = if s.app.borrow().profile_missing { s.account.choose() } else { s.account.refresh() };
-                        focus.restore(s, fallback, change);
-                    }
+                    s.refresh_loaded();
                 } else if failure.maildir_registered && s.app.borrow().profile_missing {
                     s.refresh_loaded();
                     if s.app.borrow().maildir_first_scan_pending() && gtk_window_get_focus(s.account.root) == s.account.choose() {
@@ -607,14 +598,10 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
                     Ok(crate::ForegroundRefresh::LocalAccount) => {
                         // Read the already presented account. Never turn this
                         // into a request to a path-only worker on failure.
-                        let focus = super::refresh_focus::RowFocus::capture(s, s.account.root);
                         s.account.begin(true);
                         let result = s.refresh_using(|a| a.reload_local_account(true));
                         s.account.finish();
-                        match result {
-                            Ok(change) => if let Some(focus) = focus { focus.restore(s, s.account.refresh(), change); },
-                            Err(error) => s.set_notice(&error),
-                        }
+                        if let Err(error) = result { s.set_notice(&error); }
                         return;
                     }
                     Ok(crate::ForegroundRefresh::Registered) => Request::Sync(s.app.borrow().manual_refresh_target()),

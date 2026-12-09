@@ -57,6 +57,11 @@ enum Origin { Rail(RowCursor), Feed(RowCursor), Back(CompactBack) }
 pub(super) struct RowFocus(Origin);
 
 impl RowFocus {
+    pub(super) unsafe fn visible_feed_id(&self, feed: Widget) -> Option<i64> {
+        let Origin::Feed(row) = &self.0 else { return None };
+        super::inbox_row::row_in_view(feed, row.index).then_some(row.id)
+    }
+
     pub(super) unsafe fn capture(window: &Window, root: Widget) -> Option<Self> {
         let focus = gtk_window_get_focus(root);
         if focus.is_null() { return None; }
@@ -87,6 +92,7 @@ impl RowFocus {
                 // Its live focus never left: don't reselect by index or steal
                 // focus back if a signal handler moved it during publication.
                 Origin::Rail(_) if change.keeps_folder_rows() => return,
+                Origin::Feed(_) if change == crate::FeedChange::Unchanged => return,
                 Origin::Rail(_) if change == crate::FeedChange::OtherMailbox =>
                     (window.folders.rail(), app.folders.iter().position(|r| Some(r.id) == app.folder_id)),
                 Origin::Rail(c) => (window.folders.rail(), c.index_in(app.folders.iter().map(|r| r.id))),
@@ -114,8 +120,15 @@ impl RowFocus {
                 }
                 return;
             }
+            let root = gtk_widget_get_toplevel(list);
+            let belongs = |focus: Widget| !focus.is_null() && (focus == row || gtk_widget_is_ancestor(focus, row) != 0);
+            let now = gtk_window_get_focus(root);
+            if matches!(&self.0, Origin::Feed(_)) && change.keeps_folder()
+                && !now.is_null() && !belongs(now) { return; }
             let active = gtk_list_box_get_selected_row(list);
+            let publication = window.feed_publication.get();
             gtk_widget_grab_focus(row);
+            if window.feed_publication.get() != publication || !belongs(gtk_window_get_focus(root)) { return; }
             // A disappearing reader leaves no active message. Select a keyboard
             // destination without activating/opening it; otherwise retain selection.
             let wanted = if active.is_null() && matches!(&self.0, Origin::Back(_)) { row } else { active };

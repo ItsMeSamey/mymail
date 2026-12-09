@@ -1,5 +1,5 @@
 //! Explicit activation for the native message list and the current folder rail row.
-use super::api::{last_error, GetClientRect, GetWindowLongPtrW, Hwnd, Rect, SendMessageW,
+use super::api::{last_error, GetClientRect, GetFocus, GetWindowLongPtrW, Hwnd, Rect, SendMessageW,
     SetWindowLongPtrW, GWLP_USERDATA, LB_GETCURSEL, WM_KEYDOWN, WM_NCDESTROY};
 use std::sync::atomic::{AtomicIsize, Ordering};
 
@@ -55,6 +55,18 @@ pub(super) unsafe fn bind(list: Hwnd) -> Result<(), String> {
 pub(super) unsafe fn is_current(list: Hwnd, index: usize, generation: isize) -> bool {
     generation != 0 && generation == GetWindowLongPtrW(list, GWLP_USERDATA)
         && usize::try_from(SendMessageW(list, LB_GETCURSEL, 0, 0)) == Ok(index)
+}
+
+// LB_GETCURSEL identifies the keyboard caret in this single-select list, but
+// independent scrollbar browsing can leave that item completely offscreen.
+pub(super) unsafe fn focused_row_bounds(list: Hwnd, index: usize) -> Option<(Rect, Rect)> {
+    if GetFocus() != list || GetWindowLongPtrW(list, GWLP_USERDATA) == 0
+        || usize::try_from(SendMessageW(list, LB_GETCURSEL, 0, 0)).ok() != Some(index) { return None; }
+    let (mut row, mut client) = (Rect::default(), Rect::default());
+    if GetClientRect(list, &mut client) == 0 || client.right <= client.left || client.bottom <= client.top
+        || SendMessageW(list, LB_GETITEMRECT, index, (&mut row as *mut Rect) as isize) < 0
+        || row.bottom <= row.top { return None; }
+    Some((row, client))
 }
 
 unsafe fn selected_at(list: Hwnd, point: Option<isize>) -> Option<usize> {
