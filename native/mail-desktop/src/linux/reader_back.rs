@@ -6,7 +6,7 @@ use std::ptr;
 unsafe extern "C" {
     fn gtk_button_clicked(button: Widget);
     fn gtk_grab_get_current() -> Widget;
-    fn gtk_widget_is_focus(widget: Widget) -> i32;
+    fn gtk_window_is_active(window: Widget) -> i32;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_buffer_get_has_selection(buffer: Widget) -> i32;
     fn gtk_text_view_get_cursor_visible(view: Widget) -> i32;
@@ -126,13 +126,9 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
         _ => match ReaderShortcut::letter(gdk_keyval_to_unicode(key)) { Some(action) => action, None => return 0 },
     };
     if widget == window.feed {
-        let row = gtk_container_get_focus_child(widget);
-        if window.publishing.get() || gtk_widget_get_mapped(widget) == 0 { return 0; }
+        if !focused_feed(window) { return 0; }
         return match shortcut {
             ReaderShortcut::Sort(action) => {
-                // This is a feed command, not a toplevel accelerator. Do not
-                // dispatch from a retained focus child in an inactive window.
-                if !focused_feed(window) { return 0; }
                 let Ok(app) = window.app.try_borrow_mut() else { return 0 };
                 let Some(next) = app.inbox_shortcut_sort(action) else { return 0 };
                 drop(app);
@@ -144,14 +140,14 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
                 }
                 1
             }
-            ReaderShortcut::Compose => i32::from((gtk_widget_is_focus(widget) != 0
-                || (!row.is_null() && gtk_widget_is_focus(row) != 0)) && window.drafts.compose_from_shortcut()),
+            ReaderShortcut::Compose => i32::from(window.drafts.compose_from_shortcut()),
             _ => 0,
         };
     }
     let wide_body = widget == window.reader && window.viewport.get().is_some_and(|v| v.uses_split());
     let compact = window.single.get() == SinglePane::Reader && gtk_widget_get_mapped(window.back) != 0;
-    if window.publishing.get() || gtk_widget_is_focus(widget) == 0 || gtk_widget_get_mapped(widget) == 0
+    if window.publishing.get() || gtk_widget_has_focus(widget) == 0 || gtk_widget_get_mapped(widget) == 0
+        || gtk_widget_is_sensitive(widget) == 0
         || !(wide_body || compact)
         || (arrow && widget == window.reader && gtk_text_view_get_cursor_visible(widget) != 0)
         || gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(window.reader)) != 0
@@ -189,7 +185,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
 }
 
 unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i32 {
-    if plain_key(event) != Some(0xff1b) { return 0; }
+    if plain_key(event) != Some(0xff1b) || gtk_window_is_active(root) == 0 { return 0; }
     let window = &*data.cast::<Window>();
     if window.viewport.get().is_some_and(|v| v.uses_split()) {
         let focus = gtk_window_get_focus(root);
@@ -250,6 +246,26 @@ pub(super) fn private_child(name: &str, fixture: &crate::tests::Fixture) -> bool
     false
 }
 
+// On headless X11 a mapped window may remember a focus child without ever
+// receiving keyboard focus. Exercise shortcuts only after a real focus change.
+#[cfg(test)]
+unsafe fn activate_test_window(root: Widget) {
+    unsafe extern "C" {
+        fn gtk_window_present(window: Widget);
+        fn gtk_widget_get_window(widget: Widget) -> Widget;
+        fn gdk_window_focus(window: Widget, timestamp: u32);
+        fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+    }
+    gtk_window_present(root);
+    gdk_window_focus(gtk_widget_get_window(root), 0);
+    let start = std::time::Instant::now();
+    while gtk_window_is_active(root) == 0 {
+        assert!(start.elapsed() < std::time::Duration::from_secs(3), "window did not acquire keyboard focus");
+        g_main_context_iteration(ptr::null_mut(), 0);
+        std::thread::yield_now();
+    }
+}
+
 #[cfg(test)]
 #[test]
 #[ignore = "requires a private GTK display"]
@@ -270,6 +286,7 @@ fn compact_escape_returns_to_the_open_message() {
         window.async_reader.connect(data).unwrap();
         window.publish(None);
         gtk_widget_show_all(root);
+        activate_test_window(root);
         let viewport = Viewport { width: 1200, height: 640, scale: 1., font_scale: 1.,
             rtl: false, platform: Platform::Desktop };
         window.viewport.set(Some(viewport));
@@ -381,6 +398,7 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         window.async_reader.connect(data).unwrap();
         window.publish(None);
         gtk_widget_show_all(root);
+        activate_test_window(root);
         let wide = Viewport { width: 1200, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop };
         window.viewport.set(Some(Viewport { width: 320, ..wide }));
         window.layout();
@@ -409,6 +427,17 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         assert_eq!(active(), first);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
         g_signal_emit_by_name(window.reader, c"select-all".as_ptr(), 0i32);
+        let other_root = gtk_window_new(0);
+        gtk_widget_show_all(other_root);
+        activate_test_window(other_root);
+        assert_eq!(gtk_window_get_focus(root), window.reader); // remembered, not owned
+        assert_eq!(gtk_widget_has_focus(window.reader), 0);
+        emit_key(window.reader, u32::from(b'n'), 0);
+        emit_key(root, 0xff1b, 0);
+        assert_eq!(active(), first);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
+        gtk_widget_destroy(other_root);
+        activate_test_window(root);
         emit_key(root, u32::from(b'n'), 0);
         assert_eq!(active().id, 12);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), row(1));
@@ -468,6 +497,7 @@ fn split_dismiss_restores_reader_focus_and_independent_highlight_after_releasing
         w.async_reader.connect(data).unwrap();
         w.viewport.set(Some(Viewport { width: 1100, height: 640, scale: 1., font_scale: 1., rtl: false, platform: Platform::Desktop }));
         w.present(root);
+        activate_test_window(root);
         assert!(w.open_row(0) && w.open_row(1)); // first visit A, now reading B
         f.exec(c"UPDATE messages SET deleted=1 WHERE id=10; UPDATE messages SET read=1 WHERE id=12;");
         w.refresh_loaded();
