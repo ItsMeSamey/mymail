@@ -171,3 +171,53 @@ fn compose_is_the_single_logical_neighbor_of_the_actual_folder_chooser_at_both_w
         gtk_widget_destroy(root);
     }
 }
+
+#[test]
+#[ignore = "requires a private GTK display"]
+fn mapping_compose_reserves_its_slot_until_the_original_editor_or_withdrawal_wins() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::mapping_compose_reserves_its_slot_until_the_original_editor_or_withdrawal_wins"), &f) { return; }
+    unsafe extern "C" {
+        fn gtk_widget_get_type() -> usize;
+        fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
+        fn g_signal_add_emission_hook(id: u32, detail: u32,
+            hook: unsafe extern "C" fn(Widget, u32, Widget, Widget) -> i32, data: Widget,
+            destroy: Option<unsafe extern "C" fn(Widget)>) -> std::ffi::c_ulong;
+        fn g_signal_remove_emission_hook(id: u32, hook: std::ffi::c_ulong);
+        fn g_value_get_object(value: Widget) -> Widget;
+        fn gtk_window_get_transient_for(window: Widget) -> Widget;
+    }
+    struct Probe<'a> { host: &'a Controls, cancel: bool, seen: Cell<bool>, held: Cell<bool>, nested: Cell<bool> }
+    unsafe extern "C" fn mapped(_: Widget, _: u32, values: Widget, data: Widget) -> i32 {
+        let probe = &*data.cast::<Probe<'_>>();
+        let widget = g_value_get_object(values);
+        if widget == gtk_widget_get_toplevel(widget) && gtk_window_get_transient_for(widget) == probe.host.root
+            && !probe.seen.replace(true) {
+            if probe.cancel { probe.host.close(); }
+            probe.held.set(probe.host.has_live_editor());
+            probe.nested.set(open_editor(probe.host, None));
+        }
+        1
+    }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let w = Box::new(Window::new(App::open(&f.path()), root, AsyncReader::new(&f.path()).unwrap()));
+        w.drafts.connect();
+        gtk_widget_show_all(root);
+        let signal = g_signal_lookup(c"map".as_ptr(), gtk_widget_get_type());
+        for cancel in [false, true, false] {
+            let probe = Probe { host: &w.drafts, cancel, seen: Cell::new(false), held: Cell::new(false), nested: Cell::new(false) };
+            let hook = g_signal_add_emission_hook(signal, 0, mapped, ptr::from_ref(&probe).cast_mut().cast(), None);
+            assert_ne!(hook, 0);
+            let opened = open_editor(&w.drafts, None);
+            g_signal_remove_emission_hook(signal, hook);
+            assert!(probe.seen.get() && probe.held.get() && !probe.nested.get());
+            assert_eq!(opened, !cancel);
+            assert_eq!(w.drafts.has_live_editor(), !cancel);
+            w.drafts.close();
+        }
+        w.async_reader.close();
+        gtk_widget_destroy(root);
+    }
+}

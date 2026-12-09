@@ -117,12 +117,16 @@ fn mnemonic(key: L, shortcut: char, more: bool) -> CString {
 pub(super) const COMPOSE_ICON: &CStr = c"mail-message-new-symbolic";
 fn compose_caption() -> &'static CStr { label(L::Compose) }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum EditorTransition { Idle, Presenting, Closing }
+
 pub(super) struct Controls {
     root: Widget,
     compose: Widget,
     feed_action: Cell<bool>,
     account: super::AccountRef,
     editor: RefCell<Option<Box<Editor>>>,
+    transition: Cell<EditorTransition>,
 }
 
 impl Controls {
@@ -144,6 +148,7 @@ impl Controls {
             feed_action: Cell::new(false),
             account,
             editor: RefCell::new(None),
+            transition: Cell::new(EditorTransition::Idle),
         }
     }
 
@@ -196,30 +201,46 @@ impl Controls {
     }
 
     pub(super) fn has_live_editor(&self) -> bool {
-        self.editor.try_borrow().map_or(true, |slot| slot.as_ref().is_some_and(|e| e.alive.load(Ordering::Acquire)))
+        self.transition.get() != EditorTransition::Idle || self.editor.try_borrow()
+            .map_or(true, |slot| slot.as_ref().is_some_and(|e| e.alive.load(Ordering::Acquire)))
+    }
+
+    unsafe fn present_existing(&self) -> bool {
+        let window = self.editor.borrow().as_ref().filter(|e| e.alive.load(Ordering::Acquire)).map(|e| e.window);
+        if let Some(window) = window { gtk_window_present(window); }
+        window.is_some()
+    }
+
+    // Mapping, resizing and moving focus all emit synchronous GTK signals. Reserve
+    // the original editor slot before the first one, without borrowing it across GTK.
+    unsafe fn presenting(&self, f: impl FnOnce() -> bool) -> bool {
+        if self.transition.get() != EditorTransition::Idle { return false; }
+        self.transition.set(EditorTransition::Presenting);
+        let result = f();
+        let cancelled = self.transition.get() == EditorTransition::Closing;
+        if cancelled { self.destroy_editor(); }
+        self.transition.set(EditorTransition::Idle);
+        result && !cancelled
+    }
+
+    unsafe fn destroy_editor(&self) {
+        let editor = self.editor.borrow_mut().take();
+        if let Some(e) = editor.filter(|e| e.alive.load(Ordering::Acquire)) {
+            gtk_widget_destroy(e.window);
+        }
     }
 
     pub(super) unsafe fn close(&self) {
-        if let Some(e) = self.editor.borrow_mut().take() {
-            if e.alive.load(Ordering::Acquire) {
-                gtk_widget_destroy(e.window);
-            }
+        if self.transition.replace(EditorTransition::Closing) == EditorTransition::Idle {
+            self.destroy_editor();
+            self.transition.set(EditorTransition::Idle);
         }
     }
 }
 
 unsafe extern "C" fn parent_close(_: Widget, _: Widget, data: Widget) -> i32 {
-    let controls = &*data.cast::<Controls>();
-    if let Some(e) = controls
-        .editor
-        .borrow()
-        .as_ref()
-        .filter(|e| e.alive.load(Ordering::Acquire))
-    {
-        gtk_window_present(e.window);
-        return 1;
-    }
-    0
+    let host = &*data.cast::<Controls>();
+    i32::from(host.transition.get() != EditorTransition::Idle || host.presenting(|| host.present_existing()))
 }
 
 unsafe extern "C" fn new_message(_: Widget, owner: Widget, _: u32, _: u32, data: Widget) -> i32 {
@@ -245,29 +266,39 @@ pub(super) unsafe fn open_link_editor(host: &Controls, seed: DraftSession, time:
 }
 
 unsafe fn open_editor_at(host: &Controls, seed: Option<DraftSession>, time: Option<u32>) -> bool {
-    if parent_close(ptr::null_mut(), ptr::null_mut(), ptr::from_ref(host).cast_mut().cast()) != 0 { return false; }
+    host.presenting(|| mount_editor(host, seed, time))
+}
+
+unsafe fn mount_editor(host: &Controls, seed: Option<DraftSession>, time: Option<u32>) -> bool {
+    if host.present_existing() { return false; }
     let Some(profile) = super::action_profile(&host.account) else { return false };
     let (tx, rx) = mpsc::sync_channel(1);
     let Some((editor, focus)) = Editor::new(host.root, tx, seed.unwrap_or_else(DraftSession::new))
         else { return false };
+    let alive = Arc::clone(&editor.alive);
+    let current = || host.transition.get() == EditorTransition::Presenting && alive.load(Ordering::Acquire);
+    let window = editor.window;
     let target = ptr::from_ref(&*editor) as usize;
-    let alive = editor.alive.clone();
+    let worker_alive = Arc::clone(&alive);
     if std::thread::Builder::new()
         .name("draft-storage".into())
-        .spawn(move || worker(profile, rx, target, alive))
+        .spawn(move || worker(profile, rx, target, worker_alive))
         .is_err()
     {
         editor.note(label(L::StorageUnavailable));
     }
-    gtk_widget_show_all(editor.window);
-    editor.page(Page::Edit);
-    editor.focus_shown(focus);
-    let window = editor.window;
+    if current() { gtk_widget_show_all(window); }
+    if current() { editor.page(Page::Edit); }
+    if current() { editor.focus_shown(focus); }
+    if !current() {
+        if alive.load(Ordering::Acquire) { gtk_widget_destroy(window); }
+        return false;
+    }
     *host.editor.borrow_mut() = Some(editor);
     // GtkPopover can finish unmapping after the initiating GDK event. Transfer
-    // focus to the new editor with that gesture's timestamp, not a fresh one.
-    if let Some(time) = time { gtk_window_present_with_time(window, time); }
-    true
+    // focus with that gesture's timestamp, not a fresh one.
+    if let Some(time) = time.filter(|_| current()) { gtk_window_present_with_time(window, time); }
+    current()
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -636,7 +667,9 @@ impl Editor {
         // A shrunk page can leave the viewport's old range in effect until
         // allocation. Let native focus scrolling use the newly shown geometry.
         gtk_container_check_resize(self.window);
-        gtk_widget_grab_focus(target);
+        if self.alive.load(Ordering::Acquire) && gtk_widget_get_mapped(target) != 0 {
+            gtk_widget_grab_focus(target);
+        }
     }
 
     unsafe fn show_reply_to(&self, show: bool) {
