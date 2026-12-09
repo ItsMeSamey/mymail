@@ -655,11 +655,17 @@ impl App {
         self.older = page.older;
         self.newer = page.newer;
         self.first_scan_source = page.first_scan_source;
-        self.status = if page.rows.is_empty() && !self.maildir_first_scan_pending() {
-            if page.never_synced { AppStatus::FolderNotSynced } else { AppStatus::EmptyMessages }
-        }
-            else if self.folder_limit { AppStatus::Notice("Showing the first 2,048 folders.".into()) }
-            else { AppStatus::Notice(String::new()) };
+        self.status = if page.rows.is_empty() {
+            if page.never_synced || self.maildir_first_scan_pending() {
+                AppStatus::FolderNotSynced
+            } else {
+                AppStatus::EmptyMessages
+            }
+        } else if self.folder_limit {
+            AppStatus::Notice("Showing the first 2,048 folders.".into())
+        } else {
+            AppStatus::Notice(String::new())
+        };
         self.messages = page.rows;
     }
 

@@ -290,6 +290,37 @@ fn failed_first_page_discards_staged_folders_and_keeps_only_the_initial_chooser(
 }
 
 #[test]
+fn pending_maildir_explains_retry_until_a_completed_empty_scan_is_published() {
+    use crate::AppStatus::{EmptyMessages, FolderNotSynced};
+
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let maildir = profile.with_file_name("Maildir");
+    for name in ["cur", "new", "tmp"] {
+        std::fs::create_dir_all(maildir.join(name)).unwrap();
+    }
+    crate::sync::configure_maildir(&profile, &maildir).unwrap();
+
+    let welcome = App::open(&profile.with_extension("missing"));
+    let mut cold = App::open(&profile);
+    let mut chosen = welcome.open_existing_account(&profile).unwrap();
+    for app in [&cold, &chosen] {
+        assert!(app.messages.is_empty() && app.first_scan_target().is_some());
+        assert_eq!(app.status, FolderNotSynced);
+        assert!(!app.offers_feed_compose());
+    }
+
+    // Publish the marker of a completed empty scan without starting a worker.
+    fixture.exec(c"UPDATE mirror SET first_scan_pending=0");
+    for app in [&mut cold, &mut chosen] {
+        app.reload();
+        assert!(app.messages.is_empty() && app.first_scan_target().is_none());
+        assert_eq!(app.status, EmptyMessages);
+        assert!(app.offers_feed_compose());
+    }
+}
+
+#[test]
 fn failed_page_change_keeps_rows_cursor_and_reader_for_retry() {
     let fixture = Fixture::new();
     fixture.populate();
