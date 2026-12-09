@@ -44,6 +44,16 @@ pub(crate) fn read_only_word_encoding(label: &str) -> Option<&'static Encoding> 
     else { None }
 }
 
+/// MIME and Web tables for these encodings differ only at the specified bytes.
+/// Their decoders yield exactly one BMP scalar per input byte.
+pub(crate) fn mime_single_byte(b: u8, web: char, koi8_u: bool) -> char {
+    match (koi8_u, b) {
+        (true, 0xae) => '╝', (true, 0xbe) => '╬',
+        (false, 0x80..=0x9f) => char::from(b), // ISO Latin-1 and Latin-5 preserve C1
+        _ => web,
+    }
+}
+
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
 /// labels retain a matching BOM as text; contradicting BOMs remain unsupported.
 pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
@@ -86,7 +96,13 @@ fn decode_input(
         || label.eq_ignore_ascii_case("ascii");
     let enc = if assume { None } else { declared_body_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
-        return Ok(enc.decode_without_bom_handling(&body).0.into_owned());
+        let (text, _) = enc.decode_without_bom_handling(&body);
+        let koi8_u = label.eq_ignore_ascii_case("koi8-u");
+        let latin = ["iso-8859-1", "latin1", "iso-8859-9"].iter().any(|s| label.eq_ignore_ascii_case(s));
+        if (latin || koi8_u) && !body.is_ascii() {
+            return Ok(body.iter().zip(text.chars()).map(|(&b, c)| mime_single_byte(b, c, koi8_u)).collect());
+        }
+        return Ok(text.into_owned());
     }
     // UTF-8 or unlabeled UTF-8: reuse the transfer buffer, if there is one.
     // Unknown MIME labels are recoverable when the bytes are already valid UTF-8.

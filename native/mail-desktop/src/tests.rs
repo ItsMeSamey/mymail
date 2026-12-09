@@ -221,6 +221,26 @@ fn stored_charset_is_respected_and_unnamed_attachments_are_not_opened_as_mail() 
 }
 
 #[test]
+fn selected_plain_and_html_parts_keep_the_declared_mail_character_set() {
+    let f = Fixture::new();
+    f.populate();
+    for (sql, expected) in [
+        (c"UPDATE message_parts SET charset='ISO-8859-1', encoding='quoted-printable',
+            data=CAST('Caf=E9=80' AS BLOB) WHERE id=20", "Café\u{80}"),
+        (c"UPDATE message_parts SET charset='iSo-8859-9', data=CAST('=DD=FE=91' AS BLOB) WHERE id=20", "İş\u{91}"),
+        (c"UPDATE message_parts SET charset='WINDOWS-1252', data=CAST('Cost =80' AS BLOB) WHERE id=20", "Cost €"),
+        (c"UPDATE message_parts SET mime_type='text/html', charset='KoI8-U',
+            data=CAST('<p><b>=AE=BE</b></p>' AS BLOB) WHERE id=20", "╝╬"),
+    ] {
+        f.exec(sql);
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        assert_eq!(app.message_id, Some(10));
+        assert_eq!(app.body_text(), expected);
+    }
+}
+
+#[test]
 fn stale_folder_move_delete_and_damaged_root_never_show_previous_text() {
     let f = Fixture::new();
     f.populate();
