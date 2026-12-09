@@ -42,5 +42,20 @@ internal object NativeMessageCapability {
         return ReaderRefileActions(refile(move, supportsCopy(), current, archive ?: current, spam ?: current))
     }
 
+    // The dialog owns the confirmed destination, not the account's current spam folder.
+    inline fun canConfirmSpam(
+        destination: Long,
+        currentFolder: Long,
+        outbox: Boolean,
+        configuredSpam: () -> Long?,
+        supportsMove: () -> Boolean,
+    ): Boolean {
+        if (destination <= 0 || outbox || configuredSpam() != destination) return false
+        return forReader(
+            loaded = true, outbox = false, supportsMove = supportsMove, supportsCopy = { false },
+            archiveFolder = { null }, spamFolder = { destination }, currentFolder = { currentFolder },
+        ).canSpam
+    }
+
     private external fun refile(move: Boolean, copy: Boolean, current: Long, archive: Long, spam: Long): Int
 }

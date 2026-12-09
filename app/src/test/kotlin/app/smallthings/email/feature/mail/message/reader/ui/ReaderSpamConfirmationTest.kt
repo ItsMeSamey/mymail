@@ -68,8 +68,14 @@ class ReaderSpamConfirmationTest : LegacyUiRobolectricTest() {
         pager.isActive = true
         reader.setMenuVisibility(true)
         // The host stays CREATED to exercise FragmentManager state restoration without loading an actual mailbox.
-        ReflectionHelpers.setField(reader, "account", account)
-        ReflectionHelpers.callInstanceMethod<Unit>(reader, "onSpam")
+        // Seed an already admitted command. A CREATED reader with no loaded message cannot issue onSpam().
+        ReflectionHelpers.setField(reader, "pendingSpamConfirmation", Bundle().apply {
+            putString("reference", reference.toIdentityString())
+            putLong("destinationFolderId", 21L)
+        })
+        ReflectionHelpers.callInstanceMethod<Unit>(
+            reader, "showDialog", ReflectionHelpers.ClassParameter.from(Int::class.javaPrimitiveType!!, confirm),
+        )
         pager.childFragmentManager.executePendingTransactions()
         val saved = Bundle()
         controller.saveInstanceState(saved).destroy()

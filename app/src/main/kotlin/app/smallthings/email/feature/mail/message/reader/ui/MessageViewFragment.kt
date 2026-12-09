@@ -2286,9 +2286,12 @@ class MessageViewFragment :
         }
 
         if (interactionSettings.isConfirmSpam) {
+            val bound = message ?: return@dispatchReaderAction
             pendingSpamConfirmation = Bundle().apply {
                 putString(ARG_REFERENCE, messageReference.toIdentityString())
                 putLong(SPAM_DESTINATION, destinationFolderId)
+                putLong(SPAM_ROW_ID, bound.databaseId)
+                putLong(SPAM_UID_VALIDITY, bound.uidValidity)
             }
             showDialog(R.id.dialog_confirm_spam)
         } else {
@@ -2542,10 +2545,18 @@ class MessageViewFragment :
             if (!isActive || !pager.isActive || pager.messageReference != reference ||
                 request.getString(ARG_REFERENCE) != reference.toIdentityString()) return
             val destination = request.getLong(SPAM_DESTINATION, -1L)
-            val currentAccount = accountManager.findById(reference.accountId) ?: return
-            if (destination <= 0 || destination == reference.folderId || currentAccount.spamFolderId != destination ||
-                !messagingController.isMoveCapable(reference.accountId) || !messagingController.isMoveCapable(reference)) return
+            val bound = message
+            if (bound != null && (bound.makeMessageReference() != reference || bound.isSet(Flag.DELETED) ||
+                    (request.containsKey(SPAM_ROW_ID) && bound.databaseId != request.getLong(SPAM_ROW_ID)) ||
+                    (request.containsKey(SPAM_UID_VALIDITY) && bound.uidValidity != request.getLong(SPAM_UID_VALIDITY)))) return
 
+            // A restored dialog can precede the body loader. Do not interpret that as a new user command.
+            val canSpam = NativeMessageCapability.canConfirmSpam(
+                destination, reference.folderId, isOutbox,
+                configuredSpam = { accountManager.findById(reference.accountId)?.spamFolderId },
+                supportsMove = { messagingController.isMoveCapable(reference.accountId) },
+            )
+            if (!canSpam || !messagingController.isMoveCapable(reference)) return
             refileMessage(destination, reference)
         }
     }
@@ -2974,6 +2985,8 @@ class MessageViewFragment :
         private const val STATE_DELETE_REFERENCE = "deleteReference"
         private const val STATE_SPAM_CONFIRMATION = "spamConfirmation"
         private const val SPAM_DESTINATION = "destinationFolderId"
+        private const val SPAM_ROW_ID = "spamRowId"
+        private const val SPAM_UID_VALIDITY = "spamUidValidity"
         private const val STATE_DOCUMENT_REQUEST = "documentRequest"
 
         fun newInstance(reference: MessageReference, showAccountIndicator: Boolean): MessageViewFragment {
