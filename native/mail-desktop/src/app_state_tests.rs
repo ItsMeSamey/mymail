@@ -1,6 +1,35 @@
 use crate::{reader_load::ReadResult, tests::Fixture, App, FeedChange, ReaderDocument};
 
 #[test]
+fn expanded_folder_counts_follow_the_published_mailbox_without_moving_the_reader() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER DEFAULT 0;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(20,2,'Elsewhere',0,0,2)");
+    let mut app = App::open(&f.path());
+    let archive = |a: &App| {
+        let row = a.folders.iter().find(|row| row.id == 2).unwrap();
+        (row.unread_count, row.starred_count)
+    };
+    assert_eq!(archive(&app), (None, None)); // the launch did not load badges
+    app.select_message(10);
+    let visit = app.reader_header_key().unwrap();
+    app.prepare_folder_counts();
+    assert_eq!(archive(&app), (Some(1), Some(0)));
+    assert_eq!(app.reader_header_key(), Some(visit));
+    f.exec(c"UPDATE messages SET read=1,flagged=1 WHERE id=20");
+    app.prepare_folder_counts();
+    assert_eq!(archive(&app), (None, None)); // identical IDs do not attest the new revision
+    assert_eq!(app.reader_header_key(), Some(visit));
+    assert_eq!(app.reload_local_account(true).unwrap(), FeedChange::Unchanged);
+    assert_eq!(archive(&app), (None, None));
+    app.prepare_folder_counts();
+    assert_eq!(archive(&app), (Some(0), Some(1)));
+    assert_eq!((app.folder_id, app.message_id), (Some(1), Some(10)));
+}
+
+#[test]
 fn folder_choice_compares_published_ids_not_display_names() {
     use crate::FolderChoiceState::{Alternatives, CurrentOnly, Hidden};
     let f = Fixture::new();

@@ -26,7 +26,7 @@ pub(crate) enum StockLabel {
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
-    Forward, ForwardTitle, SourceUnavailable, ReadReceipt,
+    Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount,
 }
 
 impl StockLabel {
@@ -110,6 +110,33 @@ pub(crate) struct FolderNames {
 impl FolderNames {
     pub(crate) fn from_ids(ids: &[&str]) -> Self {
         Self { inbox: StockLabel::Inbox.label(ids), outbox: StockLabel::Outbox.label(ids) }
+    }
+}
+
+/// Full counts describe an expanded folder option, never its name.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct FolderCountLabels {
+    unread: &'static str,
+    starred: &'static str,
+}
+
+impl FolderCountLabels {
+    pub(crate) fn from_ids(ids: &[&str]) -> Self {
+        Self { unread: StockLabel::FolderUnreadCount.label(ids), starred: StockLabel::FolderStarredCount.label(ids) }
+    }
+
+    pub(crate) fn description(self, unread: Option<u64>, starred: Option<u64>,
+        mut number: impl FnMut(u64) -> String) -> Option<String> {
+        let mut out = String::new();
+        for (count, template) in [(unread, self.unread), (starred, self.starred)] {
+            let Some(count) = count.filter(|&n| n != 0) else { continue };
+            let (before, after) = template.split_once("%1$d").expect("validated count placeholder");
+            if !out.is_empty() { out.push_str(", "); }
+            out.push_str(before);
+            out.push_str(&number(count));
+            out.push_str(after);
+        }
+        (!out.is_empty()).then_some(out)
     }
 }
 
@@ -324,6 +351,18 @@ mod tests {
         assert_eq!(arrival.direction_feedback_after(date).unwrap().label(&["en"]),
             Date.direction_label(date.order()).label(&["en"]));
         assert!(arrival.direction_feedback_after(arrival).is_none());
+    }
+
+    #[test]
+    fn folder_descriptions_omit_unknown_and_zero_and_keep_the_full_count() {
+        let labels = super::FolderCountLabels::from_ids(&["fr", "en"]);
+        let num = |v: u64| v.to_string();
+        assert!(labels.description(None, Some(0), |_| panic!("no count")).is_none());
+        assert_eq!(labels.description(Some(4), None, num).as_deref(), Some("4 unread"));
+        assert_eq!(labels.description(Some(0), Some(1001), num).as_deref(), Some("1001 starred"));
+        assert_eq!(labels.description(Some(i32::MAX as u64 + 1), None, num).as_deref(), Some("2147483648 unread"));
+        assert_eq!(labels.description(Some(1000), Some(1001), |n| (if n == 1000 { "١٠٠٠" } else { "١٠٠١" }).into()).as_deref(),
+            Some("١٠٠٠ unread, ١٠٠١ starred"));
     }
 
     #[test]

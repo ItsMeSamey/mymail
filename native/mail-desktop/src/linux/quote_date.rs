@@ -32,7 +32,7 @@ pub(super) fn local(ms: i64) -> Option<String> {
 #[cfg(mail_linux_inbox_icu)]
 pub(super) mod inbox {
     use crate::quote_date::{FullDate, HourCycle, PatternApi};
-    use std::ffi::{c_char, c_void, CStr, CString};
+    use std::ffi::{c_char, c_void, CStr};
 
     macro_rules! bind {
         ($open:literal, $best:literal, $close:literal, $zone:literal) => {
@@ -53,11 +53,7 @@ pub(super) mod inbox {
         // the POSIX codeset; ICU still needs region and calendar modifiers.
         let raw = unsafe { libc::setlocale(libc::LC_TIME, std::ptr::null()) };
         if raw.is_null() { return None; }
-        let raw = unsafe { CStr::from_ptr(raw) }.to_str().ok()?;
-        let (base, modifier) = raw.split_at(raw.find('@').unwrap_or(raw.len()));
-        let base = base.split('.').next()?;
-        let base = if matches!(base, "C" | "POSIX") { "en_US_POSIX" } else { base };
-        let locale = CString::new(format!("{base}{modifier}")).ok()?;
+        let locale = crate::linux_platform::icu_locale(unsafe { CStr::from_ptr(raw) })?;
         let zone: Vec<_> = zone.to_str().ok()?.encode_utf16().collect();
         let cycle = match hour24 { Some(true) => HourCycle::H24, Some(false) => HourCycle::H12, None => HourCycle::Locale };
         unsafe { super::system::API.inbox_full(PatternApi { open, best, close, canonical_zone }, &locale, &zone, cycle, ()) }

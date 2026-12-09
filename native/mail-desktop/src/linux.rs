@@ -4,6 +4,7 @@ use smallthingz_native_ui::mail::gtk_appearance as appearance;
 mod async_reader;
 mod captions;
 mod drafts;
+mod folder_descriptions;
 #[cfg(test)]
 mod first_launch_tests;
 mod gtk;
@@ -83,6 +84,7 @@ struct Window {
     compact_spacing: Cell<bool>,
     back: Widget,
     folders: FolderNavigation,
+    folder_counts: folder_descriptions::Counts,
     rail_scroll: Widget,
     feed: Widget,
     open_index: Cell<i32>,
@@ -228,6 +230,7 @@ impl Window {
                 compact_spacing: Cell::new(true),
                 back,
                 folders,
+                folder_counts: Default::default(),
                 rail_scroll,
                 feed,
                 open_index: Cell::new(-1),
@@ -372,6 +375,7 @@ impl Window {
                 self.publish(highlighted.filter(|_| change.keeps_folder()));
             }
         }
+        if change.keeps_folder_rows() { folder_descriptions::sync(self, true); }
         self.account.restore_command_focus(command_focus);
         if missing && !was_missing && !was_offer && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null() {
             // GTK clears focus when an occupied source withdraws its last
@@ -383,6 +387,7 @@ impl Window {
     unsafe fn publish(&self, highlight: Option<i64>) {
         unsafe {
             self.publishing.set(true);
+            self.folder_counts.retire();
             self.inbox_settings.startup.dismiss(self);
             {
                 let a = self.app.borrow();
@@ -1068,6 +1073,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         for pane in state.shell.dividers() {
             connect(pane, c"notify::position", position_changed as *const (), data);
         }
+        folder_descriptions::connect_to(&state, data);
         connect(state.folders.chooser(), c"changed", combo_changed as *const (), data);
         connect(
             state.folders.rail(),

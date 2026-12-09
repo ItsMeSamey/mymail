@@ -126,6 +126,7 @@ pub(super) struct View {
     bodies: body::Bodies,
     loading: bool,
     folders: rail::FolderNavigation,
+    folder_descriptions: super::folder_descriptions::Popup,
     chooser_area: Option<Area>,
     feed: Hwnd,
     compose: Hwnd,
@@ -533,6 +534,7 @@ impl View {
             loading: false,
             app,
             folders,
+            folder_descriptions: Default::default(),
             chooser_area: None,
             feed,
             compose,
@@ -675,6 +677,7 @@ impl View {
             self.refresh_header();
             if self.denied_forward.is_some() { self.refresh_notice(); }
         }
+        if SendMessageW(chooser,CB_GETDROPPEDSTATE,0,0)!=0 { self.describe_folder_options(false); }
         if hid_sort { self.layout(); }
     }
     unsafe fn feed_position(&self) -> (Option<i64>, isize) {
@@ -884,6 +887,31 @@ impl View {
         }
     }
 
+    unsafe fn warn_folder_descriptions(&mut self) {
+        // A failed cleanup must not expose stale state on a different option.
+        // Only the popup is withheld; the rail and feed still bind normally.
+        EnableWindow(self.folders.chooser(), 0);
+        self.error.get_or_insert_with(|| "Unable to retire the previous folder descriptions. Refresh the folder list.".into());
+    }
+    unsafe fn retire_folder_options(&mut self) {
+        if !self.folder_descriptions.clear() { self.warn_folder_descriptions(); }
+    }
+    unsafe fn describe_folder_options(&mut self, opening:bool) {
+        let combo=self.folders.chooser();
+        if GetWindowLongPtrW(self.folders.rail(),GWLP_USERDATA)==0 || !offered(combo)
+            || self.app.folder_choice_state()!=FolderChoiceState::Alternatives
+            || (!opening && SendMessageW(combo,CB_GETDROPPEDSTATE,0,0)==0) {
+            self.retire_folder_options();
+            return;
+        }
+        self.app.prepare_folder_counts();
+        if !self.folder_descriptions.publish(combo,&self.app.folders,self.labels.folder_counts,self.labels.count_numbers,!opening) {
+            // An old annotation could not be retired. Never let the user browse
+            // a new occupant of its index until the next successful clear.
+            self.warn_folder_descriptions();
+            SendMessageW(combo,CB_SHOWDROPDOWN,0,0);
+        }
+    }
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
         feed_input::unbind(self.folders.rail());
         // Retire a browsed choice before replacing both native index maps.
@@ -891,6 +919,7 @@ impl View {
         if SendMessageW(chooser, CB_GETDROPPEDSTATE, 0, 0) != 0 {
             SendMessageW(chooser, CB_SHOWDROPDOWN, 0, 0);
         }
+        self.retire_folder_options();
         self.folders.set_rows(self.app.folders.iter().map(|row| row.item(self.app.folder_id, &self.labels.folder_names)))?;
         feed_input::bind(self.folders.rail())
     }
@@ -1138,14 +1167,16 @@ impl View {
             Area { x: toolbar.x + if self.rtl { slot } else { 0 }, width: toolbar.width - slot, ..toolbar }
         };
         place(self.compose, compose, false);
-        let actionable = choice == FolderChoiceState::Alternatives;
+        let actionable = choice == FolderChoiceState::Alternatives && !self.folder_descriptions.blocked();
         let hwnd = self.folders.chooser();
         if (!actionable || chooser.width <= 0 || chooser.height <= 0) && offered(hwnd) {
+            self.retire_folder_options();
             if SendMessageW(hwnd, CB_GETDROPPEDSTATE, 0, 0) != 0 {
                 SendMessageW(hwnd, CB_SHOWDROPDOWN, 0, 0);
             }
             self.restore_folder_choice(); // a withdrawn dropdown is not an acceptance
         }
+        let actionable = actionable && !self.folder_descriptions.blocked(); // withdrawal itself may have failed
         if (GetWindowLongPtrW(hwnd, -16) as u32 & WS_DISABLED == 0) != actionable {
             EnableWindow(hwnd, i32::from(actionable));
         }
@@ -1930,6 +1961,8 @@ impl View {
         let folders = if change.keeps_folder_rows() && GetWindowLongPtrW(rail, GWLP_USERDATA) != 0
             && SendMessageW(rail, LB_GETCOUNT, 0, 0) == count
             && SendMessageW(self.folders.chooser(), CB_GETCOUNT, 0, 0) == count {
+            if self.folder_descriptions.blocked() { self.retire_folder_options(); }
+            if SendMessageW(self.folders.chooser(),CB_GETDROPPEDSTATE,0,0)!=0 { self.describe_folder_options(false); }
             Ok(()) // Both native index maps are current; keep the in-progress choice.
         } else { self.refresh_folders() };
         // Rebind the feed independently even if folder controls failed.
@@ -1960,6 +1993,7 @@ impl View {
         }
     }
     pub(super) fn retire(&self) {
+        self.folder_descriptions.clear();
         self.bodies.retire();
         self.actions.retire()
     }
@@ -2179,6 +2213,8 @@ impl View {
                         self.select_folder(idx);
                     }
                 }
+                (FOLDERS, 7, h) if h == self.folders.chooser() => { self.describe_folder_options(true); } // CBN_DROPDOWN
+                (FOLDERS, 8, h) if h == self.folders.chooser() => { self.retire_folder_options(); } // CBN_CLOSEUP
                 (FOLDERS, 9, h) if h == self.folders.chooser() => {
                     let style = GetWindowLongPtrW(h, -16) as u32;
                     if style & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE

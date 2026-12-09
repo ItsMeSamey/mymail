@@ -656,8 +656,17 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::message_only_publication_preserves_the_open_folder_chooser_and_focused_rail"), &f) { return; }
     f.populate();
+    f.exec(c"UPDATE folders SET name='Mailbox';
+        ALTER TABLE messages ADD COLUMN read INTEGER NOT NULL DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER NOT NULL DEFAULT 0;
+        WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<101)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,flagged)
+        SELECT 100+x,2,'Other folder',0,0,10,x<=2 FROM n");
     unsafe extern "C" {
         fn g_object_ref(object: Widget) -> Widget;
+        fn gtk_combo_box_get_popup_accessible(combo: Widget) -> Widget;
+        fn atk_object_ref_accessible_child(object: Widget, index: i32) -> Widget;
+        fn atk_object_get_description(object: Widget) -> *const std::ffi::c_char;
         fn gtk_combo_box_get_model(combo: Widget) -> Widget;
         fn atk_action_do_action(action: Widget, index: i32) -> i32;
         fn gtk_tree_row_reference_new(model: Widget, path: Widget) -> Widget;
@@ -673,6 +682,7 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         let mut w = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
         let data = ptr::from_mut(&mut *w).cast();
         connect(w.column, c"size-allocate", allocated as *const (), data);
+        folder_descriptions::connect_to(&w, data);
         connect(w.folders.chooser(), c"changed", combo_changed as *const (), data);
         w.account.connect(data);
         w.present(root);
@@ -702,14 +712,43 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         resize(root, &w, 320);
         let first = g_object_ref(gtk_list_box_get_row_at_index(rail, 0));
         let first_combo = reference();
+        let desc = |ax| {
+            let p = atk_object_get_description(ax);
+            if p.is_null() { String::new() } else { CStr::from_ptr(p).to_str().unwrap().to_owned() }
+        };
+        let closed = gtk_widget_get_accessible(combo);
+        let rail_ax = gtk_widget_get_accessible(first);
+        let rail_desc = desc(rail_ax);
+        assert!(desc(closed).is_empty());
+        assert!(w.app.borrow().folders.iter().all(|f| f.unread_count.is_none() && f.starred_count.is_none()));
         show();
+        let popup = gtk_combo_box_get_popup_accessible(combo);
+        let (a, b) = (atk_object_ref_accessible_child(popup,0), atk_object_ref_accessible_child(popup,1));
+        let labels = crate::catalog::FolderCountLabels::from_ids(captions::catalogs());
+        let counts = |u,s| labels.description(Some(u), Some(s), crate::folder_counts::number).unwrap();
+        assert_eq!(CStr::from_ptr(atk_object_get_name(a)), c"Mailbox");
+        assert_eq!(CStr::from_ptr(atk_object_get_name(b)), c"Mailbox");
+        assert_eq!(desc(a), counts(1,0));
+        assert_eq!(desc(b), counts(101,2)); // Full number, never the capped visual badge.
+        assert!(desc(closed).is_empty());
+        assert_eq!(desc(rail_ax), rail_desc);
+        let focus = gtk_window_get_focus(root);
+        f.exec(c"UPDATE messages SET read=1,flagged=0 WHERE folder_id=2");
+        assert_eq!(w.refresh_loaded(), crate::FeedChange::Unchanged);
+        let same = atk_object_ref_accessible_child(popup,1);
+        assert_eq!(same,b);
+        g_object_unref(same);
+        assert!(shown() && desc(b).is_empty() && gtk_window_get_focus(root)==focus);
+        assert_eq!(desc(a), counts(1,0));
         f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'New arrival',0,0,2000000000)");
         gtk_button_clicked(w.account.refresh()); // real local read-only refresh, no service
         assert_eq!(w.app.borrow().messages[0].0, 12);
         assert!(shown() && gtk_tree_row_reference_valid(first_combo) != 0);
         assert_eq!(gtk_list_box_get_row_at_index(rail, 0), first);
         assert_eq!(w.app.borrow().folder_id, Some(1));
+        assert_eq!(desc(a), counts(2,0));
         gtk_combo_box_popdown(combo);
+        assert!(desc(a).is_empty() && desc(b).is_empty());
 
         resize(root, &w, 1100);
         let alternate = gtk_list_box_get_row_at_index(rail, 1);
@@ -728,6 +767,8 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         f.exec(c"UPDATE folders SET name='Renamed Inbox' WHERE id=1");
         gtk_button_clicked(w.account.refresh());
         assert!(!shown() && gtk_tree_row_reference_valid(first_combo) == 0);
+        assert!(desc(a).is_empty() && desc(b).is_empty());
+        g_object_unref(a); g_object_unref(b);
         assert_ne!(gtk_list_box_get_row_at_index(rail, 0), first);
         gtk_tree_row_reference_free(first_combo);
         g_object_unref(first);
@@ -735,8 +776,15 @@ fn message_only_publication_preserves_the_open_folder_chooser_and_focused_rail()
         show();
         let next = Fixture::new();
         next.populate();
-        next.exec(c"UPDATE folders SET name='Renamed Inbox' WHERE id=1");
+        next.exec(c"UPDATE folders SET name=CASE id WHEN 1 THEN 'Renamed Inbox' ELSE 'Mailbox' END");
         fs::rename(next.path(), &profile).unwrap();
+        // A fresh opening against the displaced source must not reuse the
+        // last good decorations while the old folder list is still mounted.
+        gtk_combo_box_popdown(combo);
+        show();
+        let stale = atk_object_ref_accessible_child(gtk_combo_box_get_popup_accessible(combo), 0);
+        assert!(desc(stale).is_empty());
+        g_object_unref(stale);
         assert_eq!(w.refresh_loaded(), crate::FeedChange::OtherMailbox);
         assert!(!shown() && gtk_tree_row_reference_valid(after_rename) == 0);
         gtk_tree_row_reference_free(after_rename);

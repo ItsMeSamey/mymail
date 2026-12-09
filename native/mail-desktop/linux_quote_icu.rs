@@ -23,6 +23,10 @@ pub(super) fn configure(out: &Path) {
     fs::write(&header, "#include <unicode/udat.h>
 MAIL_QUOTE_SYMBOLS udat_open udat_format udat_close
 #if defined(__has_include)
+#if __has_include(<unicode/unum.h>)
+#include <unicode/unum.h>
+MAIL_COUNT_SYMBOLS unum_open unum_formatInt64 unum_close
+#endif
 #if __has_include(<unicode/uchar.h>)
 #include <unicode/uchar.h>
 MAIL_SUBJECT_SYMBOLS u_toupper u_tolower
@@ -58,6 +62,10 @@ MAIL_INBOX_SYMBOLS udatpg_open udatpg_getBestPattern udatpg_close ucal_getCanoni
     if let Some(subject) = binding(expanded, "MAIL_SUBJECT_SYMBOLS ", 2) {
         fs::write(out.join("mail_subject_icu.rs"), subject).expect("write Subject ICU link names");
         println!("cargo:rustc-cfg=mail_linux_subject_icu");
+    }
+    if let Some(count) = binding(expanded, "MAIL_COUNT_SYMBOLS ", 3) {
+        fs::write(out.join("mail_count_icu.rs"), count).expect("write folder count ICU link names");
+        println!("cargo:rustc-cfg=mail_linux_count_icu");
     }
     for p in &lib.link_paths { println!("cargo:rustc-link-search=native={}", p.display()); }
     for l in &lib.libs { println!("cargo:rustc-link-lib=dylib={l}"); }

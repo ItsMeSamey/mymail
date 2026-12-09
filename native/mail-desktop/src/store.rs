@@ -100,6 +100,8 @@ pub struct FolderRow {
     pub id: i64,
     pub name: String,
     pub role: Option<Role>,
+    pub unread_count: Option<u64>,
+    pub starred_count: Option<u64>,
     name_label: FolderLabel,
     startup_server: Option<Box<str>>,
 }
@@ -108,6 +110,11 @@ pub struct FolderRow {
 enum FolderLabel { Stored, Inbox, Outbox }
 
 impl FolderRow {
+    pub(crate) fn same_choice(&self, other: &Self) -> bool {
+        self.id == other.id && self.name == other.name && self.role == other.role &&
+            self.name_label == other.name_label && self.startup_server == other.startup_server
+    }
+
     pub(crate) fn can_set_startup_folder(&self) -> bool { self.startup_server.is_some() }
 
     pub(crate) fn startup_server(&self) -> Option<&str> { self.startup_server.as_deref() }
@@ -818,9 +825,88 @@ impl Store {
             }
             let startup_server = std::str::from_utf8(stmt.bytes(6)?).ok()
                 .filter(|s| !s.is_empty() && s.len() <= 4096 && !s.contains('\0')).map(Box::from);
-            rows.push(FolderRow { id, name, role, name_label, startup_server });
+            rows.push(FolderRow { id, name, role, name_label, startup_server, unread_count: None, starred_count: None });
         }
         Ok((rows, false, supports_startup))
+    }
+
+    pub(crate) fn read_folder_counts(&self, rows: &mut [FolderRow], expected_version: i64) -> Result<()> {
+        if rows.len() > 2048 { return Err("Too many published folders.".into()); }
+        let check_version = || {
+            if self.data_version()? == expected_version { Ok(()) }
+            else { Err("The mailbox changed. Refresh the folder list.".to_owned()) }
+        };
+        self.begin_feed_snapshot()?;
+        let counts = check_version().and_then(|()| self.stage_folder_counts(rows));
+        if let Err(error) = self.end_feed_snapshot(counts.is_ok()) {
+            let _ = self.end_feed_snapshot(false);
+            return Err(error);
+        }
+        let counts = counts?;
+        check_version()?;
+        for row in rows.iter_mut() { row.unread_count = None; row.starred_count = None; }
+        for (i, unread, starred) in counts {
+            rows[i].unread_count = unread;
+            rows[i].starred_count = starred;
+        }
+        Ok(())
+    }
+
+    fn stage_folder_counts(&self, rows: &[FolderRow]) -> Result<Vec<(usize, Option<u64>, Option<u64>)>> {
+        if rows.is_empty() { return Ok(Vec::new()); }
+        let mut shape = self.prepare(c"SELECT
+            EXISTS(SELECT 1 FROM pragma_table_info('messages','main') WHERE name='read' COLLATE NOCASE),
+            EXISTS(SELECT 1 FROM pragma_table_info('messages','main') WHERE name='flagged' COLLATE NOCASE),
+            EXISTS(SELECT 1 FROM pragma_table_info('folders','main') WHERE name='type' COLLATE NOCASE)
+            WHERE (SELECT application_id FROM pragma_application_id)=0
+            AND (SELECT count(*) FROM main.sqlite_master WHERE type='table' AND lower(sql) LIKE 'create table %'
+                AND name COLLATE NOCASE IN ('messages','folders'))=2
+            AND (SELECT count(*) FROM pragma_table_info('messages','main')
+                WHERE name COLLATE NOCASE IN ('id','folder_id','empty','deleted'))=4
+            AND (SELECT sum(pk>0)=1 AND max(name='id' COLLATE NOCASE AND upper(type)='INTEGER' AND pk=1)
+                FROM pragma_table_info('folders','main'))", &[])?;
+        if !shape.next()? { return Ok(Vec::new()); }
+        let has_read = unsafe { sqlite3_column_int64(shape.raw,0) } != 0;
+        let has_star = unsafe { sqlite3_column_int64(shape.raw,1) } != 0;
+        let has_type = unsafe { sqlite3_column_int64(shape.raw,2) } != 0;
+        if !has_read && !has_star && !rows.iter().any(|r| r.name_label == FolderLabel::Outbox) { return Ok(Vec::new()); }
+
+        // The 2048 INTEGER PRIMARY KEYs can exceed older SQLite bind limits.
+        let mut ids = String::new();
+        for row in rows.iter() {
+            use std::fmt::Write;
+            if !ids.is_empty() { ids.push(','); }
+            write!(ids, "{}", row.id).expect("writing to String is infallible");
+        }
+        let unread = if has_read { "COUNT(CASE WHEN m.read=0 THEN m.id END)" } else { "NULL" };
+        let starred = if has_star { "COUNT(CASE WHEN m.flagged=1 THEN m.id END)" } else { "NULL" };
+        let candidate = if has_type { "f.type='outbox'" } else { "1" };
+        let sql = CString::new(format!("WITH chosen AS (SELECT id FROM main.folders WHERE id IN ({ids})),
+            totals AS (SELECT owner.id AS folder,COUNT(m.id) AS total,{unread} AS unread,{starred} AS starred
+                FROM main.messages m CROSS JOIN main.folders owner
+                WHERE m.folder_id IN (SELECT id FROM chosen) AND owner.id=m.folder_id
+                    AND m.empty=0 AND m.deleted=0 GROUP BY owner.id)
+            SELECT f.id,coalesce(t.total,0),coalesce(t.unread,0),coalesce(t.starred,0),{candidate}
+            FROM main.folders f LEFT JOIN totals t ON t.folder=f.id
+            WHERE f.id IN (SELECT id FROM chosen) ORDER BY f.id")).expect("folder IDs and fixed SQL have no NUL");
+        let mut query = self.prepare(&sql,&[])?;
+        let mut positions: Vec<usize> = (0..rows.len()).collect();
+        positions.sort_unstable_by_key(|&i| rows[i].id);
+        let mut staged = Vec::with_capacity(rows.len());
+        for i in positions {
+            let row = &rows[i];
+            if !query.next()? || unsafe { sqlite3_column_int64(query.raw,0) } != row.id {
+                return Err("Folder counts no longer match the listed folders.".into());
+            }
+            let value = |column| unsafe { sqlite3_column_int64(query.raw,column) };
+            let total = value(1) as u64;
+            let unread = has_read.then(|| value(2) as u64);
+            let unread = if row.name_label == FolderLabel::Outbox { Some(total) }
+                else if value(4) != 0 && unread != Some(total) { None } else { unread };
+            staged.push((i, unread, has_star.then(|| value(3) as u64)));
+        }
+        if query.next()? { return Err("Unexpected folder count result.".into()); }
+        Ok(staged)
     }
 
     #[cfg(test)]

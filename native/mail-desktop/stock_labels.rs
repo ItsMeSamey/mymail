@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 // Order is shared with catalog::StockLabel.
-const KEYS: [&str; 67] = [
+const KEYS: [&str; 69] = [
     "action_copy_email_address", "action_copy_name_and_email_address",
     "message_to_label", "unknown_recipient",
     "special_mailbox_name_inbox", "special_mailbox_name_outbox",
@@ -30,6 +30,7 @@ const KEYS: [&str; 67] = [
     "message_compose_quote_header_to", "message_compose_quote_header_cc", "message_compose_quote_header_subject",
     "message_view_recipients_format", "message_view_additional_recipient_prefix", "message_view_to_me_text",
     "forward_action", "compose_title_forward", "compose_source_unavailable", "read_receipt",
+    "home_folder_unread_count", "home_folder_starred_count",
 ];
 
 fn catalog_directory() -> PathBuf {
@@ -85,6 +86,19 @@ fn validate(text: &str, node: roxmltree::Node<'_, '_>) {
     assert!(!text.is_empty() &&
         !text.starts_with(['@', '?']) && text.split_whitespace().collect::<Vec<_>>().join(" ") == text,
         "Unsupported Android caption for {:?}", node.attribute("name"));
+}
+
+// Android uses one indexed integer in the full folder state description.
+fn count_template(node: roxmltree::Node<'_, '_>) -> String {
+    assert!(!node.children().any(|n| n.is_element()), "Unsupported folder count markup");
+    let (before, after) = node.text().unwrap_or_default().split_once("%1$d")
+        .expect("Folder count requires one indexed integer");
+    let mut text = String::new();
+    literal(before, &mut text);
+    text.push_str("%1$d");
+    literal(after, &mut text);
+    validate(&text, node);
+    text
 }
 
 const XLIFF: &str = "urn:oasis:names:tc:xliff:document:1.2";
@@ -155,6 +169,7 @@ pub fn generate(out: &Path) {
                     "message_compose_reply_header_fmt" => reply_template(node, false),
                     "message_compose_reply_header_fmt_with_date" => reply_template(node, true),
                     "message_view_recipients_format" => recipient_template(node),
+                    "home_folder_unread_count" | "home_folder_starred_count" => count_template(node),
                     _ => label(node),
                 };
                 assert!(row[i].replace(value).is_none(), "Duplicate caption in {}", file.display());

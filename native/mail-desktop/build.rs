@@ -10,6 +10,7 @@ mod stock_labels;
 fn main() {
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("Cargo output directory"));
     println!("cargo:rustc-check-cfg=cfg(mail_linux_icu)");
+    println!("cargo:rustc-check-cfg=cfg(mail_linux_count_icu)");
     println!("cargo:rustc-check-cfg=cfg(mail_linux_inbox_icu)");
     println!("cargo:rustc-check-cfg=cfg(mail_linux_subject_icu)");
     #[cfg(target_os = "linux")]

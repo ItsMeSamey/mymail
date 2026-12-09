@@ -293,3 +293,105 @@ fn registered_imap_displays_decoded_folder_names_without_changing_the_mailbox_id
     physical.exec(c"UPDATE folders SET name='R&-D' WHERE id=1");
     assert_eq!(App::open(&physical.path()).folders[0].name, "R&-D");
 }
+
+#[test]
+fn chooser_counts_cover_the_whole_included_folder_with_stock_sql_flag_predicates() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER;
+        ALTER TABLE folders ADD COLUMN local_only;
+        UPDATE folders SET local_only=0;
+        INSERT INTO folders VALUES (3,'Queue',NULL,1,'outbox',1),(4,'Hidden','H',0,'regular',0);
+        DELETE FROM messages;
+        CREATE TABLE threads(message_id INTEGER);
+        WITH RECURSIVE ids(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM ids WHERE n<520)
+        INSERT INTO messages(id,folder_id,empty,deleted,read,flagged) SELECT n,1,0,0,0,1 FROM ids;
+        INSERT INTO messages(id,folder_id,empty,deleted,read,flagged) VALUES
+        (600,1,0,1,0,1),(601,1,1,0,0,1),(602,1,0,0,'0x0','0x1'),
+        (603,1,0,0,NULL,4294967297),(604,3,0,0,1,1),(605,3,0,0,0,0),(606,4,0,0,0,1)");
+    let store = Store::open(&f.path()).unwrap();
+    let counts = |id| {
+        let (mut rows,limited) = store.folder_list().unwrap();
+        assert!(rows.iter().all(|r| r.unread_count.is_none() && r.starred_count.is_none()));
+        store.read_folder_counts(&mut rows,store.data_version().unwrap()).unwrap();
+        assert!(!limited && rows.iter().all(|r| r.id != 4));
+        let row = rows.into_iter().find(|r| r.id==id).unwrap();
+        (row.unread_count,row.starred_count)
+    };
+    assert_eq!(counts(1),(Some(520),Some(520)));
+    assert_eq!(counts(2),(Some(0),Some(0)));
+    assert_eq!(counts(3),(Some(2),Some(1)));
+    f.exec(c"UPDATE folders SET type='outbox' WHERE id=4");
+    assert_eq!(counts(3),(None,Some(1)));
+    f.exec(c"UPDATE folders SET type='regular' WHERE id=4; ALTER TABLE messages RENAME COLUMN read TO unavailable_read");
+    assert_eq!(counts(1),(None,Some(520)));
+    assert_eq!(counts(3),(Some(2),Some(1)));
+    f.exec(c"ALTER TABLE messages RENAME COLUMN flagged TO unavailable_star;
+        ALTER TABLE messages ADD COLUMN flagged GENERATED ALWAYS AS (abs(-9223372036854775808)) VIRTUAL");
+    assert_eq!(counts(3),(Some(2),None));
+    f.exec(c"PRAGMA application_id=12345");
+    assert_eq!(counts(3),(None,None));
+}
+
+#[test]
+fn count_updates_keep_the_same_native_choices_at_the_folder_limit() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER DEFAULT 0;
+        WITH RECURSIVE n(id) AS (VALUES(3) UNION ALL SELECT id+1 FROM n WHERE id<2050)
+        INSERT INTO folders(id,name,server_id,visible,type) SELECT id,'Other',id,1,'regular' FROM n");
+    let store = Store::open(&f.path()).unwrap();
+    let (mut before, limited) = store.folder_list().unwrap();
+    let prior_version = store.data_version().unwrap();
+    store.read_folder_counts(&mut before,prior_version).unwrap();
+    assert!(limited && before.len() == 2048);
+    assert_eq!((before[0].id,before[0].unread_count,before[0].starred_count),(1,Some(1),Some(0)));
+    f.exec(c"UPDATE messages SET read=1,flagged=1 WHERE id=10");
+    let (mut after, limited) = store.folder_list().unwrap();
+    assert!(store.read_folder_counts(&mut after,prior_version).is_err());
+    assert!(after.iter().all(|r| r.unread_count.is_none() && r.starred_count.is_none()));
+    store.read_folder_counts(&mut after,store.data_version().unwrap()).unwrap();
+    assert!(limited && after.len() == before.len());
+    assert!(before.iter().zip(&after).all(|(a,b)| a.same_choice(b)));
+    assert_eq!((after[0].id,after[0].unread_count,after[0].starred_count),(1,Some(0),Some(1)));
+}
+
+#[test]
+fn optional_flag_collation_failure_leaves_the_original_folder_and_reader_available() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read TEXT DEFAULT '0';
+        ALTER TABLE messages ADD COLUMN flagged INTEGER DEFAULT 1;
+        PRAGMA writable_schema=ON;
+        UPDATE sqlite_master SET sql=replace(sql,'read TEXT','read TEXT COLLATE missing_account_collation')
+            WHERE name='messages';
+        PRAGMA writable_schema=OFF; PRAGMA schema_version=100");
+    let mut app = App::open(&f.path());
+    assert_eq!(app.folder_id,Some(1));
+    let store = app.store.as_ref().unwrap();
+    let version = store.data_version().unwrap();
+    assert!(store.read_folder_counts(&mut app.folders,version).is_err());
+    assert_eq!(app.folders.len(),2);
+    assert!(app.folders.iter().all(|r| r.unread_count.is_none() && r.starred_count.is_none()));
+    app.select_message(10);
+    assert_eq!(app.body_text(),"Fixture body.");
+}
+
+#[test]
+fn incomplete_count_batch_does_not_publish_its_successful_prefix() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER DEFAULT 1");
+    let store = Store::open(&f.path()).unwrap();
+    let (mut rows,_) = store.folder_list().unwrap();
+    rows[1].id = 999; // First aggregate succeeds, second requested row has no result.
+    let version = store.data_version().unwrap();
+    assert!(store.read_folder_counts(&mut rows,version).is_err());
+    assert!(rows.iter().all(|r| r.unread_count.is_none() && r.starred_count.is_none()));
+    rows[1].id = 2;
+    store.read_folder_counts(&mut rows,version).unwrap();
+    assert_eq!(rows[0].unread_count,Some(1));
+}

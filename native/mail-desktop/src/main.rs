@@ -14,6 +14,8 @@ mod reply_attribution;
 mod quote_date;
 mod reader_envelope;
 mod catalog;
+#[cfg(target_os = "linux")]
+mod folder_counts;
 mod calendar;
 mod data_home;
 mod draft;
@@ -79,6 +81,7 @@ pub struct App {
     forward: reply::ForwardState,
     compact_recipients: Option<(reader_load::ReadRequest, reader_envelope::CompactRecipients)>,
     pub folders: Vec<store::FolderRow>,
+    folder_counts_loaded: bool,
     pub messages: Vec<store::MessageRow>,
     pub folder_id: Option<i64>,
     pub message_id: Option<i64>,
@@ -136,6 +139,26 @@ impl App {
         app
     }
 
+    /// Read decorations only for an expanded chooser, against its published folder snapshot.
+    pub(crate) fn prepare_folder_counts(&mut self) {
+        if self.refresh_source.as_ref() != Some(&sync::RefreshSource::LocalAccount) { return; }
+        let (Some(store), Some(file)) = (&self.store, &self.source_file) else { return };
+        let version = self.startup.version;
+        // A path-only match on an older VFS suffices for ordinary browsing, but
+        // cannot attest that these optional counts still describe the same file.
+        let still_current = || store.check_worker_source(file, &self.profile).is_ok() && store.data_version() == Ok(version);
+        if still_current() {
+            if self.folder_counts_loaded { return; }
+            if store.read_folder_counts(&mut self.folders, version).is_ok() && still_current() {
+                self.folder_counts_loaded = true;
+                return;
+            }
+        }
+        // Never keep an old description on a changed or displaced source.
+        for row in &mut self.folders { row.unread_count = None; row.starred_count = None; }
+        self.folder_counts_loaded = false;
+    }
+
     pub(crate) fn can_choose_initial_account(&self) -> bool { self.awaiting_initial_account }
 
     /// Reopen after import without moving the reader when its selection survived.
@@ -172,7 +195,8 @@ impl App {
             FeedChange::OtherMailbox
         } else if !same_folder {
             FeedChange::OtherFolder
-        } else if !compare_rows || self.folders != updated.folders {
+        } else if !compare_rows || self.folders.len() != updated.folders.len()
+            || !self.folders.iter().zip(&updated.folders).all(|(old, new)| old.same_choice(new)) {
             FeedChange::SameFolderNewChoices
         } else if self.message_id == updated.message_id && !updated.messages.is_empty() && self.messages == updated.messages {
             FeedChange::Unchanged
@@ -198,7 +222,7 @@ impl App {
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
             source_file: None, reply: None, forward: reply::ForwardState::Unavailable, compact_recipients: None,
-            store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
+            store: None, folders: vec![], folder_counts_loaded: false, messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
         }
     }

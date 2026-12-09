@@ -4832,3 +4832,69 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         assert_eq!(String::from_utf16(next.slot.rows.borrow().paint_row(0).date).unwrap(), iso);
     }
 }
+
+#[test]
+fn expanded_folder_descriptions_belong_only_to_the_native_popup_items() {
+    use super::{folder_descriptions::{list,probe},locale::Catalogs};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN flagged INTEGER DEFAULT 0;
+        INSERT INTO folders VALUES(3,'Twin','one',1,'regular'),(4,'Twin','two',1,'regular');
+        INSERT INTO messages(id,folder_id,subject,empty,deleted,read,flagged)
+          VALUES(31,3,'Unread',0,0,0,0),(32,3,'Both',0,0,0,1),(41,4,'Star only',0,0,1,1)");
+    let app=App::open(&f.path());
+    let index=|id| app.folders.iter().position(|r|r.id==id).unwrap() as i32;
+    let (a,b)=(index(3),index(4));
+    unsafe {
+        let w=Window::new(app);
+        w.show_offscreen();
+        let wide_px=(2200*GetDpiForWindow(w.hwnd).max(96)/96) as i32;
+        assert_ne!(SetWindowPos(w.hwnd,0,-30_000,-30_000,wide_px,640,SWP_NOZORDER|SWP_NOACTIVATE),0);
+        assert!(w.visible(FOLDERS) && w.visible(RAIL));
+        let combo=w.item(FOLDERS);
+        let rail=w.item(RAIL);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["en"]));
+        let labels=crate::catalog::FolderCountLabels::from_ids(&["en"]);
+        let desc=|u,s| labels.description(Some(u),Some(s),|n|n.to_string());
+        let list=list(combo).unwrap();
+        let before=probe::get(combo,0);
+        let old_rail=probe::get(rail,a+1);
+        let default_a=probe::get(list,a+1);
+        assert_eq!(default_a.0.as_deref(),Some("Twin"));
+        SetFocus(combo);
+        SendMessageW(combo,0x14f,1,0); // CB_SHOWDROPDOWN, normal CBN_DROPDOWN
+        assert_ne!(SendMessageW(combo,0x157,0,0),0);
+        assert_eq!(probe::get(list,a+1),(Some("Twin".into()),desc(2,1)));
+        assert_eq!(probe::get(list,b+1),(Some("Twin".into()),desc(0,1)));
+        assert_eq!(probe::get(rail,a+1),old_rail);
+        assert_eq!(probe::get(combo,0),before);
+        SendMessageW(combo,0x14e,b as usize,0); // browse without committing
+        f.exec(c"UPDATE messages SET read=1,flagged=0 WHERE folder_id=3;
+                 UPDATE messages SET read=0 WHERE folder_id=4");
+        let (menu,pos)=menu_leaf(w.hwnd,REFRESH as u16);
+        SendMessageW(w.hwnd,0x126,pos,menu); // genuine offline foreground Check mail
+        assert_ne!(SendMessageW(combo,0x157,0,0),0);
+        assert_eq!(SendMessageW(combo,0x147,0,0),b as isize);
+        assert_eq!(GetFocus(),combo);
+        assert_eq!(probe::get(list,a+1),default_a);
+        assert_eq!(probe::get(list,b+1),(Some("Twin".into()),desc(1,1)));
+        SendMessageW(combo,0x14f,0,0);
+        assert_ne!(probe::get(list,b+1).1,desc(1,1));
+        assert_eq!(probe::get(rail,a+1),old_rail);
+        assert_eq!(probe::get(combo,0),before);
+        // Structural reorder retires the shown popup before its old child index
+        // can be reused. Reopen to see the same folder at its new native index.
+        SendMessageW(combo,0x14f,1,0);
+        f.exec(c"UPDATE folders SET name='A moved option' WHERE id=4");
+        SendMessageW(w.hwnd,0x126,pos,menu);
+        assert_eq!(SendMessageW(combo,0x157,0,0),0);
+        assert_ne!(probe::get(list,b+1).1,desc(1,1));
+        SendMessageW(combo,0x14f,1,0);
+        let name=wide("A moved option");
+        let new=SendMessageW(combo,0x158,usize::MAX,name.as_ptr() as isize); // CB_FINDSTRINGEXACT
+        assert!(new>=0 && new!=isize::try_from(b).unwrap());
+        assert_eq!(probe::get(list,new as i32+1),(Some("A moved option".into()),desc(1,1)));
+        SendMessageW(combo,0x14f,0,0);
+    }
+}

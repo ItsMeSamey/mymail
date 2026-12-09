@@ -40,6 +40,8 @@ impl SortOption {
 #[derive(PartialEq, Eq)]
 pub(super) struct Catalogs {
     pane: [&'static str; PaneLabel::ALL.len()],
+    pub(super) folder_counts: crate::catalog::FolderCountLabels,
+    pub(super) count_numbers: super::folder_descriptions::Numbers,
     pub(super) folder_names: crate::catalog::FolderNames,
     pub(super) empty: crate::catalog::EmptyLabels,
     storage: &'static str,
@@ -153,6 +155,8 @@ impl Catalogs {
         use smallthingz_native_ui::mail::{draft_labels::DraftLabel, storage_labels::StorageLabel};
         Self {
             pane: PaneLabel::ALL.map(|label| label.label(ids)),
+            folder_counts: crate::catalog::FolderCountLabels::from_ids(ids),
+            count_numbers: super::folder_descriptions::Numbers::from_ids(ids),
             folder_names: crate::catalog::FolderNames::from_ids(ids),
             empty: crate::catalog::EmptyLabels::from_ids(ids),
             storage: StorageLabel::Title.label(ids),
