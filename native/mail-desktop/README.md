@@ -67,7 +67,7 @@ To copy the displayed subject, focus it and press **Ctrl+C**, or choose **Copy**
 
 Choose **Show headers** from that same menu to inspect and copy the message’s locally stored fields, including repeated fields in their original order. This does not fetch mail. If the original headers were not retained (as with a Maildir mirror), are too large, or cannot be decoded, Mail shows a loading error rather than presenting the Inbox summary as the original headers.
 
-Activating a `mailto:` link in a message opens an unsent draft in Mail, not a browser or another mail app. You can review and edit its recipients, subject and body. Opening the link does not save or send anything.
+Activating a `mailto:` link in a message opens an unsent draft in Mail, not a browser or another mail app. To copy its primary address instead, choose **Copy address to clipboard** from the link’s context menu. This copies only the decoded address before the query, not the subject, body or additional recipients. A link with no primary address has no Copy action. You can review and edit its recipients, subject and body. Opening the link does not save or send anything.
 
 To copy a web link without opening it, choose **Copy link to clipboard**. On Linux, open the reader’s link list and right-click the link; on Windows, right-click the link in the message. With the link selected, **Shift+F10** opens the same menu. Copy uses the address, including its query and fragment, not the link’s displayed text.
 

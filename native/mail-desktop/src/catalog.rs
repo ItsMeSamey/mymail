@@ -27,7 +27,7 @@ pub(crate) enum StockLabel {
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
     Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction, CopyLinkAddress,
-    ShowHeaders, HeaderLoadError,
+    ShowHeaders, HeaderLoadError, CopyLinkEmail,
 }
 
 impl StockLabel {
@@ -245,9 +245,11 @@ mod tests {
 
     #[test]
     fn link_copy_uses_its_own_localized_caption() {
-        use super::StockLabel::{CopyAction, CopyLinkAddress};
+        use super::StockLabel::{CopyAction, CopyLinkAddress, CopyLinkEmail};
         let ids = &["ast", "fr"];
         assert_eq!(CopyAction.label(ids), "Copiar");
+        assert_eq!(CopyLinkEmail.label(ids), "Copier l’adresse dans le presse-papiers");
+        assert_eq!(CopyLinkEmail.label(&[]), "Copy address to clipboard");
         assert_eq!(CopyLinkAddress.label(ids), "Copier le lien dans le presse-papiers");
         assert_eq!(CopyLinkAddress.label(&["ka"]), "ბმულის კოპირება ასლთსათავსში");
         assert_eq!(CopyLinkAddress.label(&["ast"]), "Copy link to clipboard");

@@ -356,16 +356,15 @@ impl Menu {
         let menu=CreatePopupMenu();
         if menu==0 {return None;}
         let append=|id,text:&str|AppendMenuW(menu,0,id,wide(text).as_ptr())!=0;
-        let ready = if let Some(copy) = self.copy_label {
-            append(1, self.open_label) && append(2, copy)
-        } else {
+        let opened = if self.offer.is_email() {
             // Only the authored path may distinguish mail addresses. Do not turn
             // its literal ampersands into menu access keys or expose URI headers.
             match crate::reader_link_copy::compose_link_caption(self.open_label, &self.offer.target) {
                 std::borrow::Cow::Borrowed(compose) => append(1, compose),
                 std::borrow::Cow::Owned(caption) => append(1, &caption.replace('&', "&&")),
             }
-        };
+        } else { append(1, self.open_label) };
+        let ready = opened && self.copy_label.is_none_or(|copy| append(2, copy));
         let p=self.target.point;
         let choice=if ready { TrackPopupMenuEx(menu,0x102|if self.rtl{0x8008}else{0},p.x,p.y,root,ptr::null()) }else{0};
         DestroyMenu(menu);
@@ -396,7 +395,7 @@ fn run_menu(slot:&Slot,root:Hwnd,menu:&Menu,write:impl FnOnce(&str)->std::io::Re
             let text = slot.view.try_borrow().ok().and_then(|v| {
                 let v = v.as_ref()?;
                 if !current(v,menu.target) { return None; }
-                v.link_copy_text(&menu.offer).map(str::to_owned)
+                v.link_copy_text(&menu.offer).map(std::borrow::Cow::into_owned)
             });
             if let Some(text) = text { write(&text)?; }
         }

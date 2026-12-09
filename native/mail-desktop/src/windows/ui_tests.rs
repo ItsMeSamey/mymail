@@ -4534,8 +4534,9 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
         SetFocus(h);
         SendMessageW(h,0xb1,starts[i],(starts[i]+"Contact".len()) as isize);
     };
+    let writes = RefCell::new(Vec::new());
     let key = |vk| dispatch_input_with(&w.slot,w.hwnd,&Msg { hwnd:h,message:WM_KEYDOWN,w_param:vk,..Msg::default() },
-        |_| panic!("mailto isn't a clipboard action"));
+        |s| { writes.borrow_mut().push(s.to_owned()); Ok(()) });
     let observe = || { OBSERVE_REPLY.set(w.hwnd); CLOSE_WITHOUT_SAVE.set(true); };
     let check_editor = || {
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|x| x.unwrap()),
@@ -4545,16 +4546,20 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
         assert!(crate::draft::Drafts::open(&f.path()).unwrap().list().unwrap().is_empty());
     };
     select(0); observe(); assert!(key(13)); check_editor(); // Enter on selected RichEdit anchor
-    let compose = super::locale::Catalogs::current().compose;
+    let labels = super::locale::Catalogs::current();
+    let (compose, copy) = (labels.compose, labels.copy_email_link);
     select(0); OBSERVE_SENDER_MENU.set(Some((w.hwnd,Some(0)))); observe();
-    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [format!("{compose} — office+tag@example.invalid")]); check_editor();
+    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [format!("{compose} — office+tag@example.invalid"), copy.to_owned()]); check_editor();
+    assert!(writes.borrow().is_empty());
     // All three anchors read "Contact". A popup distinguishes the decoded primary path,
     // but no query recipient, subject or body becomes native menu text. A doubled '&'
     // in GetMenuStringW is the literal ampersand, not a new user-controlled mnemonic.
-    for (i, caption) in [(1, format!("{compose} — réception&&dock@example.invalid")), (2, compose.to_owned())] {
-        select(i); OBSERVE_SENDER_MENU.set(Some((w.hwnd,None)));
-        assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [caption]);
-    }
+    select(1); OBSERVE_SENDER_MENU.set(Some((w.hwnd,Some(1))));
+    assert!(key(0x5d));
+    assert_eq!(SENDER_ITEMS.take(), [format!("{compose} — réception&&dock@example.invalid"), copy.to_owned()]);
+    assert_eq!(writes.borrow().as_slice(), ["réception&dock@example.invalid"]);
+    select(2); OBSERVE_SENDER_MENU.set(Some((w.hwnd,None)));
+    assert!(key(0x5d)); assert_eq!(SENDER_ITEMS.take(), [compose.to_owned()]);
 
     // EN_LINK clicks post to the owner: no modal under RichEdit's notification.
     // A fresh click works; the same target after a source revision cannot open another editor.

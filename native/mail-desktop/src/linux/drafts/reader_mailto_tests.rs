@@ -113,7 +113,7 @@ fn chooser_rechecks_the_mailto_after_popdown_before_opening_the_unsent_editor() 
         assert_ne!(w.app.borrow().offer_reader_link(1).as_ref(), Some(&before));
         // A pressed inline link from that retired publication cannot dispatch either.
         assert!(!linux::reader_links::activate_offer(&w, &before, 0));
-        assert!(w.app.borrow().offer_link_copy(0).is_some() && w.app.borrow().offer_link_copy(1).is_none());
+        assert!(w.app.borrow().offer_link_copy(0).is_some() && w.app.borrow().offer_link_copy(1).is_some());
         activate(false);
         until(|| w.drafts.has_live_editor());
         let body_entry = w.drafts.editor.borrow().as_ref().unwrap().inputs[4];

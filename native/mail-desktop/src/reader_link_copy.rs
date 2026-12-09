@@ -22,6 +22,21 @@ pub(crate) struct LinkCopyOffer {
     pub(crate) target: String,
 }
 
+impl LinkCopyOffer {
+    // Only validated web and mailto targets enter an offer. A mail action copies
+    // the decoded path, never the draft's To/Cc/Bcc, subject, body or fragment.
+    pub(crate) fn is_email(&self) -> bool {
+        self.target.get(..7).is_some_and(|s| s.eq_ignore_ascii_case("mailto:"))
+    }
+
+    fn clipboard_text(&self) -> Option<Cow<'_, str>> {
+        if self.is_email() { mail_backend::draft::mailto::path_recipient(&self.target) }
+        else { Some(Cow::Borrowed(&self.target)) }
+    }
+
+    pub(crate) fn has_copy_action(&self) -> bool { self.clipboard_text().is_some() }
+}
+
 pub(crate) enum ReaderLinkAction {
     Web(String),
     Compose(DraftSession),
@@ -47,7 +62,8 @@ impl App {
     }
 
     pub(crate) fn offer_link_copy(&self, index: usize) -> Option<LinkCopyOffer> {
-        self.link_offer(index, self.reader.links.get(index)?.web_target()?)
+        let offer = self.offer_reader_link(index)?;
+        offer.has_copy_action().then_some(offer)
     }
 
     fn current_link(&self, offer: &LinkCopyOffer) -> Option<&ReaderLink> {
@@ -56,8 +72,9 @@ impl App {
             && self.reader_page_current()).then_some(link)
     }
 
-    pub(crate) fn link_to_copy(&self, offer: &LinkCopyOffer) -> Option<&str> {
-        self.current_link(offer)?.web_target()
+    pub(crate) fn link_to_copy<'a>(&self, offer: &'a LinkCopyOffer) -> Option<Cow<'a, str>> {
+        self.current_link(offer)?;
+        offer.clipboard_text()
     }
 
     pub(crate) fn reader_link_action(&self, offer: &LinkCopyOffer) -> Option<ReaderLinkAction> {
@@ -104,7 +121,8 @@ mod tests {
         let offer = app.offer_reader_link_at(second).unwrap();
         assert_eq!(Some(&offer), app.offer_reader_link(1).as_ref());
         assert!(app.offer_reader_link_at(second + caption.len()).is_none());
-        assert!(app.offer_link_copy(1).is_none() && app.link_to_copy(&offer).is_none());
+        assert_eq!(app.offer_link_copy(1).as_ref(), Some(&offer));
+        assert_eq!(app.link_to_copy(&offer).as_deref(), Some(r#""Doe, Ada" <ada@desk.invalid>"#));
         let Some(ReaderLinkAction::Compose(draft)) = app.reader_link_action(&offer) else { panic!("not a local draft") };
         assert!(draft.key().is_none() && !draft.is_dirty());
         let fields = draft.fields();
@@ -116,13 +134,17 @@ mod tests {
         let empty = app.offer_reader_link(2).unwrap();
         assert!(matches!(app.reader_link_action(&empty), Some(ReaderLinkAction::Compose(d)) if
             d.fields().to.is_empty() && d.fields().subject == "Review"));
+        assert!(app.offer_link_copy(2).is_none() && app.link_to_copy(&empty).is_none());
         let invalid = app.offer_reader_link(3).unwrap();
-        assert!(app.reader_link_action(&invalid).is_none() && app.link_to_copy(&invalid).is_none());
+        // A malformed Subject cannot launch a draft or add text to the copied path.
+        assert!(app.reader_link_action(&invalid).is_none());
+        assert_eq!(app.link_to_copy(&invalid).as_deref(), Some("x@desk.invalid"));
 
         // The new publication still contains the very same caption, index and URI.
         app.select_message(10);
         let fresh = app.offer_reader_link(1).unwrap();
         assert_ne!(offer, fresh);
+        assert!(app.link_to_copy(&offer).is_none());
         assert!(app.reader_link_action(&offer).is_none());
         f.exec(c"UPDATE messages SET date=date+1 WHERE id=10");
         assert!(app.reader_link_action(&fresh).is_none());
@@ -136,7 +158,7 @@ mod tests {
         let target = "https://example.invalid/mail?q=2&v=7#there";
         let offer = app.offer_link_copy(0).unwrap();
         assert!(app.reader.text.contains("Café ☕"));
-        assert_eq!(app.link_to_copy(&offer), Some(target));
+        assert_eq!(app.link_to_copy(&offer).as_deref(), Some(target));
         assert!(app.offer_link_copy(1).is_none());
 
         let (_other, replacement) = open();
@@ -153,7 +175,7 @@ mod tests {
         deliver(&mut app, request);
         assert!(app.link_to_copy(&offer).is_none()); // second publication of this very same visit
         let refreshed = app.offer_link_copy(0).unwrap();
-        assert_eq!(app.link_to_copy(&refreshed), Some(target));
+        assert_eq!(app.link_to_copy(&refreshed).as_deref(), Some(target));
         let pending = app.begin_reader(10).unwrap();
         assert!(app.offer_link_copy(0).is_none() && app.link_to_copy(&refreshed).is_none());
         deliver(&mut app, pending);

@@ -116,7 +116,7 @@ unsafe fn payload(item: Widget, tree: Widget) -> Option<String> {
     if selected_index(tree) != Some(posted.index) { return None; }
     let owner = posted.owner.upgrade()?;
     let app = owner.try_borrow().ok()?;
-    app.link_to_copy(&posted.offer).map(str::to_owned)
+    app.link_to_copy(&posted.offer).map(std::borrow::Cow::into_owned)
 }
 
 unsafe extern "C" fn activate(item: Widget, tree: Widget) {
@@ -136,7 +136,9 @@ unsafe fn show(w: &Window, path: Widget, event: Widget) -> bool {
     if !event.is_null() { super::gtk_tree_view_set_cursor(c.tree, path, ptr::null_mut(), 0); }
     if !can_post() { return false; }
     let menu = g_object_ref_sink(gtk_menu_new());
-    let title = cstring(crate::catalog::StockLabel::CopyLinkAddress.label(captions::catalogs()));
+    use crate::catalog::StockLabel::{CopyLinkAddress, CopyLinkEmail};
+    let label = if offer.is_email() { CopyLinkEmail } else { CopyLinkAddress };
+    let title = cstring(label.label(captions::catalogs()));
     let item = g_object_ref_sink(gtk_menu_item_new_with_label(title.as_ptr()));
     let posted = Box::new(Posted { owner: Rc::downgrade(&w.app), offer, index });
     g_object_set_data_full(item, OFFER.as_ptr(), Box::into_raw(posted).cast(), Some(free_offer));
@@ -207,7 +209,7 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
     if !reader_back::private_child(concat!(module_path!(), "::chooser_copy_uses_the_second_destination_and_retires_posted_authority"), &f) { return; }
     f.populate();
     f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST(
-        '<a href="https://example.invalid/first">Same</a> <a href="https://example.invalid/second?q=1&amp;x=2#s">Same</a>' AS BLOB) WHERE id=20"#);
+        '<a href="https://example.invalid/first">Same</a> <a href="https://example.invalid/second?q=1&amp;x=2#s">Same</a> <a href="mailto:r%C3%A9ception%2Bdesk@example.invalid?bcc=private@example.invalid">Same</a>' AS BLOB) WHERE id=20"#);
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -226,8 +228,9 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
         let first = gtk_tree_path_new_from_indices(0, -1i32);
         let second = gtk_tree_path_new_from_indices(1, -1i32);
         let select = |path| super::gtk_tree_view_set_cursor(c.tree, path, ptr::null_mut(), 0);
-        let popup = || {
-            select(second);
+        let email = gtk_tree_path_new_from_indices(2, -1i32);
+        let popup = |path, label: crate::catalog::StockLabel| {
+            select(path);
             gtk_widget_grab_focus(c.tree);
             // The native Menu key (like Shift+F10) opens the selection's context menu, not the URI.
             reader_back::emit_key(c.tree, 0xff67, 0);
@@ -237,21 +240,26 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
             gtk_container_foreach(menu, find, ptr::from_mut(&mut item).cast());
             assert!(!item.is_null());
             assert_eq!(CStr::from_ptr(gtk_menu_item_get_label(item)).to_bytes(),
-                crate::catalog::StockLabel::CopyLinkAddress.label(captions::catalogs()).as_bytes());
+                label.label(captions::catalogs()).as_bytes());
             g_object_ref(item)
         };
+        let address_item = popup(email, crate::catalog::StockLabel::CopyLinkEmail);
+        assert_eq!(payload(address_item, c.tree).as_deref(), Some("réception+desk@example.invalid"));
+        gtk_menu_shell_cancel(g_object_get_data(c.tree, MENU.as_ptr()));
+        assert!(payload(address_item, c.tree).is_none());
+        super::g_object_unref(address_item);
         const SECOND: &str = "https://example.invalid/second?q=1&x=2#s";
-        let posted = popup();
+        let posted = popup(second, crate::catalog::StockLabel::CopyLinkAddress);
         assert_eq!(payload(posted, c.tree).as_deref(), Some(SECOND)); // no clipboard write or URI launch
         gtk_menu_shell_cancel(g_object_get_data(c.tree, MENU.as_ptr()));
         assert!(payload(posted, c.tree).is_none());
         super::g_object_unref(posted);
-        let posted = popup();
+        let posted = popup(second, crate::catalog::StockLabel::CopyLinkAddress);
         select(first);
         assert!(payload(posted, c.tree).is_none());
         super::g_object_unref(posted);
 
-        let posted = popup();
+        let posted = popup(second, crate::catalog::StockLabel::CopyLinkAddress);
         // Identical key, index, label and URL in a different accepted document.
         let mut app = w.app.borrow_mut();
         let request = app.reader_header_key().unwrap();
@@ -268,6 +276,7 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
         super::g_object_unref(posted);
         super::gtk_tree_path_free(first);
         super::gtk_tree_path_free(second);
+        super::gtk_tree_path_free(email);
         w.async_reader.close();
         let pending = w.pending_layout.replace(0);
         if pending != 0 { crate::linux::g_source_remove(pending); }
