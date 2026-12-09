@@ -447,6 +447,7 @@ internal class DrawerViewModelTest {
             folders = persistentListOf(folder.copy(unreadMessageCount = 7, starredMessageCount = 2)),
         )
         assertThat(state.hasSameFolderMenuTargets(refreshed)).isEqualTo(true)
+        assertThat(state.hasSameFolderMenuTargets(refreshed.copy(selectedFolderId = folder.folderId))).isEqualTo(false)
         assertThat(state.hasSameFolderMenuTargets(refreshed.copy(selectedAccountId = account.id))).isEqualTo(false)
         assertThat(state.hasSameFolderMenuTargets(refreshed.copy(folders = persistentListOf()))).isEqualTo(false)
         assertThat(state.hasSameFolderMenuTargets(refreshed.copy(accounts = persistentListOf(unified)))).isEqualTo(false)

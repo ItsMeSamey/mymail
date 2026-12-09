@@ -4,15 +4,20 @@ package app.smallthings.email.feature.mail.folder
  * Folder kinds in Android declaration order. Database keys are stable, case-sensitive strings,
  * not enum ordinals, Rust wire IDs, or localized folder names.
  */
-public enum class FolderType(val databaseValue: String, internal val nativeRole: Int) {
-    REGULAR("regular", 0),
-    INBOX("inbox", 1),
-    OUTBOX("outbox", 7),
-    SENT("sent", 4),
-    TRASH("trash", 6),
-    DRAFTS("drafts", 3),
-    ARCHIVE("archive", 2),
-    SPAM("spam", 5);
+public enum class FolderType(
+    val databaseValue: String,
+    internal val nativeRole: Int,
+    // The native Home menu uses a separate stable identity, including for unified folder selection.
+    internal val homeIconCode: Int,
+) {
+    REGULAR("regular", 0, 0),
+    INBOX("inbox", 1, 1),
+    OUTBOX("outbox", 7, 2),
+    SENT("sent", 4, 3),
+    TRASH("trash", 6, 4),
+    DRAFTS("drafts", 3, 5),
+    ARCHIVE("archive", 2, 6),
+    SPAM("spam", 5, 7);
 
     /** Only the local sending queue is an Outbox. */
     internal val remoteType: FolderType get() = if (this == OUTBOX) REGULAR else this

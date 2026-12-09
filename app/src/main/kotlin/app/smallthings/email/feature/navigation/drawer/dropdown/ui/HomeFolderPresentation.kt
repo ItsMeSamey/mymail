@@ -3,7 +3,6 @@ package app.smallthings.email.feature.navigation.drawer.dropdown.ui
 import android.content.Context
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.compat.legacy.ui.folder.folderDrawable
-import app.smallthings.email.compat.legacy.ui.folder.iconCode
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.folder.FolderRole
@@ -21,16 +20,8 @@ internal fun unifiedName(role: FolderRole) = when (role) {
     FolderRole.TRASH -> R.string.navigation_drawer_dropdown_unified_trash_title
 }
 internal fun folderIconCode(folder: DisplayFolder): Int = when (folder) {
-    is MailDisplayFolder -> folder.folder.type.iconCode()
-    is UnifiedDisplayFolder -> when (folder.role) {
-        FolderRole.INBOX -> 1
-        FolderRole.OUTBOX -> 2
-        FolderRole.SENT -> 3
-        FolderRole.TRASH -> 4
-        FolderRole.DRAFTS -> 5
-        FolderRole.ARCHIVE -> 6
-        FolderRole.SPAM -> 7
-    }
+    is MailDisplayFolder -> folder.folder.type.homeIconCode
+    is UnifiedDisplayFolder -> folder.role.folderType.homeIconCode
     else -> 0
 }
 

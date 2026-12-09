@@ -29,7 +29,8 @@ internal fun DrawerContract.State.manageableAccounts(): List<MailDisplayAccount>
     }
 
 internal fun DrawerContract.State.hasSameFolderMenuTargets(next: DrawerContract.State): Boolean {
-    if (selectedAccountId != next.selectedAccountId || folders.size != next.folders.size) return false
+    if (selectedAccountId != next.selectedAccountId || selectedFolderId != next.selectedFolderId ||
+        folders.size != next.folders.size) return false
     if (folders.indices.any { folders[it].folderId != next.folders[it].folderId }) return false
     val oldAccounts = manageableAccounts()
     val newAccounts = next.manageableAccounts()
@@ -60,7 +61,7 @@ internal class HomeFolderMenu(
 
     fun bind(state: DrawerContract.State) {
         val old = snapshot ?: return
-        if (!isShowing || !old.hasSameFolderMenuTargets(state) || old.selectedFolderId != state.selectedFolderId) {
+        if (!isShowing || !old.hasSameFolderMenuTargets(state)) {
             close()
             return
         }
@@ -157,7 +158,7 @@ internal class HomeFolderMenu(
         if (opening !== current || !chooser.admitsInput()) return false
         val old = current.state
         val live = viewModel.state.value
-        if (!old.hasSameFolderMenuTargets(live) || old.selectedFolderId != live.selectedFolderId) return false
+        if (!old.hasSameFolderMenuTargets(live)) return false
         if (old.folders === live.folders) return true
         val rows = live.folderChoices() ?: return false
         return when (current.project(live, rows)) {

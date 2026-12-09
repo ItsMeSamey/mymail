@@ -35,18 +35,6 @@ class FolderNameFormatter(private val resources: Resources) {
     }
 }
 
-// Stable codes consumed by the native Home menu. They are not FolderType ordinals.
-internal fun FolderType.iconCode(): Int = when (this) {
-    FolderType.REGULAR -> 0
-    FolderType.INBOX -> 1
-    FolderType.OUTBOX -> 2
-    FolderType.SENT -> 3
-    FolderType.TRASH -> 4
-    FolderType.DRAFTS -> 5
-    FolderType.ARCHIVE -> 6
-    FolderType.SPAM -> 7
-}
-
 internal fun folderDrawable(code: Int): Int = when (code) {
     1 -> R.drawable.ic_inbox
     2 -> R.drawable.ic_outbox
@@ -58,4 +46,4 @@ internal fun folderDrawable(code: Int): Int = when (code) {
     else -> R.drawable.ic_folder
 }
 
-internal fun FolderType.drawableResource(): Int = folderDrawable(iconCode())
+internal fun FolderType.drawableResource(): Int = folderDrawable(homeIconCode)
