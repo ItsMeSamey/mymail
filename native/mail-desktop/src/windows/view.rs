@@ -2090,6 +2090,11 @@ impl View {
     }
 
     pub(super) unsafe fn menu_input(&self,m:u32,w:usize,l:isize) -> Option<(u32,usize,isize)> {
+        // A modal disables its owner but continues pumping the owner's queue.
+        // Ignore late button/menu activation and accelerators there, not child
+        // selection/focus notifications, paint, or a background completion.
+        if m == WM_COMMAND && (w >> 16 == 0 || (l == 0 && w >> 16 == 1))
+            && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
         // A receipt-less posted command/popup from the former account must not
         // query or scan this one. Fresh Menu/AT actions carry the actual HMENU;
         // Ctrl accelerators carry notification 1, real buttons their own HWND.
@@ -2381,10 +2386,7 @@ impl View {
                         self.source_started(result);
                     }
                 }
-                // The original menu also accepts a bare WM_COMMAND. Unlike a
-                // fresh positional menu action, it carries no enabled-owner check.
-                (REFRESH, 0, 0) if self.can_refresh(self.actions.busy())
-                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
+                (REFRESH, 0, 0) if self.can_refresh(self.actions.busy()) => {
                     match self.app.foreground_refresh() {
                         Ok(crate::ForegroundRefresh::LocalAccount) => {
                             let focus = GetFocus();

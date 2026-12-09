@@ -1211,6 +1211,35 @@ fn feed_f5_uses_the_current_check_mail_command_once_and_only_on_the_feed() {
 }
 
 #[test]
+fn late_first_launch_actions_do_not_open_a_picker_or_editor_behind_a_modal() {
+    use super::{source::Pick, view::{LOCAL_DRAFTS, NEW_DRAFT}};
+    let fixture = Fixture::new();
+    unsafe {
+        let w = Window::new(App::open(&fixture.path()));
+        w.show_offscreen();
+        let folder = w.item(CHOOSE);
+        assert_ne!(folder, 0);
+        assert!(w.visible(CHOOSE));
+        let activate = |command, control| {
+            let mut view = w.slot.view.borrow_mut();
+            let view = view.as_mut().unwrap();
+            view.message(WM_COMMAND, command, control, w.slot.palette.get());
+            view.take_modal()
+        };
+        let new_draft = usize::from(NEW_DRAFT) | (1 << 16); // translated accelerator
+        EnableWindow(w.hwnd, 0);
+        assert!(activate(new_draft, 0).is_none());
+        assert!(activate(usize::from(LOCAL_DRAFTS), 0).is_none());
+        assert!(activate(CHOOSE as usize, folder).is_none());
+        EnableWindow(w.hwnd, 1);
+        assert!(matches!(activate(new_draft, 0), Some(super::Modal::Compose(_, None))));
+        assert!(matches!(activate(usize::from(LOCAL_DRAFTS), 0), Some(super::Modal::Drafts(_))));
+        assert!(matches!(activate(CHOOSE as usize, folder), Some(super::Modal::Pick(Pick::Maildir))));
+        assert!(!fixture.path().exists());
+    }
+}
+
+#[test]
 fn delayed_check_mail_does_not_republish_a_disabled_owner() {
     let f = Fixture::new();
     f.populate();
