@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.messagelist
 
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
@@ -1640,15 +1642,18 @@ class MessageListAdapterTest : RobolectricTest() {
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val prefs = MessageListPreferences(true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
-            flags = 0,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
             subject = "Subject", excerpt = "Preview", formattedReceivedAt = "12:34",
         )
+        val projection = inboxRowProjection()
+        fun plan(state: MessageItemUi, preferences: MessageListPreferences, extra: Int = 0) =
+            projection.project(preferences.inboxRowFlags(false, state.subject, state.excerpt) or extra,
+                state.threadCount, preferences.excerptLines)
         val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {},
-            initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
+            initialColors = context.nativeSemanticPalette(), initialPlan = plan(first, prefs), projection = projection,
         )
-        fun bind(state: MessageItemUi, preferences: MessageListPreferences = prefs) {
-            row.bindProjected(state, preferences, null, context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
+        fun bind(state: MessageItemUi, preferences: MessageListPreferences = prefs, extra: Int = 0) {
+            row.bindProjected(state, preferences, null, context.nativeSemanticPalette(), plan(state, preferences, extra))
         }
         val root = FrameLayout(context).apply { addView(row) }
         withAttachedRow(root) {
@@ -1656,7 +1661,7 @@ class MessageListAdapterTest : RobolectricTest() {
             assertTrue(image.isAttachedToWindow)
             val target = DrawableImageViewTarget(image)
             val original = requireNotNull(target.request)
-            bind(first.copy(flags = first.flags or NativeInboxRow.STARRED))
+            bind(first, extra = NativeInboxRow.STARRED)
             assertSame(original, target.request)
             assertFalse(original.isCleared)
             val next = first.copy(senders = first.senders.copy(avatar = Avatar.ImageRequest(nextBitmap)))
@@ -1670,7 +1675,7 @@ class MessageListAdapterTest : RobolectricTest() {
             val retry = requireNotNull(target.request)
             assertNotSame(replacement, retry)
             assertFalse(retry.isCleared)
-            bind(next.copy(flags = next.flags or NativeInboxRow.SELECTED))
+            bind(next, extra = NativeInboxRow.SELECTED)
             assertTrue(retry.isCleared)
             assertNull(target.request)
             bind(next)
@@ -2013,9 +2018,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     fun retainedRowResizingMatchesFreshLayoutInBothDirections() {
-        System.getProperty("mail.inbox.native.required")?.let { required ->
-            assertThat(org.smallthingz.ui.NativeInboxRow.isAvailable()).isEqualTo(required.toBooleanStrict())
-        }
+        assertThat(NativeInboxRow.isAvailable()).isTrue()
         val local = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
             applyOverrideConfiguration(Configuration(context.resources.configuration))
         }

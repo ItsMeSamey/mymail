@@ -17,6 +17,9 @@ import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeInboxRow as Row
+import app.smallthings.email.legacy.ui.messagelist.item.hasRowRole
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
 
 @Suppress("TooManyFunctions")
 internal class MessageListRemoteViewFactory(
@@ -85,25 +88,41 @@ internal class MessageListRemoteViewFactory(
     override fun hasStableIds(): Boolean = true
 }
 
+// Each launcher bind thread owns its SDK projector's one-row cache.
+private val widgetRows = ThreadLocal.withInitial(::inboxRowProjection)
+
+internal fun widgetRowPlan(senderAboveSubject: Boolean, isRead: Boolean, hasAttachments: Boolean,
+                          threadCount: Int, hasSubject: Boolean): Long {
+    var flags = Row.GROUPED // Widget rows support a thread count even when the app's Inbox is flat.
+    if (senderAboveSubject) flags = flags or Row.SENDER_FIRST
+    if (isRead) flags = flags or Row.READ
+    if (hasAttachments) flags = flags or Row.ATTACHMENTS
+    if (hasSubject) flags = flags or Row.HAS_SUBJECT
+    return widgetRows.get()!!.project(flags, threadCount, 0)
+}
+
 internal fun MessageListItem.toWidgetRemoteViews(
     context: Context,
     colors: NativeSemanticPalette,
     senderAboveSubject: Boolean,
 ): RemoteViews {
-    val row = WidgetRowPresentation.project(senderAboveSubject, isRead, hasAttachments, threadCount, subject.isNotEmpty())
-    val senderText = if (row.bold) bold(displayName) else displayName
-    val displaySubject = if (row.noSubject) context.getString(R.string.general_no_subject) else subject
-    val subjectText = if (row.bold) bold(displaySubject) else displaySubject
+    val row = widgetRowPlan(senderAboveSubject, isRead, hasAttachments, threadCount, subject.isNotEmpty())
+    val unread = row.hasRowRole(Row.BOLD)
+    val senderFirst = row.hasRowRole(Row.SENDER_TITLE)
+    val showCount = row.hasRowRole(Row.THREAD_COUNT)
+    val senderText = if (unread) bold(displayName) else displayName
+    val displaySubject = if (row.hasRowRole(Row.NO_SUBJECT)) context.getString(R.string.general_no_subject) else subject
+    val subjectText = if (unread) bold(displaySubject) else displaySubject
 
     return RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
-        setTextViewText(R.id.sender, if (row.senderFirst) senderText else subjectText)
-        setTextViewText(R.id.mail_subject, if (row.senderFirst) subjectText else senderText)
+        setTextViewText(R.id.sender, if (senderFirst) senderText else subjectText)
+        setTextViewText(R.id.mail_subject, if (senderFirst) subjectText else senderText)
         setTextViewText(R.id.mail_date, displayDate)
         setTextViewText(R.id.mail_preview, preview)
-        if (row.showThreadCount) setTextViewText(R.id.thread_count, threadCount.toString())
-        setViewVisibility(R.id.thread_count, if (row.showThreadCount) View.VISIBLE else View.GONE)
-        setViewVisibility(R.id.attachment, if (row.showAttachment) View.VISIBLE else View.GONE)
-        bindMessageListWidgetRow(colors, row)
+        if (showCount) setTextViewText(R.id.thread_count, threadCount.toString())
+        setViewVisibility(R.id.thread_count, if (showCount) View.VISIBLE else View.GONE)
+        setViewVisibility(R.id.attachment, if (row.hasRowRole(Row.ATTACHMENT)) View.VISIBLE else View.GONE)
+        bindMessageListWidgetRow(colors, unread)
         val intent = MessageHomeActivity.actionDisplayMessageTemplateFillIntent(messageReference)
         setOnClickFillInIntent(R.id.mail_list_item, intent)
         setInt(R.id.chip, "setBackgroundColor", accountColor)

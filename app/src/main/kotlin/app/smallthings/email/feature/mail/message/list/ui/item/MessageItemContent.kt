@@ -18,8 +18,12 @@ import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 
-private fun Long.has(bit: Int, fallback: Boolean): Boolean =
-    if (this == Row.UNAVAILABLE) fallback else toInt() and bit != 0
+internal fun inboxRowProjection(): Row {
+    check(Row.isAvailable()) { "Packaged Inbox row component is missing" }
+    return Row()
+}
+
+internal fun Long.hasRowRole(bit: Int): Boolean = toInt() and bit != 0
 
 internal fun MessageListPreferences.inboxRowFlags(isRead: Boolean, subject: String?, preview: String): Int {
     var flags = Row.SHOW_STAR
@@ -49,7 +53,7 @@ internal fun MessageItemContent(
     preferences: MessageListPreferences,
     recycledView: NativeMessageItemView? = null,
     resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
-    projection: Row?,
+    projection: Row,
 ): NativeMessageItemView {
     val colors = resolveColors(context)
     var flags = preferences.inboxRowFlags(item.isRead, item.subject, item.previewText)
@@ -62,14 +66,14 @@ internal fun MessageItemContent(
     if (preferences.showAccountIndicator) flags = flags or Row.ACCOUNT_INDICATOR
     if (item.isMessageEncrypted) flags = flags or Row.ENCRYPTED
     if (colors.surfaceVariant == colors.surfaceContainerHigh) flags = flags or Row.SELECTION_COLORS_COLLIDE
-    val plan = projection?.project(flags, item.threadCount, preferences.excerptLines) ?: Row.UNAVAILABLE
+    val plan = projection.project(flags, item.threadCount, preferences.excerptLines)
     val avatar = when {
-        !plan.has(Row.AVATAR_ACTION, preferences.showMessageAvatar) -> null
+        !plan.hasRowRole(Row.AVATAR_ACTION) -> null
         item.displayAddress == null -> Avatar.Icon(R.drawable.message_list_check)
         else -> Avatar.ImageRequest(contactsPictureLoader.contactImageModel(item.displayAddress), NativeContactAvatarRequestStyle)
     }
-    val state = item.toMessageItemUi(context, formattedReceivedAt, flags, avatar, plan)
-    val accountColor = if (plan.has(Row.ACCOUNT, preferences.showAccountIndicator)) item.account.profile.color else null
+    val state = item.toMessageItemUi(context, formattedReceivedAt, avatar, plan)
+    val accountColor = if (plan.hasRowRole(Row.ACCOUNT)) item.account.profile.color else null
     return recycledView?.apply {
         bindProjected(state, preferences, accountColor, colors, plan)
     } ?: NativeMessageItemView(
@@ -83,22 +87,20 @@ internal fun MessageItemContent(
 private fun MessageListItem.toMessageItemUi(
     context: Context,
     formattedReceivedAt: String,
-    flags: Int,
     avatar: Avatar?,
     plan: Long,
 ): MessageItemUi = MessageItemUi(
-    flags = flags,
     senders = ComposedAddressUi(
         displayName = if (displayName is Spanned) SpannedString.valueOf(displayName) else displayName.toString(),
         avatar = avatar,
         color = contactColor,
     ),
     subject = when {
-        plan.has(Row.NO_SUBJECT, subject.isNullOrEmpty()) -> context.getString(R.string.general_no_subject)
-        plan.has(Row.STRIP_SUBJECT, flags and Row.GROUPED != 0 && threadCount > 1) -> Utility.stripSubject(subject.orEmpty())
+        plan.hasRowRole(Row.NO_SUBJECT) -> context.getString(R.string.general_no_subject)
+        plan.hasRowRole(Row.STRIP_SUBJECT) -> Utility.stripSubject(subject.orEmpty())
         else -> subject.orEmpty()
     },
-    excerpt = if (plan.has(Row.ENCRYPTED_PREVIEW, isMessageEncrypted)) context.getString(R.string.preview_encrypted) else previewText,
+    excerpt = if (plan.hasRowRole(Row.ENCRYPTED_PREVIEW)) context.getString(R.string.preview_encrypted) else previewText,
     formattedReceivedAt = formattedReceivedAt,
     threadCount = threadCount,
 )

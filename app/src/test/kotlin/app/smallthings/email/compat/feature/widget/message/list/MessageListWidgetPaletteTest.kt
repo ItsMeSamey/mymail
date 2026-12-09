@@ -22,10 +22,6 @@ import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 class MessageListWidgetPaletteTest {
     private val context: Context get() = RuntimeEnvironment.getApplication()
 
-    private fun presentation(isRead: Boolean) = WidgetRowPresentation.project(
-        senderAboveSubject = false, isRead = isRead, hasAttachments = false, threadCount = 1, hasSubject = true,
-    )
-
     @Test
     @Config(qualifiers = "notnight")
     fun `light widget uses shared colors and pre31 badge tint`() = assertWidgetPalette(darkTheme = false)
@@ -47,7 +43,7 @@ class MessageListWidgetPaletteTest {
         assertEquals(expected.onSurface, widget.findViewById<TextView>(R.id.folder).currentTextColor)
 
         val row = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
-            bindMessageListWidgetRow(colors, presentation(isRead = false))
+            bindMessageListWidgetRow(colors, unread = true)
         }.apply(context, FrameLayout(context))
         val badge = row.findViewById<TextView>(R.id.thread_count)
         assertEquals(expected.primaryContainer, badge.backgroundTintList!!.defaultColor)
@@ -61,7 +57,7 @@ class MessageListWidgetPaletteTest {
         val views = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
             setInt(R.id.chip, "setBackgroundColor", accountColor)
             setTextViewText(R.id.thread_count, "3")
-            bindMessageListWidgetRow(colors, presentation(isRead = false))
+            bindMessageListWidgetRow(colors, unread = true)
         }
         val root = views.apply(context, FrameLayout(context))
         assertNull(root.background)
@@ -79,7 +75,7 @@ class MessageListWidgetPaletteTest {
         fun row(isRead: Boolean) = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
             setTextViewText(R.id.sender, "Sender")
             setInt(R.id.chip, "setBackgroundColor", 0xff864213.toInt())
-            bindMessageListWidgetRow(colors, presentation(isRead))
+            bindMessageListWidgetRow(colors, unread = !isRead)
         }
         val original = row(isRead = false).apply(context, parent)
         val update = row(isRead = true)
@@ -97,7 +93,7 @@ class MessageListWidgetPaletteTest {
     fun `read text remains distinct and loading has canonical support and surface roles`() {
         val colors = context.messageListWidgetPalette()
         val row = RemoteViews(context.packageName, R.layout.message_list_widget_list_item).apply {
-            bindMessageListWidgetRow(colors, presentation(isRead = true))
+            bindMessageListWidgetRow(colors, unread = false)
         }.apply(context, FrameLayout(context))
         assertEquals(colors.onSurfaceVariant, row.findViewById<TextView>(R.id.sender).currentTextColor)
         val loading = MessageListRemoteViewFactory(context).getLoadingView()

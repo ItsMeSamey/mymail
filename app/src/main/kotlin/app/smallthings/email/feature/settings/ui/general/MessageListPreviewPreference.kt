@@ -24,7 +24,7 @@ import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.helper.RelativeDateTimeFormatter
 import app.smallthings.email.legacy.ui.messagelist.MessageListRowSettings
 import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
-import org.smallthingz.ui.NativeInboxRow as Row
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
 import kotlin.math.roundToInt
 import java.util.Calendar
 import kotlin.time.Clock
@@ -85,7 +85,7 @@ private data class MessageListSample(val options: MessageListPreferences, val se
 
 private class MessageListSampleView(context: Context) : LinearLayout(context) {
     private var row: NativeMessageItemView? = null
-    private val projection = if (Row.isAvailable()) Row() else null
+    private val projection = inboxRowProjection()
     private val subject = context.getString(R.string.settings_sample_subject)
     private val excerpt = context.getString(R.string.settings_sample_excerpt)
     private val label = context.getString(R.string.settings_message_list_sample)
@@ -109,13 +109,12 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
         val threadCount = 3
         val flags = options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt)
         val state = MessageItemUi(
-            flags = flags,
             senders = sample.sender,
             subject = subject, excerpt = excerpt, formattedReceivedAt = sample.date,
             threadCount = threadCount,
         )
         val colors = context.nativeSemanticPalette()
-        val plan = projection?.project(flags, threadCount, options.excerptLines) ?: Row.UNAVAILABLE
+        val plan = projection.project(flags, threadCount, options.excerptLines)
         val displayed = row?.apply {
             bindProjected(state, options, null, colors, plan)
         } ?: NativeMessageItemView(context, state, options, null, {}, {}, {}, {},

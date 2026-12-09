@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
-import org.smallthingz.ui.NativeInboxRow
 import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
@@ -38,7 +37,7 @@ class NativeMessageViewHolder(
     internal val actionableItem: MessageListItem?
         get() = boundItem.takeIf { boundGeneration == groupingGeneration() }
     private var row: NativeMessageItemView? = null
-    private val rowProjection = if (NativeInboxRow.isAvailable()) NativeInboxRow() else null
+    private val rowProjection = inboxRowProjection()
     private var cancelPress: (() -> Unit)? = null
     private var downX = 0f
     private var downY = 0f

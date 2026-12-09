@@ -1,5 +1,7 @@
 package app.smallthings.email.android
 
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
+import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
 import android.content.res.Configuration
 import android.view.View
 import android.widget.TextView
@@ -29,7 +31,6 @@ class NarrowMessageRowLayoutTest {
                     fontScale = scale
                 })
                 val message = MessageItemUi(
-                    flags = NativeInboxRow.ATTACHMENTS or NativeInboxRow.STARRED or NativeInboxRow.SELECTED,
                     senders = ComposedAddressUi("Alex Example", Avatar.Monogram("AE"), 0xff4b6cb7.toInt()),
                     subject = "Roadmap review",
                     excerpt = "A deterministic preview of the message body.",
@@ -44,10 +45,16 @@ class NarrowMessageRowLayoutTest {
                     dateTimeFormat = MessageListDateTimeFormat.Contextual,
                 )
                 val calls = mutableListOf<String>()
+                val projection = inboxRowProjection()
+                fun plan(options: MessageListPreferences): Long {
+                    val flags = options.inboxRowFlags(false, message.subject, message.excerpt) or
+                        NativeInboxRow.ATTACHMENTS or NativeInboxRow.STARRED or NativeInboxRow.SELECTED
+                    return projection.project(flags, message.threadCount, options.excerptLines)
+                }
                 val row = NativeMessageItemView(
                     context, message, preferences, null, { calls += "open" }, { calls += "hold" },
                     { calls += "avatar" }, { calls += "star" },
-                    initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
+                    initialColors = context.nativeSemanticPalette(), initialPlan = plan(preferences), projection = projection,
                 )
                 val first = row.findViewById<TextView>(R.id.message_list_first_line)
                 val date = row.findViewById<TextView>(R.id.message_list_date)
@@ -62,8 +69,8 @@ class NarrowMessageRowLayoutTest {
                 for (direction in listOf(View.LAYOUT_DIRECTION_LTR, View.LAYOUT_DIRECTION_RTL)) {
                     row.layoutDirection = direction
                     for (senderFirst in listOf(false, true)) {
-                        row.bindProjected(message, preferences.copy(senderAboveSubject = senderFirst), null,
-                            context.nativeSemanticPalette(), NativeInboxRow.UNAVAILABLE)
+                        val options = preferences.copy(senderAboveSubject = senderFirst)
+                        row.bindProjected(message, options, null, context.nativeSemanticPalette(), plan(options))
                         layout(224)
                         date.requestLayout()
                         layout(224)

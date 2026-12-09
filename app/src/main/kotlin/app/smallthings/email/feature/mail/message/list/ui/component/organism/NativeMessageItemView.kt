@@ -1,5 +1,6 @@
 package app.smallthings.email.feature.mail.message.list.ui.component.organism
 
+import app.smallthings.email.legacy.ui.messagelist.item.hasRowRole
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.res.ColorStateList
@@ -62,26 +63,23 @@ class NativeMessageItemView internal constructor(
     private val resolveColors: (Context) -> NativeSemanticPalette = { it.nativeSemanticPalette() },
     initialColors: NativeSemanticPalette,
     initialPlan: Long,
-    private val projection: Row?,
+    private val projection: Row,
 ) : FrameLayout(context) {
     private var plan = initialPlan
     private var colors = initialColors
 
-    private fun role(bit: Int, source: Boolean): Boolean =
-        if (plan == Row.UNAVAILABLE) source else plan.toInt() and bit != 0
-    private val unread get() = role(Row.BOLD, !state.has(Row.READ))
-    private val selectedRow get() = role(Row.SELECT, state.has(Row.SELECTED))
-    private val activeRow get() = role(Row.ACTIVATE, state.has(Row.ACTIVE))
-    private val filledStar get() = role(Row.FILLED_STAR, state.has(Row.STARRED))
-    private val showAvatar get() = role(Row.AVATAR_ACTION, preferences.showMessageAvatar)
-    private val showStar get() = role(Row.STAR_ACTION, true)
-    internal val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
-    internal val showCount get() = role(Row.THREAD_COUNT, preferences.groupConversations && state.threadCount > 1)
-    internal val appendExcerpt get() = role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())
-    private val shownLines get() = if (plan == Row.UNAVAILABLE) preferences.excerptLines.coerceAtLeast(1) else (plan ushr 32).toInt()
+    private val unread get() = plan.hasRowRole(Row.BOLD)
+    private val selectedRow get() = plan.hasRowRole(Row.SELECT)
+    private val activeRow get() = plan.hasRowRole(Row.ACTIVATE)
+    private val filledStar get() = plan.hasRowRole(Row.FILLED_STAR)
+    private val showAvatar get() = plan.hasRowRole(Row.AVATAR_ACTION)
+    private val showStar get() = plan.hasRowRole(Row.STAR_ACTION)
+    internal val senderFirst get() = plan.hasRowRole(Row.SENDER_TITLE)
+    internal val showCount get() = plan.hasRowRole(Row.THREAD_COUNT)
+    internal val appendExcerpt get() = plan.hasRowRole(Row.APPEND_EXCERPT)
+    private val shownLines get() = (plan ushr 32).toInt()
     private fun statusIcon(): Int {
-        val index = if (plan != Row.UNAVAILABLE) (plan.toInt() ushr 3) and 3 else
-            (if (state.has(Row.ANSWERED)) 1 else 0) or (if (state.has(Row.FORWARDED)) 2 else 0)
+        val index = (plan.toInt() ushr 3) and 3
         return when (index) {
             1 -> R.drawable.message_list_reply
             2 -> R.drawable.message_list_forward
@@ -89,13 +87,7 @@ class NativeMessageItemView internal constructor(
             else -> 0
         }
     }
-    private val surface: Int get() = if (plan != Row.UNAVAILABLE) plan.toInt() and 7 else when {
-        state.has(Row.SELECTED) && colors.surfaceVariant == colors.surfaceContainerHigh -> Row.SELECTED_PRIMARY
-        state.has(Row.SELECTED) -> Row.SELECTED_SURFACE
-        state.has(Row.ACTIVE) -> Row.ACTIVE_SURFACE
-        unread -> Row.UNREAD_SURFACE
-        else -> Row.PAGE
-    }
+    private val surface get() = plan.toInt() and 7
     private fun rowFill(): Int = when (surface) {
         Row.SELECTED_PRIMARY -> colors.primaryContainer
         Row.SELECTED_SURFACE -> colors.surfaceVariant
@@ -187,7 +179,7 @@ class NativeMessageItemView internal constructor(
             id = R.id.message_list_attachment
             setImageResource(R.drawable.message_list_attachment)
             imageTintList = ColorStateList.valueOf(foregroundColor)
-            visibility = if (role(Row.ATTACHMENT, state.has(Row.ATTACHMENTS))) VISIBLE else GONE
+            visibility = if (plan.hasRowRole(Row.ATTACHMENT)) VISIBLE else GONE
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) })
         header.addView(label(boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp).apply {
@@ -298,7 +290,7 @@ class NativeMessageItemView internal constructor(
             date.text = boldWhenUnread(state.formattedReceivedAt)
         }
         findViewById<ImageView>(R.id.message_list_attachment).apply {
-            visibility = if (role(Row.ATTACHMENT, state.has(Row.ATTACHMENTS))) VISIBLE else GONE
+            visibility = if (plan.hasRowRole(Row.ATTACHMENT)) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
         val prefix = if (senderFirst) state.subject else state.senders.displayName
@@ -408,8 +400,7 @@ class NativeMessageItemView internal constructor(
         if (!hasBoundContent) return
         val next = resolveColors(context)
         if (colors == next) return
-        val nextPlan = if (plan == Row.UNAVAILABLE || projection == null) Row.UNAVAILABLE
-            else projection.refreshSelectionPalette(next.surfaceVariant == next.surfaceContainerHigh)
+        val nextPlan = projection.refreshSelectionPalette(next.surfaceVariant == next.surfaceContainerHigh)
         bindProjected(state, preferences, boundAccountColor, next, nextPlan)
     }
 
@@ -633,7 +624,6 @@ private class MessageRowText(
 private class MessageRowHeader(context: Context) : ViewGroup(context) {
     private companion object { val HEADER_PARTS = intArrayOf(0, 1, 3, 4) }
 
-    private var nativeLayout = false
     var narrowDp = 320
         private set
     private var minimumTitleEm = 8
@@ -643,16 +633,14 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
     private var nativeStack = false
 
     fun invalidateProjection(plan: Long) {
-        nativeLayout = plan != Row.UNAVAILABLE
-        narrowDp = if (nativeLayout) plan.toInt() ushr 23 else 320
-        minimumTitleEm = if (nativeLayout) (plan.toInt() ushr 19) and 15 else 8
+        narrowDp = plan.toInt() ushr 23
+        minimumTitleEm = (plan.toInt() ushr 19) and 15
         measuredRoom = -1
     }
 
     private fun stackTitle(title: MessageRowText, room: Int): Boolean {
         if (!narrowRow || room >= title.textSize * minimumTitleEm || title.text.isEmpty()) return false
         val width = Layout.getDesiredWidth(title.text, title.paint) + title.compoundPaddingLeft + title.compoundPaddingRight
-        if (!nativeLayout) return width > room
         // Android can reshape the same text after locale, font or padding changes.
         if (measuredRoom != room || measuredTextSize != title.textSize || desiredTitleWidth != width) {
             nativeStack = Row.stacksNative(room, title.textSize, width)
