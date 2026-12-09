@@ -50,6 +50,25 @@ fn inbox_titles_join_split_utf8_without_changing_the_reply_route() {
 }
 
 #[test]
+fn inbox_and_forward_use_the_stock_stateful_subject_not_a_per_word_guess() {
+    for (wire, expected) in [
+        ("=?ISO-2022-JP?Q?=1B$BF|?=  =?iso-2022-jp?Q?K\\=1B(B?=", "日本"),
+        ("a(=?UTF-16BE?B?2D0=?==?utf-16be?B?3Iw=?=)b", "a(💌)b"),
+        ("=?CP932?Q?=95?=\t=?Shift_JIS?Q?=F1=8D=90?=", "報告"),
+        ("Cost =?windows-1252?Q?=80?=", "Cost €"),
+    ] {
+        assert_eq!(super::subject(wire.into()), expected);
+        assert_eq!(super::forward_subject(wire.into()).as_deref(), Some(expected));
+    }
+    // The Inbox can still display the undecodable original; it cannot seed Forward.
+    for wire in ["=?US-ASCII?Q?=E9?=", "=?UTF-16?B?AA==?=", "=?UTF-8?B?YR?=",
+        "=?windows-1252?Q?bad=XY?=", "=?x-unknown?Q?what?=", "=?UTF-16LE?Q?=0A=00?=",
+        "=?UTF-8?Q?=C3?= =?UTF-8?B?qQ==?=", "=?Shift_JIS?Q?A=00B?="] {
+        assert!(super::forward_subject(wire.into()).is_none(), "{wire}");
+    }
+}
+
+#[test]
 fn broken_encoded_titles_keep_the_literal_and_do_not_steal_a_neighbour() {
     for (raw, want) in [
         ("=?utf-8?Q?x=C3?=  =?utf-8?Q?valid?=", "=?utf-8?Q?x=C3?=  valid"),

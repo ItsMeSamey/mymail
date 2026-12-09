@@ -412,6 +412,37 @@ fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline(
     read_history();
 }
 
+#[test]
+fn offline_forward_and_inbox_agree_on_complete_split_subject_words() {
+    use crate::sync;
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let maildir = profile.with_file_name("maildir");
+    for name in ["new", "cur", "tmp"] { fs::create_dir_all(maildir.join(name)).unwrap(); }
+    let wire = concat!(
+        "From: A <a@example.invalid>\r\nBcc: private@example.invalid\r\n",
+        "Subject: Ticket (=?CP932?Q?=95?=\r\n =?Shift_JIS?Q?=F1=8D=90?=)\r\n",
+        "Content-Type: text/plain; charset=us-ascii\r\n\r\nBody");
+    fs::write(maildir.join("new/item"), wire).unwrap();
+    sync::refresh_selected(&profile, Some(&maildir), |chosen| chosen.unwrap().scan(&profile)).map_err(|e| e.message).unwrap();
+    fs::rename(&maildir, profile.with_file_name("offline")).unwrap();
+    let mut app = App::open(&profile);
+    assert_eq!(app.messages.len(), 1);
+    assert_eq!(app.messages[0].1, "Ticket (報告)");
+    let id = app.messages[0].0;
+    let request = app.begin_reader(id).unwrap();
+    assert!(app.finish_reader(read(&app, request)));
+    let visit = app.drawn_forward_visit().unwrap();
+    let draft = app.forward_draft(&visit, &[], |_| unreachable!("no sent date")).unwrap();
+    let fields = draft.fields();
+    assert_eq!(fields.subject, "Fwd: Ticket (報告)");
+    assert!(fields.body.contains("\nSubject: Ticket (報告)\n\nBody"));
+    assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty());
+    assert!(!fields.body.contains("private@example.invalid"));
+    app.dismiss_reader();
+    assert!(app.forward_draft(&visit, &[], |_| None).is_none());
+}
+
 struct TransferLetter {
     subject: &'static str,
     charset: &'static str,

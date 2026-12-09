@@ -153,19 +153,31 @@ fn decode_words(mut remaining: &str, field: WordField) -> String {
     output
 }
 
+/// Import requires intact transfer payloads. The stock word grouper can then
+/// join split scalars and stateful charsets, without accepting its lenient
+/// display-only base64 recovery. Address/routing fields do not use this path.
+fn complete_subject_words(raw: &str) -> Option<String> {
+    let mut tail = raw;
+    while let Some((_, word)) = tail.split_once("=?") {
+        let (name, rest) = word.split_once('?')?;
+        let (_, payload) = rest.split_once('?')?;
+        let (wire, next) = payload.split_once("?=")?;
+        if !name.bytes().all(|b| b.is_ascii_graphic()) ||
+            !wire.bytes().all(|b| b.is_ascii_graphic() && b != b'?') { return None; }
+        let start = tail.len() - word.len() - 2;
+        let encoded = encoded_word(&tail[start..tail.len() - next.len()], WordField::Display)?;
+        if (encoded.label.eq_ignore_ascii_case("us-ascii") || encoded.label.eq_ignore_ascii_case("ascii")
+            || encoded.label == "0") && !encoded.bytes.is_ascii() { return None; }
+        tail = next;
+    }
+    let decoded = flowed::decode_import_words(raw)?;
+    (!decoded.chars().any(invalid_display_char)).then_some(decoded)
+}
+
 /// Forward needs the complete decoded header rather than the list's clipped label.
 pub(crate) fn forward_subject(raw: String) -> Option<String> {
     if raw.len() > MAX_FROM || raw.chars().any(invalid_display_char) { return None; }
-    let value = if raw.contains("=?") {
-        // Accept complete encoded words only. Stateful platform charsets can
-        // require an Android-specific byte-run decoder across word boundaries.
-        for token in raw.split([' ', '\t']).filter(|word| word.contains("=?")) {
-            let (charset, _) = token.strip_prefix("=?")?.split_once('?')?;
-            let charset = charset.split('*').next()?;
-            if !["utf-8", "us-ascii", "iso-8859-1"].iter().any(|s| charset.eq_ignore_ascii_case(s)) { return None; }
-        }
-        decode_words(&raw, WordField::Display)
-    } else { raw };
+    let value = if raw.contains("=?") { complete_subject_words(&raw)? } else { raw };
     (!value.contains("=?") && value.len() <= MAX_FROM &&
         !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
 }
@@ -177,7 +189,10 @@ fn subject(raw: String) -> String {
     if raw.len() <= MAX_CHARS && !raw.contains("=?") && !raw.chars().any(char::is_control) {
         return raw;
     }
-    decode_words(&raw, WordField::Display).chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
+    let text = if raw.contains("=?") {
+        complete_subject_words(&raw).unwrap_or_else(|| decode_words(&raw, WordField::Display))
+    } else { raw };
+    text.chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
 }
 
 #[path = "message_sender.rs"]

@@ -127,7 +127,7 @@ fn header_charset(name: &[u16]) -> Option<Vec<u16>> {
     Some(name.encode_utf16().collect())
 }
 
-fn decode_bytes(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), ()> {
+fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), ()> {
     let label = String::from_utf16(label).map_err(|_| ())?;
     match label.as_str() {
         "ascii" => out.extend(bytes.iter().map(|&b| if b.is_ascii() { u16::from(b) } else { 0xfffd })),
@@ -136,6 +136,7 @@ fn decode_bytes(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), (
             // Like CharsetSupport.decodeWordBytes, show a single replacement for
             // a dangling byte after valid code units. Do not relax body decoding.
             let even = bytes.len() & !1;
+            if STRICT && even != bytes.len() { return Err(()); }
             out.extend(crate::body_decode::strict_utf16(&label, &bytes[..even]).ok_or(())?.encode_utf16());
             if even != bytes.len() { out.push(0xfffd); }
         }
@@ -153,7 +154,17 @@ fn decode_bytes(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), (
 }
 
 pub(crate) fn decode_header_value(value: &str) -> Option<String> {
-    extern "C" fn chars(_: *mut c_void, name: *const u16, len: usize, data: *const u8,
+    header_words::<false>(value)
+}
+
+/// The import path has already validated the encoded words' transfer syntax.
+/// Do not repair a dangling UTF-16 octet for a subject that can seed a draft.
+pub(crate) fn decode_import_words(value: &str) -> Option<String> {
+    header_words::<true>(value)
+}
+
+fn header_words<const STRICT: bool>(value: &str) -> Option<String> {
+    extern "C" fn chars<const STRICT: bool>(_: *mut c_void, name: *const u16, len: usize, data: *const u8,
                         count: usize, out: *mut c_void) -> i32 {
         let label = unsafe { slice::from_raw_parts(name, len) };
         let units = if data.is_null() {
@@ -161,14 +172,14 @@ pub(crate) fn decode_header_value(value: &str) -> Option<String> {
             name
         } else {
             let mut units = Vec::new();
-            if decode_bytes(label, unsafe { slice::from_raw_parts(data, count) }, &mut units).is_err() { return -1; }
+            if decode_bytes::<STRICT>(label, unsafe { slice::from_raw_parts(data, count) }, &mut units).is_err() { return -1; }
             units
         };
         unsafe { mail_mime_append_chars(out, units.as_ptr(), units.len()); }
         1
     }
     let units: Vec<_> = value.encode_utf16().collect();
-    decode_words(&units, chars)
+    decode_words(&units, chars::<STRICT>)
 }
 
 fn flags(mut wire: &[u16]) -> Option<bool> {
