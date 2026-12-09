@@ -37,7 +37,7 @@ pub(super) struct Context {
 
 const MENU: &CStr = c"mail-reader-link-context";
 const OFFER: &CStr = c"mail-reader-link-copy";
-struct Posted { owner: AccountRef, offer: LinkCopyOffer, index: usize }
+struct Posted { owner: AccountRef, offer: Rc<LinkCopyOffer>, index: usize, text: bool }
 
 unsafe extern "C" fn free_offer(p: Widget) { drop(Box::from_raw(p.cast::<Posted>())); }
 unsafe extern "C" fn free_menu(menu: Widget) { gtk_widget_destroy(menu); super::g_object_unref(menu); }
@@ -116,7 +116,8 @@ unsafe fn payload(item: Widget, tree: Widget) -> Option<String> {
     if selected_index(tree) != Some(posted.index) { return None; }
     let owner = posted.owner.upgrade()?;
     let app = owner.try_borrow().ok()?;
-    app.link_to_copy(&posted.offer).map(std::borrow::Cow::into_owned)
+    if posted.text { app.link_text_to_copy(&posted.offer).map(str::to_owned) }
+    else { app.link_to_copy(&posted.offer).map(std::borrow::Cow::into_owned) }
 }
 
 unsafe extern "C" fn activate(item: Widget, tree: Widget) {
@@ -136,17 +137,21 @@ unsafe fn show(w: &Window, path: Widget, event: Widget) -> bool {
     if !event.is_null() { super::gtk_tree_view_set_cursor(c.tree, path, ptr::null_mut(), 0); }
     if !can_post() { return false; }
     let menu = g_object_ref_sink(gtk_menu_new());
-    use crate::catalog::StockLabel::{CopyLinkAddress, CopyLinkEmail};
-    let label = if offer.is_email() { CopyLinkEmail } else { CopyLinkAddress };
-    let title = cstring(label.label(captions::catalogs()));
-    let item = g_object_ref_sink(gtk_menu_item_new_with_label(title.as_ptr()));
-    let posted = Box::new(Posted { owner: Rc::downgrade(&w.app), offer, index });
-    g_object_set_data_full(item, OFFER.as_ptr(), Box::into_raw(posted).cast(), Some(free_offer));
-    g_signal_connect_object(item, c"activate".as_ptr(), activate, c.tree, 0);
+    use crate::catalog::StockLabel::{CopyLinkAddress, CopyLinkEmail, CopyLinkText};
+    let address = if offer.is_email() { CopyLinkEmail } else { CopyLinkAddress };
+    let text = w.app.try_borrow().is_ok_and(|app| app.offers_link_text(index));
+    let offer = Rc::new(offer);
+    for (label, text_item) in [(Some(address), false), (text.then_some(CopyLinkText), true)] {
+        let Some(label) = label else { continue };
+        let item = g_object_ref_sink(gtk_menu_item_new_with_label(cstring(label.label(captions::catalogs())).as_ptr()));
+        let posted = Posted { owner: Rc::downgrade(&w.app), offer: Rc::clone(&offer), index, text: text_item };
+        g_object_set_data_full(item, OFFER.as_ptr(), Box::into_raw(Box::new(posted)).cast(), Some(free_offer));
+        g_signal_connect_object(item, c"activate".as_ptr(), activate, c.tree, 0);
+        gtk_widget_show_all(item);
+        gtk_menu_shell_append(menu, item);
+        super::g_object_unref(item);
+    }
     g_signal_connect_object(menu, c"selection-done".as_ptr(), done, c.tree, 0);
-    gtk_widget_show_all(item);
-    gtk_menu_shell_append(menu, item);
-    super::g_object_unref(item);
     if !can_post() {
         free_menu(menu);
         return false;
@@ -203,7 +208,8 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
     }
     unsafe extern "C" fn find(child: Widget, data: Widget) {
-        if !g_object_get_data(child, OFFER.as_ptr()).is_null() { *data.cast::<Widget>() = child; }
+        let (want_text, item) = &mut *data.cast::<(bool, Widget)>();
+        if g_object_get_data(child, OFFER.as_ptr()).cast::<Posted>().as_ref().is_some_and(|p| p.text == *want_text) { *item = child; }
     }
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::chooser_copy_uses_the_second_destination_and_retires_posted_authority"), &f) { return; }
@@ -236,8 +242,9 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
             reader_back::emit_key(c.tree, 0xff67, 0);
             let menu = g_object_get_data(c.tree, MENU.as_ptr());
             assert!(!menu.is_null());
-            let mut item: Widget = ptr::null_mut();
-            gtk_container_foreach(menu, find, ptr::from_mut(&mut item).cast());
+            let mut selected: (bool, Widget) = (matches!(label, crate::catalog::StockLabel::CopyLinkText), ptr::null_mut());
+            gtk_container_foreach(menu, find, ptr::from_mut(&mut selected).cast());
+            let item = selected.1;
             assert!(!item.is_null());
             assert_eq!(CStr::from_ptr(gtk_menu_item_get_label(item)).to_bytes(),
                 label.label(captions::catalogs()).as_bytes());
@@ -248,6 +255,11 @@ fn chooser_copy_uses_the_second_destination_and_retires_posted_authority() {
         gtk_menu_shell_cancel(g_object_get_data(c.tree, MENU.as_ptr()));
         assert!(payload(address_item, c.tree).is_none());
         super::g_object_unref(address_item);
+        let caption_item = popup(second, crate::catalog::StockLabel::CopyLinkText);
+        assert_eq!(payload(caption_item, c.tree).as_deref(), Some("Same"));
+        select(first);
+        assert!(payload(caption_item, c.tree).is_none());
+        super::g_object_unref(caption_item);
         const SECOND: &str = "https://example.invalid/second?q=1&x=2#s";
         let posted = popup(second, crate::catalog::StockLabel::CopyLinkAddress);
         assert_eq!(payload(posted, c.tree).as_deref(), Some(SECOND)); // no clipboard write or URI launch

@@ -99,7 +99,7 @@ struct Target {
     hwnd:Hwnd, generation:u64, link:NativeLink, point:Point, selection:Range, keyboard:bool, context:bool,
 }
 struct Menu {
-    target:Target, offer:LinkCopyOffer, open_label:&'static str, copy_label:Option<&'static str>, rtl:bool,
+    target:Target, offer:LinkCopyOffer, open_label:&'static str, copy_labels:[Option<&'static str>;2], rtl:bool,
 }
 fn modified(key: i32) -> bool {
     unsafe { GetKeyState(key) < 0 }
@@ -346,11 +346,11 @@ fn capture(slot:&Slot,root:Hwnd,target:Target)->Option<Menu> {
     if !owner(slot,root) || slot.link_popup.get() {return None;}
     let v=slot.view.try_borrow().ok()?; let v=v.as_ref()?;
     if !current(v,target) { return None; }
-    let (offer,open_label,copy_label,rtl)=v.reader_link_offer(target.link.index)?;
-    Some(Menu { target,offer,open_label,copy_label,rtl })
+    let (offer,open_label,copy_labels,rtl)=v.reader_link_offer(target.link.index)?;
+    Some(Menu { target,offer,open_label,copy_labels,rtl })
 }
 #[derive(Clone,Copy,PartialEq,Eq)]
-enum Choice {Open,Copy}
+enum Choice {Open,CopyAddress,CopyText}
 impl Menu {
     unsafe fn choose(&self,root:Hwnd)->Option<Choice> {
         let menu=CreatePopupMenu();
@@ -364,11 +364,12 @@ impl Menu {
                 std::borrow::Cow::Owned(caption) => append(1, &caption.replace('&', "&&")),
             }
         } else { append(1, self.open_label) };
-        let ready = opened && self.copy_label.is_none_or(|copy| append(2, copy));
+        let [address, text] = self.copy_labels;
+        let ready = opened && address.is_none_or(|s| append(2, s)) && text.is_none_or(|s| append(3, s));
         let p=self.target.point;
         let choice=if ready { TrackPopupMenuEx(menu,0x102|if self.rtl{0x8008}else{0},p.x,p.y,root,ptr::null()) }else{0};
         DestroyMenu(menu);
-        match choice {1=>Some(Choice::Open),2 if self.copy_label.is_some()=>Some(Choice::Copy),_=>None}
+        match choice {1=>Some(Choice::Open),2 if address.is_some()=>Some(Choice::CopyAddress),3 if text.is_some()=>Some(Choice::CopyText),_=>None}
     }
 }
 fn popup(slot:&Slot,root:Hwnd,menu:Menu,write:impl FnOnce(&str)->std::io::Result<()>) {
@@ -391,11 +392,11 @@ fn run_menu(slot:&Slot,root:Hwnd,menu:&Menu,write:impl FnOnce(&str)->std::io::Re
     } else { Choice::Open };
     if !owner(slot,root) {return Ok(());}
     match pick {
-        Choice::Copy => {
+        Choice::CopyAddress | Choice::CopyText => {
             let text = slot.view.try_borrow().ok().and_then(|v| {
                 let v = v.as_ref()?;
                 if !current(v,menu.target) { return None; }
-                v.link_copy_text(&menu.offer).map(std::borrow::Cow::into_owned)
+                v.copy_reader_link(&menu.offer, pick == Choice::CopyText)
             });
             if let Some(text) = text { write(&text)?; }
         }

@@ -5449,7 +5449,7 @@ fn native_reader_copies_link_target_only_for_its_still_offered_context() {
         let from=prefix.encode_utf16().count();
         let end=from+"shipping notice".len();
         let labels=super::locale::Catalogs::resolve(&["fr"]);
-        let captions=[labels.pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::OpenLink),labels.copy_link];
+        let captions=[labels.pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::OpenLink),labels.copy_link,labels.copy_link_text];
         window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
         SetFocus(h);
         let writes=RefCell::new(Vec::new());
@@ -5463,6 +5463,8 @@ fn native_reader_copies_link_target_only_for_its_still_offered_context() {
         assert!(key(0x5d));
         assert_eq!(SENDER_ITEMS.take().as_slice(),captions);
         assert_eq!(writes.borrow().as_slice(),["https://port.example.invalid/dock?tag=1"]);
+        choose(Some(2)); assert!(key(0x5d));
+        assert_eq!(writes.borrow_mut().pop().as_deref(), Some("shipping notice"));
         choose(None); assert!(key(0x5d)); // native Escape
         MOVE_LINK_CARET_IN_MENU.set(h);
         choose(Some(1)); assert!(key(0x5d)); // same doc but selection withdrawn during loop

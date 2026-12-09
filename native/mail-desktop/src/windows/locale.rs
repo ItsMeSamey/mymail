@@ -50,6 +50,7 @@ pub(super) struct Catalogs {
     drafts: &'static str,
     pub(super) copy_link: &'static str,
     pub(super) copy_email_link: &'static str,
+    pub(super) copy_link_text: &'static str,
     pub(super) copy_action: &'static str,
     pub(super) headers: [&'static str; 2],
     pub(super) details_ok: &'static str,
@@ -174,6 +175,7 @@ impl Catalogs {
             drafts: DraftLabel::LocalDrafts.label(ids),
             copy_link: crate::catalog::StockLabel::CopyLinkAddress.label(ids),
             copy_email_link: crate::catalog::StockLabel::CopyLinkEmail.label(ids),
+            copy_link_text: crate::catalog::StockLabel::CopyLinkText.label(ids),
             copy_action: crate::catalog::StockLabel::CopyAction.label(ids),
             details_ok: smallthingz_native_ui::common_action::CommonAction::Ok.label(ids),
             headers: [crate::catalog::StockLabel::ShowHeaders, crate::catalog::StockLabel::HeaderLoadError]

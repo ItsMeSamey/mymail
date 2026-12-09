@@ -460,21 +460,22 @@ impl View {
     }
 
     pub(super) fn reader_link_offer(&self,index:usize)
-        ->Option<(crate::reader_link_copy::LinkCopyOffer,&'static str,Option<&'static str>,bool)> {
+        ->Option<(crate::reader_link_copy::LinkCopyOffer,&'static str,[Option<&'static str>;2],bool)> {
         let offer = self.app.offer_reader_link(index)?;
         let (open, copy) = if offer.is_email() {
             (self.labels.compose, offer.has_copy_action().then_some(self.labels.copy_email_link))
         } else {
             (self.labels.pane(PaneLabel::OpenLink), Some(self.labels.copy_link))
         };
-        Some((offer, open, copy, self.rtl))
+        Some((offer, open, [copy, self.app.offers_link_text(index).then_some(self.labels.copy_link_text)], self.rtl))
     }
     pub(super) fn reader_link_action(&self, offer:&crate::reader_link_copy::LinkCopyOffer)
         ->Option<(crate::reader_link_copy::ReaderLinkAction,std::path::PathBuf)> {
         Some((self.app.reader_link_action(offer)?, self.app.profile.clone()))
     }
-    pub(super) fn link_copy_text<'a>(&self,offer:&'a crate::reader_link_copy::LinkCopyOffer)->Option<std::borrow::Cow<'a, str>> {
-        self.app.link_to_copy(offer)
+    pub(super) fn copy_reader_link(&self, offer: &crate::reader_link_copy::LinkCopyOffer, text: bool) -> Option<String> {
+        if text { self.app.link_text_to_copy(offer).map(str::to_owned) }
+        else { self.app.link_to_copy(offer).map(std::borrow::Cow::into_owned) }
     }
     pub(super) fn reader_control(&self) -> &ReaderControl { &self.reader }
 

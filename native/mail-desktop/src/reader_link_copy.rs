@@ -77,6 +77,24 @@ impl App {
         offer.clipboard_text()
     }
 
+    fn text_for_link(&self, link: &ReaderLink) -> Option<&str> {
+        link.web_target()?;
+        // An embedded image carries an object position and a fallback caption.
+        // These are not a text anchor to copy. Never substitute its CID or URL.
+        if self.reader.inline_cids.iter().any(|img| img.at < link.end && img.label_end > link.start) {
+            return None;
+        }
+        self.reader.text.get(link.start..link.end).filter(|text| !text.is_empty())
+    }
+
+    pub(crate) fn offers_link_text(&self, index: usize) -> bool {
+        self.reader.links.get(index).and_then(|link| self.text_for_link(link)).is_some()
+    }
+
+    pub(crate) fn link_text_to_copy(&self, offer: &LinkCopyOffer) -> Option<&str> {
+        self.text_for_link(self.current_link(offer)?)
+    }
+
     pub(crate) fn reader_link_action(&self, offer: &LinkCopyOffer) -> Option<ReaderLinkAction> {
         let link = self.current_link(offer)?;
         if let Some(web) = link.web_target() { return Some(ReaderLinkAction::Web(web.to_owned())); }
@@ -99,6 +117,22 @@ mod tests {
         let mut app = App::open(&f.path());
         app.select_message(10);
         (f, app)
+    }
+
+    #[test]
+    fn copying_text_uses_the_drawn_unicode_range_not_the_url_or_image_label() {
+        let (f, mut app) = open();
+        let offer = app.offer_link_copy(0).unwrap();
+        assert!(app.offers_link_text(0));
+        assert_eq!(app.link_text_to_copy(&offer), Some("Café ☕"));
+        let sql = cr#"UPDATE message_parts SET data=CAST('<a href="https://example.invalid/mail?q=2&amp;v=7#there"><b>New</b> label</a> /
+            <a href="https://example.invalid/logo"><img src="cid:logo" alt="Photo"></a> /
+            <a href="mailto:a@example.invalid">Email</a>' AS BLOB) WHERE id=20"#;
+        f.exec(sql);
+        assert!(app.link_text_to_copy(&offer).is_none());
+        let mut next = App::open(&f.path()); next.select_message(10);
+        assert_eq!(next.link_text_to_copy(&next.offer_link_copy(0).unwrap()), Some("New label"));
+        assert!(next.link_text_to_copy(&offer).is_none() && !next.offers_link_text(1) && !next.offers_link_text(2));
     }
 
     #[test]

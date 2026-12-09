@@ -27,7 +27,7 @@ pub(crate) enum StockLabel {
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
     Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction, CopyLinkAddress,
-    ShowHeaders, HeaderLoadError, CopyLinkEmail,
+    ShowHeaders, HeaderLoadError, CopyLinkEmail, CopyLinkText,
 }
 
 impl StockLabel {
