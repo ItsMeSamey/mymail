@@ -357,3 +357,58 @@ fn synced_authors_keep_addresses_separate_from_decoded_labels_and_follow_replace
     assert_eq!(f.sync(), (0, 0, 1));
     assert_authors(&[]);
 }
+
+#[test]
+fn compact_recipient_evidence_follows_the_original_body_and_never_a_repair() {
+    use crate::sync::sqlite::Db;
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let path = f.maildir.join("new/recipients");
+    let original = b"From: a@example.invalid\r\nX-Other: private\r\nTo: First <one@example.invalid>,\r\n one@example.invalid\r\nCc: two@example.invalid\r\nBcc: three@example.invalid\r\n\r\nBody";
+    let retained = b"To: First <one@example.invalid>, one@example.invalid\r\nCc: two@example.invalid\r\nBcc: three@example.invalid\r\n\r\n";
+    let db = Db::open(&f.profile).unwrap();
+    let evidence = || {
+        let q = db.prepare(c"SELECT typeof(recipient_headers)='blob',recipient_headers FROM maildir_bodies").unwrap();
+        if q.row().unwrap() && q.integer(0) == 1 { Some(q.bytes(1).unwrap()) } else { None }
+    };
+    fs::write(&path, original).unwrap();
+    assert_eq!(f.sync(), (1,0,0));
+    assert_eq!(evidence().as_deref(), Some(retained.as_slice()));
+    fs::write(&path, b"To: one@example.invalid\r\nTo: other@example.invalid\r\n\r\nReplacement").unwrap();
+    assert_eq!(f.sync(), (0,1,0));
+    assert_eq!(evidence(), None);
+    fs::write(&path, original).unwrap();
+    assert_eq!(f.sync(), (0,1,0));
+    assert_eq!(evidence().as_deref(), Some(retained.as_slice()));
+    db.exec(c"DELETE FROM maildir_bodies; INSERT INTO maildir_repair SELECT 1,0,max(id) FROM maildir_messages").unwrap();
+    assert_eq!(f.sync(), (0,1,0));
+    let body = db.prepare(c"SELECT typeof(body)='blob' AND recipient_headers IS NULL FROM maildir_bodies").unwrap();
+    assert!(body.row().unwrap() && body.integer(0)==1);
+    drop(body);
+    fs::remove_file(path).unwrap();
+    assert_eq!(f.sync(), (0,0,1));
+    assert!(!db.prepare(c"SELECT id FROM maildir_bodies").unwrap().row().unwrap());
+}
+
+#[test]
+fn only_explicit_v11_upgrade_adds_an_empty_recipient_slot_to_old_bodies() {
+    use crate::sync::sqlite::Db;
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    f.message("old", "Original", "Still readable");
+    assert_eq!(f.sync(), (1,0,0));
+    let db = Db::open(&f.profile).unwrap();
+    db.exec(c"ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11").unwrap();
+    assert!(!super::owns_recipient_schema(&db).unwrap());
+    crate::sync::prepare_profile(&f.profile).unwrap();
+    crate::sync::run_automatic(&f.profile).unwrap();
+    assert_eq!(super::schema::version(&db).unwrap(), 11);
+    assert_eq!(f.sync(), (0,0,0));
+    assert!(super::owns_recipient_schema(&db).unwrap());
+    let body = db.prepare(c"SELECT body,recipient_headers IS NULL FROM maildir_bodies").unwrap();
+    assert!(body.row().unwrap() && body.integer(1)==1);
+    assert_eq!(body.bytes(0).unwrap().as_slice(), b"Still readable");
+    drop(body);
+    db.exec(c"CREATE TABLE unowned(value)").unwrap();
+    assert!(!super::owns_recipient_schema(&db).unwrap());
+}

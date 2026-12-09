@@ -58,6 +58,27 @@ fn envelope_fields<'a>(block: HeaderBlock<'a>, wanted: u8, details: bool) -> Opt
     }
 }
 
+/// Save only the bounded recipient fields of this complete Maildir message.
+/// Parse as a message prefix on both sides so duplicate fields stay ambiguous.
+pub(in crate::sync) fn recipient_headers(raw: &[u8]) -> Option<Vec<u8>> {
+    let (fields, seen) = envelope_fields(HeaderBlock::MessagePrefix(raw), 0b11_1000, true)?;
+    let mut header = Vec::new();
+    let mut count = 0;
+    for i in 3..=5 {
+        if seen & (1 << i) == 0 { continue; }
+        let value = fields[i].as_deref()?;
+        if i == 5 && value.trim_matches([' ', '\t']).is_empty() { continue; }
+        count += mailboxes(value, WordField::Display, true)?.len();
+        if count > 128 { return None; }
+        header.extend_from_slice(NAMES[i]);
+        header.extend_from_slice(b": ");
+        header.extend_from_slice(value.as_bytes());
+        header.extend_from_slice(b"\r\n");
+    }
+    header.extend_from_slice(b"\r\n");
+    (count > 0 && header.len() <= MAX_HEADERS).then_some(header)
+}
+
 fn participants(people: Vec<super::Author>) -> Vec<Participant> {
     people.into_iter().map(|p| Participant {
         name: p.label.filter(|n| crate::store::show_name(n, &p.address)).unwrap_or_default(),
@@ -134,5 +155,27 @@ mod reply_origin_tests {
         let ambiguous = b"From: first@example.invalid\r\nFrom: second@example.invalid\r\nSender: fallback@example.invalid\r\n\r\n";
         assert!(original_reply_people(HeaderBlock::MessagePrefix(ambiguous)).is_none());
         assert!(original_reply_people(HeaderBlock::StoredFields(b"Reply-To: recipient@example.invalid\r\nBcc: other@example.invalid\r\n")).is_none());
+    }
+}
+
+#[cfg(test)]
+mod recipient_projection_tests {
+    use super::*;
+
+    #[test]
+    fn all_three_roles_share_the_parser_bounds_and_only_recipient_fields_survive() {
+        let group = vec!["who@example.invalid"; 32].join(", ");
+        let message = format!("Date: undecodable\x01\r\nTo: {group}\r\nCc: {group}\r\nBcc: {group}\r\n\r\nBody");
+        let projected = recipient_headers(message.as_bytes()).unwrap();
+        assert!(projected.starts_with(b"To: ") && projected.ends_with(b"\r\n\r\n"));
+        let mut envelope = Envelope::default();
+        assert!(disclose_envelope(HeaderBlock::MessagePrefix(&projected), 0b11_1000, 128, &mut envelope));
+        assert!(!envelope.incomplete);
+        assert_eq!(envelope.groups[3..].iter().map(Vec::len).collect::<Vec<_>>(), [32,32,32]);
+        for bad in [
+            format!("To: {group}\r\nCc: {group}\r\nBcc: {group}, extra@example.invalid\r\n\r\n"),
+            format!("To: {group}\r\nCc: x@example.invalid\r\nCc: y@example.invalid\r\n\r\n"),
+            format!("To: {group}\r\n"),
+        ] { assert!(recipient_headers(bad.as_bytes()).is_none()); }
     }
 }

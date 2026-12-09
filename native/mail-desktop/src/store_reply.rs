@@ -48,7 +48,7 @@ impl Store {
             Some(kind)
         } else { None };
         let sql = match source_kind {
-            Some(MirrorReply::IngestedMaildir { version:11 }) => c"SELECT address,thread,CASE typeof(sent_ms) WHEN 'integer' THEN sent_ms END
+            Some(MirrorReply::IngestedMaildir { version:11..=12 }) => c"SELECT address,thread,CASE typeof(sent_ms) WHEN 'integer' THEN sent_ms END
                 FROM main.maildir_reply WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
                 AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
             Some(MirrorReply::IngestedMaildir { version:8..=10 }) => c"SELECT address,thread FROM main.maildir_reply
@@ -87,7 +87,7 @@ impl Store {
         // Attribution is optional, unlike routing. Keep the original row, source and
         // active IMAP epoch pinned while selecting the matching authors on activation.
         let attribution = if quote {
-            let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11 })) {
+            let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11..=12 })) {
                 unsafe { (super::sqlite3_column_type(source.raw, 2) == 1).then(|| super::sqlite3_column_int64(source.raw, 2)) }
             } else { None };
             self.quote_origin(&row, folder, id, source_kind, bytes, sent_ms).ok().flatten()
@@ -155,7 +155,7 @@ impl Store {
         let mut groups = if envelope.incomplete { Default::default() } else { [from,to,cc] };
         let sent_ms = if self.is_mirror() {
             match unsafe { crate::sync::mirror_reply(self.0)? } {
-                Some(MirrorReply::IngestedMaildir { version:11 }) => {
+                Some(MirrorReply::IngestedMaildir { version:11..=12 }) => {
                     let mut stored=self.prepare(c"SELECT sent_ms FROM main.maildir_reply WHERE id=?1 AND typeof(sent_ms)='integer'", &[id])?;
                     stored.next()?.then(||unsafe { super::sqlite3_column_int64(stored.raw,0) })
                 }

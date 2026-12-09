@@ -166,3 +166,115 @@ fn reused_message_and_cid_do_not_resurrect_an_older_publication() {
     assert!(store.read_cids(old.unwrap(), || true, |_,_,_| panic!("stale artwork")).is_err());
     assert_eq!(read(&store,101), [("badge@local".to_owned(),b"encoded other".to_vec())]);
 }
+
+#[test]
+fn accepted_maildir_body_and_disclosure_share_only_this_offline_recipient_publication() {
+    use crate::{App, reader_load::ReaderLoader};
+    use std::{sync::mpsc, time::Duration};
+
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let source = profile.with_file_name("maildir");
+    let parked = profile.with_file_name("disconnected-maildir");
+    for dir in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(dir)).unwrap(); }
+    let mail = source.join("new/fixed-key");
+    let raw = |recipients: &str, body: &str| format!(
+        "From: Dispatch <dispatch@example.invalid>\r\nSubject: Transit\r\nMessage-ID: <transit@fixture.invalid>\r\n\
+         Date: Tue, 8 Dec 2026 07:00:00 +0000\r\n{recipients}Content-Type: text/plain; charset=utf-8\r\n\r\n{body}");
+    fs::write(&mail, raw(concat!(
+        "To: Pier <pier@example.invalid>, Dock <dock@example.invalid>\r\n",
+        "Cc: Pier <pier@example.invalid>, City <city@example.invalid>\r\n",
+        "Bcc: Bell <bell@example.invalid>, Tail <tail@example.invalid>\r\n"
+    ), "Offline original.")).unwrap();
+    sync::configure_maildir(&profile, &source).unwrap();
+    assert_eq!(sync::run_pending(&profile).unwrap(), sync::Outcome::Synced { added: 1, updated: 0, removed: 0 });
+    fs::rename(&source, &parked).unwrap();
+
+    let mut app = App::open(&profile);
+    assert_eq!(app.folder_id, Some(1));
+    assert_eq!(app.messages.len(), 1);
+    let id = app.messages[0].0;
+    let (signal, wake) = mpsc::channel();
+    let mut loader = ReaderLoader::new(profile.clone(), move || { let _ = signal.send(()); });
+    let mut open = |app: &mut App| {
+        let key = app.begin_reader(id).unwrap();
+        assert!(app.compact_reader_recipients().is_none());
+        loader.request(key).unwrap();
+        wake.recv_timeout(Duration::from_secs(8)).unwrap();
+        let read = loader.take().unwrap();
+        assert_eq!(read.request, key);
+        assert!(app.finish_reader(read));
+        assert_eq!((app.reader_header_key(), app.message_id), (Some(key), Some(id)));
+        key
+    };
+    let original = open(&mut app);
+    assert_eq!(app.body_text(), "Offline original.");
+    let compact = app.compact_reader_recipients().unwrap();
+    assert_eq!(compact.total(), 6);
+    assert_eq!(compact.names(true, "me").collect::<Vec<_>>(), ["Pier", "Dock", "Pier", "City", "Bell"]);
+    let details = app.reader_details(original).unwrap();
+    let addresses = |role: usize| details.groups[role].iter().map(|p| p.address.as_str()).collect::<Vec<_>>();
+    assert_eq!(addresses(0), ["dispatch@example.invalid"]);
+    assert!(details.date_header.is_none(), "recipient-only projection does not own the Date field");
+    assert_eq!(addresses(3), ["pier@example.invalid", "dock@example.invalid"]);
+    assert_eq!(addresses(4), ["pier@example.invalid", "city@example.invalid"]);
+    assert_eq!(addresses(5), ["bell@example.invalid", "tail@example.invalid"]);
+
+    // Same Maildir key, sender, subject and thread ID. A real explicit scan
+    // publishes a different body and replaces all three previous roles.
+    fs::rename(&parked, &source).unwrap();
+    fs::write(&mail, raw("To: New <new@example.invalid>\r\n", "Offline replacement.")).unwrap();
+    assert_eq!(sync::run_pending(&profile).unwrap(), sync::Outcome::Synced { added: 0, updated: 1, removed: 0 });
+    fs::rename(&source, &parked).unwrap();
+    app.reload();
+    assert!(app.compact_reader_recipients().is_none() && app.reader_details(original).is_err());
+    let replacement = open(&mut app);
+    assert_ne!(replacement, original);
+    assert_eq!(app.body_text(), "Offline replacement.");
+    let current = app.compact_reader_recipients().unwrap();
+    assert_eq!(current.total(), 1);
+    assert_eq!(current.names(false, "me").collect::<Vec<_>>(), ["new@example.invalid"]);
+    let details = app.reader_details(replacement).unwrap();
+    assert_eq!(details.groups[3].len(), 1);
+    assert_eq!(details.groups[3][0].address, "new@example.invalid");
+    assert!(details.groups[4].is_empty() && details.groups[5].is_empty());
+}
+
+#[test]
+fn historical_maildir_body_remains_readable_without_inventing_recipients_after_upgrade() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let source = profile.with_file_name("history");
+    let parked = profile.with_file_name("offline");
+    for dir in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(dir)).unwrap(); }
+    fs::write(source.join("new/letter"), b"From: author@example.invalid\r\nTo: actual@example.invalid\r\n\
+        Message-ID: <old@fixture.invalid>\r\nSubject: History\r\n\r\nHistoric body.").unwrap();
+    sync::configure_maildir(&profile, &source).unwrap();
+    sync::run_pending(&profile).unwrap();
+    // Reconstruct the actual v11 body-table shape. That writer kept the
+    // author and the body, not the original recipient fields.
+    f.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11; COMMIT;");
+    fs::rename(&source, &parked).unwrap();
+    let read_offline = || {
+        let mut app = crate::App::open(&profile);
+        assert_eq!(app.messages.len(), 1);
+        let id = app.messages[0].0;
+        app.select_message(id);
+        assert_eq!(app.body_text(), "Historic body.");
+        assert!(app.compact_reader_recipients().is_none());
+        let original = app.reader_details(app.reader_header_key().unwrap()).unwrap();
+        assert!(original.groups[3..].iter().all(Vec::is_empty));
+        id
+    };
+    let id = read_offline();
+    fs::rename(&parked, &source).unwrap();
+    sync::run_pending(&profile).unwrap(); // explicit migration; no changed source message
+    fs::rename(&source, &parked).unwrap();
+    let db = sync::sqlite::Db::open_readonly(&profile).unwrap();
+    let row = db.prepare(c"SELECT (SELECT user_version FROM pragma_user_version), recipient_headers IS NULL
+        FROM maildir_bodies WHERE id=?1").unwrap();
+    row.bind_int(1, id).unwrap();
+    assert!(row.row().unwrap());
+    assert_eq!((row.integer(0), row.integer(1)), (12, 1));
+    assert_eq!(read_offline(), id);
+}

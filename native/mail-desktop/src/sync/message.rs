@@ -179,6 +179,7 @@ mod message_sender;
 pub(super) use message_sender::Author;
 #[path = "message_envelope.rs"]
 mod message_envelope;
+pub(super) use message_envelope::recipient_headers;
 pub(crate) use message_envelope::{disclose_envelope, original_reply_people, HeaderBlock};
 #[path = "message_reply.rs"]
 mod message_reply;

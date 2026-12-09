@@ -14,7 +14,7 @@ impl Store {
     pub(super) fn selected_recipients(&self, folder: i64, id: i64) -> Option<crate::reader_envelope::CompactRecipients> {
         let mut out = Envelope::default();
         if self.is_mirror() {
-            self.disclose_imap_headers(folder, id, 0b11_1000, MAX_PEOPLE, &mut out).ok()?;
+            self.disclose_mirror_headers(folder, id, 0b11_1000, MAX_PEOPLE, &mut out).ok()?;
         } else {
             let (_pin, origin) = self.page_shape().ok()?;
             if origin != super::DateSource::Account { return None; }
@@ -87,7 +87,7 @@ impl Store {
             if !data.is_empty() { out.incomplete |= !read_group(data, self.is_mirror(), group, &mut remaining); }
         }
         if self.is_mirror() {
-            self.disclose_imap_headers(folder, id, !available & 0b11_1110, remaining, &mut out)?;
+            self.disclose_mirror_headers(folder, id, !available & 0b11_1110, remaining, &mut out)?;
         }
         Ok(out)
     }
@@ -121,11 +121,32 @@ impl Store {
         shape.next()
     }
 
-    fn disclose_imap_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
+    fn disclose_mirror_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
         out: &mut Envelope) -> Result<()> {
         // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
         // registration and physical payload table during this read-only disclosure.
-        if !unsafe { crate::sync::owns_imap_header_source(self.0)? } { return Ok(()); }
+        if folder != 1 || id <= 0 { return Ok(()); }
+        if !unsafe { crate::sync::owns_imap_header_source(self.0)? } {
+            let wanted = missing & 0b11_1000;
+            if wanted == 0 || !unsafe { crate::sync::owns_maildir_recipient_cache(self.0)? } {
+                return Ok(());
+            }
+            let mut q = self.prepare(c"SELECT recipient_headers FROM main.maildir_bodies
+                WHERE id=?1 AND typeof(recipient_headers)='blob'
+                AND length(recipient_headers) BETWEEN 1 AND 65536", &[id])?;
+            if q.next()? {
+                // This projection only attests To/Cc/Bcc. A missing Date or
+                // Reply-To in it says nothing about the original message.
+                let mut projected = Envelope::default();
+                if disclose_envelope(HeaderBlock::MessagePrefix(q.bytes(0)?), wanted, remaining, &mut projected)
+                    && !projected.incomplete {
+                    for (role, group) in projected.groups.into_iter().enumerate().skip(3) {
+                        if wanted & (1 << role) != 0 { out.groups[role] = group; }
+                    }
+                } else { out.incomplete = true; }
+            }
+            return Ok(());
+        }
         let mut wire = self.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
             JOIN main.remote r ON r.active=i.epoch
             WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1

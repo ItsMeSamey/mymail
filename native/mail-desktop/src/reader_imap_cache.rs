@@ -113,6 +113,45 @@ Replacement.' AS BLOB),1,0);
     }
 
     #[test]
+    fn projected_recipients_come_from_the_active_complete_original_not_the_rendered_body() {
+        let f = fixture(); // Both epochs contain UID 1, but local IDs differ.
+        f.exec(c"UPDATE imap_messages SET raw=CAST('To: Ada <a@example.invalid>, Bo <b@example.invalid>'
+               || char(13,10) || 'Cc: Ada <a@example.invalid>' || char(13,10,13,10) || 'Wire body' AS BLOB),
+               decoded=CAST('Primary projection' AS BLOB) WHERE id=11;
+            UPDATE imap_messages SET raw=CAST('To: Next <next@example.invalid>' || char(13,10,13,10) || 'Next wire body' AS BLOB),
+               decoded=CAST('Next projection' AS BLOB) WHERE id=12;
+            INSERT INTO imap_body_repair VALUES(1,0,11)");
+        let s = Store::open(&f.path()).unwrap();
+        let selected = |id| s.read_body_with_recipients(1, id, || Ok(()), crate::reader::project);
+        let original = ["a@example.invalid", "b@example.invalid", "a@example.invalid"];
+        let before = std::fs::read(f.path()).unwrap();
+        let (body, people) = selected(11).unwrap();
+        assert_eq!(body.text, "Primary projection");
+        let people = people.unwrap();
+        assert_eq!(people.total(), 3);
+        assert_eq!(people.names(false, "me").collect::<Vec<_>>(), original);
+        assert!(selected(12).is_err());
+        assert_eq!(std::fs::read(f.path()).unwrap(), before);
+
+        f.exec(c"UPDATE imap_messages SET decoded=NULL WHERE id=11;
+            INSERT INTO imap_repaired_bodies VALUES(11,CAST('To: not-an-envelope@example.invalid' AS BLOB),0)");
+        let (body, people) = selected(11).unwrap();
+        assert_eq!(body.text, "To: not-an-envelope@example.invalid");
+        assert_eq!(people.unwrap().names(false, "me").collect::<Vec<_>>(), original);
+
+        f.exec(c"UPDATE imap_messages SET complete=0 WHERE id=11");
+        assert!(selected(11).unwrap().1.is_none());
+        f.exec(c"UPDATE imap_messages SET complete=1,raw=CAST('To: first@example.invalid' || char(13,10)
+            || 'Cc: unfinished@example.invalid' AS BLOB) WHERE id=11");
+        assert!(selected(11).unwrap().1.is_none(), "no complete root-header separator");
+        f.exec(c"UPDATE remote SET active=8");
+        assert!(selected(11).is_err());
+        let (body, people) = selected(12).unwrap();
+        assert_eq!(body.text, "Next projection");
+        assert_eq!(people.unwrap().names(false, "me").collect::<Vec<_>>(), ["next@example.invalid"]);
+    }
+
+    #[test]
     fn selection_cancellation_and_reused_uids_cannot_switch_the_pinned_original() {
         let f = fixture();
         f.exec(c"PRAGMA journal_mode=WAL");

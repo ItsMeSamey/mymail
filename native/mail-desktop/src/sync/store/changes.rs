@@ -1,5 +1,5 @@
 use crate::sync::{
-    author_store, maildir::Entry, message::{Parsed, InlineCidPart},
+    author_store, maildir::Entry, message::Parsed,
     sqlite::{Db, Stmt},
     Outcome,
 };
@@ -57,9 +57,10 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64) -> Result<(Parsed, Option<super::read::ReplyRoute>, Vec<InlineCidPart>), String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64) -> Result<super::read::Ingest, String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
-    let (message, reply, cids) = super::read::parsed_with_reply(entry, version == 11)?;
+    let ingest = super::read::parsed_with_reply(entry, version)?;
+    let message = &ingest.message;
     stmt.bind_int(1, i64::from(entry.flags))?;
     stmt.bind_int(2, entry.modified)?;
     stmt.bind_int(3, i64::from(entry.modified_nanos))?;
@@ -75,7 +76,7 @@ fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64) -> Result<(Parsed, Opt
             None => stmt.bind_null(8)?,
         }
     }
-    Ok((message, reply, cids))
+    Ok(ingest)
 }
 
 fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, version: i64) -> Result<(), String> {
@@ -90,7 +91,7 @@ fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, 
             stmt.bind_text(3,&chain)?;
         } else { stmt.bind_null(3)?; }
     }
-    if version == 11 {
+    if version >= 11 {
         if let Some(ms) = reply.and_then(|r| r.sent_ms) { stmt.bind_int(4, ms)?; } else { stmt.bind_null(4)?; }
     }
     finish(stmt)
@@ -99,6 +100,16 @@ fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, 
 fn projected_body(message: Parsed) -> Option<(i64, String)> {
     // Body kind is compact on disk; MIME labels are exposed by the reader view.
     message.text.map(|s| (0, s)).or_else(|| message.html.map(|s| (1, s)))
+}
+
+fn write_body(q: &Stmt<'_>, id: i64, html: i64, body: &str, version: i64, recipients: Option<&[u8]>) -> Result<(), String> {
+    q.bind_int(1, id)?;
+    q.bind_blob(2, body.as_bytes())?;
+    q.bind_int(3, html)?;
+    if version == 12 {
+        if let Some(fields) = recipients { q.bind_blob(4, fields)?; } else { q.bind_null(4)?; }
+    }
+    finish(q)
 }
 
 pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Outcome, String> {
@@ -128,10 +139,11 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         })?;
         let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
         let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
-        let put_body =
-            db.prepare(c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)")?;
+        let put_body = db.prepare(if version == 12 {
+            c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers) VALUES(?,?,?,?)"
+        } else { c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)" })?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
-        let route = db.prepare(if version == 11 {
+        let route = db.prepare(if version >= 11 {
             c"INSERT INTO maildir_reply(id,address,thread,sent_ms) VALUES(?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread,sent_ms=excluded.sent_ms"
         } else if version >= 8 {
@@ -143,7 +155,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let (message, reply, cids) = metadata(&insert, entry, version)?;
+                    let super::read::Ingest { message, reply, cids, recipients } = metadata(&insert, entry, version)?;
                     insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
@@ -151,25 +163,19 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
                     author_store::insert(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
-                        put_body.bind_int(1, id)?;
-                        put_body.bind_blob(2, body.as_bytes())?;
-                        put_body.bind_int(3, html)?;
-                        finish(&put_body)?;
+                        write_body(&put_body, id, html, &body, version, recipients.as_deref())?;
                     }
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let (message, reply, cids) = metadata(&replace, entry, version)?;
+                    let super::read::Ingest { message, reply, cids, recipients } = metadata(&replace, entry, version)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
                     put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::replace(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
-                        put_body.bind_int(1, id)?;
-                        put_body.bind_blob(2, body.as_bytes())?;
-                        put_body.bind_int(3, html)?;
-                        finish(&put_body)?;
+                        write_body(&put_body, id, html, &body, version, recipients.as_deref())?;
                     } else {
                         drop_body.bind_int(1, id)?;
                         finish(&drop_body)?;

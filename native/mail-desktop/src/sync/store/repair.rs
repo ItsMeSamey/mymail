@@ -144,7 +144,7 @@ pub(super) fn pass_with(
     if plan.as_ref().is_some_and(|p| p.slot != 1) {
         return Err("Expected a body repair checkpoint.".into());
     }
-    let dated = super::schema::version(db)? == 11;
+    let dated = super::schema::version(db)? >= 11;
     walk(db, entries, plan, |id, entry| {
         if let Some((html, body)) = project(entry)? {
             put_body(db, id, html, &body, dated)?;

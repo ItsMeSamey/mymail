@@ -109,8 +109,14 @@ pub(super) struct ReplyRoute {
     pub address: String, pub target: Option<mail_backend::draft::ReplyTarget>, pub sent_ms: Option<i64>,
 }
 
-pub(super) fn parsed_with_reply(entry: &Entry, dated: bool)
-    -> Result<(message::Parsed, Option<ReplyRoute>, Vec<message::InlineCidPart>), String>
+pub(super) struct Ingest {
+    pub message: message::Parsed,
+    pub reply: Option<ReplyRoute>,
+    pub cids: Vec<message::InlineCidPart>,
+    pub recipients: Option<Vec<u8>>,
+}
+
+pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, String>
 {
     let bytes = read(entry)?;
     let (result, parts) = if entry.bytes <= WHOLE_MESSAGE {
@@ -126,12 +132,15 @@ pub(super) fn parsed_with_reply(entry: &Entry, dated: bool)
     let route = crate::sync::draft_reply(&bytes, true).map(|(address, target)| {
         // Only publish an instant alongside an original renderable body. A later
         // body repair or an oversized header prefix does not establish this pair.
-        let sent_ms = if dated && (result.text.is_some() || result.html.is_some()) {
+        let sent_ms = if version >= 11 && (result.text.is_some() || result.html.is_some()) {
             crate::sync::message_date::header_date_ms(&bytes)
         } else { None };
         ReplyRoute { address, target, sent_ms }
     });
-    Ok((result, route, parts))
+    let recipients = if version == 12 && (result.text.is_some() || result.html.is_some()) {
+        message::recipient_headers(&bytes)
+    } else { None };
+    Ok(Ingest { message: result, reply: route, cids: parts, recipients })
 }
 
 pub(super) enum Historical {
@@ -172,7 +181,7 @@ pub(super) fn historical(entry: &Entry, source: RepairSource) -> Result<Historic
 
 #[cfg(test)]
 pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
-    parsed_with_reply(entry, false).map(|(message, _, _)| message)
+    parsed_with_reply(entry, 0).map(|ingest| ingest.message)
 }
 
 #[cfg(test)]

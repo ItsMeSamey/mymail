@@ -42,6 +42,7 @@ const MESSAGES_V2: &CStr = c"CREATE VIEW messages AS SELECT id,1 folder_id,subje
     0 empty,id message_part_id,NULL encryption_type,(flags & 4)!=0 read,(flags & 32)!=0 flagged,sender AS sender_list
     FROM maildir_messages";
 const BODIES_V2: &CStr = c"CREATE TABLE maildir_bodies(id INTEGER PRIMARY KEY,body BLOB NOT NULL, html INTEGER NOT NULL DEFAULT 0)";
+const BODIES_V12: &CStr = c"CREATE TABLE maildir_bodies(id INTEGER PRIMARY KEY,body BLOB NOT NULL, html INTEGER NOT NULL DEFAULT 0, recipient_headers BLOB)";
 const PARTS_V2: &CStr = c"CREATE VIEW message_parts AS SELECT id,id root,-1 parent,
     CASE html WHEN 1 THEN 'text/html' ELSE 'text/plain' END mime_type,NULL display_name,
     '8bit' encoding,'utf-8' charset,1 data_location,body data,0 seq,NULL header,NULL content_id
@@ -94,7 +95,7 @@ fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<boo
 
 /// Folder labels depend only on the original folder view and registration.
 pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, String> {
-    let mirror = match version { 1..=9 => MIRROR, 10 | 11 => MIRROR_V10, _ => return Ok(false) };
+    let mirror = match version { 1..=9 => MIRROR, 10..=12 => MIRROR_V10, _ => return Ok(false) };
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE
         (type='view' AND name='folders') OR (type='table' AND name='mirror') ORDER BY name")?;
     Ok(q.row()? && q.key_order(0, FOLDERS.to_bytes())?.is_eq()
@@ -120,10 +121,11 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
         9 => matches_base(db, &V9, true),
-        10 | 11 => {
+        10..=12 => {
             let mut objects = V9;
             objects[10] = MIRROR_V10;
-            if version == 11 { objects[7] = REPLY_V11; }
+            if version >= 11 { objects[7] = REPLY_V11; }
+            if version == 12 { objects[1] = BODIES_V12; }
             matches_base(db, &objects, true)
         }
         _ => Ok(false),
@@ -136,7 +138,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         c"PRAGMA application_id=0x534d444d",
         MIRROR_V10,
         MAILDIR_MESSAGES_V9,
-        BODIES_V2,
+        BODIES_V12,
         MAILDIR_MESSAGES_DATE,
         FOLDERS,
         MESSAGES_V2,
@@ -148,7 +150,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
-    db.exec(c"PRAGMA user_version=11")
+    db.exec(c"PRAGMA user_version=12")
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -253,4 +255,11 @@ pub(super) fn upgrade_v8(db: &Db) -> Result<(), String> {
     }
     db.exec(ADD_ATTACHMENTS)?;
     db.exec(VERSION_9)
+}
+
+/// The explicit writer already verified the v11 schema and registration under
+/// its transaction. Unchanged old bodies have no retained recipient evidence.
+pub(super) fn upgrade_v11(db: &Db) -> Result<(), String> {
+    db.exec(c"ALTER TABLE maildir_bodies ADD COLUMN recipient_headers BLOB")?;
+    db.exec(c"PRAGMA user_version=12")
 }
