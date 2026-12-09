@@ -1795,3 +1795,45 @@ fn folder_epoch_scopes_the_physical_reader_even_before_the_first_flag_visit() {
         assert_eq!(app.body_text(), "Fixture body.");
     }
 }
+
+#[test]
+fn first_visible_page_restores_the_exact_start_folder_after_an_empty_launch() {
+    use crate::startup_folder::RestoreOutcome::FolderNotFound;
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        INSERT INTO messages(id,folder_id,subject,empty,deleted) VALUES(42,2,'Saved folder message',0,0)");
+    let mut setup=App::open(&f.path());
+    let mut token=String::new();
+    setup.set_startup_folder_with(Some(2),|_,v| { token=v.unwrap().to_owned(); Ok(()) }).unwrap();
+
+    f.exec(c"UPDATE folders SET visible=0");
+    let empty=|| {
+        let mut app=App::open(&f.path());
+        assert!(app.store.is_some() && app.folder_id.is_none());
+        assert_eq!(app.restore_startup_folder(Some(&token)).unwrap(),FolderNotFound);
+        app
+    };
+    let mut recovered=empty();
+    let mut reused=empty();
+    let mut already_reading=empty();
+
+    // A previous empty refresh must not consume the saved choice.
+    recovered.reload();
+    assert!(recovered.folder_id.is_none());
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=1");
+    already_reading.reload();
+    already_reading.select_message(10);
+    f.exec(c"UPDATE folders SET visible=1 WHERE id=2");
+    assert_eq!(recovered.reload_local_account(true).unwrap(),FeedChange::OtherFolder);
+    assert_eq!((recovered.folders[0].id,recovered.folder_id,recovered.startup_folder_id()),(1,Some(2),Some(2)));
+    assert_eq!(recovered.messages[0].1,"Saved folder message");
+    already_reading.reload();
+    assert_eq!((already_reading.folder_id,already_reading.message_id),(Some(1),Some(10)));
+    assert_eq!(already_reading.body_text(),"Fixture body.");
+
+    f.exec(c"UPDATE folders SET server_id='Different remote' WHERE id=2");
+    reused.reload();
+    assert_eq!(reused.folder_id,Some(1));
+    assert!(reused.startup_folder_unavailable());
+}

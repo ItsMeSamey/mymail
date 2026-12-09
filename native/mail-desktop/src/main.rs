@@ -314,8 +314,13 @@ impl App {
     }
 
     fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {
-        let first = previous.and_then(|old| old.folder_id.filter(|&id| self.retains_folder(old, id)))
-            .and_then(|id| self.folders.iter().find(|row| row.id == id))
+        let retained = previous.and_then(|old| match old.folder_id {
+            Some(id) => self.retains_folder(old, id).then_some(id),
+            // The first usable publication may arrive after an empty launch.
+            // At that point a reauthenticated startup choice still precedes Inbox.
+            None => self.startup_folder_id(),
+        });
+        let first = retained.and_then(|id| self.folders.iter().find(|row| row.id == id))
             .or_else(|| self.folders.first());
         let Some(id) = first.map(|row| row.id) else {
             self.store.as_ref().unwrap().check_empty_feed_schema()?;
