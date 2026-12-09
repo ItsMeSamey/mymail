@@ -180,6 +180,51 @@ impl Store {
         shape.next()
     }
 
+    /// The caller pins the selected visible row and verifies the IMAP registration first.
+    fn imap_header_prefix(&self, folder: i64, id: i64) -> Result<Statement<'_>> {
+        self.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
+            JOIN main.remote r ON r.active=i.epoch
+            WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
+                AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])
+    }
+
+    /// Resolve a label only at selection, and only when the feed prefix could be clipped.
+    /// No recipient, compose action or successful body decode is required to read its title.
+    pub(crate) fn longer_heading(&self, folder: i64, id: i64, prefix: &str,
+        source: &crate::sync::RefreshSource) -> Option<String> {
+        use crate::sync::RefreshSource;
+        let mut row = self.prepare(c"SELECT CASE WHEN typeof(m.subject)='text'
+            AND length(CAST(m.subject AS BLOB))<=131072 THEN m.subject END
+            FROM main.messages m JOIN main.folders f ON m.folder_id=f.id
+            WHERE f.visible=1 AND f.id=?1 AND m.id=?2 AND m.deleted=0 AND m.empty=0
+            AND m.encryption_type IS NULL", &[folder, id]).ok()?;
+        if !row.next().ok()? { return None; }
+        self.check_page_version().ok()?;
+        let heading = match source {
+            RefreshSource::LocalAccount => {
+                let text = std::str::from_utf8(row.bytes(0).ok()?).ok()?;
+                if text.len() > mail_backend::mime_structure::MAX_HEADERS { return None; }
+                text.to_owned()
+            }
+            RefreshSource::Maildir(_) => self.retained_maildir_subject(folder, id)??,
+            RefreshSource::Imap { .. } if folder == 1 && id > 0
+                && unsafe { crate::sync::owns_imap_header_source(self.0) }.ok()? => {
+                let mut wire = self.imap_header_prefix(folder, id).ok()?;
+                if !wire.next().ok()? { return None; }
+                let raw = mail_backend::mime_structure::Root::prefix(wire.bytes(0).ok()?)?.fields.subject?;
+                // Don't treat a partial decode of damaged words as a complete heading.
+                let field = if raw.contains('\t') { raw.replace('\t', " ") } else { raw };
+                crate::sync::forward_subject(field)?
+            }
+            _ => return None,
+        };
+        // A replacement or incompatible original must not donate an unrelated suffix.
+        if heading.len() <= prefix.len() || !heading.starts_with(prefix) { return None; }
+        if let std::borrow::Cow::Owned(inline) = super::row_meta::single_line_subject(&heading) {
+            Some(inline)
+        } else { Some(heading) }
+    }
+
     fn disclose_mirror_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
         out: &mut Envelope) -> Result<()> {
         // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
@@ -206,10 +251,7 @@ impl Store {
             }
             return Ok(());
         }
-        let mut wire = self.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
-            JOIN main.remote r ON r.active=i.epoch
-            WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
-                AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])?;
+        let mut wire = self.imap_header_prefix(folder, id)?;
         if wire.next()? {
             disclose_envelope(HeaderBlock::MessagePrefix(wire.bytes(0)?), missing, remaining, out);
         }

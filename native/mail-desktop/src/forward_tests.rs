@@ -350,6 +350,7 @@ fn offline_imap_reply_uses_the_original_subject_for_both_editor_and_header_quote
     let mut app = App::open(&profile);
     let visit = publish_selected(&mut app);
     assert_eq!(app.messages[0].1, indexed);
+    assert_eq!(app.reader_subject_for_copy(&visit, "No subject").as_deref(), Some(title.as_str()));
     let offer = app.drawn_reply().unwrap();
     let draft = app.reply_draft_styled(offer, QuoteStyle::Header, &[], |_| None).unwrap();
     let fields = draft.fields();
@@ -513,6 +514,8 @@ fn reopened_maildir_reply_quotes_the_full_retained_subject_without_reopening_the
     assert_eq!(app.messages[0].1, title.chars().take(1024).collect::<String>());
     let req = app.begin_reader(app.messages[0].0).unwrap();
     assert!(app.finish_reader(read(&app, req)));
+    let heading = app.drawn_reader_visit().unwrap();
+    assert_eq!(app.reader_subject_for_copy(&heading, "No subject").as_deref(), Some(title.as_str()));
     let stale = app.drawn_reply().unwrap();
     let draft = app.reply_draft_styled(stale, QuoteStyle::Header, &[], |_| None).unwrap();
     assert_eq!(draft.fields().to, "team@example.invalid");
@@ -522,6 +525,9 @@ fn reopened_maildir_reply_quotes_the_full_retained_subject_without_reopening_the
     assert!(app.reply_draft(stale).is_none());
     app.reload();
     app.select_message(req.id);
+    assert!(app.reader_subject_for_copy(&heading, "No subject").is_none());
+    assert_eq!(app.reader_subject_for_copy(&app.drawn_reader_visit().unwrap(), "No subject").as_deref(),
+        Some(app.messages[0].1.as_str()));
     let fresh = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
     assert_eq!(fresh.fields().to, "team@example.invalid");
     assert_eq!(fresh.fields().subject, format!("Re: {}", app.messages[0].1));

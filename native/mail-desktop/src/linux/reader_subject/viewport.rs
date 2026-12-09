@@ -79,7 +79,7 @@ fn long_subject_scroll_belongs_to_the_open_reader_visit() {
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::long_subject_scroll_belongs_to_the_open_reader_visit"), &f) { return; }
     f.populate();
-    let heading = "Subject · 日本語 · très longue · عنوان الرسالة · ".repeat(20);
+    let heading = "Subject · 日本語 · très longue · عنوان الرسالة · ".repeat(34);
     let sql = CString::new(format!("UPDATE messages SET subject='{heading}' WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
         SELECT 12,folder_id,subject,0,0,date-1000,message_part_id FROM messages WHERE id=10;")).unwrap();
@@ -92,6 +92,7 @@ fn long_subject_scroll_belongs_to_the_open_reader_visit() {
         reader_back::connect(root, ptr::from_mut(&mut *w).cast());
         w.present(root);
         let index = |id| w.app.borrow().messages.iter().position(|r| r.0 == id).unwrap();
+        assert_eq!(w.app.borrow().messages[index(10)].1.chars().count(), crate::store::FEED_SUBJECT_CHARS);
         assert!(w.open_row(index(10)));
         let a = gtk_scrolled_window_get_vadjustment(w.subject_scroll);
         let end = Instant::now() + Duration::from_secs(3);
@@ -106,14 +107,14 @@ fn long_subject_scroll_belongs_to_the_open_reader_visit() {
         assert_eq!(CStr::from_ptr(ax_name).to_str().unwrap(),
             smallthingz_native_ui::mail::draft_labels::DraftLabel::Subject.label(super::captions::catalogs()));
         assert!(gtk_widget_get_allocated_height(w.reader) > 1);
-        gtk_label_select_region(w.title, 4, 13);
+        gtk_label_select_region(w.title, 1040, 1053);
         gtk_adjustment_set_value(a, gtk_adjustment_get_upper(a));
         let offset = gtk_adjustment_get_value(a);
         assert!(offset > gtk_adjustment_get_lower(a));
         w.publish_body();
         let (mut start, mut stop) = (0, 0);
         assert_ne!(gtk_label_get_selection_bounds(w.title, &mut start, &mut stop), 0);
-        assert_eq!((start, stop), (4, 13));
+        assert_eq!((start, stop), (1040, 1053));
         assert_eq!(gtk_adjustment_get_value(a), offset);
         assert!(w.open_row(index(12))); // Identical text, different message.
         assert_eq!(gtk_adjustment_get_value(a), gtk_adjustment_get_lower(a));

@@ -219,19 +219,19 @@ fn recover_subject_words(raw: &str) -> String {
 }
 
 fn subject(mut raw: String) -> String {
+    use crate::store::FEED_SUBJECT_CHARS;
     // Keep folded words separated in a single-line list. Decoded controls
     // still go through the display filter; only literal header tabs are WSP.
     if raw.contains('\t') { raw = raw.replace('\t', " "); }
-    const MAX_CHARS: usize = 1024;
     // The byte bound implies the character bound. Keep the unfolded buffer
     // when neither decoding nor control filtering can change it.
-    if raw.len() <= MAX_CHARS && !raw.contains("=?") && !raw.chars().any(char::is_control) {
+    if raw.len() <= FEED_SUBJECT_CHARS && !raw.contains("=?") && !raw.chars().any(char::is_control) {
         return raw;
     }
     let text = if raw.contains("=?") {
         complete_subject_words(&raw).unwrap_or_else(|| recover_subject_words(&raw))
     } else { raw };
-    text.chars().filter(|c| !c.is_control()).take(MAX_CHARS).collect()
+    text.chars().filter(|c| !c.is_control()).take(FEED_SUBJECT_CHARS).collect()
 }
 
 #[path = "message_sender.rs"]

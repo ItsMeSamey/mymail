@@ -129,7 +129,7 @@ pub(super) fn checked_sender_key(data: &[u8], names: bool) -> Option<String> {
     Some(if names { named } else { plain }.into_owned())
 }
 
-fn single_line_subject(raw: &str) -> Cow<'_, str> {
+pub(super) fn single_line_subject(raw: &str) -> Cow<'_, str> {
     let line_break = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if !raw.contains(line_break) { return Cow::Borrowed(raw); }
 

@@ -961,7 +961,7 @@ impl View {
                 .message_id
                 .and_then(|id| self.app.messages.iter().position(|row| row.0 == id));
             let row = selected.map(|index| &self.app.messages[index]);
-            let heading = row.map(|r| r.display_subject(self.labels.no_subject));
+            let heading = row.map(|r| self.app.heading_for(r, self.labels.no_subject));
             let subject = heading.as_deref().unwrap_or("");
             let (sender, mailbox) = current.and(row).map(|r| r.2.reader_sender(self.labels.pane(PaneLabel::DetailsFrom)))
                 .unwrap_or_default();
@@ -1721,7 +1721,7 @@ impl View {
         let visit=self.app.drawn_reader_visit()?;
         if self.painted_header!=Some(Some(visit.key)) { return None; }
         let row=self.app.messages.iter().find(|r|r.0==visit.key.id)?;
-        let text=row.display_subject(self.labels.no_subject).into_owned();
+        let text=self.app.heading_for(row, self.labels.no_subject).into_owned();
         super::subject::caption_matches(h,&text).then_some(super::subject::Offer {visit,host:h,text})
     }
     pub(super) fn matches_detail_visit(&self, visit:&crate::reader_navigation::ReaderVisit) -> bool {

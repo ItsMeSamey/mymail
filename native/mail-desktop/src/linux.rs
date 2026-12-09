@@ -557,7 +557,7 @@ impl Window {
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
-                    .map(|r| r.display_subject(captions::no_subject()));
+                    .map(|r| a.heading_for(r, captions::no_subject()));
                 if let Some(subject) = subject.as_deref() {
                     let subject = cstring(subject);
                     // Async body publication must not reset a deliberate heading selection.

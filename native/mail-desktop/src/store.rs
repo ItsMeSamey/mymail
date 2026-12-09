@@ -47,6 +47,9 @@ mod row_meta;
 pub(crate) use row_meta::{show_name, InboxAppearance, InboxPresentation, PreviewLines, RowStatus};
 pub use row_meta::RowMeta;
 
+// A feed page carries label prefixes. Only the open reader may resolve the rest.
+pub(crate) const FEED_SUBJECT_CHARS: usize = 1024;
+
 type Handle = *mut c_void;
 type Result<T> = std::result::Result<T, String>;
 
@@ -1624,8 +1627,8 @@ impl Store {
 fn source_subject(bytes: &[u8]) -> String {
     // 4096 bytes hold the first 1024 scalar values in UTF-8 or UTF-16.
     let subject = String::from_utf8_lossy(bytes);
-    if subject.len() > 1024 {
-        if let Some((end, _)) = subject.char_indices().nth(1024) { return subject[..end].to_owned(); }
+    if subject.len() > FEED_SUBJECT_CHARS {
+        if let Some((end, _)) = subject.char_indices().nth(FEED_SUBJECT_CHARS) { return subject[..end].to_owned(); }
     }
     subject.into_owned()
 }

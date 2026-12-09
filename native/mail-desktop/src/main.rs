@@ -81,6 +81,7 @@ pub struct App {
     source_file: Option<std::sync::Arc<std::fs::File>>,
     reply: Option<reply::Offer>,
     forward: reply::ForwardState,
+    longer_heading: Option<String>, // selected visit only; never copied into feed rows
     compact_recipients: Option<(reader_load::ReadRequest, reader_envelope::CompactRecipients)>,
     pub folders: Vec<store::FolderRow>,
     folder_counts_loaded: bool,
@@ -183,9 +184,11 @@ impl App {
         if same_source && same_folder {
             if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id && updated.retains_reader()).map(|row| (id,row))) {
                 updated.message_id = Some(id);
+                updated.longer_heading = updated.resolve_reader_heading(id);
                 updated.verify_page_on_delivery |= self.verify_page_on_delivery;
                 let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
-                    old.1 == row.1 && old.2.sender == row.2.sender && old.2.address == row.2.address
+                    old.1 == row.1 && self.longer_heading == updated.longer_heading
+                        && old.2.sender == row.2.sender && old.2.address == row.2.address
                         && old.2.timestamp_ms == row.2.timestamp_ms);
                 if same_header && !self.reader.text.is_empty() {
                     updated.reader = std::mem::take(&mut self.reader);
@@ -222,7 +225,7 @@ impl App {
             startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, sender_context: None, sender_folder: None, attachment_sort_available: false, rejected_order_folders: [None; 4], deferred_inbox_sort: None, flag_sort_fields: 0, flag_page_generation: 0, reader_identity: Default::default(), refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             body_publication: 0,
-            source_file: None, reply: None, forward: reply::ForwardState::Unavailable, compact_recipients: None,
+            source_file: None, reply: None, forward: reply::ForwardState::Unavailable, longer_heading: None, compact_recipients: None,
             store: None, folders: vec![], folder_counts_loaded: false, messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
         }
@@ -727,6 +730,7 @@ impl App {
     fn restore_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
         self.startup.resolved = true;
         self.reader_generation = request.generation;
+        self.longer_heading = self.resolve_reader_heading(request.id);
         self.verify_page_on_delivery = verify_page;
         self.forward = self.store.as_ref().map_or(reply::ForwardState::Unavailable, |s|
             reply::ForwardState::Pending(s.published_page_version()));

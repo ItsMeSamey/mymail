@@ -5216,6 +5216,34 @@ fn native_split_handles_receive_the_top_level_system_color_change() {
 }
 
 #[test]
+fn clipped_feed_subject_reaches_the_original_win32_reader_and_copy_offer() {
+    let f = Fixture::new();
+    f.populate();
+    let prefix = "未".repeat(crate::store::FEED_SUBJECT_CHARS);
+    let full = format!("{prefix} 📨 end");
+    f.exec(&std::ffi::CString::new(format!("UPDATE messages SET subject='{full}' WHERE id=10")).unwrap());
+    unsafe {
+        let app = App::open(&f.path());
+        assert_eq!(app.messages[0].1, prefix);
+        let w = Window::new(app);
+        w.show_offscreen();
+        let feed = w.item(FEED);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0);
+        SendMessageW(feed, WM_KEYDOWN, 13, 1);
+        w.consume_open();
+        w.await_body("Fixture body.");
+        let host = w.item(SENDER); // No separate sender: the existing Details button owns the heading.
+        assert_eq!(w.text(SENDER), full);
+        SetFocus(host);
+        let slot = &*w.slot;
+        let b = slot.view.borrow();
+        let v = b.as_ref().unwrap();
+        let offered = v.subject_offer(host).unwrap();
+        assert_eq!(v.subject_text(&offered), Some(full));
+    }
+}
+
+#[test]
 fn copy_displayed_reader_heading_uses_the_offered_visit_and_not_the_body_or_sender() {
     #[link(name="user32")]
     unsafe extern "system" { fn GetNextDlgTabItem(parent:Hwnd,child:Hwnd,previous:i32)->Hwnd; }

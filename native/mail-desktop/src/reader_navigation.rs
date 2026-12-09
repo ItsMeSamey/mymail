@@ -73,10 +73,32 @@ impl App {
         Some(ReaderVisit { key: self.reader_header_key()?, file: self.source_file.clone()? })
     }
 
+    pub(super) fn resolve_reader_heading(&self, id: i64) -> Option<String> {
+        let row = self.messages.iter().find(|r| r.0 == id)?;
+        // A short title is already complete: no additional schema or message lookup.
+        let limit = crate::store::FEED_SUBJECT_CHARS;
+        if row.1.len() < limit || row.1.chars().count() != limit { return None; }
+        let store = self.store.as_ref()?;
+        let folder = self.folder_id?;
+        let file = self.source_file.as_deref()?;
+        store.check_source(file, &self.profile).ok()?;
+        let heading = store.longer_heading(folder, id, &row.1, self.refresh_source.as_ref()?)?;
+        // The selected SQLite statement has now been dropped. A changed revision
+        // or replaced file cannot supply a suffix to the old page.
+        self.reader_page_current().then_some(heading)
+    }
+
+    pub(crate) fn heading_for<'a>(&'a self, row: &'a MessageRow, no_subject: &'a str) -> std::borrow::Cow<'a, str> {
+        if self.message_id == Some(row.0) {
+            if let Some(s) = &self.longer_heading { return std::borrow::Cow::Borrowed(s); }
+        }
+        row.display_subject(no_subject)
+    }
+
     pub(crate) fn reader_subject_for_copy(&self, visit: &ReaderVisit, no_subject: &str) -> Option<String> {
         if self.reader_header_key()? != visit.key || !std::sync::Arc::ptr_eq(self.source_file.as_ref()?, &visit.file)
             || !self.reader_page_current() { return None; }
-        Some(self.messages.iter().find(|r| r.0 == visit.key.id)?.display_subject(no_subject).into_owned())
+        Some(self.heading_for(self.messages.iter().find(|r| r.0 == visit.key.id)?, no_subject).into_owned())
     }
 
     pub(crate) fn open_reader_row(&self) -> Option<usize> {
@@ -94,6 +116,7 @@ impl App {
         self.reply = None;
         self.forward = crate::reply::ForwardState::Unavailable;
         self.compact_recipients = None;
+        self.longer_heading = None;
         if self.reader_owns_status {
             self.status.clear();
             self.reader_owns_status = false;
@@ -212,6 +235,32 @@ mod tests {
         let reopened = app.drawn_reader_visit().unwrap();
         fixture.exec(c"UPDATE messages SET subject='Changed' WHERE id=10");
         assert!(app.reader_subject_for_copy(&reopened, "No subject").is_none());
+    }
+
+    #[test]
+    fn heading_without_body_or_reply_uses_only_the_current_selected_subject() {
+        let f = Fixture::new();
+        f.populate();
+        let prefix = "💌".repeat(crate::store::FEED_SUBJECT_CHARS);
+        let put = |tail: &str| f.exec(&std::ffi::CString::new(format!(
+            "UPDATE messages SET subject='{prefix}'||char(10)||'{tail}',message_part_id=NULL WHERE id=10"
+        )).unwrap());
+        put("first");
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let old = app.drawn_reader_visit().unwrap();
+        assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
+        assert_eq!(app.messages[app.open_reader_row().unwrap()].1, prefix);
+        assert_eq!(app.reader_subject_for_copy(&old, "No subject"), Some(format!("{prefix} first")));
+        put("second");
+        assert!(app.reader_subject_for_copy(&old, "No subject").is_none());
+        app.reload();
+        app.select_message(10);
+        let current = app.drawn_reader_visit().unwrap();
+        assert_eq!(app.reader_subject_for_copy(&current, "No subject"), Some(format!("{prefix} second")));
+        assert!(app.reader_subject_for_copy(&old, "No subject").is_none());
+        app.dismiss_reader();
+        assert!(app.longer_heading.is_none() && app.reader_subject_for_copy(&current, "No subject").is_none());
     }
 
     #[test]
