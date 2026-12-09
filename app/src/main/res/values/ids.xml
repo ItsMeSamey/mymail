@@ -53,4 +53,5 @@
     <item name="account_settings_visible_parts" type="id"/>
     <item name="message_list_pull_to_refresh" type="id" />
     <item name="message_list_retry" type="id" />
+    <item name="folder_list_item_layout" type="id"/>
 </resources>
