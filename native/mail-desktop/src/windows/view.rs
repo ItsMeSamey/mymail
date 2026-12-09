@@ -2116,7 +2116,10 @@ impl View {
         // A modal disables its owner but continues pumping the owner's queue.
         // Ignore late button/menu activation and accelerators there, not child
         // selection/focus notifications, paint, or a background completion.
-        if m == WM_COMMAND && (w >> 16 == 0 || (l == 0 && w >> 16 == 1))
+        // Check positional commands before translating the HMENU. Do not initialize a
+        // popup under the dialog either: initialization can read preferences and arm choices.
+        if (matches!(m, WM_INITMENUPOPUP | 0x126)
+            || m == WM_COMMAND && (w >> 16 == 0 || (l == 0 && w >> 16 == 1)))
             && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
         // A receipt-less posted command/popup from the former account must not
         // query or scan this one. Fresh Menu/AT actions carry the actual HMENU;
@@ -2251,7 +2254,7 @@ impl View {
                     self.error = Some(error);
                 }
             }
-            0x126 if l == self.startup_menu.handle && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
+            0x126 if l == self.startup_menu.handle => {
                 // WM_MENUCOMMAND: unlike WM_COMMAND, an old popup cannot retarget a new folder.
                 if let Err(error) = self.startup_menu.choose(&mut self.app, l, w, prefs::save_startup_folder) {
                     self.error = Some(error);

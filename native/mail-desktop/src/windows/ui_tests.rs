@@ -791,6 +791,17 @@ fn welcome_and_settings_open_pending_maildir_caches_without_reusing_another_acco
             assert_eq!(view.menu_input(0x117,settings() as usize,0),Some((0x117,settings() as usize,0)));
             assert!(!view.take_worker_action(RETRY));
         }
+        let (live, pos) = menu_leaf(root, REFRESH as u16);
+        EnableWindow(root, 0);
+        {
+            let slot = w.slot.view.borrow();
+            let view = slot.as_ref().unwrap();
+            assert!(view.menu_input(0x126, pos, live).is_none());
+            assert!(view.menu_input(0x117, settings() as usize, 0).is_none());
+            assert_eq!(view.menu_input(WM_SIZE, 0, 0), Some((WM_SIZE, 0, 0)));
+        }
+        EnableWindow(root, 1);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().menu_input(0x126, pos, live), Some((WM_COMMAND, REFRESH, 0)));
         switch(physical.path());
         assert!(!w.visible(CHOOSE) && w.visible(FEED));
         assert_eq!(GetFocus(),w.item(FEED)); assert_eq!(feed_subjects(&w),["Fixture subject"]);

@@ -194,7 +194,11 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
     let menu = gtk_widget_get_parent(item);
     let field = if menu == w.inbox_settings.quoting.menu { w.inbox_settings.quoting }
         else if menu == w.inbox_settings.sort_by.menu { w.inbox_settings.sort_by } else { w.inbox_settings.startup };
-    if w.publishing.get() || gtk_widget_get_mapped(field.button) == 0 || menu != field.menu { return; }
+    // GtkMenuShell may unmap the popup *before* emitting activate. Check its still-mounted
+    // anchor instead: the popup is a separate hierarchy and does not inherit anchor sensitivity.
+    if menu != field.menu || w.publishing.get() || gtk_widget_get_mapped(field.button) == 0
+        || gtk_widget_is_sensitive(field.button) == 0 || gtk_widget_is_sensitive(item) == 0
+        || !mapped_modal(w.root()).is_null() { return; }
     let choice = g_object_get_data(item, c"mail-settings-choice".as_ptr()).cast::<Choice>();
     let Some(choice) = choice.as_ref() else { return };
     let (target, visit) = (choice.target, choice.visit.clone());

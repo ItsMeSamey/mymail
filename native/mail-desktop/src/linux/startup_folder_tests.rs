@@ -4,6 +4,8 @@ use std::{ffi::{c_ulong, CStr}, fs};
 
 unsafe extern "C" {
     fn gtk_menu_button_get_popover(button: Widget) -> Widget;
+    fn gtk_window_set_modal(window: Widget, modal: i32);
+    fn gtk_window_set_transient_for(window: Widget, parent: Widget);
     fn gtk_widget_get_type() -> usize;
     fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
     fn g_signal_handler_find(obj: Widget, mask: u32, id: u32, detail: u32, closure: Widget, func: Widget, data: Widget) -> c_ulong;
@@ -32,6 +34,11 @@ unsafe fn mount(profile: &std::path::Path, app: App) -> (Widget, Box<Window>) {
 }
 
 unsafe fn choose(w: &Window, wanted: Option<i64>, expected_checked: &[Option<i64>]) {
+    choose_after(w, wanted, expected_checked, |_| {});
+}
+
+unsafe fn choose_after(w: &Window, wanted: Option<i64>, expected_checked: &[Option<i64>],
+    before_activate: impl FnOnce(Widget)) {
     let field = w.inbox_settings.startup;
     gtk_toggle_button_set_active(field.button, 1);
     assert_ne!(gtk_widget_get_mapped(field.menu), 0);
@@ -52,6 +59,7 @@ unsafe fn choose(w: &Window, wanted: Option<i64>, expected_checked: &[Option<i64
     g_list_free(children);
     assert_eq!(checked.as_slice(), expected_checked);
     assert!(!chosen.is_null());
+    before_activate(chosen);
     gtk_menu_shell_activate_item(field.menu, chosen, 1);
 }
 
@@ -96,6 +104,23 @@ fn setting_targets_an_id_without_navigating_and_only_restores_it_for_the_next_ac
         let (root, w) = mount(&path, app);
         let key = w.app.borrow().reader_header_key().unwrap();
         let cursor = gtk_list_box_get_selected_row(w.feed);
+        // A native menu item may still deliver activation after the enclosing Settings
+        // pane was disabled or a transient dialog took input. Neither is a preference edit.
+        let field = w.inbox_settings.startup;
+        choose_after(&w, Some(31), &[None], |_| gtk_widget_set_sensitive(field.group, 0));
+        assert_eq!(w.app.borrow().startup_folder_id(), None);
+        gtk_widget_set_sensitive(field.group, 1);
+        choose_after(&w, Some(31), &[None], |item| gtk_widget_set_sensitive(item, 0));
+        assert_eq!(w.app.borrow().startup_folder_id(), None);
+        let dialog = gtk_window_new(0);
+        gtk_window_set_transient_for(dialog, root);
+        gtk_window_set_modal(dialog, 1);
+        choose_after(&w, Some(31), &[None], |_| {
+            gtk_widget_show_all(dialog);
+            assert_eq!(mapped_modal(root), dialog);
+        });
+        assert_eq!(w.app.borrow().startup_folder_id(), None);
+        gtk_widget_destroy(dialog);
         choose(&w, Some(47), &[None]);
         assert_eq!(w.app.borrow().startup_folder_id(), Some(47));
         assert_eq!(w.app.borrow().folder_id, Some(1));
