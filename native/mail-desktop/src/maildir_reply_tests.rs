@@ -238,7 +238,7 @@ fn v7_unchanged_reply_does_not_gain_thread_authority_by_upgrading() {
     fs::write(dir.join("old"),&wire).unwrap();
     refresh(&profile,1,0,0);
     // Reproduce an actual old row: the original header was not saved with it.
-    fixture.exec(c"BEGIN; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT");
+    fixture.exec(crate::tests::pre_forward_maildir!("BEGIN;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; PRAGMA user_version=7; COMMIT"));
     sync::run_automatic(&profile).unwrap();
     {
         let old = crate::sync::sqlite::Db::open_readonly(&profile).unwrap();
@@ -267,10 +267,10 @@ fn incompatible_v7_mirror_is_not_adopted_based_only_on_its_version() {
     refresh(&profile,1,0,0);
     // A retained private desktop build used the same version number, but
     // owned a CID quota and a different repair table. Never drop those settings.
-    fixture.exec(c"BEGIN; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
+    fixture.exec(crate::tests::pre_forward_maildir!("BEGIN;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
         CREATE TABLE maildir_cid_settings(slot INTEGER PRIMARY KEY CHECK(slot=1),limit_bytes INTEGER NOT NULL CHECK(limit_bytes IN (0,1048576,4194304,16777216,33554432)),revision INTEGER NOT NULL CHECK(revision>=0));
-        INSERT INTO maildir_cid_settings VALUES(1,1048576,3); PRAGMA user_version=7; COMMIT");
+        INSERT INTO maildir_cid_settings VALUES(1,1048576,3); PRAGMA user_version=7; COMMIT"));
     let previous = fs::read(&profile).unwrap();
     assert!(sync::run_pending(&profile).is_err());
     assert!(sync::run_automatic(&profile).is_err());
@@ -382,7 +382,7 @@ fn a_v10_first_scan_can_publish_and_refresh_but_never_invents_original_dates() {
     let f = Fixture::new();
     let profile = f.path();
     let new = register(&profile);
-    f.exec(c"ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; PRAGMA user_version=10");
+    f.exec(crate::tests::pre_forward_maildir!("", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; PRAGMA user_version=10"));
     let first = App::open(&profile).first_scan_target().unwrap();
     let path = new.join("old");
     for (i, body) in ["First", "Replacement"].into_iter().enumerate() {

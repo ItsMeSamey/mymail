@@ -401,6 +401,8 @@ impl Store {
                         if let Some(known) = self.projected_imap_metadata(folder,id,&bytes) {
                             *slot = known;
                             read_root_header = true;
+                        } else {
+                            slot.forward = self.maildir_forward(folder, id, &bytes);
                         }
                     } else {
                         slot.forward = self.selected_forward(folder, id, root_id, charset, encoding, &bytes);

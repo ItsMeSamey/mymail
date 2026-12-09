@@ -1,3 +1,23 @@
+// Downgrade a freshly created test cache before replaying historical schema
+// fixtures. Keep each caller's original transaction and failure boundaries.
+macro_rules! pre_forward_maildir {
+    ($begin:literal, $tail:literal) => {
+        std::ffi::CStr::from_bytes_with_nul(concat!(
+            $begin,
+            " DROP TRIGGER maildir_forward_parent_delete;",
+            " DROP TRIGGER maildir_forward_parent_insert;",
+            " DROP TRIGGER maildir_forward_parent_update;",
+            " DROP TRIGGER maildir_forward_registration_delete;",
+            " DROP TRIGGER maildir_forward_registration_insert;",
+            " DROP TRIGGER maildir_forward_registration_update;",
+            " DROP TRIGGER maildir_forward_revoke;",
+            " ALTER TABLE maildir_bodies DROP COLUMN forward_headers; ",
+            $tail, "\0",
+        ).as_bytes()).expect("literal Maildir fixture SQL")
+    };
+}
+pub(crate) use pre_forward_maildir;
+
 use super::App;
 use std::{
     ffi::{c_char, c_int, c_void, CString},

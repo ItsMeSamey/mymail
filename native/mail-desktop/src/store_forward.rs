@@ -19,7 +19,7 @@ fn direct_encoding(value: &str) -> bool {
     value.is_empty() || ["7bit", "8bit", "binary"].iter().any(|e| value.eq_ignore_ascii_case(e))
 }
 
-enum HeaderSource<'a> { Account(Option<&'a str>), Imap }
+enum HeaderSource<'a> { Account(Option<&'a str>), Wire, Retained }
 
 struct Original {
     envelope: Envelope,
@@ -29,7 +29,7 @@ struct Original {
 }
 
 fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, cache_charset: Option<&str>, encoding: &str,
-    source: HeaderSource<'_>, missing: [bool; 3], ascii: bool) -> Option<Original> {
+    source: HeaderSource<'_>, missing: [bool; 3], ascii: bool, mut retain: Option<&mut Vec<u8>>) -> Option<Original> {
     use mail_backend::mime_structure::framing;
     if !raw.ends_with(b"\n") { return None; }
     // Android stores header fields without the terminating empty line.
@@ -64,6 +64,16 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, c
             let l = l.strip_suffix(b"\n").unwrap_or(l);
             l.strip_suffix(b"\r").unwrap_or(l).iter().any(|b| b.is_ascii_control() && *b != b'\t')
         }) { return None; }
+        if retain.is_some() || matches!(source, HeaderSource::Retained) {
+            let quoted = [b"From".as_slice(), b"To", b"Cc", b"Date", b"Subject", b"Message-ID"]
+                .iter().any(|key| name.eq_ignore_ascii_case(key));
+            if quoted {
+                if let Some(out) = retain.as_deref_mut() {
+                    if out.len() + (offset - start) + 2 > 65536 { return None; }
+                    out.extend_from_slice(&raw[start..offset]);
+                }
+            } else if matches!(source, HeaderSource::Retained) { return None; }
+        }
         has_sender |= name.eq_ignore_ascii_case(b"Sender");
         if name.eq_ignore_ascii_case(b"Message-ID") {
             if message_id.is_some() { return None; }
@@ -72,10 +82,10 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, c
             let id = forward_id(value)?;
             if matches!(source, HeaderSource::Account(expected) if expected != Some(id.as_str())) { return None; }
             message_id = Some(id);
-        } else if matches!(source, HeaderSource::Imap) && name.eq_ignore_ascii_case(b"Date") {
+        } else if !matches!(source, HeaderSource::Account(_)) && name.eq_ignore_ascii_case(b"Date") {
             if sent_ms.is_some() { return None; }
             sent_ms = Some(crate::sync::date_header_millis(field.trim_ascii())?);
-        } else if matches!(source, HeaderSource::Imap) && name.eq_ignore_ascii_case(b"Subject") {
+        } else if !matches!(source, HeaderSource::Account(_)) && name.eq_ignore_ascii_case(b"Subject") {
             if subject.is_some() || field.len() > mail_backend::mime_structure::MAX_FROM { return None; }
             // RawField trims the complete value; MimeUtility.unfold then deletes
             // CR/LF only. WSP on either side of an interior fold is meaningful.
@@ -153,18 +163,52 @@ impl ForwardSource {
     /// The active cache has provided a complete original and the exact bytes
     /// handed to this selected plain reader, from one pinned SQLite snapshot.
     pub(super) fn imap(raw: &[u8], selected: &[u8]) -> Option<Self> {
+        Self::complete_wire(raw, selected, None)
+    }
+
+    pub(crate) fn maildir_headers(raw: &[u8], selected: &[u8]) -> Option<Vec<u8>> {
+        let mut retained = Vec::new();
+        Self::complete_wire(raw, selected, Some(&mut retained))?;
+        retained.extend_from_slice(b"\r\n");
+        Some(retained)
+    }
+
+    fn complete_wire(raw: &[u8], selected: &[u8], retain: Option<&mut Vec<u8>>) -> Option<Self> {
         let (fields, body) = mail_backend::mime_structure::part_headers(raw, false)?;
         if body != selected { return None; }
         let encoding = fields.encoding.as_deref().unwrap_or("7bit");
         let text = lossless_plain(body, "utf-8", encoding)?;
         let header = &raw[..raw.len() - body.len()];
-        let original = original_headers(header, &fields, None, encoding, HeaderSource::Imap, [true;3], text.is_ascii())?;
+        let original = original_headers(header, &fields, None, encoding, HeaderSource::Wire, [true;3], text.is_ascii(), retain)?;
+        Some(Self::from_original(original))
+    }
+
+    fn from_original(original: Original) -> Self {
         let [from, _, _, to, cc, _] = original.envelope.groups;
-        Some(Self { headers: QuoteHeaders { from_to_cc: [from,to,cc], sent_ms: original.sent_ms, subject: original.subject }, message_id: original.id })
+        Self { headers: QuoteHeaders { from_to_cc: [from,to,cc], sent_ms: original.sent_ms, subject: original.subject }, message_id: original.id }
     }
 }
 
 impl Store {
+    pub(super) fn maildir_forward(&self, folder: i64, id: i64, selected: &[u8]) -> Option<ForwardSource> {
+        if folder != 1 || id <= 0 || !unsafe { crate::sync::owns_maildir_forward_cache(self.0).ok()? } { return None; }
+        // The selected root and this row share the same pinned reader snapshot.
+        // v13 clears this evidence when existing body content or identity changes.
+        let mut q = self.prepare(c"SELECT b.forward_headers FROM main.maildir_bodies b
+            JOIN main.maildir_messages m USING(id) WHERE b.id=?1
+            AND typeof(b.html)='integer' AND b.html=0 AND typeof(b.body)='blob'
+            AND typeof(b.forward_headers)='blob' AND length(b.forward_headers) BETWEEN 2 AND 65536
+            AND typeof(m.flags)='integer' AND m.flags BETWEEN 0 AND 63 AND (m.flags & 24)=0
+            AND typeof(m.has_attachments)='integer' AND m.has_attachments=0", &[id]).ok()?;
+        if !q.next().ok()? { return None; }
+        lossless_plain(selected, "utf-8", "8bit")?;
+        let raw = q.bytes(0).ok()?;
+        if !(raw == b"\r\n" || raw.ends_with(b"\n\r\n")) { return None; }
+        let original = original_headers(raw, &Default::default(), None, "", HeaderSource::Retained,
+            [true;3], true, None)?;
+        Some(ForwardSource::from_original(original))
+    }
+
     pub(super) fn selected_forward(&self, folder: i64, id: i64, root: i64, charset: &str, encoding: &str,
         bytes: &[u8]) -> Option<ForwardSource> {
         // This initial subset proves a lossless DB-backed plain text projection.
@@ -221,7 +265,7 @@ impl Store {
         prefix.extend_from_slice(b"\r\n");
         let (fields, rest) = mail_backend::mime_structure::part_headers(&prefix, false)?;
         if !rest.trim_ascii().is_empty() { return None; }
-        let original = original_headers(raw, &fields, Some(charset), encoding, HeaderSource::Account(message_id.as_deref()), missing, text.is_ascii())?;
+        let original = original_headers(raw, &fields, Some(charset), encoding, HeaderSource::Account(message_id.as_deref()), missing, text.is_ascii(), None)?;
         let [from, _, _, to, cc, _] = original.envelope.groups;
         let mut from_to_cc = [from,to,cc];
         for (group, source) in from_to_cc.iter_mut().zip(packed) {

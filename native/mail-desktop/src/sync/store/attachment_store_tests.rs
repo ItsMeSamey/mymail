@@ -57,7 +57,7 @@ fn v8_keeps_rows_unknown_without_reopening_sources_or_publishing_a_failed_upgrad
     fs::write(&path, MIXED).unwrap();
     assert_eq!(f.sync(), (1,0,0));
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; PRAGMA user_version=8; COMMIT").unwrap();
+    db.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; PRAGMA user_version=8; COMMIT")).unwrap();
     let prior = fs::read(&f.profile).unwrap();
     crate::sync::prepare_profile(&f.profile).unwrap();
     let (store, _) = inbox(&f.profile);

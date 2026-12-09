@@ -102,12 +102,15 @@ fn projected_body(message: Parsed) -> Option<(i64, String)> {
     message.text.map(|s| (0, s)).or_else(|| message.html.map(|s| (1, s)))
 }
 
-fn write_body(q: &Stmt<'_>, id: i64, html: i64, body: &str, version: i64, recipients: Option<&[u8]>) -> Result<(), String> {
+fn write_body(q: &Stmt<'_>, id: i64, html: i64, body: &str, version: i64, recipients: Option<&[u8]>, forward: Option<&[u8]>) -> Result<(), String> {
     q.bind_int(1, id)?;
     q.bind_blob(2, body.as_bytes())?;
     q.bind_int(3, html)?;
-    if version == 12 {
+    if version >= 12 {
         if let Some(fields) = recipients { q.bind_blob(4, fields)?; } else { q.bind_null(4)?; }
+    }
+    if version == 13 {
+        if let Some(fields) = forward { q.bind_blob(5, fields)?; } else { q.bind_null(5)?; }
     }
     finish(q)
 }
@@ -139,7 +142,9 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         })?;
         let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
         let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
-        let put_body = db.prepare(if version == 12 {
+        let put_body = db.prepare(if version == 13 {
+            c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers,forward_headers) VALUES(?,?,?,?,?)"
+        } else if version == 12 {
             c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers) VALUES(?,?,?,?)"
         } else { c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)" })?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
@@ -155,7 +160,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let super::read::Ingest { message, reply, cids, recipients } = metadata(&insert, entry, version)?;
+                    let super::read::Ingest { message, reply, cids, recipients, forward } = metadata(&insert, entry, version)?;
                     insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
@@ -163,19 +168,19 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
                     author_store::insert(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
-                        write_body(&put_body, id, html, &body, version, recipients.as_deref())?;
+                        write_body(&put_body, id, html, &body, version, recipients.as_deref(), forward.as_deref())?;
                     }
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let super::read::Ingest { message, reply, cids, recipients } = metadata(&replace, entry, version)?;
+                    let super::read::Ingest { message, reply, cids, recipients, forward } = metadata(&replace, entry, version)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
                     put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::replace(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
                     if let Some((html, body)) = projected_body(message) {
-                        write_body(&put_body, id, html, &body, version, recipients.as_deref())?;
+                        write_body(&put_body, id, html, &body, version, recipients.as_deref(), forward.as_deref())?;
                     } else {
                         drop_body.bind_int(1, id)?;
                         finish(&drop_body)?;

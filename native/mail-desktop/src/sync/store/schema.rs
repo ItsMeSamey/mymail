@@ -43,6 +43,21 @@ const MESSAGES_V2: &CStr = c"CREATE VIEW messages AS SELECT id,1 folder_id,subje
     FROM maildir_messages";
 const BODIES_V2: &CStr = c"CREATE TABLE maildir_bodies(id INTEGER PRIMARY KEY,body BLOB NOT NULL, html INTEGER NOT NULL DEFAULT 0)";
 const BODIES_V12: &CStr = c"CREATE TABLE maildir_bodies(id INTEGER PRIMARY KEY,body BLOB NOT NULL, html INTEGER NOT NULL DEFAULT 0, recipient_headers BLOB)";
+const BODIES_V13: &CStr = c"CREATE TABLE maildir_bodies(id INTEGER PRIMARY KEY,body BLOB NOT NULL, html INTEGER NOT NULL DEFAULT 0, recipient_headers BLOB, forward_headers BLOB)";
+const FORWARD_PARENT_DELETE: &CStr = c"CREATE TRIGGER maildir_forward_parent_delete AFTER DELETE ON maildir_messages
+    BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE id=old.id AND forward_headers IS NOT NULL; END";
+const FORWARD_PARENT_INSERT: &CStr = c"CREATE TRIGGER maildir_forward_parent_insert AFTER INSERT ON maildir_messages
+    BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE id=new.id AND forward_headers IS NOT NULL; END";
+const FORWARD_PARENT_UPDATE: &CStr = c"CREATE TRIGGER maildir_forward_parent_update AFTER UPDATE ON maildir_messages
+    WHEN old.id IS NOT new.id OR old.source_key IS NOT new.source_key OR old.modified IS NOT new.modified OR old.nanos IS NOT new.nanos OR old.bytes IS NOT new.bytes BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE id IN (old.id,new.id) AND forward_headers IS NOT NULL; END";
+const FORWARD_REGISTRATION_DELETE: &CStr = c"CREATE TRIGGER maildir_forward_registration_delete AFTER DELETE ON mirror
+    BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE forward_headers IS NOT NULL; END";
+const FORWARD_REGISTRATION_INSERT: &CStr = c"CREATE TRIGGER maildir_forward_registration_insert AFTER INSERT ON mirror
+    BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE forward_headers IS NOT NULL; END";
+const FORWARD_REGISTRATION_UPDATE: &CStr = c"CREATE TRIGGER maildir_forward_registration_update AFTER UPDATE OF source ON mirror
+    WHEN old.source IS NOT new.source BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE forward_headers IS NOT NULL; END";
+const FORWARD_REVOKE: &CStr = c"CREATE TRIGGER maildir_forward_revoke AFTER UPDATE ON maildir_bodies
+    WHEN new.forward_headers IS NOT NULL AND (old.id IS NOT new.id OR old.body IS NOT new.body OR old.html IS NOT new.html) BEGIN UPDATE maildir_bodies SET forward_headers=NULL WHERE id=new.id; END";
 const PARTS_V2: &CStr = c"CREATE VIEW message_parts AS SELECT id,id root,-1 parent,
     CASE html WHEN 1 THEN 'text/html' ELSE 'text/plain' END mime_type,NULL display_name,
     '8bit' encoding,'utf-8' charset,1 data_location,body data,0 seq,NULL header,NULL content_id
@@ -95,7 +110,7 @@ fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<boo
 
 /// Folder labels depend only on the original folder view and registration.
 pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, String> {
-    let mirror = match version { 1..=9 => MIRROR, 10..=12 => MIRROR_V10, _ => return Ok(false) };
+    let mirror = match version { 1..=9 => MIRROR, 10..=13 => MIRROR_V10, _ => return Ok(false) };
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE
         (type='view' AND name='folders') OR (type='table' AND name='mirror') ORDER BY name")?;
     Ok(q.row()? && q.key_order(0, FOLDERS.to_bytes())?.is_eq()
@@ -121,6 +136,10 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
         9 => matches_base(db, &V9, true),
+        13 => matches_base(db, &[FOLDERS, BODIES_V13, CID_USAGE, CIDS,
+            FORWARD_PARENT_DELETE, FORWARD_PARENT_INSERT, FORWARD_PARENT_UPDATE,
+            FORWARD_REGISTRATION_DELETE, FORWARD_REGISTRATION_INSERT, FORWARD_REGISTRATION_UPDATE, FORWARD_REVOKE,
+            MAILDIR_MESSAGES_V9, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V11, PARTS_V2, MESSAGES_V2, MIRROR_V10], true),
         10..=12 => {
             let mut objects = V9;
             objects[10] = MIRROR_V10;
@@ -138,7 +157,7 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         c"PRAGMA application_id=0x534d444d",
         MIRROR_V10,
         MAILDIR_MESSAGES_V9,
-        BODIES_V12,
+        BODIES_V13,
         MAILDIR_MESSAGES_DATE,
         FOLDERS,
         MESSAGES_V2,
@@ -150,7 +169,8 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
-    db.exec(c"PRAGMA user_version=12")
+    initialize_forward_proofs(db)?;
+    db.exec(c"PRAGMA user_version=13")
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -262,4 +282,18 @@ pub(super) fn upgrade_v8(db: &Db) -> Result<(), String> {
 pub(super) fn upgrade_v11(db: &Db) -> Result<(), String> {
     db.exec(c"ALTER TABLE maildir_bodies ADD COLUMN recipient_headers BLOB")?;
     db.exec(c"PRAGMA user_version=12")
+}
+
+pub(super) fn upgrade_v12(db: &Db) -> Result<(), String> {
+    db.exec(c"ALTER TABLE maildir_bodies ADD COLUMN forward_headers BLOB")?;
+    initialize_forward_proofs(db)?;
+    db.exec(c"PRAGMA user_version=13")
+}
+
+fn initialize_forward_proofs(db: &Db) -> Result<(), String> {
+    for trigger in [FORWARD_REVOKE, FORWARD_PARENT_DELETE, FORWARD_PARENT_INSERT, FORWARD_PARENT_UPDATE,
+        FORWARD_REGISTRATION_DELETE, FORWARD_REGISTRATION_INSERT, FORWARD_REGISTRATION_UPDATE] {
+        db.exec(trigger)?;
+    }
+    Ok(())
 }

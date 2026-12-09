@@ -66,7 +66,7 @@ fn legacy_registered_empty_is_unknown_not_pending_and_read_does_not_upgrade() {
     let f = Fixture::new();
     sync::configure_maildir(&f.profile, &f.maildir).unwrap();
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; PRAGMA user_version=9; COMMIT").unwrap();
+    db.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; PRAGMA user_version=9; COMMIT")).unwrap();
     let before = fs::read(&f.profile).unwrap();
     assert!(App::open(&f.profile).first_scan_target().is_none());
     assert_eq!(before, fs::read(&f.profile).unwrap());

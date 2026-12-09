@@ -60,7 +60,7 @@ fn registration_snapshot(db: &Db, selected_reader: bool) -> Result<Option<Regist
         return Ok(None);
     }
     let version = db.prepare(c"PRAGMA user_version")?;
-    if !version.row()? || !matches!(version.integer(0), 1..=12) {
+    if !version.row()? || !matches!(version.integer(0), 1..=13) {
         return Err("Unsupported Maildir profile version.".into());
     }
     // On explicit reader capture, validate the schema before referencing mirror.
@@ -144,7 +144,7 @@ pub(super) fn verified_author_version(db: &Db) -> Result<Option<i64>, String> {
 /// not a foreign account which happens to have a similarly named table.
 pub(super) fn reply_schema(db: &Db) -> Result<Option<super::MirrorReply>, String> {
     let Some(registration) = binding(db)? else { return Ok(None); };
-    if !matches!(registration.version, 5..=12) || !schema::owns_current_schema(db, registration.version)?
+    if !matches!(registration.version, 5..=13) || !schema::owns_current_schema(db, registration.version)?
         || !crate::sync::author_store::matches_table(db)? { return Ok(None); }
     Ok(Some(super::MirrorReply::IngestedMaildir { version: registration.version }))
 }
@@ -154,14 +154,19 @@ pub(crate) unsafe fn owns_maildir_recipient_cache(raw: *mut std::ffi::c_void) ->
     unsafe { Db::with_borrowed(raw, owns_recipient_schema) }
 }
 
+pub(crate) unsafe fn owns_maildir_forward_cache(raw: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(raw, |db| Ok(registration_snapshot(db, true)?.is_some_and(|r|
+        r.version == 13 && !r.source.as_os_str().as_encoded_bytes().contains(&0)))) }
+}
+
 fn owns_recipient_schema(db: &Db) -> Result<bool, String> {
-    Ok(registration_snapshot(db, true)?.is_some_and(|r| r.version == 12
+    Ok(registration_snapshot(db, true)?.is_some_and(|r| matches!(r.version, 12 | 13)
         && !r.source.as_os_str().as_encoded_bytes().contains(&0)))
 }
 
 pub(super) fn owns_cid_schema(db: &Db) -> Result<bool, String> {
     let Some(registration) = binding(db)? else { return Ok(false); };
-    if !matches!(registration.version, 6..=12) || !schema::owns_current_schema(db, registration.version)? {
+    if !matches!(registration.version, 6..=13) || !schema::owns_current_schema(db, registration.version)? {
         return Ok(false);
     }
     crate::sync::author_store::matches_table(db)
@@ -259,9 +264,10 @@ fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, file: Option<&fs::
     }
     if pending_only {
         let registration = registration_snapshot(&db, true)?
-            .filter(|r| matches!(r.version, 10..=12) && r.source == src)
+            .filter(|r| matches!(r.version, 10..=13) && r.source == src)
             .ok_or("The selected Maildir registration changed.")?;
         if registration.version == 11 { schema::upgrade_v11(&db)?; }
+        if matches!(registration.version, 11 | 12) { schema::upgrade_v12(&db)?; }
         return Ok(db);
     }
     let current = bound_to(&db, src)?;
@@ -297,6 +303,7 @@ fn bound_writer(profile: &Path, src: &Path, refresh: Refresh, file: Option<&fs::
     if current.version == 11 && refresh == Refresh::Manual {
         schema::upgrade_v11(&db)?;
     }
+    if matches!(current.version, 11 | 12) && refresh == Refresh::Manual { schema::upgrade_v12(&db)?; }
     // The first successful sync commits migration, cursor and projections
     // together. Dropping this handle rolls back an offline/failed first pass.
     Ok(db)
@@ -404,7 +411,7 @@ fn synchronize(db: &Db, entries: &[maildir::Entry], refresh: Refresh,
         None => false,
     };
     let updated = updated + progress.updated + usize::from(recovered);
-    if matches!(version, 10..=12) {
+    if matches!(version, 10..=13) {
         db.exec(c"UPDATE main.mirror SET first_scan_pending=0 WHERE first_scan_pending=1")?;
     }
     Ok(if progress.more {

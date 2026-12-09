@@ -253,7 +253,7 @@ fn historical_maildir_body_remains_readable_without_inventing_recipients_after_u
     sync::run_pending(&profile).unwrap();
     // Reconstruct the actual v11 body-table shape. That writer kept the
     // author and the body, not the original recipient fields.
-    f.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11; COMMIT;");
+    f.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11; COMMIT;"));
     fs::rename(&source, &parked).unwrap();
     let read_offline = || {
         let mut app = crate::App::open(&profile);
@@ -275,6 +275,6 @@ fn historical_maildir_body_remains_readable_without_inventing_recipients_after_u
         FROM maildir_bodies WHERE id=?1").unwrap();
     row.bind_int(1, id).unwrap();
     assert!(row.row().unwrap());
-    assert_eq!((row.integer(0), row.integer(1)), (12, 1));
+    assert_eq!((row.integer(0), row.integer(1)), (13, 1));
     assert_eq!(read_offline(), id);
 }

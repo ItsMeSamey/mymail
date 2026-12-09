@@ -398,7 +398,7 @@ fn only_explicit_v11_upgrade_adds_an_empty_recipient_slot_to_old_bodies() {
     f.message("old", "Original", "Still readable");
     assert_eq!(f.sync(), (1,0,0));
     let db = Db::open(&f.profile).unwrap();
-    db.exec(c"ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11").unwrap();
+    db.exec(crate::tests::pre_forward_maildir!("", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11")).unwrap();
     assert!(!super::owns_recipient_schema(&db).unwrap());
     crate::sync::prepare_profile(&f.profile).unwrap();
     crate::sync::run_automatic(&f.profile).unwrap();
@@ -411,4 +411,43 @@ fn only_explicit_v11_upgrade_adds_an_empty_recipient_slot_to_old_bodies() {
     drop(body);
     db.exec(c"CREATE TABLE unowned(value)").unwrap();
     assert!(!super::owns_recipient_schema(&db).unwrap());
+}
+
+#[test]
+fn forward_evidence_contains_only_the_original_quote_fields_and_follows_body_transactions() {
+    use crate::sync::sqlite::Db;
+    let f = Fixture::new();
+    register(&f.profile, &f.maildir).unwrap();
+    let path = f.maildir.join("new/letter");
+    fs::write(&path, b"From: a@example.invalid\r\nSubject: One  \r\n two\r\nTo: b@example.invalid\r\nBcc: hidden@example.invalid\r\nReferences: <ancestor@fixture.invalid>\r\nMessage-ID: <own@fixture.invalid>\r\n\r\nOriginal.").unwrap();
+    assert_eq!(f.sync(), (1,0,0));
+    let db = Db::open(&f.profile).unwrap();
+    let evidence = || {
+        let q = db.prepare(c"SELECT forward_headers FROM maildir_bodies WHERE typeof(forward_headers)='blob'").unwrap();
+        q.row().unwrap().then(|| q.bytes(0).unwrap())
+    };
+    let expected = b"From: a@example.invalid\r\nSubject: One  \r\n two\r\nTo: b@example.invalid\r\nMessage-ID: <own@fixture.invalid>\r\n\r\n";
+    assert_eq!(evidence().as_deref(), Some(expected.as_slice()));
+    for mutation in [
+        c"UPDATE maildir_bodies SET body=x'00'", c"UPDATE maildir_bodies SET rowid=99",
+        c"UPDATE mirror SET source=x'2f62'", c"DELETE FROM mirror",
+        c"UPDATE maildir_messages SET source_key=x'01'", c"UPDATE maildir_messages SET rowid=99",
+        c"DELETE FROM maildir_messages; INSERT INTO maildir_messages(id,source_key,modified,nanos,bytes,subject,flags) VALUES(1,x'02',0,0,4,'New',0)",
+    ] {
+        db.exec(c"BEGIN").unwrap();
+        db.exec(mutation).unwrap();
+        assert!(evidence().is_none());
+        db.exec(c"ROLLBACK").unwrap();
+        assert_eq!(evidence().as_deref(), Some(expected.as_slice()));
+    }
+    db.exec(c"UPDATE maildir_messages SET flags=4; UPDATE mirror SET first_scan_pending=0").unwrap();
+    assert_eq!(evidence().as_deref(), Some(expected.as_slice()));
+    db.exec(c"UPDATE maildir_bodies SET body=x'01'").unwrap();
+    assert!(evidence().is_none());
+    let q = db.prepare(c"SELECT typeof(recipient_headers)='blob' FROM maildir_bodies").unwrap();
+    assert!(q.row().unwrap() && q.integer(0)==1);
+    drop(q);
+    fs::write(path, b"Content-Type: text/plain; format=flowed\r\n\r\nChanged.").unwrap();
+    assert_eq!(f.sync(), (0,1,0));
+    assert!(evidence().is_none());
 }

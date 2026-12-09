@@ -67,9 +67,9 @@ fn v5_explicit_migration_preserves_mail_publication_and_external_drafts() {
     let db = Db::open(&f.profile).unwrap();
     let letter = id(&db,"Historical");
     let text = id(&db,"No image");
-    db.exec(c"BEGIN IMMEDIATE; ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_repair;
+    db.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; ALTER TABLE maildir_reply DROP COLUMN sent_ms; ALTER TABLE mirror DROP COLUMN first_scan_pending; ALTER TABLE maildir_messages DROP COLUMN has_attachments; ALTER TABLE maildir_reply DROP COLUMN thread; DROP TABLE maildir_cids; DROP TABLE maildir_cid_usage; DROP TABLE maildir_repair;
         CREATE TABLE maildir_repair(slot INTEGER PRIMARY KEY CHECK(slot IN (1,2)),cursor INTEGER NOT NULL CHECK(cursor>=0),ceiling INTEGER NOT NULL CHECK(ceiling>=cursor));
-        PRAGMA user_version=5; COMMIT").unwrap();
+        PRAGMA user_version=5; COMMIT")).unwrap();
     let data = f.root.join("draft-app-data");
     let verify_drafts = crate::draft::saved_before_mirror_upgrade(&data,&f.profile);
     let check_mail = || {

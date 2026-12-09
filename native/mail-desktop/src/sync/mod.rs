@@ -72,7 +72,7 @@ pub(crate) unsafe fn foreground_source(handle: *mut std::ffi::c_void, scope: Sou
     }) }
 }
 
-pub(crate) use store::{owns_maildir_recipient_cache, capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
+pub(crate) use store::{owns_maildir_forward_cache, owns_maildir_recipient_cache, capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)

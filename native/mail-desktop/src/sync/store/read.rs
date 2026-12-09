@@ -113,6 +113,7 @@ pub(super) struct Ingest {
     pub message: message::Parsed,
     pub reply: Option<ReplyRoute>,
     pub cids: Vec<message::InlineCidPart>,
+    pub forward: Option<Vec<u8>>,
     pub recipients: Option<Vec<u8>>,
 }
 
@@ -137,10 +138,13 @@ pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, S
         } else { None };
         ReplyRoute { address, target, sent_ms }
     });
-    let recipients = if version == 12 && (result.text.is_some() || result.html.is_some()) {
+    let recipients = if version >= 12 && (result.text.is_some() || result.html.is_some()) {
         message::recipient_headers(&bytes)
     } else { None };
-    Ok(Ingest { message: result, reply: route, cids: parts, recipients })
+    let forward = if version == 13 && result.attachment_presence == Some(false) {
+        result.text.as_ref().and_then(|body| crate::store::ForwardSource::maildir_headers(&bytes, body.as_bytes()))
+    } else { None };
+    Ok(Ingest { message: result, reply: route, cids: parts, recipients, forward })
 }
 
 pub(super) enum Historical {

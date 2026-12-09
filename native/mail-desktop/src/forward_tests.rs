@@ -284,3 +284,93 @@ fn reopened_offline_imap_forwards_the_selected_complete_original_not_a_display_r
     assert!(draft.fields().body.ends_with("\n\nNew body."));
     assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<replacement@fixture.invalid>");
 }
+
+#[test]
+fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline() {
+    use crate::sync;
+    let f = Fixture::new();
+    let profile = f.path();
+    let source = profile.with_file_name("maildir");
+    let parked = profile.with_file_name("disconnected");
+    for name in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(name)).unwrap(); }
+    fs::write(source.join("new/plain"), concat!(
+        "From: Harbor <harbor@example.invalid>\r\nTo: Pier <pier@example.invalid>\r\n",
+        "Cc: copy@example.invalid\r\nBcc: hidden@example.invalid\r\n",
+        "Subject: Harbor\r\n   report\r\nDate: Thu, 1 Jan 1970 00:00:00 +0000\r\n",
+        "Message-ID: <own@fixture.invalid>\r\nReferences: <ancestor@fixture.invalid>\r\n",
+        "In-Reply-To: <ancestor@fixture.invalid>\r\nContent-Type: text/plain; charset=us-ascii\r\n",
+        "Content-Transfer-Encoding: 7bit\r\n\r\nLow tide.\r\n-- \r\nHarbor office."
+    )).unwrap();
+    fs::write(source.join("new/mixed"), concat!(
+        "From: harbor@example.invalid\r\nSubject: With enclosure\r\nMessage-ID: <mixed@fixture.invalid>\r\n",
+        "Content-Type: multipart/mixed; boundary=part\r\n\r\n",
+        "--part\r\nContent-Type: text/plain\r\n\r\nReadable preview.\r\n",
+        "--part\r\nContent-Type: text/plain\r\nContent-Disposition: attachment; filename=note.txt\r\n\r\n",
+        "Enclosed text.\r\n--part--\r\n"
+    )).unwrap();
+    // The same captured selection used by the Welcome Maildir button, not direct cache inserts.
+    let outcome = sync::refresh_selected(&profile, Some(&source), |chosen| chosen.unwrap().scan(&profile))
+        .map_err(|e| e.message).unwrap();
+    assert_eq!(outcome, sync::Outcome::Synced { added: 2, updated: 0, removed: 0 });
+    fs::rename(&source, &parked).unwrap();
+
+    let missing = Fixture::new();
+    let welcome = App::open(&missing.path());
+    assert!(welcome.can_choose_initial_account());
+    let open = || welcome.open_existing_account(&profile).unwrap();
+    let mut app = open();
+    assert_eq!(app.messages.len(), 2);
+    let mixed = app.messages.iter().find(|r| r.1 == "With enclosure").unwrap().0;
+    let plain = app.messages.iter().find(|r| r.0 != mixed).unwrap().0;
+    let key = app.begin_reader(plain).unwrap();
+    assert!(app.drawn_forward_visit().is_none());
+    let result = read(&app, key);
+    assert!(app.finish_reader(result));
+    assert_eq!(app.message_id, Some(plain));
+    assert_eq!(app.body_text(), "Low tide.\n-- \nHarbor office.");
+    let visit = app.drawn_forward_visit().unwrap();
+    let mut draft = app.forward_draft(&visit, &[], format_date).unwrap();
+    assert!(draft.key().is_none() && !draft.is_dirty() && matches!(draft.title(), StockLabel::ForwardTitle));
+    let fields = draft.fields();
+    assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
+    assert_eq!(fields.subject, "Fwd: Harbor   report");
+    assert_eq!(fields.body, concat!(
+        "\n-------- Original Message --------\nFrom: Harbor <harbor@example.invalid>\nSent: fixture date\n",
+        "To: Pier <pier@example.invalid>\nCc: copy@example.invalid\nSubject: Harbor   report\n\n",
+        "Low tide.\n-- \nHarbor office."
+    ));
+    let thread = fields.in_reply_to.as_ref().unwrap();
+    assert_eq!(thread.message_id(), "<own@fixture.invalid>");
+    assert_eq!(thread.references().as_deref(), Some("<own@fixture.invalid>"));
+    draft.set(crate::draft::Field::To, "chosen@example.invalid".into());
+    assert_eq!(draft.fields().to, "chosen@example.invalid");
+    assert!(draft.key().is_none() && draft.fields().cc.is_empty() && draft.fields().bcc.is_empty());
+
+    let key = app.begin_reader(mixed).unwrap();
+    assert!(app.forward_draft(&visit, &[], format_date).is_none());
+    let result = read(&app, key);
+    assert!(app.finish_reader(result));
+    assert!(app.body_text().contains("Readable preview."));
+    assert!(app.drawn_forward_visit().is_none());
+    drop(app);
+
+    // Restore the historical v12 schema: body, dates, thread and recipient headers
+    // remain intact, but that writer did not witness a complete forwardable original.
+    f.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "PRAGMA user_version=12; COMMIT"));
+    let read_history = || {
+        let mut app = open();
+        let key = app.begin_reader(plain).unwrap();
+        let result = read(&app, key);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.message_id, Some(plain));
+        assert_eq!(app.body_text(), "Low tide.\n-- \nHarbor office.");
+        assert_eq!(app.compact_reader_recipients().unwrap().total(), 3);
+        assert!(app.drawn_forward_visit().is_none());
+        assert!(app.forward_draft(&visit, &[], format_date).is_none());
+    };
+    read_history();
+    fs::rename(&parked, &source).unwrap();
+    assert_eq!(sync::run_pending(&profile).unwrap(), sync::Outcome::Synced { added: 0, updated: 0, removed: 0 });
+    fs::rename(&source, &parked).unwrap();
+    read_history();
+}
