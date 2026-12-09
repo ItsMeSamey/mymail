@@ -33,7 +33,7 @@ import app.smallthings.email.legacy.mail.Message;
  **/
 public class ListHeaders {
     public static final String LIST_POST_HEADER = "List-Post";
-    private static final Pattern MAILTO_CONTAINER_PATTERN = Pattern.compile("<(mailto:.+)>");
+    private static final Pattern MAILTO_CONTAINER_PATTERN = Pattern.compile("<(mailto:[^<>\\r\\n]+)>");
 
 
     public static Address[] getListPostAddresses(Message message) {

@@ -80,6 +80,16 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
             Some("list+team@example.invalid"),
         ),
         (
+            "List with alternate sites",
+            format!("{FROM}List-Post: <https://lists.example.invalid/archive>,\r\n <mailto:group%2Bnews%40example.invalid?subject=Ignore&bcc=private%40example.invalid>, <http://lists.example.invalid/submit> (moderated)\r\nMessage-ID: <original@list>\r\n"),
+            Some("group+news@example.invalid"),
+        ),
+        (
+            "Two posting mailboxes",
+            format!("{FROM}List-Post: <mailto:a@example.invalid>, <https://lists.example.invalid>, <mailto:b@example.invalid>\r\n"),
+            None,
+        ),
+        (
             "List with direct reply",
             format!("{FROM}List-Post: <mailto:list@example.invalid>\r\nReply-To: direct@example.invalid\r\n"),
             Some("direct@example.invalid"),
@@ -127,7 +137,7 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
                 }
             );
             assert_eq!(draft.fields().body, "\n\n>Only visible text.");
-            if subject == "List" {
+            if matches!(subject, "List" | "List with alternate sites") {
                 assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@list>");
             }
         }

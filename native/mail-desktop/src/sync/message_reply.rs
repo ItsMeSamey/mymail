@@ -42,7 +42,10 @@ enum Purpose { Address, Announcement, Draft }
 fn posting_disabled(value: &[u8]) -> bool {
     let value = value.trim_ascii_start();
     let Some((token, tail)) = value.split_at_checked(2) else { return false };
-    if !token.eq_ignore_ascii_case(b"NO") { return false }
+    token.eq_ignore_ascii_case(b"NO") && comments_only(tail)
+}
+
+fn comments_only(tail: &[u8]) -> bool {
     // Android recognizes angle-bracketed list URLs even inside a comment.
     if tail.contains(&b'<') { return false }
     let mut depth = 0usize;
@@ -64,13 +67,33 @@ fn posting_disabled(value: &[u8]) -> bool {
 fn list_recipient(field: &[u8]) -> Option<String> {
     let field = field.trim_ascii();
     if field.len() > MAX_FROM { return None; }
-    let uri = field.strip_prefix(b"<")?.strip_suffix(b">")?;
-    // Additional URL alternatives, malformed brackets and folded URI data
-    // must not be consumed as a single route.
-    if !uri.starts_with(b"mailto:") || uri.iter().any(|b| b.is_ascii_whitespace() || matches!(*b, b'<' | b'>')) {
-        return None;
+    let mut rest = field;
+    let mut posting = None;
+    loop {
+        let value = rest.strip_prefix(b"<")?;
+        let close = value.iter().position(|&b| b == b'>')?;
+        let uri = std::str::from_utf8(&value[..close]).ok()?;
+        if uri.contains(|c: char| c == '<' || c.is_whitespace() || c.is_control()) { return None; }
+        if uri.starts_with("mailto:") {
+            if posting.replace(uri).is_some() { return None; }
+        } else {
+            // A web alternative is inert. Never return it, fetch it, or interpret
+            // anything in its path/query as a posting address.
+            let (scheme, url) = uri.split_once("://")?;
+            let authority = url.split(['/', '?', '#']).next()?;
+            if !(scheme.eq_ignore_ascii_case("http") || scheme.eq_ignore_ascii_case("https"))
+                || authority.is_empty() || url.contains('\\') { return None; }
+        }
+        let tail = value[close + 1..].trim_ascii_start();
+        if let Some(next) = tail.strip_prefix(b",") {
+            rest = next.trim_ascii_start();
+        } else if comments_only(tail) {
+            break;
+        } else {
+            return None;
+        }
     }
-    let fields = mail_backend::draft::mailto::parse(std::str::from_utf8(uri).ok()?).ok()?;
+    let fields = mail_backend::draft::mailto::parse(posting?).ok()?;
     cached_reply(fields.to.as_bytes())
 }
 
@@ -248,6 +271,20 @@ mod tests {
             ("NO", Some("writer@example.invalid")),
             ("<https://example.invalid/>", None),
             ("<mailto:a@example.invalid>, <mailto:b@example.invalid>", None),
+            ("<https://lists.example.invalid/post>, <mailto:group%2Bdev%40example.invalid>", Some("group+dev@example.invalid")),
+            ("<mailto:group@example.invalid>,\r\n <https://example.invalid/a,b?q=mailto:other>", Some("group@example.invalid")),
+            ("<http://a.invalid>, <mailto:group@example.invalid>, <HTTPS://b.invalid> (moderated)", Some("group@example.invalid")),
+            ("<mailto:group@example.invalid> (postings are (usually) moderated)", Some("group@example.invalid")),
+            ("<mailto:a@example.invalid>, <https://b.invalid>, <mailto:b@example.invalid>", None),
+            ("<mailto:a@example.invalid> (see <mailto:b@example.invalid>)", None),
+            ("<mailto:a@example.invalid> (unfinished", None),
+            ("<https://a.invalid> <mailto:a@example.invalid>", None),
+            ("<https://a.invalid>, <mailto:a@example.invalid>,", None),
+            ("<https://a.invalid>junk, <mailto:a@example.invalid>", None),
+            ("<https:///no-host>, <mailto:a@example.invalid>", None),
+            ("<https://a.invalid/<mailto:b@b.invalid>>, <mailto:a@example.invalid>", None),
+            ("<other:ignored>, <mailto:a@example.invalid>", None),
+            ("<https://a.invalid>, <mailto:a@\r\n b.invalid>", None),
             ("<mailto:a@example.invalid?to=b%40example.invalid>", None),
             ("<mailto:a%0Ab@example.invalid>", None),
             ("<mailto:opaque%zz@example.invalid>", None),
@@ -258,6 +295,9 @@ mod tests {
             for (source, whole) in [(headers.as_bytes(), false), (wire.as_bytes(), true)] {
                 let draft = draft_reply(source, whole);
                 assert_eq!(draft.as_ref().map(|(to, _)| to.as_str()), want, "{field}");
+                if field != "NO" {
+                    assert_eq!(direct_reply(source, whole), None, "old address repair: {field}");
+                }
                 if let Some((_, target)) = draft {
                     assert_eq!(target.unwrap().message_id(), "<true@original>");
                 }

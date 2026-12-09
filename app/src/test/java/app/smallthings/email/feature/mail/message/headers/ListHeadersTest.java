@@ -71,6 +71,17 @@ public class ListHeadersTest extends RobolectricTest {
     }
 
     @Test
+    public void getListPostAddresses_withWebAlternatives_keepsThePostingMailbox() {
+        String mail = "<mailto:group%2Bnews%40example.invalid>";
+        String web = "<https://lists.example.invalid/submit?days=mon,tue>";
+        for (String value : new String[] { web + ", " + mail, mail + ", " + web,
+                web + ",\r\n " + mail + ", " + web + " (moderated)" }) {
+            Address[] result = ListHeaders.getListPostAddresses(buildMimeMessageWithListPostValue(value));
+            assertExtractedAddressMatchesEmail("group+news@example.invalid", result);
+        }
+    }
+
+    @Test
     public void getListPostAddresses_withMessageWithNo_shouldReturnEmptyList() throws Exception {
         MimeMessage message = buildMimeMessageWithListPostValue("NO (posting not allowed on this list)");
 
