@@ -2,6 +2,8 @@
 use super::{decode_words, invalid_display_char, WordField, MAX_FROM};
 use mail_backend::mailbox::{parse, Config};
 
+pub(super) const MAX_MAILBOXES: usize = 32;
+
 pub(crate) struct Author {
     pub address: String,
     pub label: Option<String>,
@@ -63,7 +65,6 @@ pub(super) fn authors(raw: &str) -> Option<Vec<Author>> {
 }
 
 pub(super) fn mailboxes(raw: &str, words: WordField, allow_groups: bool) -> Option<Vec<Author>> {
-    const MAX_AUTHORS: usize = 32;
     let mut result = Vec::new();
     let (mut start, mut angle, mut quoted, mut escaped) = (0, None, false, false);
     let mut group_start = None;
@@ -84,7 +85,7 @@ pub(super) fn mailboxes(raw: &str, words: WordField, allow_groups: bool) -> Opti
             _ if quoted => (),
             b'<' if angle.is_none() => angle = Some(i),
             b':' if allow_groups && group_start.is_none() && angle.is_none() => {
-                if groups == MAX_AUTHORS || label(wsp(&raw[start..i]), None)?.trim().is_empty() { return None; }
+                if groups == MAX_MAILBOXES || label(wsp(&raw[start..i]), None)?.trim().is_empty() { return None; }
                 groups += 1;
                 start = i + 1;
                 group_start = Some(start);
@@ -95,7 +96,7 @@ pub(super) fn mailboxes(raw: &str, words: WordField, allow_groups: bool) -> Opti
                 if end_group && group_start.is_none() { return None; }
                 let empty_group = end_group && group_start == Some(start) && wsp(&raw[start..i]).is_empty();
                 if !empty_group {
-                    if result.len() == MAX_AUTHORS { return None; }
+                    if result.len() == MAX_MAILBOXES { return None; }
                     let item = match angle.take() {
                         Some(open) => author(&raw[start..open], wsp(&raw[open + 1..i]).strip_suffix('>')?, words)?,
                         None => author("", &raw[start..i], words)?,

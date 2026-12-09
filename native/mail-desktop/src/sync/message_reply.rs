@@ -1,6 +1,6 @@
 //! Select a direct recipient from the original bounded root headers, never
 //! from display text. Keep routing fields distinct from encoded display words.
-use super::{message_sender::authors, MAX_FROM, MAX_HEADERS};
+use super::{message_sender::{authors, MAX_MAILBOXES}, MAX_FROM, MAX_HEADERS};
 use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::{borrow::Cow, ops::Range};
 
@@ -113,6 +113,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
     let threaded = matches!(purpose, Purpose::Draft | Purpose::MaildirImport);
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post = FieldSpan::default();
+    let mut earlier_posts = Vec::new();
     let mut sender = FieldSpan::default();
     let mut message_id = FieldSpan::default();
     let mut references = Vec::new();
@@ -151,6 +152,13 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             in_references = threaded && name.eq_ignore_ascii_case(b"References");
             if in_references && !references.is_empty() { references.push(b' '); }
             if name.eq_ignore_ascii_case(b"List-Post") {
+                // Android takes one posting address per field, in wire order. Only a new
+                // draft has the complete source and can represent more than one mailbox.
+                if purpose == Purpose::Draft {
+                    if let Some(previous) = list_post.bytes.take() {
+                        if earlier_posts.len() < MAX_MAILBOXES { earlier_posts.push(previous); }
+                    }
+                }
                 list_post.begin(start + colon + 1..offset);
             } else if threaded && name.eq_ignore_ascii_case(b"Message-ID") {
                 message_id.begin(start + colon + 1..offset);
@@ -185,19 +193,31 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         if purpose == Purpose::Announcement { return None; }
         let mut people = authors(raw)?.into_iter();
         let mut to = people.next()?.address;
-        // Only an explicit Reply-To in the selected original header can contribute
-        // more than one address. Never split a quoted local part or infer Reply All.
+        // A draft can retain the entire parsed Reply-To list. Never split a quoted
+        // local part or infer Reply All. The stored route still requires one mailbox.
         for person in people {
             if purpose != Purpose::Draft { return None; }
             to.push_str(", ");
             to.push_str(&person.address);
         }
         to
+    } else if !earlier_posts.is_empty() {
+        // Every field must independently name one mailbox; never publish a partial list.
+        if earlier_posts.len() == MAX_MAILBOXES { return None; } // The last field is separate.
+        let mut fields = earlier_posts.into_iter().chain(list_post.bytes);
+        let mut recipients = list_recipient(&header[fields.next()?])?;
+        for span in fields {
+            let address = list_recipient(&header[span])?;
+            if recipients.len() + 2 + address.len() > MAX_FROM { return None; }
+            recipients.push_str(", ");
+            recipients.push_str(&address);
+        }
+        recipients
     } else {
         if list_post.repeated { return None; }
         match list_post.bytes.map(|span| &header[span]) {
             // The old address-only Maildir repair must not invent a new stored
-            // destination based on a later file. Fresh intake uses Draft.
+            // destination based on a later file. Fresh Maildir intake uses MaildirImport.
             Some(field) if !posting_disabled(field) => {
                 if !threaded { return None; }
                 list_recipient(field)?
@@ -328,6 +348,38 @@ mod tests {
                 }
             }
         }
+    }
+
+    #[test]
+    fn repeated_post_fields_seed_an_ordered_draft_only_from_the_complete_original() {
+        let raw = "From: writer@example.invalid\r\nList-Post: <mailto:one@example.invalid>\r\nList-Post: <https://list.invalid/two>,\r\n <mailto:two%2Blist%40example.invalid?bcc=blind%40example.invalid>\r\nList-Post: <mailto:one@example.invalid>\r\nMessage-ID: <parent@id>\r\n";
+        let full = format!("{raw}\r\nList-Post: <mailto:body@example.invalid>\r\n");
+        for (source, whole) in [(raw.as_bytes(), false), (full.as_bytes(), true)] {
+            let (to, target) = draft_reply(source, whole).unwrap();
+            assert_eq!(to, "one@example.invalid, two+list@example.invalid, one@example.invalid");
+            assert_eq!(target.unwrap().message_id(), "<parent@id>");
+            assert!(direct_reply(source, whole).is_none());
+        }
+        assert!(maildir_import_reply(full.as_bytes()).is_none());
+        assert!(draft_reply(raw.as_bytes(), true).is_none()); // Partial IMAP header.
+        for bad in ["NO", "<https://list.invalid>", "<mailto:a@example.invalid>, <mailto:b@example.invalid>"] {
+            let mixed = raw.replace("<mailto:one@example.invalid>", bad);
+            assert!(draft_reply(mixed.as_bytes(), false).is_none());
+            let explicit = format!("Reply-To: alternate@example.invalid\r\n{mixed}");
+            assert_eq!(draft_reply(explicit.as_bytes(), false).unwrap().0, "alternate@example.invalid");
+        }
+    }
+
+    #[test]
+    fn a_repeated_list_cannot_exceed_the_original_header_mailbox_budget() {
+        let mut raw = String::from("From: poster@example.invalid\r\n");
+        let field = "List-Post: <mailto:a@example.invalid>\r\n";
+        raw.push_str(&field.repeat(MAX_MAILBOXES));
+        assert_eq!(draft_reply(raw.as_bytes(), false).unwrap().0.split(", ").count(), MAX_MAILBOXES);
+        raw.push_str(field);
+        assert!(draft_reply(raw.as_bytes(), false).is_none());
+        raw.push_str("Reply-To: primary@example.invalid\r\n");
+        assert_eq!(draft_reply(raw.as_bytes(), false).unwrap().0, "primary@example.invalid");
     }
 
     #[test]

@@ -182,6 +182,29 @@ fn metadata_failure_rolls_back_message_its_first_author_and_uid_checkpoint() {
 }
 
 #[test]
+fn multiple_list_post_destinations_follow_the_selected_complete_message_only() {
+    let f = Profile::new();
+    let raw = "From: Writer <writer@example.invalid>\r\nSubject: Discussion\r\nList-Post: <mailto:a@example.invalid>\r\nList-Post: <mailto:b%2Bgroup%40example.invalid?subject=Not%20this&bcc=blind%40example.invalid>\r\nMessage-ID: <list@original>\r\n\r\nList-Post: <mailto:body@example.invalid>";
+    f.page_raw(7, 2, 1, raw).unwrap();
+    let mut app = crate::App::open(&f.file);
+    app.select_message(app.messages[0].0);
+    let drawn = app.drawn_reply().unwrap();
+    let edit = app.reply_draft(drawn).unwrap();
+    assert_eq!(edit.fields().to, "a@example.invalid, b+group@example.invalid");
+    assert!(edit.fields().cc.is_empty() && edit.fields().bcc.is_empty());
+    assert_eq!(edit.fields().subject, "Re: Discussion");
+    assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<list@original>");
+    assert!(edit.key().is_none());
+    // The next mailbox epoch can reuse the UID but must not inherit this list.
+    f.page_raw(8, 2, 1, &raw.replace("b%2Bgroup", "other")).unwrap();
+    assert!(app.reply_draft(drawn).is_none());
+    app.reload();
+    app.select_message(app.messages[0].0);
+    assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().to,
+        "a@example.invalid, other@example.invalid");
+}
+
+#[test]
 fn only_complete_active_inbox_source_can_seed_a_direct_reply() {
     let f = Profile::new();
     f.page(7, 2, 1, "From <author@example.invalid>\r\nReply-To: West Desk <west@example.invalid>,\r\n Reply <reply@example.invalid>\r\nBcc: private@example.invalid\r\nReferences: <root@epoch7>\r\nMessage-ID: <epoch7@source>").unwrap();
