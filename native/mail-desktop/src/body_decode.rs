@@ -35,23 +35,35 @@ pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
-// Canonical RFC 2047 names for display, not routing or draft admission.
-// The word decoder applies Mail's two KOI8-U differences from the Web table.
-pub(crate) fn read_only_word_encoding(label: &str) -> Option<&'static Encoding> {
-    if label.eq_ignore_ascii_case("iso-8859-2") { Some(encoding_rs::ISO_8859_2) }
-    else if label.eq_ignore_ascii_case("iso-8859-15") { Some(encoding_rs::ISO_8859_15) }
-    else if label.eq_ignore_ascii_case("koi8-u") { Some(encoding_rs::KOI8_U) }
-    else { None }
+// Only the canonical Mail spellings are admitted here. In particular, a
+// WHATWG alias must not silently change a draft, an address, or a body.
+pub(crate) fn legacy_display_encoding(label: &str) -> Option<&'static Encoding> {
+    if label.eq_ignore_ascii_case("iso-8859-9") { return Some(encoding_rs::WINDOWS_1254); }
+    let enc = declared_encoding(label)?;
+    (label.eq_ignore_ascii_case(enc.name()) && matches!(enc.name(),
+        "ISO-8859-2" | "ISO-8859-3" | "ISO-8859-4" | "ISO-8859-5" | "ISO-8859-6" |
+        "ISO-8859-7" | "ISO-8859-8" | "ISO-8859-10" | "ISO-8859-13" | "ISO-8859-14" |
+        "ISO-8859-15" | "KOI8-U")).then_some(enc)
 }
 
-/// MIME and Web tables for these encodings differ only at the specified bytes.
-/// Their decoders yield exactly one BMP scalar per input byte.
-pub(crate) fn mime_single_byte(b: u8, web: char, koi8_u: bool) -> char {
-    match (koi8_u, b) {
+/// The caller has selected a single-byte MIME charset, not a Windows alias.
+/// Its Web table emits one BMP scalar per original byte.
+fn correct_single_byte<'a>(bytes: &[u8], text: Cow<'a, str>, koi8_u: bool) -> Cow<'a, str> {
+    if bytes.is_ascii() { return text; }
+    Cow::Owned(bytes.iter().zip(text.chars()).map(|(&b, web)| match (koi8_u, b) {
         (true, 0xae) => '╝', (true, 0xbe) => '╬',
         (false, 0x80..=0x9f) => char::from(b), // ISO Latin-1 and Latin-5 preserve C1
         _ => web,
-    }
+    }).collect())
+}
+
+/// For a codec returned by legacy_display_encoding: an unmapped byte never
+/// makes a malformed word or a damaged richer alternative authoritative.
+pub(crate) fn strict_legacy_text<'a>(enc: &'static Encoding, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
+    let text = enc.decode_without_bom_handling_and_without_replacement(bytes)?;
+    Some(if enc == encoding_rs::KOI8_U || enc == encoding_rs::WINDOWS_1254 {
+        correct_single_byte(bytes, text, enc == encoding_rs::KOI8_U)
+    } else { text })
 }
 
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
@@ -99,10 +111,7 @@ fn decode_input(
         let (text, _) = enc.decode_without_bom_handling(&body);
         let koi8_u = label.eq_ignore_ascii_case("koi8-u");
         let latin = ["iso-8859-1", "latin1", "iso-8859-9"].iter().any(|s| label.eq_ignore_ascii_case(s));
-        if (latin || koi8_u) && !body.is_ascii() {
-            return Ok(body.iter().zip(text.chars()).map(|(&b, c)| mime_single_byte(b, c, koi8_u)).collect());
-        }
-        return Ok(text.into_owned());
+        return Ok(if latin || koi8_u { correct_single_byte(&body, text, koi8_u) } else { text }.into_owned());
     }
     // UTF-8 or unlabeled UTF-8: reuse the transfer buffer, if there is one.
     // Unknown MIME labels are recoverable when the bytes are already valid UTF-8.

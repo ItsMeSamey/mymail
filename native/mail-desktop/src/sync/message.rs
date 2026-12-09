@@ -57,13 +57,15 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
             } else {
                 crate::body_decode::declared_encoding(label)
             }?;
-            // Use the shared aliases only for the tested MIME codec families.
-            // The Web label table also folds ISO, ASCII and TIS labels into
-            // incompatible Windows encodings.
-            if ![encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
-                encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
-                .contains(&enc) { return None; }
-            enc.decode_without_bom_handling_and_without_replacement(data)?.into_owned()
+            if matches!(field, CharsetField::Body) && crate::body_decode::legacy_display_encoding(label).is_some() {
+                crate::body_decode::strict_legacy_text(enc, data)?.into_owned()
+            } else {
+                // Body support must not change the admitted author or reply identities.
+                if ![encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
+                    encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
+                    .contains(&enc) { return None; }
+                enc.decode_without_bom_handling_and_without_replacement(data)?.into_owned()
+            }
         }
         _ => return None,
     };
@@ -171,7 +173,7 @@ fn intact_subject_transfers(mut tail: &str, usage: SubjectUse) -> Option<()> {
         if (encoded.label.eq_ignore_ascii_case("us-ascii") || encoded.label.eq_ignore_ascii_case("ascii")
             || encoded.label == "0") && !encoded.bytes.is_ascii() { return None; }
         // A display-only codec must not make a previously refused draft actionable.
-        if matches!(usage, SubjectUse::Draft) && crate::body_decode::read_only_word_encoding(encoded.label).is_some() {
+        if matches!(usage, SubjectUse::Draft) && crate::body_decode::legacy_display_encoding(encoded.label).is_some() {
             return None;
         }
         // In the display recovery path an unknown charset is a boundary even

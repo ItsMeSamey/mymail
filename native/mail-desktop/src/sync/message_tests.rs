@@ -473,6 +473,32 @@ fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
 }
 
 #[test]
+fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_reply_identity() {
+    // Fixed original MIME bytes, not round trips through the implementation under test.
+    for (charset, q, expected) in [
+        ("ISO-8859-2", "Za=BF=F3=B3=E6", "Zażółć"), ("iso-8859-3", "=A1al=20Maltija", "Ħal Maltija"),
+        ("iso-8859-4", "V=BAstule", "Vēstule"), ("iso-8859-5", "=BF=D8=E1=EC=DC=DE", "Письмо"),
+        ("iso-8859-6", "=C8=D1=EA=CF", "بريد"), ("iso-8859-7", "=C3=F1=DC=EC=EC=E1", "Γράμμα"),
+        ("iso-8859-8", "=E3=E5=E0=F8", "דואר"), ("ISO-8859-9", "=DDleti", "İleti"),
+        ("iso-8859-10", "S=E1megiella", "Sámegiella"), ("iso-8859-13", "=DEinut=EB", "Žinutė"),
+        ("iso-8859-14", "Llythyr=20=FE", "Llythyr ŷ"), ("iso-8859-15", "=BCuvre", "Œuvre"),
+        ("KOI8-U", "=AE=BE", "╝╬"),
+    ] {
+        let word = format!("=?{charset}?Q?{q}?=");
+        let wire = format!("Subject: {word}\r\nFrom: {word} <one@example.invalid>\r\n\
+            Content-Type: text/plain; charset={charset}\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n{q}");
+        let (local, _) = super::parse_maildir(wire.as_bytes());
+        for message in [local, super::parse_complete(wire.as_bytes())] {
+            assert_eq!(message.subject, expected, "{charset}");
+            assert_eq!(message.text.as_deref(), Some(expected), "{charset}");
+            assert_eq!(message.authors[0].label.as_deref(), Some(word.as_str()));
+        }
+        assert_eq!(super::reader_subject(word.clone()).as_deref(), Some(expected));
+        assert!(super::forward_subject(word).is_none());
+    }
+}
+
+#[test]
 fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
     for (label, payload) in [
         ("CP932", &[0x82][..]),                     // Truncated double-byte character.
@@ -486,6 +512,11 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
         ("ASCII", &[0x80]),                         // Never reinterpret ASCII as Windows-1252.
         ("ANSI_X3.4-1968", &[0x80]),
         ("iso-8859-9", &[0x80]),                    // Web lookup otherwise yields a Euro.
+        ("iso-8859-3", &[0xa5]),                    // Unassigned in the declared MIME table.
+        ("iso-8859-6", &[0xdb]),
+        ("iso-8859-7", &[0xd2]),
+        ("iso-8859-8", &[0xc0]),
+        ("latin5", &[0x91]),                         // No admission via an unrelated Web alias.
         ("tis-620", &[0x80]),
         ("iso-2022-kr", b"ASCII"),                  // WHATWG replacement encoding.
         ("x-user-defined", &[0x80]),

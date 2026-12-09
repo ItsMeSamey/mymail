@@ -147,14 +147,13 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
                 "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
                 "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" =>
                     crate::body_decode::declared_encoding(other),
-                _ => crate::body_decode::read_only_word_encoding(other),
+                _ => {
+                    let legacy = crate::body_decode::legacy_display_encoding(other).ok_or(())?;
+                    out.extend(crate::body_decode::strict_legacy_text(legacy, bytes).ok_or(())?.encode_utf16());
+                    return Ok(());
+                }
             }.ok_or(())?;
-            let text = enc.decode_without_bom_handling_and_without_replacement(bytes).ok_or(())?;
-            if enc == encoding_rs::KOI8_U {
-                out.extend(bytes.iter().zip(text.chars()).map(|(&b, c)| crate::body_decode::mime_single_byte(b, c, true) as u16));
-            } else {
-                out.extend(text.encode_utf16());
-            }
+            out.extend(enc.decode_without_bom_handling_and_without_replacement(bytes).ok_or(())?.encode_utf16());
         }
     }
     Ok(())
