@@ -14,8 +14,6 @@ import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
-import app.smallthings.email.legacy.ui.compose.OnSetImageDrawableListener
-import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient
 import com.bumptech.glide.Glide
 import java.io.ByteArrayOutputStream
@@ -73,7 +71,7 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
 
     @Test
     fun generatedDetachedRecipientChipDrawsSharedGrain() {
-        val avatar = RecipientCircleImageView(context)
+        val avatar = NativeContactAvatarView(context)
         layoutAvatar(avatar)
         val manager = Glide.with(avatar.imageView.context)
         manager.resumeRequests()
@@ -99,15 +97,11 @@ class NativeComposeContactAvatarTest : RobolectricTest() {
 
     @Test
     fun detachedRecipientChipRepaintsItsExistingGlyphWhenGrainBecomesReady() {
-        val avatar = RecipientCircleImageView(context)
+        val avatar = NativeContactAvatarView(context)
         layoutAvatar(avatar)
         var imageBinds = 0
         var ownerRepaints = 0
-        avatar.onSetImageDrawableListener = object : OnSetImageDrawableListener {
-            override fun onSetImageDrawable() {
-                imageBinds++
-            }
-        }
+        avatar.imageChanged = Runnable { imageBinds++ }
         avatar.detachedAvatarInvalidation = Runnable { ownerRepaints++ }
         val manager = Glide.with(avatar.imageView.context)
         manager.resumeRequests()

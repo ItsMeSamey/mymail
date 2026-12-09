@@ -50,7 +50,6 @@ import app.smallthings.email.legacy.activity.compose.RecipientLoader;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.ui.compose.NativeRecipientPopupChrome;
-import app.smallthings.email.legacy.ui.compose.RecipientCircleImageView;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import android.widget.TextView;
 import com.tokenautocomplete.TokenCompleteTextView;
@@ -220,8 +219,8 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         // The redraw is posted because Glide can deliver a memory-cached picture synchronously while the token span is
         // being drawn (see RecipientTokenSpan.draw()). Changing the text's spans at that point reflows the layout in the
         // middle of the draw pass and crashes in DynamicLayout.getLineStart().
-        RecipientCircleImageView contactPhotoView = view.findViewById(R.id.contact_photo);
-        contactPhotoView.setOnSetImageDrawableListener(() -> post(this::redrawTokens));
+        NativeContactAvatarView contactPhotoView = view.findViewById(R.id.contact_photo);
+        contactPhotoView.setImageChanged(() -> post(this::redrawTokens));
         // Shared grain can become ready after the first image bind. Repaint the existing span.
         contactPhotoView.setDetachedAvatarInvalidation(this::postInvalidateOnAnimation);
 
@@ -693,7 +692,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
             super.draw(canvas, text, start, end, x, top, y, bottom, paint);
 
             // Dispatch onPreDraw event so image loading using Glide will work properly.
-            ((RecipientCircleImageView) view.findViewById(R.id.contact_photo)).dispatchImagePreDraw();
+            ((NativeContactAvatarView) view.findViewById(R.id.contact_photo)).dispatchImagePreDraw();
         }
     }
 

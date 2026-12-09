@@ -15,7 +15,7 @@
         android:background="?attr/contactTokenBackgroundColor"
         />
 
-    <app.smallthings.email.legacy.ui.compose.RecipientCircleImageView
+    <app.smallthings.email.legacy.ui.NativeContactAvatarView
         android:id="@+id/contact_photo"
         android:layout_width="0dp"
         android:layout_height="match_parent"

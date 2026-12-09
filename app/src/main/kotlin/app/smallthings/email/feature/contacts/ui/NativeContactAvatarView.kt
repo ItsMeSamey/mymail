@@ -19,6 +19,9 @@ open class NativeContactAvatarView @JvmOverloads constructor(
     attrs: AttributeSet? = null,
     defStyleAttr: Int = 0,
 ) : FrameLayout(context, attrs, defStyleAttr) {
+    // Detached recipient spans have no window traversal; ordinary mounted photos leave both unset.
+    var imageChanged: Runnable? = null
+    var detachedAvatarInvalidation: Runnable? = null
     private val surface = ContactAvatarClip(context)
 
     // Glide bitmap payload; the native surface owns clipping and host XML binding.
@@ -26,13 +29,13 @@ open class NativeContactAvatarView @JvmOverloads constructor(
     val imageView: ImageView = object : ImageView(context) {
         override fun setImageDrawable(drawable: Drawable?) {
             super.setImageDrawable(drawable)
-            onImageDrawableChanged()
+            imageChanged?.run()
         }
 
         override fun invalidateDrawable(who: Drawable) {
             super.invalidateDrawable(who)
             if (who is NativeContactAvatarDrawable && who === drawable && !isAttachedToWindow) {
-                onDetachedAvatarDrawableInvalidated()
+                detachedAvatarInvalidation?.run()
             }
         }
     }.apply {
@@ -90,10 +93,6 @@ open class NativeContactAvatarView @JvmOverloads constructor(
         // Cancel a recycled row's previous request before a synchronous placeholder is assigned.
         Glide.with(context.applicationContext).clear(imageView)
     }
-
-    protected open fun onImageDrawableChanged() = Unit
-
-    protected open fun onDetachedAvatarDrawableInvalidated() = Unit
 
     /** Detached recipient token spans have no window traversal to deliver Glide's size callback. */
     fun dispatchImagePreDraw() {
