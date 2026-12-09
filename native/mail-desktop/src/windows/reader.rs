@@ -356,15 +356,18 @@ mod control {
             let margins = SendMessageW(w, 0xd4, 0, 0) as u32;
             assert_eq!((margins & 0xffff, margins >> 16), (18, 18));
             let authored =
-                ReaderDocument::from_html("é🙂<a href='https://example.invalid/one'><del>go</del></a>!")
+                ReaderDocument::from_html("é🙂<a style='font-family:monospace' href='https://example.invalid/one'><del>go</del></a><code style='font-family:sans-serif'>!</code>")
                     .unwrap();
             reader.set_document(&authored, &palette, 96);
             SendMessageW(w, EM_SETSEL, 3, 5);
             assert_eq!(selected(), "go");
+            let fixed = "Consolas\0".encode_utf16().collect::<Vec<_>>();
+            assert!(format().face.starts_with(&fixed));
             const LINK_AND_STRIKE: u32 = 0x20 | 0x08; // CFE_LINK | CFE_STRIKEOUT
             assert_eq!(format().effects & LINK_AND_STRIKE, LINK_AND_STRIKE);
             SendMessageW(w, EM_SETSEL, 5, 6);
             assert_eq!(selected(), "!");
+            assert!(!format().face.starts_with(&fixed));
             assert_eq!(format().effects & LINK_AND_STRIKE, 0);
             reader.set_placeholder("plain", &palette, 96);
             SendMessageW(w, EM_SETSEL, 3, 5);

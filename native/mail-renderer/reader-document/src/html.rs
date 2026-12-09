@@ -105,9 +105,10 @@ enum WhiteSpace { #[default] Collapse, Preserve, PreserveBreaks }
 
 #[derive(Copy, Clone, Default)]
 struct Format {
-    additive: InlineStyle, // decorations, family and quote roles
+    additive: InlineStyle, // decorations and quote roles
     bold: bool,
     italic: bool,
+    mono: bool,
     hidden: bool,
     space: WhiteSpace,
 }
@@ -117,6 +118,7 @@ impl Format {
         let mut style = self.additive;
         if self.bold { style |= InlineStyle::BOLD; }
         if self.italic { style |= InlineStyle::ITALIC; }
+        if self.mono { style |= InlineStyle::MONOSPACE; }
         style
     }
 }
@@ -255,7 +257,7 @@ fn decoration(value: &str, shorthand: bool) -> Option<InlineStyle> {
 fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut InlineStyle) {
     let mut important = false;
     let mut space_important = false;
-    let (mut weight_important, mut style_important) = (false, false);
+    let (mut weight_important, mut style_important, mut family_important) = (false, false, false);
     for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
         let name = name.trim();
         let (value, priority) = full.split_once('!').map_or((full.trim(), None),
@@ -288,6 +290,15 @@ fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut Inline
                     n >= 600.0 // The native document has regular and bold faces, not variable weights.
                 } else { continue };
             weight_important = p;
+        } else if name.eq_ignore_ascii_case("font-family") {
+            if family_important && !p { continue; }
+            // Only the native reader's two generic faces. Never interpret a
+            // quoted name, fallback list or URL as a request to load a font.
+            fmt.mono = if value.eq_ignore_ascii_case("monospace") { true }
+                else if value.eq_ignore_ascii_case("sans-serif") { false }
+                else if value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("unset") { parent.mono }
+                else { continue };
+            family_important = p;
         } else if name.eq_ignore_ascii_case("font-style") {
             if style_important && !p { continue; }
             fmt.italic = if value.eq_ignore_ascii_case("inherit") || value.eq_ignore_ascii_case("unset") { parent.italic }
@@ -595,6 +606,7 @@ impl Projection {
             match name {
                 "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => fmt.bold = true,
                 "em" | "i" | "cite" => fmt.italic = true,
+                "code" | "kbd" | "samp" | "pre" | "tt" => fmt.mono = true,
                 _ => {}
             }
             // A descendant cannot erase decoration lines painted by an ancestor.
@@ -621,11 +633,7 @@ impl Projection {
         let mut end = boundary(name);
         if !fmt.hidden {
             self.gap(end);
-            fmt.additive |= match name {
-                "code" | "kbd" | "samp" | "pre" | "tt" => InlineStyle::MONOSPACE,
-                "blockquote" => InlineStyle::QUOTE,
-                _ => InlineStyle::default(),
-            };
+            if name == "blockquote" { fmt.additive |= InlineStyle::QUOTE; }
             match name {
                 "br" => {
                     self.breaks += 1;
@@ -779,6 +787,28 @@ mod tests {
         assert_eq!(project(&html).unwrap().text, format!("{text}\ny\n  z"));
         assert!(check(&html).is_ok());
         assert!(check("<span style='white-space:pre-line'> \n\t \n</span>").is_err());
+    }
+
+    #[test]
+    fn native_generic_family_inherits_and_resets_without_changing_link_offsets() {
+        let doc = project(concat!(
+            "<code style='font-family:sans-serif'>a</code>",
+            "<b style='FONT-FAMILY:MoNoSpAcE !important;font-family:sans-serif'>",
+            "é<a href='https://example.invalid/A'>連</a>",
+            "<i style='font-family:sans-serif'>b<kbd style='font-family:inherit'>c</kbd></i>",
+            "<span style='font-family:unset'>d</span></b>z")).unwrap();
+        let b = InlineStyle::BOLD;
+        let m = InlineStyle::MONOSPACE;
+        assert_eq!(doc.runs().collect::<Vec<_>>(), [
+            ("a", InlineStyle::default()), ("é", b | m), ("連", b | m | InlineStyle::UNDERLINE),
+            ("bc", b | InlineStyle::ITALIC), ("d", b | m), ("z", InlineStyle::default()),
+        ]);
+        let [link] = doc.links.as_slice() else { panic!("one link"); };
+        assert_eq!(&doc.text[link.start..link.end], "連");
+        for unsupported in ["'monospace'", "sans-serif, monospace", "url(font)", "monospace !wrong"] {
+            let doc = project(&format!("<span style=\"font-family:{unsupported}\">x</span>")).unwrap();
+            assert!(doc.spans.is_empty(), "{unsupported}");
+        }
     }
 
     #[test]

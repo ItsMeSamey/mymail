@@ -13,6 +13,9 @@ unsafe extern "C" {
     fn gtk_text_view_get_window(view: Widget, kind: i32) -> Widget;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_buffer_get_iter_at_offset(buffer: Widget, iter: *mut reader_text::Iter, offset: i32);
+    fn gtk_text_buffer_get_tag_table(buffer: Widget) -> Widget;
+    fn gtk_text_tag_table_lookup(table: Widget, name: *const std::ffi::c_char) -> Widget;
+    fn gtk_text_iter_has_tag(iter: *const reader_text::Iter, tag: Widget) -> i32;
     fn gtk_text_buffer_select_range(buffer: Widget, insert: *const reader_text::Iter, bound: *const reader_text::Iter);
     fn gtk_text_view_get_iter_location(view: Widget, iter: *const reader_text::Iter, rect: *mut Allocation);
     fn gtk_text_view_buffer_to_window_coords(view: Widget, kind: i32, x: i32, y: i32, wx: *mut i32, wy: *mut i32);
@@ -56,7 +59,7 @@ fn secondary_click_copies_the_painted_occurrence_without_opening_a_chooser_or_ur
     if !reader_back::private_child(concat!(module_path!(), "::secondary_click_copies_the_painted_occurrence_without_opening_a_chooser_or_uri"), &f) { return; }
     f.populate();
     f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST(
-        '<p>🎯 <a href="https://first.invalid/">Même</a> / <a href="https://second.invalid/?x=a&amp;y=b">Même</a>
+        '<p>🎯 <a style="font-family:monospace" href="https://first.invalid/">Même</a> / <code style="font-family:sans-serif"><a href="https://second.invalid/?x=a&amp;y=b">Même</a></code>
         <a href="mailto:%C3%A9quipe@example.invalid?bcc=private@example.invalid">Écrire</a></p>' AS BLOB) WHERE id=20"#);
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -70,6 +73,16 @@ fn secondary_click_copies_the_painted_occurrence_without_opening_a_chooser_or_ur
         w.present(root);
         gtk_window_present(root);
         first_launch_tests::resize(root, &w, 1000);
+        let buffer = gtk_text_view_get_buffer(w.reader);
+        let fixed = gtk_text_tag_table_lookup(gtk_text_buffer_get_tag_table(buffer), c"fixed".as_ptr());
+        assert!(!fixed.is_null());
+        for (i, expected) in [(0, true), (1, false)] {
+            let a = w.app.borrow();
+            let offset = a.reader.text[..a.reader.links[i].start].chars().count() as i32;
+            let mut iter = MaybeUninit::uninit();
+            gtk_text_buffer_get_iter_at_offset(buffer, iter.as_mut_ptr(), offset);
+            assert_eq!(gtk_text_iter_has_tag(iter.as_ptr(), fixed) != 0, expected);
+        }
         let popup = |i: usize| {
             let at = {
                 let a = w.app.borrow();
