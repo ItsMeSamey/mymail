@@ -1661,18 +1661,30 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    fun alwaysShowCcBccOpensEmptyRecipientFieldsWithoutMovingFocusOrSaving() {
-        whenever(accounts.findById(accountId)).thenReturn(account.copy(isAlwaysShowCcBcc = true))
+    fun recipientExpanderOpensEmptyFieldsWithoutMovingFocusOrSaving() {
         val context = ApplicationProvider.getApplicationContext<Application>()
         val intent = Intent(context, MessageCompose::class.java).setAction(MessageCompose.ACTION_COMPOSE)
             .putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
         val controller = Robolectric.buildActivity(MessageCompose::class.java, intent).setup().visible()
         try {
             val activity = controller.get()
-            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.cc_wrapper).visibility)
-            assertEquals(View.VISIBLE, activity.findViewById<View>(R.id.bcc_wrapper).visibility)
-            assertEquals(1, activity.findViewById<android.widget.ViewAnimator>(R.id.recipient_expander_container).displayedChild)
+            val cc = activity.findViewById<View>(R.id.cc_wrapper)
+            val bcc = activity.findViewById<View>(R.id.bcc_wrapper)
+            val expander = activity.findViewById<android.widget.ViewAnimator>(R.id.recipient_expander_container)
+            assertEquals(View.GONE, cc.visibility)
+            assertEquals(View.GONE, bcc.visibility)
+            assertEquals(0, expander.displayedChild)
+
+            assertTrue(activity.findViewById<View>(R.id.recipient_expander).performClick())
+            assertEquals(View.VISIBLE, cc.visibility)
+            assertEquals(View.VISIBLE, bcc.visibility)
+            assertEquals(1, expander.displayedChild)
             assertTrue(activity.findViewById<View>(R.id.to).hasFocus())
+
+            assertTrue(body(activity).requestFocus())
+            assertEquals(View.GONE, cc.visibility)
+            assertEquals(View.GONE, bcc.visibility)
+            assertEquals(0, expander.displayedChild)
             assertNoWrites()
         } finally {
             controller.pause().stop().destroy()

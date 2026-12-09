@@ -227,7 +227,6 @@ class LegacyAccountStorageHandlerTest {
         assertThat(result.isStripSignature).isTrue()
         assertThat(result.isDefaultQuotedTextShown).isTrue()
         assertThat(result.isMessageReadReceipt).isFalse()
-        assertThat(result.isAlwaysShowCcBcc).isFalse()
         assertThat(result.isNotifySync).isFalse()
         assertThat(result.isIgnoreChatMessages).isFalse()
         assertThat(result.isNotifyContactsMailOnly).isFalse()
@@ -241,6 +240,8 @@ class LegacyAccountStorageHandlerTest {
         assertThat(editor.values["$ACCOUNT_ID.maximumPolledMessageAge"]).isEqualTo("-1")
         assertThat(storage.getString("$ACCOUNT_ID.displayCount")).isEqualTo("25")
         assertThat(editor.values["$ACCOUNT_ID.displayCount"]).isEqualTo("0")
+        assertThat(storage.getString("$ACCOUNT_ID.alwaysShowCcBcc")).isEqualTo("true")
+        assertThat(editor.values["$ACCOUNT_ID.alwaysShowCcBcc"]).isEqualTo("false")
         assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
     }
 
@@ -528,7 +529,6 @@ class LegacyAccountStorageHandlerTest {
             isOpenPgpEncryptSubject = false,
             isOpenPgpEncryptAllDrafts = false,
             isMarkMessageAsReadOnDelete = false,
-            isAlwaysShowCcBcc = true,
             isRemoteSearchFullText = true,
             remoteSearchNumResults = 50,
             isUploadSentMessages = false,

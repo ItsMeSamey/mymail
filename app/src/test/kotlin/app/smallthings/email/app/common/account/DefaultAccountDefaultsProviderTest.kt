@@ -117,7 +117,6 @@ class DefaultAccountDefaultsProviderTest {
         assertThat(defaultedAccount.isUploadSentMessages).isTrue()
         assertThat(defaultedAccount.isMarkMessageAsReadOnView).isTrue()
         assertThat(defaultedAccount.isMarkMessageAsReadOnDelete).isTrue()
-        assertThat(defaultedAccount.isAlwaysShowCcBcc).isFalse()
         assertThat(defaultedAccount.lastSyncTime).isEqualTo(0L)
         assertThat(defaultedAccount.lastFolderListRefreshTime).isEqualTo(0L)
 

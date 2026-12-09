@@ -391,7 +391,7 @@ class LegacyAccountStorageHandler(
             editor.putBoolean(keyGen.create("uploadSentMessages"), isUploadSentMessages)
             editor.putBoolean(keyGen.create("markMessageAsReadOnView"), true)
             editor.putBoolean(keyGen.create("markMessageAsReadOnDelete"), isMarkMessageAsReadOnDelete)
-            editor.putBoolean(keyGen.create("alwaysShowCcBcc"), isAlwaysShowCcBcc)
+            editor.putBoolean(keyGen.create("alwaysShowCcBcc"), FixedAccountSettings.ALWAYS_SHOW_CC_BCC)
 
             editor.putBoolean(keyGen.create("vibrate"), notificationSettings.vibration.isEnabled)
             editor.putInt(keyGen.create("vibratePattern"), notificationSettings.vibration.pattern.serialize())

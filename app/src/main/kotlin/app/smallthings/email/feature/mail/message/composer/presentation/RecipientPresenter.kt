@@ -447,7 +447,7 @@ class RecipientPresenter @JvmOverloads constructor(
         removedBccDefaults.clear()
         this.account = account
 
-        if (isAlwaysShowCcBcc()) expandRecipientFields()
+        if (forceShowCcBcc) expandRecipientFields()
 
         val openPgpProvider = account.openPgpProvider
         recipientMvpView.setCryptoProvider(openPgpProvider)
@@ -751,7 +751,7 @@ class RecipientPresenter @JvmOverloads constructor(
     }
 
     fun onNonRecipientFieldFocused() {
-        if (isAlwaysShowCcBcc().not()) {
+        if (!forceShowCcBcc) {
             hideEmptyExtendedRecipientFields()
         }
     }
@@ -947,10 +947,6 @@ class RecipientPresenter @JvmOverloads constructor(
                 error("This icon should not be clickable while no special mode is active!")
             }
         }
-    }
-
-    private fun isAlwaysShowCcBcc(): Boolean {
-        return forceShowCcBcc || account.isAlwaysShowCcBcc
     }
 
     private fun Array<String>.toAddressArray(): Array<Address> {

@@ -14,9 +14,9 @@ internal object FixedAccountSettings {
     const val ALL_DATES = -1
     // Upstream Thunderbird for Android account default.
     const val IDLE_REFRESH_MINUTES = 24
+    const val ALWAYS_SHOW_CC_BCC = false
     val DELETE_POLICY = DeletePolicy.ON_DELETE
 
-    private const val SHOW_CC_BCC = false
     private const val MARK_READ_WHEN_DELETED = true
     private const val NOTIFY_CONTACTS_ONLY = false
     private const val IGNORE_CHAT = false
@@ -34,7 +34,6 @@ internal object FixedAccountSettings {
         quotePrefix = DEFAULT_QUOTE_PREFIX,
         isReplyAfterQuote = DEFAULT_REPLY_AFTER_QUOTE,
         isStripSignature = DEFAULT_STRIP_SIGNATURE,
-        isAlwaysShowCcBcc = SHOW_CC_BCC,
         isNotifyContactsMailOnly = NOTIFY_CONTACTS_ONLY,
         isIgnoreChatMessages = IGNORE_CHAT,
         isNotifySync = NOTIFY_SYNC,
@@ -53,7 +52,7 @@ internal object FixedAccountSettings {
         "quotePrefix" to DEFAULT_QUOTE_PREFIX,
         "replyAfterQuote" to DEFAULT_REPLY_AFTER_QUOTE.toString(),
         "stripSignature" to DEFAULT_STRIP_SIGNATURE.toString(),
-        "alwaysShowCcBcc" to SHOW_CC_BCC.toString(),
+        "alwaysShowCcBcc" to ALWAYS_SHOW_CC_BCC.toString(),
         "notifyContactsMailOnly" to NOTIFY_CONTACTS_ONLY.toString(),
         "ignoreChatMessages" to IGNORE_CHAT.toString(),
         "notifyMailCheck" to NOTIFY_SYNC.toString(),
