@@ -1313,6 +1313,9 @@ impl View {
         }
     }
     pub(super) unsafe fn focus(&self) {
+        SetFocus(self.focus_target());
+    }
+    pub(super) unsafe fn focus_target(&self) -> Hwnd {
         let choice = self.app.folder_choice_state();
         let h = if self.app.profile_missing || (self.app.maildir_first_scan_pending() && self.app.messages.is_empty()) {
             if self.actions.busy() { self.root } else { self.open_mailbox }
@@ -1329,7 +1332,7 @@ impl View {
         } else {
             self.root
         };
-        SetFocus(if h == self.root || offered(h) { h } else { self.root });
+        if h == self.root || offered(h) { h } else { self.root }
     }
     pub(super) unsafe fn escape(&mut self, origin: Hwnd) -> bool {
         if !self.split { return self.back(); }
@@ -1793,17 +1796,17 @@ impl View {
             source::Pick::SwitchAccount { visit, .. } => self.source_menus != SourceMenus::Withdrawn && self.app.reader_generation == visit && self.account_switch_source().is_some(),
         }
     }
-    pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<(), String> {
-        let Some(path) = choice? else { return Ok(()); };
+    pub(super) unsafe fn picked_account(&mut self, choice: Result<Option<std::path::PathBuf>, String>) -> Result<bool, String> {
+        let Some(path) = choice? else { return Ok(false); };
         let next = self.app.open_existing_account(&path)?;
-        self.publish_account(next, None)
+        self.publish_account(next, None).map(|()| true)
     }
 
     pub(super) unsafe fn picked_another(&mut self, expected: &crate::store::AccountPickerOrigin,
-        choice: Result<Option<std::path::PathBuf>,String>) -> Result<(),String> {
-        let Some(path) = choice? else { return Ok(()); };
-        let Some(next) = self.app.open_picked_account(expected, &path)? else { return Ok(()); };
-        self.publish_account(next, Some(expected))
+        choice: Result<Option<std::path::PathBuf>,String>) -> Result<bool,String> {
+        let Some(path) = choice? else { return Ok(false); };
+        let Some(next) = self.app.open_picked_account(expected, &path)? else { return Ok(false); };
+        self.publish_account(next, Some(expected)).map(|()| true)
     }
 
     unsafe fn stage_source_commands(&self, app:&App) -> Result<(MenuBar,MenuParts,NewButton),String> {
@@ -1893,7 +1896,7 @@ impl View {
         self.refresh_reader();
         self.mail_status();
         self.layout();
-        self.focus();
+        // The chooser caller decides whether input still belongs to this window.
         Ok(())
     }
     pub(super) unsafe fn picked(&mut self, choice: Result<Option<std::path::PathBuf>, String>) {

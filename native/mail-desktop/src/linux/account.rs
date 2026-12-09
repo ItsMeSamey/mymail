@@ -478,9 +478,12 @@ unsafe fn publish_chosen(s: &Window, next: crate::App, previous: Option<&crate::
         Ok(crate::FeedChange::OtherMailbox)
     });
     if let Err(error) = result { s.set_notice(&error); return; }
-    // Publishing rows and withdrawing the opener emit synchronous GTK signals.
-    // A newly mapped dialog owns focus recovery even though the account opened.
+    // Publication can move focus synchronously, even without opening a dialog.
     if give_focus && s.account.alive.load(Ordering::Acquire) {
+        let now = gtk_window_get_focus(s.account.root);
+        if !now.is_null() && now != focus && gtk_widget_get_mapped(now) != 0 && gtk_widget_is_sensitive(now) != 0 {
+            return;
+        }
         let row = gtk_list_box_get_row_at_index(s.feed, 0);
         let choices = s.folders.chooser();
         if let Some(next) = [row, choices, s.account.refresh()].into_iter().find(|&w|

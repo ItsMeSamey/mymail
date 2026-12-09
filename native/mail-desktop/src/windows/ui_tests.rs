@@ -1452,6 +1452,40 @@ fn unreadable_first_page_preserves_the_initial_file_choice_and_its_page_error() 
     first_use_account_picker(startup, Some(&page_error));
 }
 
+#[test]
+fn opening_account_keeps_native_focus_claimed_while_the_picker_or_inbox_is_opening() {
+    let account = Fixture::new();
+    account.populate();
+    unsafe {
+        for another_window in [false, true] {
+            let startup = Fixture::new();
+            let other = Window::new(App::open(&account.path()));
+            other.show_offscreen();
+            let w = Window::new(App::open(&startup.path()));
+            w.show_offscreen();
+            let file = w.item(OPEN_ACCOUNT);
+            SetFocus(file);
+            let request = {
+                let mut borrow = w.slot.view.borrow_mut();
+                let view = borrow.as_mut().unwrap();
+                view.message(WM_COMMAND, OPEN_ACCOUNT as usize, file, w.slot.palette.get());
+                let Some(super::Modal::Pick(request)) = view.take_modal() else { panic!("missing account choice") };
+                request
+            };
+            let target = if another_window { other.item(FEED) } else { w.item(COMPOSE) };
+            let publish = || {
+                assert!(w.slot.pick_source(w.hwnd, request, |_| {
+                    if another_window { SetFocus(target); assert_eq!(GetFocus(), target); }
+                    Ok(Some(account.path()))
+                }).is_none());
+            };
+            if another_window { publish(); } else { focus_during_placement(target, publish); }
+            assert!(w.visible(FEED) && !w.visible(OPEN_ACCOUNT));
+            assert_eq!(GetFocus(), target);
+        }
+    }
+}
+
 fn first_use_account_picker(startup: Fixture, expected_error: Option<&str>) {
     use super::source::Pick;
     let account = Fixture::new();

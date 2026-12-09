@@ -99,30 +99,45 @@ impl Slot {
         // The shell dialog can synchronously close its owner before returning.
         if GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize
             || GetWindowLongPtrW(root,-16) as u32 & 0x0800_0000 != 0 { return None; }
-        let (error, same_visit) = {
+        let (error, committed_focus, same_visit) = {
             let mut borrow = self.view.try_borrow_mut().ok()?;
             let view = borrow.as_mut()?;
             if !view.can_pick(request) { return None; }
-            let error = match original {
+            let committed = match original {
                 Origin::Maildir(origin) => {
                     if matches!(choice, Ok(None)) { return None; }
                     match view.maildir_picker_current(&origin) {
-                        Ok(true) => { view.picked(choice); None }
+                        Ok(true) => { view.picked(choice); Ok(false) }
                         Ok(false) => return None,
                         Err(e) => return Some(e.to_owned()),
                     }
                 }
-                Origin::Welcome => view.picked_account(choice).err(),
-                Origin::Switch(origin) => view.picked_another(&origin, choice).err(),
+                Origin::Welcome => view.picked_account(choice),
+                Origin::Switch(origin) => view.picked_another(&origin, choice),
             };
-            (error.or(view.take_error()), !matches!(request, source::Pick::Maildir) && view.can_pick(request))
+            let (target, error) = match committed {
+                Ok(changed) => (changed.then(|| view.focus_target()), None),
+                Err(e) => (None, Some(e)),
+            };
+            (error.or(view.take_error()), target, !matches!(request, source::Pick::Maildir) && view.can_pick(request))
         };
-        // Cancel/refusal may return native focus only to the shell owner. Never
-        // override a different focused child, or restore an old account's input.
-        if same_visit && GetWindowLongPtrW(root,GWLP_USERDATA) == self as *const Slot as isize
-            && matches!(GetFocus(), h if h == 0 || h == root) && GetActiveWindow() == root
-            && IsChild(root,initial_focus) != 0 && GetWindowLongPtrW(initial_focus,-16) as u32 & (WS_VISIBLE | 0x0800_0000) == WS_VISIBLE {
-            SetFocus(initial_focus);
+        // Shell return and repopulating/layout of the new Inbox can both transfer
+        // focus synchronously. Do not take it back from a new child or another window.
+        if GetWindowLongPtrW(root, GWLP_USERDATA) == self as *const Slot as isize
+            && GetActiveWindow() == root && GetWindowLongPtrW(root, -16) as u32 & 0x0800_0000 == 0 {
+            let now = GetFocus();
+            let vacant = now == 0 || now == root;
+            let target = match committed_focus {
+                Some(h) if vacant || (now == initial_focus && IsChild(root, now) != 0) => Some(h),
+                None if vacant && same_visit && initial_focus != root => Some(initial_focus),
+                _ => None,
+            };
+            if let Some(h) = target {
+                if h == root || (IsChild(root, h) != 0 &&
+                    GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | 0x0800_0000) == WS_VISIBLE) {
+                    SetFocus(h);
+                }
+            }
         }
         error
     }

@@ -225,13 +225,25 @@ fn toolbar_completion_does_not_claim_focus_behind_an_open_dialog() {
 fn opening_an_account_preserves_the_focus_return_of_a_new_modal() {
     let startup = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::opening_an_account_preserves_the_focus_return_of_a_new_modal"), &startup) { return; }
+    opening_account_focus(&startup, true);
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn opening_an_account_keeps_focus_claimed_by_another_main_window_control() {
+    let startup = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::opening_an_account_keeps_focus_claimed_by_another_main_window_control"), &startup) { return; }
+    opening_account_focus(&startup, false);
+}
+
+fn opening_account_focus(startup: &Fixture, open_modal: bool) {
     let source = Fixture::new();
     source.populate();
     unsafe extern "C" fn withdrawn(open: Widget, _: Widget, data: Widget) {
         if gtk_widget_get_visible(open) != 0 { return; }
         let &(settings, modal) = &*data.cast::<(Widget, Widget)>();
         gtk_widget_grab_focus(settings);
-        gtk_widget_show_all(modal);
+        if !modal.is_null() { gtk_widget_show_all(modal); }
     }
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -241,9 +253,12 @@ fn opening_an_account_preserves_the_focus_return_of_a_new_modal() {
         s.account.connect(data);
         s.async_reader.connect(data).unwrap();
         s.present(root);
-        let modal = gtk_window_new(0);
-        gtk_window_set_transient_for(modal, root);
-        gtk_window_set_modal(modal, 1);
+        let modal = if open_modal {
+            let modal = gtk_window_new(0);
+            gtk_window_set_transient_for(modal, root);
+            gtk_window_set_modal(modal, 1);
+            modal
+        } else { ptr::null_mut() };
         let target = (s.settings, modal);
         let probe = ptr::from_ref(&target).cast_mut().cast();
         connect(s.account.open, c"notify::visible", withdrawn as *const (), probe);
@@ -252,7 +267,7 @@ fn opening_an_account_preserves_the_focus_return_of_a_new_modal() {
         assert_eq!(mapped_modal(root), modal);
         assert_eq!(s.app.borrow().profile, source.path());
         assert!(!gtk_list_box_get_row_at_index(s.feed, 0).is_null());
-        gtk_widget_destroy(modal);
+        if !modal.is_null() { gtk_widget_destroy(modal); }
         assert_eq!(gtk_window_get_focus(root), s.settings);
         s.account.close();
         s.async_reader.close();
