@@ -88,7 +88,7 @@ impl DraftFields {
 
 #[cfg(test)]
 mod tests {
-    use super::{mailto, reply_subject, DraftFields, Field};
+    use super::{forward_subject, mailto, reply_subject, DraftFields, Field};
 
     #[test]
     fn outbound_reply_to_is_a_separate_editable_field_not_a_mailto_parameter() {
