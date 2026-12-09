@@ -35,6 +35,9 @@ unsafe extern "C" {
     fn gtk_text_buffer_get_selection_bounds(buffer: Widget, start: *mut Iter, end: *mut Iter) -> c_int;
     fn gtk_text_buffer_get_iter_at_offset(buffer: Widget, iter: *mut Iter, offset: c_int);
     fn gtk_text_buffer_select_range(buffer: Widget, insert: *const Iter, bound: *const Iter);
+    fn gtk_text_view_get_iter_location(view: Widget, iter: *const Iter, rect: *mut gtk::Allocation);
+    fn gtk_text_view_get_visible_rect(view: Widget, rect: *mut gtk::Allocation);
+    fn gtk_text_view_buffer_to_window_coords(view: Widget, kind: c_int, x: c_int, y: c_int, wx: *mut c_int, wy: *mut c_int);
     fn gtk_text_view_scroll_mark_onscreen(view: Widget, mark: Widget);
     fn gtk_text_buffer_get_insert(buffer: Widget) -> Widget;
     fn gtk_text_buffer_get_has_selection(buffer: Widget) -> c_int;
@@ -96,6 +99,7 @@ pub(super) unsafe fn connect(view: Widget, state: Widget) {
     gtk::connect(view, c"button-press-event", press as *const (), state);
     gtk::connect(view, c"motion-notify-event", motion as *const (), state);
     gtk::connect(view, c"button-release-event", release as *const (), state);
+    gtk::connect(view, c"popup-menu", popup as *const (), state);
     gtk::connect(view, c"key-press-event", key as *const (), state);
     gtk::connect(view, c"key-release-event", key_release as *const (), state);
     gtk::connect(view, c"focus-out-event", focus_out as *const (), state);
@@ -190,7 +194,7 @@ unsafe extern "C" fn press(view: Widget, event: Widget, state: Widget) -> c_int 
     let Some(a) = hit_char(view, p).and_then(|off| anchor(window, off)) else {
         return 0;
     };
-    if context { return i32::from(reader_links::show_inline(window, a, event)); }
+    if context { return i32::from(reader_links::show_inline(window, a, reader_links::InlineOrigin::Pointer(event))); }
     window.link_hit.pointer.set(Some(Press {
         anchor: a,
         point: p,
@@ -251,6 +255,39 @@ unsafe fn bounds(buffer: Widget) -> (c_int, c_int) {
     let (mut a, mut b) = (MaybeUninit::<Iter>::uninit(), MaybeUninit::<Iter>::uninit());
     gtk_text_buffer_get_selection_bounds(buffer, a.as_mut_ptr(), b.as_mut_ptr());
     (gtk_text_iter_get_offset(a.as_ptr()), gtk_text_iter_get_offset(b.as_ptr()))
+}
+
+pub(super) unsafe fn selection(view: Widget) -> (c_int, c_int) {
+    bounds(gtk_text_view_get_buffer(view))
+}
+
+// Menu/Shift+F10 belongs to the focused caret or one complete link. Partial
+// selections and ordinary text keep GtkTextView's own context menu.
+unsafe extern "C" fn popup(view: Widget, state: Widget) -> c_int {
+    let w = &*state.cast::<Window>();
+    if w.publishing.get() || gtk::gtk_widget_has_focus(view) == 0 { return 0; }
+    w.link_hit.pointer.take();
+    let range = selection(view);
+    let Ok(app) = w.app.try_borrow() else { return 0 };
+    let Some(scene) = app.drawn_link_scene() else { return 0 };
+    if w.link_hit.scene.borrow().as_ref() != Some(&scene) { return 0; }
+    let Some(offer) = keyboard_anchor(&app.reader, range, true).and_then(|i| app.offer_link_copy(i)) else { return 0 };
+    drop(app);
+    let window = gtk_text_view_get_window(view, TEXT_WINDOW);
+    if window.is_null() { return 0; }
+    let (mut iter, mut rect, mut area) = (MaybeUninit::uninit(), MaybeUninit::uninit(), MaybeUninit::uninit());
+    gtk_text_buffer_get_iter_at_offset(gtk_text_view_get_buffer(view), iter.as_mut_ptr(), range.0);
+    gtk_text_view_get_iter_location(view, iter.as_ptr(), rect.as_mut_ptr());
+    gtk_text_view_get_visible_rect(view, area.as_mut_ptr());
+    let (rect, area) = (rect.assume_init(), area.assume_init());
+    if area.width <= 0 || area.height <= 0 { return 0; }
+    // Anchor under the start glyph, not the mouse. Scrolling a focused body
+    // can leave its caret outside the viewport; do not move it to post a menu.
+    let x = rect.x.clamp(area.x, area.x.saturating_add(area.width - 1));
+    let y = rect.y.saturating_add(rect.height).clamp(area.y, area.y.saturating_add(area.height - 1));
+    let mut spot = gtk::Allocation { x: 0, y: 0, width: 1, height: 1 };
+    gtk_text_view_buffer_to_window_coords(view, TEXT_WINDOW, x, y, &mut spot.x, &mut spot.y);
+    i32::from(reader_links::show_inline(w, offer, reader_links::InlineOrigin::Keyboard { range, window, spot }))
 }
 
 fn tab_range(doc: &mail_reader_document::ReaderDocument, (a, b): (c_int, c_int), back: bool) -> Option<(c_int, c_int)> {

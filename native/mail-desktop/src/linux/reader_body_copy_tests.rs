@@ -13,6 +13,7 @@ unsafe extern "C" {
     fn gtk_text_view_get_window(view: Widget, kind: i32) -> Widget;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_buffer_get_iter_at_offset(buffer: Widget, iter: *mut reader_text::Iter, offset: i32);
+    fn gtk_text_buffer_select_range(buffer: Widget, insert: *const reader_text::Iter, bound: *const reader_text::Iter);
     fn gtk_text_view_get_iter_location(view: Widget, iter: *const reader_text::Iter, rect: *mut Allocation);
     fn gtk_text_view_buffer_to_window_coords(view: Widget, kind: i32, x: i32, y: i32, wx: *mut i32, wy: *mut i32);
     fn gtk_widget_event(view: Widget, event: Widget) -> i32;
@@ -82,6 +83,34 @@ fn secondary_click_copies_the_painted_occurrence_without_opening_a_chooser_or_ur
             assert_eq!(gtk_toggle_button_get_active(w.reader_links.button), 0);
             (menu, items)
         };
+        let (a, b) = {
+            let app = w.app.borrow();
+            let link = &app.reader.links[1];
+            (app.reader.text[..link.start].chars().count() as i32, app.reader.text[..link.end].chars().count() as i32)
+        };
+        let select = |a, b| {
+            let buffer = gtk_text_view_get_buffer(w.reader);
+            let (mut start, mut end) = (MaybeUninit::uninit(), MaybeUninit::uninit());
+            gtk_text_buffer_get_iter_at_offset(buffer, start.as_mut_ptr(), a);
+            gtk_text_buffer_get_iter_at_offset(buffer, end.as_mut_ptr(), b);
+            gtk_text_buffer_select_range(buffer, start.as_ptr(), end.as_ptr());
+        };
+        gtk_widget_grab_focus(w.reader);
+        for (key, mods, range) in [(0xffc7, 1, (b, a)), (0xff67, 0, (a + 1, a + 1))] {
+            select(range.0, range.1);
+            reader_back::emit_key(w.reader, key, mods); // Shift+F10 / Menu
+            let menu = g_object_get_data(w.reader, MENU.as_ptr());
+            assert!(!menu.is_null());
+            let mut items = [ptr::null_mut(); 2];
+            gtk_container_foreach(menu, collect, ptr::from_mut(&mut items).cast());
+            assert_eq!(payload(items[0], w.reader).as_deref(), Some("https://second.invalid/?x=a&y=b"));
+            assert_eq!(payload(items[1], w.reader).as_deref(), Some("Même"));
+            select(a + 1, b); // A stale menu must not copy after the selection changes.
+            assert!(items.iter().all(|&item| payload(item, w.reader).is_none()));
+            gtk_menu_shell_cancel(menu);
+            for item in items { super::super::g_object_unref(item); }
+        }
+        select(0, 0);
         let (menu, [url, label]) = popup(1);
         assert_eq!(payload(url, w.reader).as_deref(), Some("https://second.invalid/?x=a&y=b"));
         assert_eq!(payload(label, w.reader).as_deref(), Some("Même"));

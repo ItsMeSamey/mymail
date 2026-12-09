@@ -38,7 +38,20 @@ pub(super) struct Context {
 
 const MENU: &CStr = c"mail-reader-link-context";
 const OFFER: &CStr = c"mail-reader-link-copy";
-struct Posted { owner: AccountRef, offer: Rc<LinkCopyOffer>, row: Option<usize>, text: bool }
+#[derive(Clone, Copy)]
+enum Origin { Row(usize), Pointer, Keyboard((i32, i32)) }
+
+impl Origin {
+    unsafe fn current(self, host: Widget) -> bool {
+        match self {
+            Self::Row(i) => selected_index(host) == Some(i),
+            Self::Pointer => !reader_link_hit::has_selection(host),
+            Self::Keyboard(range) => reader_link_hit::selection(host) == range,
+        }
+    }
+}
+
+struct Posted { owner: AccountRef, offer: Rc<LinkCopyOffer>, origin: Origin, text: bool }
 
 unsafe extern "C" fn free_offer(p: Widget) { drop(Box::from_raw(p.cast::<Posted>())); }
 unsafe extern "C" fn free_menu(menu: Widget) { gtk_widget_destroy(menu); super::g_object_unref(menu); }
@@ -114,11 +127,7 @@ unsafe fn payload(item: Widget, host: Widget) -> Option<String> {
     let menu = g_object_get_data(host, MENU.as_ptr());
     if menu.is_null() || gtk_widget_get_parent(item) != menu || gtk_widget_get_mapped(host) == 0 { return None; }
     let posted = g_object_get_data(item, OFFER.as_ptr()).cast::<Posted>().as_ref()?;
-    match posted.row {
-        Some(row) if selected_index(host) != Some(row) => return None,
-        None if reader_link_hit::has_selection(host) => return None,
-        _ => {}
-    }
+    if !posted.origin.current(host) { return None; }
     let owner = posted.owner.upgrade()?;
     let app = owner.try_borrow().ok()?;
     if posted.text { app.link_text_to_copy(&posted.offer).map(str::to_owned) }
@@ -136,40 +145,52 @@ unsafe fn show(w: &Window, path: Widget, event: Widget) -> bool {
     c.copy.epoch.set(epoch); // A newer request, even for this row, supersedes this staging.
     let can_post = || c.copy.epoch.get() == epoch && gtk_toggle_button_get_active(c.button) != 0
         && gtk_widget_get_mapped(c.tree) != 0 && selected_index(c.tree) == Some(index)
-        && g_object_get_data(c.tree, MENU.as_ptr()).is_null()
         && w.app.try_borrow().is_ok_and(|app| app.drawn_link_scene() == *c.copy.scene.borrow());
     clear_menu(c.tree);
     if !event.is_null() { super::gtk_tree_view_set_cursor(c.tree, path, ptr::null_mut(), 0); }
-    post(w, c.tree, Some(index), offer, can_post, |menu| {
+    post(w, c.tree, Origin::Row(index), offer, can_post, |menu| {
         if !event.is_null() { gtk_menu_popup_at_pointer(menu, event); } else {
             let mut area = MaybeUninit::uninit();
             gtk_tree_view_get_cell_area(c.tree, path, gtk_tree_view_get_column(c.tree, 0), area.as_mut_ptr());
-            let trigger = gtk_get_current_event();
-            // GDK_GRAVITY_SOUTH_WEST / NORTH_WEST; align logical start under the selected row.
-            let rtl = gtk_widget_get_direction(c.tree) == 2;
-            gtk_menu_popup_at_rect(menu, gtk_tree_view_get_bin_window(c.tree), area.as_ptr(),
-                if rtl { 9 } else { 7 }, if rtl { 3 } else { 1 }, trigger);
-            if !trigger.is_null() { gdk_event_free(trigger); }
+            popup_at(menu, c.tree, gtk_tree_view_get_bin_window(c.tree), area.as_ptr());
         }
     })
 }
 
-// The stock GtkTextView keeps the ordinary selection menu. Only a hit on a
-// copyable anchor in the currently painted body supplies a Mail context menu.
-pub(in crate::linux) unsafe fn show_inline(w: &Window, offer: LinkCopyOffer, event: Widget) -> bool {
-    if !offer.has_copy_action() { return false; }
-    let epoch = w.link_hit.dismiss_menu(w.reader);
-    let can_post = || w.link_hit.menu_epoch.get() == epoch && !w.publishing.get()
-        && gtk_widget_get_mapped(w.reader) != 0 && !reader_link_hit::has_selection(w.reader)
-        && g_object_get_data(w.reader, MENU.as_ptr()).is_null()
-        && w.app.try_borrow().is_ok_and(|app| app.drawn_link_scene().is_some_and(|scene|
-            w.link_hit.scene.borrow().as_ref() == Some(&scene)));
-    post(w, w.reader, None, offer, can_post, |menu| gtk_menu_popup_at_pointer(menu, event))
+unsafe fn popup_at(menu: Widget, host: Widget, window: Widget, rect: *const Allocation) {
+    let trigger = gtk_get_current_event();
+    let rtl = gtk_widget_get_direction(host) == 2;
+    gtk_menu_popup_at_rect(menu, window, rect, if rtl { 9 } else { 7 }, if rtl { 3 } else { 1 }, trigger);
+    if !trigger.is_null() { gdk_event_free(trigger); }
 }
 
-unsafe fn post(w: &Window, host: Widget, row: Option<usize>, offer: LinkCopyOffer,
+pub(in crate::linux) enum InlineOrigin {
+    Pointer(Widget),
+    Keyboard { range: (i32, i32), window: Widget, spot: Allocation },
+}
+
+pub(in crate::linux) unsafe fn show_inline(w: &Window, offer: LinkCopyOffer, at: InlineOrigin) -> bool {
+    if !offer.has_copy_action() { return false; }
+    let origin = match &at {
+        InlineOrigin::Pointer(_) => Origin::Pointer,
+        InlineOrigin::Keyboard { range, .. } => Origin::Keyboard(*range),
+    };
+    let Some(scene) = w.link_hit.scene.borrow().clone() else { return false };
+    let epoch = w.link_hit.dismiss_menu(w.reader);
+    let can_post = || w.link_hit.menu_epoch.get() == epoch && !w.publishing.get()
+        && gtk_widget_get_mapped(w.reader) != 0 && origin.current(w.reader)
+        && w.link_hit.scene.borrow().as_ref() == Some(&scene)
+        && w.app.try_borrow().is_ok_and(|app| app.drawn_link_scene().as_ref() == Some(&scene));
+    post(w, w.reader, origin, offer, can_post, |menu| match at {
+        InlineOrigin::Pointer(event) => gtk_menu_popup_at_pointer(menu, event),
+        InlineOrigin::Keyboard { window, spot, .. } => popup_at(menu, w.reader, window, &spot),
+    })
+}
+
+unsafe fn post(w: &Window, host: Widget, origin: Origin, offer: LinkCopyOffer,
     can_post: impl Fn() -> bool, position: impl FnOnce(Widget)) -> bool {
-    if !can_post() { return false; }
+    let available = || can_post() && g_object_get_data(host, MENU.as_ptr()).is_null();
+    if !available() { return false; }
     let menu = g_object_ref_sink(gtk_menu_new());
     use crate::catalog::StockLabel::{CopyLinkAddress, CopyLinkEmail, CopyLinkText};
     let address = if offer.is_email() { CopyLinkEmail } else { CopyLinkAddress };
@@ -178,7 +199,7 @@ unsafe fn post(w: &Window, host: Widget, row: Option<usize>, offer: LinkCopyOffe
     for (label, text_item) in [(Some(address), false), (text.then_some(CopyLinkText), true)] {
         let Some(label) = label else { continue };
         let item = g_object_ref_sink(gtk_menu_item_new_with_label(cstring(label.label(captions::catalogs())).as_ptr()));
-        let posted = Posted { owner: Rc::downgrade(&w.app), offer: Rc::clone(&offer), row, text: text_item };
+        let posted = Posted { owner: Rc::downgrade(&w.app), offer: Rc::clone(&offer), origin, text: text_item };
         g_object_set_data_full(item, OFFER.as_ptr(), Box::into_raw(Box::new(posted)).cast(), Some(free_offer));
         g_signal_connect_object(item, c"activate".as_ptr(), activate, host, 0);
         gtk_widget_show_all(item);
@@ -186,14 +207,14 @@ unsafe fn post(w: &Window, host: Widget, row: Option<usize>, offer: LinkCopyOffe
         super::g_object_unref(item);
     }
     g_signal_connect_object(menu, c"selection-done".as_ptr(), done, host, 0);
-    if !can_post() {
+    if !available() {
         free_menu(menu);
         return false;
     }
     g_object_set_data_full(host, MENU.as_ptr(), g_object_ref(menu), Some(free_menu));
     gtk_menu_attach_to_widget(menu, host, None);
     if g_object_get_data(host, MENU.as_ptr()) == menu {
-        position(menu);
+        if can_post() { position(menu); } else { clear_menu(host); }
     }
     super::g_object_unref(menu);
     true
