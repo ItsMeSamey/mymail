@@ -1787,12 +1787,16 @@ impl View {
     pub(super) fn account_picker_origin(&self) -> Option<crate::store::AccountPickerOrigin> {
         self.app.account_picker_origin()
     }
-    pub(super) fn can_pick(&self, request: source::Pick) -> bool {
+    pub(super) unsafe fn can_pick(&self, request: source::Pick) -> bool {
         !self.actions.busy() && match request {
             // The Maildir writer may create a missing profile, or validate one
             // already admitted in this window. Never offer it an occupied, rejected file.
             source::Pick::Maildir => self.source_menus != SourceMenus::Withdrawn && (self.app.profile_missing || self.app.store.is_some()),
-            source::Pick::ExistingAccount { visit } => self.app.can_choose_initial_account() && self.app.reader_generation == visit,
+            // The shell dialog pumps messages. Recheck the actual Welcome button, not
+            // just its generation, before launching and before accepting its result.
+            source::Pick::ExistingAccount { visit } => self.app.can_choose_initial_account()
+                && self.app.reader_generation == visit && offered(self.root)
+                && super::IsChild(self.root, self.open_account) != 0 && offered(self.open_account),
             source::Pick::SwitchAccount { visit, .. } => self.source_menus != SourceMenus::Withdrawn && self.app.reader_generation == visit && self.account_switch_source().is_some(),
         }
     }
@@ -2386,10 +2390,9 @@ impl View {
                         visit: self.app.reader_generation, title: self.labels.choose_account,
                     }));
                 }
-                (OPEN_ACCOUNT, 0, h) if h == self.open_account && self.app.can_choose_initial_account() && !self.actions.busy()
-                    && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
-                    && GetWindowLongPtrW(h, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE => {
-                    self.modal = Some(Modal::Pick(source::Pick::ExistingAccount { visit: self.app.reader_generation }));
+                (OPEN_ACCOUNT, 0, h) if h == self.open_account => {
+                    let request = source::Pick::ExistingAccount { visit: self.app.reader_generation };
+                    if self.can_pick(request) { self.modal = Some(Modal::Pick(request)); }
                 }
                 (CHOOSE, 0, h) if h == self.open_mailbox => {
                     if let Some(target) = self.retry_from(h) {

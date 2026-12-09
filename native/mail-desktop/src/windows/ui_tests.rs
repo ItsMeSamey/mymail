@@ -1552,6 +1552,21 @@ fn first_use_account_picker(startup: Fixture, expected_error: Option<&str>) {
         EnableWindow(root, 1);
         SetFocus(file);
         let Some(super::Modal::Pick(request @ Pick::ExistingAccount { .. })) = offer() else { panic!("missing file choice"); };
+        // Withdraw a still-current visit from inside the shell callback. The
+        // selected path must not be opened after its actual control disappears.
+        for (target, hide) in [(file, true), (file, false), (root, true)] {
+            let before = w.text(STATUS);
+            assert!(w.slot.pick_source(root, request, |_| {
+                if hide { ShowWindow(target, SW_HIDE); } else { EnableWindow(target, 0); }
+                Ok(Some(account.path()))
+            }).is_none());
+            assert_eq!(w.text(STATUS), before);
+            assert!(offer().is_none());
+            if hide { ShowWindow(target, SW_SHOW); } else { EnableWindow(target, 1); }
+            check_welcome();
+            unchanged();
+        }
+        SetFocus(file);
         let old_status = w.text(STATUS);
         let old_mail = GetSubMenu(GetMenu(root),0);
         let old_choose = w.item(CHOOSE);
