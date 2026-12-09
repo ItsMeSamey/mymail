@@ -281,8 +281,10 @@ fn active_settings_switch_retires_the_reader_only_for_a_different_accepted_local
         };
         assert_eq!(gtk_widget_get_mapped(s.account.open), 0);
         gtk_button_clicked(s.account.open);
+        let status = s.app.borrow().status.clone();
         gtk_button_clicked(switch); // the closed Settings menu offers nothing
         assert!(s.account.dialog.get().is_null());
+        assert_eq!(s.app.borrow().status, status);
         assert!(s.open_row(0));
         until(|| s.app.borrow().body_text() == "Fixture body.");
         let key = s.app.borrow().reader_header_key().unwrap();
@@ -322,6 +324,64 @@ fn active_settings_switch_retires_the_reader_only_for_a_different_accepted_local
         assert!(s.open_row(0));
         until(|| s.app.borrow().body_text() == "Only the second account.");
         assert_eq!([std::fs::read(a.path()).unwrap(), std::fs::read(b.path()).unwrap()], before);
+        // The existing chooser was opened while B still owned its pathname.
+        // Displace that file during the modal visit. The old offer cannot
+        // silently switch to A, bind the replacement, or drop B's live reader.
+        let replacement = Fixture::new();
+        replacement.populate();
+        replacement.exec(c"UPDATE messages SET subject='Replacement subject' WHERE id=10;
+            UPDATE message_parts SET data=CAST('Only the replacement account.' AS BLOB) WHERE id=20;");
+        let replacement_bytes = std::fs::read(replacement.path()).unwrap();
+        let parked = b.path().with_extension("displaced");
+        let held = s.app.borrow().drawn_reader_visit().unwrap();
+        field();
+        pick_from(&s, switch, &a.path(), -3, || {
+            std::fs::rename(b.path(), &parked).unwrap();
+            std::fs::rename(replacement.path(), b.path()).unwrap();
+        });
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        assert_eq!(s.app.borrow().drawn_reader_visit().as_ref(), Some(&held));
+        assert_eq!(s.app.borrow().body_text(), "Only the second account.");
+        assert_eq!(s.app.borrow().messages[0].1, "B subject");
+        assert_eq!(gtk_window_get_focus(root), switch);
+        assert!(!s.account.busy.get() && s.account.dialog.get().is_null());
+
+        // A staged choice also belongs to the exact displacement present
+        // when its chooser opened, not to just any file other than held B.
+        let origin = s.app.borrow().account_picker_origin().unwrap();
+        let mut staged = s.app.borrow().open_picked_account(&origin, &a.path()).unwrap().unwrap();
+        s.prefs.restore_account(&mut staged);
+        std::fs::rename(b.path(), replacement.path()).unwrap();
+        // While that pathname is absent the mapped command still belongs to B,
+        // but cannot bind a picker. Explain the refusal without disturbing its reader.
+        s.set_notice("Prior fixture notice");
+        gtk_button_clicked(switch);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), crate::store::SOURCE_CHANGED.as_bytes());
+        assert!(s.account.dialog.get().is_null() && !s.account.busy.get());
+        assert_eq!(s.app.borrow().drawn_reader_visit().as_ref(), Some(&held));
+        assert_eq!(gtk_window_get_focus(root), switch);
+        std::fs::rename(&alias, b.path()).unwrap(); // different occupant, target A itself remains valid
+        publish_chosen(&s, staged, Some(&origin));
+        assert_eq!(s.app.borrow().profile, b.path());
+        assert_eq!(s.app.borrow().drawn_reader_visit().as_ref(), Some(&held));
+        assert_eq!(s.app.borrow().body_text(), "Only the second account.");
+        assert_eq!(gtk_window_get_focus(root), switch);
+        std::fs::rename(replacement.path(), b.path()).unwrap();
+
+        // A fresh explicit OPEN may choose the newly present occupant of the
+        // very same pathname. No automatic reload/registration is involved.
+        field();
+        pick_from(&s, switch, &b.path(), -3, || {});
+        assert_eq!(s.app.borrow().profile, b.path());
+        assert!(s.app.borrow().message_id.is_none());
+        assert_eq!(s.app.borrow().messages[0].1, "Replacement subject");
+        assert_eq!(gtk_window_get_focus(root), gtk_list_box_get_row_at_index(s.feed, 0));
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Only the replacement account.");
+        assert_ne!(s.app.borrow().drawn_reader_visit().as_ref(), Some(&held));
+        assert_eq!(std::fs::read(b.path()).unwrap(), replacement_bytes);
+        assert_eq!(std::fs::read(parked).unwrap(), before[1]);
+        assert_eq!(std::fs::read(a.path()).unwrap(), before[0]);
         s.account.close();
         s.async_reader.close();
         let pending = s.pending_layout.replace(0);

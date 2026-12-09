@@ -1745,8 +1745,13 @@ impl View {
         self.actions.reserve_without_worker();
         self.mail_status();
     }
-    pub(super) fn account_switch_source(&self) -> Option<crate::store::AccountSwitchSource> {
+    fn account_switch_source(&self) -> Option<crate::store::AccountSwitchSource> {
         self.app.account_switch_source()
+    }
+    // Filesystem state is sampled only on explicit admission before the picker.
+    // A menu repaint must neither follow a replacement nor arm recovery.
+    pub(super) fn account_picker_origin(&self) -> Option<crate::store::AccountPickerOrigin> {
+        self.app.account_picker_origin()
     }
     pub(super) fn can_pick(&self, request: source::Pick) -> bool {
         !self.actions.busy() && match request {
@@ -1763,10 +1768,10 @@ impl View {
         self.publish_account(next, None)
     }
 
-    pub(super) unsafe fn picked_another(&mut self, expected: &crate::store::AccountSwitchSource,
+    pub(super) unsafe fn picked_another(&mut self, expected: &crate::store::AccountPickerOrigin,
         choice: Result<Option<std::path::PathBuf>,String>) -> Result<(),String> {
         let Some(path) = choice? else { return Ok(()); };
-        let Some(next) = self.app.open_another_account(expected, &path)? else { return Ok(()); };
+        let Some(next) = self.app.open_picked_account(expected, &path)? else { return Ok(()); };
         self.publish_account(next, Some(expected))
     }
 
@@ -1802,7 +1807,7 @@ impl View {
         Ok(())
     }
 
-    unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountSwitchSource>) -> Result<(), String> {
+    unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountPickerOrigin>) -> Result<(), String> {
         let target = next.account_switch_source().ok_or(crate::store::SOURCE_CHANGED)?;
         let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels, self.rows.borrow().appearance.show_correspondent_names);
         let commands = self.stage_source_commands(&next)?;
@@ -1820,7 +1825,7 @@ impl View {
         let staged = self.refresh_folders().and_then(|_| self.rows.borrow_mut().populate(self.feed,&self.app.messages,None))
             .and_then(|_| {
                 if owner == 0 || GetWindowLongPtrW(self.root,GWLP_USERDATA) != owner
-                    || expected.is_some_and(|source| !original.switch_source_current(source))
+                    || expected.is_some_and(|source| !original.picker_origin_current(source))
                     || !self.app.switch_target_current(&target) {
                     Err(String::from(crate::store::SOURCE_CHANGED))
                 } else {

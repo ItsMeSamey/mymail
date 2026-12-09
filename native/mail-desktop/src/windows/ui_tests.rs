@@ -5108,3 +5108,89 @@ fn native_reader_copies_link_target_only_for_its_still_offered_context() {
         assert_eq!(writes.borrow().len(),2);
     }
 }
+
+unsafe fn offer_switch_from_settings(window: &Window) -> super::source::Pick {
+    let (menu,pos)=menu_leaf(window.hwnd,super::view::SWITCH_ACCOUNT);
+    let mut slot=window.slot.view.borrow_mut();
+    let view=slot.as_mut().unwrap();
+    view.message(0x126,pos,menu,window.slot.palette.get());
+    let Some(super::Modal::Pick(p @ super::source::Pick::SwitchAccount {..}))=view.take_modal() else {
+        panic!("fresh Settings choice missing");
+    };
+    p
+}
+
+#[test]
+fn admitted_settings_choice_reports_unverifiable_origin_without_opening_the_picker() {
+    let f=Fixture::new(); f.populate();
+    unsafe {
+        let w=Window::new(App::open(&f.path())); w.show_offscreen();
+        let request=offer_switch_from_settings(&w);
+        f.exec(c"PRAGMA application_id=12345"); // same physical file, no longer our account
+        assert_eq!(w.slot.pick_source(w.hwnd,request,|_|panic!("cannot capture an origin")).as_deref(),
+            Some(crate::store::SOURCE_CHANGED));
+        assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert!(!w.visible(OPEN_ACCOUNT));
+    }
+}
+
+#[test]
+#[ignore = "requires native Windows and permission to create a temporary directory symlink"]
+fn an_explicit_new_settings_picker_recovers_the_displaced_mounted_account() {
+    use std::{fs,os::windows::fs::symlink_dir};
+    let a=Fixture::new(); a.populate();
+    let b=Fixture::new(); b.populate(); b.exec(c"UPDATE messages SET subject='Port B' WHERE id=10");
+    let c=Fixture::new(); c.populate(); c.exec(c"UPDATE messages SET subject='Port C' WHERE id=10;
+        UPDATE message_parts SET data=CAST('Recovered port.' AS BLOB) WHERE id=20");
+    let dir=Fixture::new();
+    let route=dir.path().with_file_name("route");
+    symlink_dir(a.path().parent().unwrap(),&route).unwrap();
+    let published=route.join(a.path().file_name().unwrap());
+    let move_route=|f:&Fixture| {
+        fs::remove_dir(&route).unwrap(); // only unlink the symlink, never the open database
+        symlink_dir(f.path().parent().unwrap(),&route).unwrap();
+    };
+    unsafe {
+        let w=Window::new(App::open(&published)); w.show_offscreen();
+        let root=w.hwnd;
+        let width=(2200*GetDpiForWindow(root).max(96)/96) as i32;
+        assert_ne!(SetWindowPos(root,0,-30_000,-30_000,width,640,SWP_NOZORDER|SWP_NOACTIVATE),0);
+        let feed=w.item(FEED);
+        let open=|| {
+            SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0);
+            SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+        };
+        open(); w.await_body("Fixture body.");
+        let key=||w.slot.view.borrow().as_ref().unwrap().header_key();
+        let old=key().unwrap();
+        let body=w.item(READER); SetFocus(body);
+        let offer=||offer_switch_from_settings(&w);
+        let retained=|| {
+            assert_eq!(key(),Some(old)); assert_eq!(feed_subjects(&w),["Fixture subject"]);
+            assert!(w.text(READER).contains("Fixture body."));
+            assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),0);
+            assert_eq!(GetFocus(),body);
+        };
+        // A healthy A-origin cannot become a recovery authorization while
+        // the shell pumps messages. All DBs have the SAME folder/message IDs.
+        assert_eq!(w.slot.pick_source(root,offer(),|_| {
+            move_route(&b); Ok(Some(published.clone()))
+        }).as_deref(),Some(crate::store::SOURCE_CHANGED));
+        retained();
+        // The fresh recovery picker bound to displaced occupant B also
+        // cannot adopt C when it appears during this second dialog.
+        assert_eq!(w.slot.pick_source(root,offer(),|_| {
+            move_route(&c); Ok(Some(published.clone()))
+        }).as_deref(),Some(crate::store::SOURCE_CHANGED));
+        retained();
+        assert!(w.slot.pick_source(root,offer(),|_| Ok(None)).is_none()); retained();
+        let recovery=offer();
+        assert!(w.slot.pick_source(root,recovery,|_| Ok(Some(published.clone()))).is_none());
+        assert_eq!(feed_subjects(&w),["Port C"]); assert!(key().is_none());
+        assert_eq!(GetFocus(),feed);
+        assert!(w.slot.pick_source(root,recovery,|_|panic!("retired reader visit")).is_none());
+        open(); w.await_body("Recovered port.");
+        assert_eq!(key().unwrap().id,old.id); assert_ne!(key(),Some(old));
+    }
+    fs::remove_dir(route).unwrap();
+}

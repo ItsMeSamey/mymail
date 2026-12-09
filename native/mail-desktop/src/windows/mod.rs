@@ -65,7 +65,10 @@ impl Slot {
             let view = self.view.try_borrow().ok()?;
             let view = view.as_ref()?;
             if !view.can_pick(request) { return None; }
-            if matches!(request, source::Pick::SwitchAccount { .. }) { Some(view.account_switch_source()?) } else { None }
+            if matches!(request, source::Pick::SwitchAccount { .. }) {
+                let Some(origin)=view.account_picker_origin() else { return Some(crate::store::SOURCE_CHANGED.into()); };
+                Some(origin)
+            } else { None }
         };
         let initial_focus = GetFocus();
         self.picking_source.set(true);

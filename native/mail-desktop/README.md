@@ -21,7 +21,7 @@ Launch `email` to open the default local Mail profile. If Mail cannot open an ac
 email --profile "/path/to/mail.db"
 ```
 
-In an open account database, **Check mail** rereads the local folder and messages without writing to the account or contacting a server. If another file replaces the one you opened, reopen it explicitly. The separate `--sync` command is for registered desktop mirrors.
+In an open account database, **Check mail** rereads the local folder and messages without writing to the account or contacting a server. If another file replaces the one you opened, Check mail does not follow it. Use a fresh **Settings → Choose Account** to open the replacement explicitly. A picker that was already open cannot switch to it. If the original path is missing or the replacement has SQLite journal or WAL sidecars, close the window and reopen the intended profile instead. The separate `--sync` command is for registered desktop mirrors.
 
 In an open account, **Settings → Choose Account** opens another offline account database, a registered local Maildir mirror, or a current IMAP cache (v5). Mail shows the account’s startup folder or the mirror’s cached messages. For IMAP, only messages from the active mailbox epoch appear. Switching does not configure an account, connect to a server, scan, wake a service, upgrade a database, or change the next launch’s profile. A pending Maildir first scan still offers **Retry**. Canceling, selecting the current file, or choosing an incompatible file keeps your message open. The Welcome picker accepts these same local files, including a Maildir awaiting its first scan. Neither picker upgrades a cache: open older IMAP caches and Maildir databases that require an upgrade directly.
 

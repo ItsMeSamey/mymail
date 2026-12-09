@@ -298,7 +298,7 @@ enum Picker { Maildir, Welcome, Switch }
 enum Offer {
     Maildir(u64, Option<crate::store::AccountSwitchSource>),
     Welcome(u64),
-    Switch(u64, crate::store::AccountSwitchSource),
+    Switch(u64, crate::store::AccountPickerOrigin),
 }
 
 // A modal Storage dialog owns the account it was opened for. Do not switch
@@ -353,8 +353,13 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
                 Picker::Welcome if a.open_offered.get() && app.can_choose_initial_account() => Offer::Welcome(app.reader_generation),
                 Picker::Switch if gtk_widget_get_mapped(a.switch) != 0 && gtk_widget_is_sensitive(a.switch) != 0
                     && !super::service_ui::changing_service(s.settings) => {
-                    let Some(source) = app.account_switch_source() else { return };
-                    Offer::Switch(app.reader_generation, source)
+                    let Some(origin) = app.account_picker_origin() else {
+                        let still_offered = app.account_switch_source().is_some();
+                        drop(app); // The status label emits GTK notifications.
+                        if still_offered { s.set_notice(crate::store::SOURCE_CHANGED); }
+                        return;
+                    };
+                    Offer::Switch(app.reader_generation, origin)
                 }
                 _ => return,
             }
@@ -420,8 +425,8 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
             Offer::Welcome(g) if s.account.open_offered.get() && *g == current.reader_generation
                 && current.can_choose_initial_account() => path.as_deref().ok_or_else(local_file_required)
                     .and_then(|path| current.open_existing_account(path)).map(Some),
-            Offer::Switch(g, source) if *g == current.reader_generation && !super::service_ui::changing_service(s.settings) =>
-                path.as_deref().ok_or_else(local_file_required).and_then(|path| current.open_another_account(source, path)),
+            Offer::Switch(g, origin) if *g == current.reader_generation && !super::service_ui::changing_service(s.settings) =>
+                path.as_deref().ok_or_else(local_file_required).and_then(|path| current.open_picked_account(origin, path)),
             _ => return,
         }
     };
@@ -431,18 +436,18 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
         Err(error) => { s.set_notice(&error); return; }
     };
     s.prefs.restore_account(&mut next);
-    let previous = if let Offer::Switch(_, source) = &offer { Some(source) } else { None };
+    let previous = if let Offer::Switch(_, origin) = &offer { Some(origin) } else { None };
     publish_chosen(s, next, previous);
 }
 
-unsafe fn publish_chosen(s: &Window, next: crate::App, previous: Option<&crate::store::AccountSwitchSource>) {
+unsafe fn publish_chosen(s: &Window, next: crate::App, previous: Option<&crate::store::AccountPickerOrigin>) {
     let focus = gtk_window_get_focus(s.account.root);
     let give_focus = focus.is_null() || focus == s.account.open
         || (previous.is_some() && (focus == s.account.switch || focus == s.settings));
     let result = s.refresh_prepared(|current, _| {
         // The selected file and its staged page can change while restoring
         // preferences, even on the first Open. Never bind a stale reader.
-        if previous.is_some_and(|source| !current.switch_source_current(source))
+        if previous.is_some_and(|origin| !current.picker_origin_current(origin))
             || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
             return Err(crate::store::SOURCE_CHANGED.to_owned());
         }

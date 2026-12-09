@@ -9,6 +9,26 @@ pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the 
 #[derive(Clone)]
 pub(crate) struct AccountSwitchSource { file: Arc<File>, source: sync::RefreshSource }
 
+/// Only an explicit Choose Account dialog can witness a replacement.  Normal
+/// refresh, startup, and folder/registration commands keep their strict source.
+#[derive(Clone)]
+pub(crate) struct AccountPickerOrigin {
+    mounted: AccountSwitchSource,
+    generation: u64,
+    replaced_by: Option<Arc<File>>,
+}
+
+fn no_companion_files(path: &Path) -> bool {
+    // A live or leftover journal/WAL at the rebound name cannot be attributed
+    // to either database. Never try to repair, checkpoint, or remove it.
+    let Ok(path) = path.canonicalize() else { return false };
+    ["-journal", "-wal", "-shm"].into_iter().all(|suffix| {
+        let mut name = path.as_os_str().to_owned();
+        name.push(suffix);
+        std::fs::symlink_metadata(name).is_err_and(|e| e.kind() == ErrorKind::NotFound)
+    })
+}
+
 impl super::Store {
     /// With no visible folders, no page query will resolve the required message columns.
     pub(crate) fn check_empty_feed_schema(&self) -> super::Result<()> {
@@ -78,18 +98,53 @@ impl App {
             store.data_version().is_ok_and(|version| version == self.startup.version))
     }
 
-    /// Stage independently of the current App. An alias of the currently
-    /// held file is a no-op, including a hard link with a different WAL path.
-    pub(crate) fn open_another_account(&self, expected: &AccountSwitchSource, path: &Path) -> Result<Option<Self>, String> {
-        if !self.switch_source_current(expected) { return Err(SOURCE_CHANGED.into()); }
+    pub(crate) fn account_picker_origin(&self) -> Option<AccountPickerOrigin> {
+        let mounted = self.account_switch_source()?;
+        let mut origin = AccountPickerOrigin { mounted, generation: self.reader_generation, replaced_by: None };
+        if self.switch_source_current(&origin.mounted) { return Some(origin); }
+        let occupant = Self::open_selected_file(&self.profile).ok()?;
+        if crate::draft::same_open_file(&origin.mounted.file, &occupant).ok()? { return None; }
+        origin.replaced_by = Some(Arc::new(occupant));
+        self.picker_origin_current(&origin).then_some(origin)
+    }
+
+    pub(crate) fn picker_origin_current(&self, origin: &AccountPickerOrigin) -> bool {
+        if self.reader_generation != origin.generation { return false; }
+        match &origin.replaced_by {
+            None => self.switch_source_current(&origin.mounted),
+            Some(occupant) => self.store.is_some()
+                && self.source_file.as_ref().is_some_and(|file| Arc::ptr_eq(file, &origin.mounted.file))
+                && self.refresh_source.as_ref() == Some(&origin.mounted.source)
+                && no_companion_files(&self.profile)
+                && crate::draft::still_at(occupant, &self.profile).unwrap_or(false),
+        }
+    }
+
+    /// Stage the explicitly chosen account without mutating the mounted view.
+    pub(crate) fn open_picked_account(&self, origin: &AccountPickerOrigin, path: &Path) -> Result<Option<Self>, String> {
+        if !self.picker_origin_current(origin) { return Err(SOURCE_CHANGED.into()); }
         let file = Self::open_selected_file(path)?;
-        if crate::draft::same_open_file(&expected.file, &file).map_err(|_| SOURCE_CHANGED)? {
-            if !crate::draft::still_at(&file,path).map_err(|_| SOURCE_CHANGED)? || !self.switch_source_current(expected) {
-                return Err(SOURCE_CHANGED.into());
-            }
+        if crate::draft::same_open_file(&origin.mounted.file, &file).map_err(|_| SOURCE_CHANGED)? {
+            if origin.replaced_by.is_some() || !crate::draft::still_at(&file, path).map_err(|_| SOURCE_CHANGED)?
+                || !self.picker_origin_current(origin) { return Err(SOURCE_CHANGED.into()); }
             return Ok(None);
         }
-        self.stage_chosen_account(path, file, Some(expected)).map(Some)
+        // Do not open another hard-link spelling of the displaced pathname's
+        // new occupant: SQLite would derive a different journal filename.
+        if let Some(occupant) = &origin.replaced_by {
+            if crate::draft::same_open_file(occupant, &file).map_err(|_| SOURCE_CHANGED)?
+                && path.canonicalize().map_err(|_| SOURCE_CHANGED)? != self.profile.canonicalize().map_err(|_| SOURCE_CHANGED)? {
+                return Err(SOURCE_CHANGED.into());
+            }
+        }
+        self.stage_chosen_account(path, file, Some(origin)).map(Some)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn open_another_account(&self, expected: &AccountSwitchSource, path: &Path) -> Result<Option<Self>, String> {
+        self.open_picked_account(&AccountPickerOrigin {
+            mounted: expected.clone(), generation: self.reader_generation, replaced_by: None,
+        }, path)
     }
 
     /// Explicit picker admission only. The startup path may have appeared since
@@ -116,9 +171,9 @@ impl App {
         Ok(file)
     }
 
-    fn stage_chosen_account(&self, path: &Path, file: File, previous: Option<&AccountSwitchSource>) -> Result<Self,String> {
+    fn stage_chosen_account(&self, path: &Path, file: File, previous: Option<&AccountPickerOrigin>) -> Result<Self,String> {
         let mut next = Self::stage_local_account(path, Arc::new(file), None, sync::SourceScope::ActivePicker)?;
-        if previous.is_some_and(|source| !self.switch_source_current(source))
+        if previous.is_some_and(|origin| !self.picker_origin_current(origin))
             || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
             return Err(SOURCE_CHANGED.into());
         }
@@ -254,6 +309,47 @@ mod tests {
         fs::rename(b.path(),a.path()).unwrap();
         assert!(!original.switch_source_current(&visit));
         assert!(original.open_another_account(&visit,&a.path()).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn explicit_recovery_requires_a_stable_regular_replacement_without_ambiguous_sidecars() {
+        let a = Fixture::new(); let b = Fixture::new(); let c = Fixture::new();
+        a.populate(); b.populate(); c.populate();
+        b.exec(c"UPDATE messages SET subject='Replacement' WHERE id=10");
+        let path = a.path();
+        let mut app = App::open(&path);
+        app.select_message(10);
+        let before = app.account_picker_origin().unwrap();
+        let old_alias = path.with_extension("retained");
+        fs::hard_link(&path, &old_alias).unwrap();
+        fs::rename(b.path(), &path).unwrap();
+        assert!(!app.picker_origin_current(&before));
+        let fresh = app.account_picker_origin().unwrap();
+        assert!(app.open_picked_account(&fresh, &old_alias).is_err());
+        let alias = path.with_extension("other-name");
+        fs::hard_link(&path, &alias).unwrap();
+        assert!(app.open_picked_account(&fresh, &alias).is_err());
+        fs::remove_file(alias).unwrap();
+
+        for suffix in ["-wal", "-shm", "-journal"] {
+            let mut name = path.as_os_str().to_owned(); name.push(suffix);
+            std::os::unix::fs::symlink(path.with_extension("absent"), &name).unwrap();
+            assert!(!app.picker_origin_current(&fresh));
+            assert!(app.account_picker_origin().is_none());
+            assert!(app.open_picked_account(&fresh, &path).is_err());
+            fs::remove_file(name).unwrap();
+        }
+        let selected = app.open_picked_account(&fresh, &path).unwrap().unwrap();
+        assert_eq!(selected.messages[0].1, "Replacement");
+        assert_eq!(selected.message_id, None);
+        assert_eq!(app.messages[0].1, "Fixture subject");
+        assert_eq!(app.message_id, Some(10));
+        fs::rename(c.path(), &path).unwrap();
+        assert!(!app.picker_origin_current(&fresh));
+        assert!(app.open_picked_account(&fresh, &old_alias).is_err());
+        fs::remove_file(&path).unwrap();
+        assert!(app.account_picker_origin().is_none());
     }
 
     #[test]
