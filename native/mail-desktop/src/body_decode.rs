@@ -43,7 +43,7 @@ pub(crate) fn legacy_display_encoding(label: &str) -> Option<&'static Encoding> 
     (label.eq_ignore_ascii_case(enc.name()) && matches!(enc.name(),
         "ISO-8859-2" | "ISO-8859-3" | "ISO-8859-4" | "ISO-8859-5" | "ISO-8859-6" |
         "ISO-8859-7" | "ISO-8859-8" | "ISO-8859-10" | "ISO-8859-13" | "ISO-8859-14" |
-        "ISO-8859-15" | "KOI8-U")).then_some(enc)
+        "ISO-8859-15" | "KOI8-U" | "windows-1256" | "macintosh")).then_some(enc)
 }
 
 /// The caller has selected a single-byte MIME charset, not a Windows alias.

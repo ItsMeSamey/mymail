@@ -440,6 +440,8 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 #[test]
 fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
     for (label, a, b, first_text, expected) in [
+        ("windows-1256", "0dPH4Q==", "ySCB08o=", "رسال", "رسالة پست"),
+        ("macintosh", "Uo5zdW2OIA==", "gW5nc3Rymm0=", "Résumé ", "Résumé Ångström"),
         ("iso-8859-2", "WmG/87Pm", "IGfqtmyx", "Zażółć", "Zażółć gęślą"),
         ("iso-8859-15", "vHV2cmUg", "4CAxMCCk", "Œuvre ", "Œuvre à 10 €"),
         ("koi8-u", "7MnT1CCm2iDryaTXwQ==", "OiC9rSC0pCC2piC3pw==", "Лист із Києва", "Лист із Києва: Ґґ Єє Іі Її"),
@@ -485,6 +487,8 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
         ("iso-8859-10", "S=E1megiella", "Sámegiella"), ("iso-8859-13", "=DEinut=EB", "Žinutė"),
         ("iso-8859-14", "Llythyr=20=FE", "Llythyr ŷ"), ("iso-8859-15", "=BCuvre", "Œuvre"),
         ("KOI8-U", "=AE=BE", "╝╬"),
+        ("windows-1256", "=D1=D3=C7=E1=C9=20=81=D3=CA", "رسالة پست"),
+        ("macintosh", "R=8Esum=8E=20=81ngstr=9Am", "Résumé Ångström"),
     ] {
         let word = format!("=?{charset}?Q?{q}?=");
         let wire = format!("Subject: {word}\r\nFrom: {word} <one@example.invalid>\r\n\
@@ -522,8 +526,10 @@ fn only_an_early_complete_http_equiv_in_unlabelled_html_changes_the_display_deco
 }
 
 #[test]
-fn stored_and_imported_html_agree_on_mail_charset_aliases() {
+fn stored_and_imported_html_agree_on_mail_charsets_and_aliases() {
     for (label, bytes, text) in [
+        ("windows-1256", b"\xd1\xd3\xc7\xe1\xc9 \x81\xd3\xca".as_slice(), "رسالة پست"),
+        ("macintosh", b"R\x8esum\x8e \x81ngstr\x9am", "Résumé Ångström"),
         ("cP1251", b"\xcf\xe8\xf1\xfc\xec\xee".as_slice(), "Письмо"),
         ("windows-31J", b"\x91\xe6\x87\x40\x92\xca", "第①通"),
         ("Ms932", b"\x91\xe6\x87\x40\x92\xca", "第①通"),
@@ -574,6 +580,8 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
         ("iso-8859-8", &[0xc0]),
         ("latin5", &[0x91]),                         // No admission via an unrelated Web alias.
         ("tis-620", &[0x80]),
+        ("cp1256", &[0x81]),                        // Verify the declared MIME name, not every Web alias.
+        ("x-mac-roman", &[0x8e]),
         ("iso-2022-kr", b"ASCII"),                  // WHATWG replacement encoding.
         ("x-user-defined", &[0x80]),
         ("unspecified-encoding", b"plain ASCII"),   // No guessing unknown labels.
