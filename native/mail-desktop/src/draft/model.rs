@@ -28,7 +28,7 @@ pub struct SaveTicket {
 // This describes the live editor, not a property of its fields or saved revision.
 #[repr(u32)]
 #[derive(Clone, Copy)]
-enum EditorOrigin { Compose = 0, Reply = 1, EditDraft = 5 }
+enum EditorOrigin { Compose = 0, Reply = 1, Forward = 3, EditDraft = 5 }
 
 pub struct DraftSession {
     origin: EditorOrigin,
@@ -46,6 +46,7 @@ impl DraftSession {
     /// Initial contents are not a user edit or a previous storage revision.
     pub(crate) fn unsaved(fields: DraftFields) -> Self { Self::open(EditorOrigin::Compose, None, fields) }
     pub(crate) fn reply(fields: DraftFields) -> Self { Self::open(EditorOrigin::Reply, None, fields) }
+    pub(crate) fn forward(fields: DraftFields) -> Self { Self::open(EditorOrigin::Forward, None, fields) }
     pub fn resume(key: DraftKey, fields: DraftFields) -> Self {
         Self::open(EditorOrigin::EditDraft, Some(key), fields)
     }
@@ -57,9 +58,10 @@ impl DraftSession {
     }
 
     pub(crate) fn title(&self) -> crate::catalog::StockLabel {
-        use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
+        use crate::catalog::StockLabel::{ComposeTitle, ForwardTitle, ReplyTitle};
         match composer::stui_mail_composer_project(4, self.origin as u32) {
             1 => ReplyTitle,
+            3 => ForwardTitle,
             _ => ComposeTitle,
         }
     }

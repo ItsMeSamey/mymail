@@ -295,17 +295,17 @@ impl Store {
         self.read_selected(folder, id, check, None, |part, _| render(part))
     }
 
-    pub(crate) fn read_body_with_recipients<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
+    pub(crate) fn read_body_with_metadata<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
         mut render: impl FnMut(ReaderPart) -> Result<T>,
-    ) -> Result<(T, Option<crate::reader_envelope::CompactRecipients>)> {
-        let mut recipients = None;
-        let doc = self.read_selected(folder, id, check, Some(&mut recipients), |part, _| render(part))?;
-        Ok((doc, recipients))
+    ) -> Result<(T, super::SelectedMetadata)> {
+        let mut metadata = super::SelectedMetadata::default();
+        let doc = self.read_selected(folder, id, check, Some(&mut metadata), |part, _| render(part))?;
+        Ok((doc, metadata))
     }
 
     fn read_selected<T>(
         &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
-        mut recipients: Option<&mut Option<crate::reader_envelope::CompactRecipients>>,
+        mut metadata: Option<&mut super::SelectedMetadata>,
         mut render: impl FnMut(ReaderPart, Option<(i64, &Node, &[Node])>) -> Result<T>
     ) -> Result<T> {
         check()?;
@@ -320,7 +320,7 @@ impl Store {
             // Only a visible, selected IMAP local ID can request its own
             // original, under this same active snapshot. No synthetic tree/CID.
             if number(&root, 0) != id { return Err(UNAVAILABLE.into()); }
-            return self.read_unprojected_imap(folder, id, check, recipients, |part| render(part, None));
+            return self.read_unprojected_imap(folder, id, check, metadata.map(|m| &mut m.recipients), |part| render(part, None));
         }
         let root_id = number(&root, 1);
         let mut q = self.prepare(c"SELECT id,parent,CASE typeof(seq) WHEN 'integer' THEN seq ELSE -1 END,
@@ -344,12 +344,12 @@ impl Store {
             let header = q.bytes(6)?;
             let oversized = number(&q,10); // bit 1: header, bit 0: Content-ID
             if !self.is_mirror() && number(&q, 0) == root_id {
-                if let Some(slot) = recipients.as_deref_mut() {
+                if let Some(slot) = metadata.as_deref_mut() {
                     // Prefer the original header already in the selected body tree.
                     if header_type != 5 || oversized & 2 != 0 {
                         read_root_header = true;
                         if header_type == 4 && self.has_physical_reader_headers().unwrap_or(false) {
-                            *slot = crate::reader_envelope::CompactRecipients::from_header(
+                            slot.recipients = crate::reader_envelope::CompactRecipients::from_header(
                                 crate::sync::HeaderBlock::StoredFields(header));
                         }
                     }
@@ -394,6 +394,12 @@ impl Store {
                 }
             };
             let Some(bytes) = bytes else { continue };
+            if !self.is_mirror() && tree.len() == 1 && node.id == root_id && node.parent == -1 &&
+                *kind == ReaderKind::Plain && *location == 1 && !node.cid_conflict {
+                if let Some(slot) = metadata.as_deref_mut() {
+                    slot.forward = self.selected_forward(folder, id, root_id, charset, encoding, &bytes);
+                }
+            }
             match render(ReaderPart {
                 kind: *kind,
                 require_readable,
@@ -403,8 +409,8 @@ impl Store {
             }, Some((root_id, node, &tree))) {
                 Ok(value) => {
                     if !read_root_header {
-                        if let Some(slot) = recipients {
-                            *slot = self.selected_recipients(folder, id);
+                        if let Some(slot) = metadata.as_deref_mut() {
+                            slot.recipients = self.selected_recipients(folder, id);
                         }
                     }
                     return Ok(value);

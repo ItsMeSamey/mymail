@@ -29,13 +29,28 @@ impl<'a> SenderOffer<'a> {
 /// Match Android's quoteAtoms/quoteString; it doesn't escape interior quotes.
 fn name_and_address(name: &str, address: String) -> String {
     if name.trim().is_empty() { return address; }
+    let mut text = String::new();
+    append_name_and_address(&mut text, name, &address);
+    text
+}
+
+fn append_name_and_address(out: &mut String, name: &str, address: &str) {
+    if name.trim().is_empty() { out.push_str(address); return; }
     let atom = name.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace()
         || "!#$%&'*+-/=?^_`{|}~".contains(c));
     let quoted = name.len() >= 2 && name.starts_with('"') && name.ends_with('"');
-    if atom || quoted { format!("{name} <{address}>") } else { format!("\"{name}\" <{address}>") }
+    if !atom && !quoted { out.push('"'); }
+    out.push_str(name);
+    if !atom && !quoted { out.push('"'); }
+    out.push_str(" <");
+    out.push_str(address);
+    out.push('>');
 }
 
 impl Participant {
+    pub(crate) fn append_quote_address(&self, out: &mut String) {
+        append_name_and_address(out, &self.name, &self.address);
+    }
     pub(crate) fn quote_address(self) -> String { name_and_address(&self.name, self.address) }
 }
 

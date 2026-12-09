@@ -122,7 +122,7 @@ Replacement.' AS BLOB),1,0);
                decoded=CAST('Next projection' AS BLOB) WHERE id=12;
             INSERT INTO imap_body_repair VALUES(1,0,11)");
         let s = Store::open(&f.path()).unwrap();
-        let selected = |id| s.read_body_with_recipients(1, id, || Ok(()), crate::reader::project);
+        let selected = |id| s.read_body_with_metadata(1, id, || Ok(()), crate::reader::project).map(|(doc, meta)| (doc, meta.recipients));
         let original = ["a@example.invalid", "b@example.invalid", "a@example.invalid"];
         let before = std::fs::read(f.path()).unwrap();
         let (body, people) = selected(11).unwrap();

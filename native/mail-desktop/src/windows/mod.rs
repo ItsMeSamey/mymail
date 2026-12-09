@@ -223,6 +223,14 @@ unsafe extern "system" {
     fn ImmReleaseContext(hwnd: Hwnd, context: isize) -> i32;
 }
 
+unsafe fn ime_open(hwnd: Hwnd) -> bool {
+    let context = ImmGetContext(hwnd);
+    if context == 0 { return false; }
+    let open = ImmGetOpenStatus(context) != 0;
+    ImmReleaseContext(hwnd, context);
+    open
+}
+
 enum FeedKey { CheckMail, Sort(crate::reader_navigation::SortShortcut) }
 
 unsafe fn dispatch_feed_key(slot: &Slot, msg: &Msg) -> bool {
@@ -239,12 +247,7 @@ unsafe fn dispatch_feed_key(slot: &Slot, msg: &Msg) -> bool {
     let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.feed_key_target(msg.hwnd,key));
     let Some((root,menu,pos)) = target else { return false };
     // An open input method owns its input, including commits that arrive as WM_CHAR.
-    let context = ImmGetContext(msg.hwnd);
-    if context != 0 {
-        let open = ImmGetOpenStatus(context) != 0;
-        ImmReleaseContext(msg.hwnd, context);
-        if open { return false; }
-    }
+    if ime_open(msg.hwnd) { return false; }
     // Consume repeats on an offered command without starting another operation.
     if msg.l_param & (1 << 30) == 0 {
         SendMessageW(root,0x126,pos,menu);
@@ -273,12 +276,16 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
             ReaderShortcut::Compose | ReaderShortcut::Sort(_) => return false, // sorting belongs exclusively to the feed
             _ if !view.reader_key_owner(msg.hwnd, msg.message == WM_KEYDOWN) => return false,
             ReaderShortcut::Move(step) => return view.adjacent(step),
-            ReaderShortcut::Reply if msg.l_param & (1 << 30) == 0 =>
-                view.reply_shortcut_target().map(|(root, button)| (root, view::REPLY, button)),
-            ReaderShortcut::Reply => return false,
+            ReaderShortcut::Reply | ReaderShortcut::Forward if msg.l_param & (1 << 30) == 0 => {
+                let id = if matches!(shortcut, ReaderShortcut::Reply) { view::REPLY } else { view::FORWARD };
+                view.reader_action_target(id)
+            }
+            ReaderShortcut::Reply | ReaderShortcut::Forward => return false,
         }
     };
     let Some((root, command, control)) = target else { return false };
+    if command == view::FORWARD && (slot.picking_source.get() || msg.l_param & (1 << 29) != 0
+        || GetActiveWindow() != root || ime_open(msg.hwnd)) { return false; }
     // Opening a modal dialog can reenter the window procedure.
     let notify = usize::from(command == view::NEW_DRAFT) << 16; // fresh keyboard command, not a menu notification
     SendMessageW(root, WM_COMMAND, usize::from(command) | notify, control);

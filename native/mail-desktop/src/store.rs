@@ -38,6 +38,10 @@ mod page_tests;
 mod status_tests;
 #[path = "store_reply.rs"]
 mod store_reply;
+pub(crate) use store_reply::QuoteHeaders;
+#[path = "store_forward.rs"]
+mod store_forward;
+pub(crate) use store_forward::{ForwardSource, SelectedMetadata};
 #[path = "row_meta.rs"]
 mod row_meta;
 pub(crate) use row_meta::{show_name, InboxAppearance, InboxPresentation, PreviewLines, RowStatus};
@@ -687,6 +691,8 @@ impl Store {
         if !q.next()? { return Err("Unable to verify the mail database revision.".into()); }
         Ok(unsafe { sqlite3_column_int64(q.raw, 0) })
     }
+
+    pub(crate) fn published_page_version(&self) -> i64 { self.3.get() }
 
     pub(crate) fn check_page_version(&self) -> Result<()> {
         if self.3.get() != self.data_version()? { return Err("The mailbox changed. Refresh the message list.".into()); }

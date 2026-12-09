@@ -4,6 +4,8 @@ use crate::{draft::{self, DraftFields, DraftSession}, reader_load::ReadRequest, 
 use mail_backend::{compose_quote::{prefix_quote, LineRules}, draft::ReplyTarget};
 
 mod header;
+mod forward;
+pub(crate) use forward::ForwardState;
 
 /// This account preference changes draft text, never the delivery destination.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]

@@ -1,0 +1,213 @@
+//! Forward from the same published reader as the native action, using complete local messages.
+use crate::{
+    App, catalog::StockLabel, reader_load::{ReadRequest, ReadResult, ReaderLoader},
+    reader_navigation::ReaderVisit, store::PageRequest, tests::Fixture,
+};
+use std::{fs, sync::mpsc, time::Duration};
+
+const MESSAGE: i64 = 10;
+const BODY: &str = "Keep this line.\n-- \nSignature.";
+
+fn complete_message() -> Fixture {
+    let fixture = Fixture::new();
+    fixture.populate();
+    fixture.exec(c"ALTER TABLE messages ADD COLUMN flags TEXT;
+        ALTER TABLE messages ADD COLUMN attachment_count INTEGER;
+        ALTER TABLE messages ADD COLUMN mime_type TEXT;
+        ALTER TABLE messages ADD COLUMN message_id TEXT;
+        ALTER TABLE message_parts ADD COLUMN decoded_body_size INTEGER;
+        UPDATE messages SET flags='X_DOWNLOADED_FULL', attachment_count=0, mime_type='text/plain', date=0,
+            message_id='<original@example.invalid>' WHERE id=10;
+        UPDATE message_parts SET data=CAST('Keep this line.'||char(10)||'-- '||char(10)||'Signature.' AS BLOB),
+            header=CAST('From: Writer <writer@example.invalid>'||char(13,10)||
+                'Reply-To: first@example.invalid'||char(13,10)||
+                'Reply-To: second@example.invalid'||char(13,10)||
+                'Date: Thu, 1 Jan 1970 00:00:00 +0000'||char(13,10)||
+                'To: Old recipient <old@example.invalid>'||char(13,10)||
+                'Cc: copied@example.invalid'||char(13,10)||
+                'Bcc: private@example.invalid'||char(13,10)||
+                'Subject: Fixture subject'||char(13,10)||
+                'Message-ID: <original@example.invalid>'||char(13,10)||
+                'In-Reply-To: <parent@example.invalid>'||char(13,10)||
+                'References: <ancestor@example.invalid> <parent@example.invalid>'||char(13,10)||
+                'Content-Type: text/plain; charset=UTF-8'||char(13,10) AS BLOB) WHERE id=20;
+        UPDATE message_parts SET decoded_body_size=length(data) WHERE id=20");
+    fixture
+}
+
+fn read(app: &App, request: ReadRequest) -> ReadResult {
+    let (notify, ready) = mpsc::channel();
+    let mut loader = ReaderLoader::new(app.profile.clone(), move || { let _ = notify.send(()); });
+    loader.request(request).unwrap();
+    ready.recv_timeout(Duration::from_secs(8)).expect("reader delivery");
+    let result = loader.take().expect("published reader result");
+    assert_eq!(result.request, request);
+    result
+}
+
+fn publish_selected(app: &mut App) -> ReaderVisit {
+    let request = app.begin_reader(MESSAGE).unwrap();
+    assert!(app.drawn_forward_visit().is_none());
+    let result = read(app, request);
+    assert!(app.finish_reader(result));
+    app.drawn_forward_visit().expect("eligible selected message")
+}
+
+fn format_date(millis: i64) -> Option<String> {
+    assert_eq!(millis, 0);
+    Some("fixture date".into())
+}
+
+#[test]
+fn forward_opens_an_unsaved_editor_with_only_the_original_message_id() {
+    let fixture = complete_message();
+    let profile = fixture.path();
+    let before = fs::read(&profile).unwrap();
+    let mut app = App::open(&profile);
+    let visit = publish_selected(&mut app);
+    // Two Reply-To fields cannot authorize Reply. Forward needs no reply route.
+    assert!(app.drawn_reply().is_none());
+    assert_eq!(app.body_text(), BODY);
+    let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+    assert!(matches!(draft.title(), StockLabel::ForwardTitle));
+    assert!(draft.key().is_none() && !draft.is_dirty() && !draft.was_autosaved());
+    let fields = draft.fields();
+    assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty());
+    assert_eq!(fields.subject, "Fwd: Fixture subject");
+    assert_eq!(fields.body, concat!(
+        "\n-------- Original Message --------\n",
+        "From: Writer <writer@example.invalid>\n",
+        "Sent: fixture date\n",
+        "To: Old recipient <old@example.invalid>\n",
+        "Cc: copied@example.invalid\n",
+        "Subject: Fixture subject\n\n",
+        "Keep this line.\n-- \nSignature.",
+    ));
+    let thread = fields.in_reply_to.as_ref().unwrap();
+    assert_eq!(thread.message_id(), "<original@example.invalid>");
+    assert_eq!(thread.references().as_deref(), Some("<original@example.invalid>"));
+    drop(draft);
+    assert_eq!(fs::read(profile).unwrap(), before);
+}
+
+#[test]
+fn identical_keys_in_different_physical_files_cannot_share_forward_authority() {
+    let first = complete_message();
+    let second = complete_message();
+    let mut a = App::open(&first.path());
+    let mut b = App::open(&second.path());
+    let a_visit = publish_selected(&mut a);
+    let b_visit = publish_selected(&mut b);
+    assert_eq!(a_visit.key, b_visit.key);
+    assert_ne!(a_visit, b_visit);
+    assert!(a.forward_draft(&b_visit, &[], format_date).is_none());
+    assert!(b.forward_draft(&a_visit, &[], format_date).is_none());
+    assert!(a.forward_draft(&a_visit, &[], format_date).is_some());
+    assert!(b.forward_draft(&b_visit, &[], format_date).is_some());
+
+    let a_req = a.begin_reader(MESSAGE).unwrap();
+    let b_req = b.begin_reader(MESSAGE).unwrap();
+    assert_eq!(a_req, b_req);
+    let foreign = read(&b, b_req);
+    assert_eq!(foreign.scene.as_ref().unwrap().text, BODY);
+    assert!(foreign.forward.is_some());
+    a.finish_reader(foreign);
+    assert!(a.drawn_forward_visit().is_none());
+}
+
+#[test]
+fn reload_and_source_edits_retire_forward_for_the_same_selected_row() {
+    let fixture = complete_message();
+    let mut app = App::open(&fixture.path());
+    let original = publish_selected(&mut app);
+    let delayed = read(&app, original.key);
+    assert!(delayed.forward.is_some());
+
+    app.reload();
+    assert_eq!(app.message_id, Some(MESSAGE));
+    assert!(app.drawn_forward_visit().is_none());
+    assert!(app.forward_draft(&original, &[], format_date).is_none());
+    assert!(!app.finish_reader(delayed));
+    let reloaded = publish_selected(&mut app);
+    assert_ne!(original, reloaded);
+    assert!(app.forward_draft(&reloaded, &[], format_date).is_some());
+
+    fixture.exec(c"UPDATE messages SET message_id=NULL WHERE id=10;
+        UPDATE message_parts SET data=CAST('Updated source.' AS BLOB),
+            decoded_body_size=length('Updated source.'),
+            header=CAST(replace(CAST(header AS TEXT),
+                'Message-ID: <original@example.invalid>'||char(13,10), '') AS BLOB) WHERE id=20");
+    assert!(app.forward_draft(&reloaded, &[], format_date).is_none());
+    app.reload();
+    assert_eq!(app.message_id, Some(MESSAGE));
+    let updated = publish_selected(&mut app);
+    let draft = app.forward_draft(&updated, &[], format_date).unwrap();
+    assert!(draft.fields().body.ends_with("\n\nUpdated source."));
+    assert!(draft.fields().in_reply_to.is_none()); // Ancestors are still present in the source.
+}
+
+#[test]
+fn same_key_and_current_feed_revision_cannot_authorize_an_older_forward() {
+    let fixture = complete_message();
+    let mut app = App::open(&fixture.path());
+    let visit = publish_selected(&mut app);
+    assert!(app.forward_draft(&visit, &[], format_date).is_some());
+
+    fixture.exec(c"UPDATE message_parts SET data=CAST('New snapshot.' AS BLOB),
+        decoded_body_size=length('New snapshot.') WHERE id=20");
+    let store = app.store.as_ref().unwrap();
+    assert!(store.check_page_version().is_err());
+    // Navigation normally changes the reader key. Use the real Store page
+    // publication here to exercise a new revision with the same mounted reader.
+    let page = store.ordered_page(visit.key.folder, PageRequest::Newest, app.inbox_sort()).unwrap();
+    assert!(store.check_page_version().is_ok());
+    app.messages = page.rows;
+    assert_eq!(app.reader_header_key(), Some(visit.key));
+    assert_eq!(app.body_text(), BODY);
+    assert!(app.forward_draft(&visit, &[], format_date).is_none());
+
+    let fresh = publish_selected(&mut app);
+    let draft = app.forward_draft(&fresh, &[], format_date).unwrap();
+    assert!(draft.fields().body.ends_with("\n\nNew snapshot."));
+}
+
+#[test]
+fn forward_requires_a_formatted_source_date_and_rechecks_after_the_formatter() {
+    let fixture = complete_message();
+    let mut app = App::open(&fixture.path());
+    let visit = publish_selected(&mut app);
+    assert!(app.forward_draft(&visit, &[], |_| None).is_none());
+    assert!(app.forward_draft(&visit, &[], format_date).is_some());
+
+    let draft = app.forward_draft(&visit, &[], |millis| {
+        fixture.exec(c"UPDATE messages SET attachment_count=1 WHERE id=10");
+        format_date(millis)
+    });
+    // The edit invalidated the real Store revision, proving the formatter ran.
+    assert!(app.store.as_ref().unwrap().check_page_version().is_err());
+    assert!(draft.is_none());
+}
+
+#[test]
+fn physical_empty_subject_and_stock_line_endings_survive_forward() {
+    let fixture = complete_message();
+    fixture.exec(c"UPDATE messages SET subject=NULL WHERE id=10;
+        UPDATE message_parts SET data=CAST('Hi'||char(13,10)||'-- '||char(13,10)||'signature'||char(13,10) AS BLOB);
+        UPDATE message_parts SET decoded_body_size=length(data)");
+    let mut app = App::open(&fixture.path());
+    let visit = publish_selected(&mut app);
+    let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+    assert_eq!(draft.fields().subject, "Fwd: ");
+    assert!(draft.fields().body.ends_with("Subject: \n\nHi\n-- \nsignature\n"));
+
+    fixture.exec(c"UPDATE message_parts SET data=CAST('x'||char(13)||'y' AS BLOB), decoded_body_size=3");
+    app.reload();
+    app.select_message(MESSAGE);
+    assert_eq!(app.body_text(), "x\ny");
+    assert!(app.drawn_forward_visit().is_none());
+    fixture.exec(c"UPDATE message_parts SET data=CAST('x'||char(13) AS BLOB), decoded_body_size=2");
+    app.reload();
+    app.select_message(MESSAGE);
+    assert_eq!(app.body_text(), "x\n");
+    assert!(app.drawn_forward_visit().is_none());
+}

@@ -4265,8 +4265,117 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert!(view.sender_copy(&old_menu, SenderCopy::Address).is_none());
     }
     // Use the same isolated LOCALAPPDATA for the real native editor.
-    unsafe { queued_reply_stays_with_the_button_that_advertised_it(); }
+    unsafe {
+        queued_reply_stays_with_the_button_that_advertised_it();
+        forward_button_and_shortcut_open_only_the_current_plain_source();
+    }
     println!("{PROOF}");
+}
+
+// Reuse the existing HWND fixture's isolated draft store and modal observer.
+unsafe fn forward_button_and_shortcut_open_only_the_current_plain_source() {
+    use crate::catalog::StockLabel;
+    use super::view::FORWARD;
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD flags TEXT DEFAULT 'X_DOWNLOADED_FULL';
+        ALTER TABLE messages ADD attachment_count INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD mime_type TEXT DEFAULT 'text/plain';
+        ALTER TABLE messages ADD message_id TEXT;
+        ALTER TABLE message_parts ADD decoded_body_size INTEGER;
+        UPDATE messages SET message_id='<own-a@fixture.invalid>' WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||
+            'To: Old <old@example.invalid>'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
+            'References: <ancestor@fixture.invalid>'||char(13,10) AS BLOB),decoded_body_size=length(data);
+        INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data,seq,header,decoded_body_size)
+            SELECT 21,21,parent,mime_type,encoding,charset,data_location,CAST('Second body.'||char(10)||'-- '||char(10)||'Signed.' AS BLOB),
+                seq,header,NULL FROM message_parts WHERE id=20;
+        UPDATE message_parts SET decoded_body_size=length(data) WHERE id=21;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id,message_id)
+            VALUES(12,1,'Fixture subject',0,0,1699999980,21,'<own-b@fixture.invalid>');");
+    let w = Window::new(App::open(&f.path()));
+    w.show_offscreen();
+    let width = (2200 * GetDpiForWindow(w.hwnd).max(96) / 96) as i32;
+    SetWindowPos(w.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE);
+    let feed = w.item(FEED);
+    let reader = w.item(READER);
+    let id = i32::from(FORWARD);
+    let select = |index| {
+        SendMessageW(feed, LB_SETCURSEL, index, 0);
+        SendMessageW(w.hwnd, WM_COMMAND, FEED as usize | (usize::from(LBN_SELCHANGE) << 16), feed);
+    };
+    let key = |target, repeat| super::dispatch_reader_key(&w.slot, &Msg { hwnd: target,
+        message: 0x0102, w_param: usize::from(b'f'), l_param: if repeat {1<<30} else {1}, ..Default::default() });
+    select(0);
+    assert!(!w.visible(id));
+    w.await_body("Fixture body.");
+    let a = w.item(id);
+    assert!(w.visible(id));
+    assert_ne!(GetWindowLongPtrW(a, -16) as u32 & WS_TABSTOP, 0);
+    assert_eq!(w.text(id), super::locale::Catalogs::current().forward);
+    OBSERVE_REPLY.set(w.hwnd);
+    SendMessageW(a, 0x00f5, 0, 0); // real native push button: opens the normal draft dialog
+    let first_fields = REPLY_FIELDS.take().unwrap();
+    assert!(first_fields[4].as_deref().unwrap().ends_with("Fixture body."));
+    let drafts = crate::draft::Drafts::open(&f.path()).unwrap();
+    let first = drafts.list().unwrap();
+    assert_eq!(first.len(), 1);
+    assert_ne!(PostMessageW(w.hwnd, WM_COMMAND, usize::from(FORWARD), a), 0);
+    select(1);
+    assert!(!w.visible(id));
+    w.await_body("Second body.");
+    let b = w.item(id);
+    assert!(w.visible(id) && b != a);
+    let mut retired = Msg::default();
+    assert_ne!(PeekMessageW(&mut retired, w.hwnd, WM_COMMAND, WM_COMMAND, 1), 0);
+    assert_eq!((retired.w_param, retired.l_param), (usize::from(FORWARD), a));
+    OBSERVE_REPLY.set(w.hwnd);
+    DispatchMessageW(&retired);
+    assert_eq!(OBSERVE_REPLY.replace(0), w.hwnd);
+    assert!(REPLY_FIELDS.take().is_none());
+    SetFocus(feed);
+    assert!(!key(feed,false)); // Browsing a row is not a reader shortcut.
+    SetFocus(reader);
+    assert!(!key(reader,true));
+    OBSERVE_REPLY.set(w.hwnd);
+    if super::ime_open(reader) {
+        assert!(!key(reader,false)); // an active input method owns its committed text
+        SendMessageW(b, 0x00f5, 0, 0);
+    } else {
+        assert!(key(reader,false));
+    }
+    let [to,cc,bcc,subject,body] = REPLY_FIELDS.take().unwrap().map(Option::unwrap);
+    assert!(to.is_empty() && cc.is_empty() && bcc.is_empty());
+    assert_eq!(subject, "Fwd: Fixture subject");
+    assert!(body.starts_with("\r\n") && body.contains("old@example.invalid") && !body.contains("blind@example.invalid"));
+    assert!(body.ends_with("Second body.\r\n-- \r\nSigned."));
+    let ids = super::locale::preferred_ids();
+    let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+    let (title, retitled, focus) = EDITOR_TITLE.take().unwrap();
+    assert_eq!(title.as_deref(), Some(StockLabel::ForwardTitle.label(&ids)));
+    assert_eq!(retitled, title); assert!(focus);
+    let saved = drafts.list().unwrap();
+    assert_eq!(saved.len(), 2);
+    let second = saved.iter().find(|r| r.key.id != first[0].key.id).unwrap();
+    let reopened = drafts.resume(second.key.id).unwrap();
+    let thread = reopened.fields().in_reply_to.as_ref().unwrap();
+    assert_eq!(thread.message_id(), "<own-b@fixture.invalid>");
+    assert_eq!(thread.references().as_deref(), Some("<own-b@fixture.invalid>"));
+
+    // The first page and HWND still look unchanged, but the backing source no
+    // longer qualifies. A native click must not create or seed another editor.
+    f.exec(c"UPDATE messages SET attachment_count=1 WHERE id=12;");
+    OBSERVE_REPLY.set(w.hwnd);
+    SendMessageW(b, 0x00f5, 0, 0); // BM_CLICK
+    assert_eq!(OBSERVE_REPLY.replace(0), w.hwnd);
+    assert!(!w.visible(id) && w.visible(NOTICE));
+    assert_eq!(w.text(NOTICE), StockLabel::SourceUnavailable.label(&ids));
+    assert_eq!(drafts.list().unwrap().len(), 2);
+    SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0); // foreground re-read of this physical fixture
+    w.await_reader(|| w.text(READER).contains("Second body.") && !w.visible(id));
+    select(0);
+    w.await_body("Fixture body.");
+    assert!(w.visible(id) && w.item(id) != b);
 }
 
 unsafe fn queued_reply_stays_with_the_button_that_advertised_it() {

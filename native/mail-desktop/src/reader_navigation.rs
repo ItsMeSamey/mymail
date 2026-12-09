@@ -21,7 +21,7 @@ pub(crate) enum Step { Previous, Next }
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum SortShortcut { Cycle, Reverse }
 
-pub(crate) enum ReaderShortcut { Move(Step), Reply, Compose, Sort(SortShortcut) }
+pub(crate) enum ReaderShortcut { Move(Step), Reply, Forward, Compose, Sort(SortShortcut) }
 
 impl ReaderShortcut {
     pub(crate) fn letter(value: u32) -> Option<Self> {
@@ -29,6 +29,7 @@ impl ReaderShortcut {
             'j' | 'p' => Some(Self::Move(Step::Previous)),
             'n' | 'k' => Some(Self::Move(Step::Next)),
             'r' => Some(Self::Reply),
+            'f' => Some(Self::Forward),
             'c' => Some(Self::Compose),
             'o' => Some(Self::Sort(SortShortcut::Cycle)),
             'i' => Some(Self::Sort(SortShortcut::Reverse)),
@@ -80,6 +81,7 @@ impl App {
         self.reader_identity = Default::default();
         self.reader = Default::default();
         self.reply = None;
+        self.forward = crate::reply::ForwardState::Unavailable;
         self.compact_recipients = None;
         if self.reader_owns_status {
             self.status.clear();
@@ -180,7 +182,7 @@ mod tests {
         fixture.populate();
         let mut app = App::open(&fixture.path());
         let rows = app.messages.as_ptr();
-        let error = |request| ReadResult { source: None, request, scene: Err("Read failed".into()), recipients: None, reply: None };
+        let error = |request| ReadResult { source: None, request, scene: Err("Read failed".into()), forward: None, recipients: None, reply: None };
         let first = app.begin_reader(10).unwrap();
         assert!(app.finish_reader(error(first)));
         app.dismiss_reader();
@@ -219,7 +221,7 @@ mod tests {
         f.exec(c"DELETE FROM messages WHERE id=12;
             INSERT INTO messages VALUES(12,1,'replacement',0,0,1000,20,NULL);");
         assert!(app.finish_reader(crate::reader_load::ReadResult { source: app.source_file.clone(),
-            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), recipients: None, reply: None,
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), forward: None, recipients: None, reply: None,
         }));
         assert!(app.body_text().is_empty());
         assert!(app.status.text(&[]).contains("Refresh"));
@@ -275,7 +277,7 @@ mod tests {
         assert_eq!((next.id, next.generation), (503, first.generation + 1));
         assert!(app.body_text().is_empty());
         assert!(!app.finish_reader(crate::reader_load::ReadResult { source: None,
-            request: first, scene: Err("retired read".into()), recipients: None, reply: None,
+            request: first, scene: Err("retired read".into()), forward: None, recipients: None, reply: None,
         }));
         assert_eq!(app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap().id, 504);
         assert_eq!(app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap().id, 503);
@@ -301,7 +303,7 @@ mod tests {
         let request = app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap();
         f.exec(c"UPDATE messages SET subject='edited while loading' WHERE id=3;");
         assert!(app.finish_reader(crate::reader_load::ReadResult { source: app.source_file.clone(),
-            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), recipients: None, reply: None,
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), forward: None, recipients: None, reply: None,
         }));
         assert!(app.body_text().is_empty());
         assert!(app.status.text(&[]).contains("Refresh"));

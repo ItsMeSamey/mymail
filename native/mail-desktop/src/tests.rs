@@ -105,7 +105,7 @@ fn reopening_the_current_folder_commits_newest_only_after_a_successful_read() {
     app.turn_page(true);
     app.select_message(10);
     let active = app.reader_header_key().unwrap();
-    assert!(!app.finish_reader(crate::reader_load::ReadResult { source: None, request: old, scene: Err("late".into()), recipients: None, reply: None }));
+    assert!(!app.finish_reader(crate::reader_load::ReadResult { source: None, request: old, scene: Err("late".into()), forward: None, recipients: None, reply: None }));
     fixture.exec(c"DROP TABLE messages");
     assert!(!app.select_folder(1));
     assert_eq!(app.reader_header_key(), Some(active));

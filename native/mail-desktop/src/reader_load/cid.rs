@@ -32,12 +32,12 @@ impl ReaderLoader {
 pub(super) fn run(shared: &Shared, path: &Path) {
     shared.drive(&mut None, Opened::witness, |slot, key| {
         Opened::read_current(slot, path, |store| {
-            let (doc, plan, recipients) = store.read_scene_with_cids_while(key.folder, key.id, || shared.check_active())?;
+            let (doc, plan, metadata) = store.read_scene_with_cids_while(key.folder, key.id, || shared.check_active())?;
             let reply = shared.hint_if_active(|| {
                 store.direct_reply(key.folder, key.id, false).ok().flatten()
                     .map(|pair| crate::reply::Offer::new(key, pair))
             });
-            Ok((doc, reply, recipients, plan))
+            Ok((doc, reply, metadata, plan))
         })
     }, |slot, key, plan| {
         let Some(opened) = slot.as_ref() else { return };
@@ -80,7 +80,7 @@ mod tests {
         let shared = Arc::clone(&loader.shared);
         let (opened, opens) = mpsc::channel();
         loader.worker = Some(std::thread::spawn(move || shared.drive(&mut (), |_| None, |_, key| {
-            Ok((ReaderDocument::from_plain("body"), None, None, (key.generation != 5).then_some(key)))
+            Ok((ReaderDocument::from_plain("body"), None, Default::default(), (key.generation != 5).then_some(key)))
         }, |_, key, plan| {
             assert_eq!(plan, key);
             opened.send(key).unwrap();

@@ -139,7 +139,8 @@ pub(crate) unsafe fn draw_item(l: isize,
                               theme: &Theme, surfaces: &Surfaces, rtl: bool) -> bool {
     let Some(item) = (l as *const DrawItem).as_ref() else { return false; };
     let compose = item.id == u32::from(crate::windows::view::NEW_DRAFT);
-    let icon = compose || item.id == u32::from(crate::windows::view::REPLY);
+    let forward = item.id == u32::from(crate::windows::view::FORWARD);
+    let icon = compose || forward || item.id == u32::from(crate::windows::view::REPLY);
     if item.kind != 4 || (!icon && item.id != u32::from(crate::windows::view::SENDER)) {
         return false;
     }
@@ -166,6 +167,8 @@ pub(crate) unsafe fn draw_item(l: isize,
         if old != 0 && old != -1 {
             let (path, mirror) = if compose {
                 (crate::row_status_icon::COMPOSE, false)
+            } else if forward {
+                (crate::row_status_icon::FORWARD, rtl)
             } else {
                 (crate::row_status_icon::REPLY, rtl)
             };

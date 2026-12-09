@@ -177,31 +177,54 @@ impl Store {
         } else {
             // LocalMessage uses the first stored From and the original packed To/Cc lists.
             // Stripped exports may only have complete original MIME headers available.
-            let mut shape=self.prepare(c"SELECT max(name='sender_list' COLLATE NOCASE),max(name='to_list' COLLATE NOCASE),
-                max(name='cc_list' COLLATE NOCASE) FROM pragma_table_info('messages','main')", &[])?;
-            if !shape.next()? { return Ok(None); }
-            let mut sql = String::from("SELECT ");
-            for (i, col) in ["sender_list","to_list","cc_list"].iter().enumerate() {
-                if i != 0 { sql.push(','); }
-                if unsafe { super::sqlite3_column_int64(shape.raw,i as i32) } == 1 {
-                    use std::fmt::Write;
-                    write!(sql, "CASE WHEN {col} IS NULL THEN '' WHEN typeof({col})='text'
-                        AND length(CAST({col} AS BLOB))<={} THEN {col} ELSE x'ff' END", super::store_headers::MAX_FIELD).unwrap();
-                } else { sql.push_str("NULL"); }
-            }
-            sql.push_str(" FROM main.messages WHERE folder_id=?1 AND id=?2");
-            let sql = std::ffi::CString::new(sql).expect("static column names");
-            let mut packed=self.prepare(&sql,&[folder,id])?;
-            if !packed.next()? { return Ok(None); }
-            for (i,group) in groups.iter_mut().enumerate() {
-                if unsafe { super::sqlite3_column_type(packed.raw,i as i32) } != 5 {
-                    *group=quote_packed(packed.bytes(i as i32)?,i==0).unwrap_or_default();
+            let Some(packed) = self.packed_quote_groups(folder,id)? else { return Ok(None); };
+            for (group, source) in groups.iter_mut().zip(packed) {
+                match source {
+                    PackedGroup::Missing => (),
+                    PackedGroup::Invalid => group.clear(),
+                    PackedGroup::Addresses(people) => *group = people,
                 }
             }
             (unsafe { super::sqlite3_column_type(row.raw,1) } == 1).then(||unsafe { super::sqlite3_column_int64(row.raw,1) })
         };
         Ok(Some(QuoteHeaders {from_to_cc:groups,sent_ms,subject}))
     }
+
+    /// Distinguish an absent column from a present empty or unusable field.
+    pub(super) fn packed_quote_groups(&self, folder: i64, id: i64) -> Result<Option<[PackedGroup; 3]>> {
+        let mut shape=self.prepare(c"SELECT max(name='sender_list' COLLATE NOCASE),max(name='to_list' COLLATE NOCASE),
+            max(name='cc_list' COLLATE NOCASE) FROM pragma_table_info('messages','main')", &[])?;
+        if !shape.next()? { return Ok(None); }
+        let mut sql = String::from("SELECT ");
+        for (i, col) in ["sender_list","to_list","cc_list"].iter().enumerate() {
+            if i != 0 { sql.push(','); }
+            if unsafe { super::sqlite3_column_int64(shape.raw,i as i32) } == 1 {
+                use std::fmt::Write;
+                write!(sql, "CASE WHEN {col} IS NULL THEN '' WHEN typeof({col})='text'
+                    AND length(CAST({col} AS BLOB))<={} THEN {col} ELSE x'ff' END", super::store_headers::MAX_FIELD).unwrap();
+            } else { sql.push_str("NULL"); }
+        }
+        sql.push_str(" FROM main.messages WHERE folder_id=?1 AND id=?2");
+        let sql = std::ffi::CString::new(sql).expect("static column names");
+        let mut packed=self.prepare(&sql,&[folder,id])?;
+        if !packed.next()? { return Ok(None); }
+        let mut result = [PackedGroup::Missing, PackedGroup::Missing, PackedGroup::Missing];
+        for (i, group) in result.iter_mut().enumerate() {
+            if unsafe { super::sqlite3_column_type(packed.raw,i as i32) } != 5 {
+                *group = match quote_packed(packed.bytes(i as i32)?, i == 0) {
+                    Some(people) => PackedGroup::Addresses(people),
+                    None => PackedGroup::Invalid,
+                };
+            }
+        }
+        Ok(Some(result))
+    }
+}
+
+pub(super) enum PackedGroup {
+    Missing,
+    Invalid,
+    Addresses(Vec<crate::reader_envelope::Participant>),
 }
 
 fn quote_packed(data: &[u8], first_only: bool) -> Option<Vec<crate::reader_envelope::Participant>> {

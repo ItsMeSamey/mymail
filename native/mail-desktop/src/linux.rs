@@ -250,6 +250,7 @@ impl Window {
                 .finish_reader(crate::reader_load::ReadResult {
                     source: None,
                     recipients: None,
+                    forward: None,
                     reply: None,
                     request,
                     scene: Err(error),

@@ -26,6 +26,7 @@ pub(crate) enum StockLabel {
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
+    Forward, ForwardTitle, SourceUnavailable,
 }
 
 impl StockLabel {

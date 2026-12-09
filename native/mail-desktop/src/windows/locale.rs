@@ -65,6 +65,8 @@ pub(super) struct Catalogs {
     pub(super) sort_options: [SortOption; 7],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
+    pub(super) forward: &'static str,
+    pub(super) source_unavailable: &'static str,
 }
 
 /// Ordered catalog snapshot for a newly opened native surface. Rendering and
@@ -184,6 +186,8 @@ impl Catalogs {
                     directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
+            forward: crate::catalog::StockLabel::Forward.label(ids),
+            source_unavailable: crate::catalog::StockLabel::SourceUnavailable.label(ids),
         }
     }
 

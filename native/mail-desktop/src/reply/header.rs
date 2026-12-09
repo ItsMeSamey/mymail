@@ -1,16 +1,16 @@
 //! Plain-text HEADER quote for the selected local message.
 use crate::{catalog::StockLabel, reader_envelope::Participant, App};
 
-fn single_line(text: &str) -> bool {
+pub(super) fn single_line(text: &str) -> bool {
     !text.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}'))
 }
 
-fn addresses(group: Vec<Participant>) -> Option<String> {
+fn addresses(group: &[Participant]) -> Option<String> {
     let mut value=String::new();
     for person in group {
         if person.address.is_empty() || !single_line(&person.address) || !single_line(&person.name) { return None; }
         if !value.is_empty() { value.push_str(", "); }
-        value.push_str(&person.quote_address());
+        person.append_quote_address(&mut value);
     }
     (!value.is_empty()).then_some(value)
 }
@@ -22,23 +22,28 @@ pub(super) fn body(app: &App, offer: &super::Offer, text: &str, ids: &[&str],
     let store=app.store.as_ref()?;
     let fields=store.header_quote_fields(offer.key.folder,offer.key.id,envelope).ok()??;
     if fields.subject.as_deref().unwrap_or("") != offer.source.subject { return None; }
-    let [from,to,cc]=fields.from_to_cc.map(addresses);
+    let quote = format(&fields, text, ids, fields.sent_ms.and_then(date).as_deref());
+    (app.reader_header_key()==Some(offer.key) && app.reader_page_current()
+        && crate::draft::still_at(app.source_file.as_ref()?, &app.profile).ok()?).then_some(quote)
+}
+
+pub(super) fn format(fields: &crate::store::QuoteHeaders, text: &str, ids: &[&str], date: Option<&str>) -> String {
+    let [from,to,cc] = fields.from_to_cc.each_ref().map(|group| addresses(group));
     let mut quote=String::from("\n");
     quote.push_str(StockLabel::QuoteSeparator.label(ids));
     quote.push('\n');
-    for (label,value) in [(StockLabel::QuoteFrom,from),(StockLabel::QuoteDate,fields.sent_ms.and_then(date).filter(|s| !s.is_empty())),
-        (StockLabel::QuoteTo,to),(StockLabel::QuoteCc,cc),(StockLabel::QuoteSubject,fields.subject)] {
+    for (label,value) in [(StockLabel::QuoteFrom,from.as_deref()),(StockLabel::QuoteDate,date.filter(|s| !s.is_empty())),
+        (StockLabel::QuoteTo,to.as_deref()),(StockLabel::QuoteCc,cc.as_deref()),(StockLabel::QuoteSubject,fields.subject.as_deref())] {
         if let Some(value)=value.filter(|s|single_line(s)) {
             quote.push_str(label.label(ids));
             quote.push(' ');
-            quote.push_str(&value);
+            quote.push_str(value);
             quote.push('\n');
         }
     }
     quote.push('\n');
     quote.push_str(text);
-    (app.reader_header_key()==Some(offer.key) && app.reader_page_current()
-        && crate::draft::still_at(app.source_file.as_ref()?, &app.profile).ok()?).then_some(quote)
+    quote
 }
 
 #[cfg(test)]

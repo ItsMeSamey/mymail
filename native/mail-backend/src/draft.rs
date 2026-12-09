@@ -22,6 +22,17 @@ pub fn reply_subject(mut subject: String) -> String {
     subject
 }
 
+/// Unlike Reply, Forward never trims or removes a prefix from the original subject.
+pub fn forward_subject(original: Option<&str>) -> String {
+    let Some(subject) = original else { return String::new() };
+    if subject.get(..4).is_some_and(|s| s.eq_ignore_ascii_case("fwd:")) {
+        return String::from(subject);
+    }
+    let mut result = String::from("Fwd: ");
+    result.push_str(subject);
+    result
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Field { To, Cc, Bcc, Subject, Body, ReplyTo }
 
@@ -91,6 +102,16 @@ mod tests {
         assert!(draft.reply_to.is_empty());
         assert_eq!(draft.to, "to@example.invalid");
         assert_eq!(draft.in_reply_to.unwrap().message_id(), "<thread@id>");
+    }
+
+    #[test]
+    fn forward_keeps_an_anchored_prefix_and_preserves_the_original_subject() {
+        assert_eq!(forward_subject(None), "");
+        for (input, expected) in [
+            ("", "Fwd: "), ("fWd:  original ", "fWd:  original "), ("FW: x", "Fwd: FW: x"),
+            (" Fwd: x", "Fwd:  Fwd: x"), (" Re: x", "Fwd:  Re: x"), ("🔖: x", "Fwd: 🔖: x"),
+            ("é文", "Fwd: é文"),
+        ] { assert_eq!(forward_subject(Some(input)), expected); }
     }
 
     #[test]

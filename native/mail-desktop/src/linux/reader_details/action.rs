@@ -34,12 +34,12 @@ impl<K> Drop for Button<K> {
 }
 
 pub(super) struct Slot<K> {
-    make: unsafe fn() -> Widget, clicked: *const (), position: i32, host: Cell<Widget>,
+    make: unsafe fn() -> Widget, clicked: *const (), host: Cell<Widget>,
     current: RefCell<Option<Button<K>>>, denied: RefCell<Option<K>>, revision: Cell<u64>,
 }
 impl<K: Clone + Eq> Slot<K> {
-    pub(super) fn new(make: unsafe fn() -> Widget, clicked: *const (), position: i32) -> Self {
-        Self { make, clicked, position, host: Default::default(), current: Default::default(),
+    pub(super) fn new(make: unsafe fn() -> Widget, clicked: *const ()) -> Self {
+        Self { make, clicked, host: Default::default(), current: Default::default(),
             denied: Default::default(), revision: Default::default() }
     }
     pub(super) unsafe fn connect(&self, host: Widget) {
@@ -57,7 +57,7 @@ impl<K: Clone + Eq> Slot<K> {
     }
     pub(super) fn deny(&self, key: K) { self.denied.replace(Some(key)); }
 
-    pub(super) unsafe fn bind(&self, parent: Widget, fallback: Widget, offered: Option<K>) {
+    pub(super) unsafe fn bind(&self, parent: Widget, position: i32, fallback: Widget, offered: Option<K>) {
         let visit = self.revision.get().wrapping_add(1);
         self.revision.set(visit);
         if self.denied.borrow().as_ref() != offered.as_ref() { self.denied.take(); }
@@ -73,7 +73,7 @@ impl<K: Clone + Eq> Slot<K> {
             let staged = Button { widget, key, signal: Cell::new(0) };
             gtk_box_pack_start(parent, widget, 0, 0, 0);
             if !current() { return; }
-            gtk_box_reorder_child(parent, widget, self.position);
+            gtk_box_reorder_child(parent, widget, position);
             if !current() { return; }
             staged.connect(self.clicked, self.host.get());
             g_object_ref(widget); // show may synchronously retire this publication.

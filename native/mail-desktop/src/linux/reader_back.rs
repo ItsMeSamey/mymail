@@ -131,6 +131,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
         ReaderShortcut::Sort(_) => return 0,
         ReaderShortcut::Move(step) => step,
         ReaderShortcut::Reply => return i32::from(window.details.reply_from_keyboard(window)),
+        ReaderShortcut::Forward => return i32::from(window.details.forward_from_keyboard(window)),
         ReaderShortcut::Compose => return i32::from(window.drafts.compose_from_shortcut()),
     };
     let row = window.app.borrow().adjacent_row(step);

@@ -30,9 +30,9 @@ impl Store {
     }
 
     pub(crate) fn read_scene_with_cids_while(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>)
-        -> Result<(ReaderDocument, Option<CidPlan>, Option<crate::reader_envelope::CompactRecipients>)> {
-        let mut recipients = None;
-        let (scene, plan) = self.read_selected(folder, id, &check, Some(&mut recipients), |part, stored| {
+        -> Result<(ReaderDocument, Option<CidPlan>, super::super::SelectedMetadata)> {
+        let mut metadata = super::super::SelectedMetadata::default();
+        let (scene, plan) = self.read_selected(folder, id, &check, Some(&mut metadata), |part, stored| {
             let scene = crate::reader::project_while(part, &check)?;
             let plan = stored.and_then(|(root, leaf, tree)| {
                 if scene.inline_cids.is_empty() { None }
@@ -42,7 +42,7 @@ impl Store {
             check()?;
             Ok((scene, plan))
         })?;
-        Ok((scene, plan, recipients))
+        Ok((scene, plan, metadata))
     }
 
     fn cid_plan(&self, folder: i64, message: i64, root: i64, leaf: &Node, tree: &[Node],

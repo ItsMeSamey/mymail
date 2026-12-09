@@ -30,6 +30,7 @@ pub(super) struct Controls {
     date: Widget,
     disclosure: DetailsPopover,
     reply: action::Slot<crate::reader_navigation::ReaderVisit>,
+    forward: action::Slot<crate::reader_navigation::ReaderVisit>,
     selection: Cell<Option<ReadRequest>>,
 }
 
@@ -59,7 +60,8 @@ impl Controls {
         gtk_box_pack_end(actions, date, 0, 0, 0);
         gtk_box_pack_start(root, actions, 0, 1, 0);
         gtk_box_pack_start(root, recipients.root, 0, 1, 0);
-        let reply = action::Slot::new(super::reply_button::new, activate_reply as *const (), 0);
+        let reply = action::Slot::new(super::reply_button::new, activate_reply as *const ());
+        let forward = action::Slot::new(super::reply_button::forward, activate_forward as *const ());
         gtk_widget_show_all(root);
         gtk_widget_set_no_show_all(address, 1);
         gtk_widget_set_visible(address, 0);
@@ -67,12 +69,13 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None) }
+        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, forward, selection: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
         self.sender_menu.connect(state);
         self.reply.connect(state);
+        self.forward.connect(state);
         connect(self.root, c"size-allocate", allocate as *const (), state);
         connect(self.disclosure.popover(), c"show", expand as *const (), state);
     }
@@ -86,12 +89,17 @@ impl Controls {
         open_reply(window, self.reply.widget())
     }
 
+    pub(super) unsafe fn forward_from_keyboard(&self, window: &Window) -> bool {
+        open_forward(window, self.forward.widget())
+    }
+
     pub(super) unsafe fn update_recipients(&self, app: &App, show_names: bool) {
         self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.actions));
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
         self.bind_reply(app);
+        self.bind_forward(app);
         let key = app.reader_header_key();
         if self.selection.replace(key) == key { return; }
         self.dismiss();
@@ -116,8 +124,15 @@ impl Controls {
     }
 
     unsafe fn bind_reply(&self, app: &App) {
-        self.reply.bind(self.actions, self.fallback(app), app.drawn_reply_visit());
+        self.reply.bind(self.actions, 0, self.fallback(app), app.drawn_reply_visit());
     }
+
+    unsafe fn bind_forward(&self, app: &App) {
+        self.forward.bind(self.actions, i32::from(!self.reply.widget().is_null()), self.fallback(app), app.drawn_forward_visit());
+    }
+
+    #[cfg(test)]
+    pub(super) fn forward_button(&self) -> Widget { self.forward.widget() }
 
     #[cfg(test)]
     pub(super) unsafe fn recipient_labels(&self) -> (&CStr, &CStr) { self.recipients.text() }
@@ -133,9 +148,9 @@ impl Controls {
         let visible = present && {
             let mut date_width = 0;
             pango_layout_get_pixel_size(gtk_label_get_layout(self.date), &mut date_width, ptr::null_mut());
-            let button = self.reply.widget();
-            let reply = if !button.is_null() { gtk_widget_get_allocated_width(button) + 6 } else { 0 };
-            let available = width - gtk_widget_get_allocated_width(self.disclosure.button()) - reply - 12;
+            let arrows: i32 = [self.reply.widget(), self.forward.widget()].into_iter()
+                .filter(|b| !b.is_null()).map(|b| gtk_widget_get_allocated_width(b) + 6).sum();
+            let available = width - gtk_widget_get_allocated_width(self.disclosure.button()) - arrows - 12;
             inline_date(available, date_width, (10. * 96. / 72.) * font_scale(self.sender), 1.)
         };
         gtk_widget_set_visible(self.date, i32::from(visible));
@@ -168,6 +183,29 @@ unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
     let text = details_text(result.as_ref().ok().map(|e| e.presentation()),
         Disclosure::Popover { date: &date }, label_text);
     ui.disclosure.present(text);
+}
+
+unsafe extern "C" fn activate_forward(button: Widget, state: Widget) {
+    open_forward(&*state.cast::<Window>(), button);
+}
+
+unsafe fn open_forward(w: &Window, button: Widget) -> bool {
+    let Some(visit) = w.details.forward.offered(button) else { return false };
+    let result = {
+        let Ok(app) = w.app.try_borrow_mut() else { return false };
+        if app.drawn_forward_visit().as_ref() != Some(&visit) { return false; }
+        app.forward_draft(&visit, super::captions::catalogs(), super::quote_date::local)
+    };
+    if let Some(session) = result {
+        super::drafts::open_editor(&w.drafts, Some(session))
+    } else {
+        w.details.forward.deny(visit.clone());
+        w.details.bind_forward(&w.app.borrow());
+        if w.app.try_borrow().is_ok_and(|app| app.drawn_forward_visit().as_ref() == Some(&visit)) {
+            w.set_notice(crate::catalog::StockLabel::SourceUnavailable.label(super::captions::catalogs()));
+        }
+        false
+    }
 }
 
 unsafe extern "C" fn activate_reply(button: Widget, state: Widget) {

@@ -148,6 +148,7 @@ unsafe extern "system" {
     pub fn GetClientRect(window: Hwnd, rect: *mut Rect) -> i32;
     pub fn InvalidateRect(window: Hwnd, rect: *const Rect, erase: i32) -> i32;
     pub fn SetFocus(window: Hwnd) -> Hwnd;
+    pub fn NotifyWinEvent(event: u32, window: Hwnd, object: i32, child: i32);
     pub fn GetFocus() -> Hwnd;
     pub fn LoadCursorW(instance: isize, name: *const u16) -> isize;
     pub fn GetDpiForWindow(window: Hwnd) -> u32;

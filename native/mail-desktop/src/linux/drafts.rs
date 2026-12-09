@@ -2004,3 +2004,6 @@ fn selected_sender_copy_writes_only_the_private_clipboard_and_never_opens_an_edi
 
 #[cfg(test)]
 mod compose_feed_tests;
+
+#[cfg(test)]
+mod forward_tests;

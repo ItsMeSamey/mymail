@@ -27,6 +27,7 @@ pub(crate) struct ReadResult {
     pub scene: Result<ReaderDocument, String>,
     pub reply: Option<crate::reply::Offer>,
     pub recipients: Option<crate::reader_envelope::CompactRecipients>,
+    pub forward: Option<crate::store::ForwardSource>,
 }
 
 #[derive(Default)]
@@ -67,14 +68,14 @@ impl Shared {
 
     #[cfg(test)]
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
-        self.drive(&mut read, |_| None, |read, req| read(req).map(|(doc, reply)| (doc, reply, None, None::<()>)), |_, _, _| {});
+        self.drive(&mut read, |_| None, |read, req| read(req).map(|(doc, reply)| (doc, reply, Default::default(), None::<()>)), |_, _, _| {});
     }
 
     fn drive<S, P>(
         &self,
         source: &mut S,
         witness: impl Fn(&S) -> Option<Arc<File>>,
-        mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, Option<crate::reader_envelope::CompactRecipients>, Option<P>), String>,
+        mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, crate::store::SelectedMetadata, Option<P>), String>,
         mut enrich: impl FnMut(&mut S, ReadRequest, P),
     ) {
         loop {
@@ -86,15 +87,15 @@ impl Shared {
                 s.active = true;
                 s.pending.take().unwrap()
             };
-            let (scene, reply, recipients, plan, file) = match read(source, req) {
-                Ok((doc, reply, recipients, plan)) => (Ok(doc), reply, recipients, plan, witness(source)),
-                Err(err) => (Err(err), None, None, None, None),
+            let (scene, reply, metadata, plan, file) = match read(source, req) {
+                Ok((doc, reply, metadata, plan)) => (Ok(doc), reply, metadata, plan, witness(source)),
+                Err(err) => (Err(err), None, Default::default(), None, None),
             };
             let mut s = self.lock();
             if s.closed { return; }
             if !std::mem::take(&mut s.active) { continue; }
             s.phase = plan.as_ref().map(|_| (req, Paint::WaitingForDelivery));
-            s.ready = Some(ReadResult { request: req, source: file, scene, reply, recipients });
+            s.ready = Some(ReadResult { request: req, source: file, scene, reply, recipients: metadata.recipients, forward: metadata.forward });
             self.post(s);
 
             if let Some(plan) = plan {
@@ -168,14 +169,14 @@ impl Opened {
 fn run_body(shared: &Shared, path: &Path) {
     shared.drive(&mut None, Opened::witness, |opened, req| Opened::read_current(opened, path, |s| {
         let check = || shared.check_active();
-        let (doc, recipients) = s.read_body_with_recipients(req.folder, req.id, check, |part| crate::reader::project_while(part, check))?;
+        let (doc, metadata) = s.read_body_with_metadata(req.folder, req.id, check, |part| crate::reader::project_while(part, check))?;
         // This is only a presentation hint. Activation checks the published
         // feed's SQLite revision, open file identity, and exact offered route.
         let reply = shared.hint_if_active(|| {
             s.direct_reply(req.folder, req.id, false).ok().flatten()
                 .map(|pair| crate::reply::Offer::new(req, pair))
         });
-        Ok((doc, reply, recipients, None::<()>))
+        Ok((doc, reply, metadata, None::<()>))
     }), |_, _, _| {});
 }
 
