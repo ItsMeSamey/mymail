@@ -20,6 +20,8 @@ pub(crate) enum StockLabel {
     SortBy, SortArrival,
     SortUnread, SortStarred, SortUnreadFirst, SortUnreadLast, SortStarredFirst, SortStarredLast,
     ChooseAccount,
+    SortSubject, SortSubjectAlpha, SortSubjectReverseAlpha,
+    PreviousPage, NextPage,
 }
 
 impl StockLabel {
@@ -34,6 +36,7 @@ impl crate::store::SortField {
         match self {
             Self::Date => StockLabel::SortDate,
             Self::Arrival => StockLabel::SortArrival,
+            Self::Subject => StockLabel::SortSubject,
             Self::Unread => StockLabel::SortUnread,
             Self::Starred => StockLabel::SortStarred,
         }
@@ -44,6 +47,8 @@ impl crate::store::SortField {
         match (self, order) {
             (Self::Date | Self::Arrival, LatestFirst) => StockLabel::SortLatest,
             (Self::Date | Self::Arrival, EarliestFirst) => StockLabel::SortEarliest,
+            (Self::Subject, LatestFirst) => StockLabel::SortSubjectAlpha,
+            (Self::Subject, EarliestFirst) => StockLabel::SortSubjectReverseAlpha,
             (Self::Unread, LatestFirst) => StockLabel::SortUnreadFirst,
             (Self::Unread, EarliestFirst) => StockLabel::SortUnreadLast,
             (Self::Starred, LatestFirst) => StockLabel::SortStarredFirst,
@@ -230,6 +235,22 @@ mod tests {
         assert_eq!(labels(&["pt", "ta"]), ["Auto-select folder", "None"]);
         assert_eq!(super::StockLabel::FolderNotFound.label(&["pt", "ar"]), "المجلد غير موجود");
         assert_eq!(super::StockLabel::FolderNotFound.label(&[]), "Folder not found");
+    }
+
+    #[test]
+    fn nonchronological_pages_name_pages_not_older_mail() {
+        use super::StockLabel::{NextPage, PreviousPage};
+        assert_eq!([PreviousPage, NextPage].map(|label| label.label(&["ar", "fr"])), ["Previous", "Next"]);
+    }
+
+    #[test]
+    fn subject_sort_names_use_stock_directions_and_locale_fallback() {
+        use crate::store::{DateOrder::{EarliestFirst, LatestFirst}, SortField::Subject};
+        let labels = |ids: &[&str]| [Subject.label(), Subject.direction_label(LatestFirst),
+            Subject.direction_label(EarliestFirst)].map(|label| label.label(ids));
+        assert_eq!(labels(&["ta"]), ["Subject", "Subject alphabetical", "Subject reverse alphabetical"]);
+        assert_eq!(labels(&["pt", "ar"]), ["العنوان", "حسب المواضيع أبجديا", "حسب الأبجدية العكسية للمواضيع"]);
+        assert_eq!(labels(&["fr"]), ["Objet", "Objet de A à Z", "Objet de Z à A"]);
     }
 
     #[test]

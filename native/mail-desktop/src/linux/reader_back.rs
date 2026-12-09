@@ -477,9 +477,92 @@ fn activating_the_current_rail_folder_returns_to_its_newest_page() {
         assert!(!window.app.borrow().has_newer() && window.app.borrow().has_older());
         assert!(window.app.borrow().message_id.is_none() && gtk_list_box_get_selected_row(window.feed).is_null());
         assert_eq!(gtk_window_get_focus(root), inbox);
+
+        if window.app.borrow().sort_field_available(crate::store::SortField::Subject) {
+            exercise_subject_pages(&window, &fixture, root, inbox, data);
+        } else {
+            // This build has no authenticated Subject comparator. Preserve
+            // the ordinary Date rail test above and the Date-only control.
+            assert_eq!(window.app.borrow().inbox_sort().field(), crate::store::SortField::Date);
+            assert!(!window.shown_alternatives.get().contains(&true));
+        }
         window.async_reader.close();
         gtk_widget_destroy(root);
     }
+}
+
+#[cfg(test)]
+unsafe fn exercise_subject_pages(window: &Window, fixture: &crate::tests::Fixture, root: Widget, inbox: Widget, data: Widget) {
+    // In reverse-alphabetical order Next still advances, even when that
+    // page contains messages from different chronological groups.
+    use crate::store::{DateOrder, SortField};
+    use crate::catalog::StockLabel::{PreviousPage, NextPage};
+    unsafe extern "C" {
+        fn gtk_button_clicked(button: Widget);
+        fn atk_object_get_name(object: Widget) -> *const std::ffi::c_char;
+    }
+    let sort = window.app.borrow().inbox_sort().choose(SortField::Subject).with_order(DateOrder::EarliestFirst);
+    super::change_inbox_sort(window, sort, None).unwrap();
+    let [previous, next] = window.pager.buttons();
+    for (button, caption) in [(previous, PreviousPage), (next, NextPage)] {
+        assert_eq!(std::ffi::CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(button))).to_str().unwrap(),
+            caption.label(super::captions::catalogs()));
+    }
+    super::gtk::connect(previous, c"clicked", super::turn_page::<false> as *const (), data);
+    super::gtk::connect(next, c"clicked", super::turn_page::<true> as *const (), data);
+    let ids = || window.app.borrow().messages.iter().map(|r| r.0).collect::<Vec<_>>();
+    let first = ids();
+    assert_eq!((first.len(), first[0], first[499]), (500, 12, 101));
+    assert_eq!((gtk_widget_is_sensitive(previous),gtk_widget_is_sensitive(next)), (0,1));
+    gtk_button_clicked(next);
+    assert_eq!(ids(), [100,10]);
+    assert_eq!((gtk_widget_is_sensitive(previous),gtk_widget_is_sensitive(next)), (1,0));
+    gtk_button_clicked(previous);
+    assert_eq!(ids(), first);
+    assert_eq!(gtk_window_get_focus(root), inbox);
+
+    // A stale displayed boundary is not a pane transition. Keep the
+    // original native rows, separate keyboard highlight and in-flight
+    // body for the current reader. No GUI event is pumped between
+    // admitting the second read and issuing the refused page command.
+    unsafe extern "C" {
+        fn g_main_context_iteration(context: Widget, block: i32) -> i32;
+        fn g_object_ref(object: Widget) -> Widget;
+        fn g_object_unref(object: Widget);
+    }
+    let await_body = |expected: &str| {
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while window.app.borrow().body_text() != expected {
+            assert!(std::time::Instant::now() < deadline, "expected the admitted reader body");
+            if g_main_context_iteration(std::ptr::null_mut(), 0) == 0 { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        }
+    };
+    gtk_button_clicked(next);
+    assert!(window.open_row(1));
+    await_body("Fixture body.");
+    fixture.exec(c"BEGIN; UPDATE messages SET subject='Changed boundary' WHERE id=100;
+        UPDATE message_parts SET data=CAST('Replacement fixture body.' AS BLOB) WHERE id=20; COMMIT;");
+    assert!(window.open_row(1)); // same selected ID 10, fresh queued read
+    let visit = window.app.borrow().reader_header_key().unwrap();
+    let row = g_object_ref(gtk_list_box_get_row_at_index(window.feed, 0));
+    gtk_list_box_select_row(window.feed, row);
+    gtk_widget_grab_focus(row);
+    assert_eq!(gtk_window_get_focus(root), row);
+    let reason = window.app.borrow().store.as_ref().unwrap().check_page_version().unwrap_err();
+    gtk_button_clicked(previous);
+    assert_eq!(window.app.borrow().status.text(super::captions::catalogs()), reason);
+    assert_eq!(std::ffi::CStr::from_ptr(gtk_label_get_text(window.status)).to_bytes(), reason.as_bytes());
+    assert_eq!(ids(), [100,10]);
+    assert_eq!(window.single.get(), SinglePane::Reader);
+    assert_eq!(window.app.borrow().reader_header_key(), Some(visit));
+    assert_eq!(window.app.borrow().body_text(), "Fixture body.");
+    assert_eq!(gtk_list_box_get_row_at_index(window.feed, 0), row);
+    assert_eq!(gtk_list_box_get_selected_row(window.feed), row);
+    assert_eq!(gtk_window_get_focus(root), row);
+    await_body("Replacement fixture body.");
+    assert_eq!(window.app.borrow().reader_header_key(), Some(visit));
+    assert_eq!(window.app.borrow().status.text(super::captions::catalogs()), reason);
+    g_object_unref(row);
 }
 
 #[cfg(test)]

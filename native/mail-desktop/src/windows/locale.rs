@@ -26,6 +26,7 @@ impl SortOption {
         let keys = match self.field {
             SortField::Starred => ['f', 'u'],
             SortField::Unread => ['u', 'f'],
+            SortField::Subject => ['p', 'v'],
             _ => ['l', 'e'],
         };
         std::array::from_fn(|i| mnemonic(self.directions[i], keys[i]))
@@ -54,8 +55,9 @@ pub(super) struct Catalogs {
     pub(super) no_folder: &'static str,
     pub(super) missing_folder: &'static str,
     pub(super) choose_account: &'static str,
+    page_labels: [&'static str; 2],
     pub(super) sort_by: &'static str,
-    pub(super) sort_options: [SortOption; 4],
+    pub(super) sort_options: [SortOption; 5],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
@@ -160,8 +162,9 @@ impl Catalogs {
             no_folder: crate::catalog::StockLabel::NoFolderSelected.label(ids),
             missing_folder: crate::catalog::StockLabel::FolderNotFound.label(ids),
             choose_account: crate::catalog::StockLabel::ChooseAccount.label(ids),
+            page_labels: [crate::catalog::StockLabel::PreviousPage, crate::catalog::StockLabel::NextPage].map(|key|key.label(ids)),
             sort_by: crate::catalog::StockLabel::SortBy.label(ids),
-            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Starred, 's'), (SortField::Unread, 'r')]
+            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Subject, 'b'), (SortField::Starred, 's'), (SortField::Unread, 'r')]
                 .map(|(field, mnemonic)| SortOption { field, mnemonic, name: field.label().label(ids),
                     directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
@@ -174,6 +177,10 @@ impl Catalogs {
     pub(super) fn date_menu(&self) -> [String; 3] {
         let [contextual, full, iso] = self.date_modes;
         [mnemonic(contextual, 'c'), mnemonic(full, 'f'), mnemonic(iso, 'i')]
+    }
+
+    pub(super) fn page_menu(&self) -> [String; 2] {
+        [mnemonic(self.page_labels[0], 'p'), mnemonic(self.page_labels[1], 'x')]
     }
 
     pub(super) fn draft_menu(&self) -> [String; 2] {

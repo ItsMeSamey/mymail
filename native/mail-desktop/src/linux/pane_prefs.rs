@@ -276,6 +276,20 @@ mod tests {
         prefs.save_sort(&a_key, InboxSort::default().with_order(DateOrder::EarliestFirst)).unwrap();
         assert_eq!(load().read_sort(&a_key).unwrap().order(), DateOrder::EarliestFirst);
         assert_eq!(load().read_sort(&b_key).unwrap().order(), DateOrder::LatestFirst);
+        // Subject and its reverse bit must round-trip through the same
+        // per-account record without changing the other account's order.
+        let subject = InboxSort::default().choose(crate::store::SortField::Subject).with_order(DateOrder::EarliestFirst);
+        prefs.save_sort(&a_key, subject).unwrap();
+        let mut reopened = crate::App::open(&a.path());
+        load().restore_account(&mut reopened);
+        if reopened.sort_field_available(crate::store::SortField::Subject) {
+            assert_eq!(reopened.inbox_sort(), subject);
+        } else {
+            assert_eq!(reopened.inbox_sort().field(), crate::store::SortField::Date);
+            assert_eq!(reopened.date_order(), DateOrder::LatestFirst);
+        }
+        assert_eq!(load().read_sort(&a_key).unwrap(), subject); // no fallback write
+        assert_eq!(load().read_sort(&b_key).unwrap(), InboxSort::default());
         let mut contents = read(&path).unwrap();
         contents.push_str(&format!("{b_key}invalid\n"));
         fs::write(&path, &contents).unwrap();

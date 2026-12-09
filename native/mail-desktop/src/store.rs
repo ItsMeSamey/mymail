@@ -26,6 +26,8 @@ mod folder_collation;
 #[path = "store_folder_keys.rs"]
 mod folder_keys;
 #[cfg(test)]
+pub(crate) use folder_keys::subject_mapping_available;
+#[cfg(test)]
 #[path = "store_folder_tests.rs"]
 mod folder_tests;
 #[cfg(test)]
@@ -143,6 +145,10 @@ struct FlagOverride {
 
 pub(super) struct PriorFlagVisits(Vec<FlagOverride>);
 
+impl PriorFlagVisits {
+    pub(super) fn affects(&self, field: SortField) -> bool { self.0.iter().any(|v| v.affects(field)) }
+}
+
 #[derive(Eq,PartialEq)]
 pub(super) struct FlagReaderIdentity { server: Option<String>, uid: String }
 
@@ -156,7 +162,7 @@ impl FlagOverride {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum SortField { #[default] Date, Arrival, Unread, Starred }
+pub(crate) enum SortField { #[default] Date, Arrival, Unread, Starred, Subject }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct InboxSort {
@@ -165,13 +171,14 @@ pub(crate) struct InboxSort {
     arrival: DateOrder,
     unread: DateOrder,
     starred: DateOrder,
+    subject: DateOrder,
 }
 
 impl InboxSort {
     pub(crate) fn field(self) -> SortField { self.field }
     pub(crate) fn order(self) -> DateOrder {
         match self.field { SortField::Date => self.date, SortField::Arrival => self.arrival,
-            SortField::Unread => self.unread, SortField::Starred => self.starred }
+            SortField::Unread => self.unread, SortField::Starred => self.starred, SortField::Subject => self.subject }
     }
 
     pub(crate) fn choose(self, field: SortField) -> Self {
@@ -187,21 +194,27 @@ impl InboxSort {
             SortField::Arrival => Self { arrival: order, ..self },
             SortField::Unread => Self { unread: order, ..self },
             SortField::Starred => Self { starred: order, ..self },
+            SortField::Subject => Self { subject: order, ..self },
         }
     }
 
     pub(crate) fn encode(self) -> u8 {
+        let field = if self.field == SortField::Subject { 128 } else { (self.field as u8) << 2 };
         u8::from(self.date == DateOrder::EarliestFirst) | (u8::from(self.arrival == DateOrder::EarliestFirst) << 1)
-            | ((self.field as u8) << 2)
+            | field
             | (u8::from(self.unread == DateOrder::EarliestFirst) << 4)
             | (u8::from(self.starred == DateOrder::EarliestFirst) << 5)
+            | (u8::from(self.subject == DateOrder::EarliestFirst) << 6)
     }
 
     pub(crate) fn decode(value: u8) -> Option<Self> {
         let direction = |bit: u8| if value & bit != 0 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst };
-        (value < 64).then(|| Self {
-            field: [SortField::Date, SortField::Arrival, SortField::Unread, SortField::Starred][usize::from(value >> 2 & 3)],
-            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32),
+        let field = if value & 128 != 0 {
+            if value & 12 != 0 { return None; }
+            SortField::Subject
+        } else { [SortField::Date, SortField::Arrival, SortField::Unread, SortField::Starred][usize::from(value >> 2 & 3)] };
+        Some(Self { field,
+            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32), subject: direction(64),
         })
     }
 
@@ -210,7 +223,7 @@ impl InboxSort {
     }
 
     fn column(self) -> &'static str {
-        match self.field { SortField::Date | SortField::Unread | SortField::Starred => "m.date", SortField::Arrival => "m.internal_date" }
+        match self.field { SortField::Date | SortField::Unread | SortField::Starred | SortField::Subject => "m.date", SortField::Arrival => "m.internal_date" }
     }
 }
 
@@ -228,6 +241,12 @@ pub enum PageRequest { Newest, Older(MessageCursor), Newer(MessageCursor) }
 const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND m.empty=0
     AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)";
 impl PageRequest {
+    fn subject_boundary(self, field: SortField) -> &'static str {
+        if field == SortField::Subject && !matches!(self, Self::Newest) {
+            " JOIN main.messages b ON b.id=?2 AND b.folder_id=?1 AND b.deleted=0 AND b.empty=0"
+        } else { "" }
+    }
+
     fn ranges(self, maildir: bool, sort: InboxSort, account_dates: bool) -> &'static [(&'static str, &'static str, usize)] {
         // Use the raw date so the Maildir expression index can stream these ranges.
         // SQLite sorts NULL dates last in descending order.
@@ -257,7 +276,7 @@ impl PageRequest {
                 }};
             }
             return match sort.field() {
-                SortField::Unread | SortField::Starred => unreachable!("flag sort has a composite cursor"),
+                SortField::Unread | SortField::Starred | SortField::Subject => unreachable!("flag sort has a composite cursor"),
                 SortField::Date => account_ranges!("coalesce(CAST(m.date AS INTEGER),0)"),
                 SortField::Arrival => account_ranges!("coalesce(CAST(m.internal_date AS INTEGER),0)"),
             };
@@ -721,6 +740,10 @@ impl Store {
 
     pub(crate) fn ordered_page(&self, folder: i64, page: PageRequest, order: InboxSort) -> Result<MessagePage> {
         let (rows, version) = self.read_page(folder, page, order)?;
+        if order.field() == SortField::Subject && !matches!(page, PageRequest::Newest) {
+            self.check_page_version()?;
+            if version != self.3.get() { return Err("The mailbox changed. Refresh the message list.".into()); }
+        }
         self.3.set(version);
         Ok(rows)
     }
@@ -737,7 +760,7 @@ impl Store {
     pub(crate) fn page_at_message(&self, folder: i64, id: i64, sort: InboxSort) -> Result<Option<(PageRequest, MessagePage)>> {
         let group = self.flag_group(folder, sort.field());
         let flags = if group.is_empty() { String::new() } else { format!(",{group}") };
-        let thread = if group.is_empty() { "" } else { self.flag_thread_filter()? };
+        let thread = if group.is_empty() && sort.field() != SortField::Subject { "" } else { self.flat_thread_filter()? };
         let selected_sql = CString::new(format!("SELECT m.id,{}{flags} FROM messages m
              {VISIBLE_FOLDER_MESSAGES} AND m.id=?2{thread}", sort.column())).expect("static sort column");
         let mut selected = self.prepare(&selected_sql, &[folder,id])?;
@@ -754,7 +777,8 @@ impl Store {
         // A real preceding row gives Older its exclusive cursor, including for
         // tied dates, NULL dates and the extreme signed SQLite IDs.
         self.visit_date_ranges(folder, newer, sort, maildir, account_dates, 0, |seek, order, ids, real| {
-            let query = format!("SELECT m.id,{}{flags} FROM messages m{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0", sort.column());
+            let boundary = newer.subject_boundary(sort.field());
+            let query = format!("SELECT m.id,{}{flags} FROM messages m{boundary}{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0", sort.column());
             let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut neighbor = self.prepare_seek(sql, ids, real)?;
             self.bind_flag_visits(&neighbor, folder, sort.field())?;
@@ -787,6 +811,27 @@ impl Store {
         maildir: bool, account_dates: bool, lookahead: usize,
         mut visit: impl FnMut(&str, &str, &[i64], [Option<u64>; 2]) -> Result<bool>) -> Result<()> {
         let anchor = match request { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
+        if order.field == SortField::Subject {
+            let back = matches!(request, PageRequest::Newer(_));
+            let dir = |descending: bool| if descending ^ back { ("DESC","<") } else { ("ASC",">") };
+            let (subjects,sc) = dir(order.subject == DateOrder::EarliestFirst);
+            let (dates,dc) = dir(order.date == DateOrder::LatestFirst);
+            let (ids,ic) = dir(true);
+            let subject = "coalesce(CAST(m.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI";
+            let date = "coalesce(CAST(m.date AS INTEGER),0)";
+            let mut seek = self.flat_thread_filter()?.to_owned();
+            let ordering = format!("{subject} {subjects},{date} {dates},m.id {ids}");
+            if let Some(c) = anchor {
+                // A prior revision cannot resolve an ID-only boundary. The
+                // page and joined boundary row share the pinned read snapshot.
+                self.check_page_version()?;
+                let boundary = "coalesce(CAST(b.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI";
+                seek.push_str(&format!(" AND ({subject} {sc} {boundary} OR ({subject} = {boundary}
+                    AND ({date} {dc} ?3 OR ({date} = ?3 AND m.id {ic} b.id))))"));
+                visit(&seek,&ordering,&[folder,c.id,c.date.unwrap_or(0)],[None;2])?;
+            } else { visit(&seek,&ordering,&[folder],[None;2])?; }
+            return Ok(());
+        }
         if matches!(order.field, SortField::Unread | SortField::Starred) {
             let back = matches!(request, PageRequest::Newer(_));
             let direction = |descending| if descending ^ back { ("DESC", "<") } else { ("ASC", ">") };
@@ -796,7 +841,7 @@ impl Store {
             let date = "coalesce(CAST(m.date AS INTEGER),0)";
             // Android flat messages require a thread row. Older stripped local
             // exports may omit the entire thread relation.
-            let mut seek = self.flag_thread_filter()?.to_owned();
+            let mut seek = self.flat_thread_filter()?.to_owned();
             let group = self.flag_group(folder, order.field());
             let mut bindings = vec![folder];
             if let Some(c) = anchor {
@@ -872,9 +917,13 @@ impl Store {
         Ok(if q.next()? && unsafe { sqlite3_column_int64(q.raw, 0) } == 1 { self.2 & 24 } else { 0 })
     }
 
+    pub(super) fn take_flag_visits(&self) -> PriorFlagVisits {
+        PriorFlagVisits(std::mem::take(&mut *self.5.borrow_mut()))
+    }
+
     pub(crate) fn clear_flag_visits(&self, field: SortField) -> Option<PriorFlagVisits> {
-        let old = std::mem::take(&mut *self.5.borrow_mut());
-        old.iter().any(|v| v.affects(field)).then_some(PriorFlagVisits(old))
+        let old = self.take_flag_visits();
+        old.affects(field).then_some(old)
     }
 
     pub(crate) fn restore_flag_visits(&self, previous: PriorFlagVisits) {
@@ -934,7 +983,7 @@ impl Store {
         let local = if self.2 & LOCAL_ONLY_COLUMN != 0 {
             " OR (f.server_id IS NULL AND typeof(f.local_only)='integer' AND f.local_only=1)"
         } else { "" };
-        let thread = self.flag_thread_filter()?;
+        let thread = self.flat_thread_filter()?;
         let sql = CString::new(format!("SELECT m.uid,f.server_id,{read},{starred} FROM messages m
             JOIN folders f ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2 AND f.visible=1 AND m.empty=0 AND m.deleted=0
             AND typeof(m.uid)='text' AND length(CAST(m.uid AS BLOB)) BETWEEN 1 AND 8192
@@ -954,7 +1003,7 @@ impl Store {
             unread: (self.2 & 8 != 0).then(|| !bit(2)), starred: (self.2 & 16 != 0).then(|| bit(3)), changed: 0 }))
     }
 
-    fn flag_thread_filter(&self) -> Result<&'static str> {
+    fn flat_thread_filter(&self) -> Result<&'static str> {
         let mut q = self.prepare(c"SELECT 1 FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE", &[])?;
         Ok(if q.next()? { " AND EXISTS(SELECT 1 FROM main.threads t WHERE t.message_id=m.id)" } else { "" })
     }
@@ -993,6 +1042,20 @@ impl Store {
         Ok(())
     }
 
+    /// Seek by a unique signed ID instead of copying an unbounded subject.
+    pub(crate) fn has_subject_key(&self) -> Result<bool> {
+        // A removed callback can leave its name in pragma_collation_list.
+        if self.prepare(c"SELECT '' COLLATE MAIL_SUBJECT_CI = 'x'", &[]).is_err() { return Ok(false); }
+        let mut q = self.prepare(c"SELECT NOT EXISTS(SELECT 1 FROM pragma_index_list('messages','main') WHERE origin='pk')
+            AND (SELECT count(*) FROM pragma_table_info('messages','main') WHERE pk>0)=1
+            AND EXISTS(SELECT 1 FROM pragma_table_info('messages','main')
+                WHERE pk=1 AND name='id' COLLATE NOCASE AND type='INTEGER' COLLATE NOCASE)
+            AND (NOT EXISTS(SELECT 1 FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE)
+                OR (EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='threads' COLLATE NOCASE)
+                    AND EXISTS(SELECT 1 FROM pragma_table_info('threads','main') WHERE name='message_id' COLLATE NOCASE)))", &[])?;
+        Ok(q.next()? && unsafe { sqlite3_column_int64(q.raw,0) } == 1)
+    }
+
     pub(crate) fn has_arrival_column(&self) -> Result<bool> {
         let mut q = self.prepare(c"SELECT 1 FROM pragma_table_info('messages','main')
             WHERE name COLLATE NOCASE='internal_date' LIMIT 1", &[])?;
@@ -1004,6 +1067,11 @@ impl Store {
             let needed = if field == SortField::Unread { 8 } else { 16 };
             if self.foreground_source(crate::sync::SourceScope::Offline)? != Some(crate::sync::RefreshSource::LocalAccount)
                 || self.flag_sort_fields()? & needed == 0 { return Err("Flag order is unavailable for this account.".into()); }
+            return Ok(true);
+        }
+        if field == SortField::Subject {
+            if self.foreground_source(crate::sync::SourceScope::Offline)? != Some(crate::sync::RefreshSource::LocalAccount)
+                || !self.has_subject_key()? { return Err("Subject order is unavailable for this account.".into()); }
             return Ok(true);
         }
         if field == SortField::Arrival {
@@ -1127,6 +1195,7 @@ impl Store {
             if !group.is_empty() { sql.push(','); sql.push_str(&group); }
             sql.push_str(" FROM messages m");
         }
+        sql.push_str(page.subject_boundary(sort.field()));
         sql.push_str(VISIBLE_FOLDER_MESSAGES);
         let prefix = sql.len();
         let (mut first, mut last, mut more) = (None, None, false);

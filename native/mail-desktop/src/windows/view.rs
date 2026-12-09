@@ -32,8 +32,8 @@ pub(super) const SWITCH_ACCOUNT: u16 = 257;
 const BS_MULTILINE: u32 = 0x2000;
 const OPEN_MAILBOX: &str = "&Open mailbox folder…";
 const REFRESH: u16 = 115;
-const OLDER: u16 = 116;
-const NEWER: u16 = 117;
+const NEXT_PAGE: u16 = 116;
+const PREVIOUS_PAGE: u16 = 117;
 pub(super) const NEW_DRAFT: u16 = 118;
 const LOCAL_DRAFTS: u16 = 119;
 const STORAGE:u16=231;
@@ -56,14 +56,19 @@ pub(super) const STAR_FIRST: u16 = 253;
 pub(super) const STAR_LAST: u16 = 254;
 pub(super) const UNREAD_FIRST: u16 = 255;
 pub(super) const UNREAD_LAST: u16 = 256;
+// 257 belongs to Switch Account; keep its admission independent of sorting.
+pub(super) const SORT_SUBJECT: u16 = 258;
+pub(super) const SUBJECT_ALPHA: u16 = 259;
+pub(super) const SUBJECT_REVERSE: u16 = 260;
 
 fn field_command(field: SortField) -> u16 {
     match field { SortField::Date => SORT_DATE, SortField::Arrival => SORT_ARRIVAL,
-        SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD }
+        SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD, SortField::Subject => SORT_SUBJECT }
 }
 fn direction_commands(field: SortField) -> [u16; 2] {
     match field { SortField::Date | SortField::Arrival => [ORDER_LATEST, ORDER_EARLIEST],
-        SortField::Starred => [STAR_FIRST, STAR_LAST], SortField::Unread => [UNREAD_FIRST, UNREAD_LAST] }
+        SortField::Starred => [STAR_FIRST, STAR_LAST], SortField::Unread => [UNREAD_FIRST, UNREAD_LAST],
+        SortField::Subject => [SUBJECT_ALPHA, SUBJECT_REVERSE] }
 }
 
 pub(super) fn grain_chrome(id: i32) -> bool {
@@ -240,12 +245,15 @@ unsafe fn menu_text(menu: isize, item: u32, position: i32, text: &str) -> bool {
 }
 unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
     let [compose, drafts] = labels.draft_menu();
+    let [prev,next] = labels.page_menu();
     let [contextual, full, iso] = labels.date_menu();
     ModifyMenuW(mail, NEW_DRAFT as u32, 0, NEW_DRAFT as usize, wide(&compose).as_ptr());
     ModifyMenuW(mail, LOCAL_DRAFTS as u32, 0, LOCAL_DRAFTS as usize, wide(&drafts).as_ptr());
     use super::locale::menu_caption;
     for (parent, item, position, text) in [
         (mail, REFRESH as u32, 0, labels.refresh_menu()),
+        (mail, PREVIOUS_PAGE.into(), 0, prev),
+        (mail, NEXT_PAGE.into(), 0, next),
         (GetMenu(window), 1, 1, menu_caption(labels.pane(PaneLabel::Settings), 's')),
         (menu, SWITCH_ACCOUNT as u32, 0, super::locale::mnemonic(labels.choose_account, 'o')),
         (menu, STORAGE as u32, 0, menu_caption(labels.storage_title(), 't')),
@@ -310,6 +318,7 @@ unsafe fn menus(labels: &Catalogs, scoped: bool) -> Result<(MenuBar,MenuParts), 
     let bar = owner.0;
     if bar == 0 { return Err(last_error("Create menu bar")); }
     let [compose, drafts] = labels.draft_menu();
+    let [prev,next] = labels.page_menu();
     let mail = sub_menu(
         bar,
         "&Mail",
@@ -320,8 +329,8 @@ unsafe fn menus(labels: &Catalogs, scoped: bool) -> Result<(MenuBar,MenuParts), 
             (CHOOSE, OPEN_MAILBOX),
             (REFRESH, &labels.refresh_menu()),
             (0, ""),
-            (NEWER, "&Newer messages"),
-            (OLDER, "&Older messages"),
+            (PREVIOUS_PAGE, &prev),
+            (NEXT_PAGE, &next),
         ],
     )?;
     let settings = sub_menu(
@@ -1306,31 +1315,31 @@ impl View {
         // does not grant a missing-account screen a new refresh target.
         self.app.can_foreground_refresh() && !busy
     }
-    unsafe fn bind_order_fields(&self, mask: u8, active: SortField) -> bool {
+    unsafe fn bind_order_fields(&mut self, mask: u8, active: SortField) -> bool {
         use super::locale::menu_caption;
-        let mut pos = 0;
+        // Positional WM_MENUCOMMAND names this precise publication. Never give
+        // an old direction or field position a different meaning in-place.
+        let mut next = MenuBar(CreatePopupMenu());
+        if next.0 == 0 || (self.source_menus == SourceMenus::Bound && startup_folder::notify_by_position(next.0).is_err()) {
+            return false;
+        }
         for (i, option) in self.labels.sort_options.iter().enumerate() {
-            let id = u32::from(field_command(option.field));
-            let present = GetMenuState(self.order_menu, id, 0) != u32::MAX;
-            if mask & (1 << i) == 0 {
-                if present && DeleteMenu(self.order_menu, id, 0) == 0 { return false; }
-            } else {
-                let name = menu_caption(option.name, option.mnemonic);
-                if present {
-                    if !menu_text(self.order_menu, id, 0, &name) { return false; }
-                } else if InsertMenuW(self.order_menu, pos, 0x400, id as usize, wide(&name).as_ptr()) == 0 { return false; }
-                pos += 1;
-            }
+            if mask & (1 << i) == 0 { continue; }
+            let name = menu_caption(option.name, option.mnemonic);
+            if AppendMenuW(next.0,0,usize::from(field_command(option.field)),wide(&name).as_ptr()) == 0 { return false; }
         }
         let Some(option) = self.labels.sort_options.iter().find(|opt| opt.field == active) else { return false };
-        // Replace only the two trailing native direction items. A queued flag command
-        // must never apply its old semantics to Date or to the other boolean field.
         for (id, caption) in direction_commands(active).into_iter().zip(option.directions()) {
-            if ModifyMenuW(self.order_menu, pos, 0x400, usize::from(id), wide(&caption).as_ptr()) == 0 { return false; }
-            pos += 1;
+            if AppendMenuW(next.0,0,usize::from(id),wide(&caption).as_ptr()) == 0 { return false; }
         }
         let title = if mask != 0 { self.labels.sort_by } else { self.labels.sort_options[0].name };
-        menu_text(self.menu, u32::from(ORDER_MENU), 0, &menu_caption(title, 'e'))
+        let mut text = wide(&menu_caption(title,'e'));
+        // Swap submenu and caption only: the Settings command ID is unchanged.
+        let spec = MenuItem { size: std::mem::size_of::<MenuItem>() as u32, mask: 0x4 | 0x40,
+            submenu: next.0, text: text.as_mut_ptr(), ..Default::default() };
+        if SetMenuItemInfoW(self.menu,ORDER_MENU.into(),0,&spec) == 0 { return false; }
+        std::mem::swap(&mut self.order_menu,&mut next.0); // drop the now-detached old popup
+        true
     }
 
     unsafe fn sync_order_menu(&mut self) {
@@ -1400,8 +1409,8 @@ impl View {
         for (id, enabled) in [
             (CHOOSE, self.can_pick(source::Pick::Maildir)),
             (REFRESH, self.can_refresh(busy)),
-            (NEWER, self.app.has_newer()),
-            (OLDER, self.app.has_older()),
+            (PREVIOUS_PAGE, self.app.has_display_page(false)),
+            (NEXT_PAGE, self.app.has_display_page(true)),
         ] {
             EnableMenuItem(self.mail, id as u32, if enabled { 0 } else { DISABLED });
         }
@@ -1904,7 +1913,7 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
-                (id @ ORDER_LATEST..=UNREAD_LAST, 0, 0)
+                (id @ (ORDER_LATEST..=UNREAD_LAST | SORT_SUBJECT..=SUBJECT_REVERSE), 0, 0)
                     if self.order_available() && self.order_fields.is_some()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetMenuState(self.menu, u32::from(ORDER_MENU), 0) & DISABLED == 0
@@ -2000,16 +2009,24 @@ impl View {
                         Err(error) => self.error = Some(error),
                     }
                 }
-                (NEWER | OLDER, 0, 0) => {
-                    let older = w as u16 == OLDER;
-                    if (older && self.app.has_older()) || (!older && self.app.has_newer()) {
+                (PREVIOUS_PAGE | NEXT_PAGE, 0, 0) => {
+                    let advance = w as u16 == NEXT_PAGE;
+                    if self.app.has_display_page(advance) {
+                        if !self.app.turn_display_page(advance) {
+                            // Keep the current reader, pending body and feed binding.
+                            // A primary page error supersedes any prior sync summary.
+                            self.notice_text = None;
+                            self.refresh_notice();
+                            self.layout();
+                            return Some(0);
+                        }
                         self.bodies.cancel();
                         self.loading = false;
-                        self.app.turn_page(older);
                         self.single = SinglePane::Feed;
                         if let Err(e) = self.refresh_feed(None) {
                             self.error = Some(e);
                         }
+                        self.mail_status();
                         self.layout();
                         self.focus();
                     }

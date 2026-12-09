@@ -412,14 +412,14 @@ unsafe fn menu_leaf(root:Hwnd, id:u16) -> (isize,usize) {
 
 #[test]
 fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_source() {
-    use super::{locale, prefs, source::Pick, view::{NEW_DRAFT, RETRY, SWITCH_ACCOUNT}};
+    use super::{locale, prefs, source::Pick, view::{NEW_DRAFT, RETRY, SWITCH_ACCOUNT, SORT_SUBJECT, SUBJECT_ALPHA, SUBJECT_REVERSE}};
     let a = Fixture::new();
     let b = Fixture::new();
     a.populate(); b.populate();
     a.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES (12,1,'A browse',0,0,1000)");
     b.exec(c"UPDATE messages SET subject='B same id' WHERE id=10;
         UPDATE message_parts SET data=CAST('Other account body.' AS BLOB) WHERE id=20;
-        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'B oldest',0,0,1000)");
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(12,1,'Z oldest',0,0,1000)");
     let alias = a.path().with_file_name("alias.db");
     std::fs::hard_link(a.path(), &alias).unwrap();
     let invalid = a.path().with_file_name("not-an-account");
@@ -429,7 +429,9 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
     let sort_b = crate::store::InboxSort::default().with_order(crate::store::DateOrder::EarliestFirst);
     prefs::save_inbox_sort(&kb,sort_b).unwrap();
     unsafe {
-        let w = Window::new(App::open(&a.path()));
+        let app = App::open(&a.path());
+        let has_subject = app.sort_field_available(crate::store::SortField::Subject);
+        let w = Window::new(app);
         w.show_offscreen();
         let (root,feed,body) = (w.hwnd,w.item(FEED),w.item(READER));
         let dpi = GetDpiForWindow(root).max(96) as i32;
@@ -451,6 +453,16 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
             SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,idx,0); SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
         };
         w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(locale::Catalogs::resolve(&["he"]));
+        let sort_menu = |window| {
+            let settings = GetSubMenu(GetMenu(window),1);
+            (0..GetMenuItemCount(settings)).map(|i| GetSubMenu(settings,i))
+                .find(|&h| h != 0 && [super::view::ORDER_LATEST,SUBJECT_ALPHA].into_iter()
+                    .any(|id| GetMenuState(h,id.into(),0) != u32::MAX)).unwrap()
+        };
+        let position = |h,id:u16| (0..GetMenuItemCount(h)).find(|&p| GetMenuItemID(h,p)==u32::from(id)).unwrap() as usize;
+        let former_sort = sort_menu(root);
+        assert_eq!(GetMenuState(former_sort,SORT_SUBJECT.into(),0) != u32::MAX,has_subject);
+        let former_subject = has_subject.then(|| position(former_sort,SORT_SUBJECT));
         let settings = GetSubMenu(GetMenu(root),1);
         let mut text = [0;128];
         let n = GetMenuStringW(settings,SWITCH_ACCOUNT.into(),text.as_mut_ptr(),128,0);
@@ -506,7 +518,7 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         assert!(w.slot.pick_source(root,request,|_| Ok(Some(b.path()))).is_none());
         assert!(visit().is_none() && !w.visible(OPEN_ACCOUNT));
         assert_eq!(GetFocus(),feed);
-        assert_eq!(feed_subjects(&w),["B oldest","B same id"]);
+        assert_eq!(feed_subjects(&w),["Z oldest","B same id"]);
         assert_eq!(prefs::inbox_sort(&ka).unwrap(),crate::store::InboxSort::default());
         assert_eq!(prefs::inbox_sort(&kb).unwrap(),sort_b);
         assert!(w.slot.pick_source(root,request,|_| panic!("retired A request")).is_none());
@@ -522,6 +534,46 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         DispatchMessageW(&mut new_wake);
         assert!(w.text(READER).contains("Other account body."));
         assert_eq!(visit().unwrap().id,old.id);
+        // Only B's current native (popup, position) may change its saved sort.
+        let sort_h = sort_menu(root);
+        assert_ne!(sort_h,former_sort);
+        if let Some(pos) = former_subject { SendMessageW(root,0x126,pos,former_sort); }
+        SendMessageW(root,WM_COMMAND,SORT_SUBJECT.into(),0);
+        assert_eq!(prefs::inbox_sort(&kb).unwrap(),sort_b);
+        assert_eq!(GetMenuState(sort_h,SORT_SUBJECT.into(),0) != u32::MAX,has_subject);
+        let alpha = sort_b.choose(crate::store::SortField::Subject);
+        let reverse = alpha.with_order(crate::store::DateOrder::EarliestFirst);
+        if has_subject {
+            SetFocus(feed);
+            SendMessageW(feed,LB_SETCURSEL,0,0); // separately browse id 12, keep reader id 10
+            SendMessageW(root,0x126,position(sort_h,SORT_SUBJECT),sort_h);
+            assert_eq!(feed_subjects(&w),["B same id","Z oldest"]);
+            assert_eq!(GetFocus(),feed); assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),1);
+            assert_eq!(visit().unwrap().id,10);
+            assert_eq!(prefs::inbox_sort(&kb).unwrap(),alpha);
+            let h = sort_menu(root);
+            assert_ne!(h,sort_h); // stale Date direction position must not become a Subject direction
+            for (id,label,key) in [(SUBJECT_ALPHA,crate::catalog::StockLabel::SortSubjectAlpha, 'p'),
+                (SUBJECT_REVERSE,crate::catalog::StockLabel::SortSubjectReverseAlpha, 'v')] {
+                let mut text = [0u16;128];
+                let n = GetMenuStringW(h,id.into(),text.as_mut_ptr(),128,0);
+                assert!(n > 0);
+                assert_eq!(String::from_utf16(&text[..n as usize]).unwrap(),locale::mnemonic(label.label(&["he"]),key));
+            }
+            assert_ne!(GetMenuState(h,SUBJECT_ALPHA.into(),0) & 8,0);
+            SendMessageW(root,0x126,position(h,SUBJECT_REVERSE),sort_h);
+            assert_eq!(prefs::inbox_sort(&kb).unwrap(),alpha);
+            let context = ImmAssociateContext(feed,0);
+            assert!(super::dispatch_sort_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
+            ImmAssociateContext(feed,context);
+            assert_eq!(prefs::inbox_sort(&kb).unwrap(),reverse);
+            assert_eq!(sort_menu(root),h); // check changes, but positions do not
+            assert_ne!(GetMenuState(h,SUBJECT_REVERSE.into(),0) & 8,0);
+            assert_eq!(feed_subjects(&w),["Z oldest","B same id"]);
+            assert_eq!(GetFocus(),feed); assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),0);
+            assert_eq!(visit().unwrap().id,10); w.await_body("Other account body.");
+        }
+        assert_eq!(prefs::inbox_sort(&ka).unwrap(),crate::store::InboxSort::default());
         let from_b = offer().unwrap();
         assert!(w.slot.pick_source(root,from_b,|_| {
             // Simulate a newer *published* local revision arriving during the
@@ -531,7 +583,7 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
             slot.as_mut().unwrap().message(0x126,pos,menu,w.slot.palette.get());
             Ok(Some(a.path()))
         }).is_none());
-        assert_eq!(feed_subjects(&w),["B oldest","B same id"]);
+        assert_eq!(feed_subjects(&w),["Z oldest","B same id"]);
         assert_eq!(visit().unwrap().id,old.id);
         assert!(w.slot.pick_source(root,offer().unwrap(),|_| Ok(Some(a.path()))).is_none());
         assert_eq!(feed_subjects(&w),a_rows);
@@ -541,6 +593,25 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         let state = GetMenuState(GetSubMenu(GetMenu(root),1),SWITCH_ACCOUNT.into(),0);
         assert!(state != u32::MAX && state & 3 != 0);
         assert!(offer().is_none() && w.slot.pick_source(root,fresh,|_| panic!("source operation already in progress")).is_none());
+        // Equal folded subjects use B's remembered Date (earliest first),
+        // then descending ID on a date tie. Reopen from the persisted DWORD.
+        b.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES
+            (15,1,'b SAME id',0,0,1001),(16,1,'B Same ID',0,0,1001),(17,1,'A later group',0,0,500);");
+        if !has_subject {
+            // An account can retain Subject from a more capable Windows host.
+            prefs::save_inbox_sort(&kb,reverse).unwrap();
+        }
+        let restored = Window::new(App::open(&b.path()));
+        let h = sort_menu(restored.hwnd);
+        assert_eq!(GetMenuState(h,SORT_SUBJECT.into(),0) != u32::MAX,has_subject);
+        if has_subject {
+            assert_eq!(feed_subjects(&restored),["Z oldest","B Same ID","b SAME id","B same id","A later group"]);
+            assert_ne!(GetMenuState(h,SUBJECT_REVERSE.into(),0) & 8,0);
+        } else {
+            assert_eq!(feed_subjects(&restored),["A later group","Z oldest","B Same ID","b SAME id","B same id"]);
+            assert_ne!(GetMenuState(h,super::view::ORDER_EARLIEST.into(),0) & 8,0);
+        }
+        assert_eq!(prefs::inbox_sort(&kb).unwrap(),reverse); // restore/fallback is never a write
     }
 }
 
@@ -643,6 +714,8 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
         let legacy_mail = mail();
         switch(mirrors[0].path());
         let (former_mail,former_settings) = (mail(),settings());
+        assert!((0..GetMenuItemCount(former_settings)).map(|i|GetSubMenu(former_settings,i))
+            .filter(|&h|h!=0).all(|h|GetMenuState(h,super::view::SORT_SUBJECT.into(),0)==u32::MAX));
         let retry_a = w.item(CHOOSE);
         assert!(w.visible(CHOOSE) && GetFocus()==retry_a && !w.visible(OPEN_ACCOUNT));
         assert_eq!(w.text(CHOOSE),super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry));
@@ -2129,18 +2202,22 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         let cmd = |w: &Window, id: u16| { SendMessageW(w.hwnd, WM_COMMAND, usize::from(id), 0); };
         let latest = ["Newest", "Tie 19", "Tie 18", "Fixture subject", "Oldest"];
         let early = ["Oldest", "Fixture subject", "Tie 19", "Tie 18", "Newest"];
-        let w = Window::new(App::open(&a.path()));
+        let app = App::open(&a.path());
+        let has_subject = app.sort_field_available(crate::store::SortField::Subject);
+        let w = Window::new(app);
         w.show_offscreen();
         let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
         SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
         assert_eq!(checked(&w), [true, false]);
         assert_eq!(subjects(&w), latest);
         assert_eq!(GetMenuState(menu(&w), SORT_ARRIVAL.into(), 0), u32::MAX);
-        cmd(&w, SORT_ARRIVAL); // unoffered on this sent-date-only schema
+        cmd(&w, SORT_ARRIVAL); // no separate native arrival column
         assert_eq!(subjects(&w), latest);
         w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
         for (m, id, caption) in [
-            (settings(&w), ORDER_MENU, menu_caption(StockLabel::SortDate.label(&["fr"]), 'e')),
+            (settings(&w), ORDER_MENU, menu_caption((if has_subject {StockLabel::SortBy} else {StockLabel::SortDate}).label(&["fr"]), 'e')),
+            (GetSubMenu(GetMenu(w.hwnd),0), 117, mnemonic(StockLabel::PreviousPage.label(&["fr"]), 'p')),
+            (GetSubMenu(GetMenu(w.hwnd),0), 116, mnemonic(StockLabel::NextPage.label(&["fr"]), 'x')),
             (menu(&w), ORDER_LATEST, mnemonic(StockLabel::SortLatest.label(&["fr"]), 'l')),
             (menu(&w), ORDER_EARLIEST, mnemonic(StockLabel::SortEarliest.label(&["fr"]), 'e')),
         ] {
@@ -2207,7 +2284,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(subjects(&welcome), early);
         drop(welcome);
 
-        // The same real menu gains field choices only with a distinct original arrival column.
+        // The menu offers Arrival only when the account actually has a separate arrival column.
         a.exec(c"ALTER TABLE messages ADD COLUMN internal_date INTEGER;
             UPDATE messages SET internal_date=CASE id WHEN 10 THEN 900 WHEN 18 THEN 600 WHEN 19 THEN 600
               WHEN 22 THEN 300 WHEN 28 THEN 100 ELSE 0 END;");
@@ -2306,7 +2383,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
 #[test]
 fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_direction() {
     use super::{locale::{menu_caption, mnemonic, Catalogs}, view::{
-        ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL, SORT_STARRED, SORT_UNREAD,
+        ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL, SORT_SUBJECT, SORT_STARRED, SORT_UNREAD,
         STAR_FIRST, STAR_LAST, UNREAD_FIRST, UNREAD_LAST}};
     use crate::catalog::StockLabel;
     let f = Fixture::new();
@@ -2334,13 +2411,19 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         let checked = |h,id: u16| {
             let state = GetMenuState(h,id.into(),0); assert_ne!(state,u32::MAX); state & 8 != 0
         };
-        let w = Window::new(App::open(&f.path()));
+        let app = App::open(&f.path());
+        let has_subject = app.sort_field_available(crate::store::SortField::Subject);
+        let expected = |ids:&[u16]| ids.iter().copied().filter(|&id| id != SORT_SUBJECT || has_subject).collect::<Vec<_>>();
+        let w = Window::new(app);
         w.show_offscreen();
         let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
         SetWindowPos(w.hwnd, 0, -30000, -30000, 2200*dpi/96, 480*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE);
         w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
         let h = menu(&w);
-        assert_eq!(ids(h), [SORT_DATE, SORT_UNREAD, ORDER_LATEST, ORDER_EARLIEST]);
+        assert_eq!(ids(h),expected(&[SORT_DATE, SORT_SUBJECT, SORT_UNREAD, ORDER_LATEST, ORDER_EARLIEST]));
+        if has_subject {
+            assert_eq!(caption(h,SORT_SUBJECT),menu_caption(crate::store::SortField::Subject.label().label(&["fr"]),'b'));
+        }
         assert_eq!(caption(h,SORT_UNREAD), menu_caption(StockLabel::SortUnread.label(&["fr"]),'r'));
         command(&w,SORT_STARRED); command(&w,SORT_ARRIVAL); // neither backed by an original column
         assert!(checked(h,SORT_DATE));
@@ -2350,9 +2433,10 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         SetFocus(feed);
         SendMessageW(feed,LB_SETCURSEL,0,0); // independent browse id=19
         command(&w,SORT_UNREAD);
+        let h = menu(&w);
         let unread_first = ["U","Both","R","Star","Fixture subject"];
         assert_eq!(feed_subjects(&w),unread_first);
-        assert_eq!(ids(h),[SORT_DATE,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]);
+        assert_eq!(ids(h),expected(&[SORT_DATE,SORT_SUBJECT,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]));
         assert!(checked(h,UNREAD_FIRST) && checked(h,SORT_UNREAD));
         assert_eq!(caption(h,UNREAD_FIRST),mnemonic(StockLabel::SortUnreadFirst.label(&["fr"]),'u'));
         assert_eq!(caption(h,UNREAD_LAST),mnemonic(StockLabel::SortUnreadLast.label(&["fr"]),'f'));
@@ -2368,9 +2452,11 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         f.exec(c"ALTER TABLE messages ADD COLUMN flagged INTEGER;
             UPDATE messages SET flagged=CASE WHEN id IN (20,21) THEN 1 ELSE 0 END;");
         command(&w,REFRESH as u16);
-        assert_eq!(menu(&w),h); // same real settings submenu; Star inserted before Read/unread
-        assert_eq!(ids(h),[SORT_DATE,SORT_STARRED,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]);
+        assert_ne!(menu(&w),h); // Star inserted before Read/unread: retire old native positions
+        let h = menu(&w);
+        assert_eq!(ids(h),expected(&[SORT_DATE,SORT_SUBJECT,SORT_STARRED,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]));
         command(&w,SORT_STARRED);
+        let h = menu(&w);
         let starred_first = ["Both","Star","R","U","Fixture subject"];
         assert_eq!(feed_subjects(&w),starred_first);
         assert_eq!(caption(h,SORT_STARRED),menu_caption(StockLabel::SortStarred.label(&["fr"]),'s'));
@@ -2392,11 +2478,13 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         assert_eq!(feed_subjects(&w),starred_last);
         f.exec(c"ALTER TABLE messages RENAME COLUMN flagged TO retired_flag;");
         command(&w,REFRESH as u16);
-        assert_eq!(ids(h),[SORT_DATE,SORT_UNREAD,ORDER_LATEST,ORDER_EARLIEST]);
+        let h = menu(&w);
+        assert_eq!(ids(h),expected(&[SORT_DATE,SORT_SUBJECT,SORT_UNREAD,ORDER_LATEST,ORDER_EARLIEST]));
         command(&w,SORT_STARRED); command(&w,STAR_LAST);
         assert!(checked(h,SORT_DATE) && checked(h,ORDER_LATEST));
         command(&w,ORDER_EARLIEST);
         command(&w,SORT_UNREAD);
+        let h = menu(&w);
         assert!(checked(h,SORT_UNREAD) && checked(h,UNREAD_LAST));
         let unread_last_early_date = ["Star","Fixture subject","R","Both","U"];
         assert_eq!(feed_subjects(&w),unread_last_early_date); // remembered Date secondary and id DESC
@@ -2453,13 +2541,15 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
 
 #[test]
 fn date_order_recovers_a_browse_only_highlight_beyond_the_new_first_page() {
-    use super::view::ORDER_EARLIEST;
+    use super::view::{ORDER_EARLIEST,ORDER_LATEST,SORT_SUBJECT};
     let f = Fixture::new();
     f.populate();
     f.exec(c"WITH RECURSIVE seq(i) AS (VALUES(100) UNION ALL SELECT i+1 FROM seq WHERE i<603)
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date) SELECT i,1,'Older row',0,0,i FROM seq;");
     unsafe {
-        let w = Window::new(App::open(&f.path()));
+        let app = App::open(&f.path());
+        let has_subject = app.sort_field_available(crate::store::SortField::Subject);
+        let w = Window::new(app);
         w.show_offscreen();
         let feed = w.item(FEED);
         assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 500);
@@ -2480,11 +2570,54 @@ fn date_order_recovers_a_browse_only_highlight_beyond_the_new_first_page() {
         assert_eq!(SendMessageW(feed, 0x189, i as usize, text.as_mut_ptr() as isize), n);
         assert!(String::from_utf16(&text[..n as usize]).unwrap().starts_with("Fixture subject"));
         let mail = GetSubMenu(GetMenu(w.hwnd), 0);
-        assert_eq!(GetMenuState(mail, 116, 0) & 3, 0); // physically Older from the newest anchor
-        assert_ne!(GetMenuState(mail, 117, 0) & 3, 0);
-        SendMessageW(w.hwnd, WM_COMMAND, 116, 0); // existing Older entry, not reversed by the host
+        assert_ne!(GetMenuState(mail, 116, 0) & 3, 0); // newest anchor is on the LAST ascending page
+        assert_eq!(GetMenuState(mail, 117, 0) & 3, 0);
+        SendMessageW(w.hwnd, WM_COMMAND, 117, 0); // Previous page, independent of field direction
         assert_eq!(SendMessageW(feed, 0x18b, 0, 0), 500);
+        assert_eq!(GetMenuState(mail,116,0) & 3,0);
+        SendMessageW(w.hwnd,WM_COMMAND,116,0); // Next returns to the remaining ascending rows
+        assert!(feed_subjects(&w).contains(&String::from("Fixture subject")));
         assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+
+        let previous = feed_subjects(&w);
+        SendMessageW(w.hwnd,WM_COMMAND,SORT_SUBJECT.into(),0);
+        if !has_subject {
+            assert_eq!(feed_subjects(&w),previous); // no fallback guess on Windows without system ICU
+            SendMessageW(w.hwnd,WM_COMMAND,ORDER_LATEST.into(),0);
+        }
+        // Hold this window's already-read body event while another writer
+        // moves the published boundary (Subject when supported, otherwise Date).
+        assert_eq!(feed_subjects(&w)[0],"Fixture subject");
+        SendMessageW(feed,LB_SETCURSEL,0,0);
+        SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+        let mut ready = w.take_post(body::READY);
+        let visit = w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!(visit.id,10);
+        let body = w.item(READER);
+        SetFocus(body);
+        SendMessageW(feed,LB_SETCURSEL,8,0); // independently browsed row; don't replace by id 10
+        let epoch = GetWindowLongPtrW(feed,GWLP_USERDATA);
+        let rows = feed_subjects(&w);
+        assert_eq!(rows.len(),500);
+        let states = || [116,117].map(|id| GetMenuState(mail,id,0));
+        let before = states();
+        assert_eq!(before[0] & 3,0);
+        f.exec(if has_subject { c"UPDATE messages SET subject='Moved boundary' WHERE id=598;" }
+            else { c"UPDATE messages SET date=-2 WHERE id=105;" });
+        SendMessageW(w.hwnd,WM_COMMAND,116,0);
+        assert!(w.visible(READER) && w.visible(BACK) && !w.visible(FEED));
+        assert!(w.visible(NOTICE));
+        assert_eq!(w.text(NOTICE),"The mailbox changed. Refresh the message list.");
+        assert_eq!(GetFocus(),body);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(),Some(visit));
+        assert_eq!(GetWindowLongPtrW(feed,GWLP_USERDATA),epoch);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),8);
+        assert_eq!(feed_subjects(&w),rows);
+        assert_eq!(states(),before);
+        DispatchMessageW(&mut ready);
+        assert!(w.text(READER).contains("Fixture body.")); // the refused navigation didn't cancel the request
+        assert_eq!(w.text(NOTICE),"The mailbox changed. Refresh the message list.");
+        assert_eq!(GetFocus(),body);
     }
 }
 

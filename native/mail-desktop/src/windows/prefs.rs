@@ -172,7 +172,7 @@ pub(super) fn inbox_sort(name: &str) -> Result<InboxSort, String> {
 pub(super) fn fixture_corrupt_order(name: &str) { write_dword(name, u32::MAX).unwrap(); }
 
 pub(super) fn save_inbox_sort(name: &str, sort: InboxSort) -> Result<(), String> {
-    // One DWORD publishes the field and both directions together. 0/1 remain legacy Date.
+    // One DWORD publishes the field and every remembered direction. 0/1 remain legacy Date.
     write_dword(name, u32::from(sort.encode()))
 }
 

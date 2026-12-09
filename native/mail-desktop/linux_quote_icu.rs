@@ -23,6 +23,10 @@ pub(super) fn configure(out: &Path) {
     fs::write(&header, "#include <unicode/udat.h>
 MAIL_QUOTE_SYMBOLS udat_open udat_format udat_close
 #if defined(__has_include)
+#if __has_include(<unicode/uchar.h>)
+#include <unicode/uchar.h>
+MAIL_SUBJECT_SYMBOLS u_toupper u_tolower
+#endif
 #if __has_include(<unicode/udatpg.h>)
 #include <unicode/udatpg.h>
 MAIL_INBOX_SYMBOLS udatpg_open udatpg_getBestPattern udatpg_close ucal_getCanonicalTimeZoneID
@@ -50,6 +54,10 @@ MAIL_INBOX_SYMBOLS udatpg_open udatpg_getBestPattern udatpg_close ucal_getCanoni
     if let Some(inbox) = binding(expanded, "MAIL_INBOX_SYMBOLS ", 4) {
         fs::write(out.join("mail_inbox_icu.rs"), inbox).expect("write Inbox ICU link names");
         println!("cargo:rustc-cfg=mail_linux_inbox_icu");
+    }
+    if let Some(subject) = binding(expanded, "MAIL_SUBJECT_SYMBOLS ", 2) {
+        fs::write(out.join("mail_subject_icu.rs"), subject).expect("write Subject ICU link names");
+        println!("cargo:rustc-cfg=mail_linux_subject_icu");
     }
     for p in &lib.link_paths { println!("cargo:rustc-link-search=native={}", p.display()); }
     for l in &lib.libs { println!("cargo:rustc-link-lib=dylib={l}"); }

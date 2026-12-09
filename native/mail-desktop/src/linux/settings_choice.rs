@@ -25,7 +25,7 @@ struct Visit { epoch: u64, key: String, revision: i64 }
 enum Target { Folder(Option<i64>), Sort(InboxSort, SortField) }
 struct Choice { visit: Rc<Visit>, target: Target }
 // Same relative order as the stock Sort by menu. Date is the base criterion.
-pub(super) const ALTERNATIVES: [SortField; 3] = [SortField::Arrival, SortField::Starred, SortField::Unread];
+pub(super) const ALTERNATIVES: [SortField; 4] = [SortField::Arrival, SortField::Subject, SortField::Starred, SortField::Unread];
 fn none() -> &'static str { StockLabel::NoFolderSelected.label(captions::catalogs()) }
 
 impl Field {

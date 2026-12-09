@@ -275,7 +275,10 @@ fn failed_page_change_keeps_rows_cursor_and_reader_for_retry() {
     assert_eq!(app.message_id, Some(10));
     assert!(app.has_older() && !app.status.is_empty());
     fixture.exec(c"ALTER TABLE unavailable RENAME TO messages");
-    app.turn_page(true);
+    assert!(!app.turn_display_page(true)); // The repaired schema is a new publication.
+    assert_eq!(app.message_id,Some(10));
+    app.reload();
+    assert!(app.turn_display_page(true));
     assert!(app.has_newer() && !app.has_older());
     assert!(app.message_id.is_none() && app.reader.text.is_empty());
     let old_id = app.messages[0].0;
@@ -821,7 +824,7 @@ fn arrival_pages_use_the_selected_accounts_internal_date_and_keep_display_dates(
         assert_eq!(sort.encode(), n);
         assert_eq!(sort.choose(sort.field()).choose(sort.field()),sort);
     }
-    assert!(InboxSort::decode(64).is_none());
+    assert!(InboxSort::decode(132).is_none());
     assert_eq!(InboxSort::decode(1).unwrap(), InboxSort::default().with_order(EarliestFirst));
 }
 
@@ -1034,4 +1037,177 @@ fn a_later_flag_column_has_no_historic_override_and_unremembered_date_visits_kee
     app.reload();
     assert_eq!(app.message_id,None);
     assert!(!app.store.as_ref().unwrap().has_flag_visits());
+}
+
+/// Test the OS case functions independently of SQL registration and account schema.
+fn verify_subject_support(app: &mut App) -> bool {
+    use crate::store::SortField::{Date,Subject};
+    let available=crate::store::subject_mapping_available();
+    assert_eq!(app.sort_field_available(Subject),available);
+    if !available {
+        let before=app.messages.clone();
+        let stored=app.inbox_sort().choose(Subject);
+        app.set_inbox_sort(stored).unwrap();
+        assert_eq!(app.inbox_sort().field(),Date);
+        assert!(app.set_inbox_sort_with(stored,None,|| panic!("unavailable Subject preference")).is_err());
+        assert_eq!(app.messages,before);
+    }
+    available
+}
+
+#[test]
+fn subject_pages_use_the_complete_stock_key_in_both_directions() {
+    use crate::store::{DateOrder::*, InboxSort, SortField::Subject};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"CREATE TABLE threads(message_id INTEGER PRIMARY KEY);
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1361)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
+        SELECT x,1,CASE x%10 WHEN 0 THEN NULL WHEN 1 THEN '' WHEN 2 THEN 'I' WHEN 3 THEN char(305)
+            WHEN 4 THEN char(233) WHEN 5 THEN char(201)
+            WHEN 6 THEN 'x'||printf('%05000d',0)||'A' WHEN 7 THEN 'x'||printf('%05000d',0)||'Z'
+            WHEN 8 THEN char(66560) ELSE char(66600) END,0,0,
+            CASE x%4 WHEN 0 THEN NULL WHEN 1 THEN 0.9 WHEN 2 THEN '-2tail' ELSE 3 END FROM n;
+        INSERT INTO threads SELECT id FROM messages WHERE id>=100 AND id%31!=0");
+    let mut app=App::open(&f.path());
+    if !verify_subject_support(&mut app) { return; }
+    let mut expected:Vec<i64>=(100..=1361).rev().filter(|id| id%31!=0).collect();
+    for dates in [LatestFirst,EarliestFirst] {
+        for subjects in [LatestFirst,EarliestFirst] {
+            let sort=InboxSort::default().with_order(dates).choose(Subject).with_order(subjects);
+            app.set_inbox_sort(sort).unwrap();
+            app.select_folder(1);
+            expected.sort_by_key(|&id| {
+                let group=[0,0,1,1,4,4,2,3,5,6][(id%10) as usize];
+                let date=[0,0,-2,3][(id%4) as usize];
+                (if subjects==LatestFirst { group } else { -group },
+                 if dates==EarliestFirst { date } else { -date },-id)
+            });
+            for (i,batch) in expected.chunks(500).enumerate() {
+                if i!=0 { assert!(app.has_display_page(true)); app.turn_display_page(true); }
+                assert_eq!(app.messages.iter().map(|r|r.0).collect::<Vec<_>>(),batch);
+                assert_eq!(app.has_display_page(false),i!=0);
+            }
+            assert!(!app.has_display_page(true));
+            app.turn_display_page(false);
+            assert_eq!(app.messages[0].0,expected[500]);
+            app.reload();
+            assert_eq!(app.messages[0].0,expected[500]);
+            let deep=app.messages.last().unwrap().0;
+            app.begin_reader(deep).unwrap();
+            app.set_inbox_sort(sort.choose(Subject)).unwrap();
+            assert_eq!(app.message_id,Some(deep));
+            assert!(app.open_reader_row().is_some());
+            app.dismiss_reader();
+        }
+    }
+}
+
+#[test]
+fn subject_sort_rejects_a_stale_boundary_and_unavailable_source_before_persistence() {
+    use crate::store::SortField::Subject;
+    let f=Fixture::new();
+    let mut app=f.older_inbox();
+    if !verify_subject_support(&mut app) { return; }
+    let sort=app.inbox_sort().choose(Subject);
+    app.set_inbox_sort(sort).unwrap();
+    app.select_folder(1);
+    let before=app.messages.clone();
+    let boundary=before.last().unwrap().0;
+    f.exec(&std::ffi::CString::new(format!("DELETE FROM messages WHERE id={boundary};
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES({boundary},1,'Moved',0,0,0)")).unwrap());
+    app.turn_display_page(true);
+    assert_eq!(app.messages,before);
+    assert!(app.set_inbox_sort_with(sort.choose(Subject),None,|| panic!("stale preference")).is_err());
+    app.reload();
+    assert!(app.has_display_page(true));
+    app.turn_display_page(true);
+    assert!(app.has_display_page(false));
+    let ids:Vec<_>=app.messages.iter().map(|r|r.0).collect();
+    assert_eq!(ids.len(),2);
+    f.exec(c"ALTER TABLE messages RENAME TO source_messages;
+        CREATE VIEW messages AS SELECT * FROM source_messages");
+    app.reload();
+    assert!(!app.sort_field_available(Subject));
+    assert!(app.set_inbox_sort_with(sort,None,|| panic!("unavailable preference")).is_err());
+}
+
+#[test]
+fn subject_requires_a_native_signed_row_id_and_a_genuine_optional_threads_relation() {
+    use crate::store::SortField::Subject;
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages RENAME TO original;
+        CREATE TABLE messages(id INTEGER PRIMARY KEY DESC,folder_id,subject,deleted,empty,date);
+        INSERT INTO messages VALUES(NULL,1,'one',0,0,0),(NULL,1,'two',0,0,0)");
+    assert!(!App::open(&f.path()).sort_field_available(Subject));
+    f.exec(c"DROP TABLE messages; ALTER TABLE original RENAME TO messages;
+        CREATE VIEW threads AS SELECT id AS message_id FROM messages");
+    assert!(!App::open(&f.path()).sort_field_available(Subject));
+}
+
+#[test]
+fn subject_sort_codec_retains_all_prior_orders_and_excludes_ambiguous_encodings() {
+    use crate::store::{DateOrder::EarliestFirst,InboxSort,SortField::Subject};
+    for value in 0..=u8::MAX {
+        if value & 128 != 0 && value & 12 != 0 { assert!(InboxSort::decode(value).is_none()); continue; }
+        let sort=InboxSort::decode(value).unwrap();
+        assert_eq!(sort.encode(),value);
+        if value<64 {
+            let subject=sort.choose(Subject).with_order(EarliestFirst);
+            assert_eq!(subject.choose(sort.field()).encode(),value|64);
+        }
+    }
+}
+
+#[test]
+fn refused_display_page_keeps_the_active_subject_or_flag_reader_and_its_published_cursors() {
+    use crate::store::SortField::{Subject,Unread,Starred};
+    for field in [Subject,Unread,Starred] {
+        let f=Fixture::new(); f.populate();
+        f.exec(c"PRAGMA journal_mode=WAL;
+            ALTER TABLE messages ADD uid; ALTER TABLE messages ADD read DEFAULT 0;
+            ALTER TABLE messages ADD flagged DEFAULT 1;
+            UPDATE messages SET uid='selected';
+            WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<650)
+            INSERT INTO messages(id,folder_id,subject,date,deleted,empty,uid)
+            SELECT x,1,'zzz',0,0,0,'uid-'||x FROM n");
+        let mut app=App::open(&f.path());
+        if field==Subject && !verify_subject_support(&mut app) { continue; }
+        assert!(app.sort_field_available(field));
+        app.set_inbox_sort(app.inbox_sort().choose(field)).unwrap();
+        app.select_message(10);
+        if field!=Subject {
+            f.exec(c"UPDATE messages SET read=1,flagged=0 WHERE id=10");
+            app.reload();
+            assert!(app.store.as_ref().unwrap().has_flag_visit(1,10));
+        }
+        assert!(app.has_display_page(true));
+        let key=app.reader_header_key();
+        let before=app.messages.clone();
+        let cursors=(app.older,app.newer);
+        let generation=app.flag_page_generation();
+        assert!(!app.turn_display_page(false));
+        f.exec(c"UPDATE messages SET subject='changed' WHERE id=100");
+        assert!(!app.turn_display_page(true));
+        assert_eq!(app.reader_header_key(),key);
+        assert_eq!(app.body_text(),"Fixture body.");
+        assert_eq!(app.messages,before);
+        assert_eq!((app.older,app.newer),cursors);
+        assert_eq!(app.flag_page_generation(),generation);
+        assert!(app.status.text(&[]).contains("Refresh"));
+        assert!(app.store.as_ref().unwrap().check_page_version().is_err());
+        if field!=Subject { assert!(app.store.as_ref().unwrap().has_flag_visit(1,10)); }
+        app.reload();
+        // Closing a flag reader can move its anchor to the end. If that leaves
+        // no next page, the turn must leave the active view intact.
+        if field==Subject {
+            assert!(app.turn_display_page(true));
+            assert!(app.message_id.is_none());
+        } else {
+            assert!(!app.turn_display_page(true));
+            assert_eq!(app.message_id,Some(10));
+            assert!(app.store.as_ref().unwrap().has_flag_visit(1,10));
+        }
+    }
 }

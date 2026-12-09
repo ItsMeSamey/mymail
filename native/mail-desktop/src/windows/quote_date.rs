@@ -13,8 +13,8 @@ unsafe extern "system" {
     fn FreeLibrary(module: isize) -> i32;
 }
 
-// Win32 ICU requires COM on its calling thread. S_FALSE still owns one
-// reference; RPC_E_CHANGED_MODE means the caller already owns another model.
+// Keep the date formatters' COM ownership. S_FALSE still owns one reference;
+// RPC_E_CHANGED_MODE means the caller already owns another model.
 struct Apartment(bool);
 impl Drop for Apartment {
     fn drop(&mut self) { if self.0 { unsafe { CoUninitialize(); } } }
@@ -33,10 +33,12 @@ unsafe extern "system" {
     fn GetUserGeoID(class: i32) -> i32;
     fn GetGeoInfoW(id: i32, field: i32, output: *mut u16, size: i32, lang: u16) -> i32;
 }
-struct Module { dll: isize, _apartment: Apartment }
-impl Drop for Module {
-    fn drop(&mut self) { unsafe { FreeLibrary(self.dll); } }
+pub(crate) struct IcuLibrary(isize);
+impl Drop for IcuLibrary {
+    fn drop(&mut self) { unsafe { FreeLibrary(self.0); } }
 }
+
+struct Module { library: IcuLibrary, _apartment: Apartment }
 
 fn system_path() -> Option<Vec<u16>> {
     let mut path = vec![0u16; 260];
@@ -55,19 +57,42 @@ fn system_path() -> Option<Vec<u16>> {
     Some(path)
 }
 
+pub(crate) type SimpleCaseMap = unsafe extern "C" fn(i32) -> i32;
+
+impl IcuLibrary {
+    fn load(path: &[u16]) -> Option<Self> {
+        // Load precisely the OS file, not a same-named app-local module.
+        let module = unsafe { LoadLibraryExW(path.as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32) };
+        (module != 0).then(|| Self(module))
+    }
+
+    unsafe fn proc(&self, name: &CStr) -> Option<FarProc> {
+        GetProcAddress(self.0, name.as_ptr())
+    }
+
+    pub(crate) fn case_mapping() -> Option<(Self, SimpleCaseMap, SimpleCaseMap)> {
+        // The combined system icu.dll has no COM initialization requirement.
+        let library = Self::load(&system_path()?)?;
+        unsafe {
+            // ICU's UChar32 -> UChar32 exports use the C calling convention.
+            let upper = mem::transmute::<FarProc, SimpleCaseMap>(library.proc(c"u_toupper")?);
+            let lower = mem::transmute::<FarProc, SimpleCaseMap>(library.proc(c"u_tolower")?);
+            Some((library, upper, lower))
+        }
+    }
+}
+
 impl Module {
     fn system_icu() -> Option<Self> {
         let path = system_path()?;
         let hr = unsafe { CoInitializeEx(std::ptr::null_mut(), 6) };
         if hr < 0 && hr != 0x80010106u32 as i32 { return None; }
         let apartment = Apartment(hr >= 0);
-        // Load precisely the OS file, not a same-named app-local module.
-        let module = unsafe { LoadLibraryExW(path.as_ptr(), 0, LOAD_LIBRARY_SEARCH_SYSTEM32) };
-        (module != 0).then(|| Self { dll: module, _apartment: apartment })
+        Some(Self { library: IcuLibrary::load(&path)?, _apartment: apartment })
     }
 
     unsafe fn proc(&self, name: &CStr) -> Option<FarProc> {
-        GetProcAddress(self.dll, name.as_ptr())
+        self.library.proc(name)
     }
 
     unsafe fn date_api(&self) -> Option<Api> {

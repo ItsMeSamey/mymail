@@ -332,3 +332,35 @@ fn registered_maildir_real_date_cursors_survive_boundary_deletion() {
         f.exec(c"UPDATE maildir_messages SET flags=0 WHERE flags=8");
     }
 }
+
+#[test]
+fn a_connection_without_subject_collation_keeps_date_and_rejects_subject_preferences() {
+    use super::{Handle,InboxSort,SortField::{Date,Subject}};
+    use std::ffi::{c_char,c_int,c_void};
+    // Remove the real SQLite callback on this one synthetic connection. SQLite
+    // can keep a name-only entry after removal, despite rejecting comparisons.
+    #[cfg_attr(target_os="linux", link(name="libsqlite3.so.0",kind="dylib",modifiers="+verbatim"))]
+    #[cfg_attr(target_os="windows", link(name="winsqlite3",kind="raw-dylib"))]
+    unsafe extern "system" {
+        fn sqlite3_create_collation(db:Handle,name:*const c_char,encoding:c_int,data:Handle,
+            compare:Option<unsafe extern "system" fn(Handle,c_int,*const c_void,c_int,*const c_void)->c_int>)->c_int;
+    }
+    let f=Fixture::new();
+    f.populate();
+    let (mut app,_)=crate::App::open_selected(&f.path(),None,|path| {
+        let store=Store::open(path)?;
+        for encoding in [1,2,3] {
+            assert_eq!(unsafe { sqlite3_create_collation(store.0,c"MAIL_SUBJECT_CI".as_ptr(),encoding,
+                std::ptr::null_mut(),None) },0);
+        }
+        assert!(store.prepare(c"SELECT 'i' COLLATE MAIL_SUBJECT_CI = 'I'",&[]).is_err());
+        Ok(store)
+    });
+    assert_eq!(app.messages[0].0,10);
+    assert!(!app.sort_field_available(Subject));
+    let stored=InboxSort::default().choose(Subject);
+    app.set_inbox_sort(stored).unwrap();
+    assert_eq!(app.inbox_sort().field(),Date);
+    assert!(app.set_inbox_sort_with(stored,None,|| panic!("unavailable Subject was persisted")).is_err());
+    assert_eq!(app.messages[0].0,10);
+}

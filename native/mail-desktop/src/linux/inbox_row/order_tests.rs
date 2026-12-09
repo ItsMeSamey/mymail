@@ -267,7 +267,10 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice"), &f) { return; }
     f.populate();
-    f.exec(c"INSERT INTO messages VALUES(12,1,'Earlier',0,0,1000,NULL,NULL)");
+    // A stripped/incompatible thread relation cannot authenticate a Subject
+    // boundary; the ordinary physical date order is still usable.
+    f.exec(c"CREATE TABLE threads(incompatible INTEGER);
+        INSERT INTO messages VALUES(12,1,'Earlier',0,0,1000,NULL,NULL)");
     let p = f.path();
     let before = std::fs::read(&p).unwrap();
     unsafe {
@@ -293,7 +296,7 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         assert_eq!(gtk_combo_box_get_active(combo), 0);
         // Open the real popup but omit its *independent* service-status query.
         open_settings_without_service(&w);
-        assert_eq!(gtk_widget_get_mapped(w.inbox_settings.sort_by.button), 0); // no physical internal_date
+        assert_eq!(gtk_widget_get_mapped(w.inbox_settings.sort_by.button), 0); // no eligible alternative
         assert_ne!(gtk_widget_get_mapped(combo), 0);
         gtk_widget_grab_focus(combo);
         let menu_focus = gtk_window_get_focus(root);
@@ -386,7 +389,9 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
         assert_ne!(gtk_widget_get_mapped(by.button), 0);
         gtk_combo_box_set_active(direction, 1);
         assert_eq!(ids(), [22,31,10]);
-        let fields = &[SortField::Date, SortField::Arrival];
+        let has_subject = w.app.borrow().sort_field_available(SortField::Subject);
+        let fields: &[SortField] = if has_subject { &[SortField::Date, SortField::Arrival, SortField::Subject] }
+            else { &[SortField::Date, SortField::Arrival] };
         by.choose_sort(fields, SortField::Date, SortField::Arrival);
         assert_eq!(w.app.borrow().inbox_sort().field(), SortField::Arrival);
         assert_eq!(gtk_combo_box_get_active(direction), 0); // independent default
@@ -397,6 +402,47 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
         assert_eq!(ids(), [31,10,22]); // deliberate checked field vs redraw
         by.choose_sort(fields, SortField::Arrival, SortField::Arrival);
         assert_eq!(ids(), [22,10,31]);
+        if has_subject {
+            // Alphabetical by the stored subject (A, B, Fixture subject), not
+            // received or sent chronology. Keep the open reader and independent
+            // feed cursor; a rejected reverse may not even replace its native row.
+            gtk_widget_grab_focus(by.button);
+            by.choose_sort(fields, SortField::Arrival, SortField::Subject);
+            let subject = SortField::Subject;
+            let ids_locale = linux::captions::catalogs();
+            let alpha_label = |order| {
+                let ax = gtk_widget_get_accessible(direction);
+                assert_eq!(CStr::from_ptr(atk_object_get_name(ax)).to_str().unwrap(), subject.label().label(ids_locale));
+                let value = atk_selection_ref_selection(ax, 0);
+                assert!(!value.is_null());
+                assert_eq!(CStr::from_ptr(atk_object_get_name(value)).to_str().unwrap(), subject.direction_label(order).label(ids_locale));
+                g_object_unref(value);
+            };
+            assert_eq!(ids(), [31,22,10]);
+            alpha_label(DateOrder::LatestFirst);
+            assert_eq!(gtk_window_get_focus(root), by.button);
+            let cursor = gtk_list_box_get_selected_row(w.feed);
+            assert_eq!(w.feed_row_id(cursor), Some(22));
+            assert_eq!(w.app.borrow().message_id, Some(10));
+            let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+            let lock = std::fs::File::open(config).unwrap();
+            crate::linux_platform::try_exclusive(&lock).unwrap();
+            let generation = w.app.borrow().reader_generation;
+            gtk_combo_box_set_active(direction, 1);
+            assert!(text(w.status).starts_with("Could not save presentation setting:"));
+            assert_eq!(w.app.borrow().reader_generation, generation);
+            assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+            assert_eq!(gtk_window_get_focus(root), by.button);
+            assert_eq!(ids(), [31,22,10]);
+            alpha_label(DateOrder::LatestFirst);
+            drop(lock);
+            by.choose_sort(fields, subject, subject); // deliberate checked item reverses
+            assert_eq!(ids(), [10,22,31]);
+            alpha_label(DateOrder::EarliestFirst);
+            assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+            by.choose_sort(fields, subject, SortField::Arrival);
+            assert_eq!(ids(), [22,10,31]); // restore that field's independent direction
+        }
         gtk_widget_grab_focus(by.button);
         reader_back::emit_key(root, u32::from('i'), 0); // chooser owns this key
         assert_eq!(w.app.borrow().date_order(), DateOrder::LatestFirst);
@@ -434,7 +480,7 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
 #[test]
 #[ignore = "requires a private GTK display"]
 fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
-    use crate::store::SortField::{Date, Starred, Unread};
+    use crate::store::SortField::{Date, Subject, Starred, Unread};
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place"), &f) { return; }
     f.populate();
@@ -480,7 +526,8 @@ fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
             assert_eq!(w.app.borrow().message_id, Some(10));
             assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
         };
-        let fields = &[Date, Starred, Unread]; // independent of absent internal_date
+        let fields: &[_] = if w.app.borrow().sort_field_available(Subject) { &[Date, Subject, Starred, Unread] }
+            else { &[Date, Starred, Unread] }; // independent of absent internal_date
         by.choose_sort(fields, Date, Unread);
         assert_eq!(ids(), [22,10,31]);
         check(StockLabel::SortUnreadFirst);

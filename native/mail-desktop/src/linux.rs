@@ -56,7 +56,7 @@ struct Window {
     prefs: pane_prefs::PanePrefs,
     inbox_settings: service_ui::InboxControls,
     shown_sort: Cell<crate::store::InboxSort>,
-    shown_alternatives: Cell<[bool; 3]>,
+    shown_alternatives: Cell<[bool; settings_choice::ALTERNATIVES.len()]>,
     reverse_key: Cell<gtk::KeyLatch>,
     startup_visit: Cell<u64>,
     sort_visit: Cell<u64>,
@@ -173,7 +173,9 @@ impl Window {
             gtk_box_pack_start(article, details.root, 0, 1, 0);
             gtk_box_pack_start(article, scroll(reader), 1, 1, 0);
             let rail_scroll = scroll(folders.rail());
-            let pager = FeedPager::new(scroll(feed), c"Newer messages", c"Older messages");
+            use crate::catalog::StockLabel::{PreviousPage, NextPage};
+            let pager = FeedPager::new(scroll(feed), &cstring(PreviousPage.label(captions::catalogs())),
+                &cstring(NextPage.label(captions::catalogs())));
             let reader_scroll = article;
             let shell = SplitPanes::new(
                 rail_scroll, pager.root(), reader_scroll,
@@ -469,7 +471,7 @@ impl Window {
                 let a = self.app.borrow();
                 self.inbox_settings.startup.bind(&a);
                 self.inbox_settings.bind_sort(&a, self);
-                self.pager.update(a.has_newer(), a.has_older());
+                self.pager.update(a.has_display_page(false), a.has_display_page(true));
                 if a.message_id.is_none() { self.single.set(SinglePane::Feed); }
             }
             self.publishing.set(false);
@@ -626,7 +628,7 @@ impl Window {
                 gtk_widget_set_sensitive(w, i32::from(!setup));
             }
             // Reduce only exterior chrome, never icon targets or text size.
-            let tight = viewport.is_none_or(|v| !split && v.width as f32 <= 360.0 * v.font_scale.max(1.0));
+            let tight = viewport.is_none_or(|v| !split && compact_chrome(v));
             if self.compact_spacing.replace(tight) != tight {
                 gtk_box_set_spacing(self.bar, if tight { 2 } else { 6 });
                 let gutter = if tight { 2 } else { 8 };
@@ -663,6 +665,8 @@ impl Window {
     }
 }
 
+fn compact_chrome(v: Viewport) -> bool { v.width as f32 <= 360.0 * v.font_scale.max(1.0) }
+
 unsafe extern "C" fn allocated(w: Widget, a: *const Allocation, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
@@ -682,7 +686,7 @@ unsafe extern "C" fn allocated(w: Widget, a: *const Allocation, data: *mut c_voi
                 || o.rtl != v.rtl
                 || o.font_scale != v.font_scale
         });
-        if changed { s.inbox_settings.fit(s.settings, v.width, v.height); }
+        if changed { s.inbox_settings.fit(s.settings, v); }
         if changed && s.pending_layout.get() == 0 {
             // GTK is already allocating both GtkPaned children. Publish topology
             // from the next main-loop turn, after this allocation completes.
@@ -822,14 +826,22 @@ unsafe extern "C" fn folder_chosen(rail: Widget, row: Widget, data: *mut c_void)
         }
     }
 }
-unsafe extern "C" fn turn_page<const OLDER: bool>(_: Widget, state: *mut c_void) {
+unsafe extern "C" fn turn_page<const ADVANCE: bool>(_: Widget, state: *mut c_void) {
     let s = &*state.cast::<Window>();
-    let cleared = {
-        let mut a = s.app.borrow_mut();
+    if s.publishing.get() { return; }
+    let (loaded, cleared) = {
+        let Ok(mut a) = s.app.try_borrow_mut() else { return };
+        if !a.has_display_page(ADVANCE) { return; }
         let previous = a.message_id;
-        a.turn_page(OLDER);
-        previous.is_some() && a.message_id != previous
+        let loaded = a.turn_display_page(ADVANCE);
+        (loaded, previous.is_some() && a.message_id != previous)
     };
+    if !loaded {
+        // A stale boundary did not publish a page. Leave the mounted rows,
+        // focus, reader request and its pane alone; only expose the reason.
+        s.publish_status(&s.app.borrow());
+        return;
+    }
     if cleared {
         s.inline_cids.retire();
         s.async_reader.cancel();
@@ -957,9 +969,9 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         connect(state.inbox_settings.date_order, c"changed", date_order_changed as *const (), data);
         state.inbox_settings.sort_by.connect(data);
         state.inbox_settings.startup.connect(data);
-        let [newer, older] = state.pager.buttons();
-        connect(newer, c"clicked", turn_page::<false> as *const (), data);
-        connect(older, c"clicked", turn_page::<true> as *const (), data);
+        let [previous, next] = state.pager.buttons();
+        connect(previous, c"clicked", turn_page::<false> as *const (), data);
+        connect(next, c"clicked", turn_page::<true> as *const (), data);
         connect(root, c"configure-event", reader_transition::configured as *const (), data);
         // The content column keeps tracking resizes while setup hides the split panes.
         connect(state.column, c"size-allocate", allocated as *const (), data);

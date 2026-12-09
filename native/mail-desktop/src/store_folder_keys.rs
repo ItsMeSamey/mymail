@@ -2,6 +2,11 @@ use super::{folder_collation::FolderCollator, Handle, Result};
 use std::cell::OnceCell;
 use std::ffi::{c_char, c_int, c_void};
 
+#[path = "subject_collation.rs"]
+mod subject_collation;
+#[cfg(test)]
+pub(crate) use subject_collation::subject_mapping_available;
+
 type Scalar = unsafe extern "C" fn(Handle, c_int, *mut Handle);
 type Locale = OnceCell<Option<FolderCollator>>;
 
@@ -27,7 +32,11 @@ pub(super) fn register(db: Handle) -> Result<()> {
     const UTF8_DIRECTONLY: c_int = 1 | 0x80000;
     let rc = unsafe { sqlite3_create_function_v2(db, c"mail_folder_key".as_ptr(), 1, UTF8_DIRECTONLY,
         locale, folder_key, None, None, destroy) };
-    if rc == 0 { Ok(()) } else { Err("Unable to initialize folder sorting.".into()) }
+    if rc != 0 {
+        return Err("Unable to initialize folder sorting.".into());
+    }
+    subject_collation::register(db);
+    Ok(())
 }
 
 unsafe extern "C" fn destroy(locale: Handle) {

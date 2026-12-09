@@ -319,7 +319,12 @@ impl InboxControls {
         if gtk_combo_box_get_active(self.date_order) != index { gtk_combo_box_set_active(self.date_order, index); }
     }
 
-    pub(super) unsafe fn fit(&self, anchor: Widget, width: i32, height: i32) {
+    pub(super) unsafe fn fit(&self, anchor: Widget, viewport: super::Viewport) {
+        let (width, height) = (viewport.width, viewport.height);
+        // In a compact popover GtkComboBoxText's single-line natural width
+        // can exceed the window even with a wrapping cell. Request its wrapped
+        // minimum there; retain the natural width in spacious windows.
+        gtk_scrolled_window_set_propagate_natural_width(self.scroll, i32::from(!super::compact_chrome(viewport)));
         // The popover arrow, border and its toolbar anchor must also fit the
         // window. Wide/tall windows still get the content's natural size.
         let headroom = gtk_widget_get_allocated_height(anchor) + 40;
