@@ -427,7 +427,7 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 setOnPreferenceClickListener {
                     if (!owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || isHidden ||
                         preference.presentation !== presentation) return@setOnPreferenceClickListener false
-                    if (presentation?.frame == null) preference.openCategory?.invoke(category)
+                    if (presentation == null) preference.openCategory?.invoke(category)
                     else presentation.select(visibleStorageCategories.indexOf(category))?.let { preference.openCategory?.invoke(it) }
                     true
                 }

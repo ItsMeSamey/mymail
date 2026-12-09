@@ -15,6 +15,7 @@ import kotlin.math.roundToInt
 internal class StorageChartView(context: Context) : View(context) {
     /** The scene reuses its output arrays while this view may still be displaying a previous bind. */
     class Frame(scene: NativeStorageOverview, count: Int) {
+        val revision = scene.revision
         val cx = scene.annulus[0]
         val cy = scene.annulus[1]
         val outer = scene.annulus[2]
@@ -31,6 +32,8 @@ internal class StorageChartView(context: Context) : View(context) {
     private val bounds = RectF()
     private val preferredDiameter get() = (128 * resources.displayMetrics.density).roundToInt()
     private var frame: Frame? = null
+    var drawnFrame: Frame? = null
+        private set
     private var fallback = IntArray(0)
 
     fun bindFrame(value: Frame) {
@@ -70,7 +73,13 @@ internal class StorageChartView(context: Context) : View(context) {
             resolveSize(preferredDiameter + paddingTop + paddingBottom, heightMeasureSpec))
     }
 
+    override fun onDetachedFromWindow() {
+        drawnFrame = null
+        super.onDetachedFromWindow()
+    }
+
     override fun onDraw(canvas: Canvas) {
+        drawnFrame = null
         val current = frame
         val w = width - paddingLeft - paddingRight
         val h = height - paddingTop - paddingBottom
@@ -90,6 +99,7 @@ internal class StorageChartView(context: Context) : View(context) {
             grain.alpha = alpha
             canvas.drawOval(bounds, grain)
         }
+        drawnFrame = current
     }
 
     private fun drawCommands(canvas: Canvas, words: IntArray): Int {

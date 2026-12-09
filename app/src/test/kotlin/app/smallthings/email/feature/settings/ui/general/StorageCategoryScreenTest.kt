@@ -614,6 +614,36 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
     }
 
     @Test
+    fun aReboundChartCannotOpenTheNewCategoryBeforePaintingIt() = withScreen { activity ->
+        org.junit.Assume.assumeTrue(org.smallthingz.ui.NativeStorageOverview.isAvailable())
+        val home = activity.screen()
+        val pref = requireNotNull(home.findPreference<StorageUsagePreference>("storage_usage"))
+        await { pref.usage?.categorySlices() != null }
+        home.showHeadline()
+        val positions = home.listView.adapter as PreferencePositionCallback
+        val holder = home.listView.findViewHolderForAdapterPosition(positions.getPreferenceAdapterPosition("storage_usage"))
+            as PreferenceViewHolder
+        val chart = (holder.itemView as ViewGroup).descendants.filterIsInstance<StorageChartView>().single()
+        fun show(database: Long, attachments: Long) {
+            pref.usage = syntheticOverview(database, attachments, 0)
+            pref.onBindViewHolder(holder)
+        }
+        show(100, 0)
+        drawChart(chart)
+        val old = requireNotNull(chart.drawnFrame)
+        val x = old.cx + (old.outer + old.inner) / 2
+        val y = old.cy
+        show(0, 100) // The same pixel now denotes Attachments instead of Mail databases.
+        assertThat(chart.drawnFrame).isSameInstanceAs(old)
+        assertThat(requireNotNull(pref.presentation?.frame).revision).isNotEqualTo(old.revision)
+        tap(chart, x, y, paint = false)
+        assertThat(activity.screen()).isSameInstanceAs(home)
+        tap(chart, x, y)
+        assertThat(activity.screen() is StorageCategoryFragment).isTrue()
+        assertThat(activity.title.toString()).isEqualTo(activity.getString(StorageCategory.ATTACHMENTS.titleRes))
+    }
+
+    @Test
     fun eightHundredMiBIsVisibleBeforeClassificationAndItsRingOpensTheMatchingCategory() = verifyEightHundredMiB(rtl = false)
 
     @Test
@@ -744,7 +774,13 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         }
     }
 
-    private fun tap(view: View, x: Float, y: Float) {
+    private fun drawChart(chart: StorageChartView) {
+        val bitmap = Bitmap.createBitmap(chart.width, chart.height, Bitmap.Config.ARGB_8888)
+        try { chart.draw(Canvas(bitmap)) } finally { bitmap.recycle() }
+    }
+
+    private fun tap(view: View, x: Float, y: Float, paint: Boolean = true) {
+        if (paint && view is StorageChartView) drawChart(view)
         val time = SystemClock.uptimeMillis()
         for (action in listOf(MotionEvent.ACTION_DOWN, MotionEvent.ACTION_UP)) {
             val event = MotionEvent.obtain(time, time + action, action, x, y, 0)

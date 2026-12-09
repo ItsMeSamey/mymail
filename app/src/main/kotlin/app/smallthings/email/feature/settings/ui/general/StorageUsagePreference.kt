@@ -94,9 +94,12 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         override fun onDown(e: MotionEvent): Boolean {
             cancelNative()
             val model = owner?.presentation
-            if (model?.frame != null) {
-                pressed = null
-                nativeRevision = model.scene.revision
+            pressed = null
+            if (model != null) {
+                // Row/size updates can bind a new Rust scene before Android paints it.
+                val drawn = chart.drawnFrame ?: return false
+                if (drawn !== model.frame) return false
+                nativeRevision = drawn.revision
                 val accepted = model.scene.event(NativeStorageOverview.DOWN, e.getPointerId(0).toLong(),
                     e.x, e.y, nativeRevision) >= 0
                 if (accepted) nativePress = model
@@ -115,7 +118,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
                 owner?.openCategory?.invoke(category)
                 return true
             }
-            if (owner?.presentation?.frame != null) return false
+            if (owner?.presentation != null) return false
             val released = hit(e)
             if (pressedRevision == chartRevision && released != null && released == pressed) owner?.openCategory?.invoke(released)
             pressed = null
