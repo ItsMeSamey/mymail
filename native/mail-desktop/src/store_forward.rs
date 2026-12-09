@@ -32,25 +32,8 @@ struct Original {
 // Missing Content-Type or charset defaults to ASCII, not an inferred encoding.
 fn plain_format(fields: &mail_backend::mime_structure::Fields) -> Option<(Cow<'_, str>, ReaderKind)> {
     let Some(value) = fields.media.as_deref() else { return Some((Cow::Borrowed(""), ReaderKind::Plain)); };
-    let media = mail_backend::mime_structure::framing::content_type(value)?;
-    if !media.kind.eq_ignore_ascii_case("text/plain") || media.named || media.boundary.is_some() { return None; }
-    // Admit only the ordinary, unique parameters the reader and original both
-    // understand. Never guess at an extension, duplicate or a repaired value.
-    let (mut charset, mut flowed, mut del_sp) = (false, false, None);
-    for param in value.split(';').skip(1) {
-        let (name, raw) = param.split_once('=')?;
-        let name = name.trim();
-        let v = raw.trim();
-        let v = v.strip_prefix('"').and_then(|s| s.strip_suffix('"')).unwrap_or(v);
-        if name.eq_ignore_ascii_case("charset") && !charset { charset = true; }
-        else if name.eq_ignore_ascii_case("format") && !flowed && v.eq_ignore_ascii_case("flowed") { flowed = true; }
-        else if name.eq_ignore_ascii_case("delsp") && del_sp.is_none() {
-            del_sp = Some(if v.eq_ignore_ascii_case("yes") { true } else if v.eq_ignore_ascii_case("no") { false } else { return None });
-        } else { return None; }
-    }
-    let kind = if flowed { ReaderKind::Flowed { del_sp: del_sp.unwrap_or(false) } }
-        else if del_sp.is_none() { ReaderKind::Plain } else { return None };
-    Some((media.charset.unwrap_or(Cow::Borrowed("")), kind))
+    let (charset, flowed) = mail_backend::mime_structure::framing::forward_plain_format(value)?;
+    Some((charset, flowed.map_or(ReaderKind::Plain, |del_sp| ReaderKind::Flowed { del_sp })))
 }
 
 // Mirrors store already reconstructed text. A flowed account root is still in
@@ -482,7 +465,11 @@ mod tests {
         };
         assert!(accepts("DelSp=\"YES\"; Charset=UTF-8; FORMAT=\"flowed\"", " two \r\nwords", "twowords"));
         assert!(accepts("Format=flowed", " two \r\nwords", "two words"));
+        assert!(accepts(r#"charset="UT\F-8"; format="fl\owed"; delsp="y\es""#, " two \r\nwords", "twowords"));
+        assert!(accepts(r#"FORMAT="fi\xed""#, " two \r\nwords", " two \r\nwords"));
+        assert!(!accepts("format=fixed", " two \r\nwords", "two words"));
         for params in ["delsp=yes", "format=flowed; delsp=maybe", "format=flowed; format=flowed",
+            "format=fixed; delsp=no", "format=unknown", "format=fixed; FORMAT=fixed",
             "format*=UTF-8''flowed", "format=flowed; delsp=yes; DELSP=no", "format=flowed; x-note=yes"] {
             assert!(!accepts(params, "Body", "Body"));
         }

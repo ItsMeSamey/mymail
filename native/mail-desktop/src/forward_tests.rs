@@ -94,6 +94,34 @@ fn forward_opens_an_unsaved_editor_with_only_the_original_message_id() {
 }
 
 #[test]
+fn stored_plain_format_reaches_the_unsent_forward_without_changing_the_original() {
+    for (parameters, expected) in [
+        (r#"format="fl\owed"; DelSp="y\es""#, "twowords"),
+        (r#"format="fl\owed"; DelSp="n\o""#, "two words"),
+        (r#"format="fi\xed""#, " two \nwords"),
+    ] {
+        let f = complete_message();
+        let path = f.path();
+        {
+            let db = crate::sync::sqlite::Db::open(&path).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),
+                'text/plain; charset=UTF-8',?1) AS BLOB), data=?2, decoded_body_size=length(?2) WHERE id=20").unwrap();
+            q.bind_text(1, &format!("text/plain; charset=UTF-8; {parameters}")).unwrap();
+            q.bind_blob(2, b" two \r\nwords").unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let before = fs::read(&path).unwrap();
+        let mut app = App::open(&path);
+        let visit = publish_selected(&mut app);
+        let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+        assert_eq!(app.body_text(), expected, "{parameters}");
+        assert!(draft.fields().body.ends_with(&format!("\n\n{expected}")));
+        assert!(draft.key().is_none() && draft.fields().to.is_empty());
+        assert_eq!(fs::read(&path).unwrap(), before);
+    }
+}
+
+#[test]
 fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambiguous() {
     for (authorship, expected) in [
         ("Sender: Dispatch Desk <dispatch@example.invalid>", Some("Dispatch Desk <dispatch@example.invalid>")),

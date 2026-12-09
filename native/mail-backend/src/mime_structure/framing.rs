@@ -86,30 +86,49 @@ pub fn stored_parameter(raw: &str) -> Option<Cow<'_, str>> {
     tail.is_empty().then_some(decoded)
 }
 
-fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentType<'_>> {
-    if raw.len() > super::MAX_HEADERS {
-        return None;
-    }
+// One bounded scanner for MIME tokens, quoted-pairs and parameter separators.
+// Consumers decide which parameters (and duplicates) their operation understands.
+fn parameters<'a>(raw: &'a str, media: bool,
+    mut visit: impl FnMut(&'a str, Cow<'a, str>) -> Option<()>) -> Option<&'a str> {
+    if raw.len() > super::MAX_HEADERS { return None; }
     let raw = hws(raw);
     let (_, mut rest) = take_token(raw)?;
-    if media {
-        (_, rest) = take_token(rest.strip_prefix('/')?)?;
-    }
-    let mut result = ContentType {
-        kind: &raw[..raw.len() - rest.len()],
-        boundary: None,
-        start: None,
-        charset: None,
-        named: false,
-    };
+    if media { (_, rest) = take_token(rest.strip_prefix('/')?)?; }
+    let kind = &raw[..raw.len() - rest.len()];
     for _ in 0..128 {
         rest = hws(rest);
-        if rest.is_empty() {
-            return Some(result);
-        }
+        if rest.is_empty() { return Some(kind); }
         let (attr, tail) = take_token(hws(rest.strip_prefix(';')?))?;
         let (v, tail) = value(hws(hws(tail).strip_prefix('=')?))?;
+        visit(attr, v)?;
         rest = tail;
+    }
+    hws(rest).is_empty().then_some(kind)
+}
+
+/// Strict original needed by an inline Forward. None for unknown parameters;
+/// the inner None denotes fixed text, Some(delsp) denotes format=flowed.
+pub fn forward_plain_format(raw: &str) -> Option<(Cow<'_, str>, Option<bool>)> {
+    let (mut charset, mut flowed, mut delsp) = (None, None, None);
+    let kind = parameters(raw, true, |name, value| {
+        if name.eq_ignore_ascii_case("charset") && charset.is_none() && !value.is_empty() {
+            charset = Some(value);
+        } else if name.eq_ignore_ascii_case("format") && flowed.is_none() {
+            flowed = Some(if value.eq_ignore_ascii_case("flowed") { true }
+                else if value.eq_ignore_ascii_case("fixed") { false } else { return None });
+        } else if name.eq_ignore_ascii_case("delsp") && delsp.is_none() {
+            delsp = Some(if value.eq_ignore_ascii_case("yes") { true }
+                else if value.eq_ignore_ascii_case("no") { false } else { return None });
+        } else { return None; }
+        Some(())
+    })?;
+    if !kind.eq_ignore_ascii_case("text/plain") || (delsp.is_some() && flowed != Some(true)) { return None; }
+    Some((charset.unwrap_or(Cow::Borrowed("")), flowed.unwrap_or(false).then_some(delsp.unwrap_or(false))))
+}
+
+fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentType<'_>> {
+    let mut result = ContentType { kind: "", boundary: None, start: None, charset: None, named: false };
+    result.kind = parameters(raw, media, |attr, v| {
         // Extended filenames and continuations are still attachment markers.
         // Do not fall back to the default related root or charset for an
         // extended structural parameter we do not interpret.
@@ -117,13 +136,13 @@ fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentTy
         // The attachment counter needs only a valid media type and multipart
         // boundary. Names (including continuation pairs), charset and start
         // don't affect its tree; display selection retains its stricter checks.
-        if STRUCTURE_ONLY && !base.eq_ignore_ascii_case("boundary") { continue; }
+        if STRUCTURE_ONLY && !base.eq_ignore_ascii_case("boundary") { return Some(()); }
         if base.eq_ignore_ascii_case("name") || base.eq_ignore_ascii_case("filename") {
             if result.named {
                 return None;
             }
             result.named = true;
-            continue;
+            return Some(());
         }
         let slot = if base.eq_ignore_ascii_case("boundary") {
             if !valid_boundary(&v) {
@@ -136,19 +155,20 @@ fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentTy
             if media && !extended && result.charset.as_deref().is_some_and(|first| {
                 first.eq_ignore_ascii_case(&v) && v.bytes().all(token)
             }) {
-                continue;
+                return Some(());
             }
             &mut result.charset
         } else if base.eq_ignore_ascii_case("start") {
             &mut result.start
         } else {
-            continue;
+            return Some(());
         };
         if extended || v.is_empty() || slot.replace(v).is_some() {
             return None;
         }
-    }
-    hws(rest).is_empty().then_some(result)
+        Some(())
+    })?;
+    Some(result)
 }
 
 pub fn content_type(raw: &str) -> Option<ContentType<'_>> {
