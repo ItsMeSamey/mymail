@@ -400,6 +400,23 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun focusedShortcutUsesTheCurrentFlagsAndCannotActOnAReusedStableId() {
+        val adapter = createAdapter()
+        val bound = createMessageListItem().copy(isRead = false)
+        val updated = bound.copy(isRead = true, isInOutbox = true)
+        adapter.replaceRows(MessageListViewItem.Message(updated))
+        val current = requireNotNull(adapter.currentItem(bound))
+        assertSame(updated, current)
+        fun shortcut(request: InboxSelection.Action, folderOutbox: Boolean = false) =
+            InboxSelection.focusedAction(request, current, folderOutbox) { error("Unexpected account lookup") }
+        assertThat(shortcut(InboxSelection.Action.Read)).isEqualTo(InboxSelection.Action.Unread)
+        assertThat(shortcut(InboxSelection.Action.Archive)).isNull()
+        assertThat(shortcut(InboxSelection.Action.Read, folderOutbox = true)).isNull()
+        adapter.replaceRows(MessageListViewItem.Message(updated.copy(uidValidity = updated.uidValidity + 1)))
+        assertThat(adapter.currentItem(bound)).isNull()
+    }
+
+    @Test
     fun oldDiffCannotReplaceNewerRowsSelectionOrFooter() = runTest {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 8, messageUid = "first")

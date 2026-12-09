@@ -261,6 +261,8 @@ class MessageListAdapter internal constructor(
         return getPosition(messageReference)?.let(::getItem)
     }
 
+    internal fun currentItem(bound: MessageListItem): MessageListItem? = getPosition(bound)?.let(::getItem)
+
     fun getPosition(messageListItem: MessageListItem): Int? {
         val position = messagePositions.position(messageListItem.uniqueId)
         return if (position >= 0 && sameIdentity(getItem(position), messageListItem)) position else null

@@ -2022,7 +2022,7 @@ open class LegacyMessageListFragment :
             val focusedView = recyclerView.focusedChild ?: return null
             val viewHolder = recyclerView.findContainingViewHolder(focusedView) as? NativeMessageViewHolder ?: return null
             val bound = viewHolder.actionableItem ?: return null
-            return bound.takeIf { adapter.getPosition(it) != null }
+            return adapter.currentItem(bound)
         }
 
     fun onDelete() {
@@ -2037,30 +2037,21 @@ open class LegacyMessageListFragment :
         }
     }
 
-    fun onToggleFlagged() {
-        selectedMessageListItem?.let { messageListItem ->
-            setFlag(messageListItem, Flag.FLAGGED, !messageListItem.isStarred)
+    internal fun onFocusedAction(request: InboxSelection.Action) {
+        val row = selectedMessageListItem ?: return
+        val grouped = showingThreadedList
+        val outbox = isOutbox
+        val action = InboxSelection.focusedAction(request, row, outbox) { id -> refileCapabilities(id, row.folderId) }
+        // A capability lookup can outlive the binding that requested it.
+        if (action == null || showingThreadedList != grouped || isOutbox != outbox || selectedMessageListItem !== row) return
+        when (action) {
+            InboxSelection.Action.Read, InboxSelection.Action.Unread -> setFlag(row, Flag.SEEN, action == InboxSelection.Action.Read)
+            InboxSelection.Action.Flag, InboxSelection.Action.Unflag -> setFlag(row, Flag.FLAGGED, action == InboxSelection.Action.Flag)
+            InboxSelection.Action.Move -> onMove(row.messageReference)
+            InboxSelection.Action.Copy -> onCopy(row.messageReference)
+            InboxSelection.Action.Archive -> onArchive(row.messageReference)
+            else -> Unit
         }
-    }
-
-    fun onToggleRead() {
-        selectedMessageListItem?.let { messageListItem ->
-            setFlag(messageListItem, Flag.SEEN, !messageListItem.isRead)
-        }
-    }
-
-    fun onMove() {
-        selectedMessageListItem?.takeUnless { it.isInOutbox }?.let { onMove(it.messageReference) }
-    }
-
-    fun onArchive() {
-        selectedMessage?.let { message ->
-            onArchive(message)
-        }
-    }
-
-    fun onCopy() {
-        selectedMessageListItem?.takeUnless { it.isInOutbox }?.let { onCopy(it.messageReference) }
     }
 
     val isOutbox: Boolean
@@ -2686,19 +2677,21 @@ open class LegacyMessageListFragment :
         }
     }
 
+    private fun refileCapabilities(id: AccountId, source: Long? = null): Long {
+        val owner = accountManager.findById(id) ?: return 0L
+        var flags = 0L
+        if (messagingController.isMoveCapable(id)) flags = flags or InboxSelection.CAN_MOVE
+        if (messagingController.isCopyCapable(id)) flags = flags or InboxSelection.CAN_COPY
+        if (owner.hasArchiveFolder() && owner.archiveFolderId != source) flags = flags or InboxSelection.HAS_ARCHIVE
+        if (owner.hasSpamFolder()) flags = flags or InboxSelection.HAS_SPAM
+        return flags
+    }
+
     internal inner class ActionModeCallback : ActionMode.Callback {
         private fun commands(rows: List<MessageListItem>): Int = InboxSelection.actions(
             rows, adapter.selectableRowCount, showingThreadedList, isSingleAccountMode,
             isOutbox, isArchiveFolder, isSpamFolder,
-        ) { id ->
-            val owner = accountManager.findById(id) ?: return@actions 0L
-            var capabilities = 0L
-            if (messagingController.isMoveCapable(id)) capabilities = capabilities or InboxSelection.CAN_MOVE
-            if (messagingController.isCopyCapable(id)) capabilities = capabilities or InboxSelection.CAN_COPY
-            if (owner.hasArchiveFolder()) capabilities = capabilities or InboxSelection.HAS_ARCHIVE
-            if (owner.hasSpamFolder()) capabilities = capabilities or InboxSelection.HAS_SPAM
-            capabilities
-        }
+        ) { id -> refileCapabilities(id) }
 
         override fun onPrepareActionMode(mode: ActionMode, menu: Menu): Boolean {
             val mask = commands(adapter.selectedMessages)

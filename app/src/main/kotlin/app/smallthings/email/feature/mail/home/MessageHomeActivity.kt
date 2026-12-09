@@ -56,6 +56,7 @@ import app.smallthings.email.android.BuildConfig
 import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.legacy.ui.messagelist.DefaultFolderProvider
+import app.smallthings.email.legacy.ui.messagelist.InboxSelection
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import app.smallthings.email.legacy.ui.messagelist.MessageListFragmentListener
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
@@ -1158,7 +1159,7 @@ open class MessageHomeActivity :
 
             'g' -> {
                 if (displayMode == DisplayMode.MESSAGE_LIST) {
-                    messageListFragment!!.onToggleFlagged()
+                    messageListFragment?.onFocusedAction(InboxSelection.Action.Flag)
                 } else if (messageViewContainerFragment != null) {
                     messageViewContainerFragment!!.onToggleFlagged()
                 }
@@ -1167,7 +1168,7 @@ open class MessageHomeActivity :
 
             'm' -> {
                 if (displayMode == DisplayMode.MESSAGE_LIST) {
-                    messageListFragment!!.onMove()
+                    messageListFragment?.onFocusedAction(InboxSelection.Action.Move)
                 } else if (messageViewContainerFragment != null) {
                     messageViewContainerFragment!!.onMove()
                 }
@@ -1176,7 +1177,7 @@ open class MessageHomeActivity :
 
             'v' -> {
                 if (displayMode == DisplayMode.MESSAGE_LIST) {
-                    messageListFragment!!.onArchive()
+                    messageListFragment?.onFocusedAction(InboxSelection.Action.Archive)
                 } else if (messageViewContainerFragment != null) {
                     messageViewContainerFragment!!.onArchive()
                 }
@@ -1185,7 +1186,7 @@ open class MessageHomeActivity :
 
             'y' -> {
                 if (displayMode == DisplayMode.MESSAGE_LIST) {
-                    messageListFragment!!.onCopy()
+                    messageListFragment?.onFocusedAction(InboxSelection.Action.Copy)
                 } else if (messageViewContainerFragment != null) {
                     messageViewContainerFragment!!.onCopy()
                 }
@@ -1194,7 +1195,7 @@ open class MessageHomeActivity :
 
             'z' -> {
                 if (displayMode == DisplayMode.MESSAGE_LIST) {
-                    messageListFragment!!.onToggleRead()
+                    messageListFragment?.onFocusedAction(InboxSelection.Action.Read)
                 } else if (messageViewContainerFragment != null) {
                     messageViewContainerFragment!!.onToggleRead()
                 }

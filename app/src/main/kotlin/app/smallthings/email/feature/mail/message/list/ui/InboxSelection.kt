@@ -69,6 +69,20 @@ internal object InboxSelection {
         Archive(R.id.archive, 512), Spam(R.id.spam, 1024), Drafts(R.id.move_to_drafts, 2048),
     }
 
+    /** A hardware shortcut targets the focused message, not the contextual multi-selection. */
+    fun focusedAction(request: Action, row: MessageListItem, folderOutbox: Boolean, capabilities: (AccountId) -> Long): Action? {
+        val inverse = when (request) {
+            Action.Flag -> Action.Unflag
+            Action.Read -> Action.Unread
+            Action.Move, Action.Copy, Action.Archive -> null
+            else -> return null
+        }
+        val mask = actions(listOf(row), 1, false, true, folderOutbox, false, false) { id ->
+            if (inverse != null || folderOutbox || row.isInOutbox) 0L else capabilities(id)
+        }
+        return if (mask and request.bit != 0) request else inverse?.takeIf { mask and it.bit != 0 }
+    }
+
     fun actions(
         selected: List<MessageListItem>, available: Int, grouped: Boolean,
         singleAccount: Boolean, outbox: Boolean, archiveFolder: Boolean, spamFolder: Boolean,
