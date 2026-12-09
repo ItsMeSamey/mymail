@@ -22,6 +22,9 @@ pub(super) struct SortOption {
     directions: [&'static str; 2],
 }
 impl SortOption {
+    pub(super) fn feedback(&self, order: DateOrder) -> &'static str {
+        self.directions[usize::from(order == DateOrder::EarliestFirst)]
+    }
     pub(super) fn directions(&self) -> [String; 2] {
         let keys = match self.field {
             SortField::Starred => ['f', 'u'],

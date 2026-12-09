@@ -231,6 +231,8 @@ mod tests {
 
 #[link(name = "libgobject-2.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn g_signal_lookup(name: *const c_char, ty: usize) -> c_uint;
+    fn g_signal_emit_by_name(instance: Widget, name: *const c_char, ...);
     pub fn g_object_get(object: Widget, property: *const c_char, ...);
     pub fn g_signal_connect_data(
         instance: Widget,
@@ -244,6 +246,7 @@ unsafe extern "C" {
 
 #[link(name = "libatk-1.0.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn atk_object_get_type() -> usize;
     fn atk_role_for_name(name: *const c_char) -> c_int;
     fn atk_object_set_role(object: Widget, role: c_int);
     fn atk_object_set_description(object: Widget, description: *const c_char);
@@ -251,6 +254,18 @@ unsafe extern "C" {
     pub fn atk_object_add_relationship(object: Widget, relation: c_int, target: Widget) -> c_int;
     pub fn atk_object_remove_relationship(object: Widget, relation: c_int, target: Widget) -> c_int;
     fn atk_object_set_name(object: Widget, name: *const c_char);
+}
+
+pub(super) unsafe fn has_announcement() -> bool {
+    g_signal_lookup(c"announcement".as_ptr(), atk_object_get_type()) != 0
+}
+
+/// Older GTK3/ATK installations still expose the visible label's text and name.
+pub(super) unsafe fn announce(widget: Widget, text: &CStr) {
+    let ax = gtk_widget_get_accessible(widget);
+    if !ax.is_null() && has_announcement() {
+        g_signal_emit_by_name(ax, c"announcement".as_ptr(), text.as_ptr());
+    }
 }
 
 pub(super) fn cstring(text: &str) -> CString {

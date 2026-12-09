@@ -82,6 +82,15 @@ impl crate::store::SortField {
     }
 }
 
+impl crate::store::InboxSort {
+    /// Feedback for an accepted user action. A change to an inactive field's
+    /// remembered direction doesn't reorder the visible Inbox.
+    pub(crate) fn direction_feedback_after(self, previous: Self) -> Option<StockLabel> {
+        let active = (self.field(), self.order());
+        (active != (previous.field(), previous.order())).then(|| active.0.direction_label(active.1))
+    }
+}
+
 impl crate::calendar::InboxDateFormat {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
         match self {
@@ -298,6 +307,23 @@ mod tests {
     fn nonchronological_pages_name_pages_not_older_mail() {
         use super::StockLabel::{NextPage, PreviousPage};
         assert_eq!([PreviousPage, NextPage].map(|label| label.label(&["ar", "fr"])), ["Previous", "Next"]);
+    }
+
+    #[test]
+    fn sort_feedback_uses_the_accepted_visible_pair_not_an_inactive_preference() {
+        use crate::store::{DateOrder::EarliestFirst, InboxSort, SortField::{Arrival, Date, Subject}};
+        let date = InboxSort::default();
+        let hidden = date.choose(Subject).with_order(EarliestFirst).choose(Date);
+        assert_ne!(date, hidden);
+        assert!(hidden.direction_feedback_after(date).is_none());
+        let reverse = hidden.with_order(EarliestFirst);
+        assert_eq!(reverse.direction_feedback_after(hidden).unwrap().label(&["en"]),
+            Date.direction_label(EarliestFirst).label(&["en"]));
+        let arrival = date.choose(Arrival);
+        // Arrival and Date share caption text; changing the criterion is still a real action.
+        assert_eq!(arrival.direction_feedback_after(date).unwrap().label(&["en"]),
+            Date.direction_label(date.order()).label(&["en"]));
+        assert!(arrival.direction_feedback_after(arrival).is_none());
     }
 
     #[test]

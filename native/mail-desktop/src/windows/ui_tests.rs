@@ -401,7 +401,34 @@ fn selected_empty_body_is_a_success_and_load_failures_stay_in_the_reader() {
         assert_eq!(window.text(READER), failure);
         assert!(window.text(STATUS).is_empty() && window.text(NOTICE).is_empty());
         assert!(!window.visible(reply));
+        let key = || window.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        let prior = key();
+        let sort = crate::store::InboxSort::default().with_order(crate::store::DateOrder::EarliestFirst);
+        window.slot.view.borrow_mut().as_mut().unwrap().change_sort(sort, |_,_| Ok(()));
+        let next = key();
+        assert_eq!((next.folder,next.id), (prior.folder,prior.id));
+        assert_ne!(next.generation, prior.generation);
+        assert!(window.text(NOTICE).is_empty() && !window.visible(NOTICE));
+        // The old error isn't attributed to the new visit. Its own body load
+        // independently publishes its own error, not a sort success.
+        window.await_body(failure);
+        assert!(window.text(NOTICE).is_empty());
     }
+}
+
+unsafe fn refuse_next_feed_row(feed: Hwnd) {
+    type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
+    #[link(name = "comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(h:Hwnd, proc:Sub, id:usize, data:usize)->i32;
+        fn RemoveWindowSubclass(h:Hwnd, proc:Sub, id:usize)->i32;
+        fn DefSubclassProc(h:Hwnd,m:u32,w:usize,l:isize)->isize;
+    }
+    unsafe extern "system" fn refuse(h:Hwnd,m:u32,w:usize,l:isize,id:usize,_:usize)->isize {
+        if m == LB_ADDSTRING { RemoveWindowSubclass(h,refuse,id); return -2; }
+        DefSubclassProc(h,m,w,l)
+    }
+    assert_ne!(SetWindowSubclass(feed,refuse,1,0),0);
 }
 
 unsafe fn menu_leaf(root:Hwnd, id:u16) -> (isize,usize) {
@@ -498,18 +525,7 @@ fn active_account_settings_switch_is_read_only_and_retires_only_the_committed_so
         assert_eq!(std::fs::read(&invalid).unwrap().as_slice(), b"unchanged"); unchanged();
 
         // Inject one real LISTBOX refusal. The following old-page restore is not intercepted.
-        type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
-        #[link(name = "comctl32")]
-        unsafe extern "system" {
-            fn SetWindowSubclass(h:Hwnd, proc:Sub, id:usize, data:usize)->i32;
-            fn RemoveWindowSubclass(h:Hwnd, proc:Sub, id:usize)->i32;
-            fn DefSubclassProc(h:Hwnd,m:u32,w:usize,l:isize)->isize;
-        }
-        unsafe extern "system" fn refuse(h:Hwnd,m:u32,w:usize,l:isize,id:usize,_:usize)->isize {
-            if m == LB_ADDSTRING { RemoveWindowSubclass(h,refuse,id); return -2; }
-            DefSubclassProc(h,m,w,l)
-        }
-        assert_ne!(SetWindowSubclass(feed,refuse,1,0),0);
+        refuse_next_feed_row(feed);
         assert_eq!(w.slot.pick_source(root,request,|_| Ok(Some(b.path()))).as_deref(),Some("Unable to display all messages."));
         unchanged();
         let old_epoch = GetWindowLongPtrW(feed,GWLP_USERDATA);
@@ -2581,6 +2597,8 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         SetFocus(feed);
         SendMessageW(feed, LB_SETCURSEL, 0, 0); // separately browsed "Newest"
         cmd(&w, ORDER_EARLIEST);
+        assert!(w.visible(NOTICE));
+        assert_eq!(w.text(NOTICE), StockLabel::SortEarliest.label(&["fr"]));
         assert_eq!(subjects(&w), early);
         assert_eq!(checked(&w), [false, true]);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 4);
@@ -2599,6 +2617,9 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
             assert_eq!(view.take_error().as_deref(), Some("Refused order write"));
         }
         assert_eq!(key(), visit);
+        assert!(!w.visible(NOTICE) && w.text(NOTICE).is_empty()); // no success notice on refused write
+        cmd(&w, ORDER_EARLIEST); // already selected
+        assert!(!w.visible(NOTICE) && key() == visit);
         assert_eq!(subjects(&w), early);
         assert_eq!(checked(&w), [false, true]);
         assert_eq!(prefs::inbox_sort(&ka).unwrap().order(), EarliestFirst);
@@ -2614,9 +2635,37 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         let reopened = Window::new(App::open(&a.path()));
         assert_eq!(checked(&reopened), [false, true]);
         assert_eq!(subjects(&reopened), early);
+        assert!(!reopened.visible(NOTICE)); // passive saved-order restore
         drop(reopened);
-        let second = Window::new(App::open(&b.path()));
+        let mut other = App::open(&b.path());
+        other.set_notice("Current account warning".into());
+        let second = Window::new(other);
         assert_eq!(checked(&second), [true, false]); // same basename, different account
+        assert_eq!(second.text(NOTICE), "Current account warning");
+        cmd(&second, ORDER_EARLIEST);
+        assert_eq!(checked(&second), [false, true]);
+        assert_eq!(second.text(NOTICE), "Current account warning");
+        drop(second);
+
+        // No reader: A's sort is visible, then B commits its model order but
+        // the actual listbox refuses a row. Its native error supersedes A.
+        let second = Window::new(App::open(&b.path()));
+        let sort = crate::store::InboxSort::default();
+        {
+            let mut slot = second.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.change_sort(sort, |_,_| Ok(()));
+            assert!(view.take_error().is_none());
+        }
+        assert!(second.visible(NOTICE) && !second.text(NOTICE).is_empty());
+        refuse_next_feed_row(second.item(FEED));
+        {
+            let mut slot = second.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.change_sort(sort.with_order(EarliestFirst), |_,_| Ok(()));
+            assert_eq!(view.take_error().as_deref(), Some("Unable to display all messages."));
+        }
+        assert!(!second.visible(NOTICE) && second.text(NOTICE).is_empty());
         drop(second);
 
         let welcome = Window::new(App::open(&missing.path()));
@@ -2680,7 +2729,11 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(fields(&w), [true,false]);
         EnableMenuItem(menu(&w), SORT_ARRIVAL.into(), 0);
         assert!(sort_key(feed,0x102,b'o' as usize,1));
+        assert_eq!(w.text(NOTICE), StockLabel::SortLatest.label(&["fr"]));
+        w.slot.view.borrow_mut().as_mut().unwrap().expire_sort_notice(Instant::now()+Duration::from_secs(60));
+        assert!(!w.visible(NOTICE));
         assert!(sort_key(feed,0x102,b'o' as usize,1 | (1<<30)));
+        assert!(!w.visible(NOTICE)); // consumed repeat didn't publish again
         assert_eq!(subjects(&w), arrival_latest); // only one advance
         assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),3);
         assert_eq!(prefs::inbox_sort(&ka).unwrap().field(),crate::store::SortField::Arrival);
@@ -2705,6 +2758,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         assert_eq!(subjects(&w), arrival_latest);
 
         assert!(sort_key(feed,0x102,b'i' as usize,1));
+        assert_eq!(w.text(NOTICE), StockLabel::SortEarliest.label(&["fr"]));
         assert!(sort_key(feed,0x102,b'i' as usize,1 | (1<<30)));
         ImmAssociateContext(feed, context);
         assert_eq!(subjects(&w), arrival_early); // one reversal; tie IDs still DESC

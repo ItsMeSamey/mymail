@@ -132,6 +132,18 @@ fn selected_reader_is_described_only_by_its_current_load_error() {
                 assert!(!described());
             }
         }
+        // Unlike a foreground notice, this diagnostic belongs only to the
+        // failed request. Sorting re-admits even the same physical message.
+        let prior = window.app.borrow().inbox_sort();
+        for next in [prior.choose(prior.field()), prior] {
+            let visit = window.app.borrow().reader_generation;
+            change_inbox_sort(&window, next, None).unwrap();
+            assert_ne!(window.app.borrow().reader_generation, visit);
+            assert!(!failed() && !described() && gtk_widget_get_mapped(window.status) == 0);
+            assert_eq!(sort_feedback::source(window.status), 0);
+            finish(&failed);
+            assert!(described()); // Re-established by this request's error, not restored on faith.
+        }
         assert!(window.open_row(0));
         assert!(!described());
         window.set_notice("Refreshing mail…");

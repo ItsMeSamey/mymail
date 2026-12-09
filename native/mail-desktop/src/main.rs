@@ -440,6 +440,16 @@ impl App {
         }
     }
 
+    /// A sort republishes the page and re-admits its reader. Only an independent
+    /// foreground notice survives; a reader error and an empty state belong to
+    /// the visit/page that produced them.
+    fn sort_foreground_notice(&self) -> Option<String> {
+        match &self.status {
+            AppStatus::Notice(text) if !self.reader_owns_status && !text.is_empty() => Some(text.clone()),
+            _ => None,
+        }
+    }
+
     pub(crate) fn set_inbox_sort_with(&mut self, sort: store::InboxSort, highlight: Option<i64>,
         persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
         if self.inbox_sort == sort && self.deferred_inbox_sort.is_none() { return Ok(()); }

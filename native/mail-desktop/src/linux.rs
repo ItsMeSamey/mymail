@@ -21,6 +21,7 @@ mod reader_transition;
 mod refresh_focus;
 mod service_ui;
 mod settings_choice;
+mod sort_feedback;
 mod storage_ui;
 
 use crate::App;
@@ -187,6 +188,7 @@ impl Window {
             );
             gtk_box_pack_start(column, shell.root(), 1, 1, 0);
             let status = gtk_label_new(ptr::null());
+            sort_feedback::bind(status);
             gtk_label_set_line_wrap(status, 1);
             gtk_label_set_xalign(status, 0.0);
             margins(status, 12, 8);
@@ -243,6 +245,7 @@ impl Window {
         let Some(request) = self.app.borrow_mut().begin_reader(id) else {
             return false;
         };
+        unsafe { sort_feedback::cancel(self.status); }
         self.inline_cids.retire();
         if let Err(error) = self.async_reader.request(request) {
             self.app
@@ -313,9 +316,11 @@ impl Window {
     unsafe fn refresh_prepared<E>(&self, reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
         let before = self.feed_before();
         let change = reload(&mut self.app.borrow_mut(), before.highlighted)?;
-        Ok(self.publish_change(before, change))
+        Ok(self.publish_change(before, change, None))
     }
-    unsafe fn publish_change(&self, before: FeedBefore, mut change: crate::FeedChange) -> crate::FeedChange {
+    unsafe fn publish_change(&self, before: FeedBefore, mut change: crate::FeedChange,
+        sort_notice: Option<String>) -> crate::FeedChange {
+        sort_feedback::cancel(self.status);
         let FeedBefore { highlighted, missing: was_missing, open_offered: was_offer } = before;
         self.publishing.set(true);
         let mailbox = change == crate::FeedChange::OtherMailbox;
@@ -347,6 +352,12 @@ impl Window {
             if change == crate::FeedChange::Unchanged && self.app.borrow().flag_page_generation() != before {
                 change = crate::FeedChange::SameFolder;
             }
+        }
+        // Rebinding the same page/reader normally resets its status. A sort is not a
+        // dismissal of an outstanding notice. Newly produced diagnostics take priority.
+        if let Some(notice) = sort_notice {
+            let mut app = self.app.borrow_mut();
+            if app.status.is_empty() { app.set_notice(notice); }
         }
         unsafe {
             if change == crate::FeedChange::Unchanged {
@@ -443,6 +454,7 @@ impl Window {
         }
     }
     unsafe fn publish_messages(&self, highlight: Option<i64>) {
+        sort_feedback::cancel(self.status);
         unsafe {
             self.publishing.set(true);
             self.pending_focus.cancel();
@@ -565,8 +577,13 @@ impl Window {
         let error = app.message_id.is_some() && app.reader_owns_status;
         let was_error = self.reader_described_by_status.replace(error);
         if was_error && !error { self.describe_with_status(self.reader, false); }
+        if app.status.is_empty() && sort_feedback::source(self.status) != 0 { return; }
+        sort_feedback::cancel(self.status);
         let text = app.status.text(captions::catalogs());
-        gtk_label_set_text(self.status, cstring(text).as_ptr());
+        let text_c = cstring(text);
+        if CStr::from_ptr(gtk_label_get_text(self.status)) != text_c.as_c_str() {
+            gtk_label_set_text(self.status, text_c.as_ptr());
+        }
         gtk_widget_set_visible(self.status, i32::from(!text.is_empty()));
         if error && !was_error { self.describe_with_status(self.reader, true); }
     }
@@ -741,7 +758,7 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
         if prior == value { return; }
         if blocked { gtk_toggle_button_set_active(control, i32::from(prior)); return; }
         let context = pane_prefs::PanePrefs::sender_context(value);
-        match reorder_feed(s, |app, highlighted| {
+        match reorder_feed(s, None, |app, highlighted| {
             app.set_sender_context_with(context, highlighted, || s.prefs.set_correspondent_names(value)
                 .map_err(|e| format!("Could not save presentation setting: {e}")))
         }) {
@@ -820,12 +837,34 @@ unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
 }
 
 unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_key: Option<&str>) -> Result<(), String> {
-    let result = reorder_feed(s, |app, highlighted| {
+    let (previous, was_reader_error, notice) = {
+        let a = s.app.borrow();
+        (a.inbox_sort(), a.reader_owns_status, a.sort_foreground_notice())
+    };
+    let result = reorder_feed(s, notice, |app, highlighted| {
         let key = pane_prefs::PanePrefs::order_key(app)?;
         if offered_key.is_some_and(|offered| offered != key) { return Err(crate::store::SOURCE_CHANGED.into()); }
-        app.set_inbox_sort_with(next, highlighted, || s.prefs.save_sort(&key, next))?;
-        Ok(true)
-    }).map(|_| ());
+        // The model skips persistence only for a true no-op. An explicit
+        // override of a deferred preference still publishes its staged page.
+        let mut committed = false;
+        app.set_inbox_sort_with(next, highlighted, || {
+            s.prefs.save_sort(&key, next)?;
+            committed = true;
+            Ok(())
+        })?;
+        Ok(committed)
+    });
+    if !was_reader_error && matches!(result, Ok(true)) {
+        let caption = {
+            let app = s.app.borrow();
+            if app.status.is_empty() && app.inbox_sort() == next {
+                next.direction_feedback_after(previous)
+            } else { None }
+        };
+        if let Some(caption) = caption {
+            sort_feedback::show(s.status, &cstring(caption.label(captions::catalogs())));
+        }
+    }
     if result.is_err() {
         // A full-folder check can withdraw one criterion without changing the
         // current page. Retire that menu visit, not the rows or the reader.
@@ -836,10 +875,10 @@ unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_k
             s.publishing.set(was_publishing);
         }
     }
-    result
+    result.map(|_| ())
 }
 
-unsafe fn reorder_feed(s: &Window, update: impl FnOnce(&mut App, Option<i64>) -> Result<bool, String>) -> Result<bool, String> {
+unsafe fn reorder_feed(s: &Window, sort_notice: Option<String>, update: impl FnOnce(&mut App, Option<i64>) -> Result<bool, String>) -> Result<bool, String> {
     let root = gtk_widget_get_toplevel(s.feed);
     let focus = gtk_window_get_focus(root);
     let focused_row = gtk_container_get_focus_child(s.feed);
@@ -848,7 +887,7 @@ unsafe fn reorder_feed(s: &Window, update: impl FnOnce(&mut App, Option<i64>) ->
     { s.feed_row_id(focused_row) } else { None };
     let before = s.feed_before();
     if !update(&mut s.app.borrow_mut(), before.highlighted)? { return Ok(false); }
-    s.publish_change(before, crate::FeedChange::SameFolder);
+    s.publish_change(before, crate::FeedChange::SameFolder, sort_notice);
     if let Some(id) = focused_id.filter(|_| gtk_window_get_focus(root).is_null()) {
         // Never focus the new occupant of a prior index or activate a message.
         let index = s.app.borrow().messages.iter().position(|row| row.0 == id);

@@ -405,6 +405,12 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
     use crate::store::DateOrder;
     unsafe extern "C" {
         fn g_main_context_iteration(context: Widget, may_block: i32) -> i32;
+        fn g_main_context_find_source_by_id(context: Widget, id: u32) -> Widget;
+        fn g_source_set_ready_time(source: Widget, monotonic_usec: i64);
+    }
+    unsafe extern "C" fn heard(_: Widget, message: *const c_char, data: Widget) {
+        (&*data.cast::<std::cell::RefCell<Vec<String>>>()).borrow_mut()
+            .push(CStr::from_ptr(message).to_string_lossy().into_owned());
     }
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice"), &f) { return; }
@@ -427,6 +433,12 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         w.async_reader.connect(data).unwrap();
         connect(w.column, c"size-allocate", linux::allocated as *const (), data);
         connect(combo, c"changed", linux::date_order_changed as *const (), data);
+        let status_ax = gtk_widget_get_accessible(w.status);
+        let announcements = std::cell::RefCell::new(Vec::<String>::new());
+        let supported = linux::gtk::has_announcement();
+        if supported {
+            connect(status_ax, c"announcement", heard as *const (), ptr::from_ref(&announcements).cast_mut().cast());
+        }
         w.present(root);
         linux::first_launch_tests::resize(root, &w, 1100);
         let ids = || w.app.borrow().messages.iter().map(|r| r.0).collect::<Vec<_>>();
@@ -436,6 +448,7 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         // A hidden Settings action cannot dispatch Change into this account.
         gtk_combo_box_set_active(combo, 1);
         assert_eq!(gtk_combo_box_get_active(combo), 0);
+        assert!(announcements.borrow().is_empty() && gtk_widget_get_mapped(w.status) == 0);
         // Open the real popup but omit its *independent* service-status query.
         open_settings_without_service(&w);
         assert_eq!(gtk_widget_get_mapped(w.inbox_settings.sort_by.button), 0); // no eligible alternative
@@ -445,6 +458,12 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         assert!(!menu_focus.is_null() && (menu_focus == combo || gtk_widget_is_ancestor(menu_focus, combo) != 0));
         gtk_combo_box_set_active(combo, 1);
         assert_eq!(ids(), [12,10]);
+        let feedback = StockLabel::SortEarliest.label(linux::captions::catalogs());
+        assert_ne!(gtk_widget_get_mapped(w.status), 0);
+        assert_eq!(text(w.status), feedback);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(status_ax)).to_bytes(), feedback.as_bytes());
+        assert!(w.app.borrow().status.is_empty()); // Not a mailbox or reader error.
+        if supported { assert_eq!(announcements.borrow().as_slice(), [feedback]); }
         assert_eq!(w.open_index.get(), 1);
         assert_eq!(w.app.borrow().message_id, Some(10));
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -456,6 +475,13 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         assert_ne!(key, old_key);
         assert_eq!(w.app.borrow().body_text(), "Fixture body.");
         let cursor = gtk_list_box_get_selected_row(w.feed);
+        let same = w.app.borrow().inbox_sort();
+        linux::change_inbox_sort(&w, same, None).unwrap();
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        if linux::sort_feedback::source(w.status) != 0 { assert_eq!(text(w.status), feedback); }
+        else { assert_eq!(gtk_widget_get_mapped(w.status), 0); } // Short feedback can already have expired.
+        if supported { assert_eq!(announcements.borrow().as_slice(), [feedback]); }
         assert_eq!(w.feed_row_id(cursor), Some(12));
         assert_eq!(gtk_window_get_focus(root), menu_focus);
         assert_eq!(w.app.borrow().date_order(), DateOrder::EarliestFirst);
@@ -473,8 +499,44 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
         assert_eq!(w.app.borrow().reader_header_key(), Some(key));
         assert_eq!(gtk_window_get_focus(root), menu_focus);
-        assert!(text(w.status).starts_with("Could not save presentation setting:"));
+        let failure = text(w.status);
+        assert!(failure.starts_with("Could not save presentation setting:"));
         drop(lock);
+        // Successful explicit sorts don't replace an outstanding primary notice.
+        for order in [0, 1] {
+            gtk_combo_box_set_active(combo, order);
+            assert_eq!(gtk_combo_box_get_active(combo), order);
+            assert_eq!(text(w.status), failure);
+            assert_eq!(gtk_window_get_focus(root), menu_focus);
+        }
+        w.refresh_loaded();
+        assert_eq!(linux::sort_feedback::source(w.status), 0);
+        if supported { assert_eq!(announcements.borrow().as_slice(), [feedback]); }
+        let current = || linux::sort_feedback::source(w.status);
+        let find = |id| g_main_context_find_source_by_id(ptr::null_mut(), id);
+        gtk_combo_box_set_active(combo, 0);
+        let replaced = current();
+        assert_ne!(replaced, 0);
+        gtk_combo_box_set_active(combo, 1);
+        let fresh = current();
+        assert!(fresh != 0 && fresh != replaced && find(replaced).is_null());
+        assert_eq!(text(w.status), feedback);
+        // Dispatch the actual one-shot immediately without a wall-clock sleep.
+        g_source_set_ready_time(find(fresh), 0);
+        while current() == fresh {
+            assert_ne!(g_main_context_iteration(ptr::null_mut(), 0), 0);
+        }
+        assert!(find(fresh).is_null() && text(w.status).is_empty() && gtk_widget_get_mapped(w.status) == 0);
+        assert_eq!(gtk_window_get_focus(root), menu_focus);
+        gtk_combo_box_set_active(combo, 0);
+        let superseded = current();
+        assert_ne!(superseded, 0);
+        w.set_notice("Foreground fixture error");
+        assert!(find(superseded).is_null() && current() == 0);
+        gtk_combo_box_set_active(combo, 1); // Keep the persisted order, not a replacement caption.
+        assert_eq!(text(w.status), "Foreground fixture error");
+        assert_eq!(gtk_window_get_focus(root), menu_focus);
+        if supported { assert_eq!(announcements.borrow().len(), 4); }
         w.async_reader.close();
         let pending = w.pending_layout.replace(0);
         if pending != 0 { linux::g_source_remove(pending); }
@@ -483,8 +545,14 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
         let reopened = Window::new(App::open(&p), second, AsyncReader::new(&p).unwrap());
         reopened.present(second);
         assert_eq!(gtk_combo_box_get_active(reopened.inbox_settings.date_order), 1);
+        assert!(linux::sort_feedback::source(reopened.status) == 0 && gtk_widget_get_mapped(reopened.status) == 0);
         assert_eq!(reopened.app.borrow().messages[0].0, 12);
+        let next = reopened.app.borrow().inbox_sort().with_order(DateOrder::LatestFirst);
+        linux::change_inbox_sort(&reopened, next, None).unwrap();
+        let destroying = linux::sort_feedback::source(reopened.status);
+        assert_ne!(destroying, 0);
         gtk_widget_destroy(second);
+        assert!(find(destroying).is_null()); // No callback into a dismantled window.
         assert_eq!(std::fs::read(&p).unwrap(), before);
     }
 }

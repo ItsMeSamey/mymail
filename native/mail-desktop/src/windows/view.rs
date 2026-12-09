@@ -8,7 +8,7 @@ use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
-use std::ptr;
+use std::{cell::Cell, ptr, time::{Duration, Instant}};
 
 pub(super) const RAIL: u16 = 100;
 const FOLDERS: u16 = 101;
@@ -112,6 +112,13 @@ const POPUP: u32 = 0x10;
 const DISABLED: u32 = 3;
 const WS_DISABLED: u32 = 0x0800_0000;
 const WM_INITMENUPOPUP: u32 = 0x117;
+const SORT_NOTICE_TIMER: usize = 0x534f;
+const SORT_NOTICE_MS: u32 = 2000;
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn SetTimer(window: Hwnd, id: usize, millis: u32, callback: Option<unsafe extern "system" fn(Hwnd, u32, usize, u32)>) -> usize;
+    fn KillTimer(window: Hwnd, id: usize) -> i32;
+}
 
 pub(super) struct View {
     root: Hwnd,
@@ -138,6 +145,7 @@ pub(super) struct View {
     notice: Hwnd,
     show_notice: bool,
     notice_text: Option<String>,
+    sort_notice_until: Cell<Option<Instant>>,
     show_sender: bool,
     show_address: bool,
     show_title: bool,
@@ -543,6 +551,7 @@ impl View {
             notice,
             show_notice: false,
             notice_text: None,
+            sort_notice_until: Cell::new(None),
             show_sender: false,
             show_address: false,
             show_title: false,
@@ -628,6 +637,7 @@ impl View {
                 (SendMessageW(chooser, CB_GETDROPPEDSTATE, 0, 0) == 0)
                     .then(|| SendMessageW(chooser, CB_GETCURSEL, 0, 0))));
         self.labels = labels;
+        let hid_sort = self.clear_sort_notice();
         self.label_source_button();
         self.painted_header = None;
         let label = |key| self.labels.pane(key);
@@ -665,6 +675,7 @@ impl View {
             self.refresh_header();
             if self.denied_forward.is_some() { self.refresh_notice(); }
         }
+        if hid_sort { self.layout(); }
     }
     unsafe fn feed_position(&self) -> (Option<i64>, isize) {
         // Preserve both the highlighted row (which can differ from the open
@@ -783,7 +794,7 @@ impl View {
         publish: impl FnOnce(&mut rows::Rows)) -> bool {
         let rows = self.rows.clone();
         let mut accepted = false;
-        self.reload_view(self.notice_text.clone(), None, false, |app, highlight| {
+        self.reload_view(self.notice_text.clone(), None, false, None, |app, highlight| {
             app.set_sender_context_with(context, highlight, save)?;
             publish(&mut rows.borrow_mut());
             accepted = true;
@@ -821,15 +832,56 @@ impl View {
     }
 
     pub(super) unsafe fn change_sort(&mut self, sort: InboxSort, save: impl FnOnce(&str, InboxSort) -> Result<(), String>) {
-        if !self.order_available() || self.app.inbox_sort() == sort { return; }
+        let previous = self.app.inbox_sort();
+        if !self.order_available() || previous == sort { return; }
         let Some(key) = self.order_key.clone() else { return; };
-        self.reload_view(self.notice_text.clone(), None, false, |app, highlight| {
+        let reader_error = self.app.reader_owns_status;
+        let primary = self.app.sort_foreground_notice();
+        self.reload_view(self.notice_text.clone(), None, false, primary, |app, highlight| {
             app.set_inbox_sort_with(sort, highlight, || save(&key, sort))?;
             Ok(crate::FeedChange::SameFolder) // only the order/page changed
         });
         // A full-folder proof may have withdrawn the advertised field. Keep
         // the old rows and reader on refusal, but retire its native menu slot.
-        if self.app.inbox_sort() != sort { self.sync_order_menu(); }
+        if self.app.inbox_sort() != sort {
+            if self.clear_sort_notice() { self.layout(); }
+            self.sync_order_menu();
+        } else if !reader_error && self.error.is_none() && !self.show_notice && self.app.status.is_empty()
+            && !self.actions.busy() && sort.direction_feedback_after(previous).is_some() {
+            if let Some(option) = self.labels.sort_options.iter().find(|o| o.field == sort.field()) {
+                self.announce_sort(option.feedback(sort.order()));
+            }
+        }
+    }
+
+    // A low-priority indication on the existing native notice, never App status
+    // and never tied to keyboard focus or to the asynchronous reader delivery.
+    unsafe fn announce_sort(&mut self, label: &'static str) {
+        if SetTimer(self.root, SORT_NOTICE_TIMER, SORT_NOTICE_MS, None) == 0 { return; }
+        self.sort_notice_until.set(Some(Instant::now() + Duration::from_millis(u64::from(SORT_NOTICE_MS))));
+        if SetWindowTextW(self.notice, wide(label).as_ptr()) == 0 {
+            self.end_sort_notice();
+            return;
+        }
+        self.show_notice = true;
+        self.layout();
+        if offered(self.notice) { NotifyWinEvent(0x8019, self.notice, -4, 0); }
+    }
+    unsafe fn end_sort_notice(&self) {
+        if self.sort_notice_until.take().is_some() { KillTimer(self.root, SORT_NOTICE_TIMER); }
+    }
+    unsafe fn clear_sort_notice(&mut self) -> bool {
+        if self.sort_notice_until.get().is_none() { return false; }
+        self.end_sort_notice();
+        self.refresh_notice();
+        true
+    }
+    pub(super) unsafe fn expire_sort_notice(&mut self, now: Instant) {
+        // An old WM_TIMER may already be queued when a newer explicit sort replaces it.
+        if self.sort_notice_until.get().is_some_and(|deadline| now >= deadline) {
+            self.clear_sort_notice();
+            self.layout();
+        }
     }
 
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -918,8 +970,14 @@ impl View {
         let refused = self.denied_forward.is_some() && self.denied_forward == self.app.drawn_forward_visit();
         let note = refused.then_some(self.labels.source_unavailable).or(self.notice_text.as_deref())
             .or_else(|| page_notice.then_some(status));
-        SetWindowTextW(self.notice, wide(note.unwrap_or("")).as_ptr());
         self.publish_status(status);
+        if self.sort_notice_until.get().is_some() {
+            if note.is_none() && status.is_empty() && self.error.is_none() && !self.actions.busy() {
+                return true; // Same live text: no repeated WM_SETTEXT or live-region event on body delivery.
+            }
+            self.end_sort_notice(); // A real status supersedes the transient notice.
+        }
+        SetWindowTextW(self.notice, wide(note.unwrap_or("")).as_ptr());
         note.is_some()
     }
     unsafe fn label_source_button(&self) {
@@ -1280,6 +1338,7 @@ impl View {
         let same = self.app.folder_id == Some(id);
         if let Err(error) = feed_input::bind(self.folders.rail()) { self.error = Some(error); return; }
         let bound = self.app.select_folder(id);
+        if !same { self.clear_sort_notice(); }
         self.sync_order_menu(); // Sender is a property of the published folder, not just its account.
         if !bound && same {
             self.refresh_notice();
@@ -1734,6 +1793,7 @@ impl View {
         if let Some(reader) = reader { self.bodies = reader; }
         self.loading = false;
         self.order_key = order_key;
+        self.clear_sort_notice();
         self.notice_text = None;
         self.error = order_error;
         self.single = SinglePane::Feed;
@@ -1791,12 +1851,12 @@ impl View {
                     None
                 }
             };
-            self.reload_view(notice, setup_failure, restore_focus, |app, _| Ok(app.reload_comparing_rows(true)));
+            self.reload_view(notice, setup_failure, restore_focus, None, |app, _| Ok(app.reload_comparing_rows(true)));
         }
     }
     #[cfg(test)]
     pub(super) unsafe fn reload_published_profile(&mut self) {
-        self.reload_view(None,None,true,|app,_| Ok(app.reload_comparing_rows(true)));
+        self.reload_view(None,None,true,None,|app,_| Ok(app.reload_comparing_rows(true)));
     }
     unsafe fn recover_source_commands(&mut self) {
         if let Err(error) = self.stage_source_commands(&self.app).and_then(|parts| self.install_source_commands(parts)) {
@@ -1804,7 +1864,7 @@ impl View {
         }
     }
     unsafe fn reload_view(&mut self, notice: Option<String>, setup_failure: Option<String>, restore_focus: bool,
-        reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, String>) {
+        sort_primary: Option<String>, reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, String>) {
         let row_at = |index: isize| usize::try_from(index).ok()
             .and_then(|i| self.app.messages.get(i)).map(|row| row.0);
         let highlighted = row_at(SendMessageW(self.feed, LB_GETCURSEL, 0, 0));
@@ -1842,6 +1902,7 @@ impl View {
                 change = crate::FeedChange::SameFolder;
             }
         }
+        self.clear_sort_notice(); // A new publication never inherits the former sort's confirmation.
         self.notice_text = notice;
         self.bodies.cancel();
         self.loading = false;
@@ -1855,6 +1916,11 @@ impl View {
             if before != self.app.flag_page_generation() && change == crate::FeedChange::Unchanged {
                 change = crate::FeedChange::SameFolder;
             }
+        }
+        // Reordering the same folder is not a dismissal of an existing notice.
+        // Reader re-admission above normally clears it; newer errors/empty states take precedence.
+        if let Some(prior) = sort_primary {
+            if self.app.status.is_empty() { self.app.set_notice(prior); }
         }
         if self.app.message_id.is_none() {
             self.single = SinglePane::Feed;
@@ -1945,6 +2011,10 @@ impl View {
         l: isize,
         palette: Theme,
     ) -> Option<isize> {
+        if m == 0x113 && w == SORT_NOTICE_TIMER { // WM_TIMER, owned by this HWND
+            self.expire_sort_notice(Instant::now());
+            return Some(0);
+        }
         if m == 0x212 && self.source_menus == SourceMenus::Withdrawn { // WM_EXITMENULOOP: natural retry, never a scan
             let focus = GetFocus();
             self.recover_source_commands();
@@ -2207,7 +2277,7 @@ impl View {
                     match self.app.foreground_refresh() {
                         Ok(crate::ForegroundRefresh::LocalAccount) => {
                             let focus = GetFocus();
-                            self.reload_view(None, None, false, |app, _| app.reload_local_account(true));
+                            self.reload_view(None, None, false, None, |app, _| app.reload_local_account(true));
                             // Rebinding a deleted row can hide the focused control.
                             // Never take focus back from another live control/window.
                             if focus != 0 && super::IsChild(self.root, focus) != 0 && GetActiveWindow() == self.root {
