@@ -326,10 +326,19 @@ public class NativeNavigationHost(
         val owner = ScreenOwner(context, match.arguments, saved?.getBundle("registry"),
             retainedStores.obtain(hostKey, entryKey))
         try {
+            // The view and its callbacks survive while covered. Only the current
+            // started visit may issue a command, including while a factory is reentrant.
+            var dispatching = false
+            fun fromVisit(command: () -> Unit) {
+                if (closed || dispatching || entries.lastOrNull()?.owner !== owner ||
+                    !owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) return
+                dispatching = true
+                try { command() } finally { dispatching = false }
+            }
             val scope = NativeRouteScope(
                 context, owner, owner, owner, match.arguments, route, match.pathSegments,
-                onNavigate = { navigate(it) },
-                onBack = { if (!popBackStack()) onFinish() },
+                onNavigate = { next -> fromVisit { navigate(next) } },
+                onBack = { fromVisit { if (!popBackStack()) onFinish() } },
             )
             val view = match.destination.content(scope)
             require(view.parent == null) { "A destination must return an unattached View." }

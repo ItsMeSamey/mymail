@@ -51,8 +51,8 @@ fun OnboardingNavHost(
     routes.register(NESTED_NAVIGATION_ROUTE_WELCOME) { scope ->
         WelcomeScreen(
             context = scope.context,
-            onStartClick = { host.navigate(ACCOUNT_SETUP) },
-            onImportClick = { host.navigate(SETTINGS_IMPORT) },
+            onStartClick = { scope.navigate(ACCOUNT_SETUP) },
+            onImportClick = { scope.navigate(SETTINGS_IMPORT) },
             appNameProvider = koin.get<AppNameProvider>(),
         ).also { welcome ->
             scope.lifecycleOwner.lifecycle.addObserver(object : DefaultLifecycleObserver {

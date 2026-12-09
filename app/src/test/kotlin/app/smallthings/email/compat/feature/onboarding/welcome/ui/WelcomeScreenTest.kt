@@ -9,6 +9,8 @@ import androidx.core.view.descendants
 import app.smallthings.email.android.R
 import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.common.provider.AppNameProvider
+import app.smallthings.email.core.ui.navigation.NativeNavigationHost
+import app.smallthings.email.core.ui.navigation.NativeRouteRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Rule
 import org.junit.Test
@@ -63,6 +65,52 @@ class WelcomeScreenTest {
                 (fresh as AutoCloseable).close()
                 (retained as AutoCloseable).close()
                 resources.updateConfiguration(original, resources.displayMetrics)
+            }
+        }
+    }
+
+    @Test fun coveredWelcomeCannotLaunchAgainAndBackReactivatesTheSameButtons() {
+        Robolectric.buildActivity(ComponentActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            lateinit var start: MaterialActionButton
+            lateinit var importAction: MaterialActionButton
+            lateinit var page: View
+            var imports = 0
+            val routes = NativeRouteRegistry().apply {
+                register("welcome") { visit ->
+                    WelcomeScreen(activity, { visit.navigate("setup") }, { visit.navigate("import") },
+                        object : AppNameProvider { override val appName = "Fixture" }).also {
+                        page = it
+                        start = it.findViewById(R.id.onboarding_welcome_start_button)
+                        importAction = it.findViewById(R.id.onboarding_welcome_import_button)
+                    }
+                }
+                register("setup") {
+                    // The old button is still attached while the successor is constructed.
+                    importAction.performClick()
+                    View(activity)
+                }
+                register("import") { imports++; View(activity) }
+            }
+            val host = NativeNavigationHost(activity, routes, activity, "welcome", {})
+            activity.setContentView(host)
+            controller.windowFocusChanged(true)
+            try {
+                start.performClick()
+                importAction.performClick()
+                assertEquals("setup", host.currentRoute)
+                assertEquals(2, host.backStackSize)
+                assertEquals(0, imports)
+                host.popBackStack()
+                importAction.performClick()
+                assertEquals("import", host.currentRoute)
+                assertEquals(1, imports)
+                host.close()
+                start.performClick()
+                assertEquals(0, host.backStackSize)
+            } finally {
+                host.close()
+                (page as AutoCloseable).close()
             }
         }
     }
