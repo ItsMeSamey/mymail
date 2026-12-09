@@ -725,12 +725,12 @@ class MessagingController internal constructor(
         val account = accountManager.findById(accountId)
         requireNotNull(account) { "Account not found for $accountId" }
         return SyncConfig(
-            if (inboundOnly) SyncConfig.ExpungePolicy.MANUALLY else account.expungePolicy.toBackendExpungePolicy(),
-            account.getEarliestPollDate(),
-            account.isSyncRemoteDeletions,
-            account.maximumAutoDownloadMessageSize,
-            AccountDefaultsProvider.DEFAULT_VISIBLE_LIMIT,
-            SYNC_FLAGS,
+            expungePolicy = if (inboundOnly) SyncConfig.ExpungePolicy.MANUALLY else account.expungePolicy.toBackendExpungePolicy(),
+            earliestPollDate = null,
+            syncRemoteDeletions = account.isSyncRemoteDeletions,
+            maximumAutoDownloadMessageSize = account.maximumAutoDownloadMessageSize,
+            defaultVisibleLimit = AccountDefaultsProvider.DEFAULT_VISIBLE_LIMIT,
+            syncFlags = SYNC_FLAGS,
         )
     }
 

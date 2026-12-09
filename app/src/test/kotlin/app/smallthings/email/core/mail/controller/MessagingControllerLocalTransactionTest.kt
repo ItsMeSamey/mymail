@@ -67,6 +67,7 @@ import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
+import app.smallthings.email.legacy.backend.api.SyncConfig
 import app.smallthings.email.legacy.mailstore.AndroidStorageFilesProviderFactory
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingReplace
@@ -193,6 +194,29 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
     }
 
     private enum class DownloadChange { NONE, FLAG, MOVE, DELETE }
+
+    @Test
+    fun folderRefreshRequestsFullHistoryEvenWithAnOldAccountAge() {
+        val serverId = "synthetic-sync-window"
+        val folderId = store.createFolders(listOf(CreateFolderInfo(
+            serverId = serverId,
+            name = "Synthetic Inbox",
+            type = FolderType.INBOX,
+            settings = FolderSettings(0, true, false, false, false, false),
+        ))).single()
+        account = account.copy(
+            maximumPolledMessageAge = 7,
+            lastFolderListRefreshTime = System.currentTimeMillis(),
+            isSyncRemoteDeletions = false,
+        )
+
+        controller.loadMoreMessagesSynchronous(accountId, folderId)
+
+        val config = argumentCaptor<SyncConfig>()
+        verify(backend).sync(eq(serverId), config.capture(), any())
+        assertNull(config.firstValue.earliestPollDate)
+        assertFalse(config.firstValue.syncRemoteDeletions)
+    }
 
     @Test fun mcpQueuedDownloadPublishesCompleteBodyOnce() = checkBoundDownload(DownloadChange.NONE)
     @Test fun mcpQueuedDownloadPreservesFlagsEditedDuringFetch() = checkBoundDownload(DownloadChange.FLAG)

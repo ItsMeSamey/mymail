@@ -2,8 +2,6 @@ package app.smallthings.email.core.android.account
 
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.ServerSettings
-import java.util.Calendar
-import java.util.Date
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
 import app.smallthings.email.core.common.mail.Protocols
 import app.smallthings.email.feature.account.Account
@@ -182,31 +180,6 @@ data class LegacyAccount(
         if (index !in identities.indices) throw NoSuchElementException("Identity with index $index not found")
 
         return identities[index]
-    }
-
-    @Suppress("MagicNumber")
-    fun getEarliestPollDate(): Date? {
-        val age = maximumPolledMessageAge.takeIf { it >= 0 } ?: return null
-
-        val now = Calendar.getInstance()
-        now[Calendar.HOUR_OF_DAY] = 0
-        now[Calendar.MINUTE] = 0
-        now[Calendar.SECOND] = 0
-        now[Calendar.MILLISECOND] = 0
-
-        if (age < 28) {
-            now.add(Calendar.DATE, age * -1)
-        } else {
-            when (age) {
-                28 -> now.add(Calendar.MONTH, -1)
-                56 -> now.add(Calendar.MONTH, -2)
-                84 -> now.add(Calendar.MONTH, -3)
-                168 -> now.add(Calendar.MONTH, -6)
-                365 -> now.add(Calendar.YEAR, -1)
-            }
-        }
-
-        return now.time
     }
 
     // FIXME Java interop code, remove once MessagingController is converted to Kotlin

@@ -218,7 +218,6 @@ class LegacyAccountStorageHandlerTest {
 
         assertThat(result.displayCount).isEqualTo(0)
         assertThat(result.maximumPolledMessageAge).isEqualTo(-1)
-        assertThat(result.getEarliestPollDate()).isNull()
         assertThat(result.maximumAutoDownloadMessageSize).isEqualTo(131_072)
         assertThat(result.idleRefreshMinutes).isEqualTo(24)
         assertThat(result.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
