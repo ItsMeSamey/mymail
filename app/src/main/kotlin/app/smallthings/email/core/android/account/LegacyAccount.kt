@@ -90,7 +90,6 @@ data class LegacyAccount(
     val isOpenPgpHideSignOnly: Boolean = false,
     val isOpenPgpEncryptSubject: Boolean = false,
     val isOpenPgpEncryptAllDrafts: Boolean = false,
-    val isMarkMessageAsReadOnView: Boolean = true,
     val isMarkMessageAsReadOnDelete: Boolean = false,
     val isRemoteSearchFullText: Boolean = false,
     val remoteSearchNumResults: Int = 0,

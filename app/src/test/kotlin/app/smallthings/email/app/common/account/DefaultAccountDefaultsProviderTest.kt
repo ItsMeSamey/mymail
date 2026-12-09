@@ -103,7 +103,6 @@ class DefaultAccountDefaultsProviderTest {
         assertThat(defaultedAccount.isRemoteSearchFullText).isFalse()
         assertThat(defaultedAccount.remoteSearchNumResults).isEqualTo(DEFAULT_REMOTE_SEARCH_NUM_RESULTS)
         assertThat(defaultedAccount.isUploadSentMessages).isTrue()
-        assertThat(defaultedAccount.isMarkMessageAsReadOnView).isTrue()
         assertThat(defaultedAccount.isMarkMessageAsReadOnDelete).isTrue()
         assertThat(defaultedAccount.lastSyncTime).isEqualTo(0L)
         assertThat(defaultedAccount.lastFolderListRefreshTime).isEqualTo(0L)

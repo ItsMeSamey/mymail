@@ -159,7 +159,6 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         get<AccountSettingsWriter>().write(account)
 
         val imported = requireNotNull(get<LegacyAccountManager>().findById(id))
-        assertThat(imported.isMarkMessageAsReadOnView).isEqualTo(true)
         assertThat(imported.isMarkMessageAsReadOnDelete).isEqualTo(true)
         assertThat(imported.isSyncRemoteDeletions).isEqualTo(false)
         assertThat(imported.isUploadSentMessages).isEqualTo(false)

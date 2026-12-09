@@ -312,10 +312,9 @@ public class MessagingControllerTest extends LegacyMailRobolectricTest {
     }
 
     @Test
-    public void openingUnreadMessageWithLegacyReadSettingDisabled_marksOnlyThatMessageRead() throws MessagingException {
+    public void openingUnreadMessage_marksOnlyThatMessageRead() throws MessagingException {
         LegacyAccount legacyAccount = mock(LegacyAccount.class);
         when(legacyAccount.getId()).thenReturn(accountId);
-        when(legacyAccount.isMarkMessageAsReadOnView()).thenReturn(false);
         when(accountManager.findById(accountId)).thenReturn(legacyAccount);
         when(localNewMessage1.getDatabaseId()).thenReturn(41L);
         when(localNewMessage1.makeMessageReference()).thenReturn(new MessageReference(accountId, FOLDER_ID, "41"));

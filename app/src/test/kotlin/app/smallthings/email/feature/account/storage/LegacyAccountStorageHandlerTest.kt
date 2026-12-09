@@ -257,9 +257,9 @@ class LegacyAccountStorageHandlerTest {
         val account = testSubject.load(ACCOUNT_ID, storage)
         val editor = FakeStorageEditor()
 
-        testSubject.save(account.copy(isMarkMessageAsReadOnView = false), storage, editor)
+        testSubject.save(account, storage, editor)
 
-        assertThat(account.isMarkMessageAsReadOnView).isTrue()
+        assertThat(storage.getString(key)).isEqualTo("false")
         assertThat(editor.values[key]).isEqualTo("true")
     }
 

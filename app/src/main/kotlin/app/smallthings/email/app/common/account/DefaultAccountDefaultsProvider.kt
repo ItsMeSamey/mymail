@@ -63,7 +63,6 @@ internal class DefaultAccountDefaultsProvider(
             isRemoteSearchFullText = false,
             remoteSearchNumResults = DEFAULT_REMOTE_SEARCH_NUM_RESULTS,
             isUploadSentMessages = true,
-            isMarkMessageAsReadOnView = true,
             lastSyncTime = 0L,
             lastFolderListRefreshTime = 0L,
             archiveFolderSelection = SpecialFolderSelection.AUTOMATIC,

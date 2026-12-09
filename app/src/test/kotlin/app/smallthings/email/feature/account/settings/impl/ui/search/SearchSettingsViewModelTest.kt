@@ -85,7 +85,6 @@ class SearchSettingsViewModelTest {
                 clientCertificateAlias = null,
             ),
             showPictures = ShowPictures.NEVER,
-            isMarkMessageAsReadOnView = false,
             remoteSearchNumResults = 25,
         )
 
