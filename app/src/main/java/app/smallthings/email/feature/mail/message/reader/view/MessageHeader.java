@@ -30,7 +30,7 @@ import androidx.annotation.Nullable;
 import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.LegacyMail;
-import app.smallthings.email.legacy.activity.misc.ContactPicture;
+import app.smallthings.email.legacy.contacts.ContactPictureLoader;
 import app.smallthings.email.legacy.helper.ClipboardManager;
 import app.smallthings.email.legacy.helper.MessageHelper;
 import app.smallthings.email.legacy.mail.Address;
@@ -396,8 +396,8 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
         }
         if (!showSenderAvatar || target == null) return;
         if (boundSender != null) {
-            if (senderPhotoSelected) ContactPicture.getContactPictureLoader().setReaderContactPicture(target, boundSender);
-            else ContactPicture.getContactPictureLoader().setReaderMonogram(target, boundSender);
+            if (senderPhotoSelected) DI.get(ContactPictureLoader.class).setReaderContactPicture(target, boundSender);
+            else DI.get(ContactPictureLoader.class).setReaderMonogram(target, boundSender);
         } else {
             target.setImageResource(R.drawable.ic_account_circle);
         }

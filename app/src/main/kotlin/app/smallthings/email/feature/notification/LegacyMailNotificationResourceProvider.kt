@@ -2,7 +2,8 @@ package app.smallthings.email.legacy.notification
 
 import android.content.Context
 import android.graphics.Bitmap
-import app.smallthings.email.legacy.activity.misc.ContactPicture
+import app.smallthings.email.compat.legacy.di.DI
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mailstore.OutboxDeliveryStatus
 import app.smallthings.email.android.R
@@ -46,7 +47,7 @@ class LegacyMailNotificationResourceProvider(private val context: Context) : Not
         context.getString(R.string.notification_authentication_error_text, accountName)
 
     override fun avatar(address: Address): Bitmap? =
-        ContactPicture.getContactPictureLoader().getContactPicture(RecipientSelectView.Recipient(address))
+        DI.get<ContactPictureLoader>().getContactPicture(RecipientSelectView.Recipient(address))
 
     override fun notifyErrorTitle(): String = context.getString(R.string.notification_notify_error_title)
 

@@ -67,7 +67,8 @@ import app.smallthings.email.compat.ui.utils.linearlayoutmanager.LinearLayoutMan
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.activity.FolderInfoHolder
 import app.smallthings.email.legacy.activity.MessageSearchActivity
-import app.smallthings.email.legacy.activity.misc.ContactPicture
+import app.smallthings.email.compat.legacy.di.DI
+import app.smallthings.email.legacy.contacts.ContactPictureLoader
 import app.smallthings.email.legacy.controller.MessagingControllerWrapper
 import app.smallthings.email.legacy.controller.HomeMailSynchronizer
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
@@ -443,7 +444,7 @@ open class LegacyMessageListFragment :
         @OptIn(ExperimentalTime::class)
         return MessageListAdapter(
             layoutInflater = layoutInflater,
-            contactsPictureLoader = ContactPicture.getContactPictureLoader(),
+            contactsPictureLoader = DI.get<ContactPictureLoader>(),
             listItemListener = this,
             appearance = { rowSettings.forGrouping(showingThreadedList) },
             formatDate = { timestamp ->

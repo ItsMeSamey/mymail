@@ -17,7 +17,8 @@ import android.widget.Filterable;
 import android.widget.ImageView;
 import app.smallthings.email.legacy.ui.NativeContactAvatarView;
 
-import app.smallthings.email.legacy.activity.misc.ContactPicture;
+import app.smallthings.email.compat.legacy.di.DI;
+import app.smallthings.email.legacy.contacts.ContactPictureLoader;
 import app.smallthings.email.android.R;
 import app.smallthings.email.legacy.ui.compose.NativeRecipientDropdownRow;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
@@ -115,11 +116,11 @@ public class RecipientAdapter extends BaseAdapter implements Filterable {
     }
 
     public static void setContactPhotoOrPlaceholder(Context context, NativeContactAvatarView avatar, Recipient recipient) {
-        ContactPicture.getContactPictureLoader().setContactPicture(avatar, recipient);
+        DI.get(ContactPictureLoader.class).setContactPicture(avatar, recipient);
     }
 
     public static void setContactPhotoOrPlaceholder(Context context, ImageView imageView, Recipient recipient) {
-        ContactPicture.getContactPictureLoader().setContactPicture(imageView, recipient);
+        DI.get(ContactPictureLoader.class).setContactPicture(imageView, recipient);
     }
 
     @Override
