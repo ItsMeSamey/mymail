@@ -459,6 +459,12 @@ impl View {
         self.bodies.bind_first_profile(path).unwrap();
     }
 
+    pub(super) fn link_menu_offer(&self,index:usize)->(Option<crate::reader_link_copy::LinkCopyOffer>,&'static str,&'static str,bool) {
+        (self.app.offer_link_copy(index),self.labels.pane(PaneLabel::OpenLink),self.labels.copy_link,self.rtl)
+    }
+    pub(super) fn link_copy_text<'a>(&'a self,offer:&'a crate::reader_link_copy::LinkCopyOffer)->Option<&'a str> {
+        self.app.link_to_copy(offer)
+    }
     pub(super) fn reader_content(&self) -> (&ReaderControl, &mail_reader_document::ReaderDocument) {
         (&self.reader, &self.app.reader)
     }

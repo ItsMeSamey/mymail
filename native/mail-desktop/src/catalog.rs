@@ -26,7 +26,7 @@ pub(crate) enum StockLabel {
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
-    Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction,
+    Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction, CopyLinkAddress,
 }
 
 impl StockLabel {
@@ -232,6 +232,16 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn link_copy_uses_its_own_localized_caption() {
+        use super::StockLabel::{CopyAction, CopyLinkAddress};
+        let ids = &["ast", "fr"];
+        assert_eq!(CopyAction.label(ids), "Copiar");
+        assert_eq!(CopyLinkAddress.label(ids), "Copier le lien dans le presse-papiers");
+        assert_eq!(CopyLinkAddress.label(&["ka"]), "ბმულის კოპირება ასლთსათავსში");
+        assert_eq!(CopyLinkAddress.label(&["ast"]), "Copy link to clipboard");
+    }
 
     #[test]
     fn app_captions_fill_individual_missing_slots() {

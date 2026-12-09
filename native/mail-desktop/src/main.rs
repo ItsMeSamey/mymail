@@ -8,6 +8,7 @@ mod imap_name;
 mod reader;
 mod reader_load;
 mod reader_navigation;
+mod reader_link_copy;
 mod row_status_icon;
 mod reply;
 mod reply_attribution;
@@ -105,8 +106,8 @@ pub struct App {
     verify_page_on_delivery: bool,
     retained_prior_body: bool,
     // Same-message reloads can retain old text while a newer request is pending.
-    #[cfg(target_os = "linux")]
-    inline_body_applied: bool,
+    // Zero while awaiting a body; a second delivery for the same visit is a new publication.
+    body_publication: u64,
     older: Option<store::MessageCursor>,
     newer: Option<store::MessageCursor>,
     folder_limit: bool,
@@ -219,8 +220,7 @@ impl App {
         Self {
             startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, sender_context: None, sender_folder: None, attachment_sort_available: false, rejected_order_folders: [None; 4], deferred_inbox_sort: None, flag_sort_fields: 0, flag_page_generation: 0, reader_identity: Default::default(), refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
-            #[cfg(target_os = "linux")]
-            inline_body_applied: false,
+            body_publication: 0,
             source_file: None, reply: None, forward: reply::ForwardState::Unavailable, compact_recipients: None,
             store: None, folders: vec![], folder_counts_loaded: false, messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
@@ -731,8 +731,7 @@ impl App {
             reply::ForwardState::Pending(s.published_page_version()));
         self.reply = None;
         self.compact_recipients = None;
-        #[cfg(target_os = "linux")]
-        { self.inline_body_applied = false; }
+        self.body_publication = 0;
         if self.message_id != Some(request.id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
         self.status.clear();
         self.reader_owns_status = false;
@@ -755,7 +754,7 @@ impl App {
     // compare the UI Store only with its own published feed, never the worker's revision.
     #[cfg(target_os = "linux")]
     pub(crate) fn accepts_inline_cids(&self, key: reader_load::ReadRequest) -> bool {
-        self.inline_body_applied && self.reader_header_key() == Some(key)
+        self.body_publication != 0 && !self.reader.inline_cids.is_empty() && self.reader_header_key() == Some(key)
             && self.source_file.as_deref().is_some_and(|f| draft::still_at(f, &self.profile).unwrap_or(false))
             && self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())
     }
@@ -815,8 +814,7 @@ impl App {
             (self.verify_page_on_delivery || self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())))
             .map(|recipients| (req, recipients));
         self.reply = if result.scene.is_ok() { result.reply } else { None };
-        #[cfg(target_os = "linux")]
-        { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
+        self.body_publication = self.body_publication.wrapping_add(1).max(1);
         match result.scene {
             Ok(body) => {
                 self.reader = body;

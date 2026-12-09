@@ -65,6 +65,7 @@ thread_local! {
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
     static RESUME_ONLY_DRAFT: Cell<Hwnd> = const { Cell::new(0) };
     static EDITOR_TITLE: RefCell<Option<(Option<String>, Option<String>, bool)>> = const { RefCell::new(None) };
+    static MOVE_LINK_CARET_IN_MENU: Cell<Hwnd> = const { Cell::new(0) };
     static OBSERVE_SENDER_MENU: Cell<Option<(Hwnd, Option<usize>)>> = const { Cell::new(None) };
     static SENDER_ITEMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
     static REPLY_FIELDS: RefCell<Option<[Option<String>; 5]>> = const { RefCell::new(None) };
@@ -93,6 +94,8 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
     if m == 0x117 { // WM_INITMENUPOPUP on our window only
         if let Some((_, selection)) = OBSERVE_SENDER_MENU.get().filter(|(owner, _)| *owner == h) {
             OBSERVE_SENDER_MENU.set(None);
+            let reader=MOVE_LINK_CARET_IN_MENU.replace(0);
+            if reader!=0 { SendMessageW(reader,0xb1,0,0); } // actual RichEdit selection changed during popup
             SENDER_ITEMS.replace((0..GetMenuItemCount(w as isize).clamp(0, 8)).map(|index| {
                 let mut text = [0u16; 256];
                 let n = GetMenuStringW(w as isize, index as u32, text.as_mut_ptr(), text.len() as i32, 0x400);
@@ -5039,5 +5042,69 @@ fn copy_displayed_reader_heading_uses_the_offered_visit_and_not_the_body_or_send
         key(sender,true,0).unwrap().unwrap();
         ImmAssociateContext(sender,old_ime);
         assert_eq!(writes.borrow().as_slice(),["R&D Ω","R&D Ω","R&D Ω",fallback]);
+    }
+}
+
+#[test]
+fn native_reader_copies_link_target_only_for_its_still_offered_context() {
+    use super::reader::{dispatch_input_with,dispatch_popup_with,POINTER_MENU};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(cr#"UPDATE message_parts SET mime_type='text/html',
+        data=CAST('near <a href="https://port.example.invalid/dock?tag=1">shipping notice</a> tail' AS BLOB) WHERE id=20"#);
+    unsafe {
+        let window=Window::new(App::open(&f.path()));
+        window.show_offscreen();
+        let root=window.hwnd;
+        let width=(2200*GetDpiForWindow(root).max(96)/96) as i32;
+        assert_ne!(SetWindowPos(root,0,-30_000,-30_000,width,660,SWP_NOZORDER|SWP_NOACTIVATE),0);
+        let feed=window.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,0,0); SendMessageW(feed,WM_KEYDOWN,13,1);
+        window.consume_open(); window.await_body("shipping notice");
+        let h=window.item(READER);
+        let text=window.text(READER);
+        let (prefix,_)=text.split_once("shipping notice").unwrap();
+        let from=prefix.encode_utf16().count();
+        let end=from+"shipping notice".len();
+        let labels=super::locale::Catalogs::resolve(&["fr"]);
+        let captions=[labels.pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::OpenLink),labels.copy_link];
+        window.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+        SetFocus(h);
+        let writes=RefCell::new(Vec::new());
+        let sink=|url:&str|{writes.borrow_mut().push(url.to_owned());Ok(())};
+        let key=|vk|dispatch_input_with(&window.slot,root,&Msg {
+            hwnd:h,message:WM_KEYDOWN,w_param:vk,..Msg::default()
+        },sink);
+        let choose=|id| OBSERVE_SENDER_MENU.set(Some((root,id)));
+        SendMessageW(h,0xb1,from,end as isize);
+        choose(Some(1));
+        assert!(key(0x5d));
+        assert_eq!(SENDER_ITEMS.take().as_slice(),captions);
+        assert_eq!(writes.borrow().as_slice(),["https://port.example.invalid/dock?tag=1"]);
+        choose(None); assert!(key(0x5d)); // native Escape
+        MOVE_LINK_CARET_IN_MENU.set(h);
+        choose(Some(1)); assert!(key(0x5d)); // same doc but selection withdrawn during loop
+        assert_eq!(writes.borrow().len(),1);
+        SendMessageW(h,0xb1,0,end as isize);
+        assert!(!key(0x5d)); // mixed range keeps RichEdit's own command, including normal copy
+        assert!(!key(0x43));
+
+        // Resolve through the real RichEdit EN_LINK right-down/right-up hit,
+        // not a guessed nearest character or the underlying rendered label.
+        SendMessageW(h,0xb1,from,from as isize);
+        let mut px=Point::default();
+        SendMessageW(h,0xd6,&mut px as *mut Point as usize,(from+2) as isize); // EM_POSFROMCHAR v4
+        let lp=((px.x+1) as u16 as u32 | (((px.y+2) as u16 as u32)<<16)) as isize;
+        SendMessageW(h,0x204,2,lp); SendMessageW(h,0x205,0,lp);
+        let msg=window.take_post(POINTER_MENU);
+        choose(Some(1)); dispatch_popup_with(&window.slot,root,msg.w_param,msg.l_param,sink);
+        assert_eq!(writes.borrow().len(),2);
+        // A stale posted ticket or a still-drawn body from an obsolete DB revision
+        // cannot copy a former destination. Nothing in this test writes the OS clipboard.
+        dispatch_popup_with(&window.slot,root,msg.w_param,msg.l_param,sink);
+        f.exec(c"UPDATE messages SET subject='Revised' WHERE id=10");
+        SendMessageW(h,0xb1,from,end as isize);
+        choose(Some(1)); assert!(key(0x5d));
+        assert_eq!(writes.borrow().len(),2);
     }
 }

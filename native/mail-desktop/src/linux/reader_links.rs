@@ -1,5 +1,7 @@
 //! Accessible native chooser of explicit links. Its model exists only while
 //! opened; displaying a message or moving a cursor never opens a URI.
+#[path = "reader_links_copy.rs"]
+mod copy;
 use super::{gtk::*, Window};
 use crate::App;
 use mail_reader_document::{ReaderDocument, ReaderLink};
@@ -99,6 +101,7 @@ pub(super) struct Controls {
     tree: Widget,
     offered: Cell<Option<Selection>>,
     escape: Cell<Option<Selection>>,
+    copy: copy::Context,
 }
 
 impl Controls {
@@ -131,11 +134,12 @@ impl Controls {
         gtk_container_add(popover, scroll);
         gtk_widget_show_all(scroll);
         gtk_menu_button_set_popover(button, popover);
-        Self { button, popover, scroll, tree, offered: Cell::new(None), escape: Cell::new(None) }
+        Self { button, popover, scroll, tree, offered: Cell::new(None), escape: Cell::new(None), copy: Default::default() }
     }
 
     pub(super) unsafe fn connect(&self, window: *mut c_void) {
         smallthingz_native_ui::mail::linux::reader_popover::fit(self.scroll, self.button);
+        copy::connect(self, window);
         connect(self.tree, c"key-press-event", dismiss as *const (), window);
         connect(self.popover, c"map", opened as *const (), window);
         connect(self.popover, c"unmap", closed as *const (), window);
@@ -143,6 +147,7 @@ impl Controls {
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
+        self.copy.update(self.tree, app);
         let key = Selection::current(app);
         let visible = key.is_some() && !app.reader.links.is_empty();
         if self.offered.get().is_some() && (self.offered.get() != key || !visible) {
@@ -158,20 +163,31 @@ unsafe extern "C" fn opened(_: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let c = &w.reader_links;
     c.escape.set(None);
+    let epoch = c.copy.reset(c.tree);
+    if c.copy.epoch.get() != epoch { return; }
+    c.offered.set(None);
     let store = gtk_tree_view_get_model(c.tree);
     gtk_list_store_clear(store);
-    let Ok(app) = w.app.try_borrow() else { return };
-    let Some(key) = Selection::current(&app) else { return };
-    if app.reader.links.is_empty() { return; }
-    for link in &app.reader.links {
-        let title = cstring(&row_title(&app.reader, link));
-        let target = cstring(&link.target);
+    let Some((key, scene, count)) = w.app.try_borrow().ok().and_then(|app|
+        Some((Selection::current(&app)?, app.drawn_link_scene(), app.reader.links.len()))) else { return };
+    if count == 0 { return; }
+    for i in 0..count {
+        if c.copy.epoch.get() != epoch { return; }
+        let (title, target) = {
+            let Ok(app) = w.app.try_borrow() else { return };
+            let Some(link) = app.reader.links.get(i) else { return };
+            (cstring(&row_title(&app.reader, link)), cstring(&link.target))
+        };
+        // GtkTreeModel insertion signals can synchronously close/reopen the chooser.
         gtk_list_store_insert_with_values(store, ptr::null_mut(), -1, 0i32, title.as_ptr(),
             1i32, target.as_ptr(), -1i32);
     }
+    if c.copy.epoch.get() != epoch || !w.app.try_borrow().is_ok_and(|app|
+        Selection::current(&app) == Some(key) && app.drawn_link_scene() == scene) { return; }
     c.offered.set(Some(key));
-    gtk_scrolled_window_set_min_content_height(c.scroll, (app.reader.links.len().min(7) as i32 * 32).max(40));
-    drop(app);
+    c.copy.scene.replace(scene);
+    gtk_scrolled_window_set_min_content_height(c.scroll, (count.min(7) as i32 * 32).max(40));
+    if c.copy.epoch.get() != epoch { return; }
     let first = gtk_tree_path_new_first();
     gtk_tree_view_set_cursor(c.tree, first, ptr::null_mut(), 0);
     gtk_tree_path_free(first);
@@ -202,6 +218,8 @@ unsafe extern "C" fn closed(_: Widget, data: Widget) {
     let c = &w.reader_links;
     let opened = c.offered.take();
     let escape = c.escape.take();
+    let epoch = c.copy.reset(c.tree);
+    if c.copy.epoch.get() != epoch { return; }
     gtk_list_store_clear(gtk_tree_view_get_model(c.tree));
     if escape.is_none() || gtk_widget_get_mapped(c.button) == 0 || gtk_widget_is_sensitive(c.button) == 0 { return; }
     let root = gtk_widget_get_toplevel(c.button);

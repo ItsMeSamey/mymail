@@ -41,6 +41,7 @@ struct Slot {
     rtl: Cell<bool>,
     detail_key: Cell<Option<crate::reader_load::ReadRequest>>,
     picking_source: Cell<bool>,
+    link_popup: Cell<bool>,
 }
 impl Slot {
     fn new() -> Self {
@@ -53,6 +54,7 @@ impl Slot {
             rtl: Cell::new(prefs::rtl()),
             detail_key: Cell::new(None),
             picking_source: Cell::new(false),
+            link_popup: Cell::new(false),
         }
     }
 
@@ -333,9 +335,10 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         // The shell pumps messages before the selected file or folder is returned.
         // Do not start a picker or refresh beneath it. Close/destruction and paint stay live.
         if slot.picking_source.get() && matches!(m, WM_COMMAND | 0x117 | 0x126 | 0x7b | feed::ACTIVATE) { return 0; }
-        if m == 0x4e && reader::dispatch_notify(slot, w, lp) { // WM_NOTIFY
-            return 0;
+        if m == 0x4e {
+            if let Some(result)=reader::dispatch_notify(slot,w,lp) { return result; }
         }
+        if m == reader::POINTER_MENU { reader::dispatch_popup(slot,w,wp,lp); return 0; }
         // Native children paint synchronously while the view is laying them out.
         // Painting must never require a second borrow of the model.
         if Theme::is_change_message(m) {

@@ -10,8 +10,10 @@ mod gestures;
 #[path = "reader/links.rs"]
 mod links;
 #[cfg(windows)]
-pub(super) use actions::{dispatch_input, dispatch_notify};
+pub(super) use actions::{dispatch_input, dispatch_notify, dispatch_popup, POINTER_MENU};
 
+#[cfg(all(windows,test))]
+pub(super) use actions::{dispatch_input_with,dispatch_popup_with};
 #[cfg(windows)]
 pub(super) use control::ReaderControl;
 

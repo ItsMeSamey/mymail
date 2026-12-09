@@ -100,8 +100,7 @@ impl App {
         }
         self.retained_prior_body = false;
         self.verify_page_on_delivery = false;
-        #[cfg(target_os = "linux")]
-        { self.inline_body_applied = false; }
+        self.body_publication = 0;
         anchor.zip(regroup).is_some_and(|(id,previous)| self.republish_flag_page(id,previous))
     }
 
