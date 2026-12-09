@@ -42,13 +42,13 @@ class ContactLetterBitmapCreator internal constructor(
         }
 
         val rect = Rect()
-        paint.getTextBounds(letter, 0, 1, rect)
+        paint.getTextBounds(letter, 0, letter.length, rect)
 
         val width = paint.measureText(letter)
         canvas.drawText(
             letter,
             pictureSizeInPx / 2f - width / 2f,
-            pictureSizeInPx / 2f + rect.height() / 2f,
+            pictureSizeInPx / 2f - rect.exactCenterY(),
             paint,
         )
 
