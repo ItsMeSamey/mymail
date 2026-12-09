@@ -31,6 +31,12 @@ impl Line {
         Self { name, count, names: Vec::new(), total: 0, labels: ("", ""), candidates: Vec::new(), shown: None }
     }
 
+    fn clear_shown(&mut self) {
+        if self.shown.take().is_some() {
+            unsafe { SetWindowTextW(self.name, EMPTY.as_ptr()); SetWindowTextW(self.count, EMPTY.as_ptr()); }
+        }
+    }
+
     pub(in crate::windows) fn bind(&mut self, recipients: Option<&CompactRecipients>, show_names: bool, labels: &Catalogs) {
         let labels_pair = (labels.reader_to, labels.reader_extra);
         let mut names = [""; LIMIT];
@@ -46,8 +52,7 @@ impl Line {
         self.total = total;
         self.names.clear();
         self.candidates.clear();
-        self.shown = None;
-        unsafe { SetWindowTextW(self.name, EMPTY.as_ptr()); SetWindowTextW(self.count, EMPTY.as_ptr()); }
+        self.clear_shown();
         let mut joined = String::new();
         for (i, &name) in names[..n].iter().enumerate() {
             self.names.push(name.to_owned());
@@ -74,7 +79,12 @@ impl Line {
     }
 
     pub(in crate::windows) fn present(&mut self, area: Area, gap: i32, rtl: bool) -> [Area; 2] {
-        if self.candidates.is_empty() || area.width <= 0 || area.height <= 0 { return [Area::default(); 2]; }
+        if self.candidates.is_empty() || area.width <= 0 || area.height <= 0 {
+            // Hiding a STATIC does not clear its caption. Keep the envelope
+            // and measured candidates so the same visit can reappear on resize.
+            self.clear_shown();
+            return [Area::default(); 2];
+        }
         extern "C" fn measure(ptr: *mut c_void, extra: bool, count: i32) -> i32 {
             // The SDK invokes this synchronously, borrowing only this Line.
             let line = unsafe { &*ptr.cast::<Line>() };

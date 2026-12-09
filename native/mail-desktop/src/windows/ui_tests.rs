@@ -3776,6 +3776,23 @@ fn reader_recipient_line_uses_the_accepted_envelope_and_native_name_and_count_sl
         assert_eq!(w.text(names), crate::catalog::reader_to(&["ko"],
             "first@example.invalid, next@example.invalid, c@example.invalid, d@example.invalid, e@example.invalid"));
         assert_eq!(GetFocus(), focus);
+        // Both native labels lose their names along with their last visible row.
+        // Recover on the same message without reopening the reader.
+        let mut frame = Rect::default();
+        let mut client = Rect::default();
+        assert_ne!(GetWindowRect(w.hwnd, &mut frame), 0);
+        assert_ne!(GetClientRect(w.hwnd, &mut client), 0);
+        let height = frame.bottom - frame.top;
+        let resize = |new_height| SetWindowPos(w.hwnd, 0, -30_000, -30_000,
+            frame.right - frame.left, new_height, SWP_NOZORDER | SWP_NOACTIVATE);
+        let lead = w.text(names);
+        let suffix = w.text(extra);
+        assert_ne!(resize(height - client.bottom + 1), 0);
+        assert!(!w.visible(names) && !w.visible(extra));
+        assert!(w.text(names).is_empty() && w.text(extra).is_empty());
+        assert_ne!(resize(height), 0);
+        assert_eq!(w.text(names), lead);
+        assert_eq!(w.text(extra), suffix);
         // Start another authentic reader visit. The prior recipient line must
         // withdraw before the new worker returns, not just on successful load.
         SendMessageW(feed, LB_SETCURSEL, 1, 0);
