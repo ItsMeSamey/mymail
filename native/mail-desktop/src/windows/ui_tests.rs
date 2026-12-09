@@ -4255,11 +4255,12 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
 
     assert_eq!(std::env::var_os("LOCALAPPDATA"), std::env::var_os("TMP"));
     assert!(std::env::temp_dir().file_name().unwrap().to_string_lossy().starts_with("email-state-test-"));
+    const REPLY_ROUTE: &str = r#""west,desk"@example.invalid, other@example.invalid, other@example.invalid"#;
     let fixture = Fixture::new();
     fixture.populate();
     fixture.exec(
         c"UPDATE message_parts SET header=CAST('From: Harbor Desk <sender@example.invalid>'||char(13,10)||
-        'Reply-To: reply@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
+        'Reply-To: West <\"west,desk\"@example.invalid>, Other <other@example.invalid>, other@example.invalid'||char(13,10)||'Bcc: blind@example.invalid'||char(13,10)||
         'References: <root@thread>'||char(13,10)||'Message-ID: <original@windows>'||char(13,10) AS BLOB);
         ALTER TABLE messages ADD COLUMN sender_list TEXT;
         ALTER TABLE messages ADD COLUMN to_list TEXT;
@@ -4296,12 +4297,13 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(window.item(reply), WM_KEYDOWN, 13, 1);
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
-            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
+            [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
         check_title(ReplyTitle);
         let drafts = crate::draft::Drafts::open(&fixture.path()).unwrap();
         let rows = drafts.list().unwrap();
         assert_eq!(rows.len(), 1);
         let edit = drafts.resume(rows[0].key.id).unwrap();
+        assert_eq!(edit.fields().to, REPLY_ROUTE);
         assert_eq!(edit.fields().body, quote);
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@windows>");
         assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@thread> <original@windows>"));
@@ -4312,7 +4314,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         super::drafts::drafts(window.hwnd, &fixture.path()).unwrap();
         check_title(ComposeTitle);
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
-            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
+            [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
         let width = (1600 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
         assert_ne!(SetWindowPos(window.hwnd, 0, -30_000, -30_000, width, 640, SWP_NOZORDER | SWP_NOACTIVATE), 0);
         ShowWindow(window.hwnd, SW_SHOW);
@@ -4375,7 +4377,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         assert!(key(body, 0x0102, r, 1));
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
-            ["reply@example.invalid","","","Re: Fixture subject",editor_quote.as_str()]);
+            [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
         check_title(ReplyTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(drafts.list().unwrap().len(), 2);

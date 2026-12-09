@@ -1581,7 +1581,9 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
     if !reader_back::private_child(concat!(module_path!(), "::reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft"), &fixture) { return; }
     fixture.populate();
     fixture.exec(c"UPDATE message_parts SET header=CAST('From: Source <source@example.invalid>' || char(13,10) ||
-        'Reply-To: reply@example.invalid' || char(13,10) || 'Date: Tue, 8 Dec 2026 07:00:00 +0000' || char(13,10) ||
+        'Reply-To: West <\"west,desk\"@example.invalid>, Other <other@example.invalid>, other@example.invalid' || char(13,10) ||
+        'Cc: hidden-copy@example.invalid' || char(13,10) || 'Bcc: blind@example.invalid' || char(13,10) ||
+        'Date: Tue, 8 Dec 2026 07:00:00 +0000' || char(13,10) ||
         'References: <root@thread>'||char(13,10)||'Message-ID: <original@gtk>' || char(13,10) AS BLOB);
         INSERT INTO messages VALUES(12,1,'Browsed only',0,0,1000,NULL,NULL);");
     unsafe {
@@ -1627,7 +1629,10 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             let editors = window.drafts.editor.borrow();
             let editor = editors.as_ref().unwrap();
             assert_editor_title(editor, crate::catalog::StockLabel::ReplyTitle);
-            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"reply@example.invalid");
+            assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"\"west,desk\"@example.invalid, other@example.invalid, other@example.invalid");
+            for &input in &editor.inputs[1..=2] {
+                assert_eq!(CStr::from_ptr(gtk_entry_get_text(input)), c"");
+            }
             let session = editor.session.borrow();
             let session = session.as_ref().unwrap();
             assert!(session.key().is_none());
@@ -1680,7 +1685,7 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             let editor = editors.as_ref().expect("filed Reply did not open Compose");
             let session = editor.session.borrow();
             let fields = session.as_ref().unwrap().fields();
-            assert_eq!((&*fields.to, &*fields.subject), ("reply@example.invalid", "Re: New header"));
+            assert_eq!((&*fields.to, &*fields.subject), (r#""west,desk"@example.invalid, other@example.invalid, other@example.invalid"#, "Re: New header"));
             assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<original@gtk>");
         }
         window.drafts.close();

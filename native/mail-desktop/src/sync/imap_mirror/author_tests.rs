@@ -184,13 +184,13 @@ fn metadata_failure_rolls_back_message_its_first_author_and_uid_checkpoint() {
 #[test]
 fn only_complete_active_inbox_source_can_seed_a_direct_reply() {
     let f = Profile::new();
-    f.page(7, 2, 1, "From <author@example.invalid>\r\nReply-To: Reply <reply@example.invalid>\r\nBcc: private@example.invalid\r\nReferences: <root@epoch7>\r\nMessage-ID: <epoch7@source>").unwrap();
+    f.page(7, 2, 1, "From <author@example.invalid>\r\nReply-To: West Desk <west@example.invalid>,\r\n Reply <reply@example.invalid>\r\nBcc: private@example.invalid\r\nReferences: <root@epoch7>\r\nMessage-ID: <epoch7@source>").unwrap();
     let mut app = crate::App::open(&f.file);
     let id = app.messages[0].0;
     app.select_message(id);
     let drawn = app.drawn_reply().unwrap();
     let edit = app.reply_draft(drawn).unwrap();
-    assert_eq!(edit.fields().to, "reply@example.invalid");
+    assert_eq!(edit.fields().to, "west@example.invalid, reply@example.invalid");
     assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().message_id(), "<epoch7@source>");
     assert_eq!(edit.fields().in_reply_to.as_ref().unwrap().references().as_deref(), Some("<root@epoch7> <epoch7@source>"));
     assert!(edit.fields().bcc.is_empty() && edit.fields().cc.is_empty());
