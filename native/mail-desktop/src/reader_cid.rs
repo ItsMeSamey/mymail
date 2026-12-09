@@ -1,5 +1,5 @@
 //! An optional, revision-bound continuation for local multipart/related illustrations.
-use super::{normalized_id, Body, Node, ReaderKind, Result, Store};
+use super::{children, normalized_id, Body, Node, ReaderKind, Result, Store};
 use mail_reader_document::ReaderDocument;
 use std::rc::Rc;
 
@@ -173,10 +173,6 @@ impl Store {
         if !active() || self.data_version()? != plan.revision { return Err(STALE.into()); }
         Ok(())
     }
-}
-
-fn children(tree: &[Node], parent: i64) -> &[Node] {
-    &tree[tree.partition_point(|n| n.parent<parent)..tree.partition_point(|n| n.parent<=parent)]
 }
 
 fn bind_cid(q: &super::Statement<'_>, index:i32, cid:&str) -> Result<()> {

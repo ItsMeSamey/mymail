@@ -127,3 +127,34 @@ fn unreadable_html_fallback_cannot_attach_image_to_plain_alternative() {
     assert_eq!(doc.text,"Plain alternative");
     assert!(plan.is_none());
 }
+
+#[test]
+fn selection_exhausts_readable_html_before_plain_and_retains_the_winning_images() {
+    let f = related();
+    f.exec(c"INSERT INTO message_parts(id,root,parent,seq,mime_type,encoding,data_location,data,display_name) VALUES
+        (27,20,22,5,'text/html','8bit',1,CAST('<p></p>' AS BLOB),NULL),
+        (28,20,22,6,'text/html','base64',1,CAST('!!!!' AS BLOB),NULL),
+        (29,20,22,7,'text/html','8bit',1,CAST('Named attachment' AS BLOB),'notes.html'),
+        (30,20,22,8,'text/plain','8bit',1,x'200920',NULL)");
+    let mut app = crate::App::open(&f.path());
+    app.select_message(10);
+    assert!(app.body_text().contains("Selected letter"));
+    let store = Store::open(&f.path()).unwrap();
+    assert_eq!(read_images(&store), [("Logo@local".to_owned(), "base64".to_owned(), PIXEL.to_vec())]);
+
+    let active = std::cell::Cell::new(true);
+    let mut attempts = 0;
+    let stopped = store.read_body_while(1, 10,
+        || if active.get() { Ok(()) } else { Err("selection changed".into()) },
+        |p| {
+            attempts += 1;
+            if attempts == 2 { active.set(false); }
+            crate::reader::project(p)
+        });
+    assert_eq!(stopped.unwrap_err(), "selection changed");
+    assert_eq!(attempts, 2);
+    f.exec(c"UPDATE message_parts SET data=NULL WHERE id=24");
+    let (doc, images) = store.read_scene_with_cids(1, 10).unwrap();
+    assert_eq!(doc.text, "Plain alternative");
+    assert!(images.is_none());
+}

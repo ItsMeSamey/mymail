@@ -205,6 +205,10 @@ fn report_head<'a>(report: &Node, children: &'a [Node]) -> Option<&'a Node> {
     (report.seq >= 0 && report.seq.checked_add(1) == Some(first.seq) && second.seq > first.seq).then_some(first)
 }
 
+fn children(tree: &[Node], parent: i64) -> &[Node] {
+    &tree[tree.partition_point(|n| n.parent < parent)..tree.partition_point(|n| n.parent <= parent)]
+}
+
 /// Body and CID projection must agree about which direct child owns the letter.
 fn related_root<'a>(siblings: &'a [Node], start: &str, unique_start: bool) -> Option<&'a Node> {
     if !unique_start { return None; }
@@ -214,51 +218,45 @@ fn related_root<'a>(siblings: &'a [Node], start: &str, unique_start: bool) -> Op
     (!root.cid_conflict && named.next().is_none()).then_some(root)
 }
 
-fn candidates<'a>(
-    tree: &'a [Node],
-    node: &'a Node,
-    depth: usize,
-    require_readable: bool,
-    result: &mut [Option<(&'a Node, bool)>; 2],
-) {
-    if depth > 32 {
-        return;
+#[derive(Clone, Copy, PartialEq)]
+enum Branch { Ordinary, Alternative, HumanReport }
+
+/// Traverse metadata only until a candidate paints. Two ordered passes keep
+/// the preference for HTML without retaining or reading speculative bodies.
+fn try_representation<T>(
+    tree: &[Node], node: &Node, depth: usize, branch: Branch, html: bool, remaining: &mut usize,
+    visit: &mut impl FnMut(&Node, bool) -> Result<Option<T>>,
+) -> Result<Option<T>> {
+    if depth > 32 { return Ok(None); }
+    *remaining = remaining.checked_sub(1).ok_or(UNAVAILABLE)?;
+    if branch == Branch::HumanReport && !node.stored_children &&
+        matches!(node.body, Body::First | Body::Related(..) | Body::Alternative) {
+        return Ok(None);
     }
-    if require_readable && !node.stored_children && matches!(node.body, Body::First | Body::Related(..) | Body::Alternative) {
-        // A missing multipart placeholder is not the human branch, even if
-        // the damaged cache retains children underneath it.
-        return;
-    }
-    let range = || {
-        let begin = tree.partition_point(|n| n.parent < node.id);
-        let end = tree.partition_point(|n| n.parent <= node.id);
-        &tree[begin..end]
-    };
     match &node.body {
-        Body::Leaf(kind, ..) => {
-            result[usize::from(*kind != ReaderKind::Html)].get_or_insert((node, require_readable));
-        }
+        Body::Leaf(kind, ..) if (*kind == ReaderKind::Html) == html =>
+            visit(node, branch != Branch::Ordinary),
         Body::Alternative => {
-            // RFC 2046 alternatives are ordered from least to most preferred.
-            for child in range().iter().rev() {
-                candidates(tree, child, depth + 1, require_readable, result);
-                if result.iter().all(Option::is_some) {
-                    break;
+            let branch = if branch == Branch::HumanReport { branch } else { Branch::Alternative };
+            for child in children(tree, node.id).iter().rev() {
+                if let Some(done) = try_representation(tree, child, depth + 1, branch, html, remaining, visit)? {
+                    return Ok(Some(done));
                 }
             }
+            Ok(None)
         }
         Body::First | Body::Report | Body::Related(..) => {
-            let children = range();
+            let children = children(tree, node.id);
             let chosen = match &node.body {
                 Body::Related(start, unique) => related_root(children, start, *unique),
                 Body::Report => report_head(node, children),
                 _ => children.first(),
             };
-            if let Some(child) = chosen {
-                candidates(tree, child, depth + 1, require_readable || matches!(node.body, Body::Report), result);
-            }
+            let Some(child) = chosen else { return Ok(None); };
+            let branch = if matches!(node.body, Body::Report) { Branch::HumanReport } else { branch };
+            try_representation(tree, child, depth + 1, branch, html, remaining, visit)
         }
-        Body::Skip | Body::LocalPng(_) => {}
+        _ => Ok(None),
     }
 }
 
@@ -371,16 +369,11 @@ impl Store {
             });
         }
         tree.sort_unstable_by_key(|n| (n.parent, n.seq, n.id));
-        let mut choices = [None, None];
-        if let Some(n) = tree.iter().find(|n| n.id == root_id) {
-            candidates(&tree, n, 0, false, &mut choices);
-        }
+        let selected = tree.iter().find(|n| n.id == root_id).ok_or(UNAVAILABLE)?;
         let mut error = None;
-        for (node, require_readable) in choices.into_iter().flatten() {
-            let Body::Leaf(kind, charset, encoding, location) = &node.body else {
-                continue;
-            };
-            check()?; // Before materializing either the preferred or fallback leaf.
+        let mut visit = |node: &Node, require_readable: bool| {
+            let Body::Leaf(kind, charset, encoding, location) = &node.body else { return Ok(None); };
+            check()?; // Before materializing each still-eligible leaf.
             let bytes = if *location == 2 {
                 file_body(&self.1, node.id)
             } else {
@@ -395,7 +388,7 @@ impl Store {
                     None
                 }
             };
-            let Some(bytes) = bytes else { continue };
+            let Some(bytes) = bytes else { return Ok(None); };
             let mut part = ReaderPart { kind: *kind, require_readable, charset: charset.clone(),
                 encoding: encoding.clone(), bytes };
             if tree.len() == 1 && node.id == root_id && node.parent == -1 &&
@@ -420,9 +413,17 @@ impl Store {
                             slot.recipients = self.selected_recipients(folder, id);
                         }
                     }
-                    return Ok(value);
+                    Ok(Some(value))
                 }
-                Err(e) => error = Some(e),
+                Err(e) => { error = Some(e); Ok(None) }
+            }
+        };
+        for html in [true, false] {
+            // Even a malformed stored parent graph cannot visit more parts
+            // than this snapshot contains in one pass.
+            let mut remaining = tree.len();
+            if let Some(done) = try_representation(&tree, selected, 0, Branch::Ordinary, html, &mut remaining, &mut visit)? {
+                return Ok(done);
             }
         }
         Err(error.unwrap_or_else(|| UNAVAILABLE.into()))
