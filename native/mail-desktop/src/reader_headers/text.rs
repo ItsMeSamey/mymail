@@ -91,7 +91,7 @@ mod tests {
 
     #[test]
     fn undefined_windows_octets_can_be_shown_but_never_supply_a_forward_subject() {
-        for (label, octet) in [("windows-1255", "CA"), ("windows-1250", "81")] {
+        for (label, octet) in [("windows-1255", "CA"), ("windows-1250", "81"), ("cP1255", "CA")] {
             let word = format!("=?{label}?Q?A={octet}B?=");
             assert_eq!(display(format!("Subject: {word}").as_bytes(), true).as_deref(), Some("Subject: A�B"));
             assert!(crate::sync::forward_subject(word).is_none());

@@ -188,7 +188,7 @@ impl PlainCharset {
             // versus C1). lossless_plain refuses that control instead of seeding a draft.
             else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(LegacyCharset::Table(encoding_rs::WINDOWS_1251)) }
             else if label.eq_ignore_ascii_case("koi8-r") { Self::Legacy(LegacyCharset::Table(encoding_rs::KOI8_R)) }
-            // Only the audited canonical single-byte tables, not every Web charset alias.
+            // Only labels verified against Mail, not every alias in the Web tables.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
 }

@@ -131,6 +131,11 @@ fn legacy_single_byte_forward_keeps_the_exact_selected_text_and_requires_matchin
         ("windows-1254", "ISO-8859-9", b"same", "same", false),
         ("windows-1255", "windows-1255", b"A\xcaB", "A�B", false),
         ("windows-1250", "windows-1250", b"A\x81B", "A�B", false),
+        ("CsIbM866", "cp866", b"\x8f\xe0\xa8\xa2\xa5\xe2", "Привет", true),
+        ("866", "IBM866", b"\xdb", "█", true),
+        ("CP1254", "windows-1254", b"\xddleti", "İleti", true),
+        ("CP1254", "ISO-8859-9", b"same", "same", false),
+        ("Cp1255", "windows-1255", b"A\xcaB", "A�B", false),
         ("KOI8-U", "koi8-u", b"\xae\xbe", "╝╬", true),
         // Even if this byte displays identically in both tables, the source
         // and the selected reader must agree about the declared encoding.

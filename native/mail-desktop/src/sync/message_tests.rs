@@ -512,6 +512,8 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
         ("iso-8859-10", "S=E1megiella", "Sámegiella"), ("iso-8859-13", "=DEinut=EB", "Žinutė"),
         ("iso-8859-14", "Llythyr=20=FE", "Llythyr ŷ"), ("iso-8859-15", "=BCuvre", "Œuvre"),
         ("KOI8-U", "=AE=BE", "╝╬"),
+        ("CsIbM866", "=8F=E0=A8=A2=A5=E2", "Привет"),
+        ("CP1254", "=DDleti", "İleti"),
         ("windows-1250", "Za=BF=F3=B3=E6", "Zażółć"), ("windows-1253", "=C3=F1=DC=EC=EC=E1", "Γράμμα"),
         ("windows-1254", "=DDleti=20=80", "İleti €"), ("windows-1255", "=E3=E5=E0=F8", "דואר"),
         ("windows-1257", "=DEinut=EB", "Žinutė"), ("windows-1258", "Vie=F2t", "Vie\u{0323}t"),
@@ -598,6 +600,7 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
         ("UTF-16BE", &[0xff, 0xfe, 0x41, 0x00]),    // Conflicting byte order.
         ("windows-1251", &[0x98]),                   // Unassigned in the Mail decoder.
         ("windows-1250", &[0x81]),
+        ("Cp1255", &[0xca]),
         ("windows-1255", &[0xca]),                   // Defined only in the Web table.
         ("CP1251", &[0x00]),                        // Forbidden decoded control.
         ("Big5", &[0xa4]),                          // Missing trailing byte.

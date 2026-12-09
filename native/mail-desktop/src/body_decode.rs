@@ -46,11 +46,19 @@ pub(crate) fn legacy_display_encoding(label: &str) -> Option<LegacyCharset> {
 
 fn classify_legacy(label: &str, enc: &'static Encoding) -> Option<LegacyCharset> {
     if label.eq_ignore_ascii_case("iso-8859-9") { return Some(LegacyCharset::Latin5); }
-    if !label.eq_ignore_ascii_case(enc.name()) { return None; }
-    Some(match enc.name() {
+    // The OEM 866 labels share Mail's byte table. CP125x names identify the
+    // corresponding Windows table; CP874 is a distinct IBM codec in Mail.
+    let name = enc.name();
+    let exact_alias = match name {
+        "IBM866" => ["866", "cp866", "csibm866"].iter().any(|s| label.eq_ignore_ascii_case(s)),
+        _ => name.strip_prefix("windows-125").and_then(|digit| label.strip_suffix(digit))
+            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("cp125")),
+    };
+    if !exact_alias && !label.eq_ignore_ascii_case(name) { return None; }
+    Some(match name {
         "ISO-8859-2" | "ISO-8859-3" | "ISO-8859-4" | "ISO-8859-5" | "ISO-8859-6" |
         "ISO-8859-7" | "ISO-8859-8" | "ISO-8859-10" | "ISO-8859-13" | "ISO-8859-14" |
-        "ISO-8859-15" | "KOI8-U" | "windows-1256" | "macintosh" => LegacyCharset::Table(enc),
+        "IBM866" | "ISO-8859-15" | "KOI8-U" | "windows-1256" | "macintosh" => LegacyCharset::Table(enc),
         "windows-874" | "windows-1250" | "windows-1253" | "windows-1254" | "windows-1255" |
         "windows-1257" | "windows-1258" => LegacyCharset::Windows(enc),
         _ => return None,
@@ -443,6 +451,22 @@ mod tests {
             assert_eq!(decode("base64", "", bad.as_bytes()), Err(DecodeError::InvalidBase64));
         }
     }
+    #[test]
+    fn single_byte_aliases_require_the_same_mime_identity() {
+        for n in [1250, 1253, 1254, 1255, 1256, 1257, 1258] {
+            let cp = legacy_display_encoding(&format!("Cp{n}")).unwrap();
+            assert!(Some(cp) == legacy_display_encoding(&format!("windows-{n}")));
+        }
+        let oem = legacy_display_encoding("IBM866").unwrap();
+        for alias in ["866", "CP866", "csIBM866"] {
+            assert!(Some(oem) == legacy_display_encoding(alias));
+        }
+        for other in ["cp874", "cp-1255", "cp8660", "866 ", "x-ibm866"] {
+            assert!(legacy_display_encoding(other).is_none(), "{other}");
+        }
+        assert!(legacy_display_encoding("cp1254") != legacy_display_encoding("ISO-8859-9"));
+    }
+
     #[test]
     fn charset_decoding_works_after_transfer_decoding() {
         assert_eq!(decode("base64", "Shift_JIS", b"gqA=").unwrap(), "あ");
