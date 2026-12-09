@@ -5,6 +5,10 @@ import assertk.assertions.isEqualTo
 import org.junit.Test
 
 class EmailSectionExtractorTest {
+    private fun extract(text: String) = buildList {
+        EmailSectionExtractor.forEach(text) { depth, content -> add(depth to content) }
+    }
+
     @Test
     fun longQuotedRunRetainsEachTrimmedUtf16Unit() {
         val lines = listOf("alpha", "  beta 😄", "", "gamma\r")
@@ -16,8 +20,8 @@ class EmailSectionExtractorTest {
             repeat(4096) { append(lines[it % lines.size]).append('\n') }
             append("end")
         }
-        val section = EmailSectionExtractor.extract(message).single()
-        assertThat(section.quoteDepth).isEqualTo(1)
+        val (depth, section) = extract(message).single()
+        assertThat(depth).isEqualTo(1)
         assertThat(section.toString()).isEqualTo(expected)
         assertThat(StringBuilder(section.length).apply {
             for (i in section.indices.reversed()) append(section[i])
@@ -38,12 +42,12 @@ class EmailSectionExtractorTest {
             Bob
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(1)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo(message)
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo(message)
         }
     }
 
@@ -51,12 +55,12 @@ class EmailSectionExtractorTest {
     fun simpleMessageEndingWithTwoNewlines() {
         val message = "Hello\n\n"
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(1)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo(message)
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo(message)
         }
     }
 
@@ -70,20 +74,20 @@ class EmailSectionExtractorTest {
             Hi, what's up?
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(3)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo("Alice <alice@example.org> wrote:\n")
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo("Alice <alice@example.org> wrote:\n")
         }
         with(sections[1]) {
-            assertThat(quoteDepth).isEqualTo(1)
-            assertThat(toString()).isEqualTo("Hi there\n")
+            assertThat(first).isEqualTo(1)
+            assertThat(second.toString()).isEqualTo("Hi there\n")
         }
         with(sections[2]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo("\nHi, what's up?")
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo("\nHi, what's up?")
         }
     }
 
@@ -100,20 +104,20 @@ class EmailSectionExtractorTest {
             >> One
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(3)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo("Three\n\nBob <bob@example.org> wrote:\n")
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo("Three\n\nBob <bob@example.org> wrote:\n")
         }
         with(sections[1]) {
-            assertThat(quoteDepth).isEqualTo(1)
-            assertThat(toString()).isEqualTo("Two\n\nAlice <alice@example.org> wrote:\n")
+            assertThat(first).isEqualTo(1)
+            assertThat(second.toString()).isEqualTo("Two\n\nAlice <alice@example.org> wrote:\n")
         }
         with(sections[2]) {
-            assertThat(quoteDepth).isEqualTo(2)
-            assertThat(toString()).isEqualTo("One")
+            assertThat(first).isEqualTo(2)
+            assertThat(second.toString()).isEqualTo("One")
         }
     }
 
@@ -125,15 +129,15 @@ class EmailSectionExtractorTest {
             > 
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(1)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(1)
+            assertThat(first).isEqualTo(1)
             // Note: "Quoted text\n\n" would be a better representation of the quoted text. The goal of this test is
             // not to preserve the current behavior of only ending in one newline, but to make sure we don't add the
             // last line twice.
-            assertThat(toString()).isEqualTo("Quoted text\n")
+            assertThat(second.toString()).isEqualTo("Quoted text\n")
         }
     }
 
@@ -147,24 +151,24 @@ class EmailSectionExtractorTest {
             >> Two${"\n"}
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(4)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(3)
-            assertThat(toString()).isEqualTo("One\n")
+            assertThat(first).isEqualTo(3)
+            assertThat(second.toString()).isEqualTo("One\n")
         }
         with(sections[1]) {
-            assertThat(quoteDepth).isEqualTo(1)
-            assertThat(toString()).isEqualTo("Three\n")
+            assertThat(first).isEqualTo(1)
+            assertThat(second.toString()).isEqualTo("Three\n")
         }
         with(sections[2]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo("Four\n")
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo("Four\n")
         }
         with(sections[3]) {
-            assertThat(quoteDepth).isEqualTo(2)
-            assertThat(toString()).isEqualTo("Two\n")
+            assertThat(first).isEqualTo(2)
+            assertThat(second.toString()).isEqualTo("Two\n")
         }
     }
 
@@ -177,16 +181,16 @@ class EmailSectionExtractorTest {
             > Quoted text
             """.trimIndent()
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(2)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(0)
-            assertThat(toString()).isEqualTo("Quote header:\n")
+            assertThat(first).isEqualTo(0)
+            assertThat(second.toString()).isEqualTo("Quote header:\n")
         }
         with(sections[1]) {
-            assertThat(quoteDepth).isEqualTo(1)
-            assertThat(toString()).isEqualTo("\nQuoted text")
+            assertThat(first).isEqualTo(1)
+            assertThat(second.toString()).isEqualTo("\nQuoted text")
         }
     }
 
@@ -199,12 +203,12 @@ class EmailSectionExtractorTest {
             "> \n" +
             ">  More quoted text"
 
-        val sections = EmailSectionExtractor.extract(message)
+        val sections = extract(message)
 
         assertThat(sections.size).isEqualTo(1)
         with(sections[0]) {
-            assertThat(quoteDepth).isEqualTo(1)
-            assertThat(toString()).isEqualTo("\nQuoted text\n \n\nMore quoted text")
+            assertThat(first).isEqualTo(1)
+            assertThat(second.toString()).isEqualTo("\nQuoted text\n \n\nMore quoted text")
         }
     }
 }

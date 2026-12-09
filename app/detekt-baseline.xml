@@ -136,7 +136,6 @@
     <ID>ReturnCount:AutocryptDraftStateHeaderParser.kt:AutocryptDraftStateHeaderParser$fun parseAutocryptDraftStateHeader: AutocryptDraftStateHeader?</ID>
     <ID>ReturnCount:ChooseFolderActivity.kt:ChooseFolderActivity$private fun decodeArguments: Boolean</ID>
     <ID>ReturnCount:EditIdentity.kt:EditIdentity$override fun onOptionsItemSelected: Boolean</ID>
-    <ID>ReturnCount:EmailSection.kt:EmailSection$override fun subSequence: CharSequence</ID>
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$override fun head: HeadFilterDecision</ID>
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$private fun Node.findPrecedingLineBreak: Node?</ID>
     <ID>ReturnCount:HtmlSignatureRemover.kt:HtmlSignatureRemover.StripSignatureFilter$private fun Node.isFollowedByLineBreak: Boolean</ID>

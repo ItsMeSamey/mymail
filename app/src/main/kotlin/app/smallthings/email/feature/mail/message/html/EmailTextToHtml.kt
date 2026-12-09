@@ -15,9 +15,8 @@ class EmailTextToHtml private constructor(
     fun convert(): String {
         appendHtmlPrefix()
 
-        val sections = EmailSectionExtractor.extract(text)
-        sections.forEach { section ->
-            appendBlockQuoteElement(section.quoteDepth)
+        EmailSectionExtractor.forEach(text) { depth, section ->
+            appendBlockQuoteElement(depth)
 
             TextToHtml.appendAsHtmlFragment(html, section, retainOriginalWhitespace = true)
         }

@@ -72,7 +72,9 @@ class EmailSectionTest {
     @Test
     fun noQuoteBorrowsOriginalText() {
         val text = "Unquoted: 😄\n".repeat(3)
-        val section = EmailSectionExtractor.extract(text).single()
+        val section = buildList {
+            EmailSectionExtractor.forEach(text) { _, content -> add(content) }
+        }.single()
         assertThat(section.toString()).isSameInstanceAs(text)
         assertThat(section.subSequence(0, text.length)).isSameInstanceAs(section)
     }
@@ -81,16 +83,18 @@ class EmailSectionTest {
     fun sliceBoundsAndUtf16UnitsStayLocalToSection() {
         val text = "a\uD800X\uDC00z"
         val spans = intArrayOf(2, 1, 2, 2, 3, 4)
-        val split = EmailSection.fromSpans(text, 2, spans, 0, spans.size)
-        val single = EmailSection.fromSpans(text, 2, spans, 3, spans.size)
+        val split = EmailSectionExtractor.sectionText(text, spans, 0, spans.size)
+        val single = EmailSectionExtractor.sectionText(text, spans, 3, spans.size)
         assertThat(split.toString()).isEqualTo("\uD800\uDC00")
         assertThat(split[0]).isEqualTo('\uD800')
         assertThat(single[0]).isEqualTo('\uDC00')
-        assertThat(runCatching { single[1] }.exceptionOrNull() is IllegalArgumentException).isEqualTo(true)
-        assertThat(runCatching { split.subSequence(2, 2) }.exceptionOrNull() is IllegalArgumentException).isEqualTo(true)
+        assertThat(runCatching { single[1] }.exceptionOrNull() is IndexOutOfBoundsException).isEqualTo(true)
+        assertThat(split.subSequence(2, 2).toString()).isEqualTo("")
+        assertThat(single.subSequence(1, 1).toString()).isEqualTo("")
+        assertThat(runCatching { split.subSequence(2, 3) }.exceptionOrNull() is IndexOutOfBoundsException).isEqualTo(true)
     }
 
-    private fun String.asEmailSection(): EmailSection {
+    private fun String.asEmailSection(): CharSequence {
         // Brackets delineate source segments in these indexing fixtures. Rust ordinarily
         // supplies the trimmed ranges; build them here to test the Android view alone.
         val ranges = Regex("""\[[^\]]*]""").findAll(this).map { (it.range.first + 1) until it.range.last }.toList()
@@ -100,6 +104,6 @@ class EmailSectionTest {
             spans[3 * i + 1] = range.first + indent
             spans[3 * i + 2] = range.last + 1
         }
-        return EmailSection.fromSpans(this, 0, spans, 0, spans.size)
+        return EmailSectionExtractor.sectionText(this, spans, 0, spans.size)
     }
 }
