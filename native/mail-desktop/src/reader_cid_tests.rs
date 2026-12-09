@@ -48,6 +48,33 @@ fn winning_related_branch_reads_only_its_named_inline_sibling() {
 }
 
 #[test]
+fn quoted_related_root_keeps_its_selected_letter_and_own_image() {
+    let f = related();
+    let s = Store::open(&f.path()).unwrap();
+    f.exec(cr#"UPDATE message_parts SET header='Content-Type: multipart/related; start="<letter\@local>"' WHERE id=20"#);
+    assert_eq!(read_images(&s), [("Logo@local".to_owned(), "base64".to_owned(), PIXEL.to_vec())]);
+    // Unquoting the parameter is not a case-insensitive CID lookup. Never
+    // show the first sibling as a substitute for the explicitly named root.
+    f.exec(cr#"UPDATE message_parts SET header='Content-Type: multipart/related; start="<Letter\@local>"' WHERE id=20"#);
+    assert!(s.read_scene_with_cids(1, 10).is_err());
+}
+
+#[test]
+fn ambiguous_related_root_is_not_displayed_even_without_images() {
+    let f = related();
+    let store = Store::open(&f.path()).unwrap();
+    f.exec(c"UPDATE message_parts SET data=CAST('Selected letter' AS BLOB) WHERE id=24;
+        INSERT INTO message_parts(id,root,parent,seq,mime_type,content_id,data_location,encoding,data)
+        VALUES(27,20,20,6,'text/plain','letter@local',1,'8bit',CAST('Other letter' AS BLOB))");
+    assert!(store.read_scene(1, 10).is_err());
+    f.exec(cr#"DELETE FROM message_parts WHERE id=27;
+        UPDATE message_parts SET header='Content-Type: multipart/related; start="<wrong>"; start="<letter@local>"' WHERE id=20"#);
+    assert!(store.read_scene(1, 10).is_err());
+    f.exec(cr#"UPDATE message_parts SET header='Content-Type: multipart/related; start="<letter@local>"' WHERE id=20"#);
+    assert_eq!(store.reader_text(1, 10).unwrap(), "Selected letter");
+}
+
+#[test]
 fn report_under_a_related_root_resolves_only_images_referenced_by_the_human_branch() {
     let f = related();
     f.exec(c"UPDATE message_parts SET mime_type='multipart/report',data_location=3 WHERE id=22;

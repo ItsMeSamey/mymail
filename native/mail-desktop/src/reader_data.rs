@@ -149,12 +149,7 @@ fn classify(
                 if !ct {
                     continue;
                 }
-                let val = val.trim();
-                let val = if val.starts_with('"') {
-                    val.strip_prefix('"')?.strip_suffix('"')?
-                } else {
-                    val
-                };
+                let val = mail_backend::mime_structure::framing::stored_parameter(val.trim())?;
                 if base.eq_ignore_ascii_case("charset") {
                     if base != key || val.is_empty() || val.len() > 128 {
                         return None;
@@ -164,14 +159,14 @@ fn classify(
                         if previous != val.to_lowercase() { return None; }
                         previous
                     } else {
-                        val.to_owned()
+                        val.into_owned()
                     });
                 } else if base.eq_ignore_ascii_case("start") {
                     if base != key || val.is_empty() || val.len() > 1024 {
                         return None;
                     }
-                    unique_start &= start.is_empty() && !normalized_id(val).is_empty();
-                    start = normalized_id(val).to_owned();
+                    unique_start &= start.is_empty() && !normalized_id(&val).is_empty();
+                    start = normalized_id(&val).to_owned();
                 }
             }
             Some(())
@@ -210,6 +205,15 @@ fn report_head<'a>(report: &Node, children: &'a [Node]) -> Option<&'a Node> {
     (report.seq >= 0 && report.seq.checked_add(1) == Some(first.seq) && second.seq > first.seq).then_some(first)
 }
 
+/// Body and CID projection must agree about which direct child owns the letter.
+fn related_root<'a>(siblings: &'a [Node], start: &str, unique_start: bool) -> Option<&'a Node> {
+    if !unique_start { return None; }
+    if start.is_empty() { return siblings.first(); }
+    let mut named = siblings.iter().filter(|n| normalized_id(&n.cid) == start);
+    let root = named.next()?;
+    (!root.cid_conflict && named.next().is_none()).then_some(root)
+}
+
 fn candidates<'a>(
     tree: &'a [Node],
     node: &'a Node,
@@ -246,9 +250,7 @@ fn candidates<'a>(
         Body::First | Body::Report | Body::Related(..) => {
             let children = range();
             let chosen = match &node.body {
-                Body::Related(start, _) if !start.is_empty() => {
-                    children.iter().find(|n| normalized_id(&n.cid) == start)
-                }
+                Body::Related(start, unique) => related_root(children, start, *unique),
                 Body::Report => report_head(node, children),
                 _ => children.first(),
             };

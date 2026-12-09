@@ -187,3 +187,15 @@ fn stored_reader_does_not_decode_under_a_conflicting_last_charset() {
         charset=windows-1252' WHERE id=20");
     assert!(store.read_body::<()>(1, 10, |_| panic!("must not render conflicting text")).is_err());
 }
+
+#[test]
+fn stored_plain_part_uses_unquoted_charset_before_comparing_duplicates() {
+    let f = Fixture::new();
+    f.populate();
+    let store = Store::open(&f.path()).unwrap();
+    f.exec(cr#"UPDATE message_parts SET header='Content-Type: text/plain; charset="ISO-8859\-1"; charset=iso-8859-1',
+        charset=NULL,data=x'436166e9' WHERE id=20"#);
+    assert_eq!(store.reader_text(1, 10).unwrap(), "Café");
+    f.exec(cr#"UPDATE message_parts SET header='Content-Type: text/plain; charset="ISO-8859\-1"; charset=utf-8' WHERE id=20"#);
+    assert!(store.read_scene(1, 10).is_err());
+}

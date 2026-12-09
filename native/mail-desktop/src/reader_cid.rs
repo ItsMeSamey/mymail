@@ -57,15 +57,9 @@ impl Store {
             if depth > 32 { return None; }
             let p = tree.iter().find(|n| n.id == branch.parent)?;
             if let Body::Related(start, unique) = &p.body {
-                if !unique { return None; }
                 let siblings = children(tree,p.id);
-                if siblings.iter().any(|n| n.cid_conflict) { return None; }
-                if start.is_empty() {
-                    if siblings.first()?.id != branch.id { return None; }
-                } else {
-                    let mut roots = siblings.iter().filter(|n| normalized_id(&n.cid)==start);
-                    if roots.next()?.id != branch.id || roots.next().is_some() { return None; }
-                }
+                if siblings.iter().any(|n| n.cid_conflict) ||
+                    super::related_root(siblings, start, *unique)?.id != branch.id { return None; }
                 break p.id;
             }
             // The body selector visited only these supported containers.

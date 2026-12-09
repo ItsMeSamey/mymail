@@ -34,6 +34,12 @@ fn value(s: &str) -> Option<(Cow<'_, str>, &str)> {
         let (v, rest) = take_token(s)?;
         return Some((Cow::Borrowed(v), rest));
     };
+    quoted::<false>(s)
+}
+
+// Serialized account headers can contain literal UTF-8. Wire framing uses
+// the same decoder but keeps its original ASCII-only grammar.
+fn quoted<const UTF8: bool>(s: &str) -> Option<(Cow<'_, str>, &str)> {
     fn quoted_byte(b: u8) -> bool {
         matches!(b, b'\t' | b' '..=b'~')
     }
@@ -53,21 +59,31 @@ fn value(s: &str) -> Option<(Cow<'_, str>, &str)> {
                 return Some((v, &s[i + 1..]));
             }
             b'\\' => {
-                let &next = bytes.get(i + 1)?;
-                if !quoted_byte(next) {
-                    return None;
-                }
+                let first = i + 1;
+                let &b = bytes.get(first)?;
+                let len = if quoted_byte(b) { 1 } else if UTF8 && !b.is_ascii() {
+                    s[first..].chars().next()?.len_utf8()
+                } else { return None; };
                 let buf = out.get_or_insert_with(String::new);
                 buf.push_str(&s[start..i]);
-                buf.push(char::from(next));
-                i += 2;
+                i = first + len;
+                buf.push_str(&s[first..i]);
                 start = i;
             }
-            b if quoted_byte(b) => i += 1,
+            b if quoted_byte(b) || (UTF8 && !b.is_ascii()) => i += 1,
             _ => return None,
         }
     }
     None
+}
+
+/// A single field from a serialized account header. Preserve the original
+/// store's literal unquoted values and UTF-8 names. For quoted-pairs use the
+/// same MIME grammar as complete imported mail, consuming the entire field.
+pub fn stored_parameter(raw: &str) -> Option<Cow<'_, str>> {
+    let Some(inner) = raw.strip_prefix('"') else { return Some(Cow::Borrowed(raw)); };
+    let (decoded, tail) = quoted::<true>(inner)?;
+    tail.is_empty().then_some(decoded)
 }
 
 fn parse<const STRUCTURE_ONLY: bool>(raw: &str, media: bool) -> Option<ContentType<'_>> {
@@ -212,6 +228,16 @@ mod tests {
         let ct = content_type("TEXT/plain; Charset=ISO-8859-1").unwrap();
         assert_eq!(ct.charset.as_deref(), Some("ISO-8859-1"));
         assert!(!ct.named);
+    }
+
+    #[test]
+    fn stored_quoted_fields_consume_one_whole_value_and_keep_utf8_ids() {
+        assert!(matches!(stored_parameter(r#""<猫@local>""#), Some(Cow::Borrowed("<猫@local>"))));
+        assert_eq!(stored_parameter(r#""<\猫\@local>""#).as_deref(), Some("<猫@local>"));
+        assert_eq!(stored_parameter(r#""part\\""#).as_deref(), Some("part\\"));
+        assert!(stored_parameter(r#""part\""#).is_none());
+        assert!(stored_parameter(r#""first"second""#).is_none());
+        assert!(content_type(r#"multipart/related; start="<\猫\@local>""#).is_none());
     }
 
     #[test]
