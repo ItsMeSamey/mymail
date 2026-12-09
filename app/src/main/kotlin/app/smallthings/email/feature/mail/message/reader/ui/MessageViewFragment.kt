@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.ui.messageview
 
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
+import app.smallthings.email.legacy.helper.MimeTypeUtil
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
 import app.smallthings.email.legacy.ui.messagelist.sameActionIdentity
@@ -2948,7 +2949,7 @@ class MessageViewFragment :
             createDocumentLauncher.launch(
                 input = CreateDocumentResultContract.Input(
                     title = attachment.displayName ?: getString(MessageReaderR.string.unnamed_attachment_title),
-                    mimeType = getSaveAttachmentMimeType(attachment.displayName, mimeType),
+                    mimeType = MimeTypeUtil.getAttachmentType(attachment.displayName, mimeType),
                 ),
             )
         } catch (_: ActivityNotFoundException) {

@@ -41,16 +41,7 @@ class Attachment(
 ) : Parcelable, app.smallthings.email.legacy.message.Attachment {
 
     val isSupportedImage: Boolean
-        get() {
-            if (contentType == null) return false
-
-            return MimeTypeUtil.isSupportedImageType(contentType) ||
-                (
-                    MimeTypeUtil.isSameMimeType(MimeTypeUtil.DEFAULT_ATTACHMENT_MIME_TYPE, contentType) &&
-                        fileName != null &&
-                        MimeTypeUtil.isSupportedImageExtension(fileName)
-                    )
-        }
+        get() = MimeTypeUtil.isSupportedImageType(MimeTypeUtil.getAttachmentType(fileName, contentType))
 
     private constructor(parcel: Parcel) : this(
         uri = requireNotNull(

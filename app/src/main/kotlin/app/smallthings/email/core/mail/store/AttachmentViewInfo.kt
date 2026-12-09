@@ -48,20 +48,7 @@ class AttachmentViewInfo(
     override val filename: String? = displayName
 
     override val isSupportedImage: Boolean
-        get() {
-            if (mimeType == null) {
-                return false
-            }
-
-            return MimeTypeUtil.isSupportedImageType(mimeType) ||
-                (
-                    MimeTypeUtil.isSameMimeType(
-                        MimeTypeUtil.DEFAULT_ATTACHMENT_MIME_TYPE,
-                        mimeType,
-                    ) &&
-                        MimeTypeUtil.isSupportedImageExtension(displayName)
-                    )
-        }
+        get() = MimeTypeUtil.isSupportedImageType(MimeTypeUtil.getAttachmentType(displayName, mimeType))
 
     override fun getSize(): Long = size
     override fun isInlineAttachment(): Boolean = inlineAttachment

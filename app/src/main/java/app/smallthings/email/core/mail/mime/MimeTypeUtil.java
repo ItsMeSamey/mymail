@@ -46,9 +46,9 @@ public class MimeTypeUtil {
                 isSameMimeType(mimeType, "image/gif") || isSameMimeType(mimeType, "image/webp");
     }
 
-    public static boolean isSupportedImageExtension(String filename) {
-        String mimeType = getMimeTypeByExtension(filename);
-        return isSupportedImageType(mimeType);
+    /** Use the filename only for a declared generic part; a missing type stays unknown. */
+    public static String getAttachmentType(String filename, String declared) {
+        return isDefaultMimeType(declared) ? getMimeTypeByExtension(filename) : declared;
     }
 
     public static boolean isSameMimeType(String mimeType, String otherMimeType) {
