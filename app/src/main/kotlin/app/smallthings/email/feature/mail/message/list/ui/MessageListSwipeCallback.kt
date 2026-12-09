@@ -134,9 +134,13 @@ class MessageListSwipeCallback(
     override fun onSwipeStarted(viewHolder: ViewHolder, direction: Int) {
         val item = viewHolder.messageListItem ?: return
         val actions = swipeActions.value[item.account.id] ?: return
+        val generation = adapter.groupingGeneration
+        val previous = swipes[viewHolder]
         val action = actions.command(direction)
-        if (action == SwipeAction.None || !swipeActionSupportProvider.isActionSupported(item, action)) return
-        val target = SwipeTarget(item, actions, adapter.groupingGeneration, adapter.isSelected(item))
+        if (action == SwipeAction.None || !swipeActionSupportProvider.isActionSupported(item, action) ||
+            swipes[viewHolder] !== previous || adapter.groupingGeneration != generation || viewHolder.messageListItem !== item ||
+            actions.currentCommand(swipeActions.value[item.account.id], direction, item, item) != action) return
+        val target = SwipeTarget(item, actions, generation, adapter.isSelected(item))
         swipes[viewHolder] = target
         activeTarget = target
         viewHolder.markAsSwiped(true)
@@ -147,21 +151,25 @@ class MessageListSwipeCallback(
         val item = currentSwipeItem(viewHolder) ?: return
         val target = swipes.getValue(viewHolder)
         val action = target.liveAction(direction, item) ?: return
-        if (swipeActionSupportProvider.isActionSupported(item, action)) {
+        if (swipeActionSupportProvider.isActionSupported(item, action) && swipes[viewHolder] === target &&
+            currentSwipeItem(viewHolder) === item && target.liveAction(direction, item) == action) {
             listener.onSwipeActionChanged(item, action, target.restoreSelection)
         }
     }
 
     override fun onSwiped(viewHolder: ViewHolder, direction: Int) {
+        val target = swipes[viewHolder]
         val item = currentSwipeItem(viewHolder)
-        val action = item?.let { swipes[viewHolder]?.liveAction(direction, it) }
-        if (item == null || action == null || !swipeActionSupportProvider.isActionSupported(item, action)) {
-            listener.resetObsoleteSwipe(viewHolder)
+        val action = item?.let { target?.liveAction(direction, it) }
+        if (target == null || item == null || action == null || !swipeActionSupportProvider.isActionSupported(item, action) ||
+            swipes[viewHolder] !== target || currentSwipeItem(viewHolder) !== item || target.liveAction(direction, item) != action) {
+            // A capability callback may finish this gesture or start another on the same holder.
+            if (swipes[viewHolder] === target) listener.resetObsoleteSwipe(viewHolder)
             return
         }
 
         if (action.removesItem || action == SwipeAction.ToggleSelection) {
-            swipes.getValue(viewHolder).restoreSelection = false
+            target.restoreSelection = false
         }
         listener.onSwipeAction(item, action)
     }
@@ -176,11 +184,7 @@ class MessageListSwipeCallback(
     private fun currentSwipeItem(holder: ViewHolder): MessageListItem? {
         val target = swipes[holder] ?: return null
         if (target.groupingGeneration != adapter.groupingGeneration) return null
-        return holder.messageListItem?.takeIf {
-            it.databaseId == target.item.databaseId && it.uidValidity == target.item.uidValidity &&
-                it.messageReference == target.item.messageReference &&
-                (adapter.committedThreading != true || it.threadRoot == target.item.threadRoot)
-        }
+        return holder.messageListItem?.takeIf { it.sameActionIdentity(target.item, adapter.committedThreading == true) }
     }
 
     override fun clearView(recyclerView: RecyclerView, viewHolder: ViewHolder) {

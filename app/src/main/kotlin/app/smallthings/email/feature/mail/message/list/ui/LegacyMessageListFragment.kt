@@ -2048,12 +2048,22 @@ open class LegacyMessageListFragment :
         selectedMessageListItem?.let { performRowAction(request, it, requireFocus = true) }
     }
 
+    private fun resolveRowAction(request: InboxSelection.Action, row: MessageListItem, outbox: Boolean) =
+        InboxSelection.singleRowAction(request, row, outbox) { id ->
+            if (request == InboxSelection.Action.Move) {
+                if (accountManager.findById(id) != null && messagingController.isMoveCapable(id)) InboxSelection.CAN_MOVE else 0L
+            } else {
+                refileCapabilities(id, row.folderId)
+            }
+        }
+
     private fun performRowAction(request: InboxSelection.Action, row: MessageListItem, requireFocus: Boolean = false) {
+        val generation = adapter.groupingGeneration
         val grouped = showingThreadedList
         val outbox = isOutbox
-        val action = InboxSelection.singleRowAction(request, row, outbox) { id -> refileCapabilities(id, row.folderId) }
+        val action = resolveRowAction(request, row, outbox)
         // A capability lookup can outlive the binding that requested it.
-        if (action == null || showingThreadedList != grouped || isOutbox != outbox) return
+        if (action == null || adapter.groupingGeneration != generation || showingThreadedList != grouped || isOutbox != outbox) return
         val current = if (requireFocus) selectedMessageListItem else adapter.currentItem(row)
         if (current !== row) return
         when (action) {
@@ -2460,9 +2470,12 @@ open class LegacyMessageListFragment :
                 }
 
                 SwipeAction.Move -> {
-                    val messageReference = item.messageReference
-                    resetSwipedView(messageReference)
-                    onMove(messageReference)
+                    val generation = adapter.groupingGeneration
+                    resetSwipedView(item.messageReference)
+                    // The stop callback may commit a different row or grouping before the chooser opens.
+                    if (adapter.groupingGeneration == generation && adapter.currentItem(item) === item) {
+                        performRowAction(InboxSelection.Action.Move, item)
+                    }
                 }
             }
         }
@@ -2495,7 +2508,7 @@ open class LegacyMessageListFragment :
             }
 
             SwipeAction.Delete -> true
-            SwipeAction.Move -> !isOutbox && !item.isInOutbox && messagingController.isMoveCapable(item.account.id)
+            SwipeAction.Move -> resolveRowAction(InboxSelection.Action.Move, item, isOutbox) != null
             SwipeAction.Spam -> !isOutbox && item.account.hasSpamFolder() && item.folderId != item.account.spamFolderId
         }
     }

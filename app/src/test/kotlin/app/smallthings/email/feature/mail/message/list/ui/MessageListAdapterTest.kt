@@ -473,8 +473,9 @@ class MessageListAdapterTest : RobolectricTest() {
         val listener = mock<MessageListSwipeListener>()
         val actions = MutableStateFlow(mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Delete)))
         var supported = true
+        var duringSupport: (() -> Unit)? = null
         val swipe = MessageListSwipeCallback(
-            context, backgroundScope, SwipeResourceProvider(context), { _, _ -> supported },
+            context, backgroundScope, SwipeResourceProvider(context), { _, _ -> duringSupport?.invoke(); supported },
             actions, adapter, listener, listOf(item.account),
         )
         swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
@@ -503,6 +504,16 @@ class MessageListAdapterTest : RobolectricTest() {
         swipe.onSwipeEnded(holder)
         actions.value = emptyMap()
         assertThat(swipe.getMovementFlags(RecyclerView(context), holder)).isEqualTo(0)
+        actions.value = original
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        // Replace the setting *during* the release capability check. The old action
+        // must not fire and its replacement was never the command displayed.
+        duringSupport = { actions.value = mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Move)) }
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        verify(listener, never()).onSwipeAction(item, SwipeAction.Delete)
+        verify(listener, never()).onSwipeAction(item, SwipeAction.Move)
+        duringSupport = null
+        swipe.onSwipeEnded(holder)
         actions.value = original
         swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
         supported = false
