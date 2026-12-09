@@ -198,6 +198,15 @@ macro_rules! physical_time {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum DateSource { Account, LegacyTables, Other }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum ThreadRelation { Absent, Physical, Incompatible }
+
+impl ThreadRelation {
+    fn filter(self) -> &'static str {
+        if self == Self::Physical { " AND EXISTS(SELECT 1 FROM main.threads t WHERE t.message_id=m.id)" } else { "" }
+    }
+}
+
 impl InboxSort {
     pub(crate) fn field(self) -> SortField { self.field }
     pub(crate) fn order(self) -> DateOrder {
@@ -839,10 +848,9 @@ impl Store {
         if !schema.next()? { return Ok(None); }
         let (_shape, source) = self.page_shape()?;
         if sort.field() == SortField::Sender && self.sender_folder()? != Some(folder) { return Err(INVALID_SENDER_ORDER.into()); }
-        let account_dates = self.account_date_sort(sort.field(), source)?;
+        let (account_dates, thread) = self.account_date_sort(sort.field(), source)?;
         let group = self.sort_group(folder, sort.field());
         let flags = if group.is_empty() { String::new() } else { format!(",{group}") };
-        let thread = if group.is_empty() && !matches!(sort.field(), SortField::Subject | SortField::Sender) { "" } else { self.flat_thread_filter()? };
         let selected_sql = CString::new(format!("SELECT m.id,{}{flags} FROM messages m
              {VISIBLE_FOLDER_MESSAGES} AND m.id=?2{thread}", sort.column(account_dates))).expect("static sort column");
         let mut selected = self.prepare(&selected_sql, &[folder,id])?;
@@ -859,7 +867,7 @@ impl Store {
         // tied dates, NULL dates and the extreme signed SQLite IDs.
         self.visit_date_ranges(folder, newer, sort, maildir, account_dates, 0, |seek, order, ids, real| {
             let boundary = newer.subject_boundary(sort.field());
-            let query = format!("SELECT m.id,{}{flags} FROM messages m{boundary}{VISIBLE_FOLDER_MESSAGES}{seek} ORDER BY {order} LIMIT 1\0", sort.column(account_dates));
+            let query = format!("SELECT m.id,{}{flags} FROM messages m{boundary}{VISIBLE_FOLDER_MESSAGES}{thread}{seek} ORDER BY {order} LIMIT 1\0", sort.column(account_dates));
             let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut neighbor = self.prepare_seek(sql, ids, real)?;
             self.bind_flag_visits(&neighbor, folder, sort.field())?;
@@ -903,7 +911,7 @@ impl Store {
             } else { ("coalesce(CAST(m.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI",
                 "coalesce(CAST(b.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI") };
             let date = order.column(account_dates);
-            let mut seek = self.flat_thread_filter()?.to_owned();
+            let mut seek = String::new();
             let invalid = if order.field==SortField::Sender && anchor.is_none() { format!("({subject} IS NULL) DESC,") } else { String::new() };
             let ordering = format!("{invalid}{subject} {subjects},{date} {dates},m.id {ids}");
             if let Some(c) = anchor {
@@ -923,9 +931,7 @@ impl Store {
             let (dates, dc) = direction(order.date == DateOrder::LatestFirst);
             let (ids, ic) = direction(true);
             let date = order.column(account_dates);
-            // Android flat messages require a thread row. Older stripped local
-            // exports may omit the entire thread relation.
-            let mut seek = self.flat_thread_filter()?.to_owned();
+            let mut seek = String::new();
             let group = self.sort_group(folder, order.field());
             let mut bindings = vec![folder];
             if let Some(c) = anchor {
@@ -1000,11 +1006,13 @@ impl Store {
     /// A physical account can offer the two flag sorts independently. Stable
     /// UID and folder identity are required for reader visit overrides.
     pub(crate) fn flag_sort_fields(&self) -> Result<u8> {
+        self.flag_fields_for(self.thread_relation()?.1)
+    }
+
+    fn flag_fields_for(&self, relation: ThreadRelation) -> Result<u8> {
+        if relation == ThreadRelation::Incompatible { return Ok(0); }
         let mut q = self.prepare(c"SELECT EXISTS(SELECT 1 FROM pragma_table_info('messages','main') WHERE name='uid' COLLATE NOCASE)
-            AND EXISTS(SELECT 1 FROM pragma_table_info('folders','main') WHERE name='server_id' COLLATE NOCASE)
-            AND (NOT EXISTS(SELECT 1 FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE) OR
-                (EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='threads' COLLATE NOCASE)
-                 AND EXISTS(SELECT 1 FROM pragma_table_info('threads','main') WHERE name='message_id' COLLATE NOCASE)))", &[])?;
+            AND EXISTS(SELECT 1 FROM pragma_table_info('folders','main') WHERE name='server_id' COLLATE NOCASE)", &[])?;
         Ok(if q.next()? && unsafe { sqlite3_column_int64(q.raw, 0) } == 1 { self.2 & 24 } else { 0 })
     }
 
@@ -1074,7 +1082,9 @@ impl Store {
         let local = if self.2 & LOCAL_ONLY_COLUMN != 0 {
             " OR (f.server_id IS NULL AND typeof(f.local_only)='integer' AND f.local_only=1)"
         } else { "" };
-        let thread = self.flat_thread_filter()?;
+        let (_pin, relation) = self.thread_relation()?;
+        if relation == ThreadRelation::Incompatible { return Ok(None); }
+        let thread = relation.filter();
         let sql = CString::new(format!("SELECT m.uid,f.server_id,{read},{starred} FROM messages m
             JOIN folders f ON f.id=m.folder_id WHERE f.id=?1 AND m.id=?2 AND f.visible=1 AND m.empty=0 AND m.deleted=0
             AND typeof(m.uid)='text' AND length(CAST(m.uid AS BLOB)) BETWEEN 1 AND 8192
@@ -1094,9 +1104,20 @@ impl Store {
             unread: bit(2).map(|read| !read), starred: bit(3), changed: 0 }))
     }
 
-    fn flat_thread_filter(&self) -> Result<&'static str> {
-        let mut q = self.prepare(c"SELECT 1 FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE", &[])?;
-        Ok(if q.next()? { " AND EXISTS(SELECT 1 FROM main.threads t WHERE t.message_id=m.id)" } else { "" })
+    fn thread_relation(&self) -> Result<(Statement<'_>, ThreadRelation)> {
+        // Keep this row pinned when a reader visit subsequently resolves main.threads.
+        // CASE avoids reading the columns of a view or initializing a virtual table.
+        let mut q = self.prepare(c"SELECT coalesce((SELECT CASE
+            WHEN type='table' AND substr(sql,1,13)='CREATE TABLE ' COLLATE NOCASE THEN
+                CASE WHEN EXISTS(SELECT 1 FROM pragma_table_info('threads','main') WHERE name='message_id' COLLATE NOCASE)
+                    THEN 1 ELSE 2 END
+            ELSE 2 END FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE
+            ORDER BY (type='table') DESC LIMIT 1),0)", &[])?;
+        if !q.next()? { return Err("Unable to verify thread membership.".into()); }
+        let relation = match unsafe { sqlite3_column_int64(q.raw,0) } {
+            0 => ThreadRelation::Absent, 1 => ThreadRelation::Physical, _ => ThreadRelation::Incompatible,
+        };
+        Ok((q,relation))
     }
 
     fn sort_group(&self, folder: i64, field: SortField) -> String {
@@ -1143,9 +1164,13 @@ impl Store {
 
     /// Seek by a unique signed ID instead of copying an unbounded subject.
     pub(crate) fn has_subject_key(&self) -> Result<bool> {
+        self.subject_key_for(self.thread_relation()?.1)
+    }
+
+    fn subject_key_for(&self, relation: ThreadRelation) -> Result<bool> {
         // A removed callback can leave its name in pragma_collation_list.
         if self.prepare(c"SELECT '' COLLATE MAIL_SUBJECT_CI = 'x'", &[]).is_err() { return Ok(false); }
-        self.has_flat_key()
+        self.has_flat_key(relation)
     }
 
     // The offline account owns no manual Sent/Drafts/Archive assignments.
@@ -1162,20 +1187,22 @@ impl Store {
     }
 
     pub(crate) fn has_attachment_key(&self) -> Result<bool> {
+        self.attachment_key_for(self.thread_relation()?.1)
+    }
+
+    fn attachment_key_for(&self, relation: ThreadRelation) -> Result<bool> {
         let mut column = self.prepare(c"SELECT 1 FROM pragma_table_info('messages','main')
             WHERE name COLLATE NOCASE='attachment_count' LIMIT 1", &[])?;
         if !column.next()? { return Ok(false); }
-        self.has_flat_key()
+        self.has_flat_key(relation)
     }
 
-    fn has_flat_key(&self) -> Result<bool> {
+    fn has_flat_key(&self, relation: ThreadRelation) -> Result<bool> {
+        if relation == ThreadRelation::Incompatible { return Ok(false); }
         let mut q = self.prepare(c"SELECT NOT EXISTS(SELECT 1 FROM pragma_index_list('messages','main') WHERE origin='pk')
             AND (SELECT count(*) FROM pragma_table_info('messages','main') WHERE pk>0)=1
             AND EXISTS(SELECT 1 FROM pragma_table_info('messages','main')
-                WHERE pk=1 AND name='id' COLLATE NOCASE AND type='INTEGER' COLLATE NOCASE)
-            AND (NOT EXISTS(SELECT 1 FROM main.sqlite_master WHERE name='threads' COLLATE NOCASE)
-                OR (EXISTS(SELECT 1 FROM main.sqlite_master WHERE type='table' AND name='threads' COLLATE NOCASE)
-                    AND EXISTS(SELECT 1 FROM pragma_table_info('threads','main') WHERE name='message_id' COLLATE NOCASE)))", &[])?;
+                WHERE pk=1 AND name='id' COLLATE NOCASE AND type='INTEGER' COLLATE NOCASE)", &[])?;
         Ok(q.next()? && unsafe { sqlite3_column_int64(q.raw,0) } == 1)
     }
 
@@ -1208,19 +1235,20 @@ impl Store {
         Ok((Some(shape), source))
     }
 
-    fn account_date_sort(&self, field: SortField, source: DateSource) -> Result<DateSource> {
+    fn account_date_sort(&self, field: SortField, source: DateSource) -> Result<(DateSource, &'static str)> {
         let account = source == DateSource::Account;
+        let relation = if account { self.thread_relation()?.1 } else { ThreadRelation::Absent };
         let supported = match field {
-            SortField::Unread => account && self.flag_sort_fields()? & 8 != 0,
-            SortField::Starred => account && self.flag_sort_fields()? & 16 != 0,
+            SortField::Unread => account && self.flag_fields_for(relation)? & 8 != 0,
+            SortField::Starred => account && self.flag_fields_for(relation)? & 16 != 0,
             SortField::Arrival => account && self.has_arrival_column()?,
-            SortField::Subject => account && self.has_subject_key()?,
-            SortField::Sender => account && self.has_subject_key()? && self.6.get().is_some(),
-            SortField::Attachment => account && self.has_attachment_key()?,
+            SortField::Subject => account && self.subject_key_for(relation)?,
+            SortField::Sender => account && self.subject_key_for(relation)? && self.6.get().is_some(),
+            SortField::Attachment => account && self.attachment_key_for(relation)?,
             SortField::Date => true,
         };
         if !supported { return Err("This order is unavailable for this account.".into()); }
-        Ok(source)
+        Ok((source,relation.filter()))
     }
 
     /// Stage both the new window and any selected-row recovery on one read snapshot.
@@ -1263,7 +1291,7 @@ impl Store {
         } else { (false, false, false, false, false) };
         let mut page_version = if shape.is_some() { self.data_version()? } else { -1 };
         if sort.field() == SortField::Sender && self.sender_folder()? != Some(folder) { return Err(INVALID_SENDER_ORDER.into()); }
-        let account_dates = self.account_date_sort(sort.field(), source)?;
+        let (account_dates, thread) = self.account_date_sort(sort.field(), source)?;
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         // TEXT substr stops at a NUL. Take a bounded prefix in the database's
         // encoding, then decode it as text so a NUL cannot hide the rest.
@@ -1343,6 +1371,7 @@ impl Store {
         }
         sql.push_str(page.subject_boundary(sort.field()));
         sql.push_str(VISIBLE_FOLDER_MESSAGES);
+        sql.push_str(thread);
         let prefix = sql.len();
         let (mut first, mut last, mut more) = (None, None, false);
         let mut rows = Vec::new();

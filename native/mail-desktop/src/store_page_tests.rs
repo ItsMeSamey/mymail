@@ -364,3 +364,132 @@ fn a_connection_without_subject_collation_keeps_date_and_rejects_subject_prefere
     assert!(app.set_inbox_sort_with(stored,None,|| panic!("unavailable Subject was persisted")).is_err());
     assert_eq!(app.messages[0].0,10);
 }
+
+fn account_date_membership_fixture() -> Fixture {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"DELETE FROM messages; ALTER TABLE messages ADD internal_date INTEGER;
+        CREATE TABLE threads(id INTEGER PRIMARY KEY, message_id INTEGER, root INTEGER, parent INTEGER);
+        CREATE INDEX threads_message_id ON threads(message_id);
+        WITH RECURSIVE n(x) AS (VALUES(1) UNION ALL SELECT x+1 FROM n WHERE x<1420)
+        INSERT INTO messages(id,folder_id,date,internal_date,empty,deleted,message_part_id)
+        SELECT x,CASE WHEN x%17=0 THEN 2 ELSE 1 END,x%9-4,x%11-5,x%7=0,x%13=0,
+            CASE WHEN x=1 THEN 20 END FROM n;
+        INSERT INTO threads(id,message_id,root) SELECT id+10000,id,10001 FROM messages WHERE id%5<>0;
+        INSERT INTO threads(message_id) VALUES(NULL),(99999)");
+    f
+}
+
+#[test]
+fn physical_date_and_arrival_pages_and_anchors_require_flat_thread_membership_when_present() {
+    use super::{DateOrder::*, InboxSort, SortField::{Arrival, Date}};
+    let f = account_date_membership_fixture();
+    for has_threads in [true, false] {
+        if !has_threads { f.exec(c"DROP TABLE threads"); } // Stripped legacy account: no membership relation.
+        let store = Store::open(&f.path()).unwrap();
+        for field in [Date, Arrival] {
+            for direction in [LatestFirst, EarliestFirst] {
+                let sort = InboxSort::default().choose(field).with_order(direction);
+                let mut expected: Vec<i64> = (1..=1420).filter(|id| id%17!=0 && id%7!=0 && id%13!=0 &&
+                    (!has_threads || id%5!=0)).collect();
+                expected.sort_by_key(|&id| {
+                    let date = if field == Date { id%9-4 } else { id%11-5 };
+                    (if direction == EarliestFirst { date } else { -date }, -id)
+                });
+                let mut request = PageRequest::Newest;
+                for (i, wanted) in expected.chunks(500).enumerate() {
+                    let page = store.ordered_page(1, request, sort).unwrap();
+                    assert_eq!(page.rows.iter().map(|row| row.0).collect::<Vec<_>>(), wanted);
+                    if i != 0 {
+                        let back = store.adjacent_page(1, PageRequest::Newer(page.newer.unwrap()), sort).unwrap().unwrap();
+                        assert_eq!(back.rows.iter().map(|row| row.0).collect::<Vec<_>>(), &expected[(i-1)*500..i*500]);
+                    }
+                    if let Some(c) = page.older { request = PageRequest::Older(c); }
+                    else { assert_eq!(i*500 + wanted.len(), expected.len()); }
+                }
+                let anchor = expected[500];
+                let (_, page) = store.page_at_message(1, anchor, sort).unwrap().unwrap();
+                assert_eq!(page.rows.iter().map(|row| row.0).collect::<Vec<_>>(), &expected[500..expected.len().min(1000)]);
+                assert_eq!(store.page_at_message(1, 5, sort).unwrap().is_some(), !has_threads);
+                for excluded in [7,13,17] { assert!(store.page_at_message(1, excluded, sort).unwrap().is_none()); }
+            }
+        }
+    }
+}
+
+#[test]
+fn reloading_date_or_arrival_keeps_only_an_open_messages_surviving_membership() {
+    use super::{InboxSort, SortField::{Arrival, Date}};
+    for field in [Date, Arrival] {
+        let f = account_date_membership_fixture();
+        f.exec(c"UPDATE messages SET date=1000,internal_date=1000 WHERE id=1;
+            INSERT INTO threads(message_id,root) VALUES(1,10001)");
+        let mut app = crate::App::open(&f.path());
+        let sort = if field == Arrival { InboxSort::default().choose(Arrival) } else { InboxSort::default() };
+        app.set_inbox_sort_with(sort, None, || Ok(())).unwrap();
+        // Android's message_id index is not UNIQUE. Never publish two native rows with the same ID.
+        assert_eq!(app.messages[0].0, 1);
+        assert_eq!(app.messages.iter().filter(|r| r.0 == 1).count(), 1);
+        app.select_message(1);
+        assert_eq!(app.body_text(), "Fixture body.");
+        f.exec(c"UPDATE messages SET date=-1000,internal_date=-1000 WHERE id=1;
+            DELETE FROM threads WHERE message_id=1 AND id<>10001");
+        app.reload_local_account(true).unwrap();
+        assert_eq!((app.folder_id,app.message_id), (Some(1),Some(1)));
+        assert_eq!(app.messages[app.open_reader_row().unwrap()].0, 1);
+        assert!(app.has_newer());
+        assert_eq!(app.body_text(), "Fixture body.");
+
+        let request = app.reader_header_key().unwrap();
+        let delayed = crate::reader_load::ReadResult {
+            request, source: app.source_file.clone(),
+            scene: app.store.as_ref().unwrap().read_scene(request.folder, request.id), reply: None,
+        };
+        assert_eq!(delayed.scene.as_ref().unwrap().text, "Fixture body.");
+        // Same physical file, message ID, original body and folder. Only the final membership is removed.
+        f.exec(c"DELETE FROM threads WHERE message_id=1");
+        app.reload_local_account(true).unwrap();
+        assert_eq!((app.folder_id,app.message_id), (Some(1),None));
+        assert!(!app.messages.is_empty() && app.messages.iter().all(|r| r.0!=1) && app.body_text().is_empty());
+        assert!(std::sync::Arc::ptr_eq(delayed.source.as_ref().unwrap(), app.source_file.as_ref().unwrap()));
+        assert!(!app.finish_reader(delayed));
+        let store = app.store.as_ref().unwrap();
+        assert!(store.page_at_message(1,1,sort).unwrap().is_none());
+        let mut payload = store.prepare(c"SELECT p.data FROM messages m JOIN message_parts p ON p.id=m.message_part_id
+            WHERE m.folder_id=?1 AND m.id=?2 AND m.deleted=0 AND m.empty=0", &[1,1]).unwrap();
+        assert!(payload.next().unwrap());
+        assert_eq!(payload.bytes(0).unwrap(), b"Fixture body.");
+        assert!(app.reader_header_key().is_none() && app.body_text().is_empty());
+    }
+}
+
+#[test]
+fn date_remains_readable_without_exposing_advanced_actions_on_an_incompatible_thread_relation() {
+    use super::{InboxSort, SortField::Arrival};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD internal_date INTEGER;
+        ALTER TABLE messages ADD uid TEXT;
+        ALTER TABLE messages ADD read INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD attachment_count INTEGER DEFAULT 0;
+        UPDATE messages SET uid='local-10' WHERE id=10");
+    let store = Store::open(&f.path()).unwrap();
+    let check = |visible: bool, eligible: bool| {
+        for sort in [InboxSort::default(), InboxSort::default().choose(Arrival)] {
+            let page = store.ordered_page(1, PageRequest::Newest, sort).unwrap();
+            assert_eq!(page.rows.iter().any(|r| r.0 == 10), visible);
+        }
+        assert_eq!(store.has_attachment_key().unwrap(), eligible);
+        assert_eq!(store.flag_sort_fields().unwrap() != 0, eligible);
+        assert_eq!(store.flag_reader_identity(1,10,true).unwrap().is_some(), eligible && visible);
+    };
+    check(true, true); // A stripped, otherwise supported physical account.
+    f.exec(c"CREATE VIEW threads AS SELECT message_id FROM missing_legacy_table");
+    check(true, false); // Do not evaluate the view, even to discover its columns.
+    f.exec(c"DROP VIEW threads; CREATE TABLE threads(older_column INTEGER)");
+    check(true, false);
+    f.exec(c"DROP TABLE threads; CREATE TABLE ThReAdS(MeSsAgE_Id INTEGER)");
+    check(false, true);
+    f.exec(c"INSERT INTO threads VALUES(10),(10)");
+    check(true, true);
+}
