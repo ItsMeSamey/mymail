@@ -64,6 +64,7 @@ import app.smallthings.email.legacy.activity.listener.RecipientExpanderListener;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment;
 import app.smallthings.email.legacy.message.html.DisplayHtml;
+import app.smallthings.email.core.android.account.AccountDefaultsProvider;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.legacy.CoreResourceProvider;
@@ -119,6 +120,7 @@ import app.smallthings.email.core.common.mail.Flag;
 import app.smallthings.email.legacy.mail.Message;
 import app.smallthings.email.legacy.mail.Message.RecipientType;
 import app.smallthings.email.core.common.exception.MessagingException;
+import app.smallthings.email.legacy.mail.internet.MimeHeader;
 import app.smallthings.email.legacy.mail.internet.MimeMessage;
 import app.smallthings.email.legacy.mailstore.CryptoResultAnnotation;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
@@ -349,7 +351,7 @@ public class MessageCompose extends BaseActivity implements
 
     private Mode action;
 
-    private boolean requestReadReceipt = false;
+    private boolean requestReadReceipt = AccountDefaultsProvider.DEFAULT_MESSAGE_READ_RECEIPT;
 
     private NativeComposerIdentityDropdown identityDropdown;
     private EditText subjectView;
@@ -632,8 +634,6 @@ public class MessageCompose extends BaseActivity implements
             signatureView.setVisibility(View.GONE);
             signatureHtmlPreview.setVisibility(View.GONE);
         }
-
-        requestReadReceipt = account.isMessageReadReceipt();
 
         updateFrom();
         if (action != Mode.EDIT_DRAFT || savedInstanceState == null) {
@@ -1953,6 +1953,14 @@ public class MessageCompose extends BaseActivity implements
         subjectView.setText(messageViewInfo.subject);
 
         recipientPresenter.initFromDraftMessage(message);
+
+        // Edit as New shares this loader with Drafts. Only restore an outgoing request from our draft folder.
+        if (relatedMessageReference != null && account.getId().equals(relatedMessageReference.getAccountId()) &&
+                Objects.equals(account.getDraftsFolderId(), relatedMessageReference.getFolderId())) {
+            requestReadReceipt = message.getHeader(MimeHeader.HEADER_DISPOSITION_NOTIFICATION_TO).length != 0 ||
+                    message.getHeader(MimeHeader.HEADER_X_CONFIRM_READING_TO).length != 0 ||
+                    message.getHeader(MimeHeader.HEADER_RETURN_RECEIPT_TO).length != 0;
+        }
 
         // Read In-Reply-To header from draft
         final String[] inReplyTo = message.getHeader("In-Reply-To");

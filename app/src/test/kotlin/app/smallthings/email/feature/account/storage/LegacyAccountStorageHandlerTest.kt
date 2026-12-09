@@ -224,7 +224,6 @@ class LegacyAccountStorageHandlerTest {
         assertThat(result.messageFormat).isEqualTo(MessageFormat.HTML)
         assertThat(result.isMessageFormatAuto).isFalse()
         assertThat(result.quoteStyle).isEqualTo(QuoteStyle.HEADER)
-        assertThat(result.isMessageReadReceipt).isFalse()
         assertThat(result.isNotifySync).isFalse()
         assertThat(result.isIgnoreChatMessages).isFalse()
         assertThat(result.isNotifyContactsMailOnly).isFalse()
@@ -244,6 +243,8 @@ class LegacyAccountStorageHandlerTest {
         assertThat(editor.values["$ACCOUNT_ID.defaultQuotedTextShown"]).isEqualTo("true")
         assertThat(editor.values["$ACCOUNT_ID.replyAfterQuote"]).isEqualTo("false")
         assertThat(editor.values["$ACCOUNT_ID.stripSignature"]).isEqualTo("true")
+        assertThat(storage.getString("$ACCOUNT_ID.messageReadReceipt")).isEqualTo("true")
+        assertThat(editor.values["$ACCOUNT_ID.messageReadReceipt"]).isEqualTo("false")
         assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
     }
 
@@ -503,7 +504,6 @@ class LegacyAccountStorageHandlerTest {
             maximumAutoDownloadMessageSize = 65536,
             messageFormat = MessageFormat.AUTO,
             isMessageFormatAuto = true,
-            isMessageReadReceipt = true,
             quoteStyle = QuoteStyle.HEADER,
             isSyncRemoteDeletions = false,
             openPgpProvider = "org.sufficientlysecure.keychain",

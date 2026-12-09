@@ -143,6 +143,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
             "defaultQuotedTextShown" to "false",
             "replyAfterQuote" to "true",
             "stripSignature" to "false",
+            "messageReadReceipt" to "true",
         )
         val validated = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true)
         assertThat(validated["maximumPolledMessageAge"]).isEqualTo(7)
@@ -152,6 +153,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         assertThat(validated["defaultQuotedTextShown"]).isEqualTo(false)
         assertThat(validated["replyAfterQuote"]).isEqualTo(true)
         assertThat(validated["stripSignature"]).isEqualTo(false)
+        assertThat(validated["messageReadReceipt"]).isEqualTo(true)
         val account = createValidatedAccount(id).copy(settings = validated)
 
         get<AccountSettingsWriter>().write(account)
@@ -175,6 +177,7 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         assertThat(storage.getStringOrNull("$id.defaultQuotedTextShown")).isEqualTo("true")
         assertThat(storage.getStringOrNull("$id.replyAfterQuote")).isEqualTo("false")
         assertThat(storage.getStringOrNull("$id.stripSignature")).isEqualTo("true")
+        assertThat(storage.getStringOrNull("$id.messageReadReceipt")).isEqualTo("false")
     }
 
     @Test

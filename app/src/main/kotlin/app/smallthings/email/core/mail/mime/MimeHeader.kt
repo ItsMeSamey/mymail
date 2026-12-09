@@ -116,6 +116,9 @@ class MimeHeader {
         const val HEADER_CONTENT_TRANSFER_ENCODING = "Content-Transfer-Encoding"
         const val HEADER_CONTENT_DISPOSITION = "Content-Disposition"
         const val HEADER_CONTENT_ID = "Content-ID"
+        const val HEADER_DISPOSITION_NOTIFICATION_TO = "Disposition-Notification-To"
+        const val HEADER_X_CONFIRM_READING_TO = "X-Confirm-Reading-To"
+        const val HEADER_RETURN_RECEIPT_TO = "Return-Receipt-To"
     }
 
     private sealed class Field(val name: String) {

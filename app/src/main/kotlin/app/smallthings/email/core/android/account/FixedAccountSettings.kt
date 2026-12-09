@@ -29,7 +29,6 @@ internal object FixedAccountSettings {
         isMarkMessageAsReadOnDelete = MARK_READ_WHEN_DELETED,
         messageFormat = DEFAULT_MESSAGE_FORMAT,
         isMessageFormatAuto = DEFAULT_MESSAGE_FORMAT_AUTO,
-        isMessageReadReceipt = DEFAULT_MESSAGE_READ_RECEIPT,
         isNotifyContactsMailOnly = NOTIFY_CONTACTS_ONLY,
         isIgnoreChatMessages = IGNORE_CHAT,
         isNotifySync = NOTIFY_SYNC,

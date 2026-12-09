@@ -1062,11 +1062,18 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
     private fun start(): ActivityController<MessageCompose> = start(MessageCompose::class.java)
 
-    private fun <T : MessageCompose> start(type: Class<T>): ActivityController<T> {
+    private fun <T : MessageCompose> start(
+        type: Class<T>,
+        action: String = MessageCompose.ACTION_EDIT_DRAFT,
+        source: MessageReference? = reference,
+    ): ActivityController<T> {
         val context = ApplicationProvider.getApplicationContext<android.app.Application>()
-        val intent = Intent(context, type)
-            .setAction(MessageCompose.ACTION_EDIT_DRAFT)
-            .putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, reference.toIdentityString())
+        val intent = Intent(context, type).setAction(action)
+        if (source == null) {
+            intent.putExtra(MessageCompose.EXTRA_ACCOUNT, accountId.toString())
+        } else {
+            intent.putExtra(MessageCompose.EXTRA_MESSAGE_REFERENCE, source.toIdentityString())
+        }
         return Robolectric.buildActivity(type, intent).setup().visible()
     }
 
@@ -1657,6 +1664,75 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
         verify(mail, times(3)).saveComposerDraft(eq(accountId), any(), eq(42L), anyOrNull(), any())
         verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
         controller.pause().stop().destroy()
+    }
+
+    @Test
+    fun firstComposeStartsWithoutReceiptAndTheMenuChoiceSurvivesRotation() {
+        for (requestReceipt in listOf(false, true)) {
+            val controller = start(MessageCompose::class.java, MessageCompose.ACTION_COMPOSE, source = null)
+            try {
+                if (requestReceipt) {
+                    assertTrue(controller.get().onOptionsItemSelected(menuItem(R.id.read_receipt)))
+                    controller.recreate()
+                }
+                val activity = controller.get()
+                body(activity).setText("Receipt fixture")
+                activity.onOptionsItemSelected(menuItem(R.id.save))
+                drainTasks()
+                assertTrue(activity.isFinishing)
+            } finally {
+                controller.pause().stop().destroy()
+            }
+        }
+
+        val saved = argumentCaptor<Message>()
+        verify(mail, times(2)).saveComposerDraft(eq(accountId), saved.capture(), isNull(), isNull(), any())
+        assertReceiptHeaders(saved.allValues[0], requested = false)
+        assertReceiptHeaders(saved.allValues[1], requested = true)
+        verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+    }
+
+    @Test
+    fun reopeningDraftPreservesItsReceiptChoiceWithoutCopyingAnIncomingRequest() {
+        val inbox = MessageReference(accountId, 8L, "receipt-source")
+        val draftAction = MessageCompose.ACTION_EDIT_DRAFT
+        val cases = listOf(
+            Triple(draftAction, reference, null),
+            Triple(draftAction, reference, "x-confirm-reading-to"),
+            Triple(draftAction, inbox, "Disposition-Notification-To"),
+            Triple(MessageCompose.ACTION_REPLY, inbox, "Disposition-Notification-To"),
+            Triple(MessageCompose.ACTION_FORWARD, inbox, "Disposition-Notification-To"),
+        )
+        for ((action, source, receiptHeader) in cases) {
+            val controller = start(MessageCompose::class.java, action, source)
+            try {
+                val info = viewInfo("Saved text")
+                receiptHeader?.let { info.message.setHeader(it, "previous@example.invalid") }
+                sessions.last().local(complete())
+                sessions.last().decoded(info)
+                val activity = controller.get()
+                body(activity).setText("Updated draft")
+                activity.onOptionsItemSelected(menuItem(R.id.save))
+                drainTasks()
+                assertTrue(activity.isFinishing)
+            } finally {
+                controller.pause().stop().destroy()
+            }
+        }
+
+        val saved = argumentCaptor<Message>()
+        verify(mail, times(cases.size)).saveComposerDraft(eq(accountId), saved.capture(), anyOrNull(), anyOrNull(), any())
+        for ((index, message) in saved.allValues.withIndex()) {
+            assertReceiptHeaders(message, requested = index == 1)
+        }
+        verify(mail, never()).queueComposerSend(any(), any(), any(), any(), anyOrNull())
+    }
+
+    private fun assertReceiptHeaders(message: Message, requested: Boolean) {
+        val expected = if (requested) listOf(message.from.single().toEncodedString()) else emptyList()
+        for (name in listOf("Disposition-Notification-To", "X-Confirm-Reading-To", "Return-Receipt-To")) {
+            assertEquals(name, expected, message.getHeader(name).toList())
+        }
     }
 
     @Test

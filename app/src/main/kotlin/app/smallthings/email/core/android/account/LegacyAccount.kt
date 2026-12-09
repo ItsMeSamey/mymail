@@ -84,7 +84,6 @@ data class LegacyAccount(
     val maximumAutoDownloadMessageSize: Int = 0,
     val messageFormat: MessageFormat = MessageFormat.HTML,
     val isMessageFormatAuto: Boolean = false,
-    val isMessageReadReceipt: Boolean = false,
     val quoteStyle: QuoteStyle = QuoteStyle.PREFIX,
     val isSyncRemoteDeletions: Boolean = false,
     val openPgpProvider: String? = null,

@@ -374,7 +374,7 @@ class LegacyAccountStorageHandler(
             editor.putInt(keyGen.create("maximumPolledMessageAge"), FixedAccountSettings.ALL_DATES)
             editor.putInt(keyGen.create("maximumAutoDownloadMessageSize"), maximumAutoDownloadMessageSize)
             editor.putString(keyGen.create("messageFormat"), messageFormat.name)
-            editor.putBoolean(keyGen.create("messageReadReceipt"), isMessageReadReceipt)
+            editor.putBoolean(keyGen.create("messageReadReceipt"), AccountDefaultsProvider.DEFAULT_MESSAGE_READ_RECEIPT)
             editor.putString(keyGen.create("quoteStyle"), quoteStyle.name)
             editor.putString(keyGen.create("quotePrefix"), AccountDefaultsProvider.DEFAULT_QUOTE_PREFIX)
             editor.putBoolean(keyGen.create("defaultQuotedTextShown"), AccountDefaultsProvider.DEFAULT_QUOTED_TEXT_SHOWN)

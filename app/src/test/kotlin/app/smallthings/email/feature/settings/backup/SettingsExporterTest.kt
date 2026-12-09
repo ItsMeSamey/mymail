@@ -210,6 +210,7 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
             .putString("$id.defaultQuotedTextShown", "false")
             .putString("$id.replyAfterQuote", "true")
             .putString("$id.stripSignature", "false")
+            .putString("$id.messageReadReceipt", "true")
             .putString("$id.maximumPolledMessageAge", "7")
             .putString("$id.automaticCheckIntervalMinutes", "30")
             .commit()
@@ -227,6 +228,7 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(values["defaultQuotedTextShown"]).isEqualTo("true")
         assertThat(values["replyAfterQuote"]).isEqualTo("false")
         assertThat(values["stripSignature"]).isEqualTo("true")
+        assertThat(values["messageReadReceipt"]).isEqualTo("false")
         assertThat(values["maximumPolledMessageAge"]).isEqualTo("-1")
         assertThat(values["automaticCheckIntervalMinutes"]).isEqualTo("30")
         assertThat(storageProvider.storage.getStringOrNull("$id.markMessageAsReadOnDelete")).isEqualTo("false")
@@ -238,6 +240,7 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(storageProvider.storage.getStringOrNull("$id.defaultQuotedTextShown")).isEqualTo("false")
         assertThat(storageProvider.storage.getStringOrNull("$id.replyAfterQuote")).isEqualTo("true")
         assertThat(storageProvider.storage.getStringOrNull("$id.stripSignature")).isEqualTo("false")
+        assertThat(storageProvider.storage.getStringOrNull("$id.messageReadReceipt")).isEqualTo("true")
     }
 
     @Test

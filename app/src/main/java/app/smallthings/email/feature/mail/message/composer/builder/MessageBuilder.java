@@ -118,9 +118,9 @@ public abstract class MessageBuilder {
         message.setSubject(subject);
 
         if (requestReadReceipt) {
-            message.setHeader("Disposition-Notification-To", from.toEncodedString());
-            message.setHeader("X-Confirm-Reading-To", from.toEncodedString());
-            message.setHeader("Return-Receipt-To", from.toEncodedString());
+            message.setHeader(MimeHeader.HEADER_DISPOSITION_NOTIFICATION_TO, from.toEncodedString());
+            message.setHeader(MimeHeader.HEADER_X_CONFIRM_READING_TO, from.toEncodedString());
+            message.setHeader(MimeHeader.HEADER_RETURN_RECEIPT_TO, from.toEncodedString());
         }
 
         if (userAgent != null && !userAgent.isEmpty()) {

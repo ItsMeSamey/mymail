@@ -29,6 +29,7 @@ import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.MimeMessageHelper
+import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.internet.MimeHeaderEncoder
 import app.smallthings.email.legacy.mail.internet.MimeMultipart
 import app.smallthings.email.legacy.mail.internet.MimeParameterDecoder
@@ -610,7 +611,7 @@ class MailMimeCodec(
                 .setSignatureBeforeQuotedText(account.isSignatureBeforeQuotedText)
                 .setRequestReadReceipt(
                     original?.let { message -> RECEIPT_HEADERS.any { message.getHeader(it).isNotEmpty() } }
-                        ?: account.isMessageReadReceipt,
+                        ?: AccountDefaultsProvider.DEFAULT_MESSAGE_READ_RECEIPT,
                 )
             parentId?.let(builder::setInReplyTo)
             references?.let(builder::setReferences)
@@ -1010,7 +1011,11 @@ class MailMimeCodec(
         private const val MAX_DATABASE_ATTACHMENT_BYTES = 16 * 1024L
         private val ATTACHMENT_ENCODINGS = setOf("7bit", "8bit", "binary", "base64", "quoted-printable")
         private val VOLATILE_HEADERS = setOf("date", "message-id")
-        private val RECEIPT_HEADERS = setOf("Disposition-Notification-To", "X-Confirm-Reading-To", "Return-Receipt-To")
+        private val RECEIPT_HEADERS = setOf(
+            MimeHeader.HEADER_DISPOSITION_NOTIFICATION_TO,
+            MimeHeader.HEADER_X_CONFIRM_READING_TO,
+            MimeHeader.HEADER_RETURN_RECEIPT_TO,
+        )
         private val PROTECTED_TYPES = setOf(
             "multipart/encrypted", "multipart/signed", "application/pkcs7-mime",
             "application/x-pkcs7-mime", "application/pgp",

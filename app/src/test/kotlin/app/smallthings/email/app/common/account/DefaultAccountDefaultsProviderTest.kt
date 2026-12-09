@@ -12,7 +12,6 @@ import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_FORMAT_AUTO
-import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_MESSAGE_READ_RECEIPT
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_QUOTE_STYLE
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REMOTE_SEARCH_NUM_RESULTS
 import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_RINGTONE_URI
@@ -100,7 +99,6 @@ class DefaultAccountDefaultsProviderTest {
             .isEqualTo(DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE)
         assertThat(defaultedAccount.messageFormat).isEqualTo(DEFAULT_MESSAGE_FORMAT)
         assertThat(defaultedAccount.isMessageFormatAuto).isEqualTo(DEFAULT_MESSAGE_FORMAT_AUTO)
-        assertThat(defaultedAccount.isMessageReadReceipt).isEqualTo(DEFAULT_MESSAGE_READ_RECEIPT)
         assertThat(defaultedAccount.quoteStyle).isEqualTo(DEFAULT_QUOTE_STYLE)
         assertThat(defaultedAccount.isSyncRemoteDeletions).isTrue()
         assertThat(defaultedAccount.openPgpKey).isEqualTo(NO_OPENPGP_KEY)

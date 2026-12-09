@@ -15,6 +15,7 @@ import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import app.smallthings.email.legacy.CoreResourceProvider
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.Multipart
 import app.smallthings.email.legacy.mail.ConnectionSecurity
@@ -137,6 +138,7 @@ class MailMimeCodecTest : RobolectricTest() {
             uid = "synthetic-uid"
             setHeader("References", "<older@example.org>")
             setHeader("Cc", "another@example.org")
+            setHeader("Disposition-Notification-To", "sender@example.org")
         }
         fun draft(mode: MailComposeMode): MimeMessage {
             val mutation = MailMutation.CreateFromMessage(MailKey(account.id.toString(), 1, 2), "v", mode, "hello")
@@ -148,12 +150,14 @@ class MailMimeCodecTest : RobolectricTest() {
         assertTrue(reply.references.joinToString("").contains("<older@example.org>"))
         assertEquals(listOf("another@example.org"), codec.readDraft(account, reply).cc.map { it.email })
         assertEquals(listOf("audit@example.org"), codec.readDraft(account, reply).bcc.map { it.email })
+        assertTrue(reply.getHeader("Disposition-Notification-To").isEmpty())
         assertTrue(codec.attachments(reply).isEmpty())
         assertTrue(codec.readDraft(account, draft(MailComposeMode.REPLY)).cc.isEmpty())
         val forward = draft(MailComposeMode.FORWARD)
         assertEquals("Fwd: Subject", forward.subject)
         assertEquals("<one@example.org>", forward.references.joinToString("").trim())
         assertTrue(codec.readDraft(account, forward).to.isEmpty())
+        assertTrue(forward.getHeader("Disposition-Notification-To").isEmpty())
         assertEquals("data.bin", codec.attachments(forward).single().name)
     }
 
@@ -329,6 +333,19 @@ class MailMimeCodecTest : RobolectricTest() {
         val preview = codec.inspect(build { codec.buildSendDraft(account, edited) }).preview
         assertEquals(sha256("abc"), preview.attachments.single().sha256)
         assertEquals("data.bin", preview.attachments.single().name)
+    }
+
+    @Test fun `a saved receipt request survives MIME draft editing and sending`() {
+        val original = full(fixture()).apply { setHeader("return-receipt-to", "old@example.org") }
+        val edited = full(build { codec.buildDraft(account, command("New body"), original) })
+        val outgoing = full(build { codec.buildSendDraft(account, edited) })
+        for (message in listOf(edited, outgoing)) {
+            val from = message.from.single().address
+            for (name in listOf("Disposition-Notification-To", "X-Confirm-Reading-To", "Return-Receipt-To")) {
+                val request = message.getHeader(name).single()
+                assertEquals(name, from, Address.parse(request).single().address)
+            }
+        }
     }
 
     @Test fun `html draft exposes authored plain body and preserves output format`() {
