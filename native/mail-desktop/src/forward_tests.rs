@@ -824,7 +824,7 @@ struct TransferLetter {
 const FLOWED_QP: &[u8] = b"Caf=C3=\r\n=A9=20\r\nau port.\r\n  indented\r\n> Old=20\r\n> line=20\r\n>> Deeper\r\nSigned=20\r\n--=20\r\nCapitaine";
 const FLOWED_DECODED: &str = "Café \r\nau port.\r\n  indented\r\n> Old \r\n> line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine";
 
-const TRANSFERS: [TransferLetter; 11] = [
+const TRANSFERS: &[TransferLetter] = &[
     TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
         wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
         decoded: "Français à bord.\r\n-- \r\nÉquipage", flowed: None },
@@ -855,6 +855,10 @@ const TRANSFERS: [TransferLetter; 11] = [
     TransferLetter { subject: "Deck letter", charset: "koi8-r", encoding: "base64",
         wire_body: b"8M/e1MEgzsEgws/S1NUNCrPW",
         decoded: "Почта на борту\r\nЁж", flowed: None },
+    TransferLetter { subject: "Warsaw letter", charset: "latin2", encoding: "base64",
+        wire_body: b"WmG/87PmIGfqtmyx", decoded: "Zażółć gęślą", flowed: None },
+    TransferLetter { subject: "Izmir letter", charset: "l5", encoding: "base64",
+        wire_body: b"3WxldGn+aW0g/fDe", decoded: "İletişim ığŞ", flowed: None },
     TransferLetter { subject: "Seoul letter", charset: "euc-kr", encoding: "base64",
         wire_body: b"vK2/77+hvK0gv8Igxu3B9g0KLS0gDQq/7MO8sbk=",
         decoded: "서울에서 온 편지\r\n-- \r\n우체국", flowed: None },
@@ -890,7 +894,7 @@ impl TransferLetter {
         match self.charset {
             "utf-8" => self.decoded.len(),
             "utf-16le" | "utf-16" => 2 * self.decoded.encode_utf16().count(), // no BOM in these samples
-            "windows-1252" | "iso-8859-1" | "windows-1251" | "koi8-r" => self.decoded.chars().count(),
+            "windows-1252" | "iso-8859-1" | "windows-1251" | "koi8-r" | "latin2" | "l5" => self.decoded.chars().count(),
             "euc-kr" => 29, // KS X 1001 octets in the Seoul fixture, not its UTF-8 length
             _ => unreachable!(),
         }
@@ -930,7 +934,7 @@ fn readable_without_forward(app: &mut App, id: i64, expected: &str) {
 
 #[test]
 fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_encoding() {
-    for letter in &TRANSFERS {
+    for letter in TRANSFERS {
         let f = complete_message();
         let profile = f.path();
         {
@@ -1019,13 +1023,13 @@ fn offline_maildir_forwards_complete_transfer_decoded_letters_including_signatur
     let profile = f.path();
     let source = profile.with_file_name("maildir");
     for dir in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(dir)).unwrap(); }
-    for letter in &TRANSFERS { fs::write(source.join("new").join(letter.subject), letter.wire()).unwrap(); }
+    for letter in TRANSFERS { fs::write(source.join("new").join(letter.subject), letter.wire()).unwrap(); }
     let import = crate::sync::refresh_selected(&profile, Some(&source), |chosen| chosen.unwrap().scan(&profile))
         .map_err(|e| e.message).unwrap();
     assert_eq!(import, crate::sync::Outcome::Synced { added: TRANSFERS.len(), updated: 0, removed: 0 });
     fs::rename(&source, profile.with_file_name("offline")).unwrap();
     let mut app = App::open(&profile);
-    for letter in &TRANSFERS { letter.open_forward(&mut app); }
+    for letter in TRANSFERS { letter.open_forward(&mut app); }
 }
 
 #[test]

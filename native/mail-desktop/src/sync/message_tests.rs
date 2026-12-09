@@ -505,7 +505,7 @@ fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
         assert!(super::forward_subject(word).is_none());
     }
     // Do not opt arbitrary Web aliases or control characters into header display.
-    for word in ["=?latin2?Q?=A1?=", "=?iso-8859-15?Q?=85?="] {
+    for word in ["=?x-unverified-latin2?Q?=A1?=", "=?iso-8859-15?Q?=85?="] {
         assert!(crate::reader_headers::display(format!("X: {word}").as_bytes(), true).is_none());
         assert!(super::reader_subject(word.into()).is_none());
     }
@@ -525,6 +525,8 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
         ("CsIbM866", "=8F=E0=A8=A2=A5=E2", "Привет"),
         ("CP1254", "=DDleti", "İleti"),
         ("windows-1250", "Za=BF=F3=B3=E6", "Zażółć"), ("windows-1253", "=C3=F1=DC=EC=EC=E1", "Γράμμα"),
+        ("Latin2", "Za=BF=F3=B3=E6", "Zażółć"), ("L2", "g=EA=B6l=B1", "gęślą"),
+        ("latin5", "=DDleti=FEim", "İletişim"), ("L5", "=FD=F0=DE", "ığŞ"),
         ("windows-1254", "=DDleti=20=80", "İleti €"), ("windows-1255", "=E3=E5=E0=F8", "דואר"),
         ("windows-1257", "=DEinut=EB", "Žinutė"), ("windows-1258", "Vie=F2t", "Vie\u{0323}t"),
         ("windows-874", "=A8=B4=CB=C1=D2=C2", "จดหมาย"),
@@ -623,7 +625,7 @@ fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
         ("iso-8859-6", &[0xdb]),
         ("iso-8859-7", &[0xd2]),
         ("iso-8859-8", &[0xc0]),
-        ("latin5", &[0x91]),                         // No admission via an unrelated Web alias.
+        ("latin5", &[0x91]),                         // Latin-5 C1 is not the Web table’s opening quote.
         ("tis-620", &[0x80]),
         ("cp1256", &[0x81]),                        // Verify the declared MIME name, not every Web alias.
         ("x-mac-roman", &[0x8e]),

@@ -45,11 +45,15 @@ pub(crate) fn legacy_display_encoding(label: &str) -> Option<LegacyCharset> {
 }
 
 fn classify_legacy(label: &str, enc: &'static Encoding) -> Option<LegacyCharset> {
-    if label.eq_ignore_ascii_case("iso-8859-9") { return Some(LegacyCharset::Latin5); }
+    if enc == encoding_rs::WINDOWS_1254
+        && ["iso-8859-9", "latin5", "l5"].iter().any(|s| label.eq_ignore_ascii_case(s)) {
+        return Some(LegacyCharset::Latin5);
+    }
     // The OEM 866 labels share Mail's byte table. CP125x names identify the
     // corresponding Windows table; CP874 is a distinct IBM codec in Mail.
     let name = enc.name();
     let exact_alias = match name {
+        "ISO-8859-2" => label.eq_ignore_ascii_case("latin2") || label.eq_ignore_ascii_case("l2"),
         "IBM866" => ["866", "cp866", "csibm866"].iter().any(|s| label.eq_ignore_ascii_case(s)),
         _ => name.strip_prefix("windows-125").and_then(|digit| label.strip_suffix(digit))
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("cp125")),
@@ -218,7 +222,8 @@ fn decode_input(
         || label.eq_ignore_ascii_case("ascii");
     let enc = if assume { None } else { declared_body_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
-        if let Some(LegacyCharset::Windows(codec)) = classify_legacy(label, enc) {
+        let legacy = classify_legacy(label, enc);
+        if let Some(LegacyCharset::Windows(codec)) = legacy {
             return Ok(windows_text(codec, &body).into_owned());
         }
         let (text, _) = enc.decode_without_bom_handling(&body);
@@ -228,7 +233,8 @@ fn decode_input(
             return Ok(text.replace('\u{98}', "�"));
         }
         let koi8_u = label.eq_ignore_ascii_case("koi8-u");
-        let latin = ["iso-8859-1", "latin1", "iso-8859-9"].iter().any(|s| label.eq_ignore_ascii_case(s));
+        let latin = matches!(legacy, Some(LegacyCharset::Latin5))
+            || label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1");
         return Ok(if latin || koi8_u { correct_single_byte(&body, text, koi8_u) } else { text }.into_owned());
     }
     // UTF-8 or unlabeled UTF-8: reuse the transfer buffer, if there is one.
@@ -389,7 +395,8 @@ mod tests {
             ("windows-1257", b"\x9f", "�"),
             ("windows-1258", b"e\xf2", "e\u{0323}"),
             ("windows-1254", b"\x80", "€"),
-            ("ISO-8859-9", b"\x80", "\u{80}"),
+            ("ISO-8859-9", b"\x80", "\u{80}"), ("Latin5", b"\x80\xdd", "\u{80}İ"),
+            ("l5", b"\x91", "\u{91}"), ("LATIN2", b"\xa1", "Ą"), ("L2", b"\xb1", "ą"),
         ] {
             assert_eq!(decode("8bit", label, bytes).as_deref(), Ok(expected));
             let codec = legacy_display_encoding(label).unwrap();
