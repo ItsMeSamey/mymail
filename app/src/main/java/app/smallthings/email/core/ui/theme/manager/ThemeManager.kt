@@ -13,7 +13,6 @@ import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.plus
 import app.smallthings.email.core.preference.AppTheme
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettingsPreferenceManager
-import app.smallthings.email.core.ui.theme.api.Theme
 import app.smallthings.email.core.ui.theme.api.ThemeManager
 import app.smallthings.email.core.ui.theme.api.ThemeProvider
 
@@ -24,11 +23,12 @@ class ThemeManager(
     private val appCoroutineScope: CoroutineScope,
 ) : ThemeManager {
 
-    override val appTheme: Theme
+    override val isDarkTheme: Boolean
         get() = when (displayCoreSettings.getConfig().appTheme) {
-            AppTheme.LIGHT -> Theme.LIGHT
-            AppTheme.DARK -> Theme.DARK
-            AppTheme.FOLLOW_SYSTEM -> getSystemTheme()
+            AppTheme.LIGHT -> false
+            AppTheme.DARK -> true
+            AppTheme.FOLLOW_SYSTEM -> (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
+                Configuration.UI_MODE_NIGHT_YES
         }
 
     @get:StyleRes
@@ -57,13 +57,5 @@ class ThemeManager(
             AppTheme.FOLLOW_SYSTEM -> AppCompatDelegate.MODE_NIGHT_FOLLOW_SYSTEM
         }
         AppCompatDelegate.setDefaultNightMode(defaultNightMode)
-    }
-
-    private fun getSystemTheme(): Theme {
-        return when (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) {
-            Configuration.UI_MODE_NIGHT_NO -> Theme.LIGHT
-            Configuration.UI_MODE_NIGHT_YES -> Theme.DARK
-            else -> Theme.LIGHT
-        }
     }
 }

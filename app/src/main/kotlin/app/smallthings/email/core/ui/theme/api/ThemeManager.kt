@@ -4,7 +4,7 @@ import androidx.annotation.StyleRes
 
 interface ThemeManager {
 
-    val appTheme: Theme
+    val isDarkTheme: Boolean
 
     @get:StyleRes
     val appThemeResourceId: Int
