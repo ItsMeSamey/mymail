@@ -22,7 +22,7 @@ import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.activity.WireReopenApplication
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingSetFlag
 import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import assertk.assertThat
 import assertk.assertions.isEqualTo

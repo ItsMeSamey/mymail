@@ -5,7 +5,7 @@ import app.smallthings.email.compat.legacy.mailstore.FolderSettingSnapshot
 import app.smallthings.email.compat.legacy.mailstore.FolderSettingWrite
 import android.content.ContentValues
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.toDatabaseFolderType
 import app.smallthings.email.feature.mail.folder.api.FolderDetails

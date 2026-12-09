@@ -1236,7 +1236,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val koin = org.koin.core.context.GlobalContext.get()
         val opened = koin.get<app.smallthings.email.legacy.mailstore.LocalStoreProvider>()
         val local = opened.getInstance(account.id)
-        val folderId = local.createLocalFolder("Swipe QA", app.smallthings.email.legacy.mail.FolderType.REGULAR)
+        val folderId = local.createLocalFolder("Swipe QA", app.smallthings.email.feature.mail.folder.FolderType.REGULAR)
         val store = koin.get<app.smallthings.email.compat.legacy.mailstore.MessageStoreManager>().getMessageStore(account.id)
         val creator = koin.get<app.smallthings.email.legacy.mailstore.SaveMessageDataCreator>()
         val options = HtmlSettings(useDarkMode = false)

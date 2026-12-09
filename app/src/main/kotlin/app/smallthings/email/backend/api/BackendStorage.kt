@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.backend.api
 
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import java.io.Closeable
 import app.smallthings.email.core.common.exception.MessagingException
 

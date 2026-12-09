@@ -17,9 +17,9 @@ import assertk.assertions.containsExactly
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import kotlin.test.AfterTest
 import kotlin.test.BeforeTest

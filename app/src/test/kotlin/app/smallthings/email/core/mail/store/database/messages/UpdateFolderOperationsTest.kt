@@ -16,7 +16,6 @@ import app.smallthings.email.feature.mail.folder.FolderType
 import org.junit.After
 import org.junit.Before
 import org.junit.Test
-import app.smallthings.email.legacy.mail.FolderType as RemoteFolderType
 
 class UpdateFolderOperationsTest : RobolectricTest() {
     private lateinit var sqliteDatabase: SQLiteDatabase
@@ -88,7 +87,7 @@ class UpdateFolderOperationsTest : RobolectricTest() {
     fun `change folder`() {
         sqliteDatabase.createFolder(serverId = "folder1", name = "Old", type = "REGULAR")
 
-        updateFolderOperations.changeFolder("folder1", "New", RemoteFolderType.TRASH)
+        updateFolderOperations.changeFolder("folder1", "New", FolderType.TRASH)
 
         val folder = sqliteDatabase.readFolders().first()
         assertThat(folder.serverId).isEqualTo("folder1")

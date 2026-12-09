@@ -18,7 +18,7 @@ import assertk.fail
 import app.smallthings.email.legacy.mail.Body
 import app.smallthings.email.legacy.mail.DefaultBodyFactory
 import app.smallthings.email.legacy.mail.FetchProfile
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.MessageRetrievalListener
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody

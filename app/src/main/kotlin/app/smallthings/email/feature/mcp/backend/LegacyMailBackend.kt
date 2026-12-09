@@ -4,7 +4,7 @@ import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreator
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.core.common.mail.Protocols
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.compat.legacy.mailstore.MessageDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
@@ -23,7 +23,7 @@ import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.mail.message.list.deletesImmediatelyFrom
 import app.smallthings.email.legacy.search.configuredFolderId
 import app.smallthings.email.legacy.mail.Address
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeMessage

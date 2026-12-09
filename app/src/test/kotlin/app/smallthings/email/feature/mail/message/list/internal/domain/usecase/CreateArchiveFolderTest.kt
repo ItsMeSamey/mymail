@@ -9,7 +9,7 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isInstanceOf
 import assertk.assertions.prop
 import app.smallthings.email.legacy.backend.api.FolderInfo
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import kotlin.test.Test
 import kotlin.uuid.ExperimentalUuidApi
 import kotlin.uuid.Uuid
@@ -31,7 +31,6 @@ import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeBacken
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeLegacyAccount
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeLegacyAccountManager
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeSpecialFolderUpdaterFactory
-import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 @OptIn(ExperimentalUuidApi::class)
 @Suppress("MaxLineLength")
@@ -307,7 +306,7 @@ class CreateArchiveFolderTest {
                     FakeRemoteFolderCreatorFactory.CreateCall(
                         folderServerId = FolderServerId(folderName),
                         mustCreate = false,
-                        folderType = LegacyFolderType.ARCHIVE,
+                        folderType = FolderType.ARCHIVE,
                     ),
                 )
 
@@ -358,7 +357,7 @@ class CreateArchiveFolderTest {
         FolderInfo(
             serverId = folderName,
             name = folderName,
-            type = LegacyFolderType.ARCHIVE,
+            type = FolderType.ARCHIVE,
         ),
     )
 }
@@ -377,7 +376,7 @@ private class FakeRemoteFolderCreatorFactory(
     data class CreateCall(
         val folderServerId: FolderServerId,
         val mustCreate: Boolean,
-        val folderType: LegacyFolderType,
+        val folderType: FolderType,
     )
 
     inner class FakeRemoteFolderCreator : RemoteFolderCreator {
@@ -386,7 +385,7 @@ private class FakeRemoteFolderCreatorFactory(
         override suspend fun create(
             folderServerId: FolderServerId,
             mustCreate: Boolean,
-            folderType: LegacyFolderType,
+            folderType: FolderType,
         ): Outcome<RemoteFolderCreationOutcome.Success, RemoteFolderCreationOutcome.Error> {
             createCalls += CreateCall(
                 folderServerId = folderServerId,

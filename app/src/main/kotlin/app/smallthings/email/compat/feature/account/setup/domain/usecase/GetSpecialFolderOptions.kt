@@ -8,7 +8,7 @@ import app.smallthings.email.legacy.mail.folders.FolderFetcherException
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import java.io.IOException

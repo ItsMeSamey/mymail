@@ -8,7 +8,7 @@ import app.smallthings.email.compat.legacy.mailstore.MessageMapper
 import app.smallthings.email.compat.legacy.mailstore.MessageStore
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
 import app.smallthings.email.compat.legacy.mailstore.SaveMessageData
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Header
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.StorageFilesProvider

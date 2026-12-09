@@ -33,7 +33,6 @@ import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeLegacy
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeSpecialFolderUpdater
 import app.smallthings.email.feature.mail.message.list.internal.fakes.FakeSpecialFolderUpdaterFactory
 import org.junit.Test
-import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 @OptIn(ExperimentalUuidApi::class)
 @Suppress("MaxLineLength")
@@ -65,7 +64,7 @@ class SetArchiveFolderTest {
                 FakeBackendFolderUpdater.ChangeFolderCall(
                     folderServerId = folder.serverId,
                     name = folder.name,
-                    type = LegacyFolderType.ARCHIVE,
+                    type = FolderType.ARCHIVE,
                 ),
             )
         assertThat(fakeBackendStorageFactory.backendFolderUpdater.closeCalls).isEqualTo(1)
@@ -133,7 +132,7 @@ class SetArchiveFolderTest {
                 FakeBackendFolderUpdater.ChangeFolderCall(
                     folderServerId = folder.serverId,
                     name = folder.name,
-                    type = LegacyFolderType.ARCHIVE,
+                    type = FolderType.ARCHIVE,
                 ),
             )
 
@@ -180,7 +179,7 @@ class SetArchiveFolderTest {
 
         updater.awaitSave = { assertThat(backend.backendFolderUpdater.closeCalls).isEqualTo(2) }
         assertThat(subject(accountId, folder)).isInstanceOf<Outcome.Success<SetAccountFolderOutcome.Success>>()
-        val expected = FakeBackendFolderUpdater.ChangeFolderCall(folder.serverId, folder.name, LegacyFolderType.ARCHIVE)
+        val expected = FakeBackendFolderUpdater.ChangeFolderCall(folder.serverId, folder.name, FolderType.ARCHIVE)
         assertThat(backend.backendFolderUpdater.changeFolderCalls).containsExactly(expected, expected)
         val selection = FakeSpecialFolderUpdater.SetSpecialFolderCall(
             FolderType.ARCHIVE, folder.id, SpecialFolderSelection.MANUAL,

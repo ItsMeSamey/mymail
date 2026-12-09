@@ -18,7 +18,7 @@ import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.activity.MessageHomeActivity
 import app.smallthings.email.legacy.activity.WireReopenApplication
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import assertk.assertThat

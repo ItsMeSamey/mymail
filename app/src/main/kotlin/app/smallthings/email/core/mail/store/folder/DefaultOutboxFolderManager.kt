@@ -2,7 +2,7 @@ package app.smallthings.email.legacy.mailstore.folder
 
 import android.os.OperationCanceledException
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.LocalStore
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.toDatabaseFolderType

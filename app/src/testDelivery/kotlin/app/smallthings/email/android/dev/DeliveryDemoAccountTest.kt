@@ -15,7 +15,7 @@ import app.smallthings.email.legacy.backend.api.BackendFolderUpdater
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals

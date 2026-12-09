@@ -1,6 +1,6 @@
 package app.smallthings.email.compat.legacy.mailstore
 
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Header
 import java.util.Date
 import kotlin.jvm.Throws

@@ -7,7 +7,7 @@ import app.smallthings.email.legacy.backend.api.BackendFolderUpdater
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.backend.api.FolderInfo
 import kotlinx.coroutines.runBlocking
-import app.smallthings.email.legacy.mail.FolderType as RemoteFolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 
 class LegacyMailBackendStorage(
     private val messageStore: MessageStore,
@@ -68,7 +68,7 @@ class LegacyMailBackendStorage(
             }
         }
 
-        override fun changeFolder(folderServerId: String, name: String, type: RemoteFolderType) {
+        override fun changeFolder(folderServerId: String, name: String, type: FolderType) {
             messageStore.changeFolder(folderServerId, name, type)
         }
 

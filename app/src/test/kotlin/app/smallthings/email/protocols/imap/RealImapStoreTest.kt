@@ -8,7 +8,7 @@ import assertk.assertions.isNotNull
 import assertk.assertions.isSameInstanceAs
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.oauth.OAuth2TokenProvider
 import app.smallthings.email.legacy.mail.ssl.TrustedSocketFactory

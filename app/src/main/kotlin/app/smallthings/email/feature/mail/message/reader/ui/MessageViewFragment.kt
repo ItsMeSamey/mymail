@@ -74,7 +74,7 @@ import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.Confirma
 import app.smallthings.email.legacy.helper.HttpsUnsubscribeUri
 import app.smallthings.email.legacy.helper.MailtoUnsubscribeUri
 import app.smallthings.email.legacy.helper.UnsubscribeUri
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.Part
 import app.smallthings.email.legacy.mailstore.AttachmentViewInfo

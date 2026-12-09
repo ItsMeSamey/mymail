@@ -6,7 +6,7 @@ import app.smallthings.email.compat.core.android.common.database.map
 import app.smallthings.email.compat.legacy.mailstore.FolderDetailsAccessor
 import app.smallthings.email.compat.legacy.mailstore.FolderMapper
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mailstore.FolderNotFoundException
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.mailstore.toFolderType

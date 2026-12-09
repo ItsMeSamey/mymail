@@ -50,7 +50,7 @@ import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.CertificateValidationException
 import app.smallthings.email.legacy.mail.DefiniteSubmissionFailureException
 import app.smallthings.email.legacy.mail.FetchProfile
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.Part
@@ -1936,7 +1936,7 @@ class MessagingController internal constructor(
         val account = accountManager.findById(accountId) ?: error("Account unavailable")
         val messageStore = messageStoreManager.getMessageStore(accountId)
         val (sourceType, sourceLocalOnly) = messageStore.getFolder(folderId) { it.type to it.isLocalOnly } ?: error("Folder unavailable")
-        check(sourceType != app.smallthings.email.legacy.mail.FolderType.OUTBOX) { "Outbox action not supported" }
+        check(sourceType != FolderType.OUTBOX) { "Outbox action not supported" }
         val message = loadMessageMetadata(accountId, folderId, uid)
         val reference = message.makeMessageReference()
         val destinationIds = when (action) {
@@ -1982,7 +1982,7 @@ class MessagingController internal constructor(
                     "Archive folder is not suitable"
                 }
                 val type = messageStore.getFolder(destination) { it.type } ?: error("Folder unavailable")
-                check(type !in setOf(app.smallthings.email.legacy.mail.FolderType.OUTBOX, app.smallthings.email.legacy.mail.FolderType.TRASH, app.smallthings.email.legacy.mail.FolderType.DRAFTS)) { "Archive folder is not suitable" }
+                check(type !in setOf(FolderType.OUTBOX, FolderType.TRASH, FolderType.DRAFTS)) { "Archive folder is not suitable" }
                 check(isMoveCapable(reference)) { "Message cannot be archived" }
                 if (destination != folderId) {
                     archiveOperations.archiveMessagesSynchronous(accountId, folderId, listOf(message), destination)
@@ -1991,8 +1991,8 @@ class MessagingController internal constructor(
             LocalMessageAction.TRASH -> {
                 val trash = account.trashFolderId ?: error("Trash folder unavailable")
                 val trashType = messageStore.getFolder(trash) { it.type } ?: error("Folder unavailable")
-                check(trashType !in setOf(app.smallthings.email.legacy.mail.FolderType.OUTBOX,
-                    app.smallthings.email.legacy.mail.FolderType.DRAFTS) && trash != account.draftsFolderId) {
+                check(trashType !in setOf(FolderType.OUTBOX,
+                    FolderType.DRAFTS) && trash != account.draftsFolderId) {
                     "Trash folder is not suitable"
                 }
                 if (requiresRemoteTrashMove(account, folderId, sourceType, sourceLocalOnly, uid)) {

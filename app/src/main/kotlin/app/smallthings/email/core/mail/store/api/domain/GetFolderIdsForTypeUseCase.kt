@@ -1,7 +1,7 @@
 package app.smallthings.email.compat.legacy.mailstore.domain
 
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.account.AccountId
 
 class GetFolderIdsForTypeUseCase(

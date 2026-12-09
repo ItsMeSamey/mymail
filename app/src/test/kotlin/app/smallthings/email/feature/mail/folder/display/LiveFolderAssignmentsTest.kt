@@ -13,7 +13,7 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.usecase.G
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.folderIcon
 import app.smallthings.email.legacy.FakeLegacyAccount
 import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlinx.coroutines.flow.map

@@ -15,9 +15,9 @@ class FakeImapRemoteFolderCreatorFactory : ImapRemoteFolderCreatorFactory {
 
         return object : RemoteFolderCreator {
             override suspend fun create(
-                folderServerId: app.smallthings.email.legacy.mail.folders.FolderServerId,
+                folderServerId: app.smallthings.email.feature.mail.folder.api.FolderServerId,
                 mustCreate: Boolean,
-                folderType: app.smallthings.email.legacy.mail.FolderType,
+                folderType: app.smallthings.email.feature.mail.folder.FolderType,
             ) = Outcome.success(RemoteFolderCreationOutcome.Success.AlreadyExists)
         }
     }

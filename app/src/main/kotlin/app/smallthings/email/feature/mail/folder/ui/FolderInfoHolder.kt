@@ -5,7 +5,6 @@ import app.smallthings.email.legacy.mailstore.LocalFolder
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.feature.mail.folder.api.Folder
 import app.smallthings.email.feature.mail.folder.FolderType
-import app.smallthings.email.legacy.mail.FolderType as StoreFolderType
 
 class FolderInfoHolder(
     folderNameFormatter: FolderNameFormatter,
@@ -17,7 +16,7 @@ class FolderInfoHolder(
 
     val serverId = localFolder.serverId
 
-    val isOutbox = localFolder.type == StoreFolderType.OUTBOX
+    val isOutbox = localFolder.type == FolderType.OUTBOX
 
     @JvmField
     val displayName = folderNameFormatter.displayName(

@@ -4,7 +4,7 @@ import assertk.assertThat
 import assertk.assertions.isEqualTo
 import app.smallthings.email.legacy.backend.api.BackendFolder
 import app.smallthings.email.legacy.backend.api.BackendFolder.MoreMessages
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.Message
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage

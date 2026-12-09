@@ -1,6 +1,6 @@
 package app.smallthings.email.protocols.imap.folder
 
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 
 /**
  * **See Also:**

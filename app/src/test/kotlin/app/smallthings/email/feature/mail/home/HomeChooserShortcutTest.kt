@@ -16,7 +16,7 @@ import app.smallthings.email.feature.navigation.drawer.api.NavigationDrawer
 import app.smallthings.email.feature.navigation.drawer.dropdown.ui.DrawerViewModel
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.UiFakeLegacyAccount
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.ui.messagelist.LegacyMessageListFragment
 import app.smallthings.email.readerdiagnostic.DigestCssHost
 import app.smallthings.email.readerdiagnostic.DigestCssLibrary

@@ -1,8 +1,8 @@
 package app.smallthings.email.backend.imap
 
 import app.smallthings.email.legacy.backend.imap.ImapBackend
-import app.smallthings.email.legacy.mail.FolderType
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers

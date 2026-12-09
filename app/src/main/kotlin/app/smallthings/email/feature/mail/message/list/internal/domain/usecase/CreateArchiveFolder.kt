@@ -3,7 +3,7 @@ package app.smallthings.email.feature.mail.message.list.internal.domain.usecase
 import app.smallthings.email.legacy.backend.api.FolderInfo
 import app.smallthings.email.legacy.backend.api.createFolder
 import app.smallthings.email.legacy.backend.api.updateFolders
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -22,7 +22,6 @@ import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
 import app.smallthings.email.feature.mail.message.list.domain.CreateArchiveFolderOutcome
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
-import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 internal class CreateArchiveFolder(
     private val accountManager: LegacyAccountManager,
@@ -51,7 +50,7 @@ internal class CreateArchiveFolder(
         val folderInfo = FolderInfo(
             serverId = folderName,
             name = folderName,
-            type = LegacyFolderType.ARCHIVE,
+            type = FolderType.ARCHIVE,
         )
 
         try {
@@ -73,7 +72,7 @@ internal class CreateArchiveFolder(
                 emit(Outcome.success(CreateArchiveFolderOutcome.Success.SyncStarted(serverId = serverId)))
                 val remoteFolderCreator = withContext(ioDispatcher) { remoteFolderCreatorFactory.create(accountId) }
                 val outcome = remoteFolderCreator
-                    .create(folderServerId = serverId, mustCreate = false, folderType = LegacyFolderType.ARCHIVE)
+                    .create(folderServerId = serverId, mustCreate = false, folderType = FolderType.ARCHIVE)
                 when (outcome) {
                     is Outcome.Failure<RemoteFolderCreationOutcome.Error> -> emit(
                         Outcome.failure(

@@ -13,7 +13,7 @@ import app.smallthings.email.compat.legacy.mailstore.domain.SetPushForFolderUseC
 import app.smallthings.email.legacy.Core
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.MessagingController
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.autoDetectNamespace
 import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdOauthRedirectUri

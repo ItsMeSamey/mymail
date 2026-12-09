@@ -1,6 +1,6 @@
 package app.smallthings.email.legacy.backend.api
 
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.feature.mail.folder.api.FolderPathDelimiter
 
 data class FolderInfo(

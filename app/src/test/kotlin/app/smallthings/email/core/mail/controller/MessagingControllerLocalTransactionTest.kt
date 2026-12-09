@@ -83,7 +83,7 @@ import app.smallthings.email.legacy.mail.store.imap.ImapSettings
 import app.smallthings.email.legacy.mail.store.imap.OpenMode
 import app.smallthings.email.legacy.mail.store.imap.RealImapConnection
 import app.smallthings.email.legacy.mail.store.imap.RealImapFolder
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.internet.AddressHeaderBuilder
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
 import app.smallthings.email.legacy.mail.internet.MessageExtractor

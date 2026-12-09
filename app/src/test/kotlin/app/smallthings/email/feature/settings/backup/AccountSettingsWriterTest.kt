@@ -52,7 +52,7 @@ import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.legacy.controller.MessagingControllerCommands.PendingSetFlag
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.FetchProfile
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeMessage

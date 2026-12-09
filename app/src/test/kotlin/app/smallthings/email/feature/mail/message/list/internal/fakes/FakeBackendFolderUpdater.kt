@@ -2,7 +2,7 @@ package app.smallthings.email.feature.mail.message.list.internal.fakes
 
 import app.smallthings.email.legacy.backend.api.BackendFolderUpdater
 import app.smallthings.email.legacy.backend.api.FolderInfo
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 
 internal open class FakeBackendFolderUpdater(
     private val exception: Exception? = null,

@@ -4,7 +4,7 @@ import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 import app.smallthings.email.legacy.mail.oauth.OAuth2TokenProvider

@@ -17,7 +17,6 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType as LegacyMailFolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import kotlin.test.Test
 import kotlinx.coroutines.Dispatchers
@@ -322,7 +321,7 @@ class DefaultFolderDetailsRepositoryTest {
         val accessor = FakeFolderDetailsAccessor(
             id = REGULAR_FOLDER_ID,
             name = "Regular",
-            type = LegacyMailFolderType.REGULAR,
+            type = FolderType.REGULAR,
             isInTopGroup = true,
             isSyncEnabled = true,
             isVisible = true,
@@ -335,7 +334,7 @@ class DefaultFolderDetailsRepositoryTest {
         // Test
         val folderList = testSubject.invoke(
             accountUuid = accountId,
-            folderType = LegacyMailFolderType.REGULAR
+            folderType = FolderType.REGULAR
         )
         assertThat(folderList).isNotEmpty()
         assertThat(folderList.first()).isEqualTo(REGULAR_FOLDER_ID)
@@ -347,7 +346,7 @@ class DefaultFolderDetailsRepositoryTest {
         val accessor = FakeFolderDetailsAccessor(
             id = INBOX_FOLDER_ID,
             name = "Inbox",
-            type = LegacyMailFolderType.INBOX,
+            type = FolderType.INBOX,
             isInTopGroup = true,
             isSyncEnabled = true,
             isVisible = true,
@@ -360,7 +359,7 @@ class DefaultFolderDetailsRepositoryTest {
         // Test
         val folderList = testSubject.invoke(
             accountUuid = accountId,
-            folderType = LegacyMailFolderType.REGULAR
+            folderType = FolderType.REGULAR
         )
         assertThat(folderList).isNotEmpty()
         assertThat(folderList.first()).isNull()
@@ -442,7 +441,7 @@ private class FakeFolderDetailsAccessor(
     override val id: Long,
     override val name: String = "Folder",
     override val serverId: String? = "serverId",
-    override val type: LegacyMailFolderType = LegacyMailFolderType.REGULAR,
+    override val type: FolderType = FolderType.REGULAR,
     override val isLocalOnly: Boolean = false,
     override val isInTopGroup: Boolean = false,
     override val isSyncEnabled: Boolean = true,

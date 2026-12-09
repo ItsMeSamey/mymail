@@ -2,7 +2,7 @@ package app.smallthings.email.feature.mcp.backend
 
 import app.smallthings.email.backend.api.folder.RegularFolderCreation
 import app.smallthings.email.backend.api.folder.RemoteFolderCreator
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.mcp.protocol.McpJson
@@ -32,7 +32,7 @@ import app.smallthings.email.feature.account.storage.profile.ProfileDto
 import app.smallthings.email.legacy.controller.MessagingController
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.mail.internet.TextBody

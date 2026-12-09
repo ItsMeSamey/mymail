@@ -3,7 +3,7 @@ package app.smallthings.email.compat.backend.testing
 import app.smallthings.email.legacy.backend.api.BackendFolderUpdater
 import app.smallthings.email.legacy.backend.api.BackendStorage
 import app.smallthings.email.legacy.backend.api.FolderInfo
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 
 class InMemoryBackendStorage : BackendStorage {
     val folders: MutableMap<String, InMemoryBackendFolder> = mutableMapOf()

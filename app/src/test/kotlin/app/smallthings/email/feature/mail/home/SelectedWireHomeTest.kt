@@ -60,7 +60,7 @@ import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.backend.api.Backend
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.internet.MimeMessage
 import app.smallthings.email.legacy.ui.messagelist.item.NativeMessageViewHolder

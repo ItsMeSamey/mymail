@@ -1,7 +1,7 @@
 package app.smallthings.email.backend.api.folder
 
-import app.smallthings.email.legacy.mail.FolderType
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.feature.account.AccountId
 

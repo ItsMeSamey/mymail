@@ -11,10 +11,10 @@ import assertk.assertions.prop
 import app.smallthings.email.legacy.mail.AuthType
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.legacy.mail.folders.FolderFetcherException
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import app.smallthings.email.legacy.mail.store.imap.ImapResponseHelper.createImapResponseList
 import app.smallthings.email.legacy.mail.testing.security.FakeTrustManager

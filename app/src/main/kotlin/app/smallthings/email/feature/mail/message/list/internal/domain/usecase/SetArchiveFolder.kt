@@ -18,7 +18,6 @@ import app.smallthings.email.feature.mail.folder.api.SpecialFolderSelection
 import app.smallthings.email.feature.mail.folder.api.SpecialFolderUpdater
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.domain.SetAccountFolderOutcome
-import app.smallthings.email.legacy.mail.FolderType as LegacyFolderType
 
 internal class SetArchiveFolder(
     private val accountManager: LegacyAccountManager,
@@ -40,7 +39,7 @@ internal class SetArchiveFolder(
                     updater.changeFolder(
                         folderServerId = folder.serverId,
                         name = folder.name,
-                        type = LegacyFolderType.ARCHIVE,
+                        type = FolderType.ARCHIVE,
                     )
                 }
                 // The backend refreshes automatic folders on close. Commit the user's manual choice last.

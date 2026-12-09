@@ -6,7 +6,7 @@ import app.smallthings.email.compat.legacy.mailstore.FolderSettings
 import assertk.assertThat
 import assertk.assertions.hasSize
 import assertk.assertions.isEqualTo
-import app.smallthings.email.legacy.mail.FolderType
+import app.smallthings.email.feature.mail.folder.FolderType
 import app.smallthings.email.legacy.storage.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import org.junit.After

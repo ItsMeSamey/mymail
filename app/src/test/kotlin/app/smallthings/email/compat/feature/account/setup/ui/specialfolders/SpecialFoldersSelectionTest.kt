@@ -6,8 +6,8 @@ import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.Spec
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormState
 import assertk.assertThat
 import assertk.assertions.isEqualTo
-import app.smallthings.email.legacy.mail.FolderType
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.folders.RemoteFolder
 import org.junit.Test
 

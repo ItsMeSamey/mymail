@@ -7,8 +7,8 @@ import assertk.assertions.isInstanceOf
 import assertk.assertions.isTrue
 import assertk.assertions.prop
 import app.smallthings.email.legacy.backend.imap.TestImapFolder
-import app.smallthings.email.legacy.mail.FolderType
-import app.smallthings.email.legacy.mail.folders.FolderServerId
+import app.smallthings.email.feature.mail.folder.FolderType
+import app.smallthings.email.feature.mail.folder.api.FolderServerId
 import app.smallthings.email.legacy.mail.store.imap.FolderListItem
 import app.smallthings.email.legacy.mail.store.imap.ImapFolder
 import app.smallthings.email.legacy.mail.store.imap.ImapStore
