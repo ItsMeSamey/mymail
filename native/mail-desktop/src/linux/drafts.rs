@@ -627,7 +627,7 @@ impl Editor {
         // Let focused children, input methods and GTK's window bindings consume keys first.
         g_signal_connect_data(
             window, c"key-press-event".as_ptr(),
-            std::mem::transmute::<*const (), unsafe extern "C" fn()>(confirm_key as *const ()),
+            std::mem::transmute::<*const (), unsafe extern "C" fn()>(subpage_key as *const ()),
             data, None, 1, // G_CONNECT_AFTER
         );
         connect(window, c"delete-event", editor_close as *const (), data);
@@ -701,6 +701,13 @@ impl Editor {
             gtk_widget_set_visible(widget, i32::from(visible));
         }
         self.controls();
+    }
+
+    unsafe fn cancel_chooser(&self) {
+        // Resume already in flight belongs to the worker; do not abandon its result.
+        if self.screen.get() != Page::Choose || self.session.borrow().is_none() { return; }
+        self.page(Page::Edit);
+        self.focus_shown(self.browse);
     }
 
     unsafe fn cancel_confirmation(&self) {
@@ -1000,9 +1007,10 @@ impl Editor {
     }
 }
 
-unsafe extern "C" fn confirm_key(window: Widget, event: Widget, data: Widget) -> i32 {
+unsafe extern "C" fn subpage_key(window: Widget, event: Widget, data: Widget) -> i32 {
     let e = &*data.cast::<Editor>();
-    if e.screen.get() != Page::Confirm { return 0; }
+    let page = e.screen.get();
+    if page == Page::Edit { return 0; }
     let grab = gtk_grab_get_current();
     let (mut key, mut state) = (0, 0);
     if (!grab.is_null() && grab != window)
@@ -1012,7 +1020,11 @@ unsafe extern "C" fn confirm_key(window: Widget, event: Widget, data: Widget) ->
     {
         return 0;
     }
-    e.cancel_confirmation();
+    match page {
+        Page::Choose => e.cancel_chooser(),
+        Page::Confirm => e.cancel_confirmation(),
+        Page::Edit => return 0,
+    }
     1
 }
 
@@ -1200,8 +1212,7 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
     } else if page == Page::Confirm && w == e.keep {
         e.cancel_confirmation();
     } else if page == Page::Choose && w == e.back {
-        e.page(Page::Edit);
-        e.focus_shown(e.inputs[0]);
+        e.cancel_chooser();
     }
 }
 
@@ -1326,6 +1337,20 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
             let result = job.run(&db);
             editor.complete(job, result);
         };
+        gtk_button_clicked(editor.browse);
+        finish();
+        // A bare Escape and Back are the same non-destructive navigation. Preserve
+        // the editor, its disclosure state and its owning control, not a new To caret.
+        super::reader_back::emit_key(editor.window, 0xff1b, 4);
+        assert!(editor.screen.get() == Page::Choose);
+        super::reader_back::emit_key(editor.window, 0xff1b, 0);
+        assert!(editor.screen.get() == Page::Edit);
+        assert_eq!(gtk_window_get_focus(editor.window), editor.browse);
+        assert!(rx.try_recv().is_err());
+        gtk_button_clicked(editor.browse);
+        finish();
+        gtk_button_clicked(editor.back);
+        assert_eq!(gtk_window_get_focus(editor.window), editor.browse);
         gtk_button_clicked(editor.browse);
         finish();
         let open = |id| {
