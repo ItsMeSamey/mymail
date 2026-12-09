@@ -40,8 +40,8 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
 unsafe extern "C" fn subject_popup(pane: Widget, data: Widget) -> i32 {
     let w = &*data.cast::<Window>();
     if pane != w.subject_scroll || gtk_widget_has_focus(pane) == 0 || w.publishing.get()
-        || gtk_widget_get_mapped(w.title) == 0 || gtk_widget_is_sensitive(w.title) == 0
-        || !window_grab(w.root()).is_null() { return 0; }
+        || gtk_widget_get_mapped(w.title) == 0 || gtk_widget_is_sensitive(w.title) == 0 { return 0; }
+    if !window_accepts_input(w.root(), None) { return 1; }
     let mut shown = 0i32;
     g_signal_emit_by_name(w.title, c"popup-menu".as_ptr(), &raw mut shown);
     shown
@@ -54,7 +54,7 @@ unsafe extern "C" fn subject_key(owner: Widget, event: Widget, data: Widget) -> 
         || mods & (gtk_accelerator_get_default_mod_mask() | 0x1f00) != 4 // GDK_CONTROL_MASK only
         || gtk_widget_has_focus(owner) == 0 { return 0; }
     let w = &*data.cast::<Window>();
-    if !window_grab(w.root()).is_null() { return 0; }
+    if !window_accepts_input(w.root(), None) { return 1; }
     if owner == w.subject_scroll && !w.publishing.get() && gtk_widget_get_mapped(w.title) != 0
         && gtk_widget_is_sensitive(w.title) != 0
         && gtk_label_get_selection_bounds(w.title, ptr::null_mut(), ptr::null_mut()) != 0 {

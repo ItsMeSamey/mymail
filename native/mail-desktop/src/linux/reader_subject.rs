@@ -80,7 +80,8 @@ unsafe extern "C" fn retire(_: Widget, item: Widget) {
 
 unsafe fn menu_text(item: Widget, label: Widget, no_subject: &str) -> Option<String> {
     let offer = g_object_get_data(item, OFFER.as_ptr()).cast::<Offer>().as_ref()?;
-    if gtk_widget_get_parent(item) != offer.menu { return None; }
+    if gtk_widget_get_parent(item) != offer.menu || gtk_widget_get_mapped(label) == 0
+        || !window_accepts_input(gtk_widget_get_toplevel(label), Some(offer.menu)) { return None; }
     let owner = offer.app.upgrade()?;
     let app = owner.try_borrow().ok()?;
     text(&app, &offer.visit, label, no_subject).filter(|s| s == &offer.presented)
@@ -103,7 +104,8 @@ unsafe extern "C" fn retire_headers(_: Widget, item: Widget) {
 unsafe extern "C" fn show_headers(item: Widget, button: Widget) {
     let Some(offer) = g_object_get_data(item, HEADERS.as_ptr()).cast::<Headers>().as_ref() else { return };
     if gtk_widget_get_parent(item) != offer.menu || gtk_widget_get_mapped(button) == 0
-        || gtk_widget_is_sensitive(button) == 0 || gtk_toggle_button_get_active(button) != 0 { return; }
+        || gtk_widget_is_sensitive(button) == 0 || gtk_toggle_button_get_active(button) != 0
+        || !window_accepts_input(gtk_widget_get_toplevel(button), Some(offer.menu)) { return; }
     let Some(app) = offer.app.upgrade() else { return };
     if !app.try_borrow().is_ok_and(|a| a.drawn_reader_visit().as_ref() == Some(&offer.visit)) { return; }
     let mode = offer.mode.clone();

@@ -7,6 +7,8 @@ unsafe extern "C" {
     fn g_object_ref(widget: Widget) -> Widget;
     fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, deactivate: i32);
     fn gtk_menu_shell_cancel(menu: Widget);
+    fn gtk_window_set_transient_for(window: Widget, parent: Widget);
+    fn gtk_window_set_modal(window: Widget, modal: i32);
     fn gtk_menu_button_get_popover(button: Widget) -> Widget;
     fn gtk_container_get_type() -> usize;
     fn gtk_label_get_type() -> usize;
@@ -99,6 +101,24 @@ fn subject_menu_opens_bound_selectable_headers_without_replacing_details() {
         gtk_toggle_button_set_active(button, 0);
         g_object_unref(item);
         g_object_unref(popup);
+
+        let (popup, item) = menu(w.title, &captured);
+        // GtkMenuShell deactivates before emitting activate. A modal that
+        // appears in that interval must retain input, even on the same visit.
+        unsafe extern "C" fn open_dialog(_: Widget, dialog: Widget) { gtk_widget_show_all(dialog); }
+        let dialog = gtk_window_new(0);
+        gtk_window_set_transient_for(dialog, root);
+        gtk_window_set_modal(dialog, 1);
+        g_signal_connect_object(popup, c"deactivate".as_ptr(), open_dialog, dialog, 0);
+        gtk_menu_shell_activate_item(popup, item, 1);
+        pump();
+        assert_ne!(gtk_widget_get_mapped(dialog), 0);
+        assert_eq!(gtk_toggle_button_get_active(button), 0);
+        assert_eq!(gtk_widget_get_mapped(panel), 0);
+        gtk_widget_destroy(dialog);
+        g_object_unref(item);
+        g_object_unref(popup);
+        pump();
 
         let (popup, item) = menu(w.title, &captured);
         // Another file may expose the same ReadRequest.
