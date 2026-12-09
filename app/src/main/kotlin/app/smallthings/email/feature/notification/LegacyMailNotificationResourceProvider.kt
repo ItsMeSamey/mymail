@@ -11,12 +11,12 @@ import app.smallthings.email.legacy.view.RecipientSelectView
 
 class LegacyMailNotificationResourceProvider(private val context: Context) : NotificationResourceProvider {
     override val iconWarning: Int = R.drawable.ic_warning
-    override val iconMarkAsRead: Int = R.drawable.ic_mark_email_read
-    override val iconDelete: Int = R.drawable.ic_delete
-    override val iconReply: Int = R.drawable.ic_reply
-    override val iconArchive: Int = R.drawable.ic_archive
-    override val iconMarkAsSpam: Int = R.drawable.ic_report
-    override val iconStar: Int = R.drawable.ic_star
+    override val iconMarkAsRead: Int get() = NotificationAction.MarkAsRead.iconRes
+    override val iconDelete: Int get() = NotificationAction.Delete.iconRes
+    override val iconReply: Int get() = NotificationAction.Reply.iconRes
+    override val iconArchive: Int get() = NotificationAction.Archive.iconRes
+    override val iconMarkAsSpam: Int get() = NotificationAction.Spam.iconRes
+    override val iconStar: Int get() = NotificationAction.Star.iconRes
     override val iconNewMail: Int = R.drawable.ic_mark_email_unread
     override val iconSendingMail: Int = R.drawable.ic_sync
     override val iconCheckingMail: Int = R.drawable.ic_sync
@@ -106,21 +106,21 @@ class LegacyMailNotificationResourceProvider(private val context: Context) : Not
 
     override fun checkingMailSeparator(): String = context.getString(R.string.notification_bg_title_separator)
 
-    override fun actionMarkAsRead(): String = context.getString(R.string.notification_action_mark_as_read)
+    override fun actionMarkAsRead(): String = context.getString(NotificationAction.MarkAsRead.labelRes)
 
     override fun actionMarkAllAsRead(): String = context.getString(R.string.notification_action_mark_all_as_read)
 
-    override fun actionDelete(): String = context.getString(R.string.notification_action_delete)
+    override fun actionDelete(): String = context.getString(NotificationAction.Delete.labelRes)
 
     override fun actionDeleteAll(): String = context.getString(R.string.notification_action_delete_all)
 
-    override fun actionReply(): String = context.getString(R.string.notification_action_reply)
+    override fun actionReply(): String = context.getString(NotificationAction.Reply.labelRes)
 
-    override fun actionStar(): String = context.getString(R.string.notification_action_star)
+    override fun actionStar(): String = context.getString(NotificationAction.Star.labelRes)
 
-    override fun actionArchive(): String = context.getString(R.string.notification_action_archive)
+    override fun actionArchive(): String = context.getString(NotificationAction.Archive.labelRes)
 
     override fun actionArchiveAll(): String = context.getString(R.string.notification_action_archive_all)
 
-    override fun actionMarkAsSpam(): String = context.getString(R.string.notification_action_spam)
+    override fun actionMarkAsSpam(): String = context.getString(NotificationAction.Spam.labelRes)
 }
