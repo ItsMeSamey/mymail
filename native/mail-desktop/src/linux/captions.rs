@@ -64,3 +64,25 @@ pub(super) fn caption(key: PaneLabel) -> &'static CStr {
 pub(super) fn no_subject() -> &'static str {
     smallthingz_native_ui::mail::draft_labels::DraftLabel::NoSubject.label(catalogs())
 }
+
+// Catalog strings are plain text. Escape literal underscores and retain each
+// command's shortcut, including in scripts without a matching Latin letter.
+pub(super) fn mnemonic(text: &str, shortcut: char, more: bool) -> CString {
+    let at = text.find(|c: char| c.eq_ignore_ascii_case(&shortcut));
+    let mut marked = String::with_capacity(text.len() + 8);
+    for (i, c) in text.char_indices() {
+        if Some(i) == at || c == '_' {
+            marked.push('_');
+        }
+        marked.push(c);
+    }
+    if more {
+        marked.push('…');
+    }
+    if at.is_none() {
+        marked.push_str(" (_");
+        marked.push(shortcut.to_ascii_uppercase());
+        marked.push(')');
+    }
+    super::gtk::cstring(&marked)
+}

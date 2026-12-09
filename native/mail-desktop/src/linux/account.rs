@@ -95,12 +95,13 @@ pub(super) struct Controls {
     alive: Arc<AtomicBool>,
 }
 
-pub(super) unsafe fn open_action(caption: &str) -> Widget {
+pub(super) unsafe fn open_action(caption: &str, shortcut: char) -> Widget {
     let open = gtk_button_new();
     let line = gtk_box_new(0, 6);
     gtk_box_pack_start(line, gtk_image_new_from_icon_name(c"document-open-symbolic".as_ptr(), 1), 0, 0, 0);
     let title = cstring(caption);
-    let label = gtk_label_new(title.as_ptr());
+    let label = gtk_label_new_with_mnemonic(super::captions::mnemonic(caption, shortcut, false).as_ptr());
+    gtk_label_set_mnemonic_widget(label, open);
     gtk_label_set_line_wrap(label, 1);
     gtk_box_pack_start(line, label, 0, 1, 0);
     gtk_container_add(open, line);
@@ -112,7 +113,7 @@ pub(super) unsafe fn open_action(caption: &str) -> Widget {
 impl Controls {
     pub(super) unsafe fn new(root: Widget, bar: Widget, switch: Widget) -> Self {
         let choose = Command::Choose.append(bar);
-        let open = open_action(crate::catalog::OPEN_ACCOUNT_FILE);
+        let open = open_action(crate::catalog::OPEN_ACCOUNT_FILE, 'e');
         gtk_widget_set_halign(open, 1); // GTK_ALIGN_START, including RTL.
         gtk_widget_set_margin_start(open, 12);
         gtk_widget_set_margin_end(open, 12);

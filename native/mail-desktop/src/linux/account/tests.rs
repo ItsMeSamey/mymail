@@ -7,6 +7,7 @@ unsafe extern "C" {
     fn g_object_ref(object: Widget) -> Widget;
     fn gtk_native_dialog_get_visible(dialog: Widget) -> i32;
     fn gtk_button_clicked(button: Widget);
+    fn gtk_window_mnemonic_activate(window: Widget, key: u32, modifiers: u32) -> i32;
     fn g_signal_emit_by_name(object: Widget, name: *const c_char, ...);
 }
 
@@ -474,6 +475,16 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         let initial = s.app.borrow().status.clone();
         assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(open))).to_bytes(), crate::catalog::OPEN_ACCOUNT_FILE.as_bytes());
         assert_ne!(gtk_widget_get_mapped(open), 0);
+        // Alt+E is the same first-use action as clicking the button. Cancel
+        // leaves the offer and its accessible name intact, without opening a profile.
+        assert_ne!(gtk_window_mnemonic_activate(root, u32::from(b'e'), 8), 0);
+        until(|| !mapped_modal(root).is_null());
+        let cancel = gtk_dialog_get_widget_for_response(mapped_modal(root), -6);
+        assert!(!cancel.is_null());
+        gtk_button_clicked(cancel);
+        until(|| s.account.dialog.get().is_null());
+        assert_eq!(s.app.borrow().status, initial);
+        assert!(s.app.borrow().profile_missing && !startup.path().exists());
         // The native chooser stays alive after the launch control is withdrawn.
         // Its positive response must not replace the welcome page or touch the target.
         let visit = s.app.borrow().reader_generation;

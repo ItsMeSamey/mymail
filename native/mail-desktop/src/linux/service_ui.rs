@@ -392,7 +392,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_widget_set_no_show_all(order_caption, 1);
     let startup = super::settings_choice::Field::new(actions, StockLabel::AutoSelectFolder);
     let quoting = super::settings_choice::Field::new(actions, StockLabel::QuoteStyle);
-    let switch = super::account::open_action(StockLabel::ChooseAccount.label(ids));
+    let switch = super::account::open_action(StockLabel::ChooseAccount.label(ids), 'o');
     gtk_widget_set_no_show_all(switch, 1);
     gtk_box_pack_start(actions, switch, 0, 1, 0);
     gtk_box_pack_start(actions, super::storage_ui::action(root, account.clone()), 0, 1, 0);

@@ -47,6 +47,7 @@ unsafe extern "C" {
     );
     pub fn gtk_combo_box_text_new() -> Widget;
     pub fn gtk_combo_box_text_append_text(combo: Widget, text: *const c_char);
+    pub fn gtk_label_new_with_mnemonic(text: *const c_char) -> Widget;
     pub fn gtk_label_set_mnemonic_widget(label: Widget, target: Widget);
     pub fn gtk_combo_box_popdown(widget: Widget);
     pub fn gtk_combo_box_get_active(widget: Widget) -> c_int;

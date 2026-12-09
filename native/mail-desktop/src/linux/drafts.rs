@@ -52,7 +52,6 @@ unsafe extern "C" {
     fn gtk_text_view_set_wrap_mode(view: Widget, wrap: i32);
     fn gtk_text_view_set_accepts_tab(view: Widget, accepts: i32);
     fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
-    fn gtk_label_new_with_mnemonic(text: *const c_char) -> Widget;
     fn gtk_flow_box_new() -> Widget;
     fn gtk_flow_box_set_selection_mode(flow: Widget, mode: i32);
     fn gtk_flow_box_set_min_children_per_line(flow: Widget, count: u32);
@@ -111,27 +110,8 @@ fn label(key: L) -> &'static CStr {
     LABELS[key.index()].get_or_init(|| cstring(key.label(catalogs())))
 }
 
-// Catalog strings are plain text. Escape literal underscores and retain each
-// command's shortcut, including in scripts without a matching Latin letter.
 fn mnemonic(key: L, shortcut: char, more: bool) -> CString {
-    let text = key.label(catalogs());
-    let at = text.find(|c: char| c.eq_ignore_ascii_case(&shortcut));
-    let mut marked = String::with_capacity(text.len() + 8);
-    for (i, c) in text.char_indices() {
-        if Some(i) == at || c == '_' {
-            marked.push('_');
-        }
-        marked.push(c);
-    }
-    if more {
-        marked.push('…');
-    }
-    if at.is_none() {
-        marked.push_str(" (_");
-        marked.push(shortcut.to_ascii_uppercase());
-        marked.push(')');
-    }
-    cstring(&marked)
+    super::captions::mnemonic(key.label(catalogs()), shortcut, more)
 }
 
 pub(super) const COMPOSE_ICON: &CStr = c"mail-message-new-symbolic";
