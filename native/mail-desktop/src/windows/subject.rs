@@ -22,8 +22,9 @@ impl Menu {
         if menu == 0 { return None; }
         let [copy, headers] = self.labels;
         let flags = 0x102 | if self.rtl { 0x8008 } else { 0 }; // RETURNCMD | RIGHTBUTTON; keep native menu init
-        let selected = if AppendMenuW(menu,0,1,wide(&super::locale::mnemonic(copy,'c')).as_ptr()) != 0 {
-            AppendMenuW(menu,0,2,wide(&super::locale::mnemonic(headers,'h')).as_ptr());
+        let append = |id, text, key| AppendMenuW(menu, 0, id,
+            wide(&super::locale::mnemonic(text, key)).as_ptr()) != 0;
+        let selected = if append(1, copy, 'c') && append(2, headers, 'h') {
             TrackPopupMenuEx(menu,flags,self.point.x,self.point.y,root,ptr::null())
         } else { 0 };
         DestroyMenu(menu);
