@@ -80,8 +80,6 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
     unsafe extern "C" {
         fn gtk_widget_set_direction(widget: Widget, direction: i32);
         fn gtk_widget_get_can_focus(widget: Widget) -> i32;
-        fn gtk_icon_theme_get_default() -> Widget;
-        fn gtk_icon_theme_has_icon(theme: Widget, name: *const c_char) -> i32;
         fn atk_object_get_role(object: Widget) -> i32;
         fn atk_role_get_name(role: i32) -> *const c_char;
         fn atk_object_get_name(object: Widget) -> *const c_char;
@@ -115,6 +113,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             let item = super::new(&row, false, &dates, Default::default());
             let headline = children(gtk_bin_get_child(item))[0];
             gtk_widget_set_direction(headline, if i == 2 { 2 } else { 1 }); // RTL / LTR
+            if i != 1 { gtk_widget_set_direction(children(headline)[1], if i == 2 { 2 } else { 1 }); }
             let group = children(headline)[0];
             gtk_widget_set_direction(group, if i == 2 { 2 } else { 1 });
             gtk_widget_set_direction(children(group)[0], if i == 2 { 2 } else { 1 });
@@ -126,6 +125,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
         gtk_list_box_insert(list, super::new(&excerpt_only, false, &dates, Default::default()), -1);
         gtk_widget_show_all(root);
         let mut masks: Vec<[u32; 20]> = Vec::new();
+        let mut first_clip = None;
         for i in 0..5 {
             let row = gtk_list_box_get_row_at_index(list, i);
             let bands = children(gtk_bin_get_child(row));
@@ -143,7 +143,7 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
                 let role = atk_role_get_name(atk_object_get_role(gtk_widget_get_accessible(icon)));
                 assert!(!role.is_null());
                 assert_eq!(CStr::from_ptr(role), c"redundant object");
-                let mask = super::status::mounted_mask(icon);
+                let mask = super::status::mounted_mask::<18,20>(icon, true);
                 assert!(mask.iter().any(|&bits| bits != 0));
                 assert!(masks.iter().all(|old| old.iter().zip(mask)
                     .map(|(a, b)| (a ^ b).count_ones()).sum::<u32>() > 12),
@@ -155,13 +155,14 @@ fn mounted_inbox_summary_preserves_text_and_limits_unread_weight_to_sender() {
             }
             if attached {
                 let clip = headline[1];
-                let mut icon = ptr::null();
-                let mut size = 0;
-                gtk_image_get_icon_name(clip, &mut icon, &mut size);
-                assert!(!icon.is_null());
-                assert_eq!(CStr::from_ptr(icon), c"mail-attachment-symbolic");
-                assert_eq!(size, 3); // GTK_ICON_SIZE_LARGE_TOOLBAR
-                assert_ne!(gtk_icon_theme_has_icon(gtk_icon_theme_get_default(), icon), 0);
+                // Stock Inbox uses a short horizontal clip in the center of a
+                // 24dp square. It keeps its physical orientation in both directions.
+                let ink = super::status::mounted_mask::<24,24>(clip, false);
+                assert!(ink[..6].iter().chain(&ink[18..]).all(|&row| row == 0));
+                assert!(ink.iter().filter(|&&row| row != 0).count() >= 10);
+                assert!(ink.iter().any(|row| row.count_ones() >= 16));
+                if let Some(previous) = first_clip { assert_eq!(ink, previous); }
+                first_clip = Some(ink);
                 assert_ne!(gtk_widget_get_mapped(clip), 0);
                 assert_eq!(gtk_widget_get_can_focus(clip), 0);
                 let role = atk_role_get_name(atk_object_get_role(gtk_widget_get_accessible(clip)));

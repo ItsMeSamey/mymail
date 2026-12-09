@@ -1,5 +1,5 @@
 //! The native list owns names, focus, scrolling and selection; only its rows are painted.
-use crate::store::RowStatus;
+use crate::{row_status_icon::{self as icons, Segment}, store::RowStatus};
 use super::super::{
     api::*,
     fonts::bold_variant,
@@ -162,10 +162,10 @@ impl Painter {
                 SelectObject(dc, GetStockObject(18)); // DC_BRUSH
             }
             if let Some((role, r)) = layout.status {
-                paint_status(dc, r, role, rtl);
+                paint_icon_path(dc, r, icons::path(role), rtl);
             }
             if let Some(r) = layout.attachment {
-                paperclip(dc, r);
+                paint_path(dc, r, icons::ATTACHMENT, icons::ATTACHMENT_VIEWPORT, false);
             }
             if let Some(r) = layout.star {
                 let size = r.right - r.left;
@@ -224,55 +224,36 @@ impl Drop for Painter {
     }
 }
 
-// Same non-directional filled 24×24 contour as Android's message_list_attachment.xml.
-// Source: Google's Material Design Icons, file/attachment/materialiconsoutlined/24px.svg.
-// Coordinates are hundredths of a viewport unit to retain the original cubic tangents.
-fn paperclip(dc: isize, r: Rect) {
-    const M: u8 = 6; // PT_MOVETO
-    const L: u8 = 2; // PT_LINETO
-    const C: u8 = 4; // PT_BEZIERTO (control, control, endpoint)
-    const PATH: &[(u8, i32, i32)] = &[
-        (M, 1850, 1600), (L, 700, 1600),
-        (C, 479, 1600), (C, 300, 1421), (C, 300, 1200),
-        (C, 300, 979), (C, 479, 800), (C, 700, 800), (L, 1950, 800),
-        (C, 2088, 800), (C, 2200, 912), (C, 2200, 1050),
-        (C, 2200, 1188), (C, 2088, 1300), (C, 1950, 1300), (L, 900, 1300),
-        (C, 845, 1300), (C, 800, 1255), (C, 800, 1200),
-        (C, 800, 1145), (C, 845, 1100), (C, 900, 1100),
-        (L, 1850, 1100), (L, 1850, 950), (L, 900, 950),
-        (C, 762, 950), (C, 650, 1062), (C, 650, 1200),
-        (C, 650, 1338), (C, 762, 1450), (C, 900, 1450), (L, 1950, 1450),
-        (C, 2171, 1450), (C, 2350, 1271), (C, 2350, 1050),
-        (C, 2350, 829), (C, 2171, 650), (C, 1950, 650), (L, 700, 650),
-        (C, 396, 650), (C, 150, 896), (C, 150, 1200),
-        (C, 150, 1504), (C, 396, 1750), (C, 700, 1750), (L, 1850, 1750),
-        (L | 1, 1850, 1600), // PT_CLOSEFIGURE
-    ];
-    const TYPES: [u8; PATH.len()] = {
-        let mut types = [0; PATH.len()];
-        let mut i = 0;
-        while i < PATH.len() { types[i] = PATH[i].0; i += 1; }
-        types
-    };
-    let size = r.right - r.left;
-    let scale = |v: i32| (v * size + 1200) / 2400;
-    let points: [Point; PATH.len()] = std::array::from_fn(|i| {
-        let (_, x, y) = PATH[i];
-        Point { x: r.left + scale(x), y: r.top + scale(y) }
-    });
-    fill_path(dc, &points, &TYPES);
+// Android status/actions use sixths of a 960-unit viewport.
+pub(in crate::windows) fn paint_icon_path(dc: isize, rect: Rect, path: &[Segment], mirror: bool) {
+    paint_path(dc, rect, path, icons::VIEWPORT, mirror);
 }
 
-fn paint_status(dc: isize, rect: Rect, role: RowStatus, rtl: bool) {
-    paint_icon_path(dc, rect, crate::row_status_icon::path(role), rtl);
+const GDI_POINTS: usize = {
+    let mut points = 0;
+    let mut i = 0;
+    while i < icons::ATTACHMENT.len() {
+        points += match icons::ATTACHMENT[i] {
+            Segment::Move(..) | Segment::Line(..) => 1,
+            Segment::Cubic(..) => 3,
+            Segment::Close => 0,
+        };
+        i += 1;
+    }
+    if points > icons::MAX_PATH_POINTS { points } else { icons::MAX_PATH_POINTS }
+};
+
+fn paint_path(dc: isize, rect: Rect, path: &[Segment], viewport: i32, mirror: bool) {
+    let mut points = [Point::default(); GDI_POINTS];
+    let mut types = [0; GDI_POINTS];
+    let used = project(rect, path, viewport, mirror, &mut points, &mut types);
+    if used > 0 { fill_path(dc, &points[..used], &types[..used]); }
 }
 
-pub(in crate::windows) fn paint_icon_path(dc: isize, rect: Rect, path: &[crate::row_status_icon::Segment], mirror: bool) {
-    use crate::row_status_icon::{Segment, MAX_PATH_POINTS, VIEWPORT};
-    let mut points = [Point::default(); MAX_PATH_POINTS];
-    let mut types = [0; MAX_PATH_POINTS];
+fn project(rect: Rect, path: &[Segment], viewport: i32, mirror: bool,
+    points: &mut [Point; GDI_POINTS], types: &mut [u8; GDI_POINTS]) -> usize {
     let size = rect.right - rect.left;
-    let scale = |n| (i32::from(n) * size + VIEWPORT / 2) / VIEWPORT;
+    let scale = |n| (i32::from(n) * size + viewport / 2) / viewport;
     let mut used = 0;
     for &segment in path {
         let mut add = |kind, x, y| {
@@ -287,10 +268,13 @@ pub(in crate::windows) fn paint_icon_path(dc: isize, rect: Rect, path: &[crate::
             Segment::Move(x,y) => add(6, x,y), // PT_MOVETO
             Segment::Line(x,y) => add(2, x,y), // PT_LINETO
             Segment::Cubic(a,b,c,d,x,y) => { add(4,a,b); add(4,c,d); add(4,x,y); }
-            Segment::Close => types[used-1] |= 1, // PT_CLOSEFIGURE
+            Segment::Close => match types[..used].last_mut() {
+                Some(last) if *last == 2 || *last == 4 => *last |= 1, // PT_CLOSEFIGURE
+                _ => return 0, // no drawable open figure
+            },
         }
     }
-    if used > 0 { fill_path(dc, &points[..used], &types[..used]); }
+    used
 }
 
 fn fill_path(dc: isize, points: &[Point], types: &[u8]) {
@@ -428,6 +412,32 @@ mod tests {
         let b = boxes(row(12), 96, 20, false, 0, 160, FILLED_STAR | ATTACHMENT);
         assert!(b.star.is_none() && b.attachment.is_none() && b.date.is_none() && b.subject.right > b.subject.left);
         assert_eq!(b.subject.top + b.subject.bottom, 80);
+    }
+
+    #[test]
+    fn extracted_attachment_preserves_every_gdi_point_and_close_flag() {
+        // Golden streams from the original PolyDraw table at constrained sizes
+        // and 24dp at 96, 120, 144, 192 and 288 DPI. No second path is stored.
+        let mut points = [Point::default(); GDI_POINTS];
+        let mut types = [0u8; GDI_POINTS];
+        for (side, golden) in [
+            (12,0x39c620b02622a7ac), (20,0xad52c9d0ccff63aa), (24,0x80995a3f244497cd),
+            (30,0x65ce9eed3b424da1), (36,0x7e2469d73d969934), (48,0xec614f09f2c6480f),
+            (72,0xc68ff53bd4368131),
+        ] {
+            let area = Rect { left: 5, top: 10, right: 5+side, bottom: 10+side };
+            let n = project(area, icons::ATTACHMENT, icons::ATTACHMENT_VIEWPORT, false, &mut points, &mut types);
+            assert_eq!(n,47);
+            assert_eq!((types[0],types[n-1]),(6,3));
+            let mut signature = 0xcbf29ce484222325u64;
+            for (p,&kind) in points[..n].iter().zip(&types[..n]) {
+                for word in [u64::from(kind),p.x as u64,p.y as u64] {
+                    signature = (signature ^ word).wrapping_mul(0x100000001b3);
+                }
+            }
+            assert_eq!(signature,golden,"{side}px");
+        }
+        assert_eq!(project(row(24), &[Segment::Close], icons::VIEWPORT, false, &mut points, &mut types),0);
     }
 
     #[test]

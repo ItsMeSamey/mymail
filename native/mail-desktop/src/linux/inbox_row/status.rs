@@ -1,6 +1,6 @@
-//! The Android row's decorative reply/forward mark, in its logical leading slot.
+//! Decorative app vectors, tinted with the current native foreground.
 use crate::linux::gtk::*;
-use crate::row_status_icon::{path, Segment, COMPOSE, VIEWPORT};
+use crate::row_status_icon::{path, Segment, ATTACHMENT, ATTACHMENT_VIEWPORT, COMPOSE, VIEWPORT};
 use crate::store::RowStatus;
 
 unsafe extern "C" {
@@ -28,20 +28,24 @@ unsafe extern "C" {
 
 unsafe extern "C" fn draw(icon: Widget, cr: Widget, data: Widget) -> i32 {
     // Signal data is the projected scalar, not an address or a borrow of the mail row.
-    paint(icon, cr, path(RowStatus::from_plan(data as usize as u32)), true)
+    paint(icon, cr, path(RowStatus::from_plan(data as usize as u32)), VIEWPORT, true)
 }
 
 unsafe extern "C" fn draw_compose(icon: Widget, cr: Widget, _: Widget) -> i32 {
-    paint(icon, cr, COMPOSE, false)
+    paint(icon, cr, COMPOSE, VIEWPORT, false)
 }
 
-unsafe fn paint(icon: Widget, cr: Widget, shape: &[Segment], auto_mirrored: bool) -> i32 {
+unsafe extern "C" fn draw_attachment(icon: Widget, cr: Widget, _: Widget) -> i32 {
+    paint(icon, cr, ATTACHMENT, ATTACHMENT_VIEWPORT, false)
+}
+
+unsafe fn paint(icon: Widget, cr: Widget, shape: &[Segment], viewport: i32, auto_mirrored: bool) -> i32 {
     let w = f64::from(gtk_widget_get_allocated_width(icon));
     let h = f64::from(gtk_widget_get_allocated_height(icon));
     let s = w.min(h);
     if s <= 0.0 { return 0; }
     let rtl = auto_mirrored && gtk_widget_get_direction(icon) == 2;
-    let scale = s / f64::from(VIEWPORT);
+    let scale = s / f64::from(viewport);
     let mut ink = [0.0; 4];
     gtk_style_context_get_color(gtk_widget_get_style_context(icon), gtk_widget_get_state_flags(icon), &mut ink);
     cairo_save(cr);
@@ -71,7 +75,7 @@ unsafe fn icon(width: i32, height: i32, draw: *const (), data: Widget) -> Widget
 }
 
 unsafe extern "C" fn draw_reader_arrow(icon: Widget, cr: Widget, shape: Widget) -> i32 {
-    paint(icon, cr, *shape.cast::<&[Segment]>(), true)
+    paint(icon, cr, *shape.cast::<&[Segment]>(), VIEWPORT, true)
 }
 
 /// A reader action uses its own app vector with the original mirror behavior.
@@ -81,6 +85,10 @@ pub(in crate::linux) unsafe fn reader_arrow(shape: &'static &'static [Segment]) 
 
 pub(in crate::linux) unsafe fn compose_icon() -> Widget {
     icon(24, 24, draw_compose as *const (), std::ptr::null_mut())
+}
+
+pub(super) unsafe fn attachment_icon() -> Widget {
+    icon(24, 24, draw_attachment as *const (), std::ptr::null_mut())
 }
 
 pub(super) unsafe fn pack_title(headline: Widget, title: Widget, plan: u32) {
@@ -96,9 +104,9 @@ pub(super) unsafe fn pack_title(headline: Widget, title: Widget, plan: u32) {
     gtk_box_pack_start(leading, title, 1, 1, 0);
 }
 
-/// Read back the mounted drawing area's actual alpha mask (in logical order).
+/// Read pixels from the mounted drawing area, optionally normalizing mirrored arrows.
 #[cfg(test)]
-pub(super) unsafe fn mounted_mask(icon: Widget) -> [u32; 20] {
+pub(super) unsafe fn mounted_mask<const W: usize, const H: usize>(icon: Widget, auto_mirrored: bool) -> [u32; H] {
     unsafe extern "C" {
         fn cairo_image_surface_create(format: i32, width: i32, height: i32) -> Widget;
         fn cairo_create(surface: Widget) -> Widget;
@@ -109,18 +117,19 @@ pub(super) unsafe fn mounted_mask(icon: Widget) -> [u32; 20] {
         fn cairo_image_surface_get_stride(surface: Widget) -> i32;
         fn cairo_surface_destroy(surface: Widget);
     }
-    assert_eq!((gtk_widget_get_allocated_width(icon), gtk_widget_get_allocated_height(icon)), (18, 20));
-    let surface = cairo_image_surface_create(2, 18, 20); // CAIRO_FORMAT_A8
+    assert_eq!((gtk_widget_get_allocated_width(icon), gtk_widget_get_allocated_height(icon)), (W as i32, H as i32));
+    assert!(W <= u32::BITS as usize);
+    let surface = cairo_image_surface_create(2, W as i32, H as i32); // CAIRO_FORMAT_A8
     let cr = cairo_create(surface);
     gtk_widget_draw(icon, cr);
     cairo_destroy(cr);
     cairo_surface_flush(surface);
     let data = cairo_image_surface_get_data(surface);
     let stride = cairo_image_surface_get_stride(surface) as usize;
-    assert!(!data.is_null() && stride >= 18);
-    let rtl = gtk_widget_get_direction(icon) == 2;
-    let mask = std::array::from_fn(|y| (0..18).fold(0, |row, x|
-        row | (u32::from(*data.add(y * stride + x) >= 128) << if rtl { 17 - x } else { x })));
+    assert!(!data.is_null() && stride >= W);
+    let rtl = auto_mirrored && gtk_widget_get_direction(icon) == 2;
+    let mask = std::array::from_fn(|y| (0..W).fold(0, |row, x|
+        row | (u32::from(*data.add(y * stride + x) >= 128) << if rtl { W - 1 - x } else { x })));
     cairo_surface_destroy(surface);
     mask
 }

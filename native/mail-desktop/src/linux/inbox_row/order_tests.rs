@@ -478,19 +478,15 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
 }
 
 // This fixture has no answer/forward status, so the title is a direct
-// child of the headline. Inspect the actually mounted GtkImage there.
+// child of the headline and the clip is its only drawing area.
 unsafe fn mounted_clips(row: Widget) -> usize {
     unsafe extern "C" {
         fn gtk_widget_get_parent(widget: Widget) -> Widget;
-        fn gtk_image_get_type() -> usize;
+        fn gtk_drawing_area_get_type() -> usize;
         fn g_type_check_instance_is_a(widget: Widget, ty: usize) -> i32;
-        fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
     }
     unsafe extern "C" fn inspect(child: Widget, out: Widget) {
-        if g_type_check_instance_is_a(child, gtk_image_get_type()) == 0 { return; }
-        let mut icon = ptr::null();
-        gtk_image_get_icon_name(child, &mut icon, ptr::null_mut());
-        if !icon.is_null() && CStr::from_ptr(icon) == c"mail-attachment-symbolic" && gtk_widget_get_mapped(child) != 0 {
+        if g_type_check_instance_is_a(child, gtk_drawing_area_get_type()) != 0 && gtk_widget_get_mapped(child) != 0 {
             *out.cast::<usize>() += 1;
         }
     }

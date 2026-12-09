@@ -11,6 +11,38 @@ pub(crate) enum Segment {
     Close,
 }
 
+pub(crate) const ATTACHMENT_VIEWPORT: i32 = 2400;
+
+/// Non-directional 24×24 contour from Android's message_list_attachment.xml.
+/// Source: Google's Material Design Icons, file/attachment/materialiconsoutlined/24px.svg.
+/// Absolute coordinates are hundredths of a viewport unit, including cubic tangents.
+pub(crate) const ATTACHMENT: &[Segment] = &[
+    Segment::Move(1850, 1600),
+    Segment::Line(700, 1600),
+    Segment::Cubic(479, 1600, 300, 1421, 300, 1200),
+    Segment::Cubic(300, 979, 479, 800, 700, 800),
+    Segment::Line(1950, 800),
+    Segment::Cubic(2088, 800, 2200, 912, 2200, 1050),
+    Segment::Cubic(2200, 1188, 2088, 1300, 1950, 1300),
+    Segment::Line(900, 1300),
+    Segment::Cubic(845, 1300, 800, 1255, 800, 1200),
+    Segment::Cubic(800, 1145, 845, 1100, 900, 1100),
+    Segment::Line(1850, 1100),
+    Segment::Line(1850, 950),
+    Segment::Line(900, 950),
+    Segment::Cubic(762, 950, 650, 1062, 650, 1200),
+    Segment::Cubic(650, 1338, 762, 1450, 900, 1450),
+    Segment::Line(1950, 1450),
+    Segment::Cubic(2171, 1450, 2350, 1271, 2350, 1050),
+    Segment::Cubic(2350, 829, 2171, 650, 1950, 650),
+    Segment::Line(700, 650),
+    Segment::Cubic(396, 650, 150, 896, 150, 1200),
+    Segment::Cubic(150, 1504, 396, 1750, 700, 1750),
+    Segment::Line(1850, 1750),
+    Segment::Line(1850, 1600),
+    Segment::Close,
+];
+
 include!(concat!(env!("OUT_DIR"), "/row_status_icons.rs"));
 
 /// Home's edit pencil uses the button's foreground, in the same orientation in LTR and RTL.

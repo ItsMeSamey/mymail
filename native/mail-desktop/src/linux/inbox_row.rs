@@ -216,10 +216,7 @@ pub(super) unsafe fn new(row: &MessageRow, selected: bool, dates: &Dates, appear
             bold_prefix(title_widget, u32::MAX);
         }
         if presented.plan & sdk::ATTACHMENT != 0 {
-            let clip = gtk_image_new_from_icon_name(c"mail-attachment-symbolic".as_ptr(), 3); // GTK_ICON_SIZE_LARGE_TOOLBAR (24px)
-            // Like Android's decorative paperclip, this isn't an action or a separate announcement.
-            accessible_role(clip, c"redundant object");
-            gtk_box_pack_start(headline, clip, 0, 0, 0);
+            gtk_box_pack_start(headline, status::attachment_icon(), 0, 0, 0);
         }
         if let Some(ms) = meta.timestamp_ms {
             pack_date(item, headline, ms, unread, dates, appearance.date_format);
