@@ -1,4 +1,4 @@
-//! Publish only the admitted sender text, as standard Unicode clipboard data.
+//! Publish only admitted user-requested text, as standard Unicode clipboard data.
 use crate::windows::api::Hwnd;
 use std::io;
 

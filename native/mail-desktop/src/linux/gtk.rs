@@ -71,6 +71,9 @@ unsafe extern "C" {
     pub fn gtk_list_box_select_row(list: Widget, row: Widget);
     pub fn gtk_image_new_from_icon_name(name: *const c_char, size: c_int) -> Widget;
     pub fn gtk_label_new(text: *const c_char) -> Widget;
+    pub fn gtk_label_get_selection_bounds(label: Widget, start: *mut i32, end: *mut i32) -> i32;
+    fn gtk_widget_get_clipboard(widget: Widget, selection: Widget) -> Widget;
+    fn gtk_clipboard_set_text(clipboard: Widget, text: *const c_char, len: i32);
     pub fn gtk_label_get_text(label: Widget) -> *const c_char;
     pub fn gtk_label_select_region(label: Widget, start: c_int, end: c_int);
     pub fn gtk_label_set_text(label: Widget, text: *const c_char);
@@ -118,6 +121,7 @@ unsafe extern "C" {
 
 #[link(name = "libgdk-3.so.0", kind = "dylib", modifiers = "+verbatim")]
 unsafe extern "C" {
+    fn gdk_atom_intern_static_string(name: *const c_char) -> Widget;
     pub fn gdk_set_program_class(class: *const c_char);
     pub fn gdk_event_get_event_type(event: Widget) -> c_int;
     pub fn gdk_event_get_window(event: Widget) -> Widget;
@@ -266,6 +270,16 @@ pub(super) unsafe fn announce(widget: Widget, text: &CStr) {
     if !ax.is_null() && has_announcement() {
         g_signal_emit_by_name(ax, c"announcement".as_ptr(), text.as_ptr());
     }
+}
+
+// Application copy actions target this display's CLIPBOARD, never PRIMARY.
+pub(super) unsafe fn copy_text(widget: Widget, text: &str) -> bool {
+    if text.is_empty() || text.contains('\0') { return false; }
+    let Ok(len) = i32::try_from(text.len()) else { return false; };
+    let clipboard = gtk_widget_get_clipboard(widget, gdk_atom_intern_static_string(c"CLIPBOARD".as_ptr()));
+    if clipboard.is_null() { return false; }
+    gtk_clipboard_set_text(clipboard, text.as_ptr().cast(), len);
+    true
 }
 
 pub(super) fn cstring(text: &str) -> CString {

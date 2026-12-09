@@ -97,6 +97,7 @@ pub(super) enum Modal {
     Storage(std::path::PathBuf),
     Participants(participants::Details),
     SenderMenu(participants::SenderMenu),
+    SubjectMenu(super::subject::Menu),
     Compose(std::path::PathBuf, Option<crate::draft::DraftSession>),
     Drafts(std::path::PathBuf),
 }
@@ -494,7 +495,8 @@ impl View {
         let open_mailbox = control(root, "BUTTON", OPEN_MAILBOX, CHOOSE, WS_TABSTOP | BS_MULTILINE)?;
         let open_account = control(root, "BUTTON", &super::locale::mnemonic(crate::catalog::OPEN_ACCOUNT_FILE, 'e'),
             OPEN_ACCOUNT, WS_TABSTOP | BS_MULTILINE)?;
-        let subject = control(root, "STATIC", "", SUBJECT, 0x80 | 0x4000 | 0x200)?;
+        let subject = control(root, "STATIC", "", SUBJECT, WS_TABSTOP | 0x100 | 0x80 | 0x4000 | 0x200)?; // SS_NOTIFY
+        super::subject::bind_focus_cue(subject);
         let sender = participants::activation::create(root, SENDER)?;
         // SS_NOTIFY makes this read-only line hit-testable for the sender's
         // context menu without adding a button or another tab stop.
@@ -1695,6 +1697,23 @@ impl View {
     pub(super) fn header_key(&self) -> Option<crate::reader_load::ReadRequest> {
         self.app.reader_header_key()
     }
+    unsafe fn subject_host(&self,h:Hwnd)->bool {
+        self.show_title && h == (if self.show_sender { self.subject } else { self.sender })
+            && offered(h) && GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED == 0
+    }
+    pub(super) unsafe fn subject_offer(&self,h:Hwnd)->Option<super::subject::Offer> {
+        if !self.subject_host(h) || GetActiveWindow()!=self.root { return None; }
+        let visit=self.app.drawn_reader_visit()?;
+        if self.painted_header!=Some(Some(visit.key)) { return None; }
+        let row=self.app.messages.iter().find(|r|r.0==visit.key.id)?;
+        let text=row.display_subject(self.labels.no_subject).into_owned();
+        super::subject::caption_matches(h,&text).then_some(super::subject::Offer {visit,host:h,text})
+    }
+    pub(super) unsafe fn subject_text(&self,offer:&super::subject::Offer)->Option<String> {
+        if !self.subject_host(offer.host) || self.painted_header!=Some(Some(offer.visit.key)) { return None; }
+        let text=self.app.reader_subject_for_copy(&offer.visit,self.labels.no_subject)?;
+        (text==offer.text && super::subject::caption_matches(offer.host,&text)).then_some(text)
+    }
     unsafe fn sender_card_key(&self) -> Option<crate::reader_load::ReadRequest> {
         const DISABLED: u32 = 0x0800_0000;
         let key = self.header_key()?;
@@ -2110,6 +2129,11 @@ impl View {
             return None;
         }
         match m {
+            0x007b if self.subject_host(w as Hwnd) => {
+                let offer=self.subject_offer(w as Hwnd)?;
+                let point=participants::context_point(offer.host,l,self.rtl)?;
+                self.modal=Some(Modal::SubjectMenu(super::subject::Menu { offer,point,label:self.labels.copy_action,rtl:self.rtl }));
+            }
             0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
                 let key = self.sender_card_key()?;
                 self.modal = participants::SenderMenu::new(key, self.app.sender_offer(key)?,
@@ -2200,6 +2224,7 @@ impl View {
                         }
                     }
                 }
+                (SUBJECT, 0, h) if h == self.subject && self.subject_host(h) => { SetFocus(h); }
                 (SENDER, 0, h) if h == self.sender => {
                     if let Some(key) = self.header_key() {
                         self.modal =

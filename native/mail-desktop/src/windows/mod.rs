@@ -15,6 +15,7 @@ mod rows;
 mod service;
 mod source;
 mod splitters;
+mod subject;
 mod storage;
 mod surface;
 use smallthingz_native_ui::desktop_appearance::windows as theme;
@@ -194,7 +195,7 @@ pub fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Result<(), 
                         if TranslateAcceleratorW(window, shortcuts, &msg) != 0 {
                             continue;
                         }
-                        if dispatch_back(&slot, window, &msg) || dispatch_feed_key(&slot, &msg) || dispatch_reader_key(&slot, &msg) {
+                        if subject::dispatch_key(&slot, window, &msg) || dispatch_back(&slot, window, &msg) || dispatch_feed_key(&slot, &msg) || dispatch_reader_key(&slot, &msg) {
                             continue;
                         }
                         if IsDialogMessageW(window, &mut msg) == 0 {
@@ -408,6 +409,11 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
                     result
                 }
                 Some(Modal::Participants(_)) => None,
+                Some(Modal::SubjectMenu(menu)) => {
+                    if menu.chosen(w) {
+                        subject::publish(slot,w,&menu.offer,|h,s|participants::clipboard::publish(h,s)).err().map(|e|e.to_string())
+                    } else { None }
+                }
                 Some(Modal::SenderMenu(menu)) => {
                     let Some(action) = menu.chosen(w) else { return 0 };
                     if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {

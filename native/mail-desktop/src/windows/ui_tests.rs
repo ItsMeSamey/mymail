@@ -4943,3 +4943,101 @@ fn native_split_handles_receive_the_top_level_system_color_change() {
         assert_eq!(handles,[window.item(FOLDER_DIVIDER),window.item(FEED_DIVIDER)]);
     }
 }
+
+#[test]
+fn copy_displayed_reader_heading_uses_the_offered_visit_and_not_the_body_or_sender() {
+    #[link(name="user32")]
+    unsafe extern "system" { fn GetNextDlgTabItem(parent:Hwnd,child:Hwnd,previous:i32)->Hwnd; }
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list;
+        UPDATE messages SET subject='R&D Ω',sender_list='desk@example.invalid;'||char(1)||'Desk' WHERE id=10;
+        INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data,seq)
+          VALUES(21,21,-1,'text/plain','8bit','utf-8',1,CAST('Second body.' AS BLOB),0),
+                (22,22,-1,'text/plain','8bit','utf-8',1,CAST('Third body.' AS BLOB),0),
+                (23,23,-1,'text/plain','8bit','utf-8',1,CAST('Another desk.' AS BLOB),0);
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+          VALUES(12,1,'R&D Ω',0,0,1699999998,21),(13,1,'',0,0,1699999997,22),
+                (14,1,'R&D Ω',0,0,1699999999,23);
+        UPDATE messages SET sender_list='other@example.invalid;'||char(1)||'Another desk' WHERE id=14");
+    unsafe {
+        let window=Window::new(App::open(&f.path()));
+        window.show_offscreen();
+        let (root,slot)=(window.hwnd,&*window.slot);
+        let width=(2200*GetDpiForWindow(root).max(96)/96) as i32;
+        assert_ne!(SetWindowPos(root,0,-30_000,-30_000,width,640,SWP_NOZORDER|SWP_NOACTIVATE),0);
+        let feed=window.item(FEED);
+        let title=window.item(SUBJECT);
+        let sender=window.item(SENDER);
+        let body=window.item(READER);
+        let open=|i,text| {
+            SendMessageW(feed,LB_SETCURSEL,i,0); SendMessageW(feed,WM_KEYDOWN,13,1);
+            window.consume_open(); window.await_body(text);
+        };
+        let writes=RefCell::new(Vec::new());
+        let sink=|owner,s:&str| { assert_eq!(owner,root); writes.borrow_mut().push(s.to_owned()); Ok(()) };
+        let key=|h,ctrl,lp|super::subject::key(slot,root,
+            &Msg { hwnd:h,message:WM_KEYDOWN,w_param:0x43,l_param:lp,..Msg::default() },ctrl,sink);
+        let menu=|h,l| {
+            let mut v=slot.view.borrow_mut();
+            let v=v.as_mut().unwrap();
+            v.message(0x7b,h as usize,l,slot.palette.get());
+            let Some(super::Modal::SubjectMenu(menu))=v.take_modal() else {panic!("no subject context menu")};
+            menu
+        };
+        open(0,"Fixture body.");
+        let labels=super::locale::Catalogs::resolve(&["fr"]);
+        let fallback=labels.no_subject;
+        slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+        assert_eq!(GetWindowLongPtrW(title,-16) as u32 & 0x10100,0x10100); // TABSTOP + SS_NOTIFY
+        let prior=GetNextDlgTabItem(root,title,1);
+        assert_ne!(prior,title);
+        assert_eq!(GetNextDlgTabItem(root,prior,0),title); // actual dialog tab sequence
+        SetFocus(title);
+        let old_ime=ImmAssociateContext(title,0);
+        assert!(key(title,false,0).is_none());
+        key(title,true,0).unwrap().unwrap();
+        key(title,true,1<<30).unwrap().unwrap(); // no repeat copy
+        ImmAssociateContext(title,old_ime);
+        let offered=menu(title,-1); // Shift+F10/Apps-key anchor
+        OBSERVE_SENDER_MENU.set(Some((root,None)));
+        assert!(!offered.chosen(root)); // Escape: no clipboard side effect
+        OBSERVE_SENDER_MENU.set(Some((root,Some(0))));
+        assert!(offered.chosen(root));
+        assert_eq!(SENDER_ITEMS.take(),vec![super::locale::mnemonic(crate::catalog::StockLabel::CopyAction.label(&["fr"]),'c')]);
+        super::subject::publish(slot,root,&offered.offer,sink).unwrap();
+        assert_eq!(GetFocus(),title);
+        SetFocus(body);
+        assert!(key(body,true,0).is_none()); // RichEdit's own selected-text copy remains native
+        SetFocus(sender);
+        assert!(key(sender,true,0).is_none()); // contact, not heading
+        assert_eq!(writes.borrow().as_slice(),["R&D Ω","R&D Ω"]);
+        open(1,"Another desk.");
+        assert_eq!(window.item(SUBJECT),title);
+        assert_eq!(window.text(SUBJECT),"R&D Ω"); // same actionable HWND AND caption, different visit
+        super::subject::publish(slot,root,&offered.offer,sink).unwrap();
+        assert_eq!(writes.borrow().len(),2);
+        open(2,"Second body.");
+        assert!(!window.visible(SUBJECT) && window.visible(SENDER));
+        assert_eq!(window.text(SENDER),"R&D Ω"); // same title, different actual reader/host
+        super::subject::publish(slot,root,&offered.offer,sink).unwrap();
+        assert_eq!(writes.borrow().len(),2);
+        let mut r=Rect::default();
+        assert_ne!(GetWindowRect(sender,&mut r),0);
+        let xy=(u32::from(r.top as u16)<<16)|u32::from(r.left as u16);
+        let offered=menu(sender,xy as isize); // pointer on the displayed fallback title
+        super::subject::publish(slot,root,&offered.offer,sink).unwrap();
+        let mut view=slot.view.borrow_mut();
+        let v=view.as_mut().unwrap();
+        v.message(WM_COMMAND,SENDER as usize,sender,slot.palette.get());
+        assert!(matches!(v.take_modal(),Some(super::Modal::Participants(_)))); // normal click still Details
+        drop(view);
+        open(3,"Third body.");
+        assert_eq!(window.text(SENDER),fallback); // real localized no-subject title
+        SetFocus(sender);
+        let old_ime=ImmAssociateContext(sender,0);
+        key(sender,true,0).unwrap().unwrap();
+        ImmAssociateContext(sender,old_ime);
+        assert_eq!(writes.borrow().as_slice(),["R&D Ω","R&D Ω","R&D Ω",fallback]);
+    }
+}

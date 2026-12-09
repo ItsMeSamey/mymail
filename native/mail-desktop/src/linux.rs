@@ -12,6 +12,7 @@ mod inbox_row;
 mod inline_cids;
 mod pane_prefs;
 mod reader_back;
+mod reader_subject;
 mod reader_details;
 mod reply_button;
 mod quote_date;

@@ -61,6 +61,8 @@ Maildir format 13 stores the Forward header fields with the imported body, so op
 
 To start an unrelated draft for the displayed sender, open the sender card on Linux, or right-click the sender on Windows (keyboard: focus it and press Shift+F10). Choose **Compose message to**. Only the selected From address is copied into To; the subject, body and threading fields start empty. Reply remains a separate action and can use a different Reply-To address. The same menu can copy the sender’s email address, or the name and address together when a display name is present. If the sender is only a display label, these actions are not offered.
 
+To copy the displayed subject, focus it and press **Ctrl+C**, or choose **Copy** from its context menu. On Linux, if part of the subject is selected, Copy uses just that selection. On Windows, Copy also works when the subject appears on the Details button.
+
 ## Linux application menu
 
 From this directory build the standalone installer with the same Rust toolchain (no Cargo dependencies):

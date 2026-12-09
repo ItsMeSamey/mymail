@@ -13,9 +13,6 @@ unsafe extern "C" {
     fn g_object_ref_sink(object: Widget) -> Widget;
     fn g_object_unref(object: Widget);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
-    fn gtk_widget_get_clipboard(widget: Widget, selection: Widget) -> Widget;
-    fn gdk_atom_intern_static_string(name: *const c_char) -> Widget;
-    fn gtk_clipboard_set_text(clipboard: Widget, text: *const c_char, len: i32);
     fn gtk_menu_button_new() -> Widget;
     fn gtk_menu_button_set_popup(button: Widget, menu: Widget);
     fn gtk_widget_get_visible(widget: Widget) -> i32;
@@ -257,14 +254,7 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
     let action = w.app.try_borrow().ok().and_then(|app| menu.activation(&app, item));
     match action {
         Some(Activation::Compose(draft)) => { drafts::open_editor(&w.drafts, Some(draft)); }
-        Some(Activation::Copy(text)) => {
-            // Use only this display's explicit CLIPBOARD, never its primary
-            // selection. GTK copies the UTF-8 bytes before returning.
-            if text.is_empty() || text.contains('\0') { return; }
-            let Ok(len) = i32::try_from(text.len()) else { return };
-            let clipboard = gtk_widget_get_clipboard(menu.button, gdk_atom_intern_static_string(c"CLIPBOARD".as_ptr()));
-            if !clipboard.is_null() { gtk_clipboard_set_text(clipboard, text.as_ptr().cast(), len); }
-        }
+        Some(Activation::Copy(text)) => { copy_text(menu.button, &text); }
         None => {}
     }
 }

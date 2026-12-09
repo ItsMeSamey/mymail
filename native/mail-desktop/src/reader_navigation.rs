@@ -65,7 +65,18 @@ impl App {
 
     pub(crate) fn drawn_reply_visit(&self) -> Option<ReaderVisit> {
         self.drawn_reply()?;
+        self.drawn_reader_visit()
+    }
+
+    /// Two open files may have identical account-local row keys.
+    pub(crate) fn drawn_reader_visit(&self) -> Option<ReaderVisit> {
         Some(ReaderVisit { key: self.reader_header_key()?, file: self.source_file.clone()? })
+    }
+
+    pub(crate) fn reader_subject_for_copy(&self, visit: &ReaderVisit, no_subject: &str) -> Option<String> {
+        if self.reader_header_key()? != visit.key || !std::sync::Arc::ptr_eq(self.source_file.as_ref()?, &visit.file)
+            || !self.reader_page_current() { return None; }
+        Some(self.messages.iter().find(|r| r.0 == visit.key.id)?.display_subject(no_subject).into_owned())
     }
 
     pub(crate) fn open_reader_row(&self) -> Option<usize> {
@@ -173,6 +184,35 @@ mod tests {
         let reopened = a.drawn_reply_visit().unwrap();
         assert!(std::sync::Arc::ptr_eq(&first.file, &reopened.file));
         assert_ne!(first, reopened);
+    }
+
+    #[test]
+    fn subject_copy_uses_displayed_heading_and_retires_across_back_profile_and_page_edits() {
+        let fixture = Fixture::new();
+        fixture.populate();
+        fixture.exec(c"UPDATE messages SET subject='Über'||char(13,10)||'port' WHERE id=10");
+        let mut app = App::open(&fixture.path());
+        assert!(app.drawn_reader_visit().is_none());
+        app.select_message(10);
+        let offered = app.drawn_reader_visit().unwrap();
+        assert_eq!(app.reader_subject_for_copy(&offered, "No subject").as_deref(), Some("Über port"));
+
+        let other = Fixture::new();
+        other.populate();
+        other.exec(c"UPDATE messages SET subject='' WHERE id=10");
+        let mut second = App::open(&other.path());
+        second.select_message(10);
+        let own = second.drawn_reader_visit().unwrap();
+        assert_eq!(offered.key, own.key);
+        assert!(second.reader_subject_for_copy(&offered, "Kein Betreff").is_none());
+        assert_eq!(second.reader_subject_for_copy(&own, "Kein Betreff").as_deref(), Some("Kein Betreff"));
+
+        app.dismiss_reader();
+        app.select_message(10);
+        assert!(app.reader_subject_for_copy(&offered, "No subject").is_none());
+        let reopened = app.drawn_reader_visit().unwrap();
+        fixture.exec(c"UPDATE messages SET subject='Changed' WHERE id=10");
+        assert!(app.reader_subject_for_copy(&reopened, "No subject").is_none());
     }
 
     #[test]

@@ -29,17 +29,21 @@ pub(super) struct SenderMenu {
 
 pub(super) enum SenderAction { Compose, Copy(SenderCopy) }
 
+pub(super) unsafe fn context_point(host:Hwnd,coords:isize,rtl:bool) -> Option<Point> {
+    // WM_CONTEXTMENU unifies secondary click, Shift+F10 and the Apps key.
+    Some(if coords as u32 == u32::MAX {
+        let mut r = Rect::default();
+        if GetFocus() != host || GetWindowRect(host, &mut r) == 0 { return None; }
+        Point { x: if rtl { r.right } else { r.left }, y: r.bottom }
+    } else {
+        Point { x: i32::from(coords as i16), y: i32::from((coords >> 16) as i16) }
+    })
+}
+
 impl SenderMenu {
     pub(super) unsafe fn new(key: ReadRequest, offered: SenderOffer<'_>, captions: [&'static str; 3],
         button: Hwnd, coords: isize, rtl: bool) -> Option<Self> {
-        // WM_CONTEXTMENU unifies secondary click, Shift+F10 and the Apps key.
-        let point = if coords as u32 == u32::MAX {
-            let mut r = Rect::default();
-            if GetFocus() != button || GetWindowRect(button, &mut r) == 0 { return None; }
-            Point { x: if rtl { r.right } else { r.left }, y: r.bottom }
-        } else {
-            Point { x: i32::from(coords as i16), y: i32::from((coords >> 16) as i16) }
-        };
+        let point = context_point(button, coords, rtl)?;
         Some(Self { key, offered: offered.address.to_owned(), name: offered.name.map(str::to_owned), point, captions, rtl })
     }
 

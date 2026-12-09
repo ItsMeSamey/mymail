@@ -9,7 +9,6 @@ unsafe extern "C" {
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_buffer_get_has_selection(buffer: Widget) -> i32;
     fn gtk_text_view_get_cursor_visible(view: Widget) -> i32;
-    fn gtk_label_get_selection_bounds(label: Widget, start: *mut i32, end: *mut i32) -> i32;
     fn gtk_accelerator_get_default_mod_mask() -> u32;
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
     fn gdk_keyval_to_unicode(keyval: u32) -> u32;
@@ -19,6 +18,8 @@ unsafe extern "C" {
 
 pub(super) unsafe fn connect(root: Widget, data: Widget) {
     let window = &*data.cast::<Window>();
+    super::gtk::connect(window.title, c"key-press-event", subject_key as *const (), data);
+    super::gtk::connect(window.title, c"populate-popup", super::reader_subject::populate as *const (), data);
     for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
@@ -29,6 +30,16 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
         std::mem::transmute::<*const (), unsafe extern "C" fn()>(key_pressed as *const ()),
         data, None, 1, // G_CONNECT_AFTER the GtkWindow class handler and its key propagation.
     );
+}
+
+unsafe extern "C" fn subject_key(label: Widget, event: Widget, data: Widget) -> i32 {
+    let (mut key, mut mods) = (0, 0);
+    if gdk_event_get_keyval(event, &mut key) == 0 || !matches!(key, 0x63 | 0x43) // c or Caps Lock C
+        || gdk_event_get_state(event, &mut mods) == 0
+        || mods & (gtk_accelerator_get_default_mod_mask() | 0x1f00) != 4 // GDK_CONTROL_MASK only
+        || !gtk_grab_get_current().is_null() || gtk_widget_has_focus(label) == 0 { return 0; }
+    let w = &*data.cast::<Window>();
+    i32::from(super::reader_subject::keyboard_text(w, label).is_some_and(|s| copy_text(label, &s)))
 }
 
 unsafe fn plain_key(event: Widget) -> Option<u32> {
