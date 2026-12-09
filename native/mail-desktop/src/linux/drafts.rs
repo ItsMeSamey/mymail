@@ -42,6 +42,7 @@ unsafe extern "C" {
     fn gtk_expander_set_expanded(expander: Widget, expanded: i32);
     fn gtk_container_check_resize(container: Widget);
     fn gtk_entry_new() -> Widget;
+    fn gtk_entry_grab_focus_without_selecting(entry: Widget);
     fn gtk_entry_get_max_length(entry: Widget) -> i32;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
@@ -722,9 +723,32 @@ impl Editor {
         self.controls();
     }
 
+    // A committed edit can arrive after List or Resume took its snapshot. Never
+    // load a saved key on top of those native fields. Leave the edit mask for
+    // the ordinary checkpoint/save path, without rebuilding the editor.
+    unsafe fn keep_late_edit(&self) {
+        let edits = self.edits.get();
+        let focused = gtk_window_get_focus(self.window);
+        self.page(Page::Edit);
+        self.note(label(L::UnsavedChanges));
+        if self.closing.get() || (self.inputs.contains(&focused) && gtk_window_get_focus(self.window) == focused) {
+            return;
+        }
+        gtk_container_check_resize(self.window);
+        if !self.alive.load(Ordering::Acquire) { return; }
+        let target = self.inputs.iter().copied().enumerate().find(|(i, w)|
+            edits & (1u8 << *i) != 0 && gtk_widget_get_mapped(*w) != 0 && gtk_widget_is_sensitive(*w) != 0
+        ).map_or(self.inputs[4], |(_, w)| w);
+        if window_accepts_input(self.window, Some(target)) {
+            if target == self.inputs[4] { gtk_widget_grab_focus(target); }
+            else { gtk_entry_grab_focus_without_selecting(target); }
+        }
+    }
+
     unsafe fn cancel_chooser(&self) {
         // Resume already in flight belongs to the worker; do not abandon its result.
         if self.screen.get() != Page::Choose || self.session.borrow().is_none() { return; }
+        if self.edits.get() != 0 { self.keep_late_edit(); return; }
         self.page(Page::Edit);
         self.focus_shown(self.browse);
     }
@@ -820,6 +844,10 @@ impl Editor {
     }
 
     unsafe fn request(&self, op: Op) {
+        if matches!(op, Op::Resume(_)) && self.edits.get() != 0 {
+            self.keep_late_edit();
+            return;
+        }
         self.cancel_idle();
         let Some(mut session) = self.session.borrow_mut().take() else {
             return;
@@ -916,7 +944,10 @@ impl Editor {
             && self.closing.get()
             && self.screen.get() == Page::Edit
             && matches!(op, Op::Save | Op::Copy | Op::Auto);
+        let edited_while_choosing = matches!(op, Op::List | Op::Resume(_)) && self.edits.get() != 0;
+        if edited_while_choosing { self.keep_late_edit(); }
         match result {
+            Ok(_) if edited_while_choosing => self.failed.set(None),
             Err(_) => {
                 self.closing.set(false);
                 self.failed.set(Some(op));
@@ -1830,6 +1861,7 @@ fn cancelling_a_draft_confirmation_keeps_the_editor_and_its_origin() {
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         check_resumed_body_caret(&fixture.path().with_file_name("resume-check.db"));
+        chooser_late_edits::check(&fixture.path().with_file_name("late-edits.db"));
         let root = gtk_window_new(0);
         let bar = gtk_box_new(0, 0);
         gtk_container_add(root, bar);
@@ -2236,6 +2268,8 @@ fn selected_sender_copy_writes_only_the_private_clipboard_and_never_opens_an_edi
     }
 }
 
+#[cfg(test)]
+mod chooser_late_edits;
 #[cfg(test)]
 mod compose_feed_tests;
 
