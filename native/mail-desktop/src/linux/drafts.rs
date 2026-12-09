@@ -43,6 +43,7 @@ unsafe extern "C" {
     fn gtk_expander_set_expanded(expander: Widget, expanded: i32);
     fn gtk_container_check_resize(container: Widget);
     fn gtk_entry_new() -> Widget;
+    fn gtk_entry_get_max_length(entry: Widget) -> i32;
     fn gtk_entry_get_text(entry: Widget) -> *const c_char;
     fn gtk_entry_set_text(entry: Widget, text: *const c_char);
     fn gtk_editable_select_region(entry: Widget, start: i32, end: i32);
@@ -91,6 +92,13 @@ const FIELDS: [Field; 6] = [
     Field::Body,
     Field::ReplyTo,
 ];
+
+// These controls use the stock GtkEntryBuffer. Its 16-bit byte capacity
+// includes the terminating NUL; GtkEntry's optional smaller limit counts characters.
+fn entry_accepts(text: &str, max_chars: i32) -> bool {
+    text.len() < usize::from(u16::MAX)
+        && (max_chars <= 0 || text.len() <= max_chars as usize || text.chars().nth(max_chars as usize).is_none())
+}
 
 fn label(key: L) -> &'static CStr {
     static LABELS: [OnceLock<CString>; L::ALL.len()] = [const { OnceLock::new() }; L::ALL.len()];
@@ -826,6 +834,12 @@ impl Editor {
         let fields = session.fields();
         let Ok(body_len) = i32::try_from(fields.body.len()) else { return false };
         if FIELDS.iter().any(|&f| fields.get(f).contains('\0')) { return false; }
+        // Do not briefly expose a different draft to entry observers before
+        // discovering that a later field cannot fit. Keep the round-trip check
+        // below for changes made by native signal handlers during publication.
+        if ENTRIES.into_iter().any(|i| !entry_accepts(fields.get(FIELDS[i]), gtk_entry_get_max_length(self.inputs[i]))) {
+            return false;
+        }
 
         // GTK can truncate a stored entry. Until every entry round-trips,
         // leave the body (including its caret), recipient rows and title alone.
@@ -1265,7 +1279,10 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
     unsafe extern "C" {
         fn gtk_text_buffer_insert_at_cursor(buffer: Widget, text: *const c_char, len: i32);
         fn gtk_text_buffer_get_has_selection(buffer: Widget) -> i32;
+        fn gtk_entry_set_max_length(entry: Widget, limit: i32);
     }
+    static TO_CHANGED: AtomicBool = AtomicBool::new(false);
+    unsafe extern "C" fn changed(_: Widget, _: Widget) { TO_CHANGED.store(true, Ordering::Relaxed); }
     unsafe fn caret(buffer: Widget) -> i32 {
         let mut offset: i32 = -1;
         g_object_get(buffer, c"cursor-position".as_ptr(), &mut offset, ptr::null::<c_char>());
@@ -1317,7 +1334,10 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
             gtk_button_clicked(editor.open);
             finish();
         };
-        open(bad_id); // To fits, but GTK truncates Cc partway through bind.
+        TO_CHANGED.store(false, Ordering::Relaxed);
+        connect(editor.inputs[0], c"changed", changed as *const (), ptr::null_mut());
+        open(bad_id); // A too-large Cc must not transiently publish the candidate To.
+        assert!(!TO_CHANGED.load(Ordering::Relaxed));
         assert_eq!(gtk_toggle_button_get_active(editor.receipt), 0); // Did not adopt the rejected option.
         assert!(editor.screen.get() == Page::Choose);
         assert_eq!(CStr::from_ptr(gtk_label_get_text(editor.status)), label(L::CannotDisplay));
@@ -1335,14 +1355,21 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         g_free(body.cast());
         assert_eq!(editor.edits.get(), 0);
         assert_eq!(db.resume(bad_id).unwrap().fields().cc, bad.fields().cc);
-        open(bad_reply_to.key().unwrap().id); // Last single-line field is refused after To and Subject fit.
+        open(bad_reply_to.key().unwrap().id); // The last single-line field is also checked before publication.
+        assert!(!TO_CHANGED.load(Ordering::Relaxed));
         assert!(editor.screen.get() == Page::Choose);
         assert_editor_title(&editor, crate::catalog::StockLabel::ReplyTitle);
         assert_eq!(gtk_expander_get_expanded(editor.reply_to_disclosure), 0);
         assert!(ENTRIES.into_iter().all(|i| *gtk_entry_get_text(editor.inputs[i]) == 0));
         assert_eq!(editor.edits.get(), 0);
         assert_eq!(db.resume(bad_reply_to.key().unwrap().id).unwrap().fields().reply_to, bad_reply_to.fields().reply_to);
+        gtk_entry_set_max_length(editor.inputs[3], 2);
+        open(id); // This otherwise valid draft exceeds a shorter native Subject limit.
+        assert!(editor.screen.get() == Page::Choose);
+        assert!(!TO_CHANGED.load(Ordering::Relaxed));
+        gtk_entry_set_max_length(editor.inputs[3], 0);
         open(id);
+        assert!(TO_CHANGED.load(Ordering::Relaxed));
         assert_ne!(gtk_toggle_button_get_active(editor.receipt), 0);
         assert_eq!(editor.edits.get(), 0); // Programmatic rebinding is not a content edit.
         assert_editor_title(&editor, crate::catalog::StockLabel::ComposeTitle);
