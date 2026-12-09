@@ -1664,11 +1664,6 @@ public class MessageCompose extends BaseActivity implements
 
         getMenuInflater().inflate(R.menu.message_compose_option, menu);
 
-        // Disable the 'Save' menu option if Drafts folder is set to -NONE-
-        if (!account.hasDraftsFolder()) {
-            menu.findItem(R.id.save).setEnabled(false);
-        }
-
         return true;
     }
 
