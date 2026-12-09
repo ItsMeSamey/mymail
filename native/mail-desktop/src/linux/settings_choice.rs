@@ -25,7 +25,7 @@ struct Visit { epoch: u64, key: String, revision: i64 }
 enum Target { Folder(Option<i64>), Sort(InboxSort, SortField) }
 struct Choice { visit: Rc<Visit>, target: Target }
 // Same relative order as the stock Sort by menu. Date is the base criterion.
-pub(super) const ALTERNATIVES: [SortField; 5] = [SortField::Arrival, SortField::Subject, SortField::Starred, SortField::Unread, SortField::Attachment];
+pub(super) const ALTERNATIVES: [SortField; 6] = [SortField::Arrival, SortField::Subject, SortField::Sender, SortField::Starred, SortField::Unread, SortField::Attachment];
 fn none() -> &'static str { StockLabel::NoFolderSelected.label(captions::catalogs()) }
 
 impl Field {
@@ -191,6 +191,9 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
 #[cfg(test)]
 impl Field {
     pub(super) unsafe fn choose_sort(self, fields: &[SortField], expected: SortField, next: SortField) {
+        self.inspect_sort(fields, expected, Some(next));
+    }
+    pub(super) unsafe fn inspect_sort(self, fields: &[SortField], expected: SortField, next: Option<SortField>) {
         unsafe extern "C" {
             fn gtk_container_get_children(widget: Widget) -> *mut ListNode;
             fn gtk_menu_shell_activate_item(menu: Widget, item: Widget, unmap: i32);
@@ -207,13 +210,17 @@ impl Field {
             let Target::Sort(_, field) = choice.target else { panic!("not a sort field") };
             offered.push(field);
             assert_eq!(gtk_check_menu_item_get_active(w) != 0, field == expected);
-            if field == next { selected = w; }
+            if Some(field) == next { selected = w; }
             item = (*item).next;
         }
         g_list_free(children);
         assert_eq!(offered, fields);
-        assert!(!selected.is_null());
-        gtk_menu_shell_activate_item(self.menu, selected, 1);
+        if next.is_some() {
+            assert!(!selected.is_null());
+            gtk_menu_shell_activate_item(self.menu, selected, 1);
+        } else {
+            gtk_menu_shell_cancel(self.menu);
+        }
     }
 }
 

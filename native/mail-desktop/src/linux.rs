@@ -48,6 +48,8 @@ fn action_profile(account: &AccountRef) -> Option<std::path::PathBuf> {
     Some(profile)
 }
 
+struct FeedBefore { highlighted: Option<i64>, missing: bool, open_offered: bool }
+
 struct Window {
     details: reader_details::Controls,
     reader_links: reader_links::Controls,
@@ -297,13 +299,18 @@ impl Window {
         let index = usize::try_from(gtk_list_box_row_get_index(row)).ok()?;
         self.app.borrow().messages.get(index).map(|message| message.0)
     }
-    unsafe fn refresh_prepared<E>(&self, reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
+    unsafe fn feed_before(&self) -> FeedBefore {
         let highlighted = self.feed_row_id(gtk_list_box_get_selected_row(self.feed));
-        let (was_missing, was_offer) = {
-            let a = self.app.borrow();
-            (a.profile_missing, a.can_choose_initial_account())
-        };
-        let mut change = reload(&mut self.app.borrow_mut(), highlighted)?;
+        let app = self.app.borrow();
+        FeedBefore { highlighted, missing: app.profile_missing, open_offered: app.can_choose_initial_account() }
+    }
+    unsafe fn refresh_prepared<E>(&self, reload: impl FnOnce(&mut App, Option<i64>) -> Result<crate::FeedChange, E>) -> Result<crate::FeedChange, E> {
+        let before = self.feed_before();
+        let change = reload(&mut self.app.borrow_mut(), before.highlighted)?;
+        Ok(self.publish_change(before, change))
+    }
+    unsafe fn publish_change(&self, before: FeedBefore, mut change: crate::FeedChange) -> crate::FeedChange {
+        let FeedBefore { highlighted, missing: was_missing, open_offered: was_offer } = before;
         self.publishing.set(true);
         let mailbox = change == crate::FeedChange::OtherMailbox;
         let (available, pending) = {
@@ -353,7 +360,7 @@ impl Window {
             // action. Restore the now-available Maildir action, not a new file offer.
             gtk_widget_grab_focus(self.account.choose());
         }
-        Ok(change)
+        change
     }
     unsafe fn publish(&self, highlight: Option<i64>) {
         unsafe {
@@ -714,21 +721,35 @@ unsafe extern "C" fn layout_pending(data: *mut c_void) -> i32 {
         0
     }
 }
-// Only the list projection changes; leave the selected/open row, reader,
-// scroll adjustment and all account/service work attached to their original objects.
+// Most appearance options change only existing row labels. Sender order also
+// depends on the correspondent names preference and can require a new page.
 unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
     let s = &*data.cast::<Window>();
     let previous = s.prefs.appearance();
     let blocked = s.publishing.get() || s.app.try_borrow_mut().is_err();
-    let order = control == s.inbox_settings.sender_order;
-    let result = if order || control == s.inbox_settings.correspondent_names {
+    let result = if control == s.inbox_settings.correspondent_names {
         let value = gtk_toggle_button_get_active(control) != 0;
-        let prior = if order { previous.sender_first } else { previous.show_correspondent_names };
-        if value == prior { return; }
-        let result = (!blocked).then(|| if order { s.prefs.set_sender_first(value) } else { s.prefs.set_correspondent_names(value) });
-        if !matches!(result, Some(Ok(()))) {
-            gtk_toggle_button_set_active(control, i32::from(prior));
+        let prior = previous.show_correspondent_names;
+        if prior == value { return; }
+        if blocked { gtk_toggle_button_set_active(control, i32::from(prior)); return; }
+        let context = pane_prefs::PanePrefs::sender_context(value);
+        match reorder_feed(s, |app, highlighted| {
+            app.set_sender_context_with(context, highlighted, || s.prefs.set_correspondent_names(value)
+                .map_err(|e| format!("Could not save presentation setting: {e}")))
+        }) {
+            Ok(true) => return, // The newly published sorted page already uses the new display mode.
+            Ok(false) => Some(Ok(())), // Preserve existing widgets, selection and scroll below.
+            Err(e) => {
+                gtk_toggle_button_set_active(control, i32::from(prior));
+                s.set_notice(&e);
+                return;
+            }
         }
+    } else if control == s.inbox_settings.sender_order {
+        let value = gtk_toggle_button_get_active(control) != 0;
+        if value == previous.sender_first { return; }
+        let result = (!blocked).then(|| s.prefs.set_sender_first(value));
+        if !matches!(result, Some(Ok(()))) { gtk_toggle_button_set_active(control, i32::from(previous.sender_first)); }
         result
     } else if control == s.inbox_settings.preview_lines {
         let value = u8::try_from(gtk_combo_box_get_active(control)).ok().and_then(crate::store::PreviewLines::new);
@@ -787,18 +808,35 @@ unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
 }
 
 unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_key: Option<&str>) -> Result<(), String> {
+    let result = reorder_feed(s, |app, highlighted| {
+        let key = pane_prefs::PanePrefs::order_key(app)?;
+        if offered_key.is_some_and(|offered| offered != key) { return Err(crate::store::SOURCE_CHANGED.into()); }
+        app.set_inbox_sort_with(next, highlighted, || s.prefs.save_sort(&key, next))?;
+        Ok(true)
+    }).map(|_| ());
+    if result.is_err() {
+        // A full-folder check can withdraw one criterion without changing the
+        // current page. Retire that menu visit, not the rows or the reader.
+        let app = s.app.borrow();
+        if s.shown_alternatives.get() != settings_choice::ALTERNATIVES.map(|f| app.sort_field_available(f)) {
+            let was_publishing = s.publishing.replace(true);
+            s.inbox_settings.bind_sort(&app, s);
+            s.publishing.set(was_publishing);
+        }
+    }
+    result
+}
+
+unsafe fn reorder_feed(s: &Window, update: impl FnOnce(&mut App, Option<i64>) -> Result<bool, String>) -> Result<bool, String> {
     let root = gtk_widget_get_toplevel(s.feed);
     let focus = gtk_window_get_focus(root);
     let focused_row = gtk_container_get_focus_child(s.feed);
     let focused_id = if !focus.is_null() && !focused_row.is_null()
         && (focus == focused_row || gtk_widget_is_ancestor(focus, focused_row) != 0)
     { s.feed_row_id(focused_row) } else { None };
-    s.refresh_prepared(|app, highlighted| {
-        let key = pane_prefs::PanePrefs::order_key(app)?;
-        if offered_key.is_some_and(|offered| offered != key) { return Err(crate::store::SOURCE_CHANGED.into()); }
-        app.set_inbox_sort_with(next, highlighted, || s.prefs.save_sort(&key, next))?;
-        Ok::<_, String>(crate::FeedChange::SameFolder)
-    })?;
+    let before = s.feed_before();
+    if !update(&mut s.app.borrow_mut(), before.highlighted)? { return Ok(false); }
+    s.publish_change(before, crate::FeedChange::SameFolder);
     if let Some(id) = focused_id.filter(|_| gtk_window_get_focus(root).is_null()) {
         // Never focus the new occupant of a prior index or activate a message.
         let index = s.app.borrow().messages.iter().position(|row| row.0 == id);
@@ -809,7 +847,7 @@ unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_k
             if gtk_list_box_get_selected_row(s.feed) != cursor { gtk_list_box_select_row(s.feed, cursor); }
         } else { gtk_widget_grab_focus(s.settings); }
     }
-    Ok(())
+    Ok(true)
 }
 
 unsafe extern "C" fn combo_changed(w: Widget, data: *mut c_void) {

@@ -1,6 +1,6 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
 use crate::calendar::InboxDateFormat;
-use crate::store::{InboxSort, InboxAppearance, PreviewLines};
+use crate::store::{InboxSort, InboxAppearance, PreviewLines, SenderContext};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
 use std::cell::Cell;
 use std::fs::{self, File, OpenOptions};
@@ -59,6 +59,10 @@ impl PanePrefs {
         Ok(())
     }
 
+    pub(super) fn sender_context(show_names: bool) -> SenderContext {
+        SenderContext { show_names, unknown_sender: crate::catalog::StockLabel::UnknownSender.label(super::captions::catalogs()) }
+    }
+
     pub(super) fn set_correspondent_names(&self, value: bool) -> io::Result<()> {
         self.set_key(NAMES, if value { "true" } else { "false" })?;
         self.appearance.set(InboxAppearance { show_correspondent_names: value, ..self.appearance() });
@@ -111,6 +115,13 @@ impl PanePrefs {
 
     pub(super) fn restore_account(&self, app: &mut crate::App) {
         // Only run on a new account, before its date order seeks the page.
+        let context = Self::sender_context(self.appearance().show_correspondent_names);
+        // Set the actual row display policy before opening a preferred folder
+        // or restoring this account's sort. Startup never writes preferences.
+        if let Err(error) = app.set_sender_context_with(context, None, || Ok(())) {
+            app.set_notice(error);
+            return;
+        }
         let startup = (|| {
             if !app.startup_folder_available() { return Ok(()); }
             let key = format!("{}=", app.startup_folder_pref_key()?);
@@ -302,7 +313,7 @@ mod tests {
 
     #[test]
     fn sort_preferences_accept_old_and_widened_decimal_values_but_not_malformed_fields() {
-        use crate::store::SortField::Attachment;
+        use crate::store::SortField::{Attachment, Sender};
         let f = crate::tests::Fixture::new();
         let path = f.path().with_file_name("presentation.conf");
         let prefs = PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
@@ -315,7 +326,10 @@ mod tests {
         assert!(sort.encode() > u16::from(u8::MAX));
         prefs.save_sort(key, sort).unwrap();
         assert_eq!(prefs.read_sort(key).unwrap(), sort);
-        for bad in ["+256", "0256", " 256", "256x", "-1", "1024", "65536"] {
+        let sender = sort.choose(Sender).with_order(DateOrder::EarliestFirst);
+        prefs.save_sort(key, sender).unwrap();
+        assert_eq!(prefs.read_sort(key).unwrap(), sender);
+        for bad in ["+256", "0256", " 256", "256x", "-1", "4096", "65536"] {
             let contents = format!("{key}{bad}\n");
             fs::write(&path, &contents).unwrap();
             assert!(prefs.read_sort(key).is_err());

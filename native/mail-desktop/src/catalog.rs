@@ -23,6 +23,7 @@ pub(crate) enum StockLabel {
     SortSubject, SortSubjectAlpha, SortSubjectReverseAlpha,
     PreviousPage, NextPage,
     SortAttachment, SortAttachmentsFirst, SortAttachmentsLast,
+    SortSender, SortSenderAlpha, SortSenderReverseAlpha,
 }
 
 impl StockLabel {
@@ -38,6 +39,7 @@ impl crate::store::SortField {
             Self::Date => StockLabel::SortDate,
             Self::Arrival => StockLabel::SortArrival,
             Self::Subject => StockLabel::SortSubject,
+            Self::Sender => StockLabel::SortSender,
             Self::Unread => StockLabel::SortUnread,
             Self::Starred => StockLabel::SortStarred,
             Self::Attachment => StockLabel::SortAttachment,
@@ -49,6 +51,8 @@ impl crate::store::SortField {
         match (self, order) {
             (Self::Date | Self::Arrival, LatestFirst) => StockLabel::SortLatest,
             (Self::Date | Self::Arrival, EarliestFirst) => StockLabel::SortEarliest,
+            (Self::Sender, LatestFirst) => StockLabel::SortSenderAlpha,
+            (Self::Sender, EarliestFirst) => StockLabel::SortSenderReverseAlpha,
             (Self::Subject, LatestFirst) => StockLabel::SortSubjectAlpha,
             (Self::Subject, EarliestFirst) => StockLabel::SortSubjectReverseAlpha,
             (Self::Unread, LatestFirst) => StockLabel::SortUnreadFirst,
@@ -255,6 +259,16 @@ mod tests {
         assert_eq!(labels(&["ta"]), ["Subject", "Subject alphabetical", "Subject reverse alphabetical"]);
         assert_eq!(labels(&["pt", "ar"]), ["العنوان", "حسب المواضيع أبجديا", "حسب الأبجدية العكسية للمواضيع"]);
         assert_eq!(labels(&["fr"]), ["Objet", "Objet de A à Z", "Objet de Z à A"]);
+    }
+
+    #[test]
+    fn sender_sort_uses_the_stock_direction_labels_for_each_locale() {
+        use crate::store::{DateOrder::{EarliestFirst, LatestFirst}, SortField::Sender};
+        let labels = |ids: &[&str]| [Sender.label(), Sender.direction_label(LatestFirst),
+            Sender.direction_label(EarliestFirst)].map(|label| label.label(ids));
+        assert_eq!(labels(&["ta"]), ["Sender", "Sender alphabetical", "Sender reverse alphabetical"]);
+        assert_eq!(labels(&["pt", "ar"]), ["المُرسِل", "حسب المرسلون أبجديا", "المرسل عكس الترتيب الأبجدي"]);
+        assert_eq!(labels(&["fr"]), ["Expéditeur", "Expéditeur de A à Z", "Expéditeur de Z à A"]);
     }
 
     #[test]

@@ -22,6 +22,9 @@ unsafe extern "C" {
         destroy: Option<unsafe extern "C" fn(Handle)>,
     ) -> c_int;
     fn sqlite3_user_data(context: Handle) -> Handle;
+    fn sqlite3_result_error_nomem(context: Handle);
+    fn sqlite3_value_type(value: Handle) -> c_int;
+    fn sqlite3_value_int(value: Handle) -> c_int;
     fn sqlite3_value_text(value: Handle) -> *const u8;
     fn sqlite3_value_bytes(value: Handle) -> c_int;
     fn sqlite3_result_text(context: Handle, value: *const c_char, size: c_int, destroy: *const c_void);
@@ -37,6 +40,9 @@ pub(super) fn register(db: Handle) -> Result<()> {
     if rc != 0 {
         return Err("Unable to initialize folder sorting.".into());
     }
+    let rc = unsafe { sqlite3_create_function_v2(db, c"mail_sender_key".as_ptr(), 4, UTF8_DIRECTONLY,
+        std::ptr::null_mut(), sender_key, None, None, None) };
+    if rc != 0 { return Err("Unable to initialize sender sorting.".into()); }
     cursor_long::register(db)?;
     subject_collation::register(db);
     Ok(())
@@ -68,4 +74,28 @@ unsafe extern "C" fn folder_key(context: Handle, _: c_int, argv: *mut Handle) {
     // TEXT sorts separately from BLOB, so an invalid name or unavailable key
     // always has a stable place. SQL applies its historical NOCASE order here.
     unsafe { sqlite3_result_text(context, text.cast(), size, TRANSIENT) };
+}
+
+unsafe extern "C" fn sender_key(context: Handle, _: c_int, argv: *mut Handle) {
+    let args = unsafe { std::slice::from_raw_parts(argv, 4) };
+    let kind = unsafe { sqlite3_value_type(args[0]) };
+    if matches!(kind, 3 | 5) && unsafe { sqlite3_value_type(args[3]) } != 5 {
+        let ptr = unsafe { sqlite3_value_text(args[0]) };
+        if kind == 3 && ptr.is_null() { unsafe { sqlite3_result_error_nomem(context) }; return; }
+        let n = unsafe { sqlite3_value_bytes(args[0]) };
+        if kind == 5 || n == 0 {
+            let label = unsafe { sqlite3_value_text(args[2]) };
+            if label.is_null() { unsafe { sqlite3_result_error_nomem(context) }; return; }
+            unsafe { sqlite3_result_text(context,label.cast(),sqlite3_value_bytes(args[2]),usize::MAX as *const c_void) };
+            return;
+        }
+        if (1..=4096).contains(&n) {
+            let bytes = unsafe { std::slice::from_raw_parts(ptr,n as usize) };
+            if let Some(key) = super::row_meta::checked_sender_key(bytes, unsafe { sqlite3_value_int(args[1]) } != 0) {
+                unsafe { sqlite3_result_text(context,key.as_ptr().cast(),key.len() as c_int,usize::MAX as *const c_void) };
+                return;
+            }
+        }
+    }
+    // Unsupported input leaves the scalar NULL. Folder admission handles visible rows only.
 }

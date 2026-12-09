@@ -1332,7 +1332,7 @@ fn attachment_codec_retains_legacy_subject_codes_and_rejects_multiple_fields() {
             assert_eq!(with.choose(sort.field()).encode(),value|512);
         }
     }
-    for invalid in [1024,u16::MAX] { assert!(InboxSort::decode(invalid).is_none()); }
+    for invalid in [1024|256,1024|128,1024|4,4096,u16::MAX] { assert!(InboxSort::decode(invalid).is_none()); }
 }
 
 #[test]
@@ -1476,4 +1476,77 @@ fn physical_flags_keep_their_cursorwindow_values_across_display_paging_and_reade
     assert!(app.sort_field_available(Starred));
     app.set_inbox_sort_with(starred,None,||Ok(())).unwrap();
     assert_eq!(app.messages[app.open_reader_row().unwrap()].2.starred,Some(true));
+}
+
+#[test]
+fn sender_order_uses_complete_visible_names_and_transactionally_reanchors_context_changes() {
+    use crate::store::{DateOrder::*, InboxSort, SenderContext, SortField::{Date,Sender}};
+    let f=Fixture::new(); f.populate();
+    f.exec(c"ALTER TABLE messages ADD sender_list TEXT;
+        UPDATE messages SET sender_list='z@test.invalid;'||char(1)||'Alpha',date='0x10tail' WHERE id=10;
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1299)
+        INSERT INTO messages(id,folder_id,subject,date,empty,deleted,sender_list)
+        SELECT x,1,'row',x%3,0,0,CASE x%4 WHEN 0 THEN NULL WHEN 1 THEN 'a@test.invalid;'||char(1)||'Zulu'
+            WHEN 2 THEN 'z@test.invalid;'||char(1)||'Alpha' ELSE 'b@test.invalid' END FROM n");
+    let mut app=App::open(&f.path());
+    let names=SenderContext{show_names:true,unknown_sender:"Omega"};
+    let plain=SenderContext{show_names:false,unknown_sender:"Omega"};
+    assert!(!app.set_sender_context_with(names,None,||Ok(())).unwrap());
+    let sort=InboxSort::default().choose(Sender);
+    assert_eq!(sort.encode(),1024);
+    assert_eq!(sort.with_order(EarliestFirst).encode(),3072);
+    assert_eq!(InboxSort::decode(3072),Some(sort.with_order(EarliestFirst)));
+    if !verify_subject_support(&mut app) {
+        assert!(!app.sort_field_available(Sender));
+        assert!(app.set_inbox_sort_with(sort,None,||panic!("unavailable save")).is_err());
+        return;
+    }
+    for ctx in [names,plain] {
+        app.set_sender_context_with(ctx,None,||Ok(())).unwrap();
+        for order in [LatestFirst,EarliestFirst] {
+            app.set_inbox_sort_with(sort.with_order(order),None,||Ok(())).unwrap();
+            assert!(app.select_folder(1));
+            let mut expected=(100..=1299).chain([10]).collect::<Vec<i64>>();
+            let key=|id:i64| if id==10 || id%4==2 { if ctx.show_names {"alpha"} else {"z@test.invalid"} }
+                else if id%4==1 { if ctx.show_names {"zulu"} else {"a@test.invalid"} }
+                else if id%4==0 {"omega"} else {"b@test.invalid"};
+            let date=|id:i64| if id==10 {16} else {id%3};
+            expected.sort_by(|&a,&b| {
+                let primary=key(a).cmp(key(b));
+                (if order==LatestFirst {primary} else {primary.reverse()}).then_with(||date(b).cmp(&date(a))).then_with(||b.cmp(&a))
+            });
+            for (i,want) in expected.chunks(500).enumerate() {
+                if i>0 { assert!(app.turn_display_page(true)); }
+                assert_eq!(app.messages.iter().map(|r|r.0).collect::<Vec<_>>(),want);
+            }
+            assert!(app.turn_display_page(false));
+            assert_eq!(app.messages[0].0,expected[500]);
+        }
+    }
+    app.set_sender_context_with(names,None,||Ok(())).unwrap();
+    app.set_inbox_sort_with(sort,None,||Ok(())).unwrap();
+    app.select_message(10);
+    let before=(app.messages.clone(),app.reader_header_key());
+    assert!(app.set_sender_context_with(plain,None,||Err("refused".into())).is_err());
+    assert_eq!((app.messages.clone(),app.reader_header_key()),before);
+    assert!(app.set_sender_context_with(plain,None,||Ok(())).unwrap());
+    assert_eq!(app.message_id,Some(10));
+    assert_eq!(app.body_text(),"Fixture body.");
+    app.reload();
+    assert_eq!((app.inbox_sort(),app.message_id,app.sender_context),(sort,Some(10),Some(plain)));
+    assert!(app.select_folder(2));
+    assert_eq!(app.inbox_sort().field(),Date);
+    assert!(!app.sort_field_available(Sender));
+    assert!(app.select_folder(1));
+    assert_eq!(app.inbox_sort(),sort);
+    // Under the size cap, a malformed later tuple can still suppress the entire
+    // displayed From. It must refuse the folder even beyond the first 500 rows.
+    f.exec(c"UPDATE messages SET sender_list='x@test.invalid,'||char(1)||'bad'||char(0)||'tail' WHERE id=1299");
+    app.reload();
+    assert_eq!(app.inbox_sort().field(),Date);
+    assert!(!app.sort_field_available(Sender));
+    assert!(app.set_inbox_sort_with(sort,None,||panic!("unsupported write")).is_err());
+    f.exec(c"UPDATE messages SET sender_list=NULL WHERE id=1299");
+    app.reload();
+    assert_eq!(app.inbox_sort(),sort);
 }

@@ -26,7 +26,7 @@ impl SortOption {
         let keys = match self.field {
             SortField::Starred => ['f', 'u'],
             SortField::Unread => ['u', 'f'],
-            SortField::Subject => ['p', 'v'],
+            SortField::Subject | SortField::Sender => ['p', 'v'],
             SortField::Attachment => ['w', 'o'],
             _ => ['l', 'e'],
         };
@@ -58,7 +58,7 @@ pub(super) struct Catalogs {
     pub(super) choose_account: &'static str,
     page_labels: [&'static str; 2],
     pub(super) sort_by: &'static str,
-    pub(super) sort_options: [SortOption; 6],
+    pub(super) sort_options: [SortOption; 7],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
@@ -126,6 +126,10 @@ fn ordered_ids(list: &[u16], count: u32) -> Vec<String> {
 }
 
 impl Catalogs {
+    pub(super) fn sender_context(&self, show_names: bool) -> crate::store::SenderContext {
+        crate::store::SenderContext { show_names, unknown_sender: self.unknown_sender }
+    }
+
     pub(super) fn current() -> Self {
         Self::from_ids(&preferred_ids())
     }
@@ -165,7 +169,8 @@ impl Catalogs {
             choose_account: crate::catalog::StockLabel::ChooseAccount.label(ids),
             page_labels: [crate::catalog::StockLabel::PreviousPage, crate::catalog::StockLabel::NextPage].map(|key|key.label(ids)),
             sort_by: crate::catalog::StockLabel::SortBy.label(ids),
-            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Subject, 'b'), (SortField::Starred, 's'),
+            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Subject, 'b'), (SortField::Sender, 'n'),
+                (SortField::Starred, 's'),
                 (SortField::Unread, 'r'), (SortField::Attachment, 't')]
                 .map(|(field, mnemonic)| SortOption { field, mnemonic, name: field.label().label(ids),
                     directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),

@@ -9,6 +9,7 @@ use std::borrow::Cow;
 pub struct RowMeta {
     pub sender: String,
     pub address: String,
+    pub(crate) missing_sender: bool,
     // Absent: incoming or unverified. Empty: a verified outgoing row with no To.
     pub(crate) recipients: Option<Box<[Participant]>>,
     pub timestamp_ms: Option<i64>,
@@ -111,6 +112,23 @@ fn inbox_name<'a>(name: &'a str, address: &'a str) -> Cow<'a, str> {
     if name.trim().is_empty() { compact_sender("", address) } else { compact_sender(name, "") }
 }
 
+/// Admit only original From tuples for which the compact display keeps both complete names.
+pub(super) fn checked_sender_key(data: &[u8], names: bool) -> Option<String> {
+    if data.contains(&0) { return None; }
+    let first = first_packed(data);
+    let person = typed_first_packed(data)?;
+    let (email,label) = packed_tuple(first);
+    let raw_name = std::str::from_utf8(label).ok()?;
+    let raw_address = std::str::from_utf8(email).ok()?;
+    let expected = if raw_name.is_empty() || spoof_name(raw_name) {
+        raw_address
+    } else { raw_name };
+    let named = inbox_name(&person.name, &person.address);
+    let plain = inbox_name("", &person.address);
+    if named != expected || plain != raw_address { return None; }
+    Some(if names { named } else { plain }.into_owned())
+}
+
 fn single_line_subject(raw: &str) -> Cow<'_, str> {
     let line_break = |c: char| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}');
     if !raw.contains(line_break) { return Cow::Borrowed(raw); }
@@ -160,6 +178,7 @@ impl MessageRow {
                 }
                 Cow::Owned(text)
             }
+            None if meta.missing_sender => Cow::Borrowed(unknown_sender),
             None if names => inbox_name(&meta.sender, &meta.address),
             None if meta.address.is_empty() => Cow::Borrowed(unknown_sender),
             None => inbox_name("", &meta.address),
@@ -211,8 +230,12 @@ fn valid_mailbox(email: &[u8]) -> bool {
     parse(units, Config::RELAXED, |_, _, _| ()).is_ok()
 }
 
+fn spoof_name(name: &str) -> bool {
+    name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(')
+}
+
 pub(crate) fn show_name(name: &str, address: &str) -> bool {
-    !name.eq_ignore_ascii_case(address) && !name.as_bytes().windows(2).any(|w| w[1] == b'@' && w[0] != b'(')
+    !name.eq_ignore_ascii_case(address) && !spoof_name(name)
 }
 
 pub(super) fn typed_author(email: &[u8], label: &[u8]) -> Option<crate::reader_envelope::Participant> {

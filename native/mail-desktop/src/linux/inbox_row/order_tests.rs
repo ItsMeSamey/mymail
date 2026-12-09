@@ -259,6 +259,148 @@ use crate::linux::service_ui::open_settings_without_service;
 
 #[test]
 #[ignore = "requires a private GTK display"]
+fn sender_sort_uses_the_current_display_names_and_commits_them_with_the_reordered_page() {
+    use crate::store::SortField::{Date, Sender, Subject};
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::sender_sort_uses_the_current_display_names_and_commits_them_with_the_reordered_page"), &f) { return; }
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET sender_list='zulu@example.invalid;'||char(1)||'Alpha' WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES
+          (22,1,'Other',0,0,200,'alpha@example.invalid;'||char(1)||'Zulu'),
+          (31,1,'Missing',0,0,300,NULL);
+        WITH RECURSIVE n(i) AS (VALUES(1000) UNION ALL SELECT i+1 FROM n WHERE i<1499)
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list)
+          SELECT i,1,'Other cached mail',0,0,1,'filler@example.invalid' FROM n;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list)
+          VALUES(1500,1,'Opaque sender off the current page',0,0,0,x'ff')");
+    let path = f.path();
+    let mut committed = std::fs::read(&path).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let mut app = App::open(&path);
+        app.select_message(10);
+        let root = gtk_window_new(0);
+        gtk_window_set_default_size(root, 1100, 600);
+        let mut w = Box::new(Window::new(app, root, AsyncReader::new(&path).unwrap()));
+        let data = ptr::from_mut(&mut *w).cast();
+        w.async_reader.connect(data).unwrap();
+        connect(w.column, c"size-allocate", linux::allocated as *const (), data);
+        let by = w.inbox_settings.sort_by;
+        by.connect(data);
+        connect(w.inbox_settings.date_order, c"changed", linux::date_order_changed as *const (), data);
+        let names = w.inbox_settings.correspondent_names;
+        for control in [names, w.inbox_settings.sender_order] {
+            connect(control, c"toggled", linux::appearance_changed as *const (), data);
+        }
+        w.present(root);
+        linux::first_launch_tests::resize(root, &w, 1100);
+        let supported = w.app.borrow().sort_field_available(Sender);
+        assert_eq!(supported, w.app.borrow().sort_field_available(Subject)); // genuine OS case comparator
+        let ids = |window: &Window| window.app.borrow().messages.iter().filter(|r| matches!(r.0,10|22)).map(|r| r.0).collect::<Vec<_>>();
+        if supported {
+            let row = |id| {
+                let index = w.app.borrow().messages.iter().position(|r| r.0 == id).unwrap();
+                gtk_list_box_get_row_at_index(w.feed, index as i32)
+            };
+            gtk_list_box_select_row(w.feed, row(22));
+            open_settings_without_service(&w);
+            gtk_button_clicked(w.inbox_settings.sender_order); // expose the very sort key as the AX name
+            // An unsupported key outside the painted page can withdraw an
+            // initially offered field. Nothing in the accepted page moves.
+            assert!(!w.app.borrow().messages.iter().any(|r| r.0 == 1500));
+            let highlighted = row(22);
+            let visit = w.app.borrow().reader_generation;
+            let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+            let settings = config.join("presentation.conf");
+            let saved = std::fs::read(&settings).unwrap();
+            gtk_widget_grab_focus(by.button);
+            by.choose_sort(&[Date, Subject, Sender], Date, Sender);
+            assert_eq!(text(w.status), crate::store::INVALID_SENDER_ORDER);
+            assert!(!w.app.borrow().sort_field_available(Sender));
+            assert_eq!(w.shown_alternatives.get(), linux::settings_choice::ALTERNATIVES.map(|field| field == Subject));
+            by.inspect_sort(&[Date, Subject], Date, None);
+            assert_eq!(w.app.borrow().inbox_sort().field(), Date);
+            assert_eq!(gtk_list_box_get_selected_row(w.feed), highlighted);
+            assert_eq!(w.app.borrow().reader_generation, visit);
+            assert_eq!(std::fs::read(&settings).unwrap(), saved);
+            assert_eq!(w.app.borrow().message_id, Some(10));
+            assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+            assert_eq!(gtk_window_get_focus(root), by.button);
+            assert_eq!(std::fs::read(&path).unwrap(), committed);
+            // Repair the synthetic source, not its saved settings. A fresh
+            // publication can once again offer the now-complete field.
+            f.exec(c"DELETE FROM messages WHERE id BETWEEN 1000 AND 1500");
+            committed = std::fs::read(&path).unwrap();
+            w.refresh_loaded();
+            assert!(w.app.borrow().sort_field_available(Sender));
+            by.choose_sort(&[Date, Subject, Sender], Date, Sender);
+            let label = |id| CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row(id)))).to_str().unwrap().to_owned();
+            assert_eq!(ids(&w), [10,22]);
+            assert_eq!(label(10), "Alpha");
+            assert_eq!(label(22), "Zulu");
+            assert_eq!(label(31), StockLabel::UnknownSender.label(linux::captions::catalogs()));
+            gtk_widget_grab_focus(names);
+            gtk_button_clicked(names);
+            assert_eq!(ids(&w), [22,10]); // same subject/date, reversed only by display-mode policy
+            assert_eq!(label(10), "zulu@example.invalid");
+            assert_eq!(label(22), "alpha@example.invalid");
+            assert_eq!(label(31), StockLabel::UnknownSender.label(linux::captions::catalogs()));
+            assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
+            assert_eq!(w.app.borrow().message_id, Some(10));
+            assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+            assert_eq!(gtk_window_get_focus(root), names);
+            let held = row(22);
+            let generation = w.app.borrow().reader_generation;
+            let lock = std::fs::File::open(config).unwrap();
+            crate::linux_platform::try_exclusive(&lock).unwrap();
+            gtk_button_clicked(names);
+            assert_eq!(gtk_toggle_button_get_active(names), 0);
+            assert_eq!(ids(&w), [22,10]);
+            assert_eq!(gtk_list_box_get_selected_row(w.feed), held);
+            assert_eq!(w.app.borrow().reader_generation, generation);
+            assert_eq!(gtk_window_get_focus(root), names);
+            assert!(text(w.status).starts_with("Could not save presentation setting:"));
+            drop(lock);
+            assert_eq!(std::fs::read(&path).unwrap(), committed);
+            // A committed external update makes the painted page stale. The
+            // source check must fail before a successful settings write too.
+            f.exec(c"UPDATE messages SET date=date+1 WHERE id=10");
+            committed = std::fs::read(&path).unwrap();
+            gtk_button_clicked(names);
+            assert_eq!(gtk_toggle_button_get_active(names), 0);
+            assert_eq!(ids(&w), [22,10]);
+            assert_eq!(gtk_list_box_get_selected_row(w.feed), held);
+            assert_eq!(w.app.borrow().reader_generation, generation);
+            assert_eq!(gtk_window_get_focus(root), names);
+        } else {
+            // Even a pref saved on a capable host must not invent an option here.
+            let key = linux::pane_prefs::PanePrefs::order_key(&w.app.borrow()).unwrap();
+            w.prefs.save_sort(&key, w.app.borrow().inbox_sort().choose(Sender)).unwrap();
+        }
+        w.async_reader.close();
+        let pending = w.pending_layout.replace(0);
+        if pending != 0 { linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+        let second = gtk_window_new(0);
+        let reopened = Window::new(App::open(&path), second, AsyncReader::new(&path).unwrap());
+        reopened.present(second);
+        if supported {
+            assert_eq!(reopened.app.borrow().inbox_sort().field(), Sender);
+            assert_eq!(gtk_toggle_button_get_active(reopened.inbox_settings.correspondent_names), 0);
+            assert_eq!(ids(&reopened), [22,10]); // initialize names before restoring Sender
+        } else {
+            assert_eq!(reopened.app.borrow().inbox_sort().field(), Date);
+            assert!(!reopened.app.borrow().sort_field_available(Sender));
+        }
+        gtk_widget_destroy(second);
+        assert_eq!(std::fs::read(&path).unwrap(), committed);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display"]
 fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores_the_choice() {
     use crate::store::DateOrder;
     unsafe extern "C" {

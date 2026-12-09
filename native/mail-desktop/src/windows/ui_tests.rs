@@ -2483,6 +2483,97 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
 }
 
 #[test]
+fn sender_sort_uses_the_displayed_names_and_locale_and_keeps_the_actual_reader() {
+    use super::{locale::Catalogs, prefs, view::{SORT_DATE,SORT_SUBJECT,SORT_SENDER,SENDER_ALPHA,SENDER_REVERSE,SHOW_NAMES}};
+    use crate::store::{InboxAppearance,InboxSort,SortField};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE folders ADD COLUMN local_only INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET date=50,sender_list='a@example.invalid;'||char(1)||'Zulu';
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,sender_list) VALUES
+        (12,1,'Bridge',0,0,100,'z@example.invalid;'||char(1)||'Alpha'),(13,1,'Missing',0,0,20,NULL);");
+    prefs::save_correspondent_names(true).unwrap();
+    let key = crate::profile_path::inbox_order_pref_key(&f.path()).unwrap();
+    let app = App::open(&f.path());
+    let comparator = app.sort_field_available(SortField::Subject);
+    unsafe {
+        let w = Window::new(app);
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        SetWindowPos(w.hwnd,0,-30000,-30000,1800*dpi/96,520*dpi/96,SWP_NOZORDER | SWP_NOACTIVATE);
+        let sort_menu = |root| {
+            let settings = GetSubMenu(GetMenu(root),1);
+            (0..GetMenuItemCount(settings)).map(|p|GetSubMenu(settings,p)).find(|&h| h!=0 &&
+                [SORT_DATE, super::view::ORDER_LATEST].iter().any(|&id| GetMenuState(h,id.into(),0)!=u32::MAX)).unwrap()
+        };
+        let position = |h,id:u16| (0..GetMenuItemCount(h)).find(|&p|GetMenuItemID(h,p)==u32::from(id)).unwrap() as usize;
+        let activate = |h,id| { SendMessageW(w.hwnd,0x126,position(h,id),h); };
+        let checked = |h,id:u16| { let state = GetMenuState(h,id.into(),0); state != u32::MAX && state & 8 != 0 };
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["en"]));
+        let old = sort_menu(w.hwnd);
+        assert_eq!(GetMenuState(old,SORT_SENDER.into(),0)!=u32::MAX,comparator);
+        if !comparator { return; } // stock case comparator not available on every Windows version
+        assert_eq!(position(old,SORT_SENDER),position(old,SORT_SUBJECT)+1);
+        let feed = w.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,1,0); SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open();
+        w.await_body("Fixture body.");
+        SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0); // highlight Bridge independently of the open reader
+        activate(old,SORT_SENDER);
+        let sender = InboxSort::default().choose(SortField::Sender);
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),sender);
+        assert_eq!(feed_subjects(&w),["Missing","Bridge","Fixture subject"]);
+        assert!(checked(sort_menu(w.hwnd),SENDER_ALPHA));
+        let visit = || w.slot.view.borrow().as_ref().unwrap().header_key().unwrap();
+        assert_eq!(visit().id,10);
+        w.await_body("Fixture body.");
+        let prior = w.slot.rows.borrow().appearance;
+        let drawn = visit();
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let v = slot.as_mut().unwrap();
+            v.change_appearance(InboxAppearance {show_correspondent_names:false,..prior},|| Err("Refused test write.".into()));
+            assert_eq!(v.take_error().as_deref(),Some("Refused test write."));
+        }
+        assert_eq!(visit(),drawn); assert!(prefs::show_correspondent_names());
+        assert!(checked(GetSubMenu(GetMenu(w.hwnd),1),SHOW_NAMES));
+        assert_eq!(w.slot.rows.borrow().appearance,prior);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),1); assert_eq!(GetFocus(),feed);
+        assert_eq!(feed_subjects(&w),["Missing","Bridge","Fixture subject"]);
+        let (settings,pos) = menu_leaf(w.hwnd,SHOW_NAMES);
+        SendMessageW(w.hwnd,0x126,pos,settings);
+        assert!(!prefs::show_correspondent_names()); assert!(!checked(settings,SHOW_NAMES));
+        assert_eq!(feed_subjects(&w),["Missing","Fixture subject","Bridge"]);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2); assert_eq!(visit().id,10);
+        let mut labels = Catalogs::resolve(&["fr"]);
+        labels.unknown_sender = "zzzz locale discriminator"; // beyond both mailbox keys; not a label used in production
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+        assert_eq!(feed_subjects(&w),["Fixture subject","Bridge","Missing"]);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),1); assert_eq!(visit().id,10);
+        w.await_body("Fixture body."); assert_eq!(GetFocus(),feed);
+        let shown = sort_menu(w.hwnd);
+        activate(shown,SENDER_REVERSE);
+        assert_eq!(feed_subjects(&w),["Missing","Bridge","Fixture subject"]);
+        let reverse = sender.with_order(crate::store::DateOrder::EarliestFirst);
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),reverse);
+        // Genuine system locale on reopen, same saved names-off projection.
+        let restored = Window::new(App::open(&f.path()));
+        assert!(checked(sort_menu(restored.hwnd),SENDER_REVERSE));
+        assert!(!restored.slot.rows.borrow().appearance.show_correspondent_names);
+        assert_eq!(feed_subjects(&restored).into_iter().filter(|s| s != "Missing").collect::<Vec<_>>(),
+            ["Bridge","Fixture subject"]);
+        let rail = w.item(RAIL);
+        SendMessageW(rail,LB_SETCURSEL,1,0);
+        let retired = sort_menu(w.hwnd);
+        let reverse_pos = position(retired,SENDER_REVERSE);
+        SendMessageW(w.hwnd,feed::ACTIVATE,1,GetWindowLongPtrW(rail,GWLP_USERDATA));
+        assert_eq!(GetMenuState(sort_menu(w.hwnd),SORT_SENDER.into(),0),u32::MAX);
+        SendMessageW(w.hwnd,0x126,reverse_pos,retired);
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),reverse);
+    }
+}
+
+#[test]
 fn attachment_sort_binds_the_physical_count_and_restores_the_wide_preference() {
     use super::{locale::{Catalogs,menu_caption,mnemonic}, prefs, view::{
         SORT_DATE,SORT_UNREAD,SORT_ATTACHMENT,ATTACHED_FIRST,UNATTACHED_FIRST,ORDER_EARLIEST,UNREAD_LAST}};

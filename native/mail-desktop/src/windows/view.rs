@@ -63,17 +63,20 @@ pub(super) const SUBJECT_REVERSE: u16 = 260;
 pub(super) const SORT_ATTACHMENT: u16 = 261;
 pub(super) const ATTACHED_FIRST: u16 = 262;
 pub(super) const UNATTACHED_FIRST: u16 = 263;
+pub(super) const SORT_SENDER: u16 = 264;
+pub(super) const SENDER_ALPHA: u16 = 265;
+pub(super) const SENDER_REVERSE: u16 = 266;
 
 fn field_command(field: SortField) -> u16 {
     match field { SortField::Date => SORT_DATE, SortField::Arrival => SORT_ARRIVAL,
         SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD, SortField::Subject => SORT_SUBJECT,
-        SortField::Attachment => SORT_ATTACHMENT }
+        SortField::Attachment => SORT_ATTACHMENT, SortField::Sender => SORT_SENDER }
 }
 fn direction_commands(field: SortField) -> [u16; 2] {
     match field { SortField::Date | SortField::Arrival => [ORDER_LATEST, ORDER_EARLIEST],
         SortField::Starred => [STAR_FIRST, STAR_LAST], SortField::Unread => [UNREAD_FIRST, UNREAD_LAST],
         SortField::Subject => [SUBJECT_ALPHA, SUBJECT_REVERSE],
-        SortField::Attachment => [ATTACHED_FIRST, UNATTACHED_FIRST] }
+        SortField::Attachment => [ATTACHED_FIRST, UNATTACHED_FIRST], SortField::Sender => [SENDER_ALPHA, SENDER_REVERSE] }
 }
 
 pub(super) fn grain_chrome(id: i32) -> bool {
@@ -432,10 +435,10 @@ impl View {
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
         let (bar,(mail,menu,preview_menu,date_menu,order_menu,startup_menu)) = menus(&labels,false)?;
         bar.attach(root)?;
-        let (order_key, order_error) = Self::restore_inbox_prefs(&mut app, &labels);
         let sender_first = prefs::sender_first();
         let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
             preview_lines: prefs::preview_lines(), date_format: prefs::date_format() };
+        let (order_key, order_error) = Self::restore_inbox_prefs(&mut app, &labels, appearance.show_correspondent_names);
         rows.borrow_mut().appearance = appearance;
         CheckMenuItem(menu, SHOW_NAMES as u32, if appearance.show_correspondent_names { 8 } else { 0 });
         CheckMenuItem(menu, SENDER_FIRST as u32, if sender_first { 8 } else { 0 });
@@ -541,6 +544,14 @@ impl View {
         if labels == self.labels {
             return;
         }
+        let context = labels.sender_context(self.rows.borrow().appearance.show_correspondent_names);
+        let changed = self.labels.unknown_sender != labels.unknown_sender;
+        let rekey = changed && self.app.inbox_sort().field() == SortField::Sender;
+        if rekey {
+            if !self.rekey_sender(context, || Ok(()), |rows| rows.set_labels(&labels)) { return; }
+        } else if changed {
+            if let Err(e) = self.app.set_sender_context_with(context, None, || Ok(())) { self.error = Some(e); return; }
+        }
         self.startup_menu.relabel(self.menu, &labels);
         let rail = self.folders.rail();
         let chooser = self.folders.chooser();
@@ -575,8 +586,10 @@ impl View {
                 Err(e) => self.error = Some(e),
             }
         }
-        self.rows.borrow_mut().set_labels(&self.labels);
-        if let Err(error) = self.reproject_feed(self.feed_position()) { self.error = Some(error); }
+        if !rekey {
+            self.rows.borrow_mut().set_labels(&self.labels);
+            if let Err(error) = self.reproject_feed(self.feed_position()) { self.error = Some(error); }
+        }
         if self.app.message_id.is_none() {
             self.refresh_reader();
         } else {
@@ -602,26 +615,35 @@ impl View {
     pub(super) unsafe fn change_appearance(&mut self, next: InboxAppearance, save: impl FnOnce() -> Result<(), String>) {
         let prior = self.rows.borrow().appearance;
         if prior == next { return; }
-        let rows_change = next.sender_first != prior.sender_first || next.preview_lines != prior.preview_lines
-            || next.show_correspondent_names != prior.show_correspondent_names;
-        let needs_bind = SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize;
-        let position = (rows_change || needs_bind).then(|| self.feed_position());
-        let project = |view: &Self| match position {
-            Some(position) => view.reproject_feed(position),
-            None => view.refresh_dates(), // only changed native dates and their spoken names
-        };
-        self.rows.borrow_mut().appearance = next;
-        // A failed list publication or preference write must leave the old choice
-        // checked. Restore its accessible rows, native height and original cursor.
-        if let Err(error) = project(self).and_then(|()| save()) {
-            self.rows.borrow_mut().appearance = prior;
-            self.error = Some(match project(self) {
-                Ok(()) => error,
-                Err(restore) => format!("{error}\n{restore}"),
-            });
-            return;
+        let names = next.show_correspondent_names != prior.show_correspondent_names;
+        let context = self.labels.sender_context(next.show_correspondent_names);
+        if names && self.app.inbox_sort().field() == SortField::Sender {
+            if !self.rekey_sender(context, save, |rows| rows.appearance = next) { return; }
+        } else {
+            let rows_change = next.sender_first != prior.sender_first || next.preview_lines != prior.preview_lines
+                || names;
+            let needs_bind = SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize;
+            let position = (rows_change || needs_bind).then(|| self.feed_position());
+            let project = |view: &Self| match position {
+                Some(position) => view.reproject_feed(position),
+                None => view.refresh_dates(), // only changed native dates and their spoken names
+            };
+            self.rows.borrow_mut().appearance = next;
+            // A failed list publication or preference write must leave the old choice
+            // checked. Restore its accessible rows, native height and original cursor.
+            if let Err(error) = project(self).and_then(|()| if names {
+                self.app.set_sender_context_with(context, None, save).map(|_| ())
+            } else { save() }) {
+                self.rows.borrow_mut().appearance = prior;
+                self.error = Some(match project(self) {
+                    Ok(()) => error,
+                    Err(restore) => format!("{error}\n{restore}"),
+                });
+                return;
+            }
         }
-        if next.show_correspondent_names != prior.show_correspondent_names {
+        if names {
+            self.sync_order_menu();
             CheckMenuItem(self.menu, SHOW_NAMES as u32, if next.show_correspondent_names { 8 } else { 0 });
         }
         if next.sender_first != prior.sender_first {
@@ -649,9 +671,12 @@ impl View {
     }
 
     // A start folder is a launch preference, not navigation on every in-place refresh.
-    fn restore_inbox_prefs(app: &mut App, labels: &Catalogs) -> (Option<String>, Option<String>) {
+    fn restore_inbox_prefs(app: &mut App, labels: &Catalogs, show_names: bool) -> (Option<String>, Option<String>) {
         let folder = Self::restore_startup(app, labels).err();
-        let (key, order) = Self::restore_order(app);
+        let (key, order) = match app.set_sender_context_with(labels.sender_context(show_names), None, || Ok(())) {
+            Ok(_) => Self::restore_order(app),
+            Err(error) => (None, Some(error)),
+        };
         (key, match (folder, order) {
             (Some(f), Some(o)) => Some(format!("{f}\n{o}")),
             (f, o) => f.or(o),
@@ -680,6 +705,21 @@ impl View {
         self.order_key.is_some() && Self::offers_order(&self.app)
     }
 
+    // The native list still contains the prior order at entry. Capture its ID
+    // anchors via the normal publication path before changing any Sender key.
+    unsafe fn rekey_sender(&mut self, context: crate::store::SenderContext, save: impl FnOnce() -> Result<(),String>,
+        publish: impl FnOnce(&mut rows::Rows)) -> bool {
+        let rows = self.rows.clone();
+        let mut accepted = false;
+        self.reload_view(self.notice_text.clone(), None, false, |app, highlight| {
+            app.set_sender_context_with(context, highlight, save)?;
+            publish(&mut rows.borrow_mut());
+            accepted = true;
+            Ok(crate::FeedChange::SameFolder)
+        });
+        accepted
+    }
+
     pub(super) unsafe fn change_sort(&mut self, sort: InboxSort, save: impl FnOnce(&str, InboxSort) -> Result<(), String>) {
         if !self.order_available() || self.app.inbox_sort() == sort { return; }
         let Some(key) = self.order_key.clone() else { return; };
@@ -687,6 +727,9 @@ impl View {
             app.set_inbox_sort_with(sort, highlight, || save(&key, sort))?;
             Ok(crate::FeedChange::SameFolder) // only the order/page changed
         });
+        // A full-folder proof may have withdrawn the advertised field. Keep
+        // the old rows and reader on refusal, but retire its native menu slot.
+        if self.app.inbox_sort() != sort { self.sync_order_menu(); }
     }
 
     unsafe fn refresh_folders(&mut self) -> Result<(), String> {
@@ -1120,7 +1163,9 @@ impl View {
         };
         let same = self.app.folder_id == Some(id);
         if let Err(error) = feed_input::bind(self.folders.rail()) { self.error = Some(error); return; }
-        if !self.app.select_folder(id) && same {
+        let bound = self.app.select_folder(id);
+        self.sync_order_menu(); // Sender is a property of the published folder, not just its account.
+        if !bound && same {
             self.refresh_notice();
             self.layout();
             return;
@@ -1507,7 +1552,7 @@ impl View {
 
     unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountSwitchSource>) -> Result<(), String> {
         let target = next.account_switch_source().ok_or(crate::store::SOURCE_CHANGED)?;
-        let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels);
+        let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels, self.rows.borrow().appearance.show_correspondent_names);
         let commands = self.stage_source_commands()?;
         let reader = if expected.is_some() { Some(body::Bodies::for_switch(self.root,next.profile.clone())?) } else { None };
         let owner = GetWindowLongPtrW(self.root, GWLP_USERDATA);
@@ -1649,7 +1694,7 @@ impl View {
         if change == crate::FeedChange::OtherMailbox || self.order_key.is_none() || !Self::offers_order(&self.app) {
             let before = self.app.inbox_sort();
             let (key, error) = if change == crate::FeedChange::OtherMailbox {
-                Self::restore_inbox_prefs(&mut self.app, &self.labels)
+                Self::restore_inbox_prefs(&mut self.app, &self.labels, self.rows.borrow().appearance.show_correspondent_names)
             } else { Self::restore_order(&mut self.app) };
             self.order_key = key;
             if let Some(error) = error { self.error.get_or_insert(error); }
@@ -1918,7 +1963,7 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
-                (id @ (ORDER_LATEST..=UNREAD_LAST | SORT_SUBJECT..=UNATTACHED_FIRST), 0, 0)
+                (id @ (ORDER_LATEST..=UNREAD_LAST | SORT_SUBJECT..=SENDER_REVERSE), 0, 0)
                     if self.order_available() && self.order_fields.is_some()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetMenuState(self.menu, u32::from(ORDER_MENU), 0) & DISABLED == 0

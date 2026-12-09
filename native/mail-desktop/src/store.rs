@@ -59,6 +59,7 @@ unsafe extern "C" {
         vfs: *const c_char,
     ) -> c_int;
     fn sqlite3_close(db: Handle) -> c_int;
+    fn sqlite3_bind_parameter_index(stmt: Handle, name: *const c_char) -> c_int;
     fn sqlite3_errcode(db: Handle) -> c_int;
     fn sqlite3_file_control(db: Handle, schema: *const c_char, op: c_int, arg: *mut c_void) -> c_int;
     #[cfg(unix)]
@@ -88,7 +89,7 @@ unsafe extern "C" {
 const PACKED_TO: u8 = 64;
 const LOCAL_ONLY_COLUMN: u8 = 128;
 
-pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>, std::cell::RefCell<Vec<FlagOverride>>);
+pub struct Store(Handle, PathBuf, u8, Cell<i64>, std::rc::Rc<()>, std::cell::RefCell<Vec<FlagOverride>>, pub(super) Cell<Option<SenderContext>>);
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct FolderRow {
@@ -162,7 +163,16 @@ impl FlagOverride {
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum SortField { #[default] Date, Arrival, Unread, Starred, Subject, Attachment }
+pub(crate) enum SortField { #[default] Date, Arrival, Unread, Starred, Subject, Attachment, Sender }
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct SenderContext { pub show_names: bool, pub unknown_sender: &'static str }
+
+macro_rules! sender_key {
+    ($row:literal) => { concat!("mail_sender_key(CASE WHEN length(CAST(", $row, ".sender_list AS BLOB))>2048 THEN x'ff' ELSE ",
+        $row, ".sender_list END,?4,?5,mail_cursor_long(", $row, ".date)) COLLATE MAIL_SUBJECT_CI") };
+}
+pub(crate) const INVALID_SENDER_ORDER: &str = "Sender order requires complete display names in the account Inbox.";
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) struct InboxSort {
@@ -173,6 +183,7 @@ pub(crate) struct InboxSort {
     starred: DateOrder,
     subject: DateOrder,
     attachment: DateOrder,
+    sender: DateOrder,
 }
 
 // CursorWindow maps SQL NULL to zero for comparisons. Presentation keeps an
@@ -192,7 +203,7 @@ impl InboxSort {
     pub(crate) fn order(self) -> DateOrder {
         match self.field { SortField::Date => self.date, SortField::Arrival => self.arrival,
             SortField::Unread => self.unread, SortField::Starred => self.starred, SortField::Subject => self.subject,
-            SortField::Attachment => self.attachment }
+            SortField::Attachment => self.attachment, SortField::Sender => self.sender }
     }
 
     pub(crate) fn choose(self, field: SortField) -> Self {
@@ -210,11 +221,13 @@ impl InboxSort {
             SortField::Starred => Self { starred: order, ..self },
             SortField::Subject => Self { subject: order, ..self },
             SortField::Attachment => Self { attachment: order, ..self },
+            SortField::Sender => Self { sender: order, ..self },
         }
     }
 
     pub(crate) fn encode(self) -> u16 {
         let field = match self.field {
+            SortField::Sender => 1024,
             SortField::Subject => 128,
             SortField::Attachment => 256,
             field => (field as u16) << 2,
@@ -224,13 +237,17 @@ impl InboxSort {
             | (u16::from(self.unread == DateOrder::EarliestFirst) << 4)
             | (u16::from(self.starred == DateOrder::EarliestFirst) << 5)
             | (u16::from(self.subject == DateOrder::EarliestFirst) << 6)
+            | (u16::from(self.sender == DateOrder::EarliestFirst) << 11)
             | (u16::from(self.attachment == DateOrder::EarliestFirst) << 9)
     }
 
     pub(crate) fn decode(value: u16) -> Option<Self> {
         let direction = |bit: u16| if value & bit != 0 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst };
-        if value & !1023 != 0 { return None; }
-        let field = if value & 256 != 0 {
+        if value & !4095 != 0 { return None; }
+        let field = if value & 1024 != 0 {
+            if value & (256|128|12) != 0 { return None; }
+            SortField::Sender
+        } else if value & 256 != 0 {
             if value & (128|12) != 0 { return None; }
             SortField::Attachment
         } else if value & 128 != 0 {
@@ -238,7 +255,7 @@ impl InboxSort {
             SortField::Subject
         } else { [SortField::Date, SortField::Arrival, SortField::Unread, SortField::Starred][usize::from(value >> 2 & 3)] };
         Some(Self { field,
-            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32), subject: direction(64), attachment: direction(512),
+            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32), subject: direction(64), attachment: direction(512), sender: direction(2048),
         })
     }
 
@@ -284,7 +301,7 @@ const VISIBLE_FOLDER_MESSAGES: &str = " WHERE m.folder_id=?1 AND m.deleted=0 AND
     AND EXISTS(SELECT 1 FROM folders WHERE id=?1 AND visible=1)";
 impl PageRequest {
     fn subject_boundary(self, field: SortField) -> &'static str {
-        if field == SortField::Subject && !matches!(self, Self::Newest) {
+        if matches!(field, SortField::Subject | SortField::Sender) && !matches!(self, Self::Newest) {
             " JOIN main.messages b ON b.id=?2 AND b.folder_id=?1 AND b.deleted=0 AND b.empty=0"
         } else { "" }
     }
@@ -317,7 +334,7 @@ impl PageRequest {
                 }};
             }
             return match sort.field() {
-                SortField::Unread | SortField::Starred | SortField::Subject | SortField::Attachment => unreachable!("flag sort has a composite cursor"),
+                SortField::Unread | SortField::Starred | SortField::Subject | SortField::Attachment | SortField::Sender => unreachable!("flag sort has a composite cursor"),
                 SortField::Date if source==DateSource::LegacyTables => account_ranges!("coalesce(CAST(m.date AS INTEGER),0)"),
                 SortField::Date => account_ranges!(physical_time!("m.date", "0")),
                 SortField::Arrival => account_ranges!(physical_time!("m.internal_date", "0")),
@@ -445,7 +462,7 @@ impl Statement<'_> {
         }
     }
     fn message_row(&self, mirror: Option<crate::sync::AuthorMirror>, projection: Option<store_preview::Projection>,
-        attachment_col: Option<c_int>, status_col: c_int) -> Result<(MessageCursor, MessageRow)> {
+        attachment_col: Option<c_int>, status_col: c_int, physical: bool) -> Result<(MessageCursor, MessageRow)> {
         let key = self.message_cursor(2, matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { .. })));
         let MessageCursor { id, date, .. } = key;
         let subject = source_subject(self.bytes(1)?);
@@ -453,13 +470,15 @@ impl Statement<'_> {
             (sqlite3_column_type(self.raw,column) == 1).then(|| sqlite3_column_int64(self.raw,column) != 0)
         };
         let author = if mirror.is_some() { self.author_at(7)? } else { None };
-        let fallback = if author.is_some() { &[][..] } else { self.bytes(3)? };
+        let missing_sender = physical && unsafe { sqlite3_column_type(self.raw,3) } == 1 && unsafe { sqlite3_column_int64(self.raw,3) } == -1;
+        let fallback = if author.is_some() || missing_sender { &[][..] } else { self.bytes(3)? };
         let (preview, encrypted) = match unsafe { sqlite3_column_type(self.raw, 4) } {
             3 => (self.column_bytes(4, true)?, false),
             1 => (&[][..], unsafe { sqlite3_column_int64(self.raw, 4) } == 1),
             _ => (&[][..], false),
         };
         let mut meta = RowMeta::from_source(self._store.is_mirror(), fallback, preview, date, flag(5), flag(6));
+        meta.missing_sender = missing_sender;
         meta.encrypted_preview = encrypted;
         if let Some(person) = author { meta.sender = person.name; meta.address = person.address; }
         if let Some(source) = projection {
@@ -599,7 +618,7 @@ impl Store {
         let filename = CString::new(bytes).map_err(|_| "Invalid database path.")?;
         let mut db = ptr::null_mut();
         let result = unsafe { sqlite3_open_v2(filename.as_ptr(), &mut db, 1, ptr::null()) };
-        let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1), std::rc::Rc::new(()), Default::default());
+        let mut store = Self(db, PathBuf::from(attachments), 0, Cell::new(-1), std::rc::Rc::new(()), Default::default(), Cell::new(None));
         if result != 0 {
             return Err("Unable to open the mail database.".into());
         }
@@ -782,7 +801,7 @@ impl Store {
 
     pub(crate) fn ordered_page(&self, folder: i64, page: PageRequest, order: InboxSort) -> Result<MessagePage> {
         let (rows, version) = self.read_page(folder, page, order)?;
-        if matches!(order.field(),SortField::Subject | SortField::Attachment) && !matches!(page, PageRequest::Newest) {
+        if matches!(order.field(),SortField::Subject | SortField::Attachment | SortField::Sender) && !matches!(page, PageRequest::Newest) {
             self.check_page_version()?;
             if version != self.3.get() { return Err("The mailbox changed. Refresh the message list.".into()); }
         }
@@ -805,10 +824,11 @@ impl Store {
         let mut schema=self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1",&[])?;
         if !schema.next()? { return Ok(None); }
         let (_shape, source) = self.page_shape()?;
+        if sort.field() == SortField::Sender && self.sender_folder()? != Some(folder) { return Err(INVALID_SENDER_ORDER.into()); }
         let account_dates = self.account_date_sort(sort.field(), source)?;
         let group = self.sort_group(folder, sort.field());
         let flags = if group.is_empty() { String::new() } else { format!(",{group}") };
-        let thread = if group.is_empty() && sort.field() != SortField::Subject { "" } else { self.flat_thread_filter()? };
+        let thread = if group.is_empty() && !matches!(sort.field(), SortField::Subject | SortField::Sender) { "" } else { self.flat_thread_filter()? };
         let selected_sql = CString::new(format!("SELECT m.id,{}{flags} FROM messages m
              {VISIBLE_FOLDER_MESSAGES} AND m.id=?2{thread}", sort.column(account_dates))).expect("static sort column");
         let mut selected = self.prepare(&selected_sql, &[folder,id])?;
@@ -858,21 +878,24 @@ impl Store {
         maildir: bool, account_dates: DateSource, lookahead: usize,
         mut visit: impl FnMut(&str, &str, &[i64], [Option<u64>; 2]) -> Result<bool>) -> Result<()> {
         let anchor = match request { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
-        if order.field == SortField::Subject {
+        if matches!(order.field, SortField::Subject | SortField::Sender) {
             let back = matches!(request, PageRequest::Newer(_));
             let dir = |descending: bool| if descending ^ back { ("DESC","<") } else { ("ASC",">") };
-            let (subjects,sc) = dir(order.subject == DateOrder::EarliestFirst);
+            let (subjects,sc) = dir(order.order() == DateOrder::EarliestFirst);
             let (dates,dc) = dir(order.date == DateOrder::LatestFirst);
             let (ids,ic) = dir(true);
-            let subject = "coalesce(CAST(m.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI";
+            let (subject,boundary) = if order.field == SortField::Sender {
+                (sender_key!("m"),sender_key!("b"))
+            } else { ("coalesce(CAST(m.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI",
+                "coalesce(CAST(b.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI") };
             let date = order.column(account_dates);
             let mut seek = self.flat_thread_filter()?.to_owned();
-            let ordering = format!("{subject} {subjects},{date} {dates},m.id {ids}");
+            let invalid = if order.field==SortField::Sender && anchor.is_none() { format!("({subject} IS NULL) DESC,") } else { String::new() };
+            let ordering = format!("{invalid}{subject} {subjects},{date} {dates},m.id {ids}");
             if let Some(c) = anchor {
                 // A prior revision cannot resolve an ID-only boundary. The
                 // page and joined boundary row share the pinned read snapshot.
                 self.check_page_version()?;
-                let boundary = "coalesce(CAST(b.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI";
                 seek.push_str(&format!(" AND ({subject} {sc} {boundary} OR ({subject} = {boundary}
                     AND ({date} {dc} ?3 OR ({date} = ?3 AND m.id {ic} b.id))))"));
                 visit(&seek,&ordering,&[folder,c.id,c.date.unwrap_or(0)],[None;2])?;
@@ -1083,6 +1106,14 @@ impl Store {
     }
 
     fn bind_flag_visits(&self, stmt: &Statement<'_>, folder: i64, field: SortField) -> Result<()> {
+        if field == SortField::Sender && unsafe { sqlite3_bind_parameter_index(stmt.raw,c"?4".as_ptr()) } != 0 {
+            let context = self.6.get().ok_or(INVALID_SENDER_ORDER)?;
+            if unsafe { sqlite3_bind_int64(stmt.raw,4,i64::from(context.show_names)) } != 0 ||
+                unsafe { sqlite3_bind_text(stmt.raw,5,context.unknown_sender.as_ptr().cast(),
+                    context.unknown_sender.len() as c_int,usize::MAX as *const c_void) } != 0 {
+                return Err("Unable to bind the sender display settings.".into());
+            }
+        }
         for (i,v) in self.5.borrow().iter().enumerate().filter(|(_,v)| v.folder==folder && v.bit(field).is_some()) {
             let base = 5+3*i as c_int;
             let bind = |index, s: &str| unsafe {
@@ -1101,6 +1132,19 @@ impl Store {
         // A removed callback can leave its name in pragma_collation_list.
         if self.prepare(c"SELECT '' COLLATE MAIL_SUBJECT_CI = 'x'", &[]).is_err() { return Ok(false); }
         self.has_flat_key()
+    }
+
+    // The offline account owns no manual Sent/Drafts/Archive assignments.
+    // Only the unique server Inbox with matching stored role is eligible.
+    pub(super) fn sender_folder(&self) -> Result<Option<i64>> {
+        if self.2 & 1 == 0 || self.is_mirror() { return Ok(None); }
+        let mut column=self.prepare(c"SELECT 1 FROM pragma_table_info('folders','main') WHERE name='type' COLLATE NOCASE",&[])?;
+        if !column.next()? { return Ok(None); }
+        let local = if self.2 & LOCAL_ONLY_COLUMN != 0 { " AND typeof(local_only)='integer' AND local_only=0" } else { "" };
+        let query = CString::new(format!("SELECT id FROM folders WHERE server_id='INBOX' COLLATE NOCASE AND type='inbox' COLLATE NOCASE
+            AND visible=1{local} AND (SELECT count(*) FROM folders WHERE server_id='INBOX' COLLATE NOCASE OR type='inbox' COLLATE NOCASE)=1")).unwrap();
+        let mut row=self.prepare(&query,&[])?;
+        Ok(row.next()?.then(|| unsafe { sqlite3_column_int64(row.raw,0) }))
     }
 
     pub(crate) fn has_attachment_key(&self) -> Result<bool> {
@@ -1157,6 +1201,7 @@ impl Store {
             SortField::Starred => account && self.flag_sort_fields()? & 16 != 0,
             SortField::Arrival => account && self.has_arrival_column()?,
             SortField::Subject => account && self.has_subject_key()?,
+            SortField::Sender => account && self.has_subject_key()? && self.6.get().is_some(),
             SortField::Attachment => account && self.has_attachment_key()?,
             SortField::Date => true,
         };
@@ -1203,6 +1248,7 @@ impl Store {
             (has(0), has(1), has(2), has(3), has(4))
         } else { (false, false, false, false, false) };
         let mut page_version = if shape.is_some() { self.data_version()? } else { -1 };
+        if sort.field() == SortField::Sender && self.sender_folder()? != Some(folder) { return Err(INVALID_SENDER_ORDER.into()); }
         let account_dates = self.account_date_sort(sort.field(), source)?;
         let mut sql = String::with_capacity(if author_pin.is_some() { 900 } else { 512 });
         // TEXT substr stops at a NUL. Take a bounded prefix in the database's
@@ -1211,7 +1257,10 @@ impl Store {
             CAST(substr(CAST(m.subject AS BLOB),1,4096) AS TEXT)
             ELSE substr(m.subject,1,1024) END,");
         sql.push_str(if account_dates==DateSource::Account { physical_time!("m.date", "NULL") } else { "m.date" });
-        sql.push_str(if self.2 & 1 != 0 {
+        sql.push_str(if self.2 & 1 != 0 && source==DateSource::Account {
+            ",CASE WHEN m.sender_list IS NULL OR (typeof(m.sender_list)='text' AND length(CAST(m.sender_list AS BLOB))=0) THEN -1
+                WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN CASE typeof(m.sender_list) WHEN 'integer' THEN CAST(m.sender_list AS TEXT) ELSE m.sender_list END END"
+        } else if self.2 & 1 != 0 {
             ",CASE WHEN length(CAST(m.sender_list AS BLOB))<=2048 THEN m.sender_list END"
         } else { ",NULL" });
         if self.2 & 6 == 6 || account_preview {
@@ -1271,6 +1320,11 @@ impl Store {
                 sql.push(',');
                 sql.push_str(&self.sort_group(folder, sort.field()));
             }
+            if sort.field()==SortField::Sender {
+                sql.push(',');
+                sql.push_str(sender_key!("m"));
+                sql.push_str(" IS NULL");
+            }
             sql.push_str(" FROM messages m");
         }
         sql.push_str(page.subject_boundary(sort.field()));
@@ -1291,12 +1345,15 @@ impl Store {
             let last_col = unsafe { sqlite3_column_count(stmt.raw) } - 1;
             let alternate_date = matches!(sort.field(), SortField::Arrival | SortField::Attachment);
             let flag_sort = matches!(sort.field(), SortField::Unread | SortField::Starred);
-            let status_col = last_col - i32::from(alternate_date || flag_sort);
+            let status_col = last_col - i32::from(alternate_date || flag_sort || sort.field()==SortField::Sender);
             let attachment_col = if maildir_attachments || imap_attachments { Some(status_col - 1) } else { attachment_column.then_some(8) };
             while stmt.next()? {
                 // Capture the revision while this SELECT holds its snapshot.
                 if page_version < 0 { page_version = self.data_version()?; }
                 if rows.len() == 500 { more = true; return Ok(true); }
+                if sort.field()==SortField::Sender && unsafe { sqlite3_column_int64(stmt.raw,last_col) } != 0 {
+                    return Err(INVALID_SENDER_ORDER.into());
+                }
                 if flag_sort && unsafe { sqlite3_column_type(stmt.raw, if sort.field()==SortField::Unread {5} else {6}) } == 5 {
                     return Err(INVALID_FLAG_ORDER.into());
                 }
@@ -1304,7 +1361,7 @@ impl Store {
                     || attachment_col.is_none_or(|col| unsafe { sqlite3_column_type(stmt.raw,col) } == 5)) {
                     return Err(INVALID_ATTACHMENT_ORDER.into());
                 }
-                let (date_cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col)?;
+                let (date_cursor, row) = stmt.message_row(mirror, projection, attachment_col, status_col, source == DateSource::Account)?;
                 let mut cursor = if alternate_date { stmt.message_cursor(last_col, false) } else { date_cursor };
                 if flag_sort { cursor.flag_group = unsafe { sqlite3_column_int64(stmt.raw, last_col) == 1 }; }
                 if sort.field()==SortField::Attachment { cursor.flag_group = row.2.has_attachments; }
