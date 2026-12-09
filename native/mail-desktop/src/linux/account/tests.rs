@@ -169,6 +169,48 @@ unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, befo
 
 #[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn opening_an_account_preserves_the_focus_return_of_a_new_modal() {
+    let startup = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::opening_an_account_preserves_the_focus_return_of_a_new_modal"), &startup) { return; }
+    let source = Fixture::new();
+    source.populate();
+    unsafe extern "C" fn withdrawn(open: Widget, _: Widget, data: Widget) {
+        if gtk_widget_get_visible(open) != 0 { return; }
+        let &(settings, modal) = &*data.cast::<(Widget, Widget)>();
+        gtk_widget_grab_focus(settings);
+        gtk_widget_show_all(modal);
+    }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut s = Box::new(Window::new(App::open(&startup.path()), root, AsyncReader::new(&startup.path()).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        s.account.connect(data);
+        s.async_reader.connect(data).unwrap();
+        s.present(root);
+        let modal = gtk_window_new(0);
+        gtk_window_set_transient_for(modal, root);
+        gtk_window_set_modal(modal, 1);
+        let target = (s.settings, modal);
+        let probe = ptr::from_ref(&target).cast_mut().cast();
+        connect(s.account.open, c"notify::visible", withdrawn as *const (), probe);
+        pick(&s, &source.path(), -3, false);
+        g_signal_handlers_disconnect_matched(s.account.open, 1 << 4, 0, 0, ptr::null_mut(), ptr::null_mut(), probe);
+        assert_eq!(mapped_modal(root), modal);
+        assert_eq!(s.app.borrow().profile, source.path());
+        assert!(!gtk_list_box_get_row_at_index(s.feed, 0).is_null());
+        gtk_widget_destroy(modal);
+        assert_eq!(gtk_window_get_focus(root), s.settings);
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept() {
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept"), &f) { return; }
