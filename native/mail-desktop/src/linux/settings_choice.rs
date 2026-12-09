@@ -20,7 +20,7 @@ unsafe extern "C" {
 
 #[derive(Clone, Copy)]
 pub(super) struct Field { group: Widget, pub button: Widget, value: Widget, menu: Widget }
-struct Visit { epoch: u64, key: String, revision: i64, quote_value: Option<Box<str>> }
+struct Visit { epoch: u64, key: String, revision: i64, seen: Option<String> }
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Target { Folder(Option<i64>), Sort(InboxSort, SortField), Quote(QuoteStyle) }
 struct Choice { visit: Rc<Visit>, target: Target }
@@ -63,14 +63,16 @@ impl Field {
         connect(self.menu, c"map-event", mapped as *const (), window);
         connect(self.menu, c"selection-done", done as *const (), window);
     }
-    pub(super) unsafe fn bind(self, app: &App) {
-        let value = if app.startup_folder_unavailable() {
+    fn startup_label(app: &App) -> &str {
+        if app.startup_folder_unavailable() {
             StockLabel::FolderNotFound.label(captions::catalogs())
         } else {
             app.startup_folder_id().and_then(|id| app.folders.iter().find(|r| r.id == id))
                 .map(|r| r.display_name(captions::folder_names())).unwrap_or_else(|| none())
-        };
-        self.bind_value(value, app.startup_folder_available());
+        }
+    }
+    pub(super) unsafe fn bind(self, app: &App) {
+        self.bind_value(Self::startup_label(app), app.startup_folder_available());
     }
     pub(super) unsafe fn bind_value(self, value: &str, visible: bool) {
         let value = cstring(value);
@@ -131,40 +133,45 @@ unsafe extern "C" fn show(menu: Widget, data: Widget) {
     let staging = invalidate(w, menu);
     clear(menu);
     if epoch(w, menu).get() != staging || w.publishing.get() { return; }
-    let (visit, current, rows) = {
-        let Ok(app) = w.app.try_borrow() else { return };
+    let (visit, current, rows, folder_label) = {
+        let Ok(mut app) = w.app.try_borrow_mut() else { return };
         let sorting = menu == w.inbox_settings.sort_by.menu;
         let quoting = menu == w.inbox_settings.quoting.menu;
         let available = if quoting { app.store.is_some() } else if sorting { w.shown_alternatives.get().contains(&true) } else { app.startup_folder_available() };
         if !available { return; }
-        let key = match if quoting { PanePrefs::quote_key(&app) } else if sorting { PanePrefs::order_key(&app) } else { app.startup_folder_pref_key() } {
-            Ok(key) => key,
-            Err(error) => { drop(app); if w.app.try_borrow_mut().is_ok() { w.set_notice(&error); } return; }
+        let binding = if quoting {
+            PanePrefs::quote_key(&app).and_then(|key| w.prefs.read_value(&key).map(|seen| (key, seen)))
+        } else if sorting {
+            PanePrefs::order_key(&app).map(|key| (key, None))
+        } else {
+            w.prefs.inspect_startup(&mut app)
         };
-        let (current, rows, quote_value) = if quoting {
-            let raw = match w.prefs.read_quote(&key) {
-                Ok(raw) => raw,
-                Err(e) => { drop(app); if w.app.try_borrow_mut().is_ok() { w.set_notice(&e); } return; }
-            };
+        let (key, seen) = match binding {
+            Ok(binding) => binding,
+            Err(error) => { drop(app); w.set_notice(&error); return; }
+        };
+        let (current, rows) = if quoting {
             let rows = [QuoteStyle::Prefix, QuoteStyle::Header].into_iter()
                 .map(|style| (Target::Quote(style), cstring(quote_label(style)))).collect();
-            (PanePrefs::parse_quote(raw.as_deref()).map(Target::Quote), rows, raw)
+            (PanePrefs::parse_quote(seen.as_deref()).map(Target::Quote), rows)
         } else if sorting {
             let sort = app.inbox_sort();
             let rows = std::iter::once(SortField::Date).chain(ALTERNATIVES)
                 .filter(|&field| app.sort_field_available(field))
                 .map(|field| (Target::Sort(sort, field), cstring(field.label().label(captions::catalogs()))))
                 .collect::<Vec<_>>();
-            (Some(Target::Sort(sort, sort.field())), rows, None)
+            (Some(Target::Sort(sort, sort.field())), rows)
         } else {
             let names = captions::folder_names();
             let rows = std::iter::once((Target::Folder(None), cstring(none()))).chain(
                 app.folders.iter().filter(|r| r.can_set_startup_folder())
                     .map(|r| (Target::Folder(Some(r.id)), cstring(r.display_name(names))))).collect();
-            ((!app.startup_folder_unavailable()).then(|| Target::Folder(app.startup_folder_id())), rows, None)
+            ((!app.startup_folder_unavailable()).then(|| Target::Folder(app.startup_folder_id())), rows)
         };
-        (Rc::new(Visit { epoch: staging | 1, key, revision: app.startup_folder_revision(), quote_value }), current, rows)
+        let label = (!quoting && !sorting).then(|| Field::startup_label(&app).to_owned());
+        (Rc::new(Visit { epoch: staging | 1, key, revision: app.startup_folder_revision(), seen }), current, rows, label)
     };
+    if let Some(label) = folder_label { w.inbox_settings.startup.bind_value(&label, true); }
     for (target, name) in rows {
         if epoch(w, menu).get() != staging { return; }
         let item = gtk_check_menu_item_new_with_label(name.as_ptr());
@@ -213,7 +220,7 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
                 } else {
                     PanePrefs::quote_key(&app).and_then(|key| {
                         if key != visit.key { return Err(crate::store::SOURCE_CHANGED.to_owned()); }
-                        w.prefs.save_quote(&key, visit.quote_value.as_deref(), style)
+                        w.prefs.save_quote(&key, visit.seen.as_deref(), style)
                     })
                 }
             };
@@ -236,10 +243,14 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
         if !app.startup_folder_available() || app.startup_folder_revision() != visit.revision {
             Err(StockLabel::FolderNotFound.label(captions::catalogs()).to_owned())
         } else {
-            app.set_startup_folder_with(id, |key, token| {
+            let result = app.set_startup_folder_with(id, |key, token| {
                 if key != visit.key { return Err(crate::store::SOURCE_CHANGED.into()); }
-                w.prefs.save_startup_folder(key, token)
-            })
+                w.prefs.save_startup_folder(key, visit.seen.as_deref(), token)
+            });
+            // A refused edit may have lost to a different window. Read its accepted value
+            // for the label. This neither retries the write nor navigates to that folder.
+            if result.is_err() { let _ = w.prefs.inspect_startup(&mut app); }
+            result
         }
     };
     if let Err(error) = result { w.set_notice(&error); }

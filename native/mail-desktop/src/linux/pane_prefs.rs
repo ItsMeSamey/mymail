@@ -100,14 +100,14 @@ impl PanePrefs {
 
     // Keep the exact observed value, not just the parsed style: two different
     // damaged values are different offers too. read() bounds the complete file.
-    pub(super) fn read_quote(&self, key: &str) -> Result<Option<Box<str>>, String> {
+    pub(super) fn read_value(&self, key: &str) -> Result<Option<String>, String> {
         let Some(path) = &self.path else { return Ok(None); };
         let data = read(path).map_err(|e| format!("Could not read presentation setting: {e}"))?;
-        Ok(data.lines().rev().find_map(|l| l.strip_prefix(key)).map(Box::from))
+        Ok(data.lines().rev().find_map(|l| l.strip_prefix(key)).map(str::to_owned))
     }
 
     pub(super) fn effective_quote(&self, key: &str) -> (QuoteStyle, Option<String>) {
-        match self.read_quote(key).map(|raw| Self::parse_quote(raw.as_deref())) {
+        match self.read_value(key).map(|raw| Self::parse_quote(raw.as_deref())) {
             Ok(Some(style)) => (style, None),
             Ok(None) => (QuoteStyle::Prefix, Some("Could not read presentation setting: Invalid reply quote style".into())),
             Err(error) => (QuoteStyle::Prefix, Some(error)),
@@ -158,11 +158,7 @@ impl PanePrefs {
         let startup = (|| {
             if !app.startup_folder_available() { return Ok(()); }
             let key = format!("{}=", app.startup_folder_pref_key()?);
-            let data = match self.path.as_deref() {
-                Some(path) => read(path).map_err(|error| format!("Could not read presentation setting: {error}"))?,
-                None => String::new(),
-            };
-            match app.restore_startup_folder(data.lines().rev().find_map(|s| s.strip_prefix(key.as_str())))? {
+            match app.restore_startup_folder(self.read_value(&key)?.as_deref())? {
                 crate::startup_folder::RestoreOutcome::Ready => Ok(()),
                 crate::startup_folder::RestoreOutcome::FolderNotFound =>
                     Err(crate::catalog::StockLabel::FolderNotFound.label(super::captions::catalogs()).to_owned()),
@@ -175,8 +171,12 @@ impl PanePrefs {
         }
     }
 
-    pub(super) fn save_startup_folder(&self, key: &str, value: Option<&str>) -> Result<(), String> {
-        self.replace_key(&format!("{key}="), value)
+    pub(super) fn inspect_startup(&self, app: &mut crate::App) -> Result<(String, Option<String>), String> {
+        app.inspect_startup_folder(|key| self.read_value(&format!("{key}=")))
+    }
+
+    pub(super) fn save_startup_folder(&self, key: &str, seen: Option<&str>, value: Option<&str>) -> Result<(), String> {
+        self.update_key(&format!("{key}="), value, |old| old == seen)
             .map_err(|e| format!("Could not save presentation setting: {e}"))
     }
 
@@ -328,14 +328,14 @@ mod tests {
         let (fallback, notice) = prefs.effective_quote(&kb);
         assert_eq!(fallback, Prefix);
         assert!(notice.is_some());
-        let offered = prefs.read_quote(&kb).unwrap();
+        let offered = prefs.read_value(&kb).unwrap();
         assert_eq!(offered.as_deref(), Some("invalid"));
         assert_eq!(std::fs::read_to_string(&path).unwrap(), corrupt);
         let newer = format!("{ka}header\n{kb}still-invalid\n");
         std::fs::write(&path, &newer).unwrap(); // another writer while the menu is open
         assert!(prefs.save_quote(&kb, offered.as_deref(), Header).is_err());
         assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
-        let offered = prefs.read_quote(&kb).unwrap();
+        let offered = prefs.read_value(&kb).unwrap();
         prefs.save_quote(&kb, offered.as_deref(), Prefix).unwrap(); // explicit repair of this value
         assert_eq!(prefs.effective_quote(&kb), (Prefix, None));
         assert_eq!(prefs.effective_quote(&ka), (Header, None));

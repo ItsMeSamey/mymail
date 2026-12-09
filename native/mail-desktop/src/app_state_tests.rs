@@ -704,6 +704,17 @@ fn startup_folder_changes_only_next_open_and_requires_the_same_remote_folder() {
     assert_eq!((app.folder_id, app.startup_folder_id(), app.reader_header_key()), (Some(1), Some(3), reader));
     assert_eq!(app.restore_startup_folder(Some(&saved)).unwrap(), Ready);
     assert_eq!(app.folder_id, Some(1));
+    // Inspecting another window's assignment changes the checked preference, not this page.
+    for (value, expected_id, missing) in [
+        (None, None, false), (Some("damaged".to_owned()), None, true), (Some(saved.clone()), Some(3), false)
+    ] {
+        let (bound, seen) = app.inspect_startup_folder(|name| { assert_eq!(name, key); Ok(value.clone()) }).unwrap();
+        assert_eq!((bound.as_str(), seen), (key.as_str(), value));
+        assert_eq!((app.startup_folder_id(), app.startup_folder_unavailable()), (expected_id, missing));
+        assert_eq!((app.folder_id, app.reader_header_key()), (Some(1), reader));
+    }
+    assert!(app.inspect_startup_folder(|_| Err("unreadable".into())).is_err());
+    assert_eq!(app.startup_folder_id(), Some(3));
     let mut next = App::open(&f.path());
     assert_eq!(next.restore_startup_folder(Some(&saved)).unwrap(), Ready);
     assert_eq!((next.folder_id, next.startup_folder_id()), (Some(3),Some(3)));

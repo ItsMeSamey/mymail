@@ -96,6 +96,23 @@ impl App {
         self.startup_key().map(|(key, _)| key)
     }
 
+    /// Read the current preference for an explicit Settings visit. Unlike startup
+    /// restore, this never selects a folder or replaces the reader's page.
+    pub(crate) fn inspect_startup_folder(&mut self, read: impl FnOnce(&str) -> Result<Option<String>, String>)
+        -> Result<(String, Option<String>), String> {
+        let (key, tag) = self.startup_key()?;
+        let value = read(&key)?;
+        self.startup.choice = self.stored_startup_choice(value.as_deref(), &tag);
+        Ok((key, value))
+    }
+
+    fn stored_startup_choice(&self, stored: Option<&str>, tag: &str) -> StartupChoice {
+        let Some(token) = stored else { return StartupChoice::Automatic };
+        let mut choice = StartupChoice::from_token(token, tag).unwrap_or(StartupChoice::Invalid);
+        choice.resolve(self);
+        choice
+    }
+
     fn startup_token(id: i64, tag: &str, server: &str) -> String {
         let mut token = format!("{id}:{tag}:");
         token.reserve(2 * server.len());
@@ -130,8 +147,7 @@ impl App {
             return Ok(RestoreOutcome::Ready);
         };
         let (key, tag) = self.startup_key()?;
-        let mut choice = StartupChoice::from_token(token, &tag).unwrap_or(StartupChoice::Invalid);
-        choice.resolve(self);
+        let choice = self.stored_startup_choice(Some(token), &tag);
         let StartupChoice::Saved { id, visible: true, .. } = choice else {
             self.startup.choice = choice;
             self.startup.resolved = true;

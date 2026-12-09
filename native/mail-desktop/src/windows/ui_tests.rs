@@ -3503,8 +3503,28 @@ fn auto_select_folder_menu_binds_real_ids_only_and_changes_future_visits() {
         assert!(w.text(READER).contains("Fixture body."));
         assert!(first(&w).starts_with("Fixture subject"));
 
+        let peer = Window::new(App::open(&f.path()));
+        let pending = popup(&w);
+        assert_ne!(pending, h);
+        let peer_menu = popup(&peer);
+        EnableMenuItem(peer_menu, pos(2) as u32, BY_POS | 3);
+        choose(&peer, peer_menu, pos(2));
+        assert_eq!(prefs::startup_folder(&key).unwrap().as_deref(), Some(token.as_str()));
+        EnableMenuItem(peer_menu, pos(2) as u32, BY_POS);
+        choose(&peer, peer_menu, pos(2));
+        {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.message(MENUCOMMAND, 0, pending, w.slot.palette.get()); // late reset
+            assert_eq!(view.take_error().as_deref(), Some("The startup folder changed. Reopen the setting and try again."));
+            assert_eq!(view.header_key(), reader);
+        }
+        let current = popup(&w);
+        assert_ne!(GetMenuState(current, pos(2) as u32, BY_POS) & 8, 0);
+        choose(&w, current, pos(3));
+        drop(peer);
+
         let old = popup(&w);
-        assert_ne!(old,h);
         assert_ne!(GetMenuState(old,pos(3) as u32,BY_POS) & 8,0);
         f.exec(c"UPDATE folders SET name='zz moved' WHERE id=2;");
         SendMessageW(w.hwnd, WM_COMMAND, REFRESH, 0);

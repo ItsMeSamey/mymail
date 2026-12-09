@@ -19,6 +19,7 @@ struct Offer {
     key: String,
     revision: i64,
     prior: Option<i64>,
+    seen: Option<String>,
     unavailable: bool,
     ids: Vec<i64>,
 }
@@ -102,9 +103,9 @@ impl Menu {
         Ok(())
     }
 
-    pub(super) unsafe fn present(&mut self, app: &App, labels: &Catalogs) -> Result<(),String> {
+    pub(super) unsafe fn present(&mut self, app: &mut App, labels: &Catalogs) -> Result<(),String> {
         if self.populated || !app.startup_folder_available() { return Ok(()); }
-        let key = app.startup_folder_pref_key()?;
+        let (key, seen) = app.inspect_startup_folder(prefs::startup_folder)?;
         let Some(file) = app.source_file.as_ref() else { return Ok(()); };
         self.populated = true; // partial native fills never receive an actionable offer
         let prior = app.startup_folder_id();
@@ -136,7 +137,7 @@ impl Menu {
                 return Err(last_error("Show unavailable folder preference"));
             }
         }
-        self.offer = Some(Offer { source: Arc::downgrade(file), key, revision: app.startup_folder_revision(), prior, unavailable, ids });
+        self.offer = Some(Offer { source: Arc::downgrade(file), key, revision: app.startup_folder_revision(), seen, prior, unavailable, ids });
         Ok(())
     }
 
@@ -148,9 +149,13 @@ impl Menu {
         EndMenu();
     }
 
-    pub(super) fn choose(&mut self, app: &mut App, menu: isize, position: usize,
+    pub(super) unsafe fn choose(&mut self, app: &mut App, parent: isize, menu: isize, position: usize,
         save: impl FnOnce(&str, Option<&str>)->Result<(),String>) -> Result<(),String> {
         if self.handle != menu || self.offer.as_ref().is_none_or(|offer| position > offer.ids.len()) { return Ok(()); }
+        let Some(slot) = self.position(parent) else { return Ok(()) };
+        if GetMenuState(parent, slot, BY_POSITION) & DISABLED != 0
+            || GetMenuState(menu, position as u32, BY_POSITION) & (DISABLED | POPUP | 0x800) != 0
+            || GetMenuItemID(menu, position as i32) != (CHOICE + position) as u32 { return Ok(()); }
         let Some(offer) = self.offer.take() else { return Ok(()); };
         if !app.startup_folder_available() || !app.source_file.as_ref().is_some_and(|f| Weak::ptr_eq(&offer.source, &Arc::downgrade(f)))
             || app.startup_folder_revision() != offer.revision || app.startup_folder_id() != offer.prior
@@ -163,6 +168,11 @@ impl Menu {
         };
         app.set_startup_folder_with(id, |key, token| {
             if key != offer.key { return Err("The folder preference account changed.".into()); }
+            // Registry reads/writes are separate, as for QuoteStyle. Refuse an observed
+            // intervening edit, even when both raw values resolve to "Folder not found".
+            if prefs::startup_folder(key)? != offer.seen {
+                return Err("The startup folder changed. Reopen the setting and try again.".into());
+            }
             save(key, token)
         })
     }

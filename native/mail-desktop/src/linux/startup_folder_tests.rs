@@ -133,6 +133,15 @@ fn setting_targets_an_id_without_navigating_and_only_restores_it_for_the_next_ac
         assert_eq!(w.app.borrow().startup_folder_id(), Some(47));
         assert!(CStr::from_ptr(gtk_label_get_text(w.status)).to_bytes().starts_with(b"Could not save presentation setting:"));
         drop(lock);
+        let mut peer = App::open(&path);
+        choose_after(&w, None, &[Some(47)], |_| {
+            let (_, seen) = w.prefs.inspect_startup(&mut peer).unwrap();
+            peer.set_startup_folder_with(Some(31), |key, token| w.prefs.save_startup_folder(key, seen.as_deref(), token)).unwrap();
+        });
+        assert_eq!(w.app.borrow().startup_folder_id(), Some(31)); // not reset to Automatic
+        assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        choose(&w, Some(47), &[Some(31)]);
         gtk_widget_destroy(root);
         let (root, w) = mount(&path, App::open(&path));
         assert_eq!(w.app.borrow().folder_id, Some(47));

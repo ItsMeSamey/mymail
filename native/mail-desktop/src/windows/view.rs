@@ -2249,14 +2249,14 @@ impl View {
                 if let Err(e) = self.choose_quote_style(w,prefs::save_quote_style) { self.error.get_or_insert(e); }
             }
             WM_INITMENUPOPUP if w as isize == self.startup_menu.handle => {
-                if let Err(error) = self.startup_menu.present(&self.app, &self.labels) {
+                if let Err(error) = self.startup_menu.present(&mut self.app, &self.labels) {
                     self.startup_menu.dismiss_failure(self.menu);
                     self.error = Some(error);
                 }
             }
             0x126 if l == self.startup_menu.handle => {
                 // WM_MENUCOMMAND: unlike WM_COMMAND, an old popup cannot retarget a new folder.
-                if let Err(error) = self.startup_menu.choose(&mut self.app, l, w, prefs::save_startup_folder) {
+                if let Err(error) = self.startup_menu.choose(&mut self.app, self.menu, l, w, prefs::save_startup_folder) {
                     self.error = Some(error);
                 }
             }
