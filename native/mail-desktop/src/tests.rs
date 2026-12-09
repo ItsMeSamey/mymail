@@ -4,6 +4,7 @@ macro_rules! pre_forward_maildir {
     ($begin:literal, $tail:literal) => {
         std::ffi::CStr::from_bytes_with_nul(concat!(
             $begin,
+            " ALTER TABLE maildir_reply DROP COLUMN recipient_count;",
             " DROP TRIGGER maildir_forward_parent_delete;",
             " DROP TRIGGER maildir_forward_parent_insert;",
             " DROP TRIGGER maildir_forward_parent_update;",

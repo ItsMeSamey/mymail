@@ -14,7 +14,7 @@ pub(crate) use maildir::{PASSED, REPLIED};
 pub(crate) const MESSAGE_FLAG_MASK: u8 = PASSED | REPLIED | maildir::SEEN | maildir::TRASHED | maildir::DRAFT | maildir::FLAGGED;
 mod message;
 pub(crate) fn cached_reader_projection(raw: &[u8]) -> Option<(bool, String)> { message::project(raw) }
-pub(crate) use message::{forward_subject, reader_subject, cached_reply, draft_reply, maildir_import_reply, selected_imap_excerpt, disclose_envelope, original_reply_people, HeaderBlock};
+pub(crate) use message::{forward_subject, reader_subject, cached_recipients, cached_reply, draft_reply, maildir_import_reply, selected_imap_excerpt, disclose_envelope, original_reply_people, HeaderBlock};
 mod message_date;
 pub(crate) use message_date::header_value as date_header_millis;
 #[cfg(test)]

@@ -94,6 +94,10 @@ fn put_reply(stmt: &Stmt<'_>, id: i64, reply: Option<&super::read::ReplyRoute>, 
     if version >= 11 {
         if let Some(ms) = reply.and_then(|r| r.sent_ms) { stmt.bind_int(4, ms)?; } else { stmt.bind_null(4)?; }
     }
+    if version >= 14 {
+        if let Some(route) = reply.filter(|r| r.count > 1) { stmt.bind_int(5, route.count as i64)?; }
+        else { stmt.bind_null(5)?; }
+    }
     finish(stmt)
 }
 
@@ -109,7 +113,7 @@ fn write_body(q: &Stmt<'_>, id: i64, html: i64, body: &str, version: i64, recipi
     if version >= 12 {
         if let Some(fields) = recipients { q.bind_blob(4, fields)?; } else { q.bind_null(4)?; }
     }
-    if version == 13 {
+    if version >= 13 {
         if let Some(fields) = forward { q.bind_blob(5, fields)?; } else { q.bind_null(5)?; }
     }
     finish(q)
@@ -142,13 +146,16 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         })?;
         let flags = db.prepare(c"UPDATE maildir_messages SET flags=? WHERE id=?")?;
         let delete = db.prepare(c"DELETE FROM maildir_messages WHERE id=?")?;
-        let put_body = db.prepare(if version == 13 {
+        let put_body = db.prepare(if version >= 13 {
             c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers,forward_headers) VALUES(?,?,?,?,?)"
         } else if version == 12 {
             c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers) VALUES(?,?,?,?)"
         } else { c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)" })?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
-        let route = db.prepare(if version >= 11 {
+        let route = db.prepare(if version >= 14 {
+            c"INSERT INTO maildir_reply(id,address,thread,sent_ms,recipient_count) VALUES(?,?,?,?,?)
+                ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread,sent_ms=excluded.sent_ms,recipient_count=excluded.recipient_count"
+        } else if version >= 11 {
             c"INSERT INTO maildir_reply(id,address,thread,sent_ms) VALUES(?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread,sent_ms=excluded.sent_ms"
         } else if version >= 8 {

@@ -1457,7 +1457,7 @@ impl Store {
     {
         let mirror = author_pin.as_ref().map(|(_, kind)| *kind);
         let maildir = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { .. }));
-        let maildir_attachments = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { version: 9..=13 }));
+        let maildir_attachments = matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { version: 9..=14 }));
         let (projection, imap_flags, imap_attachments) = mirror.map(|kind| store_preview::Projection::from_pin(self, kind)).unwrap_or_default();
         // A retained account table can carry the Android row state. A same-named view
         // (including one substituted after open) is not its producer. Keep the
@@ -1598,7 +1598,7 @@ impl Store {
             PageRequest::Older(c) => (last.filter(|_| more), first.or(Some(c))),
             PageRequest::Newer(c) => { rows.reverse(); (first.or(Some(c)), last.filter(|_| more)) }
         };
-        let first_scan_source = if matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { version: 10..=13 })) {
+        let first_scan_source = if matches!(mirror, Some(crate::sync::AuthorMirror::Maildir { version: 10..=14 })) {
             // author_pin still holds the visible folder and its registration schema at SQLITE_ROW.
             unsafe { crate::sync::first_scan_source(self.0)? }
         } else { None };

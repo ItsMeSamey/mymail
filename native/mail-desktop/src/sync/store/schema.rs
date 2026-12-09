@@ -75,6 +75,7 @@ const REPLY: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address
 const ADD_THREAD: &CStr = c"ALTER TABLE maildir_reply ADD COLUMN thread TEXT";
 const REPLY_V8: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT)";
 const REPLY_V11: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT, sent_ms INTEGER)";
+const REPLY_V14: &CStr = c"CREATE TABLE maildir_reply(id INTEGER PRIMARY KEY,address TEXT, thread TEXT, sent_ms INTEGER, recipient_count INTEGER)";
 const VERSION_8: &CStr = c"PRAGMA user_version=8";
 const VERSION_9: &CStr = c"PRAGMA user_version=9";
 const CIDS: &CStr = c"CREATE TABLE maildir_cids(message_id INTEGER NOT NULL,cid TEXT NOT NULL,encoding TEXT NOT NULL,wire BLOB NOT NULL,PRIMARY KEY(message_id,cid)) WITHOUT ROWID";
@@ -110,7 +111,7 @@ fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<boo
 
 /// Folder labels depend only on the original folder view and registration.
 pub(super) fn owns_folder_registration(db: &Db, version: i64) -> Result<bool, String> {
-    let mirror = match version { 1..=9 => MIRROR, 10..=13 => MIRROR_V10, _ => return Ok(false) };
+    let mirror = match version { 1..=9 => MIRROR, 10..=14 => MIRROR_V10, _ => return Ok(false) };
     let q = db.prepare(c"SELECT sql FROM main.sqlite_master WHERE
         (type='view' AND name='folders') OR (type='table' AND name='mirror') ORDER BY name")?;
     Ok(q.row()? && q.key_order(0, FOLDERS.to_bytes())?.is_eq()
@@ -136,10 +137,10 @@ pub(super) fn owns_current_schema(db: &Db, version: i64) -> Result<bool, String>
         7 => matches_base(db, &V7, true),
         8 => matches_base(db, &V8, true),
         9 => matches_base(db, &V9, true),
-        13 => matches_base(db, &[FOLDERS, BODIES_V13, CID_USAGE, CIDS,
+        13 | 14 => matches_base(db, &[FOLDERS, BODIES_V13, CID_USAGE, CIDS,
             FORWARD_PARENT_DELETE, FORWARD_PARENT_INSERT, FORWARD_PARENT_UPDATE,
             FORWARD_REGISTRATION_DELETE, FORWARD_REGISTRATION_INSERT, FORWARD_REGISTRATION_UPDATE, FORWARD_REVOKE,
-            MAILDIR_MESSAGES_V9, MAILDIR_MESSAGES_DATE, REPAIR_V7, REPLY_V11, PARTS_V2, MESSAGES_V2, MIRROR_V10], true),
+            MAILDIR_MESSAGES_V9, MAILDIR_MESSAGES_DATE, REPAIR_V7, if version == 14 { REPLY_V14 } else { REPLY_V11 }, PARTS_V2, MESSAGES_V2, MIRROR_V10], true),
         10..=12 => {
             let mut objects = V9;
             objects[10] = MIRROR_V10;
@@ -163,14 +164,14 @@ pub(super) fn initialize(db: &Db) -> Result<(), String> {
         MESSAGES_V2,
         PARTS_V2,
         REPAIR_V7,
-        REPLY_V11,
+        REPLY_V14,
     ] {
         db.exec(sql)?;
     }
     crate::sync::author_store::initialize(db)?;
     add_cids(db)?;
     initialize_forward_proofs(db)?;
-    db.exec(c"PRAGMA user_version=13")
+    db.exec(c"PRAGMA user_version=14")
 }
 
 /// The caller has checked the registration, application ID and version under
@@ -288,6 +289,12 @@ pub(super) fn upgrade_v12(db: &Db) -> Result<(), String> {
     db.exec(c"ALTER TABLE maildir_bodies ADD COLUMN forward_headers BLOB")?;
     initialize_forward_proofs(db)?;
     db.exec(c"PRAGMA user_version=13")
+}
+
+// NULL preserves the exact single-address contract of every unchanged old row.
+pub(super) fn upgrade_v13(db: &Db) -> Result<(), String> {
+    db.exec(c"ALTER TABLE maildir_reply ADD COLUMN recipient_count INTEGER")?;
+    db.exec(c"PRAGMA user_version=14")
 }
 
 fn initialize_forward_proofs(db: &Db) -> Result<(), String> {

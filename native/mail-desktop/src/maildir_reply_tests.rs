@@ -37,7 +37,7 @@ fn select(app: &mut App, subject: &str) -> i64 {
 }
 
 #[test]
-fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
+fn maildir_reply_uses_the_verified_recipients_and_only_the_published_text() {
     let fixture = Fixture::new();
     let profile = fixture.path();
     let new = register(&profile);
@@ -67,7 +67,7 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
         ("Reply desk without author", "Reply-To: desk@example.invalid\r\n".into(), Some("desk@example.invalid")),
         ("List without author", "From:\r\nList-Post: <mailto:list@example.invalid>\r\n".into(), Some("list@example.invalid")),
         ("One group member", format!("{FROM}Reply-To: Desk: desk@example.invalid;\r\n"), Some("desk@example.invalid")),
-        ("Two group members", format!("{FROM}Reply-To: Desk: a@example.invalid, b@example.invalid;\r\n"), None),
+        ("Two group members", format!("{FROM}Reply-To: Desk: a@example.invalid, b@example.invalid;\r\n"), Some("a@example.invalid, b@example.invalid")),
         ("Empty reply group", format!("{FROM}Reply-To: Desk:;\r\nList-Post: <mailto:list@example.invalid>\r\n"), Some("list@example.invalid")),
         ("No original destination", "List-Post: NO\r\n".into(), None),
         (
@@ -93,12 +93,12 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
         (
             "Two targets",
             format!("{FROM}Reply-To: one@example.invalid, two@example.invalid\r\n"),
-            None,
+            Some("one@example.invalid, two@example.invalid"),
         ),
         (
             "Two authors",
             "From: one@example.invalid, two@example.invalid\r\n".into(),
-            None,
+            Some("one@example.invalid, two@example.invalid"),
         ),
         (
             "List",
@@ -121,9 +121,9 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
             Some("direct@example.invalid"),
         ),
         (
-            "Ambiguous list",
+            "Repeated List-Post fields",
             format!("{FROM}List-Post: <mailto:a@example.invalid>\r\nList-Post: <mailto:b@example.invalid>\r\n"),
-            None,
+            Some("a@example.invalid, b@example.invalid"),
         ),
         (
             "Announcements",
@@ -383,6 +383,62 @@ fn maildir_reply_uses_only_the_thread_published_with_the_displayed_message() {
     refresh(&profile,0,1,0);
     app.reload(); assert_eq!(select(&mut app,"A"),id);
     assert!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().in_reply_to.is_none());
+}
+
+#[test]
+fn maildir_reply_list_survives_reopen_but_not_source_replacement() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let file = register(&profile).join("letter");
+    let raw = message("Route", concat!("From: sender@example.invalid\r\n",
+        "Reply-To: Desk: \"Local, Desk\" <\"a,b\"@example.invalid>,\r\n",
+        " repeat@example.invalid, repeat@example.invalid;\r\nMessage-ID: <first@id>\r\n"), "First.");
+    fs::write(&file, raw).unwrap();
+    refresh(&profile, 1, 0, 0);
+    fs::remove_file(&file).unwrap(); // A reply must not need a live Maildir.
+    let mut app = App::open(&profile);
+    let id = select(&mut app, "Route");
+    let before = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+    let fields = app.reply_draft(&before).unwrap();
+    assert_eq!(fields.fields().to, r#""a,b"@example.invalid, repeat@example.invalid, repeat@example.invalid"#);
+    assert!(fields.fields().cc.is_empty() && fields.fields().bcc.is_empty());
+    assert_eq!(fields.fields().in_reply_to.as_ref().unwrap().message_id(), "<first@id>");
+    fs::write(&file, message("Route", "From: replacement@example.invalid\r\n", "Second.")).unwrap();
+    refresh(&profile, 0, 1, 0);
+    assert!(app.reply_draft(&before).is_none());
+    app.reload();
+    assert_eq!(select(&mut app, "Route"), id);
+    let replacement = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(replacement.fields().to, "replacement@example.invalid");
+    assert!(replacement.fields().in_reply_to.is_none());
+}
+
+#[test]
+fn v13_refresh_never_reinterprets_a_legacy_string_as_multiple_recipients() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let dir = register(&profile);
+    fs::write(dir.join("old"), message("Old", "From: author@example.invalid\r\n", "Old.")).unwrap();
+    refresh(&profile, 1, 0, 0);
+    fixture.exec(c"BEGIN; ALTER TABLE maildir_reply DROP COLUMN recipient_count;
+        UPDATE maildir_reply SET address='a@example.invalid, b@example.invalid'; PRAGMA user_version=13; COMMIT");
+    let mut app = App::open(&profile);
+    let id = select(&mut app, "Old");
+    assert!(app.drawn_reply().is_none());
+    let directed = message("New", "Reply-To: a@example.invalid, b@example.invalid\r\n", "New.");
+    fs::write(dir.join("new"), directed).unwrap();
+    refresh(&profile, 1, 0, 0);
+    app.reload();
+    assert_eq!(select(&mut app, "Old"), id);
+    assert!(app.drawn_reply().is_none());
+    select(&mut app, "New");
+    let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
+    assert_eq!(app.reply_draft(&offer).unwrap().fields().to, "a@example.invalid, b@example.invalid");
+    fixture.exec(c"UPDATE maildir_reply SET recipient_count=3 WHERE recipient_count=2");
+    assert!(app.reply_draft(&offer).is_none());
+    app.reload();
+    select(&mut app, "New");
+    assert!(app.drawn_reply().is_none());
 }
 
 #[test]

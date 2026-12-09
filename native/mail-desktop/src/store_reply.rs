@@ -48,6 +48,10 @@ impl Store {
             Some(kind)
         } else { None };
         let sql = match source_kind {
+            Some(MirrorReply::IngestedMaildir { version:14 }) => c"SELECT address,thread,CASE typeof(sent_ms) WHEN 'integer' THEN sent_ms END,coalesce(recipient_count,1)
+                FROM main.maildir_reply WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
+                AND (recipient_count IS NULL OR (typeof(recipient_count)='integer' AND recipient_count>=2))
+                AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
             Some(MirrorReply::IngestedMaildir { version:11..=13 }) => c"SELECT address,thread,CASE typeof(sent_ms) WHEN 'integer' THEN sent_ms END
                 FROM main.maildir_reply WHERE id=?1 AND typeof(address)='text' AND length(CAST(address AS BLOB)) BETWEEN 1 AND 8192
                 AND (thread IS NULL OR (typeof(thread)='text' AND length(CAST(thread AS BLOB)) BETWEEN 1 AND 65536))",
@@ -67,7 +71,8 @@ impl Store {
         let bytes = source.bytes(0)?;
         let target = match source_kind {
             Some(MirrorReply::IngestedMaildir { version }) => {
-                let Some(to) = crate::sync::cached_reply(bytes) else { return Ok(None); };
+                let count = if version == 14 { unsafe { super::sqlite3_column_int64(source.raw, 3) } } else { 1 };
+                let Some(to) = crate::sync::cached_recipients(bytes, count) else { return Ok(None); };
                 // An unchanged older publication has an address only. Do not consult a later file.
                 let saved = if version >= 8 { source.bytes(1)? } else { &[] };
                 let parent = if !saved.is_empty() {
@@ -92,7 +97,7 @@ impl Store {
                 Some(raw) => crate::sync::forward_subject(raw).map(Some),
                 None => Some(None), // A complete header with no Subject, not a truncated prefix.
             })
-        } else if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version: 13 })) {
+        } else if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version: 13..=14 })) {
             self.retained_maildir_subject(folder, id)
         } else { None };
         // An unsupported or damaged wire field is not newly authorized: keep
@@ -106,7 +111,7 @@ impl Store {
         // Attribution is optional, unlike routing. Keep the original row, source and
         // active IMAP epoch pinned while selecting the matching authors on activation.
         let attribution = if quote {
-            let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11..=13 })) {
+            let sent_ms = if matches!(source_kind, Some(MirrorReply::IngestedMaildir { version:11..=14 })) {
                 unsafe { (super::sqlite3_column_type(source.raw, 2) == 1).then(|| super::sqlite3_column_int64(source.raw, 2)) }
             } else { None };
             self.quote_origin(&row, folder, id, source_kind, bytes, sent_ms, original_imap).ok().flatten()
@@ -171,7 +176,7 @@ impl Store {
         let mut groups = if envelope.incomplete { Default::default() } else { [from,to,cc] };
         let sent_ms = if self.is_mirror() {
             match unsafe { crate::sync::mirror_reply(self.0)? } {
-                Some(MirrorReply::IngestedMaildir { version:11..=13 }) => {
+                Some(MirrorReply::IngestedMaildir { version:11..=14 }) => {
                     let mut stored=self.prepare(c"SELECT sent_ms FROM main.maildir_reply WHERE id=?1 AND typeof(sent_ms)='integer'", &[id])?;
                     stored.next()?.then(||unsafe { super::sqlite3_column_int64(stored.raw,0) })
                 }

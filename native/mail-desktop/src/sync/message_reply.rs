@@ -32,9 +32,10 @@ impl FieldSpan {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Purpose { Address, Announcement, MaildirImport, Draft }
 
-/// Only a fresh draft can represent an entire verified address list. The stored
-/// route is one addr-spec; never silently keep the first of several authors.
-fn reply_addresses(people: Vec<Author>, purpose: Purpose) -> Option<String> {
+/// Keep the original mailbox count, including duplicates. A quoted local part
+/// can contain a comma, so the count cannot be inferred from separators.
+fn reply_addresses(people: Vec<Author>, purpose: Purpose) -> Option<(String, usize)> {
+    let count = people.len();
     let mut people = people.into_iter();
     let mut to = people.next()?.address;
     for person in people {
@@ -42,7 +43,7 @@ fn reply_addresses(people: Vec<Author>, purpose: Purpose) -> Option<String> {
         to.push_str(", ");
         to.push_str(&person.address);
     }
-    Some(to)
+    Some((to, count))
 }
 
 /// A list that explicitly disallows posting has no list reply target.
@@ -106,23 +107,24 @@ fn list_recipient(field: &[u8]) -> Option<String> {
 }
 
 pub(crate) fn direct_reply(header: &[u8], whole_message: bool) -> Option<String> {
-    select_reply(header, whole_message, Purpose::Address).map(|(address, _)| address)
+    select_reply(header, whole_message, Purpose::Address).map(|(address, _, _)| address)
 }
 
 pub(in crate::sync) fn announcement_reply(header: &[u8]) -> Option<String> {
-    select_reply(header, true, Purpose::Announcement).map(|(address, _)| address)
+    select_reply(header, true, Purpose::Announcement).map(|(address, _, _)| address)
 }
 
 pub(crate) fn draft_reply(header: &[u8], whole_message: bool) -> Option<(String, Option<ReplyTarget>)> {
-    select_reply(header, whole_message, Purpose::Draft)
+    select_reply(header, whole_message, Purpose::Draft).map(|(address, target, _)| (address, target))
 }
 
-/// The Maildir schema retains one selected addr-spec, never a rendered address list.
-pub(crate) fn maildir_import_reply(header: &[u8]) -> Option<(String, Option<ReplyTarget>)> {
-    select_reply(header, true, Purpose::MaildirImport)
+/// Older mirrors can persist only a single addr-spec. Never truncate a list for them.
+pub(crate) fn maildir_import_reply(header: &[u8], ordered: bool) -> Option<(String, Option<ReplyTarget>, usize)> {
+    select_reply(header, true, if ordered { Purpose::Draft } else { Purpose::MaildirImport })
+        .filter(|(address, _, _)| address.len() <= MAX_FROM)
 }
 
-fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyTarget>)> {
+fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<(String, Option<ReplyTarget>, usize)> {
     let threaded = matches!(purpose, Purpose::Draft | Purpose::MaildirImport);
     let mut fields: [Option<String>; 2] = [None, None]; // From, Reply-To
     let mut list_post = FieldSpan::default();
@@ -166,7 +168,7 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             if in_references && !references.is_empty() { references.push(b' '); }
             if name.eq_ignore_ascii_case(b"List-Post") {
                 // Android takes one posting address per field, in wire order. Only a new
-                // draft has the complete source and can represent more than one mailbox.
+                // draft or a list-capable import can represent more than one mailbox.
                 if purpose == Purpose::Draft {
                     if let Some(previous) = list_post.bytes.take() {
                         if earlier_posts.len() < MAX_MAILBOXES { earlier_posts.push(previous); }
@@ -212,11 +214,12 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
         Some(raw) => mailboxes(raw, WordField::Author, threaded)?,
         None => Vec::new(),
     };
-    let address = if !people.is_empty() {
+    let (address, count) = if !people.is_empty() {
         reply_addresses(people, purpose)?
     } else if !earlier_posts.is_empty() {
         // Every field must independently name one mailbox; never publish a partial list.
         if earlier_posts.len() == MAX_MAILBOXES { return None; } // The last field is separate.
+        let count = earlier_posts.len() + 1;
         let mut fields = earlier_posts.into_iter().chain(list_post.bytes);
         let mut recipients = list_recipient(&header[fields.next()?])?;
         for span in fields {
@@ -225,15 +228,15 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
             recipients.push_str(", ");
             recipients.push_str(&address);
         }
-        recipients
+        (recipients, count)
     } else {
         if list_post.repeated { return None; }
         match list_post.bytes.map(|span| &header[span]) {
             // The old address-only Maildir repair must not invent a new stored
-            // destination based on a later file. Fresh Maildir intake uses MaildirImport.
+            // destination based on a later file.
             Some(field) if !posting_disabled(field) => {
                 if !threaded { return None; }
-                list_recipient(field)?
+                (list_recipient(field)?, 1)
             }
             None if purpose == Purpose::Announcement => return None,
             _ => reply_addresses(from, purpose)?,
@@ -241,17 +244,25 @@ fn select_reply(header: &[u8], whole_message: bool, purpose: Purpose) -> Option<
     };
     let target = message_id.unfolded(header).and_then(|value| ReplyId::from_message_id(&value)).map(|id| ReplyTarget::direct(id,
         std::str::from_utf8(&references).unwrap_or("")));
-    Some((address, target))
+    Some((address, target, count))
 }
 
 /// A stored route is one already-selected addr-spec, not another header or
 /// presentation label. Do not widen it to a display name, list, or prefix.
 pub(crate) fn cached_reply(value: &[u8]) -> Option<String> {
-    if value.len() > MAX_FROM || value.iter().any(|b| b.is_ascii_control()) { return None; }
+    cached_recipients(value, 1)
+}
+
+/// A list requires a count captured at import, not a guess about legacy text.
+pub(crate) fn cached_recipients(value: &[u8], count: i64) -> Option<String> {
+    let count = usize::try_from(count).ok()?;
+    if !(1..=MAX_MAILBOXES).contains(&count) || value.len() > MAX_FROM
+        || value.iter().any(|b| b.is_ascii_control()) { return None; }
     let raw = std::str::from_utf8(value).ok()?;
-    let mut items = authors(raw)?;
-    let only = (items.len() == 1).then(|| items.pop().unwrap())?;
-    (only.label.is_none() && only.address == raw).then_some(only.address)
+    let people = authors(raw)?;
+    if people.len() != count { return None; }
+    let (address, _) = reply_addresses(people, Purpose::Draft)?;
+    (address == raw).then_some(address)
 }
 
 #[cfg(test)]
@@ -373,7 +384,7 @@ mod tests {
             assert_eq!(target.unwrap().message_id(), "<parent@id>");
             assert!(direct_reply(source, whole).is_none());
         }
-        assert!(maildir_import_reply(full.as_bytes()).is_none());
+        assert!(maildir_import_reply(full.as_bytes(), false).is_none());
         assert!(draft_reply(raw.as_bytes(), true).is_none()); // Partial IMAP header.
         for bad in ["NO", "<https://list.invalid>", "<mailto:a@example.invalid>, <mailto:b@example.invalid>"] {
             let mixed = raw.replace("<mailto:one@example.invalid>", bad);
@@ -429,7 +440,7 @@ mod tests {
                     assert_eq!(draft_reply(source, whole).map(|r| r.0).as_deref(), expected);
                     assert_eq!(direct_reply(source, whole), None);
                 }
-                assert_eq!(maildir_import_reply(full.as_bytes()).map(|r| r.0).as_deref(), expected);
+                assert_eq!(maildir_import_reply(full.as_bytes(), false).map(|r| r.0).as_deref(), expected);
                 assert_eq!(announcement_reply(full.as_bytes()), None);
             }
         }
@@ -440,7 +451,7 @@ mod tests {
     }
 
     #[test]
-    fn original_reply_to_is_an_ordered_list_but_the_mirror_remains_one_address() {
+    fn original_reply_to_is_an_ordered_list_but_legacy_mirrors_remain_one_address() {
         let field = "From: author@example.invalid\r\nMessage-ID: <parent@id>\r\nReply-To: ";
         let list = "\"West, desk\" <\"a,b\"@example.invalid>,\r\n second@example.invalid, second@example.invalid";
         let raw = format!("{field}{list}\r\nBcc: blind@example.invalid\r\n");
@@ -449,7 +460,7 @@ mod tests {
             assert_eq!(to, "\"a,b\"@example.invalid, second@example.invalid, second@example.invalid");
             assert_eq!(parent.unwrap().message_id(), "<parent@id>");
             assert!(direct_reply(header.as_bytes(), whole).is_none());
-            assert!(maildir_import_reply(header.as_bytes()).is_none());
+            assert!(maildir_import_reply(header.as_bytes(), false).is_none());
         }
         for bad in ["", "a@b.invalid,", "a@b.invalid, broken <", "broken, a@b.invalid",
                     "a@b.invalid\r\nReply-To: b@c.invalid"] {
@@ -482,6 +493,23 @@ mod tests {
             assert!(cached_reply(text.as_bytes()).is_none());
         }
     }
+    #[test]
+    fn only_canonical_lists_with_the_ingested_count_can_be_reopened() {
+        let to = r#""a, b"@example.invalid, xy@example.invalid, xy@example.invalid"#;
+        let raw = format!("Reply-To: {to}\r\n\r\n");
+        let (selected, _, count) = maildir_import_reply(raw.as_bytes(), true).unwrap();
+        assert_eq!((selected.as_str(), count), (to, 3));
+        assert_eq!(cached_recipients(selected.as_bytes(), count as i64).as_deref(), Some(to));
+        for count in [-1, 0, 1, 2, 4, i64::MAX] {
+            assert!(cached_recipients(to.as_bytes(), count).is_none());
+        }
+        for raw in ["a@b.invalid,b@b.invalid", "a@b.invalid, <b@b.invalid>",
+            "a@b.invalid, Group: b@b.invalid;", "A <a@b.invalid>, b@b.invalid",
+            "a@b.invalid, b@b.invalid\r\nBcc: hidden@b.invalid"] {
+            assert!(cached_recipients(raw.as_bytes(), 2).is_none());
+        }
+    }
+
     #[test]
     fn multiple_authors_require_an_explicit_unambiguous_reply_to() {
         let authors = "From: a@a.invalid, b@b.invalid\r\nSender: a@a.invalid\r\n";

@@ -106,7 +106,7 @@ fn read(entry: &Entry) -> Result<Vec<u8>, String> {
 }
 
 pub(super) struct ReplyRoute {
-    pub address: String, pub target: Option<mail_backend::draft::ReplyTarget>, pub sent_ms: Option<i64>,
+    pub address: String, pub count: usize, pub target: Option<mail_backend::draft::ReplyTarget>, pub sent_ms: Option<i64>,
 }
 
 pub(super) struct Ingest {
@@ -130,18 +130,18 @@ pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, S
         parsed.html = None;
         (parsed, Vec::new())
     };
-    let route = crate::sync::maildir_import_reply(&bytes).map(|(address, target)| {
+    let route = crate::sync::maildir_import_reply(&bytes, version >= 14).map(|(address, target, count)| {
         // Only publish an instant alongside an original renderable body. A later
         // body repair or an oversized header prefix does not establish this pair.
         let sent_ms = if version >= 11 && (result.text.is_some() || result.html.is_some()) {
             crate::sync::message_date::header_date_ms(&bytes)
         } else { None };
-        ReplyRoute { address, target, sent_ms }
+        ReplyRoute { address, count, target, sent_ms }
     });
     let recipients = if version >= 12 && (result.text.is_some() || result.html.is_some()) {
         message::recipient_headers(&bytes)
     } else { None };
-    let forward = if version == 13 && result.attachment_presence == Some(false) {
+    let forward = if version >= 13 && result.attachment_presence == Some(false) {
         result.text.as_ref().and_then(|body| crate::store::ForwardSource::maildir_headers(&bytes, body.as_bytes()))
     } else { None };
     Ok(Ingest { message: result, reply: route, cids: parts, recipients, forward })
