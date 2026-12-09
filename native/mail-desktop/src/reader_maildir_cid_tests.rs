@@ -251,6 +251,12 @@ fn historical_maildir_body_remains_readable_without_inventing_recipients_after_u
         Message-ID: <old@fixture.invalid>\r\nSubject: History\r\n\r\nHistoric body.").unwrap();
     sync::configure_maildir(&profile, &source).unwrap();
     sync::run_pending(&profile).unwrap();
+    let fresh_version = {
+        let db = sync::sqlite::Db::open_readonly(&profile).unwrap();
+        let row = db.prepare(c"PRAGMA user_version").unwrap();
+        assert!(row.row().unwrap());
+        row.integer(0)
+    };
     // Reconstruct the actual v11 body-table shape. That writer kept the
     // author and the body, not the original recipient fields.
     f.exec(crate::tests::pre_forward_maildir!("BEGIN IMMEDIATE;", "ALTER TABLE maildir_bodies DROP COLUMN recipient_headers; PRAGMA user_version=11; COMMIT;"));
@@ -275,6 +281,6 @@ fn historical_maildir_body_remains_readable_without_inventing_recipients_after_u
         FROM maildir_bodies WHERE id=?1").unwrap();
     row.bind_int(1, id).unwrap();
     assert!(row.row().unwrap());
-    assert_eq!((row.integer(0), row.integer(1)), (13, 1));
+    assert_eq!((row.integer(0), row.integer(1)), (fresh_version, 1));
     assert_eq!(read_offline(), id);
 }
