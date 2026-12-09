@@ -232,6 +232,16 @@ fn malformed_subject_words_stay_literal_between_newly_decodable_neighbors() {
 }
 
 #[test]
+fn korean_subject_cannot_seed_a_draft_with_a_windows_only_syllable() {
+    let word = "=?eUc-Kr?Q?=81A?=";
+    let raw = format!("Subject: {word} done\r\n\r\nbody");
+    assert_eq!(parse(raw.as_bytes()).subject, format!("{word} done"));
+    assert!(super::forward_subject(word.into()).is_none());
+    // The grouper may split one valid Korean character across adjacent encoded words.
+    assert_eq!(super::forward_subject("=?EUC-KR?Q?=BC?= =?EUC-KR?Q?=AD?=".into()).as_deref(), Some("서"));
+}
+
+#[test]
 fn subject_reuses_short_plain_text_but_still_filters_and_limits_display() {
     let raw = "Réunion  demain".to_owned();
     let storage = raw.as_ptr();

@@ -24,6 +24,16 @@ fn expect(entity: &str, plain: Option<&str>, html: Option<&str>) {
 }
 
 #[test]
+fn windows_korean_extension_is_not_a_readable_euc_kr_alternative() {
+    let part = "Content-Type: text/plain; charset=EUC-KR\r\nContent-Transfer-Encoding: base64\r\n\r\ngUE=";
+    expect(part, None, None);
+    expect(&multipart("alternative", "a", "", &[PLAIN, part]), Some("Plain"), None);
+    expect(&multipart("alternative", "a", "", &[PLAIN, &part.replace("gUE=", "vK2/7w==")]), Some("서울"), None);
+    // A separate, explicitly named Windows code page still accepts its own extension.
+    expect(&part.replace("EUC-KR", "windows-949"), Some("갂"), None);
+}
+
+#[test]
 fn mixed_reads_the_first_inline_alternative_not_the_attached_sibling() {
     for pair in [[HTML, PLAIN], [PLAIN, HTML]] {
         let alt = multipart("alternative", "alt", "", &pair);

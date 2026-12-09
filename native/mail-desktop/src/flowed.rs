@@ -132,6 +132,7 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
     match label.as_str() {
         "ascii" => out.extend(bytes.iter().map(|&b| if b.is_ascii() { u16::from(b) } else { 0xfffd })),
         "latin1" => out.extend(bytes.iter().copied().map(u16::from)),
+        "euc-kr" if STRICT => out.extend(crate::body_decode::strict_euc_kr(bytes).ok_or(())?.encode_utf16()),
         "utf-16" | "utf-16le" | "utf-16be" => {
             // Like CharsetSupport.decodeWordBytes, show a single replacement for
             // a dangling byte after valid code units. Do not relax body decoding.

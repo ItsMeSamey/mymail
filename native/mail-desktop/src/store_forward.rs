@@ -3,7 +3,7 @@
 use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderKind, ReaderPart, Store};
 use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::borrow::Cow;
-use crate::body_decode::LegacyCharset;
+use crate::body_decode::{strict_euc_kr, LegacyCharset};
 use crate::reader_envelope::{CompactRecipients, Envelope};
 use crate::sync::{disclose_envelope, HeaderBlock};
 
@@ -195,19 +195,6 @@ impl PlainCharset {
             // Only labels verified against Mail, not every alias in the Web tables.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
-}
-
-// The Web EUC-KR decoder also accepts Windows-949 extensions. Those bytes
-// can display as Hangul here but replacement characters in Mail. Admit only
-// ASCII and assigned two-byte KS X 1001 characters to an authored draft.
-fn strict_euc_kr(bytes: &[u8]) -> Option<Cow<'_, str>> {
-    let mut units = bytes.iter().copied();
-    while let Some(lead) = units.next() {
-        if !lead.is_ascii() && (!(0xa1..=0xfe).contains(&lead) || !(0xa1..=0xfe).contains(&units.next()?)) {
-            return None;
-        }
-    }
-    encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
 }
 
 fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) -> Option<Cow<'a, str>> {

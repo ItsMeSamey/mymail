@@ -112,6 +112,19 @@ impl LegacyCharset {
     }
 }
 
+// The Web EUC-KR decoder also accepts Windows-949 extensions. Those bytes
+// can display as Hangul here but replacement characters in Mail. Admit only
+// ASCII and assigned two-byte KS X 1001 characters on strict Mail paths.
+pub(crate) fn strict_euc_kr(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    let mut units = bytes.iter().copied();
+    while let Some(lead) = units.next() {
+        if !lead.is_ascii() && (!(0xa1..=0xfe).contains(&lead) || !(0xa1..=0xfe).contains(&units.next()?)) {
+            return None;
+        }
+    }
+    encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
+}
+
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
 /// labels retain a matching BOM as text; contradicting BOMs remain unsupported.
 pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, str>> {
