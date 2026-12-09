@@ -141,7 +141,7 @@ impl Store {
         Ok(people.and_then(|(people, sent_ms)| {
             let mut people = people.into_iter();
             let mut authors = people.next()?.quote_address();
-            for author in people { authors.push_str(", "); authors.push_str(&author.quote_address()); }
+            for author in people { authors.push_str(", "); author.append_quote_address(&mut authors); }
             Some(Attribution { authors, sent_ms })
         }))
     }

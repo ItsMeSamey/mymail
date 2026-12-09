@@ -135,6 +135,23 @@ fn copy_uses_the_first_typed_from_and_never_another_participant_with_the_same_ma
 }
 
 #[test]
+fn clipboard_trims_a_verified_personal_without_changing_the_quote_or_mailbox() {
+    let f = Fixture::new();
+    populate(&f);
+    f.exec(c"UPDATE messages SET sender_list='a@example.invalid;'||char(1)||'  A.B  ';
+        UPDATE message_parts SET header=CAST('From: \"  A.B  \" <a@example.invalid>'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let key = app.reader_header_key().unwrap();
+    let envelope = app.reader_details(key).unwrap();
+    let first = envelope.groups.into_iter().next().unwrap().into_iter().next().unwrap();
+    let offer = SenderOffer::new(&first.address, &first.name).unwrap();
+    assert_eq!(offer.name, Some("  A.B  "));
+    assert_eq!(app.sender_copy(key, offer, SenderCopy::NameAndAddress).as_deref(), Some("\"A.B\" <a@example.invalid>"));
+    assert_eq!(first.quote_address(), "\"  A.B  \" <a@example.invalid>");
+}
+
+#[test]
 fn compact_address_fallback_is_not_a_personal_name() {
     let f = Fixture::new();
     populate(&f);
@@ -160,7 +177,21 @@ fn name_copy_follows_address_to_string_not_mime_header_encoding() {
         (r#"A "B", C\D"#, r#""A "B", C\D" <a@b>"#),
         ("\"", "\"\"\" <a@b>"),
         ("  ", "a@b"),
+        (" A.B ", "\" A.B \" <a@b>"),
+        ("\u{1c}\u{1f}\u{a0}", "a@b"),
+        ("\u{85}", "\u{85} <a@b>"),
+        ("A\u{202f}B", "A\u{202f}B <a@b>"),
+        ("A\u{1f}B", "\"A\u{1f}B\" <a@b>"),
+        ("\"A\tB\"", "\"A\tB\" <a@b>"),
     ] {
-        assert_eq!(name_and_address(name, "a@b".into()), text);
+        let participant = Participant { name: name.into(), address: "a@b".into() };
+        let mut header = String::from("From: ");
+        participant.append_quote_address(&mut header);
+        assert_eq!(&header[6..], text);
+        assert_eq!(participant.quote_address(), text);
+    }
+    for end in ['\r', '\n', '\x0b', '\x0c', '\u{85}', '\u{2028}', '\u{2029}'] {
+        let personal = format!("\"A{end}B\"");
+        assert_eq!(name_and_address(&personal, "a@b".into()), format!("\"{personal}\" <a@b>"));
     }
 }

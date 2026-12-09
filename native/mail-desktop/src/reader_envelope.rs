@@ -25,20 +25,27 @@ impl<'a> SenderOffer<'a> {
     }
 }
 
+// Kotlin isBlank uses Character.isWhitespace or isSpaceChar. Unlike Unicode
+// White_Space (used by Android ICU's regex \s), that includes IS4..IS1, not NEL.
+fn kotlin_space(c: char) -> bool {
+    matches!(c, '\u{1c}'..='\u{1f}') || (c != '\u{85}' && c.is_whitespace())
+}
+
 /// Address.toString() is human-readable clipboard/quote text, not a MIME header.
-/// Match Android's quoteAtoms/quoteString; it doesn't escape interior quotes.
 fn name_and_address(name: &str, address: String) -> String {
-    if name.trim().is_empty() { return address; }
+    if name.chars().all(kotlin_space) { return address; }
     let mut text = String::new();
-    append_name_and_address(&mut text, name, &address);
+    append_personal(&mut text, name, &address);
     text
 }
 
-fn append_name_and_address(out: &mut String, name: &str, address: &str) {
-    if name.trim().is_empty() { out.push_str(address); return; }
+fn append_personal(out: &mut String, name: &str, address: &str) {
     let atom = name.chars().all(|c| c.is_ascii_alphanumeric() || c.is_whitespace()
         || "!#$%&'*+-/=?^_`{|}~".contains(c));
-    let quoted = name.len() >= 2 && name.starts_with('"') && name.ends_with('"');
+    // Address.quoteString recognizes ^".*"$ with ICU's default (non-DOTALL)
+    // dot. Don't strip, fold or escape the original display text.
+    let quoted = name.len() >= 2 && name.starts_with('"') && name.ends_with('"')
+        && !name.contains(['\n', '\x0b', '\x0c', '\r', '\u{85}', '\u{2028}', '\u{2029}']);
     if !atom && !quoted { out.push('"'); }
     out.push_str(name);
     if !atom && !quoted { out.push('"'); }
@@ -49,7 +56,8 @@ fn append_name_and_address(out: &mut String, name: &str, address: &str) {
 
 impl Participant {
     pub(crate) fn append_quote_address(&self, out: &mut String) {
-        append_name_and_address(out, &self.name, &self.address);
+        if self.name.chars().all(kotlin_space) { out.push_str(&self.address); }
+        else { append_personal(out, &self.name, &self.address); }
     }
     pub(crate) fn quote_address(self) -> String { name_and_address(&self.name, self.address) }
 }
@@ -184,7 +192,9 @@ impl App {
         if SenderOffer::new(&first.address, &first.name)? != offered { return None; }
         match action {
             SenderCopy::Address => Some(first.address),
-            SenderCopy::NameAndAddress => Some(name_and_address(offered.name?, first.address)),
+            // The details menu constructs Address(email, personal) and trims the personal.
+            // A quote from an unpacked original (parse=false) instead preserves its spacing.
+            SenderCopy::NameAndAddress => Some(name_and_address(offered.name?.trim_matches(kotlin_space), first.address)),
         }
     }
 }
