@@ -79,7 +79,7 @@ impl Slot {
                 source::Pick::ExistingAccount { .. } => view.picked_account(choice).err(),
                 source::Pick::SwitchAccount { .. } => view.picked_another(original.as_ref()?, choice).err(),
             };
-            (error.or(view.take_error()), original.is_some() && view.can_pick(request))
+            (error.or(view.take_error()), !matches!(request, source::Pick::Maildir) && view.can_pick(request))
         };
         // Cancel/refusal may return native focus only to the shell owner. Never
         // override a different focused child, or restore an old account's input.

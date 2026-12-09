@@ -338,17 +338,19 @@ fn switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_w
     let physical = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_without_scanning"), &physical) { return; }
     physical.populate();
+    let startup = Fixture::new();
     let mirror = Fixture::new();
     let maildir = mirror.path().with_file_name("Maildir");
     for name in ["cur", "new", "tmp"] { fs::create_dir_all(maildir.join(name)).unwrap(); }
     fs::write(maildir.join("new/not-scanned"), crate::tests::LINKED_MAILDIR_MESSAGE).unwrap();
     sync::configure_maildir(&mirror.path(), &maildir).unwrap(); // original registration, no first scan
     let original = fs::read(physical.path()).unwrap();
+    let pending_file = fs::read(mirror.path()).unwrap();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
         gtk_window_set_default_size(root, 1100, 640);
-        let mut s = Box::new(Window::new(App::open(&physical.path()), root, AsyncReader::new(&physical.path()).unwrap()));
+        let mut s = Box::new(Window::new(App::open(&startup.path()), root, AsyncReader::new(&startup.path()).unwrap()));
         let data = ptr::from_mut(&mut *s).cast();
         connect(s.column, c"size-allocate", crate::linux::allocated as *const (), data);
         s.account.connect(data);
@@ -362,17 +364,28 @@ fn switching_a_registered_maildir_restores_its_retry_reader_and_private_drafts_w
         };
         let pick_account = |path: &Path| { field(); pick_from(&s, s.account.switch, path, -3, || {}); };
         let refresh_name = || CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(s.account.refresh())));
+        let assert_pending = || {
+            assert_eq!(s.app.borrow().profile, mirror.path());
+            assert!(s.app.borrow().maildir_first_scan_pending() && s.app.borrow().messages.is_empty());
+            assert_eq!(gtk_widget_get_mapped(s.account.open), 0);
+            assert_eq!(refresh_name(), caption(PaneLabel::Retry));
+            assert_eq!(gtk_window_get_focus(root), s.account.refresh());
+            assert_eq!(gtk_widget_get_mapped(s.drafts.feed_button()), 0);
+            assert!(!s.account.busy.get());
+        };
+        // Welcome opens the existing registration. It does not register its
+        // directory again, scan the waiting message or create the startup file.
+        pick(&s, &mirror.path(), -3, false);
+        assert_pending();
+        assert_eq!(fs::read(mirror.path()).unwrap(), pending_file);
+        assert!(!startup.path().exists());
+        pick_account(&physical.path());
         assert!(s.open_row(0));
         until(|| s.app.borrow().body_text() == "Fixture body.");
         let physical_commands = ToolbarOffer::retain(&s);
         pick_account(&mirror.path());
         physical_commands.assert_bound(&s, true, true);
-        assert!(s.app.borrow().maildir_first_scan_pending() && s.app.borrow().messages.is_empty());
-        assert_eq!(gtk_widget_get_mapped(s.account.open), 0);
-        assert_eq!(refresh_name(), caption(PaneLabel::Retry));
-        assert_eq!(gtk_window_get_focus(root), s.account.refresh());
-        assert_eq!(gtk_widget_get_mapped(s.drafts.feed_button()), 0);
-        assert!(!s.account.busy.get());
+        assert_pending();
 
         let pending_commands = ToolbarOffer::retain(&s);
         s.refresh_loaded();
@@ -475,16 +488,17 @@ fn settings_opens_only_the_published_imap_cache_without_running_sync() {
     local.populate();
     let cache = Fixture::new();
     // Fixture setup only: the supported writer creates its actual current schema.
-    // Both epochs contain UID 1; only the previously published one belongs on screen.
+    // Reused UID 1 appears in old, active and incomplete replacement epochs.
     sync::configure_imap(&cache.path(), "cache.invalid", 993, "fixture", "INBOX").unwrap();
-    cache.exec(c"BEGIN; UPDATE remote SET active=7,epoch=8,through_uid=1,instance=417;
+    cache.exec(c"BEGIN; UPDATE remote SET active=6,epoch=8,through_uid=1,instance=417;
         INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
           SELECT id,epoch,1,4,subject,CAST('Subject: '||subject||char(13,10,13,10)||body AS BLOB),1,0,length('Subject: '||subject)+5
           FROM (SELECT 10 AS id,7 AS epoch,'Published cache' AS subject,'Offline body.' AS body
-            UNION ALL SELECT 11,8,'Unpublished replacement','Wrong epoch.');
+            UNION ALL SELECT 11,8,'Unpublished replacement','Wrong epoch.'
+            UNION ALL SELECT 12,6,'Former cache','Retired body.');
         INSERT INTO imap_dates SELECT id,id FROM imap_messages; COMMIT;");
     let original = fs::read(local.path()).unwrap();
-    let cached = fs::read(cache.path()).unwrap();
+    let before = fs::read(cache.path()).unwrap();
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
@@ -497,35 +511,54 @@ fn settings_opens_only_the_published_imap_cache_without_running_sync() {
         s.present(root);
         crate::linux::first_launch_tests::resize(root, &s, 1100);
 
-        // Welcome's picker still admits only a physical account. An explicitly
-        // selected mirror cannot set up either a service or the absent profile.
-        pick(&s, &cache.path(), -3, false);
-        assert_eq!(s.app.borrow().status.text(&[]), crate::store::NOT_LOCAL_ACCOUNT);
-        assert!(s.app.borrow().profile_missing && !s.account.busy.get());
-        assert_eq!(gtk_window_get_focus(root), s.account.open);
-        pick(&s, &local.path(), -3, false);
-        assert!(s.open_row(0));
-        until(|| s.app.borrow().body_text() == "Fixture body.");
-
         let show_settings = || {
             if gtk_widget_get_mapped(s.account.switch) == 0 { open_settings_without_service(&s); }
             until(|| gtk_widget_get_mapped(s.account.switch) != 0);
         };
+        let read_cache = || {
+            assert_eq!(s.app.borrow().profile, cache.path());
+            assert_eq!(s.app.borrow().messages.len(), 1);
+            assert_eq!(s.app.borrow().messages[0].0, 10);
+            assert!(s.app.borrow().message_id.is_none() && s.app.borrow().body_text().is_empty());
+            let row = gtk_list_box_get_row_at_index(s.feed, 0);
+            assert!(!row.is_null() && gtk_window_get_focus(root) == row);
+            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row))), c"Published cache");
+            assert!(gtk_list_box_get_row_at_index(s.feed, 1).is_null());
+            assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(s.account.refresh()))), caption(PaneLabel::SyncNow));
+            assert!(!s.account.busy.get());
+            assert!(s.open_row(0));
+            until(|| s.app.borrow().body_text() == "Offline body.");
+            row
+        };
+        // The active IMAP epoch changes after preference restoration, but
+        // before the first reader is bound. Stay on Welcome with its error.
+        let mut staged = s.app.borrow().open_existing_account(&cache.path()).unwrap();
+        s.prefs.restore_account(&mut staged);
+        assert_eq!(staged.messages[0].1, "Former cache");
+        assert_eq!(fs::read(cache.path()).unwrap(), before);
+        cache.exec(c"UPDATE remote SET active=7");
+        let cached = fs::read(cache.path()).unwrap();
+        gtk_widget_grab_focus(s.account.open);
+        publish_chosen(&s, staged, None);
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        assert!(s.app.borrow().can_choose_initial_account() && s.app.borrow().messages.is_empty());
+        assert_eq!(gtk_window_get_focus(root), s.account.open);
+        pick(&s, &cache.path(), -6, false);
+        assert_eq!(s.app.borrow().status.text(&[]), crate::store::SOURCE_CHANGED);
+        pick(&s, &cache.path(), -3, false);
+        read_cache();
+        assert_eq!(fs::read(cache.path()).unwrap(), cached);
+        assert!(!startup.path().exists());
+
+        show_settings();
+        pick_from(&s, s.account.switch, &local.path(), -3, || {});
+        assert!(s.open_row(0));
+        until(|| s.app.borrow().body_text() == "Fixture body.");
         let old_commands = ToolbarOffer::retain(&s);
         show_settings();
         pick_from(&s, s.account.switch, &cache.path(), -3, || {});
         old_commands.assert_bound(&s, true, true);
-        assert_eq!(s.app.borrow().profile, cache.path());
-        assert_eq!(s.app.borrow().messages.len(), 1);
-        assert_eq!(s.app.borrow().messages[0].0, 10); // same ID as the previous local reader
-        assert!(s.app.borrow().message_id.is_none() && s.app.borrow().body_text().is_empty());
-        let row = gtk_list_box_get_row_at_index(s.feed, 0);
-        assert!(!row.is_null() && gtk_window_get_focus(root) == row);
-        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(row))), c"Published cache");
-        assert!(gtk_list_box_get_row_at_index(s.feed, 1).is_null());
-        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(s.account.refresh()))), caption(PaneLabel::SyncNow));
-        assert!(s.open_row(0));
-        until(|| s.app.borrow().body_text() == "Offline body.");
+        let row = read_cache();
         let key = s.app.borrow().reader_header_key().unwrap();
         show_settings();
         pick_from(&s, s.account.switch, &local.path(), -6, || {});

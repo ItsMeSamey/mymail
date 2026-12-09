@@ -676,8 +676,9 @@ fn welcome_reload_withdraws_old_commands_if_the_new_native_child_cannot_be_creat
 }
 
 #[test]
-fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accounts_retry() {
+fn welcome_and_settings_open_pending_maildir_caches_without_reusing_another_accounts_retry() {
     use super::{source::Pick,view::{RETRY,SERVICE,SWITCH_ACCOUNT}};
+    let missing = Fixture::new();
     let physical = Fixture::new();
     physical.populate();
     let mirrors = [Fixture::new(),Fixture::new()];
@@ -695,7 +696,7 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
     let offline = sources[1].with_file_name("temporarily offline");
     std::fs::rename(&sources[1],&offline).unwrap();
     unsafe {
-        let w = Window::new(App::open(&physical.path()));
+        let w = Window::new(App::open(&missing.path()));
         w.show_offscreen();
         let root = w.hwnd;
         let switch = |path| {
@@ -712,7 +713,15 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
         let mail = || GetSubMenu(GetMenu(root),0);
         let settings = || GetSubMenu(GetMenu(root),1);
         let legacy_mail = mail();
-        switch(mirrors[0].path());
+        let first = {
+            let mut slot = w.slot.view.borrow_mut();
+            let view = slot.as_mut().unwrap();
+            view.message(WM_COMMAND,OPEN_ACCOUNT as usize,w.item(OPEN_ACCOUNT),w.slot.palette.get());
+            let Some(super::Modal::Pick(p @ Pick::ExistingAccount {..})) = view.take_modal() else { panic!("no welcome choice"); };
+            p
+        };
+        assert!(w.slot.pick_source(root,first,|_| Ok(Some(mirrors[0].path()))).is_none());
+        assert!(!missing.path().exists()); // welcome consumed the registered cache, not its mailbox or a new profile
         let (former_mail,former_settings) = (mail(),settings());
         assert!((0..GetMenuItemCount(former_settings)).map(|i|GetSubMenu(former_settings,i))
             .filter(|&h|h!=0).all(|h|[super::view::SORT_SUBJECT,super::view::SORT_ATTACHMENT].into_iter()
@@ -766,7 +775,7 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
 }
 
 #[test]
-fn cached_imap_account_choice_commits_only_the_staged_epoch_and_retires_the_old_reader() {
+fn welcome_and_settings_commit_only_the_current_imap_cache_and_retire_the_old_reader() {
     use super::{source::Pick, view::{SERVICE,SWITCH_ACCOUNT}};
     let welcome = Fixture::new();
     let physical = Fixture::new();
@@ -782,7 +791,6 @@ fn cached_imap_account_choice_commits_only_the_staged_epoch_and_retires_the_old_
         INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start)
         SELECT id,epoch,1,4,subject,CAST(h||body AS BLOB),1,0,length(h)+1 FROM payload CROSS JOIN header;
         INSERT INTO imap_dates(id,date_ms) VALUES(11,NULL),(10,NULL);");
-    let before = std::fs::read(cache.path()).unwrap();
     type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
     #[link(name="comctl32")]
     unsafe extern "system" {
@@ -790,13 +798,13 @@ fn cached_imap_account_choice_commits_only_the_staged_epoch_and_retires_the_old_
         fn RemoveWindowSubclass(h:Hwnd,proc:Sub,id:usize)->i32;
         fn DefSubclassProc(h:Hwnd,m:u32,w:usize,l:isize)->isize;
     }
-    unsafe extern "system" fn advance_epoch(h:Hwnd,m:u32,w:usize,l:isize,id:usize,data:usize)->isize {
+    unsafe extern "system" fn change_target(h:Hwnd,m:u32,w:usize,l:isize,id:usize,data:usize)->isize {
         if m == LB_ADDSTRING {
-            RemoveWindowSubclass(h,advance_epoch,id);
+            RemoveWindowSubclass(h,change_target,id);
             // Stack-owned input outlives this synchronous picker call. Don't let a
             // failing fixture assertion unwind through a Win32 callback.
-            let (fixture,advanced) = &*(data as *const (&Fixture,Cell<bool>));
-            advanced.set(std::panic::catch_unwind(|| fixture.exec(c"UPDATE remote SET active=2")).is_ok());
+            let (fixture,change,applied) = &*(data as *const (&Fixture,&std::ffi::CStr,Cell<bool>));
+            applied.set(std::panic::catch_unwind(|| fixture.exec(change)).is_ok());
         }
         DefSubclassProc(h,m,w,l)
     }
@@ -824,23 +832,40 @@ fn cached_imap_account_choice_commits_only_the_staged_epoch_and_retires_the_old_
             SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0);
             SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.take_post(body::READY)
         };
+        let changed_during_native_bind = |request: Pick, change: &std::ffi::CStr| {
+            let race = (&cache,change,Cell::new(false));
+            assert_ne!(SetWindowSubclass(feed,change_target,1,(&race as *const _) as usize),0);
+            let refused = w.slot.pick_source(root,request,|owner| {
+                if matches!(request,Pick::ExistingAccount { .. }) { SetFocus(owner); } // shell returned focus to owner
+                Ok(Some(cache.path()))
+            });
+            RemoveWindowSubclass(feed,change_target,1); // harmless after one-shot removal
+            assert!(race.2.get()); assert_eq!(refused.as_deref(),Some(crate::store::SOURCE_CHANGED));
+        };
         let initial = pick(true);
-        assert_eq!(w.slot.pick_source(root,initial,|_| Ok(Some(cache.path()))).as_deref(),Some(crate::store::NOT_LOCAL_ACCOUNT));
-        assert!(w.visible(OPEN_ACCOUNT) && !welcome.path().exists());
-        assert_eq!(std::fs::read(cache.path()).unwrap(),before);
-        assert!(w.slot.pick_source(root,pick(true),|_| Ok(Some(physical.path()))).is_none());
+        let file = w.item(OPEN_ACCOUNT);
+        SetFocus(file);
+        let status = w.text(STATUS);
+        changed_during_native_bind(initial,c"UPDATE remote SET instance=CASE instance WHEN 0 THEN 1 ELSE 0 END");
+        assert!(w.visible(OPEN_ACCOUNT) && w.visible(CHOOSE) && !w.visible(FEED));
+        assert!(visit().is_none() && !welcome.path().exists());
+        assert_eq!(w.text(STATUS),status); assert_eq!(GetFocus(),file);
+        let before = std::fs::read(cache.path()).unwrap();
+        assert!(w.slot.pick_source(root,pick(true),|_| Ok(Some(cache.path()))).is_none());
+        assert_eq!(feed_subjects(&w),["Old cached epoch"]);
+        assert!(!w.visible(OPEN_ACCOUNT) && !w.visible(CHOOSE) && GetFocus()==feed);
+        assert!(w.slot.pick_source(root,initial,|_| panic!("retired welcome picker")).is_none());
+        let mut first_wake = open(); DispatchMessageW(&mut first_wake);
+        assert_eq!(visit().unwrap().id,11); assert!(w.text(READER).contains("Old cache body."));
+        assert!(!welcome.path().exists()); assert_eq!(std::fs::read(cache.path()).unwrap(),before);
+        assert!(w.slot.pick_source(root,pick(false),|_| Ok(Some(physical.path()))).is_none());
         let mut wake_a = open(); DispatchMessageW(&mut wake_a);
         let a = visit().unwrap();
         assert_eq!(a.id,10); assert!(w.text(READER).contains("Fixture body."));
         SetFocus(w.item(READER));
         let request = pick(false);
         let (old_settings,service_pos) = menu_leaf(root,SERVICE);
-        let race = (&cache,Cell::new(false));
-        assert_ne!(SetWindowSubclass(feed,advance_epoch,1,(&race as *const _) as usize),0);
-        let refused = w.slot.pick_source(root,request,|_| Ok(Some(cache.path())));
-        RemoveWindowSubclass(feed,advance_epoch,1); // harmless if the callback removed it
-        assert!(race.1.get());
-        assert_eq!(refused.as_deref(),Some(crate::store::SOURCE_CHANGED));
+        changed_during_native_bind(request,c"UPDATE remote SET active=2");
         assert_eq!(visit(),Some(a)); assert_eq!(feed_subjects(&w),["Fixture subject"]);
         assert!(w.text(READER).contains("Fixture body.")); assert_eq!(GetFocus(),w.item(READER));
         let committed = std::fs::read(cache.path()).unwrap();

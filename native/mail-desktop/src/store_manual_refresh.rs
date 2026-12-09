@@ -89,11 +89,7 @@ impl App {
             }
             return Ok(None);
         }
-        let next = self.stage_chosen_account(path,file,sync::SourceScope::ActivePicker)?;
-        if !self.switch_source_current(expected) || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
-            return Err(SOURCE_CHANGED.into());
-        }
-        Ok(Some(next))
+        self.stage_chosen_account(path, file, Some(expected)).map(Some)
     }
 
     /// Explicit picker admission only. The startup path may have appeared since
@@ -102,7 +98,7 @@ impl App {
         if !self.can_choose_initial_account() {
             return Err("This window is no longer waiting for an account database.".into());
         }
-        self.stage_chosen_account(path, Self::open_selected_file(path)?,sync::SourceScope::Offline)
+        self.stage_chosen_account(path, Self::open_selected_file(path)?, None)
     }
 
     fn open_selected_file(path: &Path) -> Result<File,String> {
@@ -120,8 +116,12 @@ impl App {
         Ok(file)
     }
 
-    fn stage_chosen_account(&self, path: &Path, file: File, scope: sync::SourceScope) -> Result<Self,String> {
-        let mut next = Self::stage_local_account(path, Arc::new(file), None,scope)?;
+    fn stage_chosen_account(&self, path: &Path, file: File, previous: Option<&AccountSwitchSource>) -> Result<Self,String> {
+        let mut next = Self::stage_local_account(path, Arc::new(file), None, sync::SourceScope::ActivePicker)?;
+        if previous.is_some_and(|source| !self.switch_source_current(source))
+            || !next.account_switch_source().is_some_and(|target| next.switch_target_current(&target)) {
+            return Err(SOURCE_CHANGED.into());
+        }
         next.startup.generation = self.startup.generation.wrapping_add(1);
         next.reader_generation = self.reader_generation.wrapping_add(1);
         Ok(next)
@@ -492,7 +492,13 @@ mod tests {
         fs::write(source.join("new/unscanned"),b"Subject: unscanned\r\n\r\nbody").unwrap();
         let bytes=fs::read(mirror.path()).unwrap();
         let welcome=App::open(&physical.path().with_extension("missing"));
-        assert!(welcome.open_existing_account(&mirror.path()).is_err());
+        let chosen=welcome.open_existing_account(&mirror.path()).unwrap();
+        assert!(chosen.maildir_first_scan_pending() && chosen.messages.is_empty());
+        assert!(!chosen.can_choose_initial_account() && !chosen.offers_feed_compose());
+        assert!(chosen.switch_target_current(&chosen.account_switch_source().unwrap()));
+        assert_eq!(chosen.profile, mirror.path());
+        assert!(!welcome.profile.exists());
+        assert_eq!(fs::read(mirror.path()).unwrap(),bytes);
         let account=App::open(&physical.path());
         let first=account.account_switch_source().unwrap();
         let mut staged=account.open_another_account(&first,&mirror.path()).unwrap().unwrap();
@@ -552,8 +558,13 @@ mod tests {
         let visit=original.account_switch_source().unwrap();
         let cache=Fixture::new();
         sync::configure_imap(&cache.path(),"example.invalid",993,"synthetic","INBOX").unwrap();
-        let welcome=App::open(&physical.path().with_extension("missing"));
-        assert!(welcome.open_existing_account(&cache.path()).is_err());
+        let failed=Fixture::new();
+        fs::write(failed.path(),b"original unreadable startup file").unwrap();
+        let welcome=App::open(&failed.path());
+        assert!(welcome.can_choose_initial_account() && !welcome.profile_missing);
+        let initial=welcome.open_existing_account(&cache.path()).unwrap();
+        let initial_token=initial.account_switch_source().unwrap();
+        assert!(initial.messages.is_empty() && initial.switch_target_current(&initial_token));
         let empty=original.open_another_account(&visit,&cache.path()).unwrap().unwrap();
         let empty_token=empty.account_switch_source().unwrap();
         assert!(empty.messages.is_empty() && empty.switch_target_current(&empty_token));
@@ -562,6 +573,12 @@ mod tests {
             VALUES(10,1,1,0,'Cached',x'61',1,0,x'6361636865'),(11,2,1,0,'Staging',x'62',1,0,x'6e6577');
             INSERT INTO imap_dates(id,date_ms) VALUES(10,1000),(11,2000)");
         assert!(empty.switch_source_current(&empty_token) && !empty.switch_target_current(&empty_token));
+        assert!(!initial.switch_target_current(&initial_token));
+        let mut chosen=welcome.open_existing_account(&cache.path()).unwrap();
+        assert_eq!(chosen.messages.iter().map(|r|r.0).collect::<Vec<_>>(),[10]);
+        chosen.select_message(10);
+        assert_eq!(chosen.body_text(),"cache");
+        assert_eq!(fs::read(failed.path()).unwrap(),b"original unreadable startup file");
         let bytes=fs::read(cache.path()).unwrap();
         let mut staged=original.open_another_account(&visit,&cache.path()).unwrap().unwrap();
         let target=staged.account_switch_source().unwrap();
@@ -579,9 +596,13 @@ mod tests {
         cache.exec(c"UPDATE remote SET instance=instance+1");
         assert!(!staged.switch_source_current(&target));
         cache.exec(c"PRAGMA user_version=4");
+        assert!(welcome.open_existing_account(&cache.path()).is_err());
         assert!(original.open_another_account(&visit,&cache.path()).is_err());
         cache.exec(c"PRAGMA user_version=5; DROP VIEW message_parts; CREATE VIEW message_parts AS SELECT 1 AS id");
         assert!(original.open_another_account(&visit,&cache.path()).is_err());
+        assert!(welcome.open_existing_account(&cache.path()).is_err());
+        assert!(welcome.can_choose_initial_account() && welcome.source_file.is_none());
+        assert_eq!(fs::read(failed.path()).unwrap(),b"original unreadable startup file");
         assert_eq!(original.body_text(),"Fixture body.");
         assert!(original.switch_source_current(&visit));
     }
