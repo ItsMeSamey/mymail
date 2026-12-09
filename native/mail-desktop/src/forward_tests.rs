@@ -91,6 +91,43 @@ fn forward_opens_an_unsaved_editor_with_only_the_original_message_id() {
 }
 
 #[test]
+fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambiguous() {
+    for (authorship, expected) in [
+        ("Sender: Dispatch Desk <dispatch@example.invalid>", Some("Dispatch Desk <dispatch@example.invalid>")),
+        ("Sender: Dispatch Desk <dispatch@example.invalid>\r\nFrom: Writer <writer@example.invalid>",
+            Some("Writer <writer@example.invalid>")),
+        ("Sender: undisclosed:;", None),
+        ("Sender: dispatch@example.invalid\r\nSender: other@example.invalid", None),
+    ] {
+        let fixture = complete_message();
+        let profile = fixture.path();
+        {
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),
+                'From: Writer <writer@example.invalid>',?1) AS BLOB) WHERE id=20").unwrap();
+            q.bind_text(1, authorship).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let mut app = App::open(&profile);
+        let key = app.begin_reader(MESSAGE).unwrap();
+        let result = read(&app, key);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.body_text(), BODY); // Refused attribution must not break the ordinary reader.
+        let visit = app.drawn_forward_visit();
+        let Some(author) = expected else { assert!(visit.is_none(), "{authorship}"); continue };
+        let draft = app.forward_draft(&visit.expect(authorship), &[], format_date).unwrap();
+        assert!(matches!(draft.title(), StockLabel::ForwardTitle));
+        assert!(draft.key().is_none() && !draft.is_dirty());
+        let fields = draft.fields();
+        assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
+        assert_eq!(fields.subject, "Fwd: Fixture subject");
+        assert_eq!(fields.body, format!("\n-------- Original Message --------\nFrom: {author}\nSent: fixture date\n\
+            To: Old recipient <old@example.invalid>\nCc: copied@example.invalid\nSubject: Fixture subject\n\n{BODY}"));
+        assert_eq!(fields.in_reply_to.as_ref().unwrap().message_id(), "<original@example.invalid>");
+    }
+}
+
+#[test]
 fn identical_keys_in_different_physical_files_cannot_share_forward_authority() {
     let first = complete_message();
     let second = complete_message();

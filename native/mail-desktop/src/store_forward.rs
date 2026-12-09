@@ -62,6 +62,13 @@ fn flowed_body(text: &str, del_sp: bool) -> Option<Cow<'_, str>> {
     (!body.starts_with('\u{feff}') && !body.contains("-----BEGIN PGP ")).then_some(body)
 }
 
+// Keep the exact original field lines and space for the terminating CRLF.
+fn retain_field(out: &mut Vec<u8>, line: &[u8]) -> Option<()> {
+    if line.len() > 65534usize.checked_sub(out.len())? { return None; }
+    out.extend_from_slice(line);
+    Some(())
+}
+
 fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, encoding: &str,
     source: HeaderSource<'_>, missing: [bool; 3], mut retain: Option<&mut Vec<u8>>) -> Option<Original> {
     use mail_backend::mime_structure::framing;
@@ -74,7 +81,9 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
     let mut message_id = None;
     let mut sent_ms = None;
     let mut subject = None;
-    let mut has_sender = false;
+    let mut sender = None;
+    let mut duplicate_sender = false;
+    let mut empty_from = false;
     let mut offset = 0;
     while let Some(line) = lines.next() {
         let start = offset;
@@ -103,12 +112,13 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
                 .iter().any(|key| name.eq_ignore_ascii_case(key));
             if quoted {
                 if let Some(out) = retain.as_deref_mut() {
-                    if out.len() + (offset - start) + 2 > 65536 { return None; }
-                    out.extend_from_slice(&raw[start..offset]);
+                    retain_field(out, &raw[start..offset])?;
                 }
-            } else if matches!(source, HeaderSource::Retained) { return None; }
+            } else if matches!(source, HeaderSource::Retained) && !name.eq_ignore_ascii_case(b"Sender") { return None; }
         }
-        has_sender |= name.eq_ignore_ascii_case(b"Sender");
+        if missing[0] && name.eq_ignore_ascii_case(b"Sender") {
+            duplicate_sender |= sender.replace((&raw[start..offset], field)).is_some();
+        }
         if name.eq_ignore_ascii_case(b"Message-ID") {
             if message_id.is_some() { return None; }
             let value = std::str::from_utf8(field.trim_ascii()).ok()?;
@@ -131,12 +141,23 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
             if seen & (1 << i) != 0 { return None; }
             seen |= 1 << i;
             if field.contains(&b';') { return None; }
-            fallback_headers.extend_from_slice(&raw[start..offset]);
+            if i == 0 && field.trim_ascii().is_empty() { empty_from = true; }
+            else { fallback_headers.extend_from_slice(&raw[start..offset]); }
         }
     }
-    // MimeMessage can use Sender when From is absent. Do not quote a
-    // sender-only original until that fallback can be reproduced in full.
-    if missing[0] && seen & 1 == 0 && has_sender { return None; }
+    // MimeMessage.getFrom() falls back to Sender, never to Reply-To. Parse the
+    // whole selected field as an author; the details pane truncates Sender lists.
+    let use_sender = missing[0] && (seen & 1 == 0 || empty_from) && sender.is_some();
+    if let Some((line, value)) = sender {
+        if use_sender {
+            if duplicate_sender || value.contains(&b';') { return None; }
+            fallback_headers.extend_from_slice(b"From:");
+            fallback_headers.extend_from_slice(value);
+            if let Some(out) = retain { retain_field(out, line)?; }
+        } else if matches!(source, HeaderSource::Retained) {
+            return None; // The cache writer never retains an unused Sender beside From.
+        }
+    }
     if let Some(value) = fields.disposition.as_deref() {
         let d = framing::disposition(value)?;
         if !d.kind.eq_ignore_ascii_case("inline") || d.named { return None; }
@@ -152,6 +173,7 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
     if !disclose_envelope(HeaderBlock::StoredFields(&fallback_headers), groups, 128, &mut envelope) || envelope.incomplete {
         return None;
     }
+    if use_sender && envelope.groups[0].len() != 1 { return None; }
     for (bit, group) in [&envelope.groups[0], &envelope.groups[3], &envelope.groups[4]].into_iter().enumerate() {
         if seen & (1 << bit) != 0 && group.is_empty() { return None; }
         for person in group {
@@ -393,6 +415,26 @@ mod tests {
     }
 
     #[test]
+    fn wire_sender_fallback_retains_only_the_field_used_as_author() {
+        let parse = |v: &str| ForwardSource::imap(v.as_bytes(), b"Body");
+        let raw = "Sender: Agent\r\n <agent@example.invalid>\r\nFrom:\r\nBcc: hidden@example.invalid\r\n\r\nBody";
+        let source = parse(raw).unwrap();
+        let author = &source.headers.from_to_cc[0][0];
+        assert_eq!((author.name.as_str(), author.address.as_str()), ("Agent", "agent@example.invalid"));
+        let retained = ForwardSource::maildir_headers(raw.as_bytes(), b"Body").unwrap();
+        assert_eq!(retained.as_slice(), b"From:\r\nSender: Agent\r\n <agent@example.invalid>\r\n\r\n");
+        let original = original_headers(&retained, &Default::default(), "", HeaderSource::Retained, [true;3], None).unwrap();
+        assert_eq!(original.envelope.groups[0][0], *author);
+
+        let from = b"Sender: other@example.invalid\r\nFrom: Author <from@example.invalid>\r\n\r\nBody";
+        assert_eq!(ForwardSource::maildir_headers(from, b"Body").unwrap().as_slice(), b"From: Author <from@example.invalid>\r\n\r\n");
+        for sender in ["a@example.invalid, b@example.invalid", "a@example.invalid\r\nSender: b@example.invalid", ""] {
+            assert!(parse(&format!("Sender: {sender}\r\n\r\nBody")).is_none());
+        }
+        assert!(parse("From: broken <\r\nSender: agent@example.invalid\r\n\r\nBody").is_none());
+    }
+
+    #[test]
     fn imap_forward_keeps_missing_and_empty_fields_and_declines_uncertain_wire_content() {
         for (raw, subject) in [
             (b"\r\nBody".as_slice(), None), (b"Subject:\r\n\r\nBody", Some("")),
@@ -591,7 +633,7 @@ mod tests {
             ["a@example.invalid","b@example.invalid"]);
         assert_eq!(headers.from_to_cc[1][0].address,"raw@example.invalid");
         f.exec(c"UPDATE message_parts SET header=CAST('Sender: lone@example.invalid'||char(13,10) AS BLOB)");
-        assert!(source().is_none());
+        assert_eq!(source().unwrap().headers.from_to_cc[0][0].address, "lone@example.invalid");
         f.exec(c"UPDATE message_parts SET header=CAST('From: a@example.invalid'||char(13,10) AS BLOB)");
         f.exec(c"UPDATE messages SET to_list=CAST('bad@example.invalid' AS BLOB)");
         assert!(source().is_none());
