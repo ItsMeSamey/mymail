@@ -119,6 +119,9 @@ fn retiring_picker_does_not_consume_a_newer_chooser_or_start_refresh() {
 }
 
 unsafe extern "C" {
+    fn gtk_widget_activate(widget: Widget) -> i32;
+    fn gtk_window_set_modal(window: Widget, modal: i32);
+    fn gtk_window_set_transient_for(window: Widget, parent: Widget);
     fn gtk_file_chooser_set_filename(chooser: Widget, name: *const c_char) -> i32;
     fn gtk_file_chooser_get_action(chooser: Widget) -> i32;
     fn gtk_dialog_get_widget_for_response(dialog: Widget, id: i32) -> Widget;
@@ -162,6 +165,60 @@ unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, befo
     before_response();
     gtk_button_clicked(button); // The native chooser issues its own response.
     until(|| s.account.dialog.get().is_null());
+}
+
+#[test]
+#[ignore = "requires a private GTK display using the non-portal file chooser"]
+fn first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept"), &f) { return; }
+    let profile = f.path();
+    let source = profile.with_file_name("local-mail");
+    std::fs::create_dir(&source).unwrap();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut s = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        s.account.connect(data);
+        s.present(root);
+        let before = s.app.borrow().status.clone();
+        let modal = gtk_window_new(0);
+        gtk_window_set_transient_for(modal, root);
+        gtk_window_set_modal(modal, 1);
+        unsafe extern "C" fn delivered(_: Widget, flag: Widget) { (*flag.cast::<Cell<bool>>()).set(true); }
+        let seen = Cell::new(false);
+        connect(s.account.choose(), c"clicked", delivered as *const (), ptr::from_ref(&seen).cast_mut().cast());
+        assert_ne!(gtk_widget_activate(s.account.choose()), 0);
+        assert!(!seen.get());
+        gtk_widget_show_all(modal);
+        until(|| seen.get());
+        assert_ne!(gtk_widget_get_mapped(modal), 0);
+        assert!(s.account.dialog.get().is_null());
+        gtk_widget_set_visible(modal, 0);
+
+        // Showing a modal while the chooser is open cannot turn its late
+        // Accept into a source change, nor overwrite the current notice.
+        pick_from(&s, s.account.choose(), &source, -3, || {
+            gtk_widget_show_all(modal);
+            until(|| gtk_widget_get_mapped(modal) != 0);
+        });
+        assert!(s.app.borrow().profile_missing && !s.account.busy.get() && !profile.exists());
+        assert_eq!(s.app.borrow().status, before);
+        assert_ne!(gtk_widget_get_mapped(modal), 0);
+
+        gtk_widget_destroy(modal);
+        gtk_button_clicked(s.account.choose());
+        let fresh = s.account.dialog.get();
+        assert!(!fresh.is_null());
+        g_signal_emit_by_name(fresh, c"response".as_ptr(), -6i32);
+        assert!(s.account.dialog.get().is_null() && !profile.exists());
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
 }
 
 #[test]

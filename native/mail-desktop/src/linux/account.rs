@@ -320,9 +320,11 @@ unsafe fn mapped_modal(root: Widget) -> Widget {
     found
 }
 
-fn can_pick_maildir(s: &Window) -> bool {
-    s.account.maildir_offered.get() && !s.publishing.get() && s.app.try_borrow_mut()
-        .is_ok_and(|a| a.profile_missing || a.store.is_some())
+unsafe fn can_pick_maildir(s: &Window) -> bool {
+    // A queued button action (or a terminating native chooser) can still
+    // deliver its signal after another modal has taken this window.
+    s.account.maildir_offered.get() && !s.publishing.get() && mapped_modal(s.account.root).is_null()
+        && s.app.try_borrow_mut().is_ok_and(|a| a.profile_missing || a.store.is_some())
 }
 
 unsafe fn can_open_file(s: &Window) -> bool {
