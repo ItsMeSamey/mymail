@@ -25,9 +25,9 @@ private fun Long.has(bit: Int, fallback: Boolean): Boolean =
     if (this == Row.UNAVAILABLE) fallback else toInt() and bit != 0
 
 internal fun MessageListPreferences.inboxRowFlags(isRead: Boolean, subject: String?, preview: String): Int {
-    var flags = if (isRead) Row.READ else 0
+    var flags = Row.SHOW_STAR
+    if (isRead) flags = flags or Row.READ
     if (groupConversations) flags = flags or Row.GROUPED
-    if (showFavouriteButton) flags = flags or Row.SHOW_STAR
     if (showMessageAvatar) flags = flags or Row.SHOW_AVATAR
     if (senderAboveSubject) flags = flags or Row.SENDER_FIRST
     if (!subject.isNullOrEmpty()) flags = flags or Row.HAS_SUBJECT
@@ -123,14 +123,14 @@ internal fun MessageListAppearance.rowPreferences(previous: MessageListPreferenc
     val preview = fontSizes.messageListPreview.messageListSizeSp()
     val date = fontSizes.messageListDate.messageListSizeSp()
     if (previous != null && previous.groupConversations == showingThreadedList &&
-        previous.showMessageAvatar == showContactPicture && previous.showFavouriteButton == stars &&
+        previous.showMessageAvatar == showContactPicture &&
         previous.senderAboveSubject == senderAboveSubject && previous.excerptLines == previewLines &&
         previous.dateTimeFormat == dateTimeFormat && previous.typography.senderSizeSp == sender &&
         previous.typography.subjectSizeSp == subject && previous.typography.previewSizeSp == preview &&
         previous.typography.dateSizeSp == date) return previous
     return MessageListPreferences(
         groupConversations = showingThreadedList,
-        showMessageAvatar = showContactPicture, showFavouriteButton = stars, senderAboveSubject = senderAboveSubject,
+        showMessageAvatar = showContactPicture, senderAboveSubject = senderAboveSubject,
         excerptLines = previewLines, dateTimeFormat = dateTimeFormat,
         typography = MessageListTypography(senderSizeSp = sender, subjectSizeSp = subject,
             previewSizeSp = preview, dateSizeSp = date),

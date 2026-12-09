@@ -1,18 +1,12 @@
 package app.smallthings.email.legacy.ui.messagelist
 
-import android.os.Parcelable
 import app.smallthings.email.core.preference.display.DisplaySettings
 import app.smallthings.email.legacy.FontSizes
-import kotlinx.parcelize.IgnoredOnParcel
-import kotlinx.parcelize.Parcelize
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 
-@Parcelize
 data class MessageListAppearance(
-    @IgnoredOnParcel
     val fontSizes: FontSizes = FontSizes(),
     val previewLines: Int,
-    val stars: Boolean,
     val senderAboveSubject: Boolean,
     val showContactPicture: Boolean,
     val showingThreadedList: Boolean,
@@ -21,7 +15,7 @@ data class MessageListAppearance(
      */
     val showAccountIndicator: Boolean,
     val dateTimeFormat: MessageListDateTimeFormat,
-) : Parcelable
+)
 
 /** Screen-owned row settings. Grouping follows the list the adapter has actually committed. */
 internal class MessageListRowSettings(private val fonts: FontSizes, private val showAccountIndicator: Boolean) {
@@ -38,7 +32,6 @@ internal class MessageListRowSettings(private val fonts: FontSizes, private val 
         val next = MessageListAppearance(
             fontSizes = fonts,
             previewLines = settings.previewLines,
-            stars = true,
             senderAboveSubject = display.inboxSettings.isMessageListSenderAboveSubject,
             showContactPicture = settings.isShowContactPicture,
             showingThreadedList = false,

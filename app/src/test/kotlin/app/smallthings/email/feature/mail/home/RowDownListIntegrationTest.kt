@@ -323,7 +323,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             ReflectionHelpers.setField(fragment, "isActive", true)
             ReflectionHelpers.setField(fragment, "lastMessageClick", -1_000L)
             val appearance = MessageListAppearance(
-                previewLines = 0, stars = false, senderAboveSubject = false, showContactPicture = false,
+                previewLines = 0, senderAboveSubject = false, showContactPicture = false,
                 showingThreadedList = false, showAccountIndicator = false,
                 dateTimeFormat = MessageListDateTimeFormat.Contextual,
             )

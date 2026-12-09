@@ -75,7 +75,7 @@ class NativeMessageItemView internal constructor(
     private val activeRow get() = role(Row.ACTIVATE, state.active)
     private val filledStar get() = role(Row.FILLED_STAR, state.starred)
     private val showAvatar get() = role(Row.AVATAR_ACTION, preferences.showMessageAvatar)
-    private val showStar get() = role(Row.STAR_ACTION, preferences.showFavouriteButton)
+    private val showStar get() = role(Row.STAR_ACTION, true)
     internal val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
     internal val showCount get() = role(Row.THREAD_COUNT, preferences.groupConversations && state.threadCount > 1)
     internal val appendExcerpt get() = role(Row.APPEND_EXCERPT, preferences.excerptLines > 0 && state.excerpt.isNotEmpty())
@@ -341,12 +341,6 @@ class NativeMessageItemView internal constructor(
         }
     }
 
-    private fun avatarRequest(): Avatar.ImageRequest? = when (val avatar = state.senders.avatar) {
-        is Avatar.Image -> Avatar.ImageRequest(avatar.url)
-        is Avatar.ImageRequest -> avatar
-        else -> null
-    }
-
     private fun bindAvatarSurface(frame: MessageAvatarFrame) {
         val tint = state.senders.color ?: colors.primary
         val imageRequest = state.senders.avatar is Avatar.ImageRequest
@@ -375,9 +369,9 @@ class NativeMessageItemView internal constructor(
         }
         val avatar = state.senders.avatar
         val replacement = when (avatar) {
-            is Avatar.Image, is Avatar.ImageRequest ->
+            is Avatar.ImageRequest ->
                 (old as? MessageAvatarImage ?: MessageAvatarImage(context, null, dark)).apply {
-                    bind(avatarRequest(), dark)
+                    bind(avatar, dark)
                 }
             is Avatar.Monogram -> (old as? MessageRowText ?: label("", null, large = true)).apply {
                 updateStyle(foregroundColor, null)
@@ -539,7 +533,7 @@ class NativeMessageItemView internal constructor(
         // A GONE photo still attaches; do not start its decoder while selection hides the artwork.
         val image = if (selectedRow || !showAvatar) View(context) else when (val avatar = state.senders.avatar) {
             is Avatar.Monogram -> label(avatar.value, null, large = true).apply { gravity = Gravity.CENTER }
-            is Avatar.Image, is Avatar.ImageRequest -> MessageAvatarImage(context, avatarRequest(), dark)
+            is Avatar.ImageRequest -> MessageAvatarImage(context, avatar, dark)
             is Avatar.Icon -> ImageView(context).apply {
                 setImageResource(avatar.drawableRes)
                 imageTintList = ColorStateList.valueOf(foregroundColor)

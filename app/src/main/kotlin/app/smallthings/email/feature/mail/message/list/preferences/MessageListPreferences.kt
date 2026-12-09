@@ -10,7 +10,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
  *
  * @property groupConversations Whether to group messages by conversation.
  * @property showMessageAvatar Whether to display the contact's avatar.
- * @property showFavouriteButton Whether to display a button to mark a message as a favourite (starred).
  * @property senderAboveSubject Whether to display sender information above the subject.
  * @property excerptLines The number of lines to show for a message excerpt.
  * @property dateTimeFormat The format for displaying the date and time of messages.
@@ -18,7 +17,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 data class MessageListPreferences(
     val groupConversations: Boolean,
     val showMessageAvatar: Boolean,
-    val showFavouriteButton: Boolean,
     val senderAboveSubject: Boolean,
     val excerptLines: Int,
     val dateTimeFormat: MessageListDateTimeFormat,

@@ -44,7 +44,6 @@ class NarrowMessageRowLayoutTest {
                 val preferences = MessageListPreferences(
                     groupConversations = true,
                     showMessageAvatar = true,
-                    showFavouriteButton = true,
                     senderAboveSubject = false,
                     excerptLines = 2,
                     dateTimeFormat = MessageListDateTimeFormat.Contextual,

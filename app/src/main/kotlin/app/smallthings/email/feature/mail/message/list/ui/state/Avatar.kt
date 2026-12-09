@@ -17,13 +17,6 @@ sealed interface Avatar {
     data class Monogram(val value: String) : Avatar
 
     /**
-     * Represents an avatar that is an image loaded from a URL.
-     *
-     * @property url The URL of the image to display.
-     */
-    data class Image(val url: String) : Avatar
-
-    /**
      * A model resolved by the registered asynchronous image loader.
      *
      * The UI does not resolve contacts or render fallback bitmaps on the binding thread.

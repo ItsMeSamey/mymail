@@ -730,26 +730,17 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
-    fun withoutStars_shouldHideStarView() {
-        val adapter = createAdapter(stars = false)
-
-        val view = adapter.createAndBindView()
-
-        assertThat(view.starView).isGone()
-    }
-
-    @Test
-    fun withStars_shouldShowStarView() {
-        val adapter = createAdapter(stars = true)
-
-        val view = adapter.createAndBindView()
-
-        assertThat(view.starView).isVisible()
+    fun starActionIsVisibleForBothReadAndUnreadRows() {
+        val adapter = createAdapter()
+        for (read in listOf(false, true)) {
+            val row = adapter.createAndBindView(createMessageListItem().copy(isRead = read))
+            assertThat(row.starView).isVisible()
+        }
     }
 
     @Test
     fun withStarsAndStarredMessage_shouldSetStarViewToSelected() {
-        val adapter = createAdapter(stars = true)
+        val adapter = createAdapter()
         val messageListItem = createMessageListItem(isStarred = true)
 
         val view = adapter.createAndBindView(messageListItem)
@@ -759,7 +750,7 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     fun withStarsAndUnstarredMessage_shouldNotSetStarViewToSelected() {
-        val adapter = createAdapter(stars = true)
+        val adapter = createAdapter()
         val messageListItem = createMessageListItem(isStarred = false)
 
         val view = adapter.createAndBindView(messageListItem)
@@ -1430,7 +1421,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @LooperMode(LooperMode.Mode.PAUSED)
     fun tappingAvatarAndStarFromTheRowNeverPreparesTheMessage() {
         val item = createMessageListItem()
-        val root = createAdapter(showContactPicture = true, stars = true).createAndBindView(item) as ViewGroup
+        val root = createAdapter(showContactPicture = true).createAndBindView(item) as ViewGroup
         withAttachedRow(root) {
             // Dispatch through the holder root so real child hit-testing chooses the target.
             val looper = shadowOf(Looper.getMainLooper())
@@ -1456,7 +1447,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val item = createMessageListItem()
         var retired = 0
         org.mockito.kotlin.whenever(listItemListener.onMessageRowDown(item)).thenReturn({ retired++ })
-        val root = createAdapter(showContactPicture = false, stars = false).createAndBindView(item) as ViewGroup
+        val root = createAdapter(showContactPicture = false).createAndBindView(item) as ViewGroup
         val row = root.getChildAt(0)
         withAttachedRow(root) {
             val down = SystemClock.uptimeMillis()
@@ -1479,7 +1470,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun identityRebindDuringPress_shouldConsumeOldUpWithoutAction() {
-        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val adapter = createAdapter(showContactPicture = false)
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")
         val second = first.copy(uniqueId = 2, messageUid = "second")
         val root = adapter.createAndBindView(first) as ViewGroup
@@ -1514,7 +1505,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun sameIdentityRebindDuringPress_shouldRetainPressedFeedback() {
-        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val adapter = createAdapter(showContactPicture = false)
         val item = createMessageListItem()
         val latest = item.copy(isStarred = true)
         val root = adapter.createAndBindView(item) as ViewGroup
@@ -1543,7 +1534,7 @@ class MessageListAdapterTest : RobolectricTest() {
             threadRoot = 15, displayAddress = null).copy(uidValidity = 7)
         val window = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         val cases = listOf(false, true).map { grouped ->
-            val adapter = createAdapter(showContactPicture = false, stars = false, showingThreadedList = grouped)
+            val adapter = createAdapter(showContactPicture = false, showingThreadedList = grouped)
             val root = adapter.createAndBindView(first) as ViewGroup
             window.addView(root)
             Triple(grouped, root, root.tag as NativeMessageViewHolder)
@@ -1577,7 +1568,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun folderRebindDuringKeyWithSameUidAndStableId_shouldRequireFreshActivation() {
-        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val adapter = createAdapter(showContactPicture = false)
         val first = createMessageListItem(uniqueId = 1, messageUid = "first")
         val second = first.copy(folderId = first.folderId + 1)
         val root = adapter.createAndBindView(first) as ViewGroup
@@ -1614,7 +1605,7 @@ class MessageListAdapterTest : RobolectricTest() {
         // In-memory models exercise real Glide ownership without contacts, a URI or network.
         val firstBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.RED) }
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
-        val prefs = MessageListPreferences(true, true, true, false, 1, DATE_TIME_FORMAT)
+        val prefs = MessageListPreferences(true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
             state = MessageItemUi.State.Unread,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
@@ -1928,7 +1919,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun paletteConfigurationDuringPress_shouldRetainRowStateAccountColorAndCallback() {
-        val adapter = createAdapter(showAccountIndicator = true, showContactPicture = false, stars = false)
+        val adapter = createAdapter(showAccountIndicator = true, showContactPicture = false)
         val item = createMessageListItem().copy(isRead = false)
         val root = adapter.createAndBindView(item) as ViewGroup
         val row = root.getChildAt(0) as NativeMessageItemView
@@ -2037,7 +2028,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun keyboardReturnFocusRequiresTheSameMessageAfterRowRebind() {
-        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val adapter = createAdapter(showContactPicture = false)
         val origin = createMessageListItem(uniqueId = 1, messageUid = "origin")
         val root = adapter.createAndBindView(origin) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
@@ -2059,7 +2050,7 @@ class MessageListAdapterTest : RobolectricTest() {
     @Test
     @LooperMode(LooperMode.Mode.PAUSED)
     fun recycledRow_shouldStayEmptyAcrossPaletteRefreshAndReattachUntilRebound() {
-        val adapter = createAdapter(showContactPicture = false, stars = false)
+        val adapter = createAdapter(showContactPicture = false)
         val first = createMessageListItem()
         val root = adapter.createAndBindView(first) as ViewGroup
         val holder = root.tag as NativeMessageViewHolder
@@ -2174,7 +2165,6 @@ class MessageListAdapterTest : RobolectricTest() {
     fun createAdapter(
         fontSizes: FontSizes = createFontSizes(),
         previewLines: Int = 0,
-        stars: Boolean = true,
         senderAboveSubject: Boolean = false,
         showContactPicture: Boolean = true,
         showingThreadedList: Boolean = true,
@@ -2185,7 +2175,6 @@ class MessageListAdapterTest : RobolectricTest() {
         val appearance = MessageListAppearance(
             fontSizes,
             previewLines,
-            stars,
             senderAboveSubject,
             showContactPicture,
             showingThreadedList,
