@@ -9,6 +9,17 @@ pub(crate) const SOURCE_CHANGED: &str = "The mailbox source changed. Reopen the 
 #[derive(Clone)]
 pub(crate) struct AccountSwitchSource { file: Arc<File>, source: sync::RefreshSource }
 
+/// A folder chooser can outlive the welcome page or the mailbox that opened it.
+pub(crate) struct MaildirPickerOrigin {
+    visit: u64,
+    mailbox: PickerMailbox,
+}
+
+enum PickerMailbox {
+    Missing(std::path::PathBuf),
+    Mounted { file: Arc<File>, source: Option<sync::RefreshSource> },
+}
+
 /// Only an explicit Choose Account dialog can witness a replacement.  Normal
 /// refresh, startup, and folder/registration commands keep their strict source.
 #[derive(Clone)]
@@ -77,18 +88,54 @@ impl App {
         Ok(self.install_reload(next, true, compare_rows))
     }
 
+    pub(crate) fn maildir_picker_origin(&self) -> Option<MaildirPickerOrigin> {
+        let mailbox = if self.profile_missing {
+            PickerMailbox::Missing(self.profile.clone())
+        } else {
+            // The existing Maildir chooser is also offered for usable older
+            // or unregistered stores. Keep their file, not an unbound wildcard.
+            PickerMailbox::Mounted { file: self.source_file.clone()?, source: self.refresh_source.clone() }
+        };
+        Some(MaildirPickerOrigin { visit: self.reader_generation, mailbox })
+    }
+
+    /// A retired visit gets no feedback; a still-mounted but changed source
+    /// gets the normal source-changed notice. No directory is selected here.
+    pub(crate) fn maildir_picker_current(&self, origin: &MaildirPickerOrigin) -> Result<bool, &'static str> {
+        if self.reader_generation != origin.visit { return Ok(false); }
+        let current = match &origin.mailbox {
+            PickerMailbox::Missing(path) => {
+                if self.profile != *path || !self.profile_missing { return Ok(false); }
+                path.symlink_metadata().is_err_and(|e| e.kind() == ErrorKind::NotFound)
+            }
+            PickerMailbox::Mounted { file, source } => {
+                if !self.source_file.as_ref().is_some_and(|held| Arc::ptr_eq(held, file)) { return Ok(false); }
+                let scope = if self.switchable_source().is_some() { sync::SourceScope::ActivePicker } else { sync::SourceScope::All };
+                self.mounted_source_current(file, source.as_ref(), scope)
+            }
+        };
+        current.then_some(true).ok_or(SOURCE_CHANGED)
+    }
+
+    fn switchable_source(&self) -> Option<&sync::RefreshSource> {
+        self.refresh_source.as_ref().filter(|source| self.store.is_some()
+            && !matches!(source, sync::RefreshSource::Imap { current_layout: false, .. }))
+    }
+
     pub(crate) fn account_switch_source(&self) -> Option<AccountSwitchSource> {
-        let source=self.refresh_source.as_ref()?;
-        if self.store.is_none() || matches!(source,sync::RefreshSource::Imap { current_layout: false, .. }) { return None; }
-        Some(AccountSwitchSource { file:self.source_file.clone()?, source:source.clone() })
+        Some(AccountSwitchSource { file: self.source_file.clone()?, source: self.switchable_source()?.clone() })
     }
 
     pub(crate) fn switch_source_current(&self, expected: &AccountSwitchSource) -> bool {
-        let (Some(held),Some(store))=(&self.source_file,&self.store) else { return false };
-        Arc::ptr_eq(held,&expected.file) && self.refresh_source.as_ref()==Some(&expected.source)
-            && store.check_foreground_file(held,&self.profile).is_ok()
-            && store.foreground_source(sync::SourceScope::ActivePicker).is_ok_and(|now| now.as_ref()==Some(&expected.source))
-            && store.check_foreground_file(held,&self.profile).is_ok()
+        self.mounted_source_current(&expected.file, Some(&expected.source), sync::SourceScope::ActivePicker)
+    }
+
+    fn mounted_source_current(&self, file: &Arc<File>, source: Option<&sync::RefreshSource>, scope: sync::SourceScope) -> bool {
+        let (Some(held), Some(store)) = (&self.source_file, &self.store) else { return false };
+        Arc::ptr_eq(held, file) && self.refresh_source.as_ref() == source
+            && store.check_foreground_file(held, &self.profile).is_ok()
+            && store.foreground_source(scope).is_ok_and(|now| now.as_ref() == source)
+            && store.check_foreground_file(held, &self.profile).is_ok()
     }
 
     /// A staged target also owns the displayed snapshot. An active epoch can
@@ -219,6 +266,36 @@ mod tests {
     use super::*;
     use crate::tests::Fixture;
     use std::fs;
+
+    #[test]
+    fn folder_response_belongs_to_the_original_welcome_or_mounted_mailbox() {
+        let a = Fixture::new();
+        let b = Fixture::new();
+        let path = a.path();
+        let mut welcome = App::open(&path);
+        let opened = welcome.maildir_picker_origin().unwrap();
+        assert_eq!(welcome.maildir_picker_current(&opened), Ok(true));
+        assert_eq!(App::open(&b.path()).maildir_picker_current(&opened), Ok(false));
+        welcome.reload();
+        assert_eq!(welcome.maildir_picker_current(&opened), Ok(false));
+        let next = welcome.maildir_picker_origin().unwrap();
+        assert_eq!(welcome.maildir_picker_current(&next), Ok(true));
+
+        a.populate(); // Another window filled what was a missing path.
+        assert_eq!(welcome.maildir_picker_current(&next), Err(SOURCE_CHANGED));
+        let local = App::open(&path);
+        let local_visit = local.maildir_picker_origin().unwrap();
+        assert_eq!(local.maildir_picker_current(&local_visit), Ok(true));
+        assert_eq!(local.maildir_picker_current(&next), Ok(false));
+        b.populate();
+        let other = App::open(&b.path());
+        assert_eq!(other.reader_generation, local.reader_generation);
+        assert_eq!(other.maildir_picker_current(&local_visit), Ok(false));
+        // Same mounted file, but not the original physical message store.
+        a.exec(c"ALTER TABLE messages RENAME TO saved_messages;
+            CREATE VIEW messages AS SELECT * FROM saved_messages");
+        assert_eq!(local.maildir_picker_current(&local_visit), Err(SOURCE_CHANGED));
+    }
 
     #[test]
     fn switch_stages_a_fresh_account_and_rejects_replayed_visits_after_switching_back() {

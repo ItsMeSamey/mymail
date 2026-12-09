@@ -1765,6 +1765,12 @@ impl View {
     fn account_switch_source(&self) -> Option<crate::store::AccountSwitchSource> {
         self.app.account_switch_source()
     }
+    pub(super) fn maildir_picker_origin(&self) -> Option<crate::store::MaildirPickerOrigin> {
+        self.app.maildir_picker_origin()
+    }
+    pub(super) fn maildir_picker_current(&self, origin: &crate::store::MaildirPickerOrigin) -> Result<bool, &'static str> {
+        self.app.maildir_picker_current(origin)
+    }
     // Filesystem state is sampled only on explicit admission before the picker.
     // A menu repaint must neither follow a replacement nor arm recovery.
     pub(super) fn account_picker_origin(&self) -> Option<crate::store::AccountPickerOrigin> {

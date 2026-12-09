@@ -296,7 +296,7 @@ impl Drop for Controls {
 enum Picker { Maildir, Welcome, Switch }
 
 enum Offer {
-    Maildir(u64, Option<crate::store::AccountSwitchSource>),
+    Maildir(crate::store::MaildirPickerOrigin),
     Welcome(u64),
     Switch(u64, crate::store::AccountPickerOrigin),
 }
@@ -344,8 +344,8 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
     let offer = match kind {
         Picker::Maildir if can_pick_maildir(s) => {
-            let app = s.app.borrow();
-            Offer::Maildir(app.reader_generation, app.account_switch_source())
+            let Some(origin) = s.app.borrow().maildir_picker_origin() else { return };
+            Offer::Maildir(origin)
         }
         Picker::Maildir => return,
         _ if !can_open_file(s) => return,
@@ -405,15 +405,16 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
     if id != -3 || !s.account.alive.load(Ordering::Acquire) || s.account.busy.get()
         || s.account.chooser_visit.get() != visit || !s.account.dialog.get().is_null() { return; }
     let Some(offer) = offer else { return };
-    if let Offer::Maildir(generation, source) = &offer {
+    if let Offer::Maildir(origin) = &offer {
         if !can_pick_maildir(s) { return; }
         // This folder selection belongs to its original account, even when a
         // replacement mirror happens to register the very same Maildir path.
-        let current = s.app.borrow();
-        if *generation != current.reader_generation { return; }
-        let valid = source.as_ref().is_none_or(|source| current.switch_source_current(source));
-        drop(current);
-        if !valid { s.set_notice(crate::store::SOURCE_CHANGED); return; }
+        let admission = s.app.borrow().maildir_picker_current(origin);
+        match admission {
+            Ok(true) => {}
+            Ok(false) => return,
+            Err(e) => { s.set_notice(e); return; }
+        }
         match path {
             Some(path) => start(s, Some(path)),
             None => s.set_notice("Choose a folder on the local filesystem."),

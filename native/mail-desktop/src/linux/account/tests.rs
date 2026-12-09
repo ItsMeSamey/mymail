@@ -213,6 +213,14 @@ fn first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept() {
         assert!(!fresh.is_null());
         g_signal_emit_by_name(fresh, c"response".as_ptr(), -6i32);
         assert!(s.account.dialog.get().is_null() && !profile.exists());
+
+        // Native Accept from this still-live chooser must not write through
+        // a welcome path that another window occupied in the meantime.
+        let marker = b"synthetic other window";
+        pick_from(&s, s.account.choose(), &source, -3, || std::fs::write(&profile, marker).unwrap());
+        assert!(!s.account.busy.get() && s.app.borrow().profile_missing);
+        assert_eq!(CStr::from_ptr(gtk_label_get_text(s.status)).to_bytes(), crate::store::SOURCE_CHANGED.as_bytes());
+        assert_eq!(std::fs::read(&profile).unwrap().as_slice(), marker);
         s.account.close();
         s.async_reader.close();
         let pending = s.pending_layout.replace(0);

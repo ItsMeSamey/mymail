@@ -78,14 +78,19 @@ impl Slot {
     unsafe fn pick_source(&self, root: Hwnd, request: source::Pick, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
         if self.picking_source.get() || GetWindowLongPtrW(root, GWLP_USERDATA) != self as *const Slot as isize
             || GetWindowLongPtrW(root, -16) as u32 & 0x0800_0000 != 0 { return None; }
+        enum Origin { Maildir(crate::store::MaildirPickerOrigin), Switch(crate::store::AccountPickerOrigin), Welcome }
         let original = {
             let view = self.view.try_borrow().ok()?;
             let view = view.as_ref()?;
             if !view.can_pick(request) { return None; }
-            if matches!(request, source::Pick::SwitchAccount { .. }) {
-                let Some(origin)=view.account_picker_origin() else { return Some(crate::store::SOURCE_CHANGED.into()); };
-                Some(origin)
-            } else { None }
+            match request {
+                source::Pick::Maildir => Origin::Maildir(view.maildir_picker_origin()?),
+                source::Pick::SwitchAccount { .. } => {
+                    let Some(origin) = view.account_picker_origin() else { return Some(crate::store::SOURCE_CHANGED.into()); };
+                    Origin::Switch(origin)
+                }
+                source::Pick::ExistingAccount { .. } => Origin::Welcome,
+            }
         };
         let initial_focus = GetFocus();
         self.picking_source.set(true);
@@ -98,10 +103,17 @@ impl Slot {
             let mut borrow = self.view.try_borrow_mut().ok()?;
             let view = borrow.as_mut()?;
             if !view.can_pick(request) { return None; }
-            let error = match request {
-                source::Pick::Maildir => { view.picked(choice); None }
-                source::Pick::ExistingAccount { .. } => view.picked_account(choice).err(),
-                source::Pick::SwitchAccount { .. } => view.picked_another(original.as_ref()?, choice).err(),
+            let error = match original {
+                Origin::Maildir(origin) => {
+                    if matches!(choice, Ok(None)) { return None; }
+                    match view.maildir_picker_current(&origin) {
+                        Ok(true) => { view.picked(choice); None }
+                        Ok(false) => return None,
+                        Err(e) => return Some(e.to_owned()),
+                    }
+                }
+                Origin::Welcome => view.picked_account(choice).err(),
+                Origin::Switch(origin) => view.picked_another(&origin, choice).err(),
             };
             (error.or(view.take_error()), !matches!(request, source::Pick::Maildir) && view.can_pick(request))
         };

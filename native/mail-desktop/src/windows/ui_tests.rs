@@ -1589,6 +1589,28 @@ fn source_picker_cancel_blocks_reentrant_refresh_and_discards_return_after_owner
 }
 
 #[test]
+fn folder_dialog_return_cannot_configure_a_new_occupant_of_the_welcome_path() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let folder = profile.with_file_name("Maildir");
+    for dir in ["cur", "new", "tmp"] { std::fs::create_dir_all(folder.join(dir)).unwrap(); }
+    let marker = b"synthetic other window";
+    unsafe {
+        let window = Window::new(App::open(&profile));
+        window.show_offscreen();
+        let pick = super::source::Pick::Maildir;
+        let error = window.slot.pick_source(window.hwnd, pick, |_| {
+            std::fs::write(&profile, marker).unwrap();
+            Ok(Some(folder))
+        });
+        assert_eq!(error.as_deref(), Some(crate::store::SOURCE_CHANGED));
+        assert!(window.slot.view.borrow().as_ref().unwrap().can_pick(pick)); // no worker was submitted
+        assert!(window.slot.pick_source(window.hwnd, pick, |_| Ok(None)).is_none());
+        assert_eq!(std::fs::read(&profile).unwrap().as_slice(), marker);
+    }
+}
+
+#[test]
 fn restarted_first_scan_retries_the_registered_maildir_and_completed_empty_stays_empty() {
     use smallthingz_native_ui::mail::pane_labels::PaneLabel;
     let fixture = Fixture::new();
