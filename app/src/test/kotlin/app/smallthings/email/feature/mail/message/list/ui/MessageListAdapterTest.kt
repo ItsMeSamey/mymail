@@ -456,8 +456,9 @@ class MessageListAdapterTest : RobolectricTest() {
         adapter.onBindViewHolder(holder, 0)
         val listener = mock<MessageListSwipeListener>()
         val actions = MutableStateFlow(mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Delete)))
+        var supported = true
         val swipe = MessageListSwipeCallback(
-            context, backgroundScope, SwipeResourceProvider(context), { _, _ -> true },
+            context, backgroundScope, SwipeResourceProvider(context), { _, _ -> supported },
             actions, adapter, listener, listOf(item.account),
         )
         swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
@@ -474,6 +475,26 @@ class MessageListAdapterTest : RobolectricTest() {
         verify(listener).resetObsoleteSwipe(holder)
         verify(listener).onSwipeEnded(null)
 
+        // The row and grouping still match, but settings can change before the
+        // posted release runs. A swipe that started as Delete never dispatches Spam.
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        val original = actions.value
+        actions.value = mapOf(item.account.id to SwipeActions(SwipeAction.None, SwipeAction.Spam))
+        assertFalse(swipe.shouldAnimateOut(ItemTouchHelper.RIGHT))
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        verify(listener, never()).onSwipeAction(item, SwipeAction.Spam)
+        verify(listener, never()).onSwipeAction(item, SwipeAction.Delete)
+        swipe.onSwipeEnded(holder)
+        actions.value = emptyMap()
+        assertThat(swipe.getMovementFlags(RecyclerView(context), holder)).isEqualTo(0)
+        actions.value = original
+        swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+        supported = false
+        swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+        verify(listener, never()).onSwipeAction(item, SwipeAction.Delete)
+        swipe.onSwipeEnded(holder)
+
+        supported = true
         swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
         adapter.submitMessages(rows, Dispatchers.Unconfined, threaded = true)
         swipe.onSwiped(holder, ItemTouchHelper.RIGHT)

@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.messagelist
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Paint
 import android.graphics.drawable.Drawable
 import android.view.LayoutInflater
 import android.view.View
@@ -43,7 +42,6 @@ class MessageListSwipeCallback(
 ) : ItemTouchHelper.Callback() {
     private val swipePadding = context.resources.getDimension(R.dimen.messageListSwipeIconPadding).toInt()
     private val swipeThreshold = context.resources.getDimension(R.dimen.messageListSwipeThreshold)
-    private val backgroundColorPaint = Paint()
 
     private val swipeRightLayout: View
     private val swipeRightIcon: ImageView
@@ -56,9 +54,10 @@ class MessageListSwipeCallback(
 
     private var maxSwipeRightDistance: Int = -1
     private var maxSwipeLeftDistance: Int = -1
-    private var activeSwipingMessageListItem: MessageListItem? = null
+    private var activeTarget: SwipeTarget? = null
     private data class SwipeTarget(
         val item: MessageListItem,
+        val actions: SwipeActions,
         val groupingGeneration: Long,
         var restoreSelection: Boolean,
     )
@@ -106,17 +105,12 @@ class MessageListSwipeCallback(
         return false
     }
 
-    private val MessageListItem.swipeActions: SwipeActions
-        get() {
-            val swipeActions = this@MessageListSwipeCallback.swipeActions
-            return requireNotNull(swipeActions.value[account.id]) {
-                "Could not find swipe actions for account ${account.id}. swipeActions = $swipeActions"
-            }
-        }
+    private fun SwipeTarget.liveAction(direction: Int) =
+        actions.currentCommand(swipeActions.value[item.account.id], direction)
 
     override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: ViewHolder): Int {
         val item = viewHolder.messageListItem ?: return 0
-        val (swipeLeftAction, swipeRightAction) = item.swipeActions
+        val (swipeLeftAction, swipeRightAction) = swipeActions.value[item.account.id] ?: return 0
 
         var swipeFlags = 0
         if (swipeActionSupportProvider.isActionSupported(item, swipeRightAction)) {
@@ -139,48 +133,33 @@ class MessageListSwipeCallback(
 
     override fun onSwipeStarted(viewHolder: ViewHolder, direction: Int) {
         val item = viewHolder.messageListItem ?: return
-        activeSwipingMessageListItem = item
-        swipes[viewHolder] = SwipeTarget(item, adapter.groupingGeneration, adapter.isSelected(item))
-
-        // Mark view to prevent MessageListItemAnimator from interfering with swipe animations
+        val actions = swipeActions.value[item.account.id] ?: return
+        val action = actions.command(direction)
+        if (action == SwipeAction.None || !swipeActionSupportProvider.isActionSupported(item, action)) return
+        val target = SwipeTarget(item, actions, adapter.groupingGeneration, adapter.isSelected(item))
+        swipes[viewHolder] = target
+        activeTarget = target
         viewHolder.markAsSwiped(true)
-
-        val (swipeLeftAction, swipeRightAction) = item.swipeActions
-        val swipeAction = when (direction) {
-            ItemTouchHelper.RIGHT -> swipeRightAction
-            ItemTouchHelper.LEFT -> swipeLeftAction
-            else -> error("Unsupported direction: $direction")
-        }
-
-        listener.onSwipeStarted(item, swipeAction)
+        listener.onSwipeStarted(item, action)
     }
 
     override fun onSwipeDirectionChanged(viewHolder: ViewHolder, direction: Int) {
         val item = currentSwipeItem(viewHolder) ?: return
-
-        val (swipeLeftAction, swipeRightAction) = item.swipeActions
-        val swipeAction = when (direction) {
-            ItemTouchHelper.RIGHT -> swipeRightAction
-            ItemTouchHelper.LEFT -> swipeLeftAction
-            else -> error("Unsupported direction: $direction")
+        val target = swipes.getValue(viewHolder)
+        val action = target.liveAction(direction) ?: return
+        if (swipeActionSupportProvider.isActionSupported(item, action)) {
+            listener.onSwipeActionChanged(item, action, target.restoreSelection)
         }
-
-        listener.onSwipeActionChanged(item, swipeAction, swipes.getValue(viewHolder).restoreSelection)
     }
 
     override fun onSwiped(viewHolder: ViewHolder, direction: Int) {
         val item = currentSwipeItem(viewHolder)
-        if (item == null) {
+        val action = swipes[viewHolder]?.liveAction(direction)
+        if (item == null || action == null || !swipeActionSupportProvider.isActionSupported(item, action)) {
             listener.resetObsoleteSwipe(viewHolder)
             return
         }
 
-        val (swipeLeftAction, swipeRightAction) = item.swipeActions
-        val action = when (direction) {
-            ItemTouchHelper.RIGHT -> swipeRightAction
-            ItemTouchHelper.LEFT -> swipeLeftAction
-            else -> error("Unsupported direction: $direction")
-        }
         if (action.removesItem || action == SwipeAction.ToggleSelection) {
             swipes.getValue(viewHolder).restoreSelection = false
         }
@@ -190,7 +169,7 @@ class MessageListSwipeCallback(
     override fun onSwipeEnded(viewHolder: ViewHolder) {
         val item = currentSwipeItem(viewHolder)
         val target = swipes.remove(viewHolder) ?: return
-        if (activeSwipingMessageListItem === target.item) activeSwipingMessageListItem = null
+        if (activeTarget === target) activeTarget = null
         listener.onSwipeEnded(item.takeIf { target.restoreSelection })
     }
 
@@ -230,16 +209,21 @@ class MessageListSwipeCallback(
 
         if (dX != 0F) {
             canvas.withTranslation(x = view.left.toFloat(), y = view.top.toFloat()) {
-                val item = viewHolder.messageListItem ?: return@withTranslation
+                val item = currentSwipeItem(viewHolder) ?: return@withTranslation
+                val rightward = dX > 0
+                val action = swipes[viewHolder]?.liveAction(if (rightward) ItemTouchHelper.RIGHT else ItemTouchHelper.LEFT)
+                    ?: return@withTranslation
+                val config = (if (rightward) swipeRightConfig else swipeLeftConfig)[item.account.id]
+                    ?.takeIf { it.action == action } ?: return@withTranslation
                 val width = viewWidth.toFloat()
                 // The translated row can be transparent. Paint only the strip it exposes.
                 val left = if (dX > 0f) 0f else (width + dX).coerceAtLeast(0f)
                 val right = if (dX > 0f) dX.coerceAtMost(width) else width
                 clipRect(left, 0f, right, viewHeight.toFloat())
                 if (isCurrentlyActive || !success) {
-                    drawLayout(dX, viewWidth, viewHeight, item)
+                    drawLayout(dX, viewWidth, viewHeight, item, config)
                 } else {
-                    drawBackground(dX, viewWidth, viewHeight, item)
+                    drawColor(config.backgroundColor)
                 }
             }
         }
@@ -247,40 +231,11 @@ class MessageListSwipeCallback(
         super.onChildDraw(canvas, recyclerView, viewHolder, dX, dY, actionState, isCurrentlyActive, success)
     }
 
-    private fun Canvas.drawBackground(dX: Float, width: Int, height: Int, item: MessageListItem) {
-        val swipeActionConfig = if (dX > 0) swipeRightConfig else swipeLeftConfig
-        if (swipeActionConfig[item.account.id] == null) {
-            error("drawBackground() called despite swipeActionConfig[item.accountWrapper] == null")
-        }
-
-        backgroundColorPaint.color = swipeActionConfig.getValue(item.account.id).backgroundColor
-        drawRect(
-            0F,
-            0F,
-            width.toFloat(),
-            height.toFloat(),
-            backgroundColorPaint,
-        )
-    }
-
-    private fun Canvas.drawLayout(dX: Float, width: Int, height: Int, item: MessageListItem) {
+    private fun Canvas.drawLayout(dX: Float, width: Int, height: Int, item: MessageListItem, swipeActionConfig: SwipeActionConfig) {
         val swipeRight = dX > 0
         val swipeThresholdReached = abs(dX) > swipeThreshold
-        val account = item.account
-
-        val swipeActionConfig = if (swipeRight) swipeRightConfig[account.id] else swipeLeftConfig[account.id]
-        if (swipeActionConfig == null) {
-            error(
-                "drawLayout() called despite swipeActionConfig == null. " +
-                    "\nswipeActions = ${swipeActions.value}, " +
-                    "\nswipeRightConfig = $swipeRightConfig, " +
-                    "\nswipeLeftConfig = $swipeLeftConfig",
-            )
-        }
-
-        val (swipeLeftAction, swipeRightAction) = item.swipeActions
         val swipeLayout = if (swipeRight) swipeRightLayout else swipeLeftLayout
-        val swipeAction = if (swipeRight) swipeRightAction else swipeLeftAction
+        val swipeAction = swipeActionConfig.action
         val swipeIcon = if (swipeRight) swipeRightIcon else swipeLeftIcon
         val swipeText = if (swipeRight) swipeRightText else swipeLeftText
 
@@ -319,7 +274,7 @@ class MessageListSwipeCallback(
         item: MessageListItem,
         isSelected: Boolean,
         swipeActionConfig: SwipeActionConfig,
-    ) = if (isToggled(swipeAction, item) || isSelected) {
+    ) = if (isToggled(swipeAction, item) || (swipeAction == SwipeAction.ToggleSelection && isSelected)) {
         swipeActionConfig.actionNameToggled ?: error("action has no toggled name")
     } else {
         swipeActionConfig.actionName
@@ -361,18 +316,7 @@ class MessageListSwipeCallback(
         }
     }
 
-    override fun shouldAnimateOut(direction: Int): Boolean {
-        val swipeActions = activeSwipingMessageListItem
-            ?.let { swipeActions.value[it.account.id] } ?: return false
-
-        val swipeAction = when (direction) {
-            ItemTouchHelper.RIGHT -> swipeActions.rightAction
-            ItemTouchHelper.LEFT -> swipeActions.leftAction
-            else -> error("Unsupported direction")
-        }
-
-        return swipeAction.removesItem
-    }
+    override fun shouldAnimateOut(direction: Int): Boolean = activeTarget?.liveAction(direction)?.removesItem == true
 
     override fun getAnimationDuration(
         recyclerView: RecyclerView,
@@ -400,6 +344,7 @@ class MessageListSwipeCallback(
             }
             .associate { (id, swipeAction) ->
                 id to SwipeActionConfig(
+                    action = swipeAction,
                     colorRoles = resourceProvider.getActionColorRoles(swipeAction),
                     icon = resourceProvider.getActionIcon(swipeAction),
                     iconToggled = resourceProvider.getActionIconToggled(swipeAction),
@@ -438,7 +383,18 @@ interface MessageListSwipeListener {
     fun resetObsoleteSwipe(holder: ViewHolder)
 }
 
+private fun SwipeActions.command(direction: Int) = when (direction) {
+    ItemTouchHelper.RIGHT -> rightAction
+    ItemTouchHelper.LEFT -> leftAction
+    else -> error("Unsupported direction: $direction")
+}
+
+// ItemTouchHelper can deliver the release after a new preference or account list arrives.
+private fun SwipeActions.currentCommand(current: SwipeActions?, direction: Int): SwipeAction? =
+    command(direction).takeIf { it != SwipeAction.None && it == current?.command(direction) }
+
 private data class SwipeActionConfig(
+    val action: SwipeAction,
     private val colorRoles: NativeColorRoles,
     val icon: Drawable?,
     val iconToggled: Drawable? = null,
