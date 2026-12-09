@@ -9,7 +9,7 @@ val messageDetailsUiModule = module {
             resources = get(),
             messageRepository = get(),
             folderQueryRepository = get(),
-            contactSettingsProvider = get(),
+            messageListPreferencesManager = get(),
             contactRepository = get(),
             clipboardManager = get(),
             accountManager = get(),
@@ -17,7 +17,6 @@ val messageDetailsUiModule = module {
             folderNameFormatter = get(),
         )
     }
-    factory { ContactSettingsProvider(messageListPreferencesManager = get()) }
     factory { AddToContactsLauncher() }
     factory { ShowContactLauncher() }
     factory {

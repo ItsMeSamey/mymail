@@ -108,7 +108,7 @@ class MessageDetailsFragment : DialogFragment() {
                                 progressBar.isVisible = false
                                 errorView.isVisible = false
                                 recyclerView.isVisible = true
-                                adapter.publish(state.details, state.appearance)
+                                adapter.publish(state.details, state.showContactPicture)
                                 participantMenu?.let { menu ->
                                     if (adapter.participantAt(menu.position) != menu.participant) retireParticipantMenu()
                                 }

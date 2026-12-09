@@ -29,6 +29,7 @@ import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.fold
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.common.mail.toEmailAddressOrNull
 import app.smallthings.email.feature.mail.folder.api.Folder
@@ -39,7 +40,7 @@ internal class MessageDetailsViewModel(
     private val resources: Resources,
     private val messageRepository: MessageRepository,
     private val folderQueryRepository: FolderQueryRepository,
-    private val contactSettingsProvider: ContactSettingsProvider,
+    private val messageListPreferencesManager: MessageListPreferencesManager,
     private val contactRepository: ContactRepository,
     private val clipboardManager: ClipboardManager,
     private val accountManager: LegacyAccountManager,
@@ -113,12 +114,8 @@ internal class MessageDetailsViewModel(
             folder = folder?.toFolderInfo(),
         )
 
-        val messageDetailsAppearance = MessageDetailsAppearance(
-            showContactPicture = contactSettingsProvider.isShowContactPicture,
-        )
-
         return MessageDetailsState.DataLoaded(
-            appearance = messageDetailsAppearance,
+            showContactPicture = messageListPreferencesManager.getConfig().isShowContactPicture,
             details = messageDetailsUi,
         )
     }
@@ -199,7 +196,7 @@ sealed interface MessageDetailsState {
     object Loading : MessageDetailsState
     object Error : MessageDetailsState
     data class DataLoaded(
-        val appearance: MessageDetailsAppearance,
+        val showContactPicture: Boolean,
         val details: MessageDetailsUi,
     ) : MessageDetailsState
 }

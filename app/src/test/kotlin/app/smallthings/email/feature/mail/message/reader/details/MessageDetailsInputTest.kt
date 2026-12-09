@@ -41,9 +41,9 @@ class MessageDetailsInputTest : LegacyUiRobolectricTest() {
             host.setContentView(list)
             val mailbox = Participant("Original", "account@example.invalid", null)
             val updated = mailbox.copy(displayName = "Updated", contactLookupUri = Uri.parse("content://fixture/contacts/2"))
-            fun bind(person: Participant) {
+            fun bind(person: Participant, showContactPicture: Boolean = false) {
                 adapter.publish(MessageDetailsUi(MessageDate.MissingDate, null, listOf(person),
-                    emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null), MessageDetailsAppearance(false))
+                    emptyList(), emptyList(), emptyList(), emptyList(), emptyList(), null), showContactPicture)
                 list.measure(View.MeasureSpec.makeMeasureSpec(360, View.MeasureSpec.EXACTLY),
                     View.MeasureSpec.makeMeasureSpec(500, View.MeasureSpec.EXACTLY))
                 list.layout(0, 0, 360, 500)
@@ -56,6 +56,13 @@ class MessageDetailsInputTest : LegacyUiRobolectricTest() {
                     try { assertTrue(button.dispatchTouchEvent(event)) } finally { event.recycle() }
                 }
             }
+
+            bind(mailbox, showContactPicture = true)
+            val participantId = adapter.getItemId(2)
+            assertEquals(View.VISIBLE, control(R.id.contact_picture).visibility)
+            bind(mailbox, showContactPicture = false)
+            assertEquals(participantId, adapter.getItemId(2))
+            assertEquals(View.GONE, control(R.id.contact_picture).visibility)
 
             for (id in listOf(R.id.menu_add_contact, R.id.menu_overflow)) {
                 bind(mailbox)

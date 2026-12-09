@@ -44,7 +44,6 @@ import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
 import app.smallthings.email.legacy.ui.messagedetails.CryptoDetails
 import app.smallthings.email.legacy.ui.messagedetails.MessageDetailEvent
-import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsAppearance
 import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsFragment
 import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsState
 import app.smallthings.email.legacy.ui.messagedetails.MessageDetailsUi
@@ -467,8 +466,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         org.mockito.kotlin.doAnswer { call ->
             val item = listOf(firstRow, otherRow).single { it.messageReference == call.getArgument<MessageReference>(0) }
             val address = requireNotNull(item.fromAddress)
-            state.value = MessageDetailsState.DataLoaded(MessageDetailsAppearance(false),
-                MessageDetailsUi(app.smallthings.email.legacy.mailstore.MessageDate.InvalidDate("Synthetic date"), CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, true),
+            state.value = MessageDetailsState.DataLoaded(showContactPicture = false,
+                details = MessageDetailsUi(app.smallthings.email.legacy.mailstore.MessageDate.InvalidDate("Synthetic date"), CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, true),
                     listOf(Participant(item.displayName, address.address, null)), emptyList(), emptyList(), emptyList(),
                     emptyList(), emptyList(), null))
             Unit

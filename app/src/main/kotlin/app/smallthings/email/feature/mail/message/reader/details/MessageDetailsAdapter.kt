@@ -33,7 +33,7 @@ internal class MessageDetailsAdapter(
     private val contactAction: (Participant) -> Unit,
     private val overflowAction: (View, Int, Participant) -> Unit,
 ) : RecyclerView.Adapter<MessageDetailsAdapter.Holder>() {
-    private class Publication(val details: MessageDetailsUi, appearance: MessageDetailsAppearance) : MailMessageDetails.Addresses {
+    private class Publication(val details: MessageDetailsUi, showContactPicture: Boolean) : MailMessageDetails.Addresses {
         override fun size(group: Group) = details.members(group).size
         override fun participant(group: Group, index: Int): Long {
             val person = details.members(group)[index]
@@ -43,7 +43,7 @@ internal class MessageDetailsAdapter(
             null -> Crypto.Absent
             true -> Crypto.Action
             false -> Crypto.Status
-        }, details.folder != null, appearance.showContactPicture)
+        }, details.folder != null, showContactPicture)
     }
 
     private var publication: Publication? = null
@@ -53,8 +53,8 @@ internal class MessageDetailsAdapter(
         stateRestorationPolicy = StateRestorationPolicy.PREVENT_WHEN_EMPTY
     }
 
-    fun publish(details: MessageDetailsUi, appearance: MessageDetailsAppearance) {
-        publication = Publication(details, appearance)
+    fun publish(details: MessageDetailsUi, showContactPicture: Boolean) {
+        publication = Publication(details, showContactPicture)
         notifyDataSetChanged()
     }
 

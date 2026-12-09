@@ -45,6 +45,8 @@ import org.junit.Test
 import org.junit.runner.RunWith
 import org.koin.dsl.koinApplication
 import org.koin.dsl.module
+import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
+import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.whenever
 import org.robolectric.RobolectricTestRunner
@@ -102,9 +104,11 @@ class MessageDetailsContactOwnershipTest {
                     )
                     val folders = mock<FolderQueryRepository>()
                     whenever(folders.findById(id, 9L)).thenReturn(Outcome.success(null))
+                    val preferences = mock<MessageListPreferencesManager>()
+                    whenever(preferences.getConfig()).thenReturn(DisplayMessageListSettings(isShowContactPicture = false))
                     val factory = viewModelFactory {
                         initializer {
-                            MessageDetailsViewModel(mock(), messages, folders, mock(), graph.koin.get(),
+                            MessageDetailsViewModel(mock(), messages, folders, preferences, graph.koin.get(),
                                 mock(), accounts, mock(), mock())
                         }
                     }
@@ -117,6 +121,7 @@ class MessageDetailsContactOwnershipTest {
                     check(started.await(5, TimeUnit.SECONDS)) { "The earlier provider lookup never started" }
                     val earlier = first.viewModelScope.coroutineContext.job.children.toList()
                     val stateBeforeRetirement = first.uiState.first()
+                    whenever(preferences.getConfig()).thenReturn(DisplayMessageListSettings(isShowContactPicture = true))
                     source.known = true
                     val current = withContext(main) {
                         if (reopen) firstOwner.viewModelStore.clear()
@@ -125,7 +130,8 @@ class MessageDetailsContactOwnershipTest {
                             it.reload()
                         }
                     }
-                    current.uiState.first { it.contactUri() == CONTACT.uri }
+                    val loaded = current.uiState.first { it.contactUri() == CONTACT.uri } as MessageDetailsState.DataLoaded
+                    assertThat(loaded.showContactPicture).isEqualTo(true)
                     release.countDown()
                     earlier.joinAll()
                     assertThat(current.uiState.first().contactUri()).isEqualTo(CONTACT.uri)

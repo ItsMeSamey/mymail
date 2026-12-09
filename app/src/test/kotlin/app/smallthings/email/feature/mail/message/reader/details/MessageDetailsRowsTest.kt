@@ -43,7 +43,7 @@ class MessageDetailsRowsTest : LegacyUiRobolectricTest() {
         val details = empty.copy(from = listOf(person, other), to = listOf(other), bcc = listOf(person),
             cryptoDetails = CryptoDetails(MessageCryptoDisplayStatus.UNENCRYPTED_SIGN_INSECURE, false),
             folder = FolderInfoUi("أرشيف", FolderType.ARCHIVE))
-        fun loaded(data: MessageDetailsUi) = MessageDetailsState.DataLoaded(MessageDetailsAppearance(false), data)
+        fun loaded(data: MessageDetailsUi) = MessageDetailsState.DataLoaded(showContactPicture = false, details = data)
         val states = MutableStateFlow<MessageDetailsState>(loaded(details))
         val model = mock<MessageDetailsViewModel>()
         whenever(model.uiState).thenReturn(states)
