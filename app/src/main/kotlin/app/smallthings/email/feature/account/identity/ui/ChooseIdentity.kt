@@ -7,6 +7,8 @@ import android.view.View
 import android.view.ViewGroup
 import android.widget.ArrayAdapter
 import android.widget.FrameLayout
+import android.widget.ListView
+import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
@@ -20,13 +22,14 @@ import org.koin.android.ext.android.inject
 import org.smallthingz.ui.SettingsActionRow
 import kotlin.math.roundToInt
 
-open class ChooseIdentity : BaseListActivity() {
+open class ChooseIdentity : BaseActivity() {
     protected val accountManager: LegacyAccountManager by inject()
     protected lateinit var account: LegacyAccount
         private set
     protected var identities: List<Identity> = emptyList()
         private set
 
+    private lateinit var identityList: ListView
     private val rowAdapter by lazy { IdentityRows() }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -43,13 +46,14 @@ open class ChooseIdentity : BaseListActivity() {
         account = loaded
 
         val topGap = (8 * resources.displayMetrics.density).roundToInt()
-        getListView().apply {
+        identityList = findViewById(android.R.id.list)
+        identityList.apply {
             setTextFilterEnabled(true)
             setItemsCanFocus(true)
             setPaddingRelative(0, topGap, 0, 0)
             background = context.nativePageBackground()
+            adapter = rowAdapter
         }
-        setListAdapter(rowAdapter)
     }
 
     override fun onResume() {
@@ -66,8 +70,7 @@ open class ChooseIdentity : BaseListActivity() {
     protected fun showIdentities(latest: LegacyAccount) {
         account = latest
         identities = latest.identities
-        val list = getListView()
-        val filter = list.textFilter
+        val filter = identityList.textFilter
         rowAdapter.setNotifyOnChange(false)
         rowAdapter.clear()
         rowAdapter.addAll(identities.mapIndexed { index, identity ->
@@ -81,7 +84,7 @@ open class ChooseIdentity : BaseListActivity() {
 
     protected open fun onIdentityClick(index: Int, identity: Identity) {
         if (identity.email.isNullOrBlank()) {
-            NativeNotice.make(getListView(), R.string.identity_has_no_email, NativeNotice.LENGTH_LONG).show()
+            NativeNotice.make(identityList, R.string.identity_has_no_email, NativeNotice.LENGTH_LONG).show()
         } else {
             setResult(RESULT_OK, Intent().putExtra(EXTRA_IDENTITY, identity))
             finish()

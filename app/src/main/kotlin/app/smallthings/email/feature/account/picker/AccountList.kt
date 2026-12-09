@@ -7,6 +7,8 @@ import android.view.ViewGroup
 import android.widget.AdapterView
 import android.widget.AdapterView.OnItemClickListener
 import android.widget.ArrayAdapter
+import android.widget.ListView
+import app.smallthings.email.legacy.ui.base.BaseActivity
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeSurfaceMaterial
@@ -30,8 +32,9 @@ import org.koin.android.ext.android.inject
  * Classes extending this abstract class have to provide an [.onAccountSelected]
  * method to perform an action when an account is selected.
  */
-abstract class AccountList : BaseListActivity(), OnItemClickListener {
+abstract class AccountList : BaseActivity(), OnItemClickListener {
 
+    private lateinit var accountsView: ListView
     private val coreResourceProvider: CoreResourceProvider by inject()
 
     private val accountManager: LegacyAccountManager by inject()
@@ -41,7 +44,9 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
         setResult(RESULT_CANCELED)
         setLayout(R.layout.account_list)
 
-        listView.apply {
+        accountsView = findViewById(android.R.id.list)
+        accountsView.apply {
+            emptyView = this@AccountList.findViewById(android.R.id.empty)
             onItemClickListener = this@AccountList
             itemsCanFocus = false
         }
@@ -90,7 +95,7 @@ abstract class AccountList : BaseListActivity(), OnItemClickListener {
 
         findViewById<View>(R.id.account_picker_progress).visibility = View.GONE
         findViewById<View>(R.id.account_picker_empty).visibility = if (accounts.isEmpty()) View.VISIBLE else View.GONE
-        listView.apply {
+        accountsView.apply {
             adapter = AccountsAdapter(accounts)
             invalidate()
         }
