@@ -94,6 +94,25 @@ pub(crate) fn declared_body_encoding(label: &str) -> Option<&'static Encoding> {
     })
 }
 
+// These display codecs are already supported for explicitly labelled MIME
+// bodies and read-only words. This is not an author/draft admission rule.
+pub(crate) fn is_mail_display_codec(enc: &'static Encoding) -> bool {
+    [encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
+        encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
+        .contains(&enc)
+}
+
+fn supported_html_hint(label: &str) -> bool {
+    // Match the original Mail decoder's aliases, not all WHATWG labels.
+    if ["iso-8859-1", "latin1", "utf8", "cp1252", "cp1251", "cp932",
+        "windows-31j", "ms932", "sjis", "koi8_r"].iter().any(|s| label.eq_ignore_ascii_case(s)) {
+        return true;
+    }
+    legacy_display_encoding(label).is_some() || declared_encoding(label).is_some_and(|enc|
+        label.eq_ignore_ascii_case(enc.name())
+            && (enc == UTF_8 || enc == WINDOWS_1252 || is_mail_display_codec(enc)))
+}
+
 // MessageExtractor checks this particular legacy declaration in the first 256
 // transfer-decoded bytes of HTML without a MIME charset. Not an HTML5 sniff:
 // other attributes, shorthand meta tags and the rest of the document are not input.
@@ -116,12 +135,7 @@ pub(crate) fn html_charset(bytes: &[u8]) -> Option<&str> {
             else { continue };
         let label = std::str::from_utf8(&line[..=end]).ok()?;
         // An unsupported hint does not invalidate a previously readable part.
-        if label.eq_ignore_ascii_case("iso-8859-1") || legacy_display_encoding(label).is_some()
-            || ["utf-8", "utf8", "latin1", "windows-1251", "windows-1252", "cp1252", "koi8-r", "shift_jis", "cp932",
-                "big5", "gbk", "euc-kr", "iso-2022-jp"].iter().any(|s| label.eq_ignore_ascii_case(s)) {
-            return Some(label);
-        }
-        break;
+        return supported_html_hint(label).then_some(label);
     }
     None
 }

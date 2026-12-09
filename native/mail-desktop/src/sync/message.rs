@@ -61,9 +61,7 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
                 crate::body_decode::strict_legacy_text(enc, data)?.into_owned()
             } else {
                 // Body support must not change the admitted author or reply identities.
-                if ![encoding_rs::SHIFT_JIS, encoding_rs::WINDOWS_1251, encoding_rs::KOI8_R,
-                    encoding_rs::BIG5, encoding_rs::GBK, encoding_rs::EUC_KR, encoding_rs::ISO_2022_JP]
-                    .contains(&enc) { return None; }
+                if !crate::body_decode::is_mail_display_codec(enc) { return None; }
                 enc.decode_without_bom_handling_and_without_replacement(data)?.into_owned()
             }
         }

@@ -520,6 +520,39 @@ fn only_an_early_complete_http_equiv_in_unlabelled_html_changes_the_display_deco
 }
 
 #[test]
+fn stored_and_imported_html_agree_on_mail_charset_aliases() {
+    for (label, bytes, text) in [
+        ("cP1251", b"\xcf\xe8\xf1\xfc\xec\xee".as_slice(), "Письмо"),
+        ("windows-31J", b"\x91\xe6\x87\x40\x92\xca", "第①通"),
+        ("Ms932", b"\x91\xe6\x87\x40\x92\xca", "第①通"),
+        ("sJis", b"\x93\xfa\x96\x7b\x8c\xea", "日本語"),
+        ("koi8_r", b"\xed\xcf\xd3\xcb\xd7\xc1", "Москва"),
+    ] {
+        let tag = format!("<meta http-equiv=Content-Type content=\"text/html; charset={label}\">");
+        let body = [tag.as_bytes(), b"<p>", bytes, b"</p>"].concat();
+        let expected = format!("{tag}<p>{text}</p>");
+        for declared in ["", label] {
+            let param = if declared.is_empty() { String::new() } else { format!("; charset={declared}") };
+            let wire = [format!("Content-Type: text/html{param}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n").as_bytes(),
+                body.as_slice()].concat();
+            let (local, _) = super::parse_maildir(&wire);
+            for parsed in [local, super::parse_complete(&wire)] {
+                assert_eq!(parsed.html.as_deref(), Some(expected.as_str()), "{label}/{declared}");
+            }
+            assert_eq!(crate::body_decode::decode_owned("8bit", declared, true, body.clone()).unwrap(),
+                expected, "{label}/{declared}");
+        }
+    }
+    // encoding_rs accepts l1 and trims ASCII whitespace in for_label. Neither
+    // makes an in-band hint authoritative over an otherwise readable UTF-8 part.
+    for label in ["l1", " cp1251 "] {
+        let html = format!("<meta http-equiv=Content-Type content=\"text/html; charset={label}\">т");
+        let msg = super::parse_complete(format!("Content-Type: text/html\r\n\r\n{html}").as_bytes());
+        assert_eq!(msg.html.as_deref(), Some(html.as_str()));
+    }
+}
+
+#[test]
 fn invalid_declared_text_keeps_the_other_mime_alternative_available() {
     for (label, payload) in [
         ("CP932", &[0x82][..]),                     // Truncated double-byte character.
