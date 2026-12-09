@@ -32,8 +32,16 @@ pub(crate) enum StockLabel {
 
 impl StockLabel {
     pub(crate) fn label(self, ids: &[&str]) -> &'static str {
-        let slot = self as usize;
-        ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
+        StockSlot(self as usize).label(ids)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct StockSlot(usize);
+
+impl StockSlot {
+    pub(crate) fn label(self, ids: &[&str]) -> &'static str {
+        ids.iter().find_map(|id| stock::lookup(id, self.0)).unwrap_or(stock::DEFAULT[self.0])
     }
 }
 
@@ -64,29 +72,31 @@ impl crate::store::SortField {
         }
     }
 
-    pub(crate) const fn direction_label(self, order: crate::store::DateOrder) -> StockLabel {
+    pub(crate) const fn direction_label(self, order: crate::store::DateOrder) -> StockSlot {
+        let pair = match self {
+            Self::Date | Self::Arrival => stock::SORT_TIME,
+            Self::Subject => stock::SORT_SUBJECT,
+            Self::Sender => stock::SORT_SENDER,
+            Self::Unread => stock::SORT_UNREAD,
+            Self::Starred => stock::SORT_STARRED,
+            Self::Attachment => stock::SORT_ATTACHMENT,
+        };
+        // LatestFirst denotes the default group first (A–Z / flagged / unread), but the newest date first.
+        let by_time = matches!(self, Self::Date | Self::Arrival);
+        let descending = matches!(order, crate::store::DateOrder::LatestFirst) == by_time;
+        StockSlot(pair[descending as usize])
+    }
+
+    pub(crate) fn direction_labels(self, ids: &[&str]) -> [&'static str; 2] {
         use crate::store::DateOrder::{EarliestFirst, LatestFirst};
-        match (self, order) {
-            (Self::Date | Self::Arrival, LatestFirst) => StockLabel::SortLatest,
-            (Self::Date | Self::Arrival, EarliestFirst) => StockLabel::SortEarliest,
-            (Self::Sender, LatestFirst) => StockLabel::SortSenderAlpha,
-            (Self::Sender, EarliestFirst) => StockLabel::SortSenderReverseAlpha,
-            (Self::Subject, LatestFirst) => StockLabel::SortSubjectAlpha,
-            (Self::Subject, EarliestFirst) => StockLabel::SortSubjectReverseAlpha,
-            (Self::Unread, LatestFirst) => StockLabel::SortUnreadFirst,
-            (Self::Unread, EarliestFirst) => StockLabel::SortUnreadLast,
-            (Self::Starred, LatestFirst) => StockLabel::SortStarredFirst,
-            (Self::Starred, EarliestFirst) => StockLabel::SortStarredLast,
-            (Self::Attachment, LatestFirst) => StockLabel::SortAttachmentsFirst,
-            (Self::Attachment, EarliestFirst) => StockLabel::SortAttachmentsLast,
-        }
+        [LatestFirst, EarliestFirst].map(|order| self.direction_label(order).label(ids))
     }
 }
 
 impl crate::store::InboxSort {
     /// Feedback for an accepted user action. A change to an inactive field's
     /// remembered direction doesn't reorder the visible Inbox.
-    pub(crate) fn direction_feedback_after(self, previous: Self) -> Option<StockLabel> {
+    pub(crate) fn direction_feedback_after(self, previous: Self) -> Option<StockSlot> {
         let active = (self.field(), self.order());
         (active != (previous.field(), previous.order())).then(|| active.0.direction_label(active.1))
     }
@@ -372,6 +382,21 @@ mod tests {
     fn nonchronological_pages_name_pages_not_older_mail() {
         use super::StockLabel::{NextPage, PreviousPage};
         assert_eq!([PreviousPage, NextPage].map(|label| label.label(&["ar", "fr"])), ["Previous", "Next"]);
+    }
+
+    #[test]
+    fn android_direction_pairs_follow_desktop_group_order_without_changing_the_resource_key() {
+        use crate::store::{DateOrder::*, SortField::*};
+        use super::StockLabel::*;
+        for (field, normal, reversed) in [
+            (Date, SortLatest, SortEarliest), (Arrival, SortLatest, SortEarliest),
+            (Subject, SortSubjectAlpha, SortSubjectReverseAlpha), (Sender, SortSenderAlpha, SortSenderReverseAlpha),
+            (Unread, SortUnreadFirst, SortUnreadLast), (Starred, SortStarredFirst, SortStarredLast),
+            (Attachment, SortAttachmentsFirst, SortAttachmentsLast),
+        ] {
+            assert_eq!(field.direction_label(LatestFirst).0, normal as usize);
+            assert_eq!(field.direction_label(EarliestFirst).0, reversed as usize);
+        }
     }
 
     #[test]

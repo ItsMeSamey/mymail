@@ -167,7 +167,6 @@ open class LegacyMessageListFragment :
     val legacyViewModel: MessageListViewModel by viewModel()
 
     private val generalSettingsManager: GeneralSettingsManager by inject()
-    private val sortTypeToastProvider: SortTypeToastProvider by inject()
     private val folderNameFormatter: FolderNameFormatter by inject { parametersOf(requireContext()) }
     private val messagingController: MessagingControllerWrapper by inject()
     private val homeMailSynchronizer: HomeMailSynchronizer by inject()
@@ -1140,8 +1139,16 @@ open class LegacyMessageListFragment :
     }
 
     private fun reSort() {
-        val toastString = sortTypeToastProvider.getToast(sortType, sortAscending)
-        Toast.makeText(activity, toastString, Toast.LENGTH_SHORT).show()
+        val directions = when (sortType) {
+            SortType.SORT_DATE, SortType.SORT_ARRIVAL -> R.array.inbox_sort_time
+            SortType.SORT_SUBJECT -> R.array.inbox_sort_subject
+            SortType.SORT_SENDER -> R.array.inbox_sort_sender
+            SortType.SORT_UNREAD -> R.array.inbox_sort_unread
+            SortType.SORT_FLAGGED -> R.array.inbox_sort_starred
+            SortType.SORT_ATTACHMENT -> R.array.inbox_sort_attachment
+        }
+        val caption = resources.getTextArray(directions)[if (sortAscending) 0 else 1]
+        Toast.makeText(activity, caption, Toast.LENGTH_SHORT).show()
         loadMessageList()
     }
 

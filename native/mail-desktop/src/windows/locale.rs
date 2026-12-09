@@ -203,7 +203,7 @@ impl Catalogs {
                 (SortField::Starred, 's'),
                 (SortField::Unread, 'r'), (SortField::Attachment, 't')]
                 .map(|(field, mnemonic)| SortOption { field, mnemonic, name: field.label().label(ids),
-                    directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),
+                    directions: field.direction_labels(ids) }),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),
             reply: smallthingz_native_ui::reader_actions::direct_reply::label(ids),
             forward: crate::catalog::StockLabel::Forward.label(ids),

@@ -41,5 +41,4 @@ val messageListUiModule = module {
             )
         }
     }
-    single { SortTypeToastProvider() }
 }

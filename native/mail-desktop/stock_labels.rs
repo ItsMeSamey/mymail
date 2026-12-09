@@ -186,6 +186,25 @@ fn app_locale(directory: &str) -> Option<String> {
     }
 }
 
+// Android resolves these same resource references against its active locale.
+fn sort_directions(file: &Path, rust: &mut String) {
+    let xml = fs::read_to_string(file).expect("Read Inbox sort direction resources");
+    let doc = roxmltree::Document::parse(&xml).expect("Parse Inbox sort direction resources");
+    for array in doc.root_element().children().filter(|n| n.is_element()) {
+        assert!(array.has_tag_name("string-array"));
+        let field = array.attribute("name").and_then(|n| n.strip_prefix("inbox_sort_")).expect("Sort field");
+        assert!(field.bytes().all(|c| c.is_ascii_lowercase()));
+        let mut items = array.children().filter(|n| n.is_element()).map(|n| {
+            assert!(n.has_tag_name("item"));
+            let key = n.text().and_then(|s| s.trim().strip_prefix("@string/")).expect("Sort resource reference");
+            KEYS.iter().position(|&name| name == key).unwrap_or_else(|| panic!("Unknown sort caption: {key}"))
+        });
+        let pair = [items.next().expect("Ascending caption"), items.next().expect("Descending caption")];
+        assert!(items.next().is_none(), "Unexpected extra caption for {field}");
+        writeln!(rust, "pub(super) const SORT_{}: [usize; 2] = {pair:?};", field.to_ascii_uppercase()).unwrap();
+    }
+}
+
 pub fn generate(out: &Path) {
     println!("cargo:rerun-if-changed=Cargo.toml");
     println!("cargo:rerun-if-changed=stock_labels.rs");
@@ -207,6 +226,7 @@ pub fn generate(out: &Path) {
     let mut rust = format!("pub(super) const DEFAULT: [&str; {}] = {english:?};\n", KEYS.len());
     let resources = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").unwrap()).join("../../app/src/main/res");
     println!("cargo:rerun-if-changed={}", resources.display());
+    sort_directions(&resources.join("values/inbox_sort_directions.xml"), &mut rust);
     for entry in fs::read_dir(resources).expect("Read Mail app resources") {
         let entry = entry.unwrap();
         let Some(id) = app_locale(&entry.file_name().to_string_lossy()) else { continue };

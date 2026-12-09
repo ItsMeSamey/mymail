@@ -23,7 +23,6 @@
     <ID>CyclomaticComplexMethod:MessagePartDatabaseHelpers.kt:MessagePartEntry$override fun hashCode: Int</ID>
     <ID>CyclomaticComplexMethod:Migrations.kt:Migrations$@JvmStatic fun upgradeDatabase</ID>
     <ID>CyclomaticComplexMethod:SettingsImportFragment.kt:SettingsImportFragment$private fun ViewHolder.updateUi</ID>
-    <ID>CyclomaticComplexMethod:SortTypeToastProvider.kt:SortTypeToastProvider$fun getToast: Int</ID>
     <ID>ForbiddenComment:LegacyMailBackendFolderTest.kt:LegacyMailBackendFolderTest$// FIXME: This is a hack to get Preferences into a state where it's safe to call newAccount()</ID>
     <ID>ForbiddenComment:MessageDetailsFragment.kt:MessageDetailsFragment$// FIXME: Replace this with a mechanism that survives process death</ID>
     <ID>LongMethod:CopyMessageOperationsTest.kt:CopyMessageOperationsTest$@Test fun `copy message into an existing thread`</ID>

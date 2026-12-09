@@ -275,7 +275,7 @@ pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_na
 
 impl InboxControls {
     pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
-        use crate::store::DateOrder::{EarliestFirst, LatestFirst};
+        use crate::store::DateOrder::EarliestFirst;
         let sort = app.inbox_sort();
         let previous = window.shown_sort.replace(sort);
         let field = sort.field();
@@ -308,9 +308,8 @@ impl InboxControls {
         if previous.field() != field {
             // Withdraw any open direction popup before its labels change meaning.
             gtk_combo_box_popdown(self.date_order);
-            let labels = |f: crate::store::SortField| [LatestFirst, EarliestFirst].map(|o| f.direction_label(o).label(ids));
-            let next = labels(field);
-            if labels(previous.field()) != next {
+            let next = field.direction_labels(ids);
+            if previous.field().direction_labels(ids) != next {
                 gtk_combo_box_text_remove_all(self.date_order);
                 for text in next { gtk_combo_box_text_append_text(self.date_order, cstring(text).as_ptr()); }
             }
@@ -388,7 +387,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
         crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)), initial.date_format.index(), true);
     let sort_by = super::settings_choice::Field::new(actions, StockLabel::SortBy);
     let (date_order, order_caption) = choice(actions, StockLabel::SortDate.label(ids),
-        [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
+        crate::store::SortField::Date.direction_labels(ids), 0, true);
     gtk_widget_set_no_show_all(order_caption, 1);
     let startup = super::settings_choice::Field::new(actions, StockLabel::AutoSelectFolder);
     let quoting = super::settings_choice::Field::new(actions, StockLabel::QuoteStyle);
