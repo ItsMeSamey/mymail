@@ -3,7 +3,7 @@ use super::{
     api::*, body, GetActiveWindow, feed as feed_input, fonts::MessageFont, locale::Catalogs, participants, prefs,
     rail, reader::ReaderControl, rows, service, source, splitters, theme::Theme,
 };
-use crate::{App, FolderChoiceState, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, InboxSort, PreviewLines, SortField}};
+use crate::{App, FolderChoiceState, reply::QuoteStyle, calendar::InboxDateFormat, store::{DateOrder, InboxAppearance, InboxSort, PreviewLines, SortField}};
 use smallthingz_native_ui::mail::adaptive_layout::{
     Divider, Layout, PaneState, Platform, Rect as Area, SinglePane, Viewport,
 };
@@ -66,6 +66,9 @@ pub(super) const UNATTACHED_FIRST: u16 = 263;
 pub(super) const SORT_SENDER: u16 = 264;
 pub(super) const SENDER_ALPHA: u16 = 265;
 pub(super) const SENDER_REVERSE: u16 = 266;
+pub(super) const QUOTE_MENU: u16 = 267;
+pub(super) const QUOTE_PREFIX: u16 = 268;
+pub(super) const QUOTE_HEADER: u16 = 269;
 
 fn field_command(field: SortField) -> u16 {
     match field { SortField::Date => SORT_DATE, SortField::Arrival => SORT_ARRIVAL,
@@ -139,6 +142,7 @@ pub(super) struct View {
     worker_toggle: bool,
     preview_menu: isize,
     date_menu: isize,
+    quote: QuoteMenu,
     order_menu: isize,
     order_fields: Option<(u8, SortField)>, // offered field mask + active direction labels, after complete native bind
     startup_menu: startup_folder::Menu,
@@ -251,7 +255,7 @@ unsafe fn menu_text(menu: isize, item: u32, position: i32, text: &str) -> bool {
         text: text.as_mut_ptr(), ..Default::default() };
     SetMenuItemInfoW(menu, item, position, &spec) != 0
 }
-unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalogs) {
+unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, quote: isize, labels: &Catalogs) {
     let [compose, drafts] = labels.draft_menu();
     let [prev,next] = labels.page_menu();
     let [contextual, full, iso] = labels.date_menu();
@@ -272,6 +276,9 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
         (menu, DATE_CONTEXT as u32, 0, contextual),
         (menu, u32::from(DATE_CONTEXT + 1), 0, full),
         (menu, DATE_ISO as u32, 0, iso),
+        (menu, QUOTE_MENU.into(), 0, menu_caption(labels.quote_style[0], 'q')),
+        (quote, QUOTE_PREFIX.into(), 0, menu_caption(labels.quote_style[1], 'p')),
+        (quote, QUOTE_HEADER.into(), 0, menu_caption(labels.quote_style[2], 'h')),
         (
             menu,
             SERVICE as u32,
@@ -279,7 +286,7 @@ unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, labels: &Catalog
             menu_caption(labels.pane(PaneLabel::BackgroundService), 'b'),
         ),
     ] {
-        menu_text(parent, item, position, &text);
+        if parent != 0 { menu_text(parent, item, position, &text); }
     }
     DrawMenuBar(window);
 }
@@ -320,8 +327,51 @@ struct NewButton(Hwnd);
 impl Drop for NewButton {
     fn drop(&mut self) { if self.0 != 0 { unsafe { DestroyWindow(self.0); } } }
 }
-type MenuParts = (isize, isize, isize, isize, isize, startup_folder::Menu);
-unsafe fn menus(labels: &Catalogs, scoped: bool) -> Result<(MenuBar,MenuParts), String> {
+// Owned by the same native menu bar / account visit as the rest of Settings.
+struct QuoteMenu {
+    handle:isize, key:Option<String>, style:QuoteStyle, offered:Option<prefs::QuoteValue>, error:Option<String>,
+}
+const QUOTE_KEY: &str = "reply-quote-style-";
+impl QuoteMenu {
+    unsafe fn attach(parent:isize, labels:&Catalogs, app:&App) -> Result<Self,String> {
+        let mut q = Self { handle:0, key:None, style:QuoteStyle::default(), offered:None, error:None };
+        if app.store.is_none() { return Ok(q); } // no account setting on Welcome
+        use super::locale::menu_caption;
+        let [title,prefix,header] = labels.quote_style;
+        q.handle = preference_submenu(parent,QUOTE_MENU,&menu_caption(title,'q'),
+            &[(QUOTE_PREFIX,&menu_caption(prefix,'p')), (QUOTE_HEADER,&menu_caption(header,'h'))])?;
+        startup_folder::notify_by_position(q.handle)?; // never accept an unscoped bare command ID
+        match app.admitted_preference_name(QUOTE_KEY) {
+            Ok(key) => { q.bind_value(prefs::quote_value(&key),false); q.key = Some(key); }
+            Err(e) => {
+                check_radio(q.handle,QUOTE_PREFIX,QUOTE_HEADER,QuoteStyle::Prefix as u8);
+                q.error = Some(e);
+            }
+        }
+        Ok(q)
+    }
+    fn current_key(&self,app:&App) -> Result<&str,String> {
+        let bound = self.key.as_deref().ok_or(crate::store::SOURCE_CHANGED)?;
+        if app.admitted_preference_name(QUOTE_KEY)? != bound { return Err(crate::store::SOURCE_CHANGED.into()); }
+        Ok(bound)
+    }
+    unsafe fn bind_value(&mut self, raw:Result<prefs::QuoteValue,String>, present:bool) {
+        if present { self.offered = raw.as_ref().ok().copied(); }
+        let style = raw.and_then(prefs::QuoteValue::style);
+        self.error = style.as_ref().err().cloned();
+        self.style = style.unwrap_or_default(); // an invalid value must never keep a previous Header
+        check_radio(self.handle,QUOTE_PREFIX,QUOTE_HEADER,self.style as u8);
+    }
+    unsafe fn reread(&mut self,app:&App,present:bool) -> Result<(),String> {
+        if present { self.offered = None; }
+        let raw = prefs::quote_value(self.current_key(app)?); // identity failures are not a Prefix fallback
+        self.bind_value(raw,present);
+        Ok(())
+    }
+}
+
+type MenuParts = (isize, isize, isize, isize, isize, QuoteMenu, startup_folder::Menu);
+unsafe fn menus(labels: &Catalogs, scoped: bool, app: &App) -> Result<(MenuBar,MenuParts), String> {
     let owner = MenuBar(CreateMenu());
     let bar = owner.0;
     if bar == 0 { return Err(last_error("Create menu bar")); }
@@ -371,11 +421,12 @@ unsafe fn menus(labels: &Catalogs, scoped: bool) -> Result<(MenuBar,MenuParts), 
     let [latest, earliest] = labels.sort_options[0].directions();
     let order = preference_submenu(settings, ORDER_MENU, &super::locale::menu_caption(labels.sort_options[0].name, 'e'),
         &[(ORDER_LATEST, &latest), (ORDER_EARLIEST, &earliest)])?;
+    let quote = QuoteMenu::attach(settings,labels,app)?;
     let startup = startup_folder::Menu::attach(settings,labels)?;
     if scoped {
         for menu in [mail,settings,preview,dates,order] { startup_folder::notify_by_position(menu)?; }
     }
-    Ok((owner,(mail,settings,preview,dates,order,startup)))
+    Ok((owner,(mail,settings,preview,dates,order,quote,startup)))
 }
 impl View {
     #[cfg(test)]
@@ -433,7 +484,7 @@ impl View {
         let reply = participants::activation::PublishedButton::new(root, REPLY, labels.reply)?;
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
-        let (bar,(mail,menu,preview_menu,date_menu,order_menu,startup_menu)) = menus(&labels,false)?;
+        let (bar,(mail,menu,preview_menu,date_menu,order_menu,quote,startup_menu)) = menus(&labels,false,&app)?;
         bar.attach(root)?;
         let sender_first = prefs::sender_first();
         let appearance = InboxAppearance { sender_first, show_correspondent_names: prefs::show_correspondent_names(),
@@ -487,6 +538,7 @@ impl View {
             worker_toggle: false,
             preview_menu,
             date_menu,
+            quote,
             order_menu,
             order_fields: Some((0, SortField::Date)),
             startup_menu,
@@ -573,7 +625,7 @@ impl View {
             .set_labels(label(ResizeFolders), label(ResizeMessages));
         self.order_fields = None; // rebind native field and direction captions on this locale snapshot
         self.sync_order_menu();
-        relabel_menus(self.root, self.mail, self.menu, &self.labels);
+        relabel_menus(self.root, self.mail, self.menu, self.quote.handle, &self.labels);
         if let Some((top, chooser_top, browsed)) = positions {
             match self.refresh_folders() {
                 Ok(()) => {
@@ -718,6 +770,34 @@ impl View {
             Ok(crate::FeedChange::SameFolder)
         });
         accepted
+    }
+
+    pub(super) unsafe fn choose_quote_style(&mut self, position:usize,
+        save: impl FnOnce(&str,QuoteStyle)->Result<(),String>) -> Result<(),String> {
+        if self.source_menus == SourceMenus::Withdrawn || self.actions.busy() || !Self::has_feed(&self.app)
+            || GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED != 0 || self.quote.handle == 0
+            || GetMenuState(self.menu,QUOTE_MENU.into(),0) & DISABLED != 0 { return Ok(()); }
+        let Ok(p) = i32::try_from(position) else { return Ok(()) };
+        if GetMenuState(self.quote.handle,p as u32,0x400) & (DISABLED | POPUP | 0x800) != 0 { return Ok(()); }
+        let style = match GetMenuItemID(self.quote.handle,p) {
+            id if id==u32::from(QUOTE_PREFIX) => QuoteStyle::Prefix,
+            id if id==u32::from(QUOTE_HEADER) => QuoteStyle::Header,
+            _ => return Ok(()),
+        };
+        let Some(offered) = self.quote.offered.take() else { return Ok(()) };
+        let key = self.quote.current_key(&self.app)?;
+        // Detect another writer since this particular submenu was shown. Registry
+        // reads and writes are separate operations, not a claimed atomic CAS.
+        let current = prefs::quote_value(key)?;
+        if current != offered {
+            self.quote.bind_value(Ok(current),false);
+            return Err("The reply quoting style changed. Reopen the setting and try again.".into());
+        }
+        save(key,style)?;
+        self.quote.error = None;
+        self.quote.style = style;
+        check_radio(self.quote.handle,QUOTE_PREFIX,QUOTE_HEADER,style as u8);
+        Ok(())
     }
 
     pub(super) unsafe fn change_sort(&mut self, sort: InboxSort, save: impl FnOnce(&str, InboxSort) -> Result<(), String>) {
@@ -1446,6 +1526,7 @@ impl View {
     }
 
     unsafe fn mail_status(&mut self) {
+        if let Some(error) = self.quote.error.take() { self.error.get_or_insert(error); }
         if self.source_menus == SourceMenus::Withdrawn {
             for menu in [self.mail,self.menu] {
                 for pos in 0..GetMenuItemCount(menu) { EnableMenuItem(menu,pos as u32,0x400 | DISABLED); }
@@ -1454,6 +1535,11 @@ impl View {
             return;
         }
         let busy = self.actions.busy();
+        if self.quote.handle != 0 {
+            let enabled = !busy && Self::has_feed(&self.app) && self.quote.key.is_some();
+            if !enabled { self.quote.offered = None; }
+            EnableMenuItem(self.menu,QUOTE_MENU.into(),if enabled { 0 } else { DISABLED });
+        }
         let present = GetMenuState(self.menu, SWITCH_ACCOUNT.into(), 0) != u32::MAX;
         if self.account_switch_source().is_some() {
             if !present {
@@ -1531,8 +1617,8 @@ impl View {
         self.publish_account(next, Some(expected))
     }
 
-    unsafe fn stage_source_commands(&self) -> Result<(MenuBar,MenuParts,NewButton),String> {
-        let (bar,parts) = menus(&self.labels,true)?;
+    unsafe fn stage_source_commands(&self, app:&App) -> Result<(MenuBar,MenuParts,NewButton),String> {
+        let (bar,parts) = menus(&self.labels,true,app)?;
         let retry = NewButton(control(self.root,"BUTTON",OPEN_MAILBOX,CHOOSE,WS_TABSTOP | BS_MULTILINE)?);
         let font = SendMessageW(self.open_mailbox,0x31,0,0); // WM_GETFONT
         SendMessageW(retry.0,WM_SETFONT,font as usize,0);
@@ -1543,7 +1629,7 @@ impl View {
     }
     unsafe fn install_source_commands(&mut self,(bar,parts,mut retry):(MenuBar,MenuParts,NewButton)) -> Result<(),String> {
         bar.attach(self.root)?; // no fallible native ownership transfer after this
-        (self.mail,self.menu,self.preview_menu,self.date_menu,self.order_menu,self.startup_menu) = parts;
+        (self.mail,self.menu,self.preview_menu,self.date_menu,self.order_menu,self.quote,self.startup_menu) = parts;
         self.source_menus = SourceMenus::Bound;
         self.order_fields = None;
         std::mem::swap(&mut self.open_mailbox,&mut retry.0);
@@ -1566,7 +1652,7 @@ impl View {
     unsafe fn publish_account(&mut self, mut next: App, expected: Option<&crate::store::AccountSwitchSource>) -> Result<(), String> {
         let target = next.account_switch_source().ok_or(crate::store::SOURCE_CHANGED)?;
         let (order_key, order_error) = Self::restore_inbox_prefs(&mut next, &self.labels, self.rows.borrow().appearance.show_correspondent_names);
-        let commands = self.stage_source_commands()?;
+        let commands = self.stage_source_commands(&next)?;
         let reader = if expected.is_some() { Some(body::Bodies::for_switch(self.root,next.profile.clone())?) } else { None };
         let owner = GetWindowLongPtrW(self.root, GWLP_USERDATA);
         let feed_position = self.feed_position();
@@ -1675,7 +1761,7 @@ impl View {
         self.reload_view(None,None,true,|app,_| Ok(app.reload_comparing_rows(true)));
     }
     unsafe fn recover_source_commands(&mut self) {
-        if let Err(error) = self.stage_source_commands().and_then(|parts| self.install_source_commands(parts)) {
+        if let Err(error) = self.stage_source_commands(&self.app).and_then(|parts| self.install_source_commands(parts)) {
             self.error.get_or_insert(error);
         }
     }
@@ -1698,6 +1784,9 @@ impl View {
             // The model already accepted a different source. Old native actions
             // must stay withdrawn even when their replacement cannot be staged.
             self.source_menus = SourceMenus::Withdrawn;
+            self.quote.key = None;
+            self.quote.offered = None;
+            self.quote.style = QuoteStyle::default(); // no inheritance if native menu staging itself fails
             self.worker_action = None;
             self.worker_toggle = false;
             self.recover_source_commands();
@@ -1802,12 +1891,12 @@ impl View {
         // Ctrl accelerators carry notification 1, real buttons their own HWND.
         if self.source_menus == SourceMenus::Withdrawn && (matches!(m, WM_INITMENUPOPUP | 0x126)
             || m == WM_COMMAND && (l == 0 && w >> 16 == 0 || w as u16 == CHOOSE)) { return None; }
-        if m == 0x126 && l != self.startup_menu.handle {
+        if m == 0x126 && l != self.startup_menu.handle && l != self.quote.handle {
             let id = self.menu_command(l,w)?;
             Some((WM_COMMAND,usize::from(id),0))
         } else if self.source_menus != SourceMenus::Original && ((m == WM_COMMAND && l == 0 && w >> 16 == 0)
             || (m == WM_INITMENUPOPUP && ![self.mail,self.menu,self.preview_menu,self.date_menu,
-                self.order_menu,self.startup_menu.handle].contains(&(w as isize)))) { None }
+                self.order_menu,self.quote.handle,self.startup_menu.handle].contains(&(w as isize)))) { None }
         else { Some((m,w,l)) }
     }
 
@@ -1905,6 +1994,12 @@ impl View {
                 self.prepare_startup_menu();
                 self.menu_status();
             }
+            WM_INITMENUPOPUP if self.quote.handle != 0 && w as isize == self.quote.handle && !self.actions.busy() => {
+                if let Err(e) = self.quote.reread(&self.app,true) { self.error.get_or_insert(e); }
+            }
+            0x126 if l != 0 && l == self.quote.handle => {
+                if let Err(e) = self.choose_quote_style(w,prefs::save_quote_style) { self.error.get_or_insert(e); }
+            }
             WM_INITMENUPOPUP if w as isize == self.startup_menu.handle => {
                 if let Err(error) = self.startup_menu.present(&self.app, &self.labels) {
                     self.startup_menu.dismiss_failure(self.menu);
@@ -1926,13 +2021,17 @@ impl View {
             WM_COMMAND => match ((w & 0xffff) as u16, (w >> 16) as u16, l) {
                 (REPLY, 0, h) if self.reply.accepts(h, self.app.drawn_reply_visit().as_ref()) && offered(h)
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0 => {
+                    if let Err(e) = self.quote.reread(&self.app,false) {
+                        self.error.get_or_insert(e);
+                        self.app.reply = None;
+                        self.layout();
+                        return Some(0);
+                    }
+                    if let Some(e) = self.quote.error.take() { self.error.get_or_insert(e); }
                     if let Some(seed) = self.app.drawn_reply().and_then(|drawn| {
-                        self.app.reply_draft_with(drawn, |author, sent_ms| {
-                            let date = sent_ms.and_then(super::quote_date::format);
-                            let ids = super::locale::preferred_ids();
-                            let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-                            crate::reply_attribution::caption(&ids, author, date.as_deref())
-                        })
+                        let ids = super::locale::preferred_ids();
+                        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+                        self.app.reply_draft_styled(drawn, self.quote.style, &ids, super::quote_date::format)
                     }) {
                         self.modal = Some(Modal::Compose(self.app.profile.clone(), Some(seed)));
                     } else {

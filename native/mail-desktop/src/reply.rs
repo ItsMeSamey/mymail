@@ -3,6 +3,20 @@
 use crate::{draft::{self, DraftFields, DraftSession}, reader_load::ReadRequest, App};
 use mail_backend::{compose_quote::{prefix_quote, LineRules}, draft::ReplyTarget};
 
+mod header;
+
+/// This account preference changes draft text, never the delivery destination.
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+#[repr(u8)]
+pub(crate) enum QuoteStyle { #[default] Prefix = 0, Header = 1 }
+
+#[cfg(windows)]
+impl QuoteStyle {
+    pub(crate) fn from_index(value: u32) -> Option<Self> {
+        match value { 0 => Some(Self::Prefix), 1 => Some(Self::Header), _ => None }
+    }
+}
+
 #[derive(PartialEq, Eq)]
 pub(crate) struct Source {
     pub recipient: String,
@@ -49,33 +63,58 @@ impl App {
 
     pub(crate) fn reply_draft_with(&self, drawn: &Offer, caption: impl FnOnce(&str, Option<i64>) -> Option<String>)
         -> Option<DraftSession> {
+        self.compose_reply(drawn, QuoteStyle::Prefix, |text, origin| {
+            prefix_body(text, origin.and_then(|a| caption(&a.authors, a.sent_ms)))
+        })
+    }
+
+    pub(crate) fn reply_draft_styled(&self, drawn: &Offer, style: QuoteStyle, ids: &[&str],
+        date: impl FnOnce(i64) -> Option<String>) -> Option<DraftSession> {
+        match style {
+            QuoteStyle::Prefix => self.reply_draft_with(drawn, |author, ms| {
+                let date = ms.and_then(date);
+                crate::reply_attribution::caption(ids, author, date.as_deref())
+            }),
+            QuoteStyle::Header => self.compose_reply(drawn, style, |text, _| {
+                header::body(self, drawn, text, ids, date)
+            }),
+        }
+    }
+
+    fn compose_reply(&self, drawn: &Offer, style: QuoteStyle,
+        body: impl FnOnce(&str, Option<Attribution>) -> Option<String>) -> Option<DraftSession> {
         let displayed = self.body_text();
-        let quote = !displayed.is_empty() && displayed.len() <= 64 * 1024 && !displayed.contains('\0');
-        let (now, origin) = self.reply_evidence(drawn.key, quote)?;
+        let quote = displayed.len() <= 64 * 1024 && !displayed.contains('\0')
+            && (!displayed.is_empty() || style == QuoteStyle::Header);
+        let (now, origin) = self.reply_evidence(drawn.key, quote && style == QuoteStyle::Prefix)?;
         if now != *drawn { return None; }
         let subject = mail_backend::draft::reply_subject(now.source.subject);
         let mut fields = DraftFields { to: now.source.recipient, subject, in_reply_to: now.source.parent, ..DraftFields::default() };
-        // Re-read the displayed projection (including the signature) before asking
-        // the host to format the original authors. Raw HTML and routing fields stay out.
+        // Verify the displayed projection, including any signature, before formatting either style.
         if quote {
-            let text = self.store.as_ref()?.confirmed_reply_text(drawn.key.folder, drawn.key.id, displayed)?;
-            let text: Vec<_> = text.encode_utf16().collect();
-            let header = origin.and_then(|a| caption(&a.authors, a.sent_ms))
-                .filter(|s| !s.is_empty() && !s.contains(['\r','\n','\0','\u{2028}','\u{2029}']));
-            let mut intro = Vec::new();
-            if let Some(header) = header {
-                intro.extend([10, 10]); // Editor starts above the attribution.
-                intro.extend(header.encode_utf16());
+            match self.store.as_ref()?.confirmed_reply_text(drawn.key.folder, drawn.key.id, displayed) {
+                Some(text) => fields.body = body(text, origin)?,
+                // No loaded document: retain the unquoted reply. Never accept stale nonempty text.
+                None if displayed.is_empty() => (),
+                None => return None,
             }
-            let mut quoted = prefix_quote(&intro, &text, &[62], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
-            // Only the shared formatter's CRLF separator is normalized to editor LF;
-            // do not alter the original displayed body or its quoted indentation.
-            if intro.is_empty() { quoted[0] = 10; } else { quoted.remove(intro.len()); }
-            fields.body = String::from_utf16(&quoted).ok()?;
         }
         (self.reader_page_current() && draft::still_at(self.source_file.as_ref()?, &self.profile).ok()?)
             .then(|| DraftSession::reply(fields))
     }
+}
+
+fn prefix_body(text: &str, header: Option<String>) -> Option<String> {
+    let text: Vec<_> = text.encode_utf16().collect();
+    let mut intro = Vec::new();
+    if let Some(header) = header.filter(|s| !s.is_empty() && !s.contains(['\r','\n','\0','\u{2028}','\u{2029}'])) {
+        intro.extend([10, 10]);
+        intro.extend(header.encode_utf16());
+    }
+    let mut quoted = prefix_quote(&intro, &text, &[62], LineRules { prefix_empty: false, vertical_breaks: true }).ok()?;
+    // Normalize the shared formatter's separator alone; preserve all original body line breaks.
+    if intro.is_empty() { quoted[0] = 10; } else { quoted.remove(intro.len()); }
+    String::from_utf16(&quoted).ok()
 }
 
 #[cfg(test)]
@@ -376,5 +415,28 @@ mod attribution_tests {
         let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
         let edit = app.reply_draft_with(&offer, |_,_| panic!("no displayed text")).unwrap();
         assert!(edit.fields().body.is_empty());
+    }
+
+    #[test]
+    fn quote_style_changes_only_the_local_draft_body_and_rechecks_the_source_after_formatting() {
+        let f = fixture();
+        let mut app = App::open(&f.path());
+        app.select_message(10);
+        let offer = app.drawn_reply().unwrap();
+        let prefix = app.reply_draft_styled(offer, QuoteStyle::Prefix, &["en"], |_| None).unwrap();
+        let header = app.reply_draft_styled(offer, QuoteStyle::Header, &["en"], |_| Some("Local date".into())).unwrap();
+        let (p, h) = (prefix.fields(), header.fields());
+        assert_eq!(p.to, "route@example.invalid");
+        assert_eq!((&p.to, &p.subject), (&h.to, &h.subject));
+        assert!(p.in_reply_to == h.in_reply_to);
+        assert!(p.body.contains(" wrote:") && p.body.contains(">Visible"));
+        assert!(h.body.starts_with("\n-------- Original Message --------\nFrom: \"Field, Port\" <first@example.invalid>\nSent: Local date\n"));
+        assert!(h.body.ends_with("\n\nVisible\n"));
+        assert!(!h.body.contains("private@example.invalid") && !h.body.contains("Signature"));
+        let stale = app.reply_draft_styled(offer, QuoteStyle::Header, &["en"], |_| {
+            f.exec(c"UPDATE messages SET subject='Different subject' WHERE id=10");
+            Some("old date".into())
+        });
+        assert!(stale.is_none());
     }
 }

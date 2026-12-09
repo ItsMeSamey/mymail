@@ -1285,7 +1285,7 @@ unsafe fn await_action(mut current: impl FnMut() -> Widget) -> Widget {
 #[ignore = "requires a private GTK display"]
 fn retained_reply_accessible_cannot_reply_to_another_recipient() {
     use super::{async_reader::AsyncReader, reader_back, Window};
-    use crate::{tests::Fixture, App};
+    use crate::{reply::QuoteStyle, tests::Fixture, App};
     unsafe extern "C" { fn atk_object_get_name(object: Widget) -> *const c_char; }
     let fixture = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::retained_reply_accessible_cannot_reply_to_another_recipient"), &fixture) { return; }
@@ -1304,6 +1304,7 @@ fn retained_reply_accessible_cannot_reply_to_another_recipient() {
         let mut w = Box::new(Window::new(App::open(&source), root, AsyncReader::new(&source).unwrap()));
         let data = ptr::from_mut(&mut *w).cast();
         w.details.connect(data);
+        super::settings_choice::connect_quote(&w, data);
         w.async_reader.connect(data).unwrap();
         super::gtk::connect(w.column, c"size-allocate", super::allocated as *const (), data);
         w.present(root);
@@ -1323,13 +1324,36 @@ fn retained_reply_accessible_cannot_reply_to_another_recipient() {
         assert_ne!(a.0, b.0);
         assert_eq!(CStr::from_ptr(atk_object_get_name(b.0)).to_str().unwrap(), label);
         assert!(!a.invoke() && w.drafts.editor.borrow().is_none());
+        let visit = w.app.borrow().drawn_reply_visit().unwrap();
+        let row = gtk_list_box_get_selected_row(w.feed);
+        super::service_ui::open_settings_without_service(&w);
+        super::settings_choice::choose_quote(&w, Some(QuoteStyle::Prefix), QuoteStyle::Header);
+        let pref = super::pane_prefs::PanePrefs::quote_key(&w.app.borrow()).unwrap();
+        assert_eq!(w.prefs.effective_quote(&pref), (QuoteStyle::Header, None));
+        let dir = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+        let lock = std::fs::File::open(dir).unwrap();
+        crate::linux_platform::try_exclusive(&lock).unwrap();
+        super::settings_choice::choose_quote(&w, Some(QuoteStyle::Header), QuoteStyle::Prefix);
+        assert_eq!(w.prefs.effective_quote(&pref), (QuoteStyle::Header, None));
+        assert!(CStr::from_ptr(gtk_label_get_text(w.status)).to_bytes().starts_with(b"Could not save presentation setting:"));
+        assert_eq!(gtk_window_get_focus(root), w.inbox_settings.quoting.button);
+        drop(lock);
+        gtk_toggle_button_set_active(w.settings, 0);
+        assert_eq!(w.app.borrow().drawn_reply_visit(), Some(visit));
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), row);
+        assert!(!a.invoke() && w.drafts.editor.borrow().is_none());
         assert!(b.invoke());
         {
             let editors = w.drafts.editor.borrow();
             let editor = editors.as_ref().expect("fresh accessible Reply opens the existing editor");
             assert_editor_title(editor, crate::catalog::StockLabel::ReplyTitle);
             assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"second@example.invalid");
-            assert_eq!(editor.session.borrow().as_ref().unwrap().fields().subject, "Re: Second subject");
+            let session = editor.session.borrow();
+            let fields = session.as_ref().unwrap().fields();
+            assert_eq!(fields.subject, "Re: Second subject");
+            assert!(fields.body.contains(crate::catalog::StockLabel::QuoteSeparator.label(catalogs())));
+            assert!(fields.body.ends_with("\n\nSecond."));
+            assert!(!fields.body.contains(">Second."));
         }
         w.drafts.close();
         assert_eq!(std::fs::read(&source).unwrap(), bytes);

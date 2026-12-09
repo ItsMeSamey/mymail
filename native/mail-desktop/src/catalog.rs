@@ -24,6 +24,7 @@ pub(crate) enum StockLabel {
     PreviousPage, NextPage,
     SortAttachment, SortAttachmentsFirst, SortAttachmentsLast,
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
+    QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
 }
 
 impl StockLabel {
@@ -177,6 +178,19 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn quote_choices_and_header_fields_use_the_original_mail_strings() {
+        use super::StockLabel::*;
+        let slots = [QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject];
+        assert_eq!(slots.map(|s| s.label(&[])), ["Reply quoting style", "Prefix (like Gmail)", "Header (like Outlook)",
+            "-------- Original Message --------", "From:", "Sent:", "To:", "Cc:", "Subject:"]);
+        // Missing Portuguese keys yield to the next requested catalog. Keep its punctuation, not an English colon.
+        assert_eq!(slots.map(|s| s.label(&["pt", "fr"])), ["Style de réponse avec citation", "En préfixe (comme Gmail)",
+            "En en-tête (comme Outlook)", "-------- Courriel initial --------", "De :", "Envoyé :", "À :", "Cc :", "Objet :"]);
+        assert_eq!(QuoteHeader.label(&["ca"]), "Capçalera (com a l'Outlook)");
+        assert_eq!(QuoteFrom.label(&["pt", "ar"]), "مِن :");
+    }
 
     #[test]
     fn compose_and_reply_editor_titles_are_not_the_menu_commands() {

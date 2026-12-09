@@ -169,11 +169,33 @@ pub(super) fn inbox_sort(name: &str) -> Result<InboxSort, String> {
 }
 
 #[cfg(test)]
-pub(super) fn fixture_corrupt_order(name: &str) { write_dword(name, u32::MAX).unwrap(); }
+pub(super) fn fixture_invalid_dword(name: &str) { write_dword(name, u32::MAX).unwrap(); }
 
 pub(super) fn save_inbox_sort(name: &str, sort: InboxSort) -> Result<(), String> {
     // One DWORD publishes the field and every remembered direction. 0/1 remain legacy Date.
     write_dword(name, u32::from(sort.encode()))
+}
+
+#[derive(Clone,Copy,PartialEq,Eq)]
+pub(super) struct QuoteValue(Option<u32>); // absence and malformed DWORDs are distinct menu offers
+impl QuoteValue {
+    pub(super) fn style(self) -> Result<crate::reply::QuoteStyle,String> {
+        match self.0 {
+            None => Ok(crate::reply::QuoteStyle::default()),
+            Some(raw) => crate::reply::QuoteStyle::from_index(raw)
+                .ok_or_else(|| "Unrecognized reply quoting style preference.".to_owned()),
+        }
+    }
+}
+pub(super) fn quote_value(name:&str) -> Result<QuoteValue,String> {
+    presentation_key(|key| read_value::<4>(key,name,RRF_RT_REG_DWORD))
+        .map(|raw| QuoteValue(raw.map(u32::from_le_bytes)))
+        .map_err(|e| format!("Unable to read the reply quoting style: {e}"))
+}
+#[cfg(test)]
+pub(super) fn quote_style(name:&str) -> Result<crate::reply::QuoteStyle,String> { quote_value(name)?.style() }
+pub(super) fn save_quote_style(name: &str, style: crate::reply::QuoteStyle) -> Result<(),String> {
+    write_dword(name,style as u32)
 }
 
 pub(super) fn date_format() -> InboxDateFormat {

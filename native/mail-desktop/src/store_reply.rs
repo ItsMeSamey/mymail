@@ -127,3 +127,91 @@ impl Store {
         }))
     }
 }
+
+pub(crate) struct QuoteHeaders {
+    pub(crate) from_to_cc: [Vec<crate::reader_envelope::Participant>; 3],
+    pub(crate) sent_ms: Option<i64>,
+    pub(crate) subject: Option<String>,
+}
+
+impl Store {
+    pub(crate) fn header_quote_fields(&self, folder: i64, id: i64, envelope: crate::reader_envelope::Envelope)
+        -> Result<Option<QuoteHeaders>> {
+        use crate::sync::MirrorReply;
+        let (_pin, origin) = self.page_shape()?;
+        let physical = origin == super::DateSource::Account;
+        let mut row = self.prepare(c"SELECT subject,CASE WHEN ?3=0 THEN NULL WHEN date IS NULL THEN 0 ELSE mail_cursor_long(date) END
+            FROM main.messages WHERE folder_id=?1 AND id=?2 AND empty=0 AND deleted=0
+            AND (subject IS NULL OR (typeof(subject)='text' AND length(CAST(subject AS BLOB))<=4096))", &[folder,id,i64::from(physical)])?;
+        if !row.next()? { return Ok(None); }
+        self.check_page_version()?;
+        // Android LocalMessage projects a null physical subject to "" and a null date to epoch.
+        // Mirrors instead retain missing original MIME fields where their schema can represent absence.
+        let subject = if !physical && unsafe { super::sqlite3_column_type(row.raw,0) } == 5 {
+            None
+        } else { Some(row.string(0)?) };
+        let [from,_,_,to,cc,_] = envelope.groups;
+        // Details marks incomplete disclosure globally. Never quote a partial address group.
+        let mut groups = if envelope.incomplete { Default::default() } else { [from,to,cc] };
+        let sent_ms = if self.is_mirror() {
+            match unsafe { crate::sync::mirror_reply(self.0)? } {
+                Some(MirrorReply::IngestedMaildir { version:11 }) => {
+                    let mut stored=self.prepare(c"SELECT sent_ms FROM main.maildir_reply WHERE id=?1 AND typeof(sent_ms)='integer'", &[id])?;
+                    stored.next()?.then(||unsafe { super::sqlite3_column_int64(stored.raw,0) })
+                }
+                Some(MirrorReply::IngestedMaildir { .. }) => None,
+                Some(MirrorReply::OriginalImap) => envelope.date_header.as_deref().and_then(|s| crate::sync::date_header_millis(s.as_bytes())),
+                None => return Ok(None),
+            }
+        } else if !physical {
+            // Direct Reply already verified the selected root header and displayed body.
+            // A compatible export need not own Android's packed columns or sent-date projection.
+            // Some("") means the original block was available but had no Date field;
+            // None means the envelope could contain fallback list columns instead.
+            if let Some(header) = envelope.date_header.as_deref().filter(|_| !envelope.incomplete) {
+                crate::sync::date_header_millis(header.as_bytes())
+            } else {
+                groups = Default::default();
+                None
+            }
+        } else {
+            // LocalMessage uses the first stored From and the original packed To/Cc lists.
+            // Stripped exports may only have complete original MIME headers available.
+            let mut shape=self.prepare(c"SELECT max(name='sender_list' COLLATE NOCASE),max(name='to_list' COLLATE NOCASE),
+                max(name='cc_list' COLLATE NOCASE) FROM pragma_table_info('messages','main')", &[])?;
+            if !shape.next()? { return Ok(None); }
+            let mut sql = String::from("SELECT ");
+            for (i, col) in ["sender_list","to_list","cc_list"].iter().enumerate() {
+                if i != 0 { sql.push(','); }
+                if unsafe { super::sqlite3_column_int64(shape.raw,i as i32) } == 1 {
+                    use std::fmt::Write;
+                    write!(sql, "CASE WHEN {col} IS NULL THEN '' WHEN typeof({col})='text'
+                        AND length(CAST({col} AS BLOB))<={} THEN {col} ELSE x'ff' END", super::store_headers::MAX_FIELD).unwrap();
+                } else { sql.push_str("NULL"); }
+            }
+            sql.push_str(" FROM main.messages WHERE folder_id=?1 AND id=?2");
+            let sql = std::ffi::CString::new(sql).expect("static column names");
+            let mut packed=self.prepare(&sql,&[folder,id])?;
+            if !packed.next()? { return Ok(None); }
+            for (i,group) in groups.iter_mut().enumerate() {
+                if unsafe { super::sqlite3_column_type(packed.raw,i as i32) } != 5 {
+                    *group=quote_packed(packed.bytes(i as i32)?,i==0).unwrap_or_default();
+                }
+            }
+            (unsafe { super::sqlite3_column_type(row.raw,1) } == 1).then(||unsafe { super::sqlite3_column_int64(row.raw,1) })
+        };
+        Ok(Some(QuoteHeaders {from_to_cc:groups,sent_ms,subject}))
+    }
+}
+
+fn quote_packed(data: &[u8], first_only: bool) -> Option<Vec<crate::reader_envelope::Participant>> {
+    if data.is_empty() { return Some(Vec::new()); }
+    let mut people=Vec::new();
+    for pair in std::str::from_utf8(data).ok()?.split(",\x01") {
+        if people.len()==128 { return None; }
+        // Keep the same mailbox validation and name policy as the verified sender shown in the reader.
+        people.push(super::row_meta::typed_first_packed(pair.as_bytes())?);
+        if first_only { break; }
+    }
+    Some(people)
+}

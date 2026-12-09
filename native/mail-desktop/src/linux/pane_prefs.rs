@@ -1,4 +1,5 @@
 //! Per-user presentation settings. Viewport clamps never alter remembered sizes.
+use crate::reply::QuoteStyle;
 use crate::calendar::InboxDateFormat;
 use crate::store::{InboxSort, InboxAppearance, PreviewLines, SenderContext};
 use smallthingz_native_ui::mail::adaptive_layout::PaneState;
@@ -87,6 +88,38 @@ impl PanePrefs {
         Ok(key)
     }
 
+    pub(super) fn quote_key(app: &crate::App) -> Result<String, String> {
+        let mut key = app.admitted_preference_name("reply-quote-style-")?;
+        key.push('=');
+        Ok(key)
+    }
+
+    pub(super) fn parse_quote(value: Option<&str>) -> Option<QuoteStyle> {
+        match value { None | Some("prefix") => Some(QuoteStyle::Prefix), Some("header") => Some(QuoteStyle::Header), _ => None }
+    }
+
+    // Keep the exact observed value, not just the parsed style: two different
+    // damaged values are different offers too. read() bounds the complete file.
+    pub(super) fn read_quote(&self, key: &str) -> Result<Option<Box<str>>, String> {
+        let Some(path) = &self.path else { return Ok(None); };
+        let data = read(path).map_err(|e| format!("Could not read presentation setting: {e}"))?;
+        Ok(data.lines().rev().find_map(|l| l.strip_prefix(key)).map(Box::from))
+    }
+
+    pub(super) fn effective_quote(&self, key: &str) -> (QuoteStyle, Option<String>) {
+        match self.read_quote(key).map(|raw| Self::parse_quote(raw.as_deref())) {
+            Ok(Some(style)) => (style, None),
+            Ok(None) => (QuoteStyle::Prefix, Some("Could not read presentation setting: Invalid reply quote style".into())),
+            Err(error) => (QuoteStyle::Prefix, Some(error)),
+        }
+    }
+
+    pub(super) fn save_quote(&self, key: &str, seen: Option<&str>, style: QuoteStyle) -> Result<(), String> {
+        let value = match style { QuoteStyle::Prefix => "prefix", QuoteStyle::Header => "header" };
+        self.update_key(key, Some(value), |old| old == seen)
+            .map_err(|e| format!("Could not save presentation setting: {e}"))
+    }
+
     fn read_sort(&self, key: &str) -> io::Result<InboxSort> {
         let Some(path) = &self.path else { return Ok(InboxSort::default()); };
         let data = read(path)?;
@@ -151,10 +184,15 @@ impl PanePrefs {
         self.replace_key(key, Some(value))
     }
     fn replace_key(&self, key: &str, value: Option<&str>) -> io::Result<()> {
+        self.update_key(key, value, |_| true)
+    }
+    fn update_key(&self, key: &str, value: Option<&str>, current: impl FnOnce(Option<&str>) -> bool) -> io::Result<()> {
         let path = self.path.as_deref().ok_or_else(|| io::Error::other("no presentation settings directory"))?;
         let _guard = lock_parent(path)?;
         let original = read(path)?;
-        if original.lines().rev().find_map(|line| line.strip_prefix(key)) == value { return Ok(()); }
+        let old = original.lines().rev().find_map(|line| line.strip_prefix(key));
+        if !current(old) { return Err(io::Error::other("The setting changed. Choose again.")); }
+        if old == value { return Ok(()); }
         write_key(path, &original, key, value)
     }
 
@@ -264,6 +302,43 @@ fn widths(data: &str) -> Option<(f32, f32)> {
 mod tests {
     use super::*;
     use crate::store::DateOrder;
+
+    #[test]
+    fn quote_style_is_bound_to_the_admitted_file_and_the_value_shown() {
+        use QuoteStyle::{Header, Prefix};
+        let a = crate::tests::Fixture::new();
+        let b = crate::tests::Fixture::new();
+        a.populate(); b.populate();
+        let first = crate::App::open(&a.path());
+        let second = crate::App::open(&b.path());
+        let ka = PanePrefs::quote_key(&first).unwrap();
+        let kb = PanePrefs::quote_key(&second).unwrap();
+        assert_ne!(ka, kb);
+        let path = a.path().with_file_name("presentation.conf");
+        let prefs = PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
+        prefs.save_quote(&ka, None, Header).unwrap();
+        assert_eq!(prefs.effective_quote(&kb), (Prefix, None));
+        assert!(prefs.save_quote(&ka, None, Prefix).is_err());
+        assert_eq!(prefs.effective_quote(&ka), (Header, None));
+        let corrupt = format!("{ka}header\n{kb}invalid\n");
+        std::fs::write(&path, &corrupt).unwrap();
+        let (fallback, notice) = prefs.effective_quote(&kb);
+        assert_eq!(fallback, Prefix);
+        assert!(notice.is_some());
+        let offered = prefs.read_quote(&kb).unwrap();
+        assert_eq!(offered.as_deref(), Some("invalid"));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), corrupt);
+        let newer = format!("{ka}header\n{kb}still-invalid\n");
+        std::fs::write(&path, &newer).unwrap(); // another writer while the menu is open
+        assert!(prefs.save_quote(&kb, offered.as_deref(), Header).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
+        let offered = prefs.read_quote(&kb).unwrap();
+        prefs.save_quote(&kb, offered.as_deref(), Prefix).unwrap(); // explicit repair of this value
+        assert_eq!(prefs.effective_quote(&kb), (Prefix, None));
+        assert_eq!(prefs.effective_quote(&ka), (Header, None));
+        std::fs::rename(b.path(), a.path()).unwrap();
+        assert!(PanePrefs::quote_key(&first).is_err());
+    }
 
     #[test]
     fn date_order_is_scoped_to_the_selected_profile_and_corruption_never_changes_that_file() {

@@ -55,6 +55,31 @@ unsafe fn choose(w: &Window, wanted: Option<i64>, expected_checked: &[Option<i64
     gtk_menu_shell_activate_item(field.menu, chosen, 1);
 }
 
+pub(in crate::linux) unsafe fn choose_quote(w: &Window, previous: Option<QuoteStyle>, next: QuoteStyle) {
+    let field = w.inbox_settings.quoting;
+    let ax = gtk_widget_get_accessible(field.button);
+    assert_eq!(CStr::from_ptr(atk_object_get_name(ax)).to_str().unwrap(), StockLabel::QuoteStyle.label(captions::catalogs()));
+    assert_eq!(CStr::from_ptr(atk_object_get_description(ax)).to_str().unwrap(), quote_label(previous.unwrap_or_default()));
+    gtk_widget_grab_focus(field.button);
+    gtk_toggle_button_set_active(field.button, 1);
+    assert_ne!(gtk_widget_get_mapped(field.menu), 0);
+    let children = gtk_container_get_children(field.menu);
+    let mut node = children;
+    let mut chosen = ptr::null_mut();
+    for style in [QuoteStyle::Prefix, QuoteStyle::Header] {
+        assert!(!node.is_null());
+        let item = (*node).data;
+        assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(item))).to_str().unwrap(), quote_label(style));
+        assert_eq!(gtk_check_menu_item_get_active(item) != 0, previous == Some(style));
+        if style == next { chosen = item; }
+        node = (*node).next;
+    }
+    assert!(node.is_null());
+    g_list_free(children);
+    gtk_menu_shell_activate_item(field.menu, chosen, 1);
+    assert_eq!(gtk_widget_get_mapped(field.menu), 0);
+}
+
 #[test]
 #[ignore = "requires a private GTK display"]
 fn setting_targets_an_id_without_navigating_and_only_restores_it_for_the_next_account_open() {

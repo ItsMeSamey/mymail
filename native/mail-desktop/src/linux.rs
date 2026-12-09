@@ -63,6 +63,7 @@ struct Window {
     check_key: Cell<gtk::KeyLatch>,
     startup_visit: Cell<u64>,
     sort_visit: Cell<u64>,
+    quote_visit: Cell<u64>,
     inbox_cards: inbox_row::Cards,
     async_reader: async_reader::AsyncReader,
     inline_cids: inline_cids::Presentation,
@@ -206,6 +207,7 @@ impl Window {
                 check_key: Cell::default(),
                 startup_visit: Cell::new(0),
                 sort_visit: Cell::new(0),
+                quote_visit: Cell::new(0),
                 inbox_cards,
                 async_reader,
                 inline_cids: Default::default(),
@@ -324,6 +326,7 @@ impl Window {
             // No menu or queued choice may outlive the displayed account.
             gtk_toggle_button_set_active(self.settings, 0);
             self.inbox_settings.sort_by.dismiss(self);
+            self.inbox_settings.quoting.dismiss(self);
             gtk_combo_box_popdown(self.inbox_settings.date_order);
         }
         // A rejected bound reload must not retire the reader on the old screen.
@@ -1009,6 +1012,7 @@ pub(super) fn run(app: App, compose: Option<crate::draft::DraftSession>) -> Resu
         connect(state.inbox_settings.date_order, c"changed", date_order_changed as *const (), data);
         state.inbox_settings.sort_by.connect(data);
         state.inbox_settings.startup.connect(data);
+        settings_choice::connect_quote(&state, data);
         let [previous, next] = state.pager.buttons();
         connect(previous, c"clicked", turn_page::<false> as *const (), data);
         connect(next, c"clicked", turn_page::<true> as *const (), data);

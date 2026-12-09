@@ -1,7 +1,7 @@
 //! The anchored Settings fields admit deliberate activation of a checked native
 //! choice. Rebinding values, dismissing a popup and retiring its items do not commit.
-use super::{captions, gtk::*, service_ui::wrap_caption, Window};
-use crate::{catalog::StockLabel, store::{InboxSort, SortField}, App};
+use super::{captions, gtk::*, pane_prefs::PanePrefs, service_ui::wrap_caption, Window};
+use crate::{catalog::StockLabel, reply::QuoteStyle, store::{InboxSort, SortField}, App};
 use std::{ffi::c_char, ptr, rc::Rc};
 
 unsafe extern "C" {
@@ -20,9 +20,9 @@ unsafe extern "C" {
 
 #[derive(Clone, Copy)]
 pub(super) struct Field { group: Widget, pub button: Widget, value: Widget, menu: Widget }
-struct Visit { epoch: u64, key: String, revision: i64 }
+struct Visit { epoch: u64, key: String, revision: i64, quote_value: Option<Box<str>> }
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Target { Folder(Option<i64>), Sort(InboxSort, SortField) }
+enum Target { Folder(Option<i64>), Sort(InboxSort, SortField), Quote(QuoteStyle) }
 struct Choice { visit: Rc<Visit>, target: Target }
 // Same relative order as the stock Sort by menu. Date is the base criterion.
 pub(super) const ALTERNATIVES: [SortField; 6] = [SortField::Arrival, SortField::Subject, SortField::Sender, SortField::Starred, SortField::Unread, SortField::Attachment];
@@ -85,8 +85,37 @@ impl Field {
         if self.popup_mapped() { gtk_menu_shell_cancel(self.menu); }
     }
 }
+
+fn quote_label(style: QuoteStyle) -> &'static str {
+    match style { QuoteStyle::Prefix => StockLabel::QuotePrefix, QuoteStyle::Header => StockLabel::QuoteHeader }.label(captions::catalogs())
+}
+
+// Do not cache a style on the Window or a staged account. Each visit and
+// actual Reply uses the current profile's preference, even across processes.
+pub(super) unsafe fn connect_quote(w: &Window, data: Widget) {
+    w.inbox_settings.quoting.connect(data);
+    connect(super::service_ui::gtk_menu_button_get_popover(w.settings), c"map", quote_mapped as *const (), data);
+}
+unsafe extern "C" fn quote_mapped(_: Widget, data: Widget) {
+    bind_quote(&*data.cast::<Window>());
+}
+unsafe fn bind_quote(w: &Window) {
+    let result = {
+        let Ok(app) = w.app.try_borrow_mut() else { return };
+        app.store.is_some().then(|| PanePrefs::quote_key(&app).map(|key| w.prefs.effective_quote(&key)))
+    };
+    let (style, notice) = match result {
+        None => (None, None),
+        Some(Err(error)) => (None, Some(error)),
+        Some(Ok((style, notice))) => (Some(style), notice),
+    };
+    w.inbox_settings.quoting.bind_value(style.map(quote_label).unwrap_or(""), style.is_some());
+    if let Some(error) = notice { w.set_notice(&error); }
+}
+
 fn epoch(w: &Window, menu: Widget) -> &std::cell::Cell<u64> {
-    if menu == w.inbox_settings.sort_by.menu { &w.sort_visit } else { &w.startup_visit }
+    if menu == w.inbox_settings.quoting.menu { &w.quote_visit }
+    else if menu == w.inbox_settings.sort_by.menu { &w.sort_visit } else { &w.startup_visit }
 }
 fn invalidate(w: &Window, menu: Widget) -> u64 {
     let state = epoch(w, menu);
@@ -105,27 +134,36 @@ unsafe extern "C" fn show(menu: Widget, data: Widget) {
     let (visit, current, rows) = {
         let Ok(app) = w.app.try_borrow() else { return };
         let sorting = menu == w.inbox_settings.sort_by.menu;
-        let available = if sorting { w.shown_alternatives.get().contains(&true) } else { app.startup_folder_available() };
+        let quoting = menu == w.inbox_settings.quoting.menu;
+        let available = if quoting { app.store.is_some() } else if sorting { w.shown_alternatives.get().contains(&true) } else { app.startup_folder_available() };
         if !available { return; }
-        let key = match if sorting { super::pane_prefs::PanePrefs::order_key(&app) } else { app.startup_folder_pref_key() } {
+        let key = match if quoting { PanePrefs::quote_key(&app) } else if sorting { PanePrefs::order_key(&app) } else { app.startup_folder_pref_key() } {
             Ok(key) => key,
             Err(error) => { drop(app); if w.app.try_borrow_mut().is_ok() { w.set_notice(&error); } return; }
         };
-        let (current, rows) = if sorting {
+        let (current, rows, quote_value) = if quoting {
+            let raw = match w.prefs.read_quote(&key) {
+                Ok(raw) => raw,
+                Err(e) => { drop(app); if w.app.try_borrow_mut().is_ok() { w.set_notice(&e); } return; }
+            };
+            let rows = [QuoteStyle::Prefix, QuoteStyle::Header].into_iter()
+                .map(|style| (Target::Quote(style), cstring(quote_label(style)))).collect();
+            (PanePrefs::parse_quote(raw.as_deref()).map(Target::Quote), rows, raw)
+        } else if sorting {
             let sort = app.inbox_sort();
             let rows = std::iter::once(SortField::Date).chain(ALTERNATIVES)
                 .filter(|&field| app.sort_field_available(field))
                 .map(|field| (Target::Sort(sort, field), cstring(field.label().label(captions::catalogs()))))
                 .collect::<Vec<_>>();
-            (Some(Target::Sort(sort, sort.field())), rows)
+            (Some(Target::Sort(sort, sort.field())), rows, None)
         } else {
             let names = captions::folder_names();
             let rows = std::iter::once((Target::Folder(None), cstring(none()))).chain(
                 app.folders.iter().filter(|r| r.can_set_startup_folder())
                     .map(|r| (Target::Folder(Some(r.id)), cstring(r.display_name(names))))).collect();
-            ((!app.startup_folder_unavailable()).then(|| Target::Folder(app.startup_folder_id())), rows)
+            ((!app.startup_folder_unavailable()).then(|| Target::Folder(app.startup_folder_id())), rows, None)
         };
-        (Rc::new(Visit { epoch: staging | 1, key, revision: app.startup_folder_revision() }), current, rows)
+        (Rc::new(Visit { epoch: staging | 1, key, revision: app.startup_folder_revision(), quote_value }), current, rows)
     };
     for (target, name) in rows {
         if epoch(w, menu).get() != staging { return; }
@@ -154,7 +192,8 @@ unsafe extern "C" fn done(menu: Widget, data: Widget) {
 unsafe extern "C" fn activate(item: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
     let menu = gtk_widget_get_parent(item);
-    let field = if menu == w.inbox_settings.sort_by.menu { w.inbox_settings.sort_by } else { w.inbox_settings.startup };
+    let field = if menu == w.inbox_settings.quoting.menu { w.inbox_settings.quoting }
+        else if menu == w.inbox_settings.sort_by.menu { w.inbox_settings.sort_by } else { w.inbox_settings.startup };
     if w.publishing.get() || gtk_widget_get_mapped(field.button) == 0 || menu != field.menu { return; }
     let choice = g_object_get_data(item, c"mail-settings-choice".as_ptr()).cast::<Choice>();
     let Some(choice) = choice.as_ref() else { return };
@@ -162,6 +201,22 @@ unsafe extern "C" fn activate(item: Widget, data: Widget) {
     if visit.epoch != epoch(w, menu).get() { return; }
     let id = match target {
         Target::Folder(id) => id,
+        Target::Quote(style) => {
+            let result = {
+                let Ok(app) = w.app.try_borrow_mut() else { return };
+                if app.store.is_none() || app.startup_folder_revision() != visit.revision {
+                    Err(crate::store::SOURCE_CHANGED.to_owned())
+                } else {
+                    PanePrefs::quote_key(&app).and_then(|key| {
+                        if key != visit.key { return Err(crate::store::SOURCE_CHANGED.to_owned()); }
+                        w.prefs.save_quote(&key, visit.quote_value.as_deref(), style)
+                    })
+                }
+            };
+            bind_quote(w);
+            if let Err(e) = result { w.set_notice(&e); }
+            return;
+        }
         Target::Sort(offered, chosen) => {
             let Ok(app) = w.app.try_borrow_mut() else { return };
             let current = app.inbox_sort() == offered && app.sort_field_available(chosen)
@@ -227,3 +282,6 @@ impl Field {
 #[cfg(test)]
 #[path = "startup_folder_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+pub(super) use tests::choose_quote;

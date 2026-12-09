@@ -1015,6 +1015,112 @@ fn compact_foreground_refresh_withdraws_a_changed_folder_epoch_without_reopening
 }
 
 #[test]
+fn reply_quote_style_is_account_scoped_and_seeds_only_a_new_unsaved_reply() {
+    use super::{prefs,source::Pick,view::{QUOTE_MENU,QUOTE_PREFIX,QUOTE_HEADER,REPLY,SWITCH_ACCOUNT}};
+    use crate::{catalog::StockLabel,reply::QuoteStyle};
+    let welcome = Fixture::new();
+    let a = Fixture::new();
+    let b = Fixture::new();
+    a.populate(); b.populate();
+    a.exec(c"ALTER TABLE messages ADD sender_list TEXT; ALTER TABLE messages ADD to_list TEXT;
+        ALTER TABLE messages ADD cc_list TEXT;
+        UPDATE messages SET sender_list='author@example.invalid',to_list='reader@example.invalid',cc_list=NULL WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||
+            'Reply-To: writer@example.invalid'||char(13,10) AS BLOB) WHERE id=20");
+    let key = |f:&Fixture| App::open(&f.path()).admitted_preference_name("reply-quote-style-").unwrap();
+    let (ka,kb) = (key(&a),key(&b));
+    unsafe {
+        let w = Window::new(App::open(&welcome.path()));
+        w.show_offscreen();
+        let root = w.hwnd;
+        let menu = |root| {
+            let settings = GetSubMenu(GetMenu(root),1);
+            (0..GetMenuItemCount(settings)).map(|i| GetSubMenu(settings,i))
+                .find(|&h| h != 0 && GetMenuState(h,QUOTE_PREFIX.into(),0)!=u32::MAX)
+        };
+        let checked = |h,id:u16| { let state=GetMenuState(h,id.into(),0); state!=u32::MAX && state&8!=0 };
+        assert!(menu(root).is_none()); // not a window/global preference at Welcome
+        w.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(a.path()))).unwrap();
+        let first = menu(root).unwrap();
+        let present = |h:isize| {
+            let mut slot = w.slot.view.borrow_mut();
+            slot.as_mut().unwrap().message(0x117,h as usize,0,w.slot.palette.get());
+        };
+        assert!(checked(first,QUOTE_PREFIX) && !checked(first,QUOTE_HEADER));
+        let labels = super::locale::Catalogs::resolve(&["fr"]);
+        let shown = labels.quote_style.map(str::to_owned);
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+        for (h,id,key,name) in [(GetSubMenu(GetMenu(root),1),QUOTE_MENU,'q',&shown[0]),
+            (first,QUOTE_PREFIX,'p',&shown[1]),(first,QUOTE_HEADER,'h',&shown[2])] {
+            let mut text=[0;128];
+            let n=GetMenuStringW(h,id.into(),text.as_mut_ptr(),128,0);
+            assert!(n>0); assert_eq!(String::from_utf16(&text[..n as usize]).unwrap(),super::locale::menu_caption(name,key));
+        }
+        let feed = w.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,0,0); SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body.");
+        let seed = || {
+            let mut slot = w.slot.view.borrow_mut();
+            let v = slot.as_mut().unwrap();
+            v.message(WM_COMMAND,usize::from(REPLY),w.item(REPLY.into()),w.slot.palette.get());
+            let Some(super::Modal::Compose(profile,Some(seed))) = v.take_modal() else { panic!("missing native Reply"); };
+            assert_eq!(profile,a.path()); assert_eq!(seed.fields().to,"writer@example.invalid");
+            seed.fields().body.clone()
+        };
+        let visit = w.slot.view.borrow().as_ref().unwrap().header_key();
+        let prefix = seed();
+        assert!(prefix.ends_with("\n>Fixture body."));
+        present(first);
+        assert!(w.slot.view.borrow_mut().as_mut().unwrap().choose_quote_style(1,|_,_|Err("test save failed".into())).is_err());
+        assert!(checked(first,QUOTE_PREFIX)); assert_eq!(prefs::quote_style(&ka).unwrap(),QuoteStyle::Prefix);
+        present(first);
+        prefs::save_quote_style(&ka,QuoteStyle::Header).unwrap(); // separate writer after the menu opened on Prefix
+        assert!(w.slot.view.borrow_mut().as_mut().unwrap().choose_quote_style(0,|_,_|panic!("stale menu wrote")).is_err());
+        assert!(checked(first,QUOTE_HEADER)); assert_eq!(prefs::quote_style(&ka).unwrap(),QuoteStyle::Header);
+        present(first); SendMessageW(root,0x126,0,first);
+        assert_eq!(prefs::quote_style(&ka).unwrap(),QuoteStyle::Prefix);
+        present(first); SendMessageW(root,0x126,1,first);
+        assert!(checked(first,QUOTE_HEADER)); assert_eq!(prefs::quote_style(&ka).unwrap(),QuoteStyle::Header);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key(),visit);
+        let header = seed();
+        let langs = super::locale::preferred_ids();
+        let ids = langs.iter().map(String::as_str).collect::<Vec<_>>();
+        assert!(header.contains(StockLabel::QuoteSeparator.label(&ids)) && header.ends_with("\n\nFixture body."));
+        assert!(header.contains("author@example.invalid") && header.contains("reader@example.invalid"));
+        assert!(!header.contains("writer@example.invalid") && !header.contains("\n>Fixture body."));
+        prefs::fixture_invalid_dword(&ka); // after Header was already bound
+        assert_eq!(seed(),prefix);
+        assert_eq!(w.slot.view.borrow_mut().as_mut().unwrap().take_error().as_deref(),Some("Unrecognized reply quoting style preference."));
+        assert!(prefs::quote_style(&ka).is_err() && checked(first,QUOTE_PREFIX));
+        present(first); SendMessageW(root,0x126,1,first); // explicit repair only
+        assert_eq!(prefs::quote_style(&ka).unwrap(),QuoteStyle::Header);
+        let from_a = {
+            let (h,p) = menu_leaf(root,SWITCH_ACCOUNT);
+            let mut slot = w.slot.view.borrow_mut();
+            let v = slot.as_mut().unwrap();
+            v.message(0x126,p,h,w.slot.palette.get());
+            let Some(super::Modal::Pick(p @ Pick::SwitchAccount {..})) = v.take_modal() else { panic!("missing account picker"); };
+            p
+        };
+        assert!(w.slot.pick_source(root,from_a,|_|Ok(Some(b.path()))).is_none());
+        let second = menu(root).unwrap();
+        assert_ne!(first,second); assert!(checked(second,QUOTE_PREFIX));
+        present(second);
+        SendMessageW(root,0x126,1,first); SendMessageW(root,WM_COMMAND,QUOTE_HEADER.into(),0);
+        assert_eq!(prefs::quote_style(&kb).unwrap(),QuoteStyle::Prefix);
+        w.slot.view.borrow_mut().as_mut().unwrap().reserve_source_for_fixture();
+        SendMessageW(root,0x126,1,second);
+        assert_eq!(prefs::quote_style(&kb).unwrap(),QuoteStyle::Prefix);
+        let reopened = Window::new(App::open(&a.path()));
+        assert!(checked(menu(reopened.hwnd).unwrap(),QUOTE_HEADER));
+        prefs::fixture_invalid_dword(&kb); // existing isolated fixture writes an invalid DWORD
+        let damaged = Window::new(App::open(&b.path()));
+        assert!(checked(menu(damaged.hwnd).unwrap(),QUOTE_PREFIX));
+        assert_eq!(damaged.slot.view.borrow_mut().as_mut().unwrap().take_error().as_deref(),Some("Unrecognized reply quoting style preference."));
+        assert!(prefs::quote_style(&kb).is_err()); // default used without overwriting saved data
+    }
+}
+
+#[test]
 fn feed_f5_uses_the_current_check_mail_command_once_and_only_on_the_feed() {
     let missing = Fixture::new();
     let local = Fixture::new();
@@ -2603,7 +2709,7 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         drop(w);
 
         // A broken preference cannot strand a usable selected (or startup) mailbox.
-        prefs::fixture_corrupt_order(&kb);
+        prefs::fixture_invalid_dword(&kb);
         for from_picker in [true, false] {
             let w = if from_picker {
                 let w = Window::new(App::open(&missing.path()));

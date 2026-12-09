@@ -28,7 +28,7 @@ unsafe extern "C" {
     fn g_object_ref(object: Pointer) -> Pointer;
     fn g_object_unref(object: Pointer);
     fn gtk_widget_get_parent(widget: Widget) -> Widget;
-    fn gtk_menu_button_get_popover(button: Widget) -> Widget;
+    pub(super) fn gtk_menu_button_get_popover(button: Widget) -> Widget;
     fn g_object_get_data(object: Widget, key: *const c_char) -> Widget;
     fn gtk_combo_box_text_remove_all(combo: Widget);
     fn gtk_widget_get_allocated_height(widget: Widget) -> i32;
@@ -191,7 +191,7 @@ unsafe fn present(ui: &Controls, observed: &std::io::Result<service::Status>, er
     let visit = visible(ui);
     let root = gtk_widget_get_toplevel(ui.popover);
     let focus = gtk_window_get_focus(root);
-    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.sort_by.button, ui.inbox.date_order, ui.inbox.startup.button, ui.inbox.switch].into_iter().find(|&w| {
+    let keep = [ui.inbox.sender_order, ui.inbox.correspondent_names, ui.inbox.preview_lines, ui.inbox.date_format, ui.inbox.sort_by.button, ui.inbox.date_order, ui.inbox.startup.button, ui.inbox.quoting.button, ui.inbox.switch].into_iter().find(|&w| {
         visit.is_some() && !focus.is_null() && (focus == w || gtk_widget_is_ancestor(focus, w) != 0)
     });
     ui.with_panel(|panel| panel.settled(observed.as_ref().ok().map(|s| s.enabled),
@@ -271,7 +271,7 @@ unsafe extern "C" fn destroyed(_: Widget, data: Pointer) {
 }
 
 #[derive(Clone, Copy)]
-pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub sort_by: super::settings_choice::Field, pub date_order: Widget, order_caption: Widget, pub startup: super::settings_choice::Field, pub switch: Widget, scroll: Widget }
+pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_names: Widget, pub preview_lines: Widget, pub date_format: Widget, pub sort_by: super::settings_choice::Field, pub date_order: Widget, order_caption: Widget, pub startup: super::settings_choice::Field, pub quoting: super::settings_choice::Field, pub switch: Widget, scroll: Widget }
 
 impl InboxControls {
     pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
@@ -391,6 +391,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
         [StockLabel::SortLatest.label(ids), StockLabel::SortEarliest.label(ids)], 0, true);
     gtk_widget_set_no_show_all(order_caption, 1);
     let startup = super::settings_choice::Field::new(actions, StockLabel::AutoSelectFolder);
+    let quoting = super::settings_choice::Field::new(actions, StockLabel::QuoteStyle);
     let switch = super::account::open_action(StockLabel::ChooseAccount.label(ids));
     gtk_widget_set_no_show_all(switch, 1);
     gtk_box_pack_start(actions, switch, 0, 1, 0);
@@ -413,7 +414,7 @@ pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: c
     gtk_scrolled_window_set_propagate_natural_height(scroll, 1);
     gtk_container_add(menu.popover, scroll);
     gtk_widget_show_all(scroll);
-    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, sort_by, date_order, order_caption, startup, switch, scroll };
+    let inbox = InboxControls { sender_order, correspondent_names, preview_lines, date_format, sort_by, date_order, order_caption, startup, quoting, switch, scroll };
     let ui = Rc::into_raw(Rc::new(Controls {
         account, panel: menu.controls, popover: menu.popover, inbox,
         visit: Cell::new(1), status: StatusWork::default(), changing: Cell::new(false), destroyed: Cell::new(false),

@@ -159,15 +159,21 @@ unsafe extern "C" fn activate_reply(button: Widget, state: Widget) {
 
 unsafe fn open_reply(w: &Window, button: Widget) -> bool {
     let Some(key) = w.details.reply.offered(button) else { return false };
-    let session = {
-        let Ok(app) = w.app.try_borrow() else { return false };
+    let (session, notice) = {
+        let Ok(app) = w.app.try_borrow_mut() else { return false };
         if app.drawn_reply_visit().as_ref() != Some(&key) { return false; }
-        app.drawn_reply()
-            .and_then(|drawn| app.reply_draft_with(drawn, |author, sent_ms| {
-                let date = sent_ms.and_then(super::quote_date::local);
-                crate::reply_attribution::caption(super::captions::catalogs(), author, date.as_deref())
-            }))
+        let pref = match super::pane_prefs::PanePrefs::quote_key(&app) {
+            Ok(pref) => pref,
+            Err(e) => { drop(app); w.set_notice(&e); return false; }
+        };
+        let (style, notice) = w.prefs.effective_quote(&pref);
+        (app.drawn_reply().and_then(|drawn| app.reply_draft_styled(drawn, style,
+            super::captions::catalogs(), super::quote_date::local)), notice)
     };
+    if let Some(e) = notice {
+        w.set_notice(&e);
+        if !w.app.try_borrow().is_ok_and(|app| app.drawn_reply_visit().as_ref() == Some(&key)) { return false; }
+    }
     if let Some(session) = session {
         super::drafts::open_editor(&w.drafts, Some(session))
     } else {
