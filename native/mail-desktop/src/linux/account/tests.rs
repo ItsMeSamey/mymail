@@ -168,6 +168,59 @@ unsafe fn pick_from(s: &Window, action: Widget, path: &Path, response: i32, befo
 }
 
 #[test]
+#[ignore = "requires a private GTK display"]
+fn toolbar_completion_does_not_claim_focus_behind_an_open_dialog() {
+    let fixture = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::toolbar_completion_does_not_claim_focus_behind_an_open_dialog"), &fixture) { return; }
+    unsafe extern "C" {
+        fn gtk_window_set_focus(window: Widget, focus: Widget);
+        fn gtk_entry_new() -> Widget;
+        fn gtk_entry_get_text(entry: Widget) -> *const c_char;
+        fn gtk_entry_set_text(entry: Widget, text: *const c_char);
+    }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut window = Box::new(Window::new(App::open(&fixture.path()), root, AsyncReader::new(&fixture.path()).unwrap()));
+        let owner = ptr::from_mut(&mut *window);
+        window.account.connect(owner.cast());
+        window.present(root);
+        let controls = &window.account;
+        let choose = controls.choose();
+        let modal = gtk_window_new(0);
+        let edit = gtk_entry_new();
+        gtk_window_set_transient_for(modal, root);
+        gtk_window_set_modal(modal, 1);
+        gtk_container_add(modal, edit);
+        gtk_entry_set_text(edit, c"draft".as_ptr());
+
+        for blocked in [true, false] {
+            gtk_widget_grab_focus(choose);
+            assert_eq!(gtk_window_get_focus(root), choose);
+            controls.begin(false); // Only the normal UI admission/disable; no worker or provider.
+            gtk_window_set_focus(root, ptr::null_mut());
+            if blocked { gtk_widget_show_all(modal); gtk_widget_grab_focus(edit); }
+            controls.finish();
+            assert_ne!(gtk_widget_is_sensitive(choose), 0);
+            if blocked {
+                assert!(gtk_window_get_focus(root).is_null());
+                assert_eq!(gtk_window_get_focus(modal), edit);
+                assert_eq!(CStr::from_ptr(gtk_entry_get_text(edit)), c"draft");
+                gtk_widget_set_visible(modal, 0);
+            } else {
+                assert_eq!(gtk_window_get_focus(root), choose);
+            }
+        }
+        gtk_widget_destroy(modal);
+        controls.close();
+        window.async_reader.close();
+        let pending = window.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn opening_an_account_preserves_the_focus_return_of_a_new_modal() {
     let startup = Fixture::new();

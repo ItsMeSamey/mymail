@@ -414,7 +414,7 @@ impl Window {
         if missing && !was_missing && !was_offer && gtk_window_get_focus(gtk_widget_get_toplevel(self.column)).is_null() {
             // GTK clears focus when an occupied source withdraws its last
             // action. Restore the now-available Maildir action, not a new file offer.
-            gtk_widget_grab_focus(self.account.choose());
+            self.account.recover_focus(self.account.choose());
         }
         change
     }
@@ -436,7 +436,7 @@ impl Window {
                     let redirect = !actionable && !focus.is_null() && (focus == chooser || gtk_widget_is_ancestor(focus, chooser) != 0);
                     gtk_combo_box_popdown(chooser);
                     if redirect {
-                        gtk_widget_grab_focus(self.account.choose());
+                        self.account.recover_focus(self.account.choose());
                     }
                 }
                 gtk_widget_set_sensitive(chooser, i32::from(actionable));

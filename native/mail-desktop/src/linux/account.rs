@@ -192,12 +192,20 @@ impl Controls {
         focus
     }
 
+    // A main-loop completion can re-enable its toolbar while a dialog owns
+    // input. Grabbing focus on the parent then changes GTK's return target.
+    pub(super) unsafe fn recover_focus(&self, target: Widget) {
+        if self.dialog.get().is_null() && mapped_modal(self.root).is_null() {
+            gtk_widget_grab_focus(target);
+        }
+    }
+
     pub(super) unsafe fn restore_command_focus(&self, command: Option<Command>) {
         let Some(command) = command else { return };
         if !gtk_window_get_focus(self.root).is_null() { return; }
         if let Some(widget) = [command.widget(self), self.choose(), self.open].into_iter().find(|&w|
             gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0) {
-            gtk_widget_grab_focus(widget);
+            self.recover_focus(widget);
         }
     }
 
@@ -230,7 +238,7 @@ impl Controls {
         }
         if move_to_open {
             let focus = gtk_window_get_focus(self.root);
-            if focus.is_null() || focus == self.choose() { gtk_widget_grab_focus(self.open); }
+            if focus.is_null() || focus == self.choose() { self.recover_focus(self.open); }
         }
     }
 
@@ -238,7 +246,7 @@ impl Controls {
         let action = RefreshAction::from_state(available, pending);
         if self.refresh_action.replace(action) == action { return; }
         if !available && gtk_window_get_focus(self.root) == self.refresh() {
-            gtk_widget_grab_focus(self.choose());
+            self.recover_focus(self.choose());
         }
         if available { self.label_refresh(if pending { PaneLabel::Retry } else { PaneLabel::SyncNow }); }
         gtk_widget_set_can_focus(self.refresh(), i32::from(available));
@@ -472,13 +480,12 @@ unsafe fn publish_chosen(s: &Window, next: crate::App, previous: Option<&crate::
     if let Err(error) = result { s.set_notice(&error); return; }
     // Publishing rows and withdrawing the opener emit synchronous GTK signals.
     // A newly mapped dialog owns focus recovery even though the account opened.
-    if give_focus && s.account.alive.load(Ordering::Acquire)
-        && s.account.dialog.get().is_null() && mapped_modal(s.account.root).is_null() {
+    if give_focus && s.account.alive.load(Ordering::Acquire) {
         let row = gtk_list_box_get_row_at_index(s.feed, 0);
         let choices = s.folders.chooser();
         if let Some(next) = [row, choices, s.account.refresh()].into_iter().find(|&w|
             !w.is_null() && gtk_widget_get_mapped(w) != 0 && gtk_widget_is_sensitive(w) != 0)
-        { gtk_widget_grab_focus(next); }
+        { s.account.recover_focus(next); }
     }
 }
 
@@ -565,7 +572,7 @@ unsafe extern "C" fn complete(data: *mut c_void) -> i32 {
                 } else if failure.maildir_registered && s.app.borrow().profile_missing {
                     s.refresh_loaded();
                     if s.app.borrow().maildir_first_scan_pending() && gtk_window_get_focus(s.account.root) == s.account.choose() {
-                        gtk_widget_grab_focus(s.account.refresh());
+                        s.account.recover_focus(s.account.refresh());
                     }
                 } else {
                     s.refresh_dates();
