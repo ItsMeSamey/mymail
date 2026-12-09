@@ -183,6 +183,25 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
 }
 
 #[test]
+fn reply_retains_authored_pre_line_breaks_from_the_visible_maildir_message() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let original = register(&profile).join("agenda");
+    let wire = message("Agenda", "From: writer@example.invalid\r\n",
+        "<span style='white-space:pre-line'>Agenda:   one  \r\n\t two  \n\n  <b>三</b></span>");
+    fs::write(&original, wire.as_bytes()).unwrap();
+    refresh(&profile, 1, 0, 0);
+    let mut app = App::open(&profile);
+    select(&mut app, "Agenda");
+    assert_eq!(app.body_text(), "Agenda: one\ntwo\n\n三");
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().body, "\n\n>Agenda: one\n>two\n>\n>三");
+    assert_eq!(draft.fields().to, "writer@example.invalid");
+    assert!(draft.key().is_none());
+    assert_eq!(fs::read(original).unwrap(), wire.as_bytes());
+}
+
+#[test]
 fn localized_imported_subject_reaches_reader_and_unsent_reply() {
     let fixture = Fixture::new();
     let profile = fixture.path();

@@ -100,11 +100,14 @@ enum Gap {
     Paragraph,
 }
 
+#[derive(Copy, Clone, Default, PartialEq, Eq)]
+enum WhiteSpace { #[default] Collapse, Preserve, PreserveBreaks }
+
 #[derive(Copy, Clone, Default)]
 struct Format {
     style: InlineStyle,
     hidden: bool,
-    pre: bool,
+    space: WhiteSpace,
 }
 
 struct Frame {
@@ -239,6 +242,7 @@ fn decoration(value: &str, shorthand: bool) -> Option<InlineStyle> {
 // host's own ink; unsupported CSS stays with the full renderer.
 fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
     let mut important = false;
+    let mut space_important = false;
     for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
         let name = name.trim();
         let (value, priority) = full.split_once('!').map_or((full.trim(), None),
@@ -255,14 +259,16 @@ fn inline_format(css: &str, fmt: &mut Format, local: &mut InlineStyle) {
             continue;
         }
         if name.eq_ignore_ascii_case("white-space") {
-            if ["pre", "pre-wrap", "break-spaces"]
-                .iter()
-                .any(|v| value.eq_ignore_ascii_case(v))
-            {
-                fmt.pre = true;
+            let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
+            if !p && (priority.is_some() || space_important) { continue; }
+            fmt.space = if ["pre", "pre-wrap", "break-spaces"].iter().any(|v| value.eq_ignore_ascii_case(v)) {
+                WhiteSpace::Preserve
+            } else if value.eq_ignore_ascii_case("pre-line") {
+                WhiteSpace::PreserveBreaks
             } else if value.eq_ignore_ascii_case("normal") || value.eq_ignore_ascii_case("nowrap") {
-                fmt.pre = false;
-            }
+                WhiteSpace::Collapse
+            } else { continue };
+            space_important = p;
         } else if (name.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
             || (name.eq_ignore_ascii_case("visibility")
                 && (value.eq_ignore_ascii_case("hidden") || value.eq_ignore_ascii_case("collapse")))
@@ -423,11 +429,31 @@ impl Projection {
             *visible = *visible || !text.trim().is_empty();
             return;
         }
-        if fmt.pre {
-            self.flush(fmt.style);
-            self.run(text, fmt.style);
-            return;
+        match fmt.space {
+            WhiteSpace::Preserve => {
+                self.flush(fmt.style);
+                self.run(text, fmt.style);
+            }
+            WhiteSpace::Collapse => self.collapsed(text, fmt.style),
+            WhiteSpace::PreserveBreaks => {
+                // HTML tokenization has normalized source CRLF. Like the Android text view,
+                // preserve LF itself, not adjacent collapsible padding (including across tags).
+                for line in text.split_inclusive('\n') {
+                    if let Some(words) = line.strip_suffix('\n') {
+                        self.collapsed(words, fmt.style);
+                        if self.pending == Gap::Space { self.pending = Gap::None; }
+                        self.flush(fmt.style);
+                        self.run("\n", fmt.style);
+                        if self.over_limit { return; }
+                    } else {
+                        self.collapsed(line, fmt.style);
+                    }
+                }
+            }
         }
+    }
+
+    fn collapsed(&mut self, text: &str, style: InlineStyle) {
         // An ordinary space between two words already has its final value
         // and style. Copy it with the surrounding text. Delay edge spaces
         // so the next tag, token or structural gap still controls their style.
@@ -442,8 +468,8 @@ impl Projection {
                 continue;
             }
             if space > 0 {
-                self.flush(fmt.style);
-                self.run(&rest[..space], fmt.style);
+                self.flush(style);
+                self.run(&rest[..space], style);
                 if self.over_limit { return; }
             }
             self.gap(Gap::Space);
@@ -452,8 +478,8 @@ impl Projection {
             scan = 0;
         }
         if !rest.is_empty() {
-            self.flush(fmt.style);
-            self.run(rest, fmt.style);
+            self.flush(style);
+            self.run(rest, style);
         }
     }
 
@@ -513,7 +539,7 @@ impl Projection {
             _ => {}
         }
         let mut fmt = self.format();
-        fmt.pre |= name == "pre";
+        if name == "pre" { fmt.space = WhiteSpace::Preserve; }
         fmt.hidden |= hidden(name)
             || attr(&tag, "hidden").is_some()
             || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
@@ -687,6 +713,27 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(doc.text, "first\n  second\nView receipt");
+    }
+
+    #[test]
+    fn pre_line_inherits_across_links_and_keeps_blank_lines_without_horizontal_padding() {
+        let doc = project(concat!("<div style='white-space:Pre-Line !important;white-space:normal'>",
+            "  é \t\r\n \n  <a href='https://example.invalid'><b>票   A  \n  B</b></a>",
+            "  <span style='white-space:normal'> C \n D </span>E\n</div>")).unwrap();
+        assert_eq!(doc.text, "é\n\n票 A\nB C D E\n");
+        let [link] = doc.links.as_slice() else { panic!("one authored link") };
+        assert_eq!(&doc.text[link.start..link.end], "票 A\nB");
+        assert!(doc.runs().any(|(s, style)| s == "票 A\nB" && style.contains(InlineStyle::BOLD)));
+    }
+
+    #[test]
+    fn pre_line_handles_split_tokens_and_overrides_pre_without_changing_its_siblings() {
+        let head = "<pre><span style='white-space:pre-line'>";
+        let text = "x".repeat(8191 - head.len());
+        let html = format!("{head}{text}\r\n\t y\n </span>  z</pre>");
+        assert_eq!(project(&html).unwrap().text, format!("{text}\ny\n  z"));
+        assert!(check(&html).is_ok());
+        assert!(check("<span style='white-space:pre-line'> \n\t \n</span>").is_err());
     }
 
     #[test]
