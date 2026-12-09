@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.controller.push
 
 import app.smallthings.email.legacy.backend.BackendManager
-import app.smallthings.email.legacy.helper.mapToSet
 import app.smallthings.email.legacy.notification.PushNotificationManager
 import app.smallthings.email.legacy.notification.PushNotificationState
 import app.smallthings.email.legacy.notification.PushNotificationState.ALARM_PERMISSION_MISSING
@@ -320,7 +319,7 @@ class PushController internal constructor(
     private fun updatePushEnabledListeners(accounts: Set<LegacyAccount>) {
         synchronized(lock) {
             // Stop listening to push enabled changes in accounts we no longer monitor
-            val accountIds = accounts.mapToSet { it.id }
+            val accountIds = accounts.mapTo(mutableSetOf()) { it.id }
             val iterator = pushEnabledCollectorJobs.iterator()
             while (iterator.hasNext()) {
                 val (accountId, collectorJob) = iterator.next()

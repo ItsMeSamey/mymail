@@ -1,6 +1,5 @@
 package app.smallthings.email.legacy.preferences
 
-import app.smallthings.email.legacy.helper.mapCollectionToSet
 import app.smallthings.email.legacy.preferences.ServerSettingsDescriptions.AUTHENTICATION_TYPE
 import app.smallthings.email.legacy.preferences.ServerSettingsDescriptions.HOST
 import app.smallthings.email.legacy.preferences.ServerSettingsDescriptions.PASSWORD
@@ -128,7 +127,7 @@ class SettingsImporter internal constructor(
             Log.w(TAG, "Was asked to import global settings but none found.")
         }
 
-        val accountUuids = contents.accounts.mapCollectionToSet { it.uuid }
+        val accountUuids = buildSet(contents.accounts.size) { for (account in contents.accounts) add(account.uuid) }
         for (importAccountUuid in importAccountUuids) {
             if (importAccountUuid !in accountUuids) {
                 Log.w(TAG, "A selected account was not found in the backup")

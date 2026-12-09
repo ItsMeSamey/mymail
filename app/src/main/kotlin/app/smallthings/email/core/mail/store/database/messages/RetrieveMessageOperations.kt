@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.storage.messages
 
 import androidx.core.database.getLongOrNull
-import app.smallthings.email.legacy.helper.mapToSet
 import app.smallthings.email.legacy.mail.Header
 import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.message.MessageHeaderParser
@@ -225,7 +224,9 @@ internal class RetrieveMessageOperations(
                 if (!cursor.moveToFirst()) throw MessageNotFoundException(folderId, messageServerId)
 
                 val headerBytes = cursor.getBlob(0)
-                val lowercaseHeaderNames = headerNames?.mapToSet(headerNames.size) { it.lowercase() }
+                val lowercaseHeaderNames = headerNames?.let { names ->
+                    buildSet(names.size) { for (name in names) add(name.lowercase()) }
+                }
 
                 val header = MimeHeader()
                 MessageHeaderParser.parse(headerBytes.inputStream()) { name, value ->
