@@ -91,15 +91,16 @@ impl Date {
         self.hwnd
     }
 
-    pub(in crate::windows) fn set(&mut self, date: &[u16]) {
+    pub(in crate::windows) fn set(&mut self, date: &[u16]) -> bool {
         if self.text.strip_suffix(&[0]) == Some(date) {
-            return;
+            return false;
         }
         self.text.clear();
         self.text.extend_from_slice(date);
         self.text.push(0);
         unsafe { SetWindowTextW(self.hwnd, self.text.as_ptr()) };
         self.remeasure();
+        true
     }
 
     fn with_font<T>(&self, f: impl FnOnce(isize, *const u16, i32) -> T) -> Option<T> {

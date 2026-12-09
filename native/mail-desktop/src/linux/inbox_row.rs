@@ -59,7 +59,11 @@ unsafe fn label(text: &CStr, dim: bool) -> Widget {
 }
 
 pub(super) fn detail_date(millis: i64) -> Option<String> { date::detail(millis) }
-pub(super) fn local_date(millis: i64) -> Option<CString> { date::full(millis) }
+impl Dates {
+    pub(super) fn reader_date(&self, ms: i64) -> Option<CString> {
+        self.with(ms, InboxDateFormat::Contextual, CStr::to_owned)
+    }
+}
 unsafe fn bold_prefix(widget: Widget, end: u32) {
     let attrs = pango_attr_list_new();
     let bold = pango_attr_weight_new(700);

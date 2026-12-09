@@ -748,6 +748,11 @@ impl App {
         self.reader_owns_status = false;
     }
 
+    fn reader_timestamp_ms(&self) -> Option<i64> {
+        let key = self.reader_header_key()?;
+        self.messages.iter().find(|row| row.0 == key.id)?.2.timestamp_ms
+    }
+
     pub(crate) fn reader_header_key(&self) -> Option<reader_load::ReadRequest> {
         if self.retained_prior_body { return None; }
         Some(reader_load::ReadRequest {

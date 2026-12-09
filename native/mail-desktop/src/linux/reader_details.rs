@@ -145,9 +145,7 @@ impl Controls {
         }
         gtk_widget_set_visible(self.address, i32::from(!mailbox.is_empty()));
         self.sender_menu.bind(offered, &name);
-        let date = row.and_then(|r| r.2.timestamp_ms).and_then(|ms| inbox_row::local_date(ms));
-        gtk_label_set_text(self.date, date.as_deref().unwrap_or(c"").as_ptr());
-        self.place_date(gtk_widget_get_allocated_width(self.root));
+        self.refresh_date(row.and_then(|r| r.2.timestamp_ms), &inbox_row::Dates::now());
         gtk_widget_set_visible(self.root, i32::from(row.is_some()));
         true
     }
@@ -175,6 +173,15 @@ impl Controls {
 
     #[cfg(test)]
     pub(super) fn sender_button(&self) -> Widget { self.sender_menu.button }
+
+    pub(super) unsafe fn refresh_date(&self, stamp: Option<i64>, dates: &inbox_row::Dates) {
+        let text = stamp.and_then(|ms| dates.reader_date(ms));
+        let text = text.as_deref().unwrap_or(c"");
+        if CStr::from_ptr(gtk_label_get_text(self.date)) != text {
+            gtk_label_set_text(self.date, text.as_ptr());
+        }
+        self.place_date(gtk_widget_get_allocated_width(self.root));
+    }
 
     unsafe fn place_date(&self, width: i32) {
         let present = !CStr::from_ptr(gtk_label_get_text(self.date)).to_bytes().is_empty();
@@ -366,8 +373,19 @@ fn selected_sender_mailbox_binds_and_clears_its_native_label() {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), mailbox);
             assert_eq!(gtk_widget_get_mapped(details.address) != 0, !mailbox.to_bytes().is_empty());
             if id == 10 {
-                let stamp = CStr::from_ptr(gtk_label_get_text(details.date)).to_owned();
+                let ms = app.reader_timestamp_ms().unwrap();
                 let accessible = gtk_widget_get_accessible(details.date);
+                let mut prior = None;
+                for now in [ms, ms + 2 * 86_400_000] {
+                    let dates = inbox_row::Dates::at(now.div_euclid(1000));
+                    details.refresh_date(Some(ms), &dates);
+                    let stamp = CStr::from_ptr(gtk_label_get_text(details.date));
+                    assert_eq!(Some(stamp), dates.reader_date(ms).as_deref());
+                    assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)), stamp);
+                    assert_ne!(Some(stamp), prior.as_deref()); // time today, weekday two days later
+                    prior = Some(stamp.to_owned());
+                }
+                let stamp = prior.unwrap();
                 assert!(!stamp.to_bytes().is_empty());
                 for (width, row, span) in [(2048, 0, 1), (96, 2, 3), (2048, 0, 1)] {
                     details.place_date(width);

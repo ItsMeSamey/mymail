@@ -5055,8 +5055,7 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<170)
         INSERT INTO messages(id,folder_id,subject,deleted,empty) SELECT x,1,'Older',0,0 FROM n;");
     let app = App::open(&fixture.path());
-    let messages = app.messages.clone();
-    let stamp = messages[0].2.timestamp_ms.unwrap();
+    let stamp = app.messages[0].2.timestamp_ms.unwrap();
     unsafe {
         let window = Window::new(app);
         ShowWindow(window.hwnd, SW_SHOW);
@@ -5071,9 +5070,10 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         SendMessageW(feed, LB_SETCURSEL, 1, 0);
         let date_and_name = |day| {
             let mut dates = super::rows::Dates::at_millis(day);
-            let mut rows = window.slot.rows.borrow_mut();
-            rows.refresh_dates(feed, &messages, &mut dates).unwrap();
+            window.slot.view.borrow_mut().as_mut().unwrap().refresh_clock(&mut dates);
+            let rows = window.slot.rows.borrow();
             let date = rows.paint_row(0).date.to_vec();
+            assert_eq!(window.text(0x7310), String::from_utf16(&date).unwrap());
             assert!(!date.is_empty());
             let length = SendMessageW(feed, 0x18a, 0, 0); // LB_GETTEXTLEN
             assert!((1..2048).contains(&length));
@@ -5086,6 +5086,7 @@ fn calendar_refresh_updates_native_row_names_without_changing_the_reader() {
         let yesterday = date_and_name(stamp + 86_400_000);
         assert_ne!(today, yesterday);
         assert_eq!(yesterday, date_and_name(stamp + 86_400_000));
+        SendMessageW(window.hwnd, 0x001e, 0, 0); // Ordinary clock-change handler restores local time.
         assert_eq!(GetFocus(), focus);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), key);

@@ -47,10 +47,6 @@ impl SystemTime {
     }
 }
 
-pub(in crate::windows) fn local(ms: i64) -> Vec<u16> {
-    SystemTime::at(ms).map_or_else(Vec::new, |date| formatted(&date, Label::FullDate, &[]))
-}
-
 pub(in crate::windows) fn detail(ms: i64) -> Option<String> {
     let local = SystemTime::at(ms)?;
     let date = windows_text(|buf, cap| unsafe {
@@ -73,6 +69,9 @@ fn locale_info(field: u32) -> Vec<u16> {
     windows_text(|buf, cap| unsafe { GetLocaleInfoEx(ptr::null(), field, buf, cap) })
 }
 impl Dates {
+    pub(in crate::windows) fn reader_date(&mut self, ms: i64) -> Vec<u16> {
+        self.format(ms, InboxDateFormat::Contextual)
+    }
     pub(in crate::windows) fn now() -> Self {
         let mut now = SystemTime::default();
         unsafe { GetLocalTime(&mut now) };
@@ -252,10 +251,11 @@ mod tests {
     #[cfg(windows)]
     #[test]
     fn system_formats_local_epoch_and_omits_unrepresentable_date() {
-        assert!(!local(-1).is_empty());
-        assert!(!local(0).contains(&0));
+        let mut dates = Dates::now();
+        assert!(!dates.reader_date(-1).is_empty());
+        assert!(!dates.reader_date(0).contains(&0));
         assert_ne!(detail(0).unwrap(), detail(60_000).unwrap());
         assert!(detail(i64::MAX).is_none());
-        assert!(local(i64::MAX).is_empty());
+        assert!(dates.reader_date(i64::MAX).is_empty());
     }
 }

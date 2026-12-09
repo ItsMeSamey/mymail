@@ -944,6 +944,13 @@ impl View {
     unsafe fn refresh_dates(&self) -> Result<(), String> {
         self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, &mut rows::Dates::now())
     }
+    pub(super) unsafe fn refresh_clock(&mut self, dates: &mut rows::Dates) {
+        if let Err(error) = self.rows.borrow_mut().refresh_dates(self.feed, &self.app.messages, dates) {
+            self.error = Some(error);
+        }
+        let date = self.app.reader_timestamp_ms().map(|ms| dates.reader_date(ms)).unwrap_or_default();
+        if self.date.set(&date) { self.layout(); }
+    }
     unsafe fn refresh_feed(&mut self, highlight: Option<i64>) -> Result<(), String> {
         self.painted_header = None;
         self.rows
@@ -981,7 +988,7 @@ impl View {
             );
             SetWindowTextW(self.sender, wide(button).as_ptr());
             SetWindowTextW(self.sender_address, wide(&mailbox).as_ptr());
-            let date = row.and_then(|r| r.2.timestamp_ms).map(rows::full_date).unwrap_or_default();
+            let date = current.and(row).and_then(|r| r.2.timestamp_ms).map(|ms| rows::Dates::now().reader_date(ms)).unwrap_or_default();
             self.date.set(&date);
             self.painted_header = Some(current);
         }
@@ -2158,11 +2165,11 @@ impl View {
             let labels = Catalogs::current();
             if labels != self.labels {
                 self.refresh_labels(labels); // already reprojects the dates
-            } else if let Err(error) = self.refresh_dates() {
-                self.error = Some(error); // regional clock/calendar can change without a UI language change
+            } else {
+                self.refresh_clock(&mut rows::Dates::now()); // Regional clock/calendar can change without a UI language change.
             }
         } else if m == 0x001e { // WM_TIMECHANGE (including a changed time zone)
-            if let Err(error) = self.refresh_dates() { self.error = Some(error); }
+            self.refresh_clock(&mut rows::Dates::now());
             return Some(0);
         }
         if Theme::is_change_message(m) {

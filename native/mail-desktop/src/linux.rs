@@ -307,7 +307,10 @@ impl Window {
         gtk_label_select_region(self.title, 0, 0);
     }
     unsafe fn refresh_dates(&self) {
-        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &inbox_row::Dates::now(), self.prefs.appearance());
+        let dates = inbox_row::Dates::now();
+        inbox_row::refresh_dates(self.feed, &self.app.borrow().messages, &dates, self.prefs.appearance());
+        let stamp = self.app.borrow().reader_timestamp_ms();
+        self.details.refresh_date(stamp, &dates);
     }
     unsafe fn refresh_loaded(&self) -> crate::FeedChange {
         self.refresh_using(|a| Ok::<_, std::convert::Infallible>(a.reload_comparing_rows(true))).unwrap()

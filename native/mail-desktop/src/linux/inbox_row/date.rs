@@ -58,10 +58,6 @@ pub(super) fn detail(ms: i64) -> Option<String> {
     Local::at(ms.div_euclid(1000))?.format(c"%c", |date| date.to_str().ok().map(str::to_owned))?
 }
 
-pub(super) fn full(ms: i64) -> Option<CString> {
-    Local::at(ms.div_euclid(1000))?.format(c"%x", CStr::to_owned)
-}
-
 fn locale_pattern(item: libc::nl_item) -> String {
     unsafe {
         let bytes = libc::nl_langinfo(item);
@@ -193,7 +189,7 @@ pub(in crate::linux) struct Dates {
 }
 impl Dates {
     pub(in crate::linux) fn now() -> Self { Self::at(unsafe { g_get_real_time() }.div_euclid(1_000_000)) }
-    pub(super) fn at(seconds: i64) -> Self {
+    pub(in crate::linux) fn at(seconds: i64) -> Self {
         let date = locale_pattern(libc::D_FMT).replace("%F", "%Y-%m-%d").replace("%D", "%m/%d/%y");
         let hour24 = clock::hour24();
         let time = preferred_time(&locale_pattern(libc::T_FMT), &locale_pattern(libc::T_FMT_AMPM), hour24);
