@@ -440,7 +440,8 @@ fn reloading_date_or_arrival_keeps_only_an_open_messages_surviving_membership() 
         assert!(app.has_newer());
         assert_eq!(app.body_text(), "Fixture body.");
 
-        let request = app.reader_header_key().unwrap();
+        assert!(app.retained_prior_body && app.reader_header_key().is_none());
+        let request = app.begin_reader(1).unwrap();
         let delayed = crate::reader_load::ReadResult {
             request, source: app.source_file.clone(),
             scene: app.store.as_ref().unwrap().read_scene(request.folder, request.id), reply: None,
