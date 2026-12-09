@@ -319,7 +319,8 @@ unsafe fn actionable(button: Widget) -> bool {
 unsafe fn can_pick_maildir(s: &Window) -> bool {
     // A queued button action (or a terminating native chooser) can still
     // deliver its signal after another modal has taken this window.
-    s.account.maildir_offered.get() && !s.publishing.get() && window_accepts_input(s.account.root, Some(s.account.choose()))
+    s.account.maildir_offered.get() && actionable(s.account.choose()) && !s.publishing.get()
+        && window_accepts_input(s.account.root, Some(s.account.choose()))
         && s.app.try_borrow_mut().is_ok_and(|a| a.profile_missing || a.store.is_some())
 }
 
@@ -339,14 +340,13 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
     let a = &s.account;
     if !a.alive.load(Ordering::Acquire) || a.busy.get() || !a.dialog.get().is_null() { return; }
     let button = match kind { Picker::Maildir => a.choose(), Picker::Welcome => a.open, Picker::Switch => a.switch };
-    if !actionable(button) { return; }
     let offer = match kind {
         Picker::Maildir if can_pick_maildir(s) => {
             let Some(origin) = s.app.borrow().maildir_picker_origin() else { return };
             Offer::Maildir(origin)
         }
         Picker::Maildir => return,
-        _ if !can_open_file(s, button) => return,
+        _ if !actionable(button) || !can_open_file(s, button) => return,
         _ => {
             let Ok(app) = s.app.try_borrow_mut() else { return };
             match kind {
@@ -418,8 +418,15 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
         }
         return;
     }
-    let button = if matches!(offer, Offer::Switch(..)) { s.account.switch } else { s.account.open };
-    if !can_open_file(s, button) { return; }
+    // The Settings popover may dismiss normally while its picker is open.
+    // Its account/window visit owns the response, not the visibility of its row.
+    // The persistent Welcome button, by contrast, must still be offered to the user.
+    let (button, owner) = match &offer {
+        Offer::Welcome(_) => (s.account.open, s.account.open),
+        Offer::Switch(..) => (s.account.switch, s.account.root),
+        Offer::Maildir(_) => unreachable!(),
+    };
+    if !actionable(owner) || !can_open_file(s, button) { return; }
     let staged = {
         let Ok(current) = s.app.try_borrow_mut() else { return };
         match &offer {

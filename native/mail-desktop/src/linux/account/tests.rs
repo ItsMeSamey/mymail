@@ -474,6 +474,15 @@ fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
         let initial = s.app.borrow().status.clone();
         assert_eq!(CStr::from_ptr(atk_object_get_name(gtk_widget_get_accessible(open))).to_bytes(), crate::catalog::OPEN_ACCOUNT_FILE.as_bytes());
         assert_ne!(gtk_widget_get_mapped(open), 0);
+        // The native chooser stays alive after the launch control is withdrawn.
+        // Its positive response must not replace the welcome page or touch the target.
+        let visit = s.app.borrow().reader_generation;
+        pick_from(&s, open, &source, -3, || gtk_widget_set_visible(open, 0));
+        assert_eq!(s.app.borrow().reader_generation, visit);
+        assert_eq!(s.app.borrow().status, initial);
+        assert!(s.app.borrow().profile_missing && !startup.path().exists());
+        assert_eq!(std::fs::read(&source).unwrap(), bytes);
+        gtk_widget_set_visible(open, 1);
         pick(&s, &source, -6, false); // A selected filename must not survive Cancel.
         assert_eq!(s.app.borrow().status, initial);
         assert!(s.app.borrow().profile_missing && !startup.path().exists());
