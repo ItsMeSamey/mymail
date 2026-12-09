@@ -120,7 +120,12 @@ fn cfws(mut src: &[u8]) -> Option<&[u8]> {
             b'\r' => {
                 let next = rest.strip_prefix(b"\n")?;
                 if !matches!(next.first(), Some(b' ' | b'\t')) { return None; }
-                &next[1..]
+                let end = next.iter().position(|b| !matches!(b, b' ' | b'\t')).unwrap_or(next.len());
+                // Inside a comment, FWS must be followed by content or the closing
+                // parenthesis, not another fold. Between IDs the stock parser
+                // accepts successive FWS runs.
+                if depth != 0 && next.get(end) == Some(&b'\r') { return None; }
+                &next[end..]
             }
             b'(' => { depth += 1; rest }
             _ if depth == 0 => break,
@@ -247,6 +252,21 @@ mod tests {
         }
         let valid = "<r@[a<b>c]> <p@id>";
         assert_eq!(ReplyTarget::from_ingested_chain(valid).unwrap().references().as_deref(), Some(valid));
+    }
+
+    #[test]
+    fn folded_comments_do_not_forge_parent_or_ancestor_ids() {
+        for comment in ["(x\r\n \r\n\ty)", "(nested (\r\n\t  \r\n  ))"] {
+            assert!(ReplyId::from_message_id(&alloc::format!("{comment}<parent@id>")).is_none());
+            let parent = ReplyId::from_message_id("<parent@id>").unwrap();
+            let reply = ReplyTarget::direct(parent, &alloc::format!("<root@id>{comment}<last@id>"));
+            assert_eq!(reply.references().as_deref(), Some("<parent@id>"));
+        }
+        for between in ["\r\n \t\r\n\t", "(\r\n \t(\r\n x)\r\n )", "(\r\n \\ \r\n )"] {
+            let parent = ReplyId::from_message_id("<parent@id>").unwrap();
+            let reply = ReplyTarget::direct(parent, &alloc::format!("<root@id>{between}<last@id>"));
+            assert_eq!(reply.references().as_deref(), Some("<root@id> <last@id> <parent@id>"));
+        }
     }
 
     #[test]
