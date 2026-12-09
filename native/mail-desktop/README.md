@@ -71,7 +71,7 @@ Activating a `mailto:` link in a message opens an unsent draft in Mail, not a br
 
 With focus in the message body, use **Tab** or **Shift+Tab** to select a link, then **Enter** to open it. Tab leaves the body after the last link.
 
-To copy a web link without opening it, choose **Copy link to clipboard**. Choose **Copy link text to clipboard** to copy the words displayed in the message instead of the destination. On Linux, open the reader’s link list and right-click the link; on Windows, right-click the link in the message. With the link selected, **Shift+F10** opens the same menu. Copy uses the address, including its query and fragment, not the link’s displayed text.
+To copy a web link without opening it, choose **Copy link to clipboard**. Choose **Copy link text to clipboard** to copy the words displayed in the message instead of the destination. Right-click the link in the message on Linux or Windows. On Linux, you can also right-click its row in the reader’s link list. With a link selected, **Shift+F10** opens the same menu. Copying the address includes its query and fragment; copying the text leaves them out unless they are part of the displayed words.
 
 ## Linux application menu
 
