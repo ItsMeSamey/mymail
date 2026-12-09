@@ -27,6 +27,7 @@ impl SortOption {
             SortField::Starred => ['f', 'u'],
             SortField::Unread => ['u', 'f'],
             SortField::Subject => ['p', 'v'],
+            SortField::Attachment => ['w', 'o'],
             _ => ['l', 'e'],
         };
         std::array::from_fn(|i| mnemonic(self.directions[i], keys[i]))
@@ -57,7 +58,7 @@ pub(super) struct Catalogs {
     pub(super) choose_account: &'static str,
     page_labels: [&'static str; 2],
     pub(super) sort_by: &'static str,
-    pub(super) sort_options: [SortOption; 5],
+    pub(super) sort_options: [SortOption; 6],
     date_modes: [&'static str; 3],
     pub(super) reply: &'static str,
 }
@@ -164,7 +165,8 @@ impl Catalogs {
             choose_account: crate::catalog::StockLabel::ChooseAccount.label(ids),
             page_labels: [crate::catalog::StockLabel::PreviousPage, crate::catalog::StockLabel::NextPage].map(|key|key.label(ids)),
             sort_by: crate::catalog::StockLabel::SortBy.label(ids),
-            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Subject, 'b'), (SortField::Starred, 's'), (SortField::Unread, 'r')]
+            sort_options: [(SortField::Date, 'd'), (SortField::Arrival, 'a'), (SortField::Subject, 'b'), (SortField::Starred, 's'),
+                (SortField::Unread, 'r'), (SortField::Attachment, 't')]
                 .map(|(field, mnemonic)| SortOption { field, mnemonic, name: field.label().label(ids),
                     directions: [DateOrder::LatestFirst, DateOrder::EarliestFirst].map(|o| field.direction_label(o).label(ids)) }),
             date_modes: crate::calendar::InboxDateFormat::ALL.map(|mode| mode.label(ids)),

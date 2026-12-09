@@ -1149,7 +1149,7 @@ fn subject_requires_a_native_signed_row_id_and_a_genuine_optional_threads_relati
 #[test]
 fn subject_sort_codec_retains_all_prior_orders_and_excludes_ambiguous_encodings() {
     use crate::store::{DateOrder::EarliestFirst,InboxSort,SortField::Subject};
-    for value in 0..=u8::MAX {
+    for value in 0..=u16::from(u8::MAX) {
         if value & 128 != 0 && value & 12 != 0 { assert!(InboxSort::decode(value).is_none()); continue; }
         let sort=InboxSort::decode(value).unwrap();
         assert_eq!(sort.encode(),value);
@@ -1210,4 +1210,127 @@ fn refused_display_page_keeps_the_active_subject_or_flag_reader_and_its_publishe
             assert!(app.store.as_ref().unwrap().has_flag_visit(1,10));
         }
     }
+}
+
+#[test]
+fn attachment_pages_use_mapped_count_and_date_for_both_groups_and_reanchor() {
+    use crate::store::{DateOrder::*,InboxSort,SortField::Attachment};
+    let f=Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD attachment_count;
+        CREATE TABLE threads(message_id INTEGER PRIMARY KEY);
+        WITH RECURSIVE n(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM n WHERE x<1600)
+        INSERT INTO messages(id,folder_id,subject,date,empty,deleted,attachment_count)
+        SELECT x,1,'test',CASE x%4 WHEN 0 THEN '0x10trail' WHEN 1 THEN 2 WHEN 2 THEN NULL ELSE '010tail' END,0,0,
+            CASE x%8 WHEN 0 THEN NULL WHEN 1 THEN 2147483648 WHEN 2 THEN 4294967297 WHEN 3 THEN -4294967295
+            WHEN 4 THEN '0x2more' WHEN 5 THEN 1.75 WHEN 6 THEN 4294967295 ELSE 0 END FROM n;
+        INSERT INTO threads SELECT id FROM messages WHERE id%23!=0 AND id>=100;
+        INSERT INTO messages(id,folder_id,subject,date,empty,deleted,attachment_count)
+            VALUES(8000,1,'threadless',x'0001',0,0,x'31'), (8001,1,'deleted',x'31',0,1,x'31'),
+            (8002,1,'empty',x'31',1,0,x'31'), (8003,2,'elsewhere',x'31',0,0,x'31');
+        INSERT INTO threads VALUES(8001),(8002),(8003)");
+    let mut app=App::open(&f.path());
+    assert!(app.sort_field_available(Attachment));
+    let mut expected:Vec<i64>=(100..=1600).filter(|id| id%23!=0).collect();
+    let attached=|id:i64| matches!(id%8,2..=5);
+    for date in [LatestFirst,EarliestFirst] {
+        for group in [LatestFirst,EarliestFirst] {
+            let sort=InboxSort::default().with_order(date).choose(Attachment).with_order(group);
+            app.set_inbox_sort_with(sort,None,||Ok(())).unwrap();
+            assert!(app.select_folder(1));
+            expected.sort_by_key(|&id| {
+                let mapped_date=[16,2,0,8][(id%4) as usize];
+                (attached(id)==(group==EarliestFirst), if date==EarliestFirst {mapped_date} else {-mapped_date},-id)
+            });
+            for (i,batch) in expected.chunks(500).enumerate() {
+                if i!=0 { assert!(app.turn_display_page(true)); }
+                assert_eq!(app.messages.iter().map(|r|r.0).collect::<Vec<_>>(),batch);
+                assert!(app.messages.iter().all(|r| r.2.has_attachments==attached(r.0)));
+            }
+            assert!(app.turn_display_page(false));
+            assert_eq!(app.messages[0].0,expected[500]);
+            app.reload();
+            assert_eq!(app.messages[0].0,expected[500]);
+            let picked=app.messages[250].0;
+            app.begin_reader(picked).unwrap();
+            app.set_inbox_sort_with(sort.choose(Attachment),None,||Ok(())).unwrap();
+            assert_eq!(app.message_id,Some(picked));
+            assert!(app.open_reader_row().is_some());
+            app.dismiss_reader();
+        }
+    }
+    let saved=app.inbox_sort();
+    let page=app.messages.clone();
+    f.exec(c"UPDATE messages SET attachment_count=0 WHERE id=101");
+    assert!(app.set_inbox_sort_with(saved.choose(Attachment),None,||panic!("stale save")).is_err());
+    assert_eq!((app.inbox_sort(),&app.messages),(saved,&page));
+}
+
+#[test]
+fn an_unsupported_attachment_count_or_date_refuses_the_whole_folder_and_recovers() {
+    use crate::store::{InboxSort,SortField::{Attachment,Date},INVALID_ATTACHMENT_ORDER};
+    let f=Fixture::new(); f.populate();
+    let saved=InboxSort::default().choose(Attachment);
+    let mut app=App::open(&f.path());
+    assert!(!app.sort_field_available(Attachment));
+    assert!(app.set_inbox_sort_with(saved,None,||panic!("missing column save")).is_err());
+    f.exec(c"ALTER TABLE messages ADD attachment_count; UPDATE messages SET attachment_count=1");
+    app.reload();
+    app.set_inbox_sort_with(saved,None,||Ok(())).unwrap();
+    app.select_message(10);
+    f.exec(c"INSERT INTO messages(id,folder_id,subject,date,empty,deleted,attachment_count)
+        VALUES(30,1,'bad count',-50,0,0,x'31')");
+    app.reload();
+    assert_eq!(app.inbox_sort().field(),Date);
+    assert_eq!(app.message_id,Some(10));
+    assert!(!app.sort_field_available(Attachment));
+    assert!(app.messages.iter().any(|r| r.0==30 && !r.2.has_attachments));
+    let mut fresh=App::open(&f.path());
+    let before=fresh.messages.clone();
+    assert_eq!(fresh.set_inbox_sort_with(saved,None,||panic!("bad count saved")).unwrap_err(),INVALID_ATTACHMENT_ORDER);
+    assert_eq!(fresh.messages,before);
+    let mut changed_mind=App::open(&f.path());
+    changed_mind.set_inbox_sort(saved).unwrap();
+    let effective=changed_mind.inbox_sort();
+    assert!(changed_mind.set_inbox_sort_with(effective,None,||Err("write refused".into())).is_err());
+    assert!(changed_mind.select_folder(2));
+    assert_eq!(changed_mind.inbox_sort(),saved);
+    assert!(changed_mind.select_folder(1));
+    changed_mind.set_inbox_sort_with(effective,None,||Ok(())).unwrap();
+    assert!(changed_mind.select_folder(2));
+    assert_eq!(changed_mind.inbox_sort(),effective);
+    let mut reopened=App::open(&f.path());
+    reopened.set_inbox_sort(saved).unwrap();
+    assert_eq!(reopened.inbox_sort().field(),Date);
+    assert!(reopened.status.text(&[]).contains("attachment order"));
+    f.exec(c"UPDATE messages SET attachment_count=0,date=x'32' WHERE id=30");
+    reopened.reload();
+    assert_eq!(reopened.inbox_sort().field(),Date);
+    assert!(!reopened.sort_field_available(Attachment));
+    assert!(reopened.status.text(&[]).contains("attachment order"));
+    assert!(reopened.set_inbox_sort_with(saved,None,||panic!("bad date saved")).is_err());
+    assert!(reopened.select_folder(2));
+    assert_eq!(reopened.inbox_sort(),saved);
+    assert!(reopened.select_folder(1));
+    assert_eq!(reopened.inbox_sort().field(),Date);
+    f.exec(c"UPDATE messages SET date='0x20' WHERE id=30");
+    reopened.reload();
+    assert!(reopened.sort_field_available(Attachment));
+    assert_eq!(reopened.inbox_sort(),saved);
+}
+
+#[test]
+fn attachment_codec_retains_legacy_subject_codes_and_rejects_multiple_fields() {
+    use crate::store::{DateOrder::EarliestFirst,InboxSort,SortField::Attachment};
+    for value in 0..=1023 {
+        let invalid=if value & 256 !=0 {value & (128|12)!=0} else {value & 128!=0 && value & 12!=0};
+        if invalid { assert!(InboxSort::decode(value).is_none()); continue; }
+        let sort=InboxSort::decode(value).unwrap();
+        assert_eq!(sort.encode(),value);
+        if value<256 {
+            let with=sort.choose(Attachment).with_order(EarliestFirst);
+            assert_eq!(with.choose(sort.field()).encode(),value|512);
+        }
+    }
+    for invalid in [1024,u16::MAX] { assert!(InboxSort::decode(invalid).is_none()); }
 }

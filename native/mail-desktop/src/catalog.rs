@@ -22,6 +22,7 @@ pub(crate) enum StockLabel {
     ChooseAccount,
     SortSubject, SortSubjectAlpha, SortSubjectReverseAlpha,
     PreviousPage, NextPage,
+    SortAttachment, SortAttachmentsFirst, SortAttachmentsLast,
 }
 
 impl StockLabel {
@@ -39,6 +40,7 @@ impl crate::store::SortField {
             Self::Subject => StockLabel::SortSubject,
             Self::Unread => StockLabel::SortUnread,
             Self::Starred => StockLabel::SortStarred,
+            Self::Attachment => StockLabel::SortAttachment,
         }
     }
 
@@ -53,6 +55,8 @@ impl crate::store::SortField {
             (Self::Unread, EarliestFirst) => StockLabel::SortUnreadLast,
             (Self::Starred, LatestFirst) => StockLabel::SortStarredFirst,
             (Self::Starred, EarliestFirst) => StockLabel::SortStarredLast,
+            (Self::Attachment, LatestFirst) => StockLabel::SortAttachmentsFirst,
+            (Self::Attachment, EarliestFirst) => StockLabel::SortAttachmentsLast,
         }
     }
 }
@@ -251,6 +255,16 @@ mod tests {
         assert_eq!(labels(&["ta"]), ["Subject", "Subject alphabetical", "Subject reverse alphabetical"]);
         assert_eq!(labels(&["pt", "ar"]), ["العنوان", "حسب المواضيع أبجديا", "حسب الأبجدية العكسية للمواضيع"]);
         assert_eq!(labels(&["fr"]), ["Objet", "Objet de A à Z", "Objet de Z à A"]);
+    }
+
+    #[test]
+    fn attachment_sort_names_match_the_actual_group_direction() {
+        use crate::store::{DateOrder::{EarliestFirst, LatestFirst}, SortField::Attachment};
+        let captions = |ids: &[&str]| [Attachment.label(), Attachment.direction_label(LatestFirst),
+            Attachment.direction_label(EarliestFirst)].map(|label| label.label(ids));
+        assert_eq!(captions(&["ta"]), ["Attachments", "Messages with attachments first", "Messages without attachments first"]);
+        assert_eq!(captions(&["pt", "fr"]), ["Fichiers joints", "Courriels avec des fichiers joints en premier",
+            "Courriels sans fichiers joints en premier"]);
     }
 
     #[test]

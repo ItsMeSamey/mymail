@@ -88,7 +88,7 @@ impl PanePrefs {
         let data = read(path)?;
         match data.lines().rev().find_map(|line| line.strip_prefix(key)) {
             None => Ok(InboxSort::default()),
-            Some(v) => v.parse::<u8>().ok()
+            Some(v) => v.parse::<u16>().ok()
                 .filter(|_| v == "0" || v.as_bytes().first().is_some_and(|&b| matches!(b, b'1'..=b'9')))
                 .and_then(InboxSort::decode)
                 .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "Invalid date order")),
@@ -298,6 +298,29 @@ mod tests {
         assert_eq!(other.date_order(), DateOrder::LatestFirst);
         assert!(matches!(other.status, crate::AppStatus::Notice(ref s) if s.starts_with("Could not read presentation setting:")));
         assert_eq!(read(&path).unwrap(), contents);
+    }
+
+    #[test]
+    fn sort_preferences_accept_old_and_widened_decimal_values_but_not_malformed_fields() {
+        use crate::store::SortField::Attachment;
+        let f = crate::tests::Fixture::new();
+        let path = f.path().with_file_name("presentation.conf");
+        let prefs = PanePrefs::load(&mut PaneState::default(), Some(path.clone()));
+        let key = "inbox-date-order-0123=";
+        for old in [0,1,4,37,63,128,192,243] {
+            fs::write(&path, format!("{key}{old}\n")).unwrap();
+            assert_eq!(prefs.read_sort(key).unwrap(), InboxSort::decode(old).unwrap());
+        }
+        let sort = InboxSort::default().choose(Attachment).with_order(DateOrder::EarliestFirst);
+        assert!(sort.encode() > u16::from(u8::MAX));
+        prefs.save_sort(key, sort).unwrap();
+        assert_eq!(prefs.read_sort(key).unwrap(), sort);
+        for bad in ["+256", "0256", " 256", "256x", "-1", "1024", "65536"] {
+            let contents = format!("{key}{bad}\n");
+            fs::write(&path, &contents).unwrap();
+            assert!(prefs.read_sort(key).is_err());
+            assert_eq!(fs::read_to_string(&path).unwrap(), contents);
+        }
     }
 
     #[test]

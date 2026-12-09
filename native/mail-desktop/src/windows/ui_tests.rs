@@ -715,7 +715,8 @@ fn pending_registered_maildirs_switch_without_scanning_or_reusing_another_accoun
         switch(mirrors[0].path());
         let (former_mail,former_settings) = (mail(),settings());
         assert!((0..GetMenuItemCount(former_settings)).map(|i|GetSubMenu(former_settings,i))
-            .filter(|&h|h!=0).all(|h|GetMenuState(h,super::view::SORT_SUBJECT.into(),0)==u32::MAX));
+            .filter(|&h|h!=0).all(|h|[super::view::SORT_SUBJECT,super::view::SORT_ATTACHMENT].into_iter()
+                .all(|id|GetMenuState(h,id.into(),0)==u32::MAX)));
         let retry_a = w.item(CHOOSE);
         assert!(w.visible(CHOOSE) && GetFocus()==retry_a && !w.visible(OPEN_ACCOUNT));
         assert_eq!(w.text(CHOOSE),super::locale::Catalogs::current().pane(smallthingz_native_ui::mail::pane_labels::PaneLabel::Retry));
@@ -2377,6 +2378,98 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
             assert_eq!(checked(&w), [true, false]);
             assert_eq!(subjects(&w), ["Fixture subject"]);
         }
+    }
+}
+
+#[test]
+fn attachment_sort_binds_the_physical_count_and_restores_the_wide_preference() {
+    use super::{locale::{Catalogs,menu_caption,mnemonic}, prefs, view::{
+        SORT_DATE,SORT_UNREAD,SORT_ATTACHMENT,ATTACHED_FIRST,UNATTACHED_FIRST,ORDER_EARLIEST,UNREAD_LAST}};
+    use crate::{catalog::StockLabel,store::{DateOrder::EarliestFirst,InboxSort,SortField}};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        ALTER TABLE messages ADD COLUMN attachment_count INTEGER;
+        UPDATE messages SET date=2000,read=1,attachment_count=0;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read,attachment_count) VALUES
+        (20,1,'Count one',0,0,400,0,1),(21,1,'Count two',0,0,400,1,2),
+        (22,1,'Missing count',0,0,50,1,NULL),(23,1,'Plain',0,0,5000,0,0);");
+    let key = crate::profile_path::inbox_order_pref_key(&f.path()).unwrap();
+    let prior = InboxSort::default().with_order(EarliestFirst).choose(SortField::Unread)
+        .with_order(EarliestFirst).choose(SortField::Date);
+    assert!(prior.encode() < 64);
+    prefs::save_inbox_sort(&key,prior).unwrap();
+    let matching = prior.choose(SortField::Attachment);
+    let reverse = matching.with_order(EarliestFirst);
+    let missing = Fixture::new();
+    unsafe {
+        let menu = |w:&Window| {
+            let settings = GetSubMenu(GetMenu(w.hwnd),1);
+            (0..GetMenuItemCount(settings)).map(|i|GetSubMenu(settings,i))
+                .find(|&h| h != 0 && GetMenuState(h,SORT_DATE.into(),0) != u32::MAX).unwrap()
+        };
+        let pos = |h,id:u16| (0..GetMenuItemCount(h)).find(|&p|GetMenuItemID(h,p)==u32::from(id)).unwrap() as usize;
+        let checked = |h,id:u16| { let state=GetMenuState(h,id.into(),0); state != u32::MAX && state & 8 != 0 };
+        let caption = |h,id:u16| {
+            let mut text = [0u16;128];
+            let n = GetMenuStringW(h,id.into(),text.as_mut_ptr(),128,0);
+            assert!(n>0); String::from_utf16(&text[..n as usize]).unwrap()
+        };
+        let w = Window::new(App::open(&missing.path()));
+        w.show_offscreen();
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        SetWindowPos(w.hwnd,0,-30000,-30000,2200*dpi/96,480*dpi/96,SWP_NOZORDER|SWP_NOACTIVATE);
+        w.slot.view.borrow_mut().as_mut().unwrap().picked_account(Ok(Some(f.path()))).unwrap();
+        w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(Catalogs::resolve(&["fr"]));
+        let initial = menu(&w);
+        assert!(checked(initial,ORDER_EARLIEST));
+        assert_eq!(pos(initial,SORT_ATTACHMENT),pos(initial,SORT_UNREAD)+1);
+        assert_eq!(caption(initial,SORT_ATTACHMENT),menu_caption(StockLabel::SortAttachment.label(&["fr"]),'t'));
+        let feed = w.item(FEED);
+        SendMessageW(feed,LB_SETCURSEL,3,0);
+        SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body.");
+        SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,0,0); // browse id 22, reader stays id 10
+        SendMessageW(w.hwnd,0x126,pos(initial,SORT_ATTACHMENT),initial);
+        let h = menu(&w);
+        assert_ne!(h,initial);
+        assert!(checked(h,SORT_ATTACHMENT) && checked(h,ATTACHED_FIRST));
+        assert_eq!(caption(h,ATTACHED_FIRST),mnemonic(StockLabel::SortAttachmentsFirst.label(&["fr"]),'w'));
+        assert_eq!(caption(h,UNATTACHED_FIRST),mnemonic(StockLabel::SortAttachmentsLast.label(&["fr"]),'o'));
+        assert_eq!(feed_subjects(&w),["Count two","Count one","Missing count","Fixture subject","Plain"]);
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),2);
+        assert!(matching.encode() > 255);
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),matching);
+        SendMessageW(w.hwnd,0x126,pos(h,UNATTACHED_FIRST),initial); // retired date directions
+        assert!(checked(h,ATTACHED_FIRST));
+        let ime = ImmAssociateContext(feed,0);
+        assert!(super::dispatch_sort_key(&w.slot,&Msg { hwnd:feed,message:0x102,w_param:b'i' as usize,l_param:1,..Default::default() }));
+        ImmAssociateContext(feed,ime);
+        let without_first = ["Missing count","Fixture subject","Plain","Count two","Count one"];
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),reverse);
+        assert_eq!(feed_subjects(&w),without_first);
+        assert!(checked(h,UNATTACHED_FIRST));
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),0);
+        assert_eq!(GetFocus(),feed);
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id,10);
+        w.await_body("Fixture body.");
+        drop(w);
+
+        let w = Window::new(App::open(&f.path()));
+        let was = menu(&w);
+        assert!(checked(was,SORT_ATTACHMENT) && checked(was,UNATTACHED_FIRST));
+        assert_eq!(feed_subjects(&w),without_first);
+        let stale = pos(was,ATTACHED_FIRST);
+        f.exec(c"ALTER TABLE messages RENAME COLUMN attachment_count TO unknown_count;");
+        let (mail,p) = menu_leaf(w.hwnd,REFRESH as u16);
+        SendMessageW(w.hwnd,0x126,p,mail);
+        let now = menu(&w);
+        assert_ne!(was,now);
+        assert_eq!(GetMenuState(now,SORT_ATTACHMENT.into(),0),u32::MAX);
+        assert!(checked(now,SORT_DATE) && checked(now,ORDER_EARLIEST));
+        SendMessageW(w.hwnd,0x126,stale,was);
+        assert_eq!(prefs::inbox_sort(&key).unwrap(),reverse); // fallback never rewrites the account
+        SendMessageW(w.hwnd,0x126,pos(now,SORT_UNREAD),now);
+        assert!(checked(menu(&w),UNREAD_LAST)); // original direction survived the wider codec
     }
 }
 

@@ -477,20 +477,44 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
     }
 }
 
+// This fixture has no answer/forward status, so the title is a direct
+// child of the headline. Inspect the actually mounted GtkImage there.
+unsafe fn mounted_clips(row: Widget) -> usize {
+    unsafe extern "C" {
+        fn gtk_widget_get_parent(widget: Widget) -> Widget;
+        fn gtk_image_get_type() -> usize;
+        fn g_type_check_instance_is_a(widget: Widget, ty: usize) -> i32;
+        fn gtk_image_get_icon_name(image: Widget, name: *mut *const c_char, size: *mut i32);
+    }
+    unsafe extern "C" fn inspect(child: Widget, out: Widget) {
+        if g_type_check_instance_is_a(child, gtk_image_get_type()) == 0 { return; }
+        let mut icon = ptr::null();
+        gtk_image_get_icon_name(child, &mut icon, ptr::null_mut());
+        if !icon.is_null() && CStr::from_ptr(icon) == c"mail-attachment-symbolic" && gtk_widget_get_mapped(child) != 0 {
+            *out.cast::<usize>() += 1;
+        }
+    }
+    let mut count = 0usize;
+    gtk_container_foreach(gtk_widget_get_parent(g_object_get_data(row, TITLE.as_ptr())), inspect, ptr::from_mut(&mut count).cast());
+    count
+}
+
 #[test]
 #[ignore = "requires a private GTK display"]
 fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
-    use crate::store::SortField::{Date, Subject, Starred, Unread};
+    use crate::store::SortField::{Date, Subject, Starred, Unread, Attachment};
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place"), &f) { return; }
     f.populate();
     f.exec(c"ALTER TABLE messages ADD COLUMN read INTEGER;
+        ALTER TABLE messages ADD COLUMN attachment_count INTEGER;
         ALTER TABLE messages ADD COLUMN flagged INTEGER;
         ALTER TABLE messages ADD COLUMN uid TEXT;
         UPDATE messages SET read=1,flagged=0,uid='ten' WHERE id=10;
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date,read,flagged,uid)
             VALUES(22,1,'Earlier unread',0,0,200,0,0,'twenty-two'),
-                  (31,1,'Starred',0,0,300,1,1,'thirty-one');");
+                  (31,1,'Starred',0,0,300,1,1,'thirty-one');
+        UPDATE messages SET attachment_count=CASE id WHEN 10 THEN 1 WHEN 22 THEN 2 END;");
     let path = f.path();
     let before = std::fs::read(&path).unwrap();
     unsafe {
@@ -526,8 +550,8 @@ fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
             assert_eq!(w.app.borrow().message_id, Some(10));
             assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
         };
-        let fields: &[_] = if w.app.borrow().sort_field_available(Subject) { &[Date, Subject, Starred, Unread] }
-            else { &[Date, Starred, Unread] }; // independent of absent internal_date
+        let fields: &[_] = if w.app.borrow().sort_field_available(Subject) { &[Date, Subject, Starred, Unread, Attachment] }
+            else { &[Date, Starred, Unread, Attachment] }; // independent of absent internal_date
         by.choose_sort(fields, Date, Unread);
         assert_eq!(ids(), [22,10,31]);
         check(StockLabel::SortUnreadFirst);
@@ -542,6 +566,56 @@ fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
         check(StockLabel::SortStarredLast);
         by.choose_sort(fields, Starred, Unread);
         check(StockLabel::SortUnreadLast); // switching fields remembers both directions
+        assert_eq!(ids(), [10,31,22]);
+        gtk_widget_grab_focus(by.button);
+        by.choose_sort(fields, Unread, Attachment);
+        let verify = |expected: &[(i64, bool)]| {
+            assert_eq!(w.app.borrow().messages.len(), expected.len());
+            for (i, &(id, attached)) in expected.iter().enumerate() {
+                let row = gtk_list_box_get_row_at_index(w.feed, i as i32);
+                assert_eq!(w.feed_row_id(row), Some(id));
+                assert_eq!(mounted_clips(row), usize::from(attached), "paperclip for {id}");
+            }
+            assert_eq!(w.app.borrow().message_id, Some(10));
+            assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+            assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
+            assert_eq!(gtk_window_get_focus(root), by.button);
+        };
+        // Counts 1 and 2 form ONE group; descending Date, not count,
+        // puts the newer single-attachment message first.
+        verify(&[(10,true),(22,true),(31,false)]);
+        check(StockLabel::SortAttachmentsFirst);
+        assert_eq!(std::fs::read(&path).unwrap(), before);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(3);
+        while w.app.borrow().reader_header_key().is_none() {
+            assert!(std::time::Instant::now() < deadline, "attachment sort lost the reader");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(std::time::Duration::from_millis(2)); }
+        }
+        let cursor = gtk_list_box_get_selected_row(w.feed);
+        let generation = w.app.borrow().reader_generation;
+        // Like Android Cursor.getInt(), the last physical INTEGER narrows to 1.
+        f.exec(c"UPDATE messages SET attachment_count=CASE id WHEN 10 THEN 0 WHEN 22 THEN 2 WHEN 31 THEN 4294967297 END;");
+        let changed_source = std::fs::read(&path).unwrap();
+        let refused = w.app.borrow().store.as_ref().unwrap().check_page_version().unwrap_err();
+        gtk_combo_box_set_active(direction, 1); // stale revision refuses reverse
+        assert_eq!(text(w.status), refused);
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), cursor);
+        assert_eq!(w.app.borrow().reader_generation, generation);
+        assert_eq!(w.app.borrow().inbox_sort().order(), crate::store::DateOrder::LatestFirst);
+        check(StockLabel::SortAttachmentsFirst);
+        verify(&[(10,true),(22,true),(31,false)]); // neither icon nor placement changes before reload
+        w.refresh_using(|app| app.reload_local_account(true)).unwrap();
+        verify(&[(31,true),(22,true),(10,false)]);
+        by.choose_sort(fields, Attachment, Attachment);
+        verify(&[(10,false),(31,true),(22,true)]);
+        check(StockLabel::SortAttachmentsLast);
+        let mut reopened = App::open(&path);
+        w.prefs.restore_account(&mut reopened);
+        assert_eq!(reopened.inbox_sort(), w.app.borrow().inbox_sort());
+        assert_eq!(reopened.messages.iter().map(|r| r.0).collect::<Vec<_>>(), [10,31,22]);
+        drop(reopened);
+        by.choose_sort(fields, Attachment, Unread);
+        check(StockLabel::SortUnreadLast);
         assert_eq!(ids(), [10,31,22]);
         gtk_toggle_button_set_active(w.settings, 0);
         let focused = gtk_list_box_get_selected_row(w.feed);
@@ -565,6 +639,6 @@ fn flag_sort_offers_only_physical_fields_and_rebinds_direction_in_place() {
         assert_eq!(restored.app.borrow().inbox_sort().field(), Unread);
         assert_eq!(gtk_combo_box_get_active(restored.inbox_settings.date_order), 0);
         gtk_widget_destroy(other);
-        assert_eq!(std::fs::read(&path).unwrap(), before);
+        assert_eq!(std::fs::read(&path).unwrap(), changed_source);
     }
 }

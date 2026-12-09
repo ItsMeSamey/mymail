@@ -60,15 +60,20 @@ pub(super) const UNREAD_LAST: u16 = 256;
 pub(super) const SORT_SUBJECT: u16 = 258;
 pub(super) const SUBJECT_ALPHA: u16 = 259;
 pub(super) const SUBJECT_REVERSE: u16 = 260;
+pub(super) const SORT_ATTACHMENT: u16 = 261;
+pub(super) const ATTACHED_FIRST: u16 = 262;
+pub(super) const UNATTACHED_FIRST: u16 = 263;
 
 fn field_command(field: SortField) -> u16 {
     match field { SortField::Date => SORT_DATE, SortField::Arrival => SORT_ARRIVAL,
-        SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD, SortField::Subject => SORT_SUBJECT }
+        SortField::Starred => SORT_STARRED, SortField::Unread => SORT_UNREAD, SortField::Subject => SORT_SUBJECT,
+        SortField::Attachment => SORT_ATTACHMENT }
 }
 fn direction_commands(field: SortField) -> [u16; 2] {
     match field { SortField::Date | SortField::Arrival => [ORDER_LATEST, ORDER_EARLIEST],
         SortField::Starred => [STAR_FIRST, STAR_LAST], SortField::Unread => [UNREAD_FIRST, UNREAD_LAST],
-        SortField::Subject => [SUBJECT_ALPHA, SUBJECT_REVERSE] }
+        SortField::Subject => [SUBJECT_ALPHA, SUBJECT_REVERSE],
+        SortField::Attachment => [ATTACHED_FIRST, UNATTACHED_FIRST] }
 }
 
 pub(super) fn grain_chrome(id: i32) -> bool {
@@ -1913,7 +1918,7 @@ impl View {
                     || (notify == 0 && self.can_click_compose(h)) => {
                     self.modal = Some(Modal::Compose(self.app.profile.clone(), None))
                 }
-                (id @ (ORDER_LATEST..=UNREAD_LAST | SORT_SUBJECT..=SUBJECT_REVERSE), 0, 0)
+                (id @ (ORDER_LATEST..=UNREAD_LAST | SORT_SUBJECT..=UNATTACHED_FIRST), 0, 0)
                     if self.order_available() && self.order_fields.is_some()
                     && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0
                     && GetMenuState(self.menu, u32::from(ORDER_MENU), 0) & DISABLED == 0

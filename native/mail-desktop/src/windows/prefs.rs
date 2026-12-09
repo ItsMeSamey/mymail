@@ -163,7 +163,7 @@ pub(super) fn inbox_sort(name: &str) -> Result<InboxSort, String> {
         .map_err(|e| format!("Unable to read the message order: {e}"))?;
     match value.map(u32::from_le_bytes) {
         None => Ok(InboxSort::default()),
-        Some(raw) => u8::try_from(raw).ok().and_then(InboxSort::decode)
+        Some(raw) => u16::try_from(raw).ok().and_then(InboxSort::decode)
             .ok_or_else(|| "Unrecognized message order preference.".to_owned()),
     }
 }

@@ -23,7 +23,7 @@ fn inbox_attachment_plan_uses_only_visible_stored_android_counts() {
         let page = store.message_page(3, PageRequest::Newest).unwrap();
         assert_eq!(page.rows.iter().map(|r| r.0).collect::<Vec<_>>(), (20..=28).rev().collect::<Vec<_>>());
         for row in &page.rows {
-            let attached = row.0 <= 21;
+            let attached = matches!(row.0,20|21|26|27);
             assert_eq!(row.2.has_attachments, attached);
             for selected in [false, true] {
                 let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", selected);

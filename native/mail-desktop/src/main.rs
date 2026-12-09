@@ -82,6 +82,11 @@ pub struct App {
     inbox_sort: store::InboxSort,
     arrival_sort_available: bool,
     subject_sort_available: bool,
+    attachment_sort_available: bool,
+    attachment_order_rejected: Option<i64>,
+    // Retained only for a previously selected order that the current folder
+    // cannot represent. A refused preference write never creates this intent.
+    deferred_attachment_sort: Option<store::InboxSort>,
     flag_sort_fields: u8,
     flag_page_generation: u64,
     flag_reader_identity: Option<store::FlagReaderIdentity>,
@@ -181,7 +186,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, flag_sort_fields: 0, flag_page_generation: 0, flag_reader_identity: None, refresh_source: None,
+            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, attachment_sort_available: false, attachment_order_rejected: None, deferred_attachment_sort: None, flag_sort_fields: 0, flag_page_generation: 0, flag_reader_identity: None, refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -242,9 +247,11 @@ impl App {
         if origin == Some(sync::RefreshSource::LocalAccount) {
             self.flag_sort_fields = store.flag_sort_fields()?;
             self.subject_sort_available = store.has_subject_key()?;
+            self.attachment_sort_available = store.has_attachment_key()?;
         }
         if let Some(old) = previous {
             self.inbox_sort = old.inbox_sort.for_source(self.sort_field_available(old.inbox_sort.field()));
+            if self.attachment_sort_available { self.deferred_attachment_sort=old.deferred_attachment_sort; }
             if let (Some(prior), Some(id), Some(folder)) = (&old.store, old.message_id, old.folder_id) {
                 if prior.has_flag_visits() || old.flag_reader_identity.is_some() {
                     // Missing identity columns withdraw the reader proof while
@@ -293,7 +300,7 @@ impl App {
         self.folder_id = Some(id);
         let same_folder = previous.filter(|old| old.folder_id == Some(id) && self.retains_folder(old, id));
         // A cursor from a removed Arrival column cannot seek in the Date ordering.
-        let request = same_folder.filter(|old| old.inbox_sort == self.inbox_sort && self.inbox_sort.field() != store::SortField::Subject
+        let request = same_folder.filter(|old| self.deferred_attachment_sort.is_none() && old.inbox_sort == self.inbox_sort && !matches!(self.inbox_sort.field(),store::SortField::Subject | store::SortField::Attachment)
             && old.message_id.map_or_else(|| old.store.as_ref().is_none_or(|s| !s.has_flag_visits()), |id| self.retains_message(old,id)))
             .map_or(store::PageRequest::Newest, |old| old.page);
         if !self.load_page(id, request) {
@@ -304,7 +311,7 @@ impl App {
             // On refresh re-anchor a deep page by a surviving published row.
             let anchor = same_folder.and_then(|old| old.message_id.filter(|&id| self.retains_message(old,id))
                 .or_else(|| (old.message_id.is_none() && old.inbox_sort == self.inbox_sort
-                    && self.inbox_sort.field()==store::SortField::Subject && !matches!(old.page,store::PageRequest::Newest))
+                    && matches!(self.inbox_sort.field(),store::SortField::Subject | store::SortField::Attachment) && !matches!(old.page,store::PageRequest::Newest))
                     .then(|| old.messages.first().map(|r| r.0)).flatten()));
             if let Some(open) = anchor.filter(|&open| !self.messages.iter().any(|row| row.0 == open)) {
                 if let Some((request, page)) = self.store.as_ref().unwrap().page_at_message(id, open, self.inbox_sort)? {
@@ -345,6 +352,8 @@ impl App {
             store::SortField::Date => true,
             store::SortField::Arrival => self.arrival_sort_available,
             store::SortField::Subject => self.subject_sort_available,
+            store::SortField::Attachment => self.attachment_sort_available
+                && self.attachment_order_rejected.is_none_or(|folder| Some(folder)!=self.folder_id),
             store::SortField::Unread => self.flag_sort_fields & 8 != 0,
             store::SortField::Starred => self.flag_sort_fields & 16 != 0,
         }
@@ -363,12 +372,26 @@ impl App {
     }
 
     pub(crate) fn set_inbox_sort(&mut self, sort: store::InboxSort) -> Result<(), String> {
-        self.set_inbox_sort_with(sort.for_source(self.sort_field_available(sort.field())), None, || Ok(()))
+        if sort.field()==store::SortField::Attachment && self.attachment_order_rejected.is_some()
+            && self.attachment_order_rejected==self.folder_id {
+            self.deferred_attachment_sort=Some(sort);
+            return Ok(());
+        }
+        let effective=sort.for_source(self.sort_field_available(sort.field()));
+        match self.set_inbox_sort_with(effective,None,|| Ok(())) {
+            Err(error) if error==store::INVALID_ATTACHMENT_ORDER => {
+                self.set_inbox_sort_with(sort.for_source(false),None,|| Ok(()))?;
+                self.deferred_attachment_sort=Some(sort);
+                self.set_notice(error);
+                Ok(())
+            }
+            result => result,
+        }
     }
 
     pub(crate) fn set_inbox_sort_with(&mut self, sort: store::InboxSort, highlight: Option<i64>,
         persist: impl FnOnce() -> Result<(), String>) -> Result<(), String> {
-        if self.inbox_sort == sort { return Ok(()); }
+        if self.inbox_sort == sort && self.deferred_attachment_sort.is_none() { return Ok(()); }
         if !self.sort_field_available(sort.field()) {
             return Err("This order is unavailable for this account.".into());
         }
@@ -379,12 +402,19 @@ impl App {
                 return Err("The mailbox changed. Refresh the message list.".into());
             }
             let anchor = self.message_id.or_else(|| highlight.filter(|id| self.messages.iter().any(|r| r.0 == *id)));
-            let page = self.folder_id.map(|folder| store.reordered_page(folder, anchor, sort)).transpose()?;
+            let page = match self.folder_id.map(|folder| store.reordered_page(folder, anchor, sort)).transpose() {
+                Err(error) if error==store::INVALID_ATTACHMENT_ORDER => {
+                    self.attachment_order_rejected = self.folder_id;
+                    return Err(error);
+                }
+                result => result?,
+            };
             store.check_source(file, &self.profile)?;
             page
         } else { return Err("Open an account before changing its date order.".into()); };
         persist()?;
         self.inbox_sort = sort;
+        self.deferred_attachment_sort=None;
         if let (Some(folder), Some((request, page))) = (self.folder_id, staged) {
             let selected = self.message_id.take();
             self.install_page(folder, request, page);
@@ -451,10 +481,19 @@ impl App {
         let Some(store) = self.store.as_ref() else { return false };
         let changing_folder = self.folder_id != Some(folder);
         let mut chosen = request;
-        let page = store.ordered_page(folder, request, self.inbox_sort).and_then(|page| {
+        let desired=self.deferred_attachment_sort.unwrap_or(self.inbox_sort);
+        let mut effective=desired;
+        let mut rejected=false;
+        let page = store.ordered_page(folder, request, effective).or_else(|error| {
+            if error!=store::INVALID_ATTACHMENT_ORDER { return Err(error); }
+            chosen=store::PageRequest::Newest;
+            effective=effective.for_source(false);
+            rejected=true;
+            store.ordered_page(folder,chosen,effective)
+        }).and_then(|page| {
             if !matches!(request, store::PageRequest::Newest) && page.rows.is_empty() {
                 chosen = store::PageRequest::Newest;
-                store.ordered_page(folder, chosen, self.inbox_sort)
+                store.ordered_page(folder, chosen, effective)
             } else { Ok(page) }
         }).and_then(|page| {
             if let Some(file) = self.source_file.as_deref() { store.check_source(file, &self.profile)?; }
@@ -463,7 +502,15 @@ impl App {
         self.reader_owns_status = false;
         match page {
             Ok(page) => {
+                self.inbox_sort=effective;
                 self.install_page(folder, chosen, page);
+                self.deferred_attachment_sort=rejected.then_some(desired);
+                if rejected {
+                    self.attachment_order_rejected=Some(folder);
+                    self.set_notice(store::INVALID_ATTACHMENT_ORDER.into());
+                } else if effective.field()==store::SortField::Attachment && self.attachment_order_rejected==Some(folder) {
+                    self.attachment_order_rejected=None;
+                }
                 true
             }
             Err(error) => {
