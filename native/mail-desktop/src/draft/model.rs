@@ -22,6 +22,7 @@ pub struct SaveTicket {
     session: u64,
     edit: u64,
     base: Option<DraftKey>,
+    request_read_receipt: bool,
 }
 
 // NativeComposer.Mode wire ordinals for the editor entries desktop actually offers.
@@ -38,6 +39,7 @@ pub struct DraftSession {
     session: u64,
     edit: u64,
     saved_edit: u64,
+    saved_request_read_receipt: bool,
     autosaved: bool,
 }
 
@@ -54,7 +56,7 @@ impl DraftSession {
     fn open(origin: EditorOrigin, key: Option<DraftKey>, fields: DraftFields) -> Self {
         let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
             !fields.cc.is_empty(), !fields.bcc.is_empty());
-        Self { origin, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+        Self { origin, saved_request_read_receipt: fields.request_read_receipt, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
     }
 
     pub(crate) fn title(&self) -> crate::catalog::StockLabel {
@@ -70,7 +72,9 @@ impl DraftSession {
     #[cfg(any(target_os = "linux", test))]
     pub(crate) fn reset_empty_unsaved(&mut self) {
         if self.key.is_none() && self.is_dirty() && self.fields.is_empty() {
+            let requested = self.fields.request_read_receipt;
             *self = Self::open(self.origin, None, DraftFields::default());
+            self.set_request_read_receipt(requested);
         }
     }
 
@@ -83,6 +87,15 @@ impl DraftSession {
     pub fn key(&self) -> Option<DraftKey> { self.key }
     pub fn fields(&self) -> &DraftFields { &self.fields }
     pub fn is_dirty(&self) -> bool { self.edit != self.saved_edit }
+
+    /// The receipt option is not a text edit. Toggling it alone must not
+    /// schedule an automatic save, but explicit Save must retain the choice.
+    pub fn set_request_read_receipt(&mut self, requested: bool) -> bool {
+        std::mem::replace(&mut self.fields.request_read_receipt, requested) != requested
+    }
+    pub(super) fn receipt_changed(&self) -> bool {
+        self.fields.request_read_receipt != self.saved_request_read_receipt
+    }
 
     /// Disposition of the persisted revision, independent of subsequent editor changes.
     pub(crate) fn was_autosaved(&self) -> bool { self.autosaved }
@@ -126,7 +139,7 @@ impl DraftSession {
     /// Capture beside the field snapshot, before dispatching a write. The store is
     /// a single writer; do not dispatch a second insert before the first returns.
     pub fn save_ticket(&self) -> SaveTicket {
-        SaveTicket { session: self.session, edit: self.edit, base: self.key }
+        SaveTicket { session: self.session, edit: self.edit, base: self.key, request_read_receipt: self.fields.request_read_receipt }
     }
 
     /// Accept only the next revision of the same draft. A successful older write
@@ -140,6 +153,7 @@ impl DraftSession {
         if next {
             self.key = Some(key);
             self.saved_edit = ticket.edit;
+            self.saved_request_read_receipt = ticket.request_read_receipt;
         }
         next
     }
@@ -235,6 +249,25 @@ mod tests {
         assert!(!resumed.is_dirty());
         resumed.set(Field::ReplyTo, String::new());
         assert!(resumed.is_dirty() && resumed.fields().is_empty());
+    }
+
+    #[test]
+    fn a_detached_save_acknowledges_its_receipt_snapshot_not_the_live_choice() {
+        let mut session = DraftSession::new();
+        session.set(Field::Body, "Unsent".into());
+        assert!(session.set_request_read_receipt(true));
+        assert!(!session.set_request_read_receipt(true));
+        let ticket = session.save_ticket();
+        session.set_request_read_receipt(false);
+        assert!(session.acknowledge_saved(ticket, key(9, 1)));
+        assert!(!session.is_dirty());
+        assert!(!session.fields().request_read_receipt);
+        assert!(session.receipt_changed());
+        let current = session.save_ticket();
+        assert!(!session.acknowledge_saved(current, key(9, 3)));
+        assert!(session.receipt_changed());
+        assert!(session.acknowledge_saved(current, key(9, 2)));
+        assert!(!session.receipt_changed());
     }
 
     #[test]

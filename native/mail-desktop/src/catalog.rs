@@ -26,7 +26,7 @@ pub(crate) enum StockLabel {
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
-    Forward, ForwardTitle, SourceUnavailable,
+    Forward, ForwardTitle, SourceUnavailable, ReadReceipt,
 }
 
 impl StockLabel {
@@ -217,6 +217,14 @@ mod tests {
             "En en-tête (comme Outlook)", "-------- Courriel initial --------", "De :", "Envoyé :", "À :", "Cc :", "Objet :"]);
         assert_eq!(QuoteHeader.label(&["ca"]), "Capçalera (com a l'Outlook)");
         assert_eq!(QuoteFrom.label(&["pt", "ar"]), "مِن :");
+    }
+
+    #[test]
+    fn read_receipt_is_the_localized_message_action_not_the_removed_account_setting() {
+        use super::StockLabel::ReadReceipt;
+        assert_eq!(ReadReceipt.label(&["pt", "fr"]), "Accusé de lecture");
+        assert_eq!(ReadReceipt.label(&["en", "fr"]), "Read receipt");
+        assert_eq!(ReadReceipt.label(&["ar"]), "اشعار قراءة");
     }
 
     #[test]

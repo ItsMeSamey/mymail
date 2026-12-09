@@ -253,12 +253,15 @@ const _: () = assert!(
 unsafe extern "system" {
     fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
     fn SetMenuItemInfoW(menu: isize, item: u32, by_position: i32, info: *const MenuItem) -> i32;
-    fn DrawMenuBar(window: Hwnd) -> i32;
+    pub(super) fn DrawMenuBar(window: Hwnd) -> i32;
 }
 unsafe fn menu_text(menu: isize, item: u32, position: i32, text: &str) -> bool {
+    menu_text_kind(menu, item, position, text, None)
+}
+pub(super) unsafe fn menu_text_kind(menu: isize, item: u32, position: i32, text: &str, kind: Option<u32>) -> bool {
     let mut text = wide(text);
-    let spec = MenuItem { size: std::mem::size_of::<MenuItem>() as u32, mask: 0x40,
-        text: text.as_mut_ptr(), ..Default::default() };
+    let spec = MenuItem { size: std::mem::size_of::<MenuItem>() as u32, mask: if kind.is_some() { 0x140 } else { 0x40 },
+        kind: kind.unwrap_or(0), text: text.as_mut_ptr(), ..Default::default() }; // MIIM_STRING [+ MIIM_FTYPE]
     SetMenuItemInfoW(menu, item, position, &spec) != 0
 }
 unsafe fn relabel_menus(window: Hwnd, mail: isize, menu: isize, quote: isize, labels: &Catalogs) {

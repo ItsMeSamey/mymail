@@ -27,6 +27,7 @@ const WS_DISABLED: u32 = 0x0800_0000;
 const REPLY_TO: i32 = 205;
 const REPLY_LABEL: i32 = 218;
 const REPLY_MORE: usize = 219;
+const RECEIPT: u32 = 220;
 const FIELDS: [Field; 6] = [Field::To, Field::Cc, Field::Bcc, Field::Subject, Field::Body, Field::ReplyTo];
 
 #[link(name = "user32")]
@@ -41,6 +42,7 @@ unsafe extern "system" {
     fn EndDialog(dialog: Hwnd, result: isize) -> i32;
     fn GetDlgItem(dialog: Hwnd, id: i32) -> Hwnd;
     fn EnableWindow(window: Hwnd, enabled: i32) -> i32;
+    fn GetSubMenu(menu: isize, position: i32) -> isize;
     fn MapDialogRect(dialog: Hwnd, rect: *mut Rect) -> i32;
 }
 
@@ -50,6 +52,7 @@ struct Labels {
     draft: [&'static str; L::ALL.len()],
     editor_title: &'static str,
     reply_to: &'static str,
+    receipt: &'static str,
     expand: &'static str,
     rtl: bool,
 }
@@ -63,7 +66,7 @@ impl Labels {
 
     fn resolve(title: StockLabel, ids: &[&str]) -> Self {
         Self { draft: L::ALL.map(|key| key.label(ids)), editor_title: title.label(ids),
-            reply_to: StockLabel::ComposerReplyTo.label(ids), expand: StockLabel::ExpandReplyTo.label(ids),
+            receipt: StockLabel::ReadReceipt.label(ids), reply_to: StockLabel::ComposerReplyTo.label(ids), expand: StockLabel::ExpandReplyTo.label(ids),
             rtl: super::prefs::rtl() }
     }
 
@@ -241,6 +244,7 @@ struct Edit<'a> {
     labels: Cell<Labels>,
     status: Cell<Option<L>>,
     store: &'a Drafts,
+    receipt_menu: Cell<isize>,
     session: RefCell<DraftSession>,
     colors: Cell<Theme>,
     changed: Cell<u8>,
@@ -248,6 +252,39 @@ struct Edit<'a> {
 }
 
 impl Edit<'_> {
+    unsafe fn withdraw_receipt(&self, w: Hwnd, menu: isize) {
+        self.receipt_menu.set(0); // Queued/synthetic commands lose authority before native calls.
+        let bar = GetMenu(w);
+        if menu != 0 && GetSubMenu(bar, 0) == menu {
+            // This resource contains only the receipt popup. DeleteMenu retires its
+            // submenu; the dialog manager still owns the bar. Don't close the editor.
+            if DeleteMenu(bar, 0, 0x400) == 0 { // MF_BYPOSITION
+                if DeleteMenu(menu, RECEIPT, 0) == 0 { EnableMenuItem(menu, RECEIPT, 3); }
+                EnableMenuItem(bar, 0, 0x403);
+            }
+            super::view::DrawMenuBar(w);
+        }
+    }
+
+    unsafe fn bind_receipt(&self, w: Hwnd, labels: Labels) {
+        self.receipt_menu.set(0);
+        let bar = GetMenu(w);
+        let menu = GetSubMenu(bar, 0);
+        if menu == 0 { return; }
+        let mirror = labels.rtl != (GetWindowLongPtrW(w, -20) as u32 & 0x0040_0000 != 0);
+        let order = if mirror { 0x2000 } else { 0 }; // MFT_RIGHTORDER
+        let checked = self.session.borrow().fields().request_read_receipt;
+        if super::view::menu_text_kind(bar, 0, 1, &mnemonic(labels.get(L::Message), 'g'),
+                Some(if mirror { order | 0x4000 } else { 0 })) // MFT_RIGHTJUSTIFY
+            && super::view::menu_text_kind(menu, RECEIPT, 0, &mnemonic(labels.receipt, 'r'), Some(order))
+            && CheckMenuItem(menu, RECEIPT, if checked { 8 } else { 0 }) != u32::MAX {
+            self.receipt_menu.set(menu);
+            super::view::DrawMenuBar(w);
+        } else {
+            self.withdraw_receipt(w, menu);
+        }
+    }
+
     unsafe fn set_status(&self, w: Hwnd, status: Option<L>) {
         self.status.set(status);
         caption(w, STATUS, status.map_or("", |key| self.labels.get().get(key)));
@@ -256,6 +293,7 @@ impl Edit<'_> {
     unsafe fn relabel(&self, w: Hwnd, labels: Labels) {
         let prior = self.labels.replace(labels);
         labels.controls(w, labels.editor_title, EDITOR);
+        self.bind_receipt(w, labels);
         reply_captions(w, labels, reply_shown(w));
         self.set_status(w, self.status.get());
         if label_width(&prior) != label_width(&labels) || prior.rtl != labels.rtl { recipients(w, self, false); }
@@ -271,6 +309,7 @@ fn editor(owner: Hwnd, store: &Drafts, session: DraftSession, labels: Labels) ->
         labels: Cell::new(labels),
         status: Cell::new(None),
         store,
+        receipt_menu: Cell::new(0),
         session: RefCell::new(session),
         colors: Cell::new(Theme::read()),
         changed: Cell::new(0),
@@ -515,6 +554,7 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
     if msg == INIT {
         let labels = e.labels.get();
         labels.controls(w, labels.editor_title, EDITOR);
+        e.bind_receipt(w, labels);
         let s = e.session.borrow();
         for (i, field) in FIELDS.into_iter().enumerate() {
             let id = TO + i as i32;
@@ -572,6 +612,26 @@ unsafe extern "system" fn edit_proc(w: Hwnd, msg: u32, wp: usize, lp: isize) -> 
             e.changed.set(e.changed.get() | (1 << (id - 200)));
             if first {
                 e.set_status(w, Some(L::UnsavedChanges));
+            }
+            1
+        }
+        WM_COMMAND if id == RECEIPT as usize && lp == 0 && notification == 0
+            && GetWindowLongPtrW(w, -16) as u32 & WS_DISABLED == 0 => {
+            // Menu activation has no child HWND; require the current enabled item.
+            // Keep this as an unsent option, not a content edit or save request.
+            let menu = e.receipt_menu.get();
+            if menu != 0 && menu == GetSubMenu(GetMenu(w), 0) {
+                let requested = e.session.borrow().fields().request_read_receipt;
+                let flags = GetMenuState(menu, RECEIPT, 0);
+                if flags == u32::MAX || (flags & 8 != 0) != requested {
+                    e.withdraw_receipt(w, menu);
+                } else if flags & 3 == 0 {
+                    if CheckMenuItem(menu, RECEIPT, if requested { 0 } else { 8 }) != u32::MAX {
+                        e.session.borrow_mut().set_request_read_receipt(!requested);
+                    } else {
+                        e.withdraw_receipt(w, menu);
+                    }
+                }
             }
             1
         }
@@ -758,6 +818,28 @@ mod tests {
         edit_proc(w, msg, wp, lp)
     }
 
+    // Remove the actual optional command before INIT. The original editor
+    // must still mount all fields and save them without trusting a stale action.
+    unsafe extern "system" fn missing_receipt_save(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+        if msg == INIT { DeleteMenu(GetSubMenu(GetMenu(w), 0), RECEIPT, 0); }
+        let result = edit_proc(w, msg, wp, lp);
+        if msg == INIT {
+            caption(w, TO + 3, "Still editable");
+            PostMessageW(w, WM_COMMAND, RECEIPT as usize, 0);
+            PostMessageW(GetDlgItem(w, OK as i32), 0xf5, 0, 0);
+        }
+        result
+    }
+
+    unsafe extern "system" fn uncheck_and_save(w: Hwnd, msg: u32, wp: usize, lp: isize) -> isize {
+        let result = edit_proc(w, msg, wp, lp);
+        if msg == INIT {
+            PostMessageW(w, WM_COMMAND, RECEIPT as usize, 0);
+            PostMessageW(GetDlgItem(w, OK as i32), 0xf5, 0, 0); // BM_CLICK: actual Save and close
+        }
+        result
+    }
+
     #[test]
     fn native_recipient_edits_retain_partial_text_when_leaving_and_reopening() {
         use crate::tests::Fixture;
@@ -765,6 +847,8 @@ mod tests {
         #[link(name = "user32")]
         unsafe extern "system" {
             fn CreateDialogParamW(instance: isize, template: *const u16, owner: Hwnd, proc: WndProc, param: isize) -> Hwnd;
+            fn GetMenuStringW(menu: isize, id: u32, buf: *mut u16, capacity: i32, flags: u32) -> i32;
+            fn GetMenuItemRect(w: Hwnd, menu: isize, position: u32, bounds: *mut Rect) -> i32;
         }
         const CHILD: &str = "SMALLTHINGS_TEST_WINDOWS_DRAFT_RECIPIENTS";
         let fixture = Fixture::new();
@@ -782,10 +866,23 @@ mod tests {
         draft.set(Field::Cc, "pending@".into());
         store.persist(&mut draft, SaveKind::Explicit).unwrap();
         let id = draft.key().unwrap().id;
-        let edit = Edit { store: &store, labels: Cell::new(labels), status: Cell::new(None), session: RefCell::new(store.resume(id).unwrap()),
+        let edit = Edit { store: &store, labels: Cell::new(labels), status: Cell::new(None), receipt_menu: Cell::new(0), session: RefCell::new(DraftSession::new()),
             colors: Cell::new(Theme::read()), changed: Cell::new(0), busy: Cell::new(true) };
         unsafe {
-            let w = CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
+            let mount = || CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
+            let receipt = |dialog| GetMenuState(GetSubMenu(GetMenu(dialog), 0), RECEIPT, 0) & 0xb;
+            let empty = mount();
+            assert_ne!(empty, 0);
+            assert_eq!(receipt(empty), 0);
+            SendMessageW(empty, WM_COMMAND, RECEIPT as usize, 0);
+            assert_eq!(receipt(empty), 8);
+            SendMessageW(empty, 6, 0, 0); // WA_INACTIVE
+            assert!(!edit.session.borrow().is_dirty() && edit.session.borrow().key().is_none());
+            DestroyWindow(empty);
+            assert_eq!(store.list().unwrap().len(), 1); // only the seeded draft
+            edit.session.replace(store.resume(id).unwrap());
+            edit.busy.set(true);
+            let w = mount();
             assert_ne!(w, 0);
             ShowWindow(w, SW_SHOW);
             let item = |id| GetDlgItem(w, id);
@@ -794,6 +891,19 @@ mod tests {
             assert!(shown(201) && !shown(202) && shown(MORE as i32));
             assert!(!readonly(201) && readonly(202));
             assert_eq!(read_text(w, 201).unwrap(), "pending@");
+            let menu = GetSubMenu(GetMenu(w), 0);
+            assert_ne!(menu, 0);
+            assert_eq!(receipt(w), 0); // actual unchecked, enabled menu item
+            let key = edit.session.borrow().key().unwrap();
+            SendMessageW(w, WM_COMMAND, RECEIPT as usize, item(TO)); // not a menu invocation
+            assert_eq!(receipt(w), 0);
+            SendMessageW(w, WM_COMMAND, RECEIPT as usize, 0);
+            assert_eq!(receipt(w), 8);
+            assert!(edit.session.borrow().fields().request_read_receipt);
+            assert!(!edit.session.borrow().is_dirty());
+            SendMessageW(w, 6, 0, 0); // WA_INACTIVE: option alone doesn't autosave or advance the revision
+            assert_eq!(store.resume(id).unwrap().key(), Some(key));
+            assert!(!store.resume(id).unwrap().fields().request_read_receipt);
             let input = item(201);
             SetFocus(input);
             assert!(caption(w, 201, "still@unfinished"));
@@ -803,6 +913,11 @@ mod tests {
                 let ids = [id];
                 edit.relabel(w, Labels::resolve(title, &ids));
                 assert_eq!(native_text(w).unwrap(), title.label(&ids));
+                assert_eq!(GetSubMenu(GetMenu(w), 0), menu);
+                assert_eq!(receipt(w), 8);
+                let mut text = [0; 256];
+                let len = GetMenuStringW(menu, RECEIPT, text.as_mut_ptr(), text.len() as i32, 0);
+                assert_eq!(String::from_utf16(&text[..len as usize]).unwrap(), mnemonic(StockLabel::ReadReceipt.label(&ids), 'r'));
                 assert_eq!(read_text(w, 213).unwrap(), mnemonic(L::Subject.label(&ids), 's'));
                 assert_eq!(read_text(w, 217).unwrap(), mnemonic(L::To.label(&ids), 't'));
                 assert_eq!(read_text(w, OK as i32).unwrap(), mnemonic(L::SaveAndClose.label(&ids), 'a'));
@@ -878,6 +993,11 @@ mod tests {
                 current.rtl = rtl;
                 edit.relabel(w, current);
                 assert_ne!(SetWindowPos(w, 0, 0, 0, dx, full.bottom-full.top, 0x16), 0); // no move/Z/focus
+                let mut heading = Rect::default();
+                assert_ne!(GetMenuItemRect(w, GetMenu(w), 0, &mut heading), 0);
+                let frame = bounds(w);
+                assert_eq!(heading.left + heading.right > frame.left + frame.right, rtl);
+                assert_eq!(receipt(w), 8);
                 let (label, input, arrow) = (bounds(item(REPLY_LABEL)), bounds(reply), bounds(toggle));
                 assert!(input.right > input.left && input.bottom <= bounds(item(TO)).top);
                 assert!(if rtl { arrow.right <= input.left && input.right <= label.left }
@@ -948,13 +1068,39 @@ mod tests {
 
             edit.session.replace(store.resume(id).unwrap());
             edit.busy.set(true);
-            let reopened = CreateDialogParamW(GetModuleHandleW(ptr::null()), 4101usize as _, 0, edit_proc, ptr::from_ref(&edit) as isize);
+            let reopened = mount();
             assert_ne!(reopened, 0);
+            assert_eq!(receipt(reopened), 8); // the normal text checkpoint saved the checked option
+            assert!(edit.session.borrow().fields().request_read_receipt);
+            assert_ne!(DeleteMenu(GetSubMenu(GetMenu(reopened), 0), RECEIPT, 0), 0);
+            SendMessageW(reopened, WM_SETTINGCHANGE, 0, 0); // failed relabel withdraws just the option
+            assert_eq!(edit.receipt_menu.get(), 0);
+            assert_eq!(GetSubMenu(GetMenu(reopened), 0), 0);
+            SendMessageW(reopened, WM_COMMAND, RECEIPT as usize, 0);
+            assert!(edit.session.borrow().fields().request_read_receipt);
             assert!(reply_shown(reopened));
             assert_eq!(read_text(reopened, REPLY_TO).unwrap(), "  Desk <partial@  ");
             assert_eq!(read_text(reopened, 202).unwrap(), "unfinished <bcc@");
             assert_eq!(read_text(reopened, TO).unwrap(), "");
             DestroyWindow(reopened);
+            let saved = store.resume(id).unwrap();
+            assert!(saved.fields().request_read_receipt); // the failed publication did not rewrite the stored option
+            edit.session.replace(saved);
+            edit.busy.set(true);
+            assert_eq!(modal(0, 4101, uncheck_and_save, &edit), Some(1));
+            assert!(!store.resume(id).unwrap().fields().request_read_receipt);
+
+            let mut unavailable = DraftSession::new();
+            unavailable.set(Field::Body, "Keep this original body".into());
+            unavailable.set_request_read_receipt(true);
+            edit.session.replace(unavailable);
+            edit.busy.set(true);
+            assert_eq!(modal(0, 4101, missing_receipt_save, &edit), Some(1));
+            assert_eq!(edit.receipt_menu.get(), 0);
+            let saved = store.resume(edit.session.borrow().key().unwrap().id).unwrap();
+            assert_eq!(saved.fields().subject, "Still editable");
+            assert_eq!(saved.fields().body, "Keep this original body");
+            assert!(saved.fields().request_read_receipt);
 
             let mut refused = DraftSession::new();
             for value in ["prefix 📬 suffix", "prEfix", "prefix\0hidden"] {

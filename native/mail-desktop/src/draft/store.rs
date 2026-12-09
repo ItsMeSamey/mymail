@@ -34,8 +34,10 @@ const REPLY_TO: &CStr = c"CREATE TABLE user_reply_to(
     draft_id INTEGER PRIMARY KEY, value TEXT NOT NULL CHECK(typeof(value)='text' AND length(CAST(value AS BLOB))>0)
 )";
 
+const READ_RECEIPTS: &CStr = c"CREATE TABLE user_read_receipts(draft_id INTEGER PRIMARY KEY)";
+
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-enum Schema { Plain, Threaded, WithReferences, WithReplyTo }
+enum Schema { Plain, Threaded, WithReferences, WithReplyTo, WithReadReceipts }
 
 pub(crate) struct DraftRecord {
     pub key: DraftKey,
@@ -67,6 +69,7 @@ fn verified(db: &Db) -> Result<Schema> {
         2 => Schema::Threaded,
         3 => Schema::WithReferences,
         4 => Schema::WithReplyTo,
+        5 => Schema::WithReadReceipts,
         _ => return Err(UNKNOWN.into()),
     };
     // No unexpected triggers or views may participate in a draft operation.
@@ -74,7 +77,8 @@ fn verified(db: &Db) -> Result<Schema> {
     for sql in [TABLE, ORDER].into_iter()
         .chain((schema >= Schema::WithReferences).then_some(ANCESTORS))
         .chain((schema != Schema::Plain).then_some(THREADS))
-        .chain((schema == Schema::WithReplyTo).then_some(REPLY_TO)) {
+        .chain((schema == Schema::WithReadReceipts).then_some(READ_RECEIPTS))
+        .chain((schema >= Schema::WithReplyTo).then_some(REPLY_TO)) {
         if !q.row()? || !q.key_order(0, sql.to_bytes())?.is_eq() {
             return Err(UNKNOWN.into());
         }
@@ -115,6 +119,17 @@ fn remove_ancestors(db: &Db, id: DraftId) -> Result<()> {
 fn remove_thread(db: &Db, schema: Schema, id: DraftId) -> Result<()> {
     if schema >= Schema::WithReferences { remove_ancestors(db, id)?; }
     let q = db.prepare(c"DELETE FROM thread_targets WHERE draft_id=?")?;
+    q.bind_int(1,id.0)?;
+    q.row()?;
+    Ok(())
+}
+
+fn set_read_receipt(db: &Db, id: DraftId, requested: bool) -> Result<()> {
+    let q = db.prepare(if requested {
+        c"INSERT INTO user_read_receipts(draft_id) VALUES(?) ON CONFLICT(draft_id) DO NOTHING"
+    } else {
+        c"DELETE FROM user_read_receipts WHERE draft_id=?"
+    })?;
     q.bind_int(1,id.0)?;
     q.row()?;
     Ok(())
@@ -243,20 +258,29 @@ impl DraftStore {
             };
             drop(q);
             let mut schema = schema;
+            let receipt = fields.request_read_receipt;
+            if schema < Schema::WithReplyTo && (receipt || !fields.reply_to.is_empty()) {
+                if schema == Schema::Plain { db.exec(THREADS)?; }
+                if schema < Schema::WithReferences { db.exec(ANCESTORS)?; }
+                db.exec(REPLY_TO)?;
+                db.exec(c"PRAGMA user_version=4")?;
+                schema = Schema::WithReplyTo;
+            }
+            if receipt && schema < Schema::WithReadReceipts {
+                db.exec(READ_RECEIPTS)?;
+                db.exec(c"PRAGMA user_version=5")?;
+                schema = Schema::WithReadReceipts;
+            }
+            if schema == Schema::WithReadReceipts && (receipt || prior.is_some()) {
+                set_read_receipt(db, key.id, receipt)?;
+            }
             if !fields.reply_to.is_empty() {
-                if schema < Schema::WithReplyTo {
-                    if schema == Schema::Plain { db.exec(THREADS)?; }
-                    if schema < Schema::WithReferences { db.exec(ANCESTORS)?; }
-                    db.exec(REPLY_TO)?;
-                    db.exec(c"PRAGMA user_version=4")?;
-                    schema = Schema::WithReplyTo;
-                }
                 let set = db.prepare(c"INSERT INTO user_reply_to(draft_id,value) VALUES(?1,?2)
                     ON CONFLICT(draft_id) DO UPDATE SET value=excluded.value WHERE value<>excluded.value")?;
                 set.bind_int(1,key.id.0)?;
                 set.bind_text(2,&fields.reply_to)?;
                 set.row()?;
-            } else if prior.is_some() && schema == Schema::WithReplyTo {
+            } else if prior.is_some() && schema >= Schema::WithReplyTo {
                 remove_reply_to(db,key.id)?;
             }
             if let Some(target) = &fields.in_reply_to {
@@ -310,13 +334,18 @@ impl DraftStore {
                         .ok_or("Unreadable reply target in this draft.")?)
                 } else { None }
             } else { None };
-            let reply_to = if schema == Schema::WithReplyTo {
+            let reply_to = if schema >= Schema::WithReplyTo {
                 let address = db.prepare(c"SELECT value FROM user_reply_to WHERE draft_id=?")?;
                 address.bind_int(1,id.0)?;
                 if address.row()? { string(&address,0)? } else { String::new() }
             } else { String::new() };
+            let request_read_receipt = if schema == Schema::WithReadReceipts {
+                let receipt = db.prepare(c"SELECT 1 FROM user_read_receipts WHERE draft_id=?")?;
+                receipt.bind_int(1,id.0)?;
+                receipt.row()?
+            } else { false };
             Ok(DraftRecord { key:DraftKey { id, revision:Revision(q.integer(0)) }, autosaved:q.integer(6)!=0, fields:DraftFields {
-                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,in_reply_to,reply_to,
+                to:string(&q,1)?,cc:string(&q,2)?,bcc:string(&q,3)?,subject:string(&q,4)?,body:string(&q,5)?,in_reply_to,reply_to,request_read_receipt,
             } })
         })
     }
@@ -346,7 +375,8 @@ impl DraftStore {
             q.row()?;
             changed_one(db)?;
             if schema != Schema::Plain { remove_thread(db,schema,key.id)?; }
-            if schema == Schema::WithReplyTo { remove_reply_to(db,key.id)?; }
+            if schema >= Schema::WithReplyTo { remove_reply_to(db,key.id)?; }
+            if schema == Schema::WithReadReceipts { set_read_receipt(db,key.id,false)?; }
             Ok(())
         })
     }
@@ -430,6 +460,83 @@ mod tests {
             store.discard(b"one",copy,true).unwrap();
             assert_eq!(scalar(&store.0,c"SELECT count(*) FROM user_reply_to").unwrap(),0);
         }
+    }
+
+    #[test]
+    fn checked_receipt_upgrades_each_old_format_only_after_a_valid_content_save() {
+        for version in 1..=4 {
+            let fixture = Fixture::new();
+            let path = fixture.path();
+            let store = DraftStore::open(&path).unwrap();
+            let mut original = match version {
+                1 => DraftFields::default(),
+                2 => mail_backend::draft::mailto::parse("mailto:?in-reply-to=%3Cp%40id%3E").unwrap(),
+                _ => direct("<root@id>"),
+            };
+            original.subject = "Receipt ☃".into();
+            if version == 4 { original.reply_to = "unfinished@".into(); }
+            let key = store.save(b"one",None,&original,false).unwrap();
+            let foreign = store.save(b"two",None,&original,false).unwrap();
+            let newer = store.save(b"one",Some(key),&original,false).unwrap();
+            let mut checked = original.clone();
+            checked.request_read_receipt = true;
+            assert!(store.save(b"one",Some(key),&checked,true).is_err());
+            assert!(store.save(b"two",Some(newer),&checked,true).is_err());
+            assert_eq!(store.load(b"one",newer.id).unwrap().fields,original);
+            assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),version);
+            let saved = store.save(b"one",Some(newer),&checked,true).unwrap();
+            let copy = store.save(b"one",None,&checked,false).unwrap();
+            drop(store);
+            let store = DraftStore::open(&path).unwrap();
+            assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),5);
+            assert_eq!(store.load(b"one",saved.id).unwrap().fields,checked);
+            assert_eq!(store.load(b"two",foreign.id).unwrap().fields,original);
+            assert!(store.save(b"one",Some(newer),&original,false).is_err());
+            assert!(store.discard(b"two",copy,true).is_err());
+            store.save(b"one",Some(saved),&original,false).unwrap();
+            assert_eq!(store.load(b"one",saved.id).unwrap().fields,original);
+            assert_eq!(store.load(b"one",copy.id).unwrap().fields,checked);
+            store.discard(b"one",copy,true).unwrap();
+            assert_eq!(scalar(&store.0,c"SELECT count(*) FROM user_read_receipts").unwrap(),0);
+        }
+    }
+
+    #[test]
+    fn receipt_survives_clearing_all_content_of_an_existing_draft_and_copying_it() {
+        let fixture = Fixture::new();
+        let path = fixture.path();
+        let store = DraftStore::open(&path).unwrap();
+        let empty = DraftFields { request_read_receipt:true, ..Default::default() };
+        let fields = DraftFields { body:"old text".into(), ..Default::default() };
+        let key = store.save(b"one",None,&fields,false).unwrap();
+        let cleared = store.save(b"one",Some(key),&empty,true).unwrap();
+        drop(store);
+        let store = DraftStore::open(&path).unwrap();
+        let restored = store.load(b"one",cleared.id).unwrap();
+        assert_eq!(restored.key,cleared);
+        assert_eq!(restored.fields,empty);
+        assert!(restored.autosaved);
+        let copy = store.save(b"one",None,&restored.fields,false).unwrap();
+        assert_eq!(store.load(b"one",copy.id).unwrap().fields,empty);
+    }
+
+    #[test]
+    fn failed_receipt_upgrade_restores_v4_draft_and_revision() {
+        let fixture = Fixture::new();
+        let store = DraftStore::open(&fixture.path()).unwrap();
+        let mut original = direct("<first@id>");
+        original.reply_to = "reply@".into();
+        let key = store.save(b"one",None,&original,false).unwrap();
+        let pages = scalar(&store.0,c"PRAGMA page_count").unwrap();
+        let limit = std::ffi::CString::new(format!("PRAGMA max_page_count={pages}")).unwrap();
+        assert_eq!(scalar(&store.0,&limit).unwrap(),pages);
+        let mut changed = original.clone();
+        changed.request_read_receipt = true;
+        assert!(store.save(b"one",Some(key),&changed,true).is_err());
+        assert_eq!(scalar(&store.0,c"PRAGMA user_version").unwrap(),4);
+        let restored = store.load(b"one",key.id).unwrap();
+        assert_eq!(restored.key,key);
+        assert_eq!(restored.fields,original);
     }
 
     #[test]

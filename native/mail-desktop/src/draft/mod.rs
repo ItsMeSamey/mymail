@@ -104,7 +104,7 @@ impl Drafts {
     pub(crate) fn persist(&self, session: &mut DraftSession, kind: SaveKind) -> Result<(), String> {
         let fields = session.fields();
         if (session.key().is_none() && fields.is_empty()) || (!session.is_dirty() &&
-            (kind == SaveKind::Automatic || (session.key().is_some() && !session.was_autosaved()))) {
+            (kind == SaveKind::Automatic || (session.key().is_some() && !session.was_autosaved() && !session.receipt_changed()))) {
             return Ok(());
         }
         let key = self.store.save(&self.profile, session.key(), fields, kind == SaveKind::Automatic)?;
@@ -210,6 +210,47 @@ mod tests {
         assert_eq!(reopened.fields().subject, "my changes");
         assert!(matches!(reopened.title(), ComposeTitle));
         assert_eq!(drafts.list().unwrap().len(),2);
+    }
+
+    #[test]
+    fn receipt_survives_reopen_without_creating_an_empty_draft_or_triggering_autosave() {
+        let f = Fixture::new();
+        let profile = f.path();
+        let data = profile.with_file_name("app-data");
+        let open = || Drafts::in_app_data(&data, &profile).unwrap();
+        let store = open();
+        let mut edit = DraftSession::new();
+        assert!(edit.set_request_read_receipt(true));
+        edit.set(Field::Subject, "temporary".into());
+        edit.set(Field::Subject, String::new());
+        edit.reset_empty_unsaved();
+        assert!(edit.fields().request_read_receipt && edit.fields().is_empty() && !edit.is_dirty());
+        for kind in [SaveKind::Automatic, SaveKind::Explicit] {
+            store.persist(&mut edit, kind).unwrap();
+            assert!(edit.key().is_none());
+        }
+        assert!(store.list().unwrap().is_empty());
+        edit.set(Field::Body, "Local unsent draft".into());
+        store.persist(&mut edit, SaveKind::Explicit).unwrap();
+        let key = edit.key().unwrap();
+        drop(store);
+
+        let store = open();
+        let mut reopened = store.resume(key.id).unwrap();
+        assert!(reopened.fields().request_read_receipt);
+        reopened.set_request_read_receipt(false);
+        assert!(!reopened.is_dirty());
+        store.persist(&mut reopened, SaveKind::Automatic).unwrap();
+        assert_eq!(reopened.key(), Some(key));
+        assert!(store.resume(key.id).unwrap().fields().request_read_receipt);
+        store.persist(&mut reopened, SaveKind::Explicit).unwrap();
+        let next = reopened.key().unwrap();
+        assert_eq!(next.id, key.id);
+        assert_eq!(next.revision.0, key.revision.0 + 1);
+        assert!(!store.resume(key.id).unwrap().fields().request_read_receipt);
+        store.persist(&mut reopened, SaveKind::Explicit).unwrap();
+        assert_eq!(reopened.key(), Some(next));
+        assert!(!profile.exists());
     }
 
     #[test]

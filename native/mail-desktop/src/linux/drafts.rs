@@ -354,6 +354,9 @@ struct Editor {
     inputs: [Widget; FIELDS.len()],
     reply_to_disclosure: Widget,
     more_recipients: Widget,
+    receipt: Widget,
+    receipt_checked: Cell<bool>, // last accepted value while the worker owns the session
+    receipt_focus: Cell<bool>,
     buffer: Widget,
     list: Widget,
     browse: Widget,
@@ -498,6 +501,12 @@ impl Editor {
                 gtk_box_pack_start(form, row, 0, 1, 0);
             }
         }
+        let receipt_name = cstring(crate::catalog::StockLabel::ReadReceipt.label(catalogs()));
+        let receipt = gtk_check_button_new_with_label(receipt_name.as_ptr());
+        let caption = gtk_bin_get_child(receipt);
+        gtk_label_set_line_wrap(caption, 1);
+        gtk_label_set_line_wrap_mode(caption, 2); // PANGO_WRAP_WORD_CHAR
+        gtk_box_pack_start(form, receipt, 0, 1, 0);
         let buffer = gtk_text_view_get_buffer(inputs[4]);
         let list = gtk_combo_box_text_new();
         accessible_name(list, label(L::LocalDrafts));
@@ -548,6 +557,9 @@ impl Editor {
             inputs,
             reply_to_disclosure,
             more_recipients,
+            receipt,
+            receipt_checked: Cell::new(false),
+            receipt_focus: Cell::new(false),
             buffer,
             list,
             browse,
@@ -577,6 +589,7 @@ impl Editor {
         for w in [browse, save, discard, open, back, keep, yes, copy, abandon, more_recipients] {
             connect(w, c"clicked", clicked as *const (), data);
         }
+        connect(receipt, c"toggled", receipt_toggled as *const (), data);
         connect(reply_to_disclosure, c"notify::expanded", reply_to_toggled as *const (), data);
         for w in [inputs[0], inputs[1], inputs[2], inputs[3], buffer, reply_to] {
             connect(w, c"changed", changed as *const (), data);
@@ -685,6 +698,11 @@ impl Editor {
             .as_ref()
             .is_some_and(|s| !s.is_dirty() && s.key().is_none() && s.fields().is_empty())
             && self.edits.get() == 0;
+        let keyed = session.as_ref().is_some_and(|s| s.key().is_some());
+        drop(session);
+        let saving_failed = matches!(self.failed.get(), Some(Op::Save | Op::Copy | Op::Auto));
+        gtk_widget_set_sensitive(self.receipt, i32::from(ready && !saving_failed
+            && !self.closing.get() && self.screen.get() == Page::Edit));
         gtk_widget_set_sensitive(self.form, i32::from(!self.closing.get()));
         gtk_widget_set_sensitive(self.save, i32::from(ready && !fresh));
         gtk_widget_set_sensitive(self.discard, i32::from(ready && !fresh));
@@ -692,13 +710,12 @@ impl Editor {
         gtk_widget_set_sensitive(self.chooser, i32::from(ready));
         gtk_widget_set_sensitive(self.open, i32::from(!self.rows.borrow().is_empty()));
         gtk_widget_set_sensitive(self.confirm, i32::from(ready));
-        let saving_failed = matches!(self.failed.get(), Some(Op::Save | Op::Copy | Op::Auto));
         gtk_widget_set_visible(
             self.copy,
             i32::from(
                 self.screen.get() == Page::Edit
                     && saving_failed
-                    && session.as_ref().is_some_and(|s| s.key().is_some()),
+                    && keyed,
             ),
         );
         gtk_widget_set_visible(
@@ -777,6 +794,8 @@ impl Editor {
             return;
         }
         let job = Job { op, session };
+        self.receipt_focus.set(op == Op::Auto && !self.closing.get()
+            && gtk_window_get_focus(self.window) == self.receipt);
         self.controls();
         if op == Op::List {
             gtk_widget_set_sensitive(self.form, 0);
@@ -826,6 +845,8 @@ impl Editor {
         let data = if body_len == 0 { c"".as_ptr() } else { fields.body.as_ptr().cast() };
         gtk_text_buffer_set_text(self.buffer, data, body_len);
         gtk_window_set_title(self.window, cstring(session.title().label(catalogs())).as_ptr());
+        self.receipt_checked.set(fields.request_read_receipt);
+        gtk_toggle_button_set_active(self.receipt, i32::from(fields.request_read_receipt));
         self.show_reply_to(!fields.reply_to.is_empty());
         self.show_recipient_fields(session.recipient_fields(), None);
         super::reader_text::start_cursor(self.buffer);
@@ -923,6 +944,12 @@ impl Editor {
         }
         *self.session.borrow_mut() = Some(session);
         self.controls();
+        if self.receipt_focus.replace(false) && self.failed.get().is_none()
+            && !self.closing.get() && self.screen.get() == Page::Edit
+            && gtk_window_get_focus(self.window).is_null()
+        {
+            self.focus_shown(self.receipt);
+        }
         if retry_focus {
             let retry = if op == Op::Copy { self.copy } else { self.save };
             self.focus_shown(retry);
@@ -1007,6 +1034,27 @@ unsafe extern "C" fn activation(window: Widget, _: Widget, data: Widget) {
     if gtk_window_is_active(window) == 0 {
         (&*data.cast::<Editor>()).checkpoint();
     }
+}
+unsafe extern "C" fn receipt_toggled(button: Widget, data: Widget) {
+    let e = &*data.cast::<Editor>();
+    if e.binding.get() || !e.alive.load(Ordering::Acquire) { return; }
+    let checked = gtk_toggle_button_get_active(button) != 0;
+    if checked == e.receipt_checked.get() { return; }
+    if e.screen.get() == Page::Edit && gtk_widget_get_mapped(button) != 0
+        && gtk_widget_is_sensitive(button) != 0 && !e.closing.get()
+        && !matches!(e.failed.get(), Some(Op::Auto | Op::Save | Op::Copy))
+    {
+        if let Ok(mut current) = e.session.try_borrow_mut() {
+            if let Some(session) = current.as_mut() {
+                // The next message snapshot changes, not the text edit or autosave counter.
+                session.set_request_read_receipt(checked);
+                e.receipt_checked.set(checked);
+                return;
+            }
+        }
+    }
+    // Ignore late/native activations during a write, confirmation or conflict.
+    gtk_toggle_button_set_active(button, i32::from(e.receipt_checked.get()));
 }
 unsafe extern "C" fn reply_to_toggled(disclosure: Widget, _: Widget, data: Widget) {
     let e = &*data.cast::<Editor>();
@@ -1131,6 +1179,74 @@ unsafe extern "C" fn clicked(w: Widget, data: Widget) {
 }
 
 #[cfg(test)]
+#[test]
+#[ignore = "requires a private GTK display"]
+fn receipt_is_a_per_draft_option_not_an_autosave_edit() {
+    use crate::{catalog::StockLabel, tests::Fixture};
+    unsafe extern "C" {
+        fn atk_action_do_action(object: Widget, index: i32) -> i32;
+        fn atk_object_get_name(object: Widget) -> *const c_char;
+    }
+    let fixture = Fixture::new();
+    if !super::reader_back::private_child(concat!(module_path!(), "::receipt_is_a_per_draft_option_not_an_autosave_edit"), &fixture) { return; }
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let (tx, rx) = mpsc::sync_channel(1);
+        let (editor, _) = Editor::new(root, tx, DraftSession::new()).unwrap();
+        gtk_widget_show_all(root);
+        gtk_widget_show_all(editor.window);
+        editor.page(Page::Edit);
+        let receipt = editor.receipt;
+        let ax = gtk_widget_get_accessible(receipt);
+        assert_eq!(CStr::from_ptr(atk_object_get_name(ax)).to_bytes(), StockLabel::ReadReceipt.label(catalogs()).as_bytes());
+        assert_eq!(gtk_toggle_button_get_active(receipt), 0);
+        editor.focus_shown(receipt);
+        assert_ne!(atk_action_do_action(ax, 0), 0);
+        assert_eq!(gtk_window_get_focus(editor.window), receipt);
+        assert_ne!(gtk_toggle_button_get_active(receipt), 0);
+        assert_eq!((editor.edits.get(), editor.pending_idle.get()), (0, 0));
+        assert_eq!(gtk_widget_is_sensitive(editor.save), 0);
+        editor.request(Op::Auto); // No text to checkpoint.
+        assert!(rx.try_recv().is_err());
+        gtk_entry_set_text(editor.inputs[3], c"Receipt fixture".as_ptr());
+        editor.focus_shown(editor.inputs[3]);
+        let db = Drafts::open(&fixture.path()).unwrap();
+        editor.request(Op::Auto);
+        let mut job = rx.try_recv().unwrap();
+        assert!(job.session.fields().request_read_receipt);
+        assert_eq!(gtk_widget_is_sensitive(receipt), 0);
+        gtk_toggle_button_set_active(receipt, 0); // A late activation cannot edit the dispatched snapshot.
+        assert_ne!(gtk_toggle_button_get_active(receipt), 0);
+        let result = job.run(&db);
+        let key = job.session.key().unwrap();
+        editor.complete(job, result);
+        assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[3]);
+        assert!(db.resume(key.id).unwrap().fields().request_read_receipt);
+        gtk_button_clicked(receipt);
+        assert_eq!(gtk_toggle_button_get_active(receipt), 0);
+        assert!(!editor.session.borrow().as_ref().unwrap().is_dirty());
+        editor.request(Op::Auto);
+        assert!(rx.try_recv().is_err());
+        assert_eq!(db.resume(key.id).unwrap().key(), Some(key));
+        gtk_button_clicked(editor.save);
+        let job = rx.try_recv().unwrap();
+        assert!(job.op == Op::Save && !job.session.fields().request_read_receipt);
+        editor.complete(job, Err("fixture conflict".into()));
+        assert_eq!(gtk_widget_is_sensitive(receipt), 0);
+        gtk_toggle_button_set_active(receipt, 1);
+        assert_eq!(gtk_toggle_button_get_active(receipt), 0);
+        gtk_button_clicked(editor.save);
+        let mut retry = rx.try_recv().unwrap();
+        let result = retry.run(&db);
+        assert!(result.is_ok());
+        editor.complete(retry, result);
+        assert!(!db.resume(key.id).unwrap().fields().request_read_receipt);
+        gtk_widget_destroy(root);
+    }
+}
+
+#[cfg(test)]
 fn check_resumed_body_caret(profile: &std::path::Path) {
     use crate::draft::{DraftFields, DraftKey, Revision};
     unsafe extern "C" {
@@ -1150,7 +1266,7 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         let db = Drafts::open(profile).unwrap();
         let mut bad = DraftSession::unsaved(DraftFields {
             to: "must-not-leak@example.invalid".into(), cc: "é".repeat(70_000), subject: "Oversized Cc".into(),
-            body: "Rejected body".into(), ..DraftFields::default()
+            body: "Rejected body".into(), request_read_receipt: true, ..DraftFields::default()
         });
         let mut bad_reply_to = DraftSession::unsaved(DraftFields {
             to: "rejected@example.invalid".into(), subject: "Must be rolled back".into(),
@@ -1158,7 +1274,7 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         });
         let mut good = DraftSession::unsaved(DraftFields {
             to: "one@example.invalid".into(), subject: "Re: Notes".into(), body: "Draft text\n> Older text".into(),
-            ..DraftFields::default()
+            request_read_receipt: true, ..DraftFields::default()
         });
         db.persist(&mut bad, SaveKind::Explicit).unwrap();
         db.persist(&mut bad_reply_to, SaveKind::Explicit).unwrap();
@@ -1189,6 +1305,7 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
             finish();
         };
         open(bad_id); // To fits, but GTK truncates Cc partway through bind.
+        assert_eq!(gtk_toggle_button_get_active(editor.receipt), 0); // Did not adopt the rejected option.
         assert!(editor.screen.get() == Page::Choose);
         assert_eq!(CStr::from_ptr(gtk_label_get_text(editor.status)), label(L::CannotDisplay));
         assert_eq!(gtk_window_get_focus(editor.window), editor.open);
@@ -1213,6 +1330,8 @@ fn check_resumed_body_caret(profile: &std::path::Path) {
         assert_eq!(editor.edits.get(), 0);
         assert_eq!(db.resume(bad_reply_to.key().unwrap().id).unwrap().fields().reply_to, bad_reply_to.fields().reply_to);
         open(id);
+        assert_ne!(gtk_toggle_button_get_active(editor.receipt), 0);
+        assert_eq!(editor.edits.get(), 0); // Programmatic rebinding is not a content edit.
         assert_editor_title(&editor, crate::catalog::StockLabel::ComposeTitle);
         assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
         assert_eq!(caret(editor.buffer), 0);

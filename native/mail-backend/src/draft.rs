@@ -45,6 +45,9 @@ pub struct DraftFields {
     pub body: String,
     /// Raw editable outbound Reply-To. This is separate from the message's ancestry.
     pub reply_to: String,
+    /// Explicit option on this outgoing draft, never inferred from a source or mailto.
+    /// Like the stock composer it does not make a blank draft nonempty.
+    pub request_read_receipt: bool,
     pub in_reply_to: Option<ReplyTarget>,
 }
 
@@ -102,6 +105,14 @@ mod tests {
         assert!(draft.reply_to.is_empty());
         assert_eq!(draft.to, "to@example.invalid");
         assert_eq!(draft.in_reply_to.unwrap().message_id(), "<thread@id>");
+    }
+
+    #[test]
+    fn external_compose_cannot_enable_an_outgoing_receipt() {
+        let fields = mailto::parse("mailto:?Disposition-Notification-To=other%40example.invalid&X-Confirm-Reading-To=x&Return-Receipt-To=y").unwrap();
+        assert!(fields.is_empty());
+        assert!(!fields.request_read_receipt);
+        assert!(DraftFields { request_read_receipt: true, ..DraftFields::default() }.is_empty());
     }
 
     #[test]
