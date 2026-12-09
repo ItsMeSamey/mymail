@@ -179,16 +179,11 @@ class AccountSettingsDataStore(
                 else loadSpecialFolder(account.autoExpandFolderId, SpecialFolderSelection.MANUAL)
             }
 
-            "archive_folder" -> loadSpecialFolder(FolderType.ARCHIVE)
-            "drafts_folder" -> loadSpecialFolder(FolderType.DRAFTS)
-            "sent_folder" -> loadSpecialFolder(FolderType.SENT)
-            "spam_folder" -> loadSpecialFolder(FolderType.SPAM)
-            "trash_folder" -> loadSpecialFolder(FolderType.TRASH)
             "account_combined_vibration" -> account.notificationSettings.vibration.preferenceValue()
             "account_remote_search_num_results" -> account.remoteSearchNumResults.toString()
             "account_ringtone" -> account.notificationSettings.ringtone.takeIf { account.notificationSettings.isRingEnabled }
             "notification_light" -> account.notificationSettings.light.name
-            else -> defValue
+            else -> assignmentTypeForKey(key)?.let(::loadSpecialFolder) ?: defValue
         }
     }
 

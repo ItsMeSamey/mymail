@@ -2,6 +2,7 @@ package app.smallthings.email.legacy.ui.settings.account
 
 import android.os.Bundle
 import org.smallthingz.ui.FolderAssignments
+import org.smallthingz.ui.FolderAssignments.Role
 import androidx.preference.PreferenceScreen
 import androidx.preference.TwoStatePreference
 import app.smallthings.email.android.R
@@ -14,13 +15,20 @@ import app.smallthings.email.legacy.mailstore.specialFolderAssignment
 import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.legacy.ui.settings.onClick
 
-internal enum class FolderRole(val key: String, val type: FolderType, val label: Int) {
-    Archive("archive_folder", FolderType.ARCHIVE, R.string.navigation_drawer_dropdown_unified_archive_title),
-    Drafts("drafts_folder", FolderType.DRAFTS, R.string.special_mailbox_name_drafts),
-    Sent("sent_folder", FolderType.SENT, R.string.special_mailbox_name_sent),
-    Spam("spam_folder", FolderType.SPAM, R.string.navigation_drawer_dropdown_unified_spam_title),
-    Trash("trash_folder", FolderType.TRASH, R.string.special_mailbox_name_trash),
-}
+// The SDK supplies role identity and ordering. Mail supplies the persisted keys,
+// domain types and localized field labels, never an enum ordinal or a display string.
+private data class AssignmentField(val key: String, val type: FolderType, val label: Int)
+
+private val assignmentFields = mapOf(
+    Role.Archive to AssignmentField("archive_folder", FolderType.ARCHIVE, R.string.navigation_drawer_dropdown_unified_archive_title),
+    Role.Drafts to AssignmentField("drafts_folder", FolderType.DRAFTS, R.string.special_mailbox_name_drafts),
+    Role.Sent to AssignmentField("sent_folder", FolderType.SENT, R.string.special_mailbox_name_sent),
+    Role.Spam to AssignmentField("spam_folder", FolderType.SPAM, R.string.navigation_drawer_dropdown_unified_spam_title),
+    Role.Trash to AssignmentField("trash_folder", FolderType.TRASH, R.string.special_mailbox_name_trash),
+)
+private val rolesByKey = assignmentFields.entries.associate { (role, field) -> field.key to role }
+
+internal fun assignmentTypeForKey(key: String): FolderType? = rolesByKey[key]?.let { assignmentFields.getValue(it).type }
 
 private data class FolderChoiceRevision(
     val accountId: AccountId,
@@ -45,11 +53,11 @@ internal class FolderAssignmentEditor(
     private val initial = requireNotNull(screen.findPreference<FolderListPreference>("auto_select_folder"))
     private val disclosure = requireNotNull(screen.findPreference<FolderAssignmentsPreference>("folder_assignments"))
     private val selector = requireNotNull(screen.findPreference<ReverbDropdownPreference>("folder_role_selector"))
-    private val fields = FolderRole.entries.associateWith { requireNotNull(screen.findPreference<FolderListPreference>(it.key)) }
+    private val fields = assignmentFields.mapValues { (_, field) -> requireNotNull(screen.findPreference<FolderListPreference>(field.key)) }
     private val saved = state?.takeIf { it.getString(STATE_ACCOUNT)?.let { owner -> owner == ownerId.toString() } != false }
     private val presentation = FolderAssignments(canAssign, saved?.getBoolean(STATE_EXPANDED) == true,
-        FolderAssignments.Role.valueOf((FolderRole.entries.firstOrNull { it.key == saved?.getString(STATE_ROLE) } ?: FolderRole.Archive).name))
-    private val selectedRole get() = FolderRole.valueOf(presentation.role().name)
+        rolesByKey[saved?.getString(STATE_ROLE)] ?: Role.Archive)
+    private val selectedRole get() = presentation.role()
     val status get() = presentation.status()
 
     fun updateStatus(choices: FolderCatalogStatus, list: FolderCatalogStatus) {
@@ -64,14 +72,14 @@ internal class FolderAssignmentEditor(
     private val boundCatalogs = mutableMapOf<FolderListPreference, Long>()
 
     init {
-        val orderedRoles = presentation.roles().map { FolderRole.valueOf(it.name) }
+        val orderedRoles = presentation.roles().map(assignmentFields::getValue)
         selector.entries = orderedRoles.map { screen.context.getString(it.label) }.toTypedArray()
         selector.entryValues = orderedRoles.map { it.key }.toTypedArray()
-        selector.value = selectedRole.key
+        selector.value = fields.getValue(selectedRole).key
         selector.onBoundChoice = { version, key ->
             if (version === selector.boundChoiceVersion && selector.isVisible && canInteract()) {
-                FolderRole.entries.firstOrNull { it.key == key }?.let { role ->
-                    presentation.selectRole(FolderAssignments.Role.valueOf(role.name))
+                rolesByKey[key]?.let { role ->
+                    presentation.selectRole(role)
                     selector.boundChoiceVersion = Any()
                     bind()
                 }
@@ -85,16 +93,16 @@ internal class FolderAssignmentEditor(
             }
         }
         configure(initial, role = null)
-        fields.forEach { (role, field) -> configure(field, role) }
+        fields.forEach { (role, field) -> configure(field, assignmentFields.getValue(role).type) }
         bind()
     }
 
-    private fun configure(field: FolderListPreference, role: FolderRole?) {
+    private fun configure(field: FolderListPreference, role: FolderType?) {
         field.onBoundChoice = { version, value ->
             if (version is FolderChoiceRevision && version === field.boundChoiceVersion && version.accountId == ownerId && field.isVisible && field.isEnabled && canInteract() &&
                 value != field.value && field.entryValues.any { it == value }
             ) {
-                bindAccount(store.setFolderChoice(role?.type, value, version.folderListRefresh, version.assignment))
+                bindAccount(store.setFolderChoice(role, value, version.folderListRefresh, version.assignment))
             }
         }
     }
@@ -142,15 +150,15 @@ internal class FolderAssignmentEditor(
         }
         val editing = presentation.editing()
         selector.isVisible = editing
-        if (selector.value != selectedRole.key) selector.value = selectedRole.key
+        if (selector.value != fields.getValue(selectedRole).key) selector.value = fields.getValue(selectedRole).key
         if (!editing) selector.boundChoiceVersion = null
         else if (selector.boundChoiceVersion == null) selector.boundChoiceVersion = Any()
         bindField(initial, role = null, visible = presentation.shown())
-        for ((role, field) in fields) bindField(field, role, editing && selectedRole == role)
+        for ((role, field) in fields) bindField(field, assignmentFields.getValue(role).type, editing && selectedRole == role)
         disclosure.present(selector, fields.getValue(selectedRole).takeIf { editing })
     }
 
-    private fun bindField(field: FolderListPreference, role: FolderRole?, visible: Boolean) {
+    private fun bindField(field: FolderListPreference, role: FolderType?, visible: Boolean) {
         field.isVisible = visible
         if (!visible) {
             field.boundChoiceVersion = null
@@ -166,7 +174,7 @@ internal class FolderAssignmentEditor(
         catalog?.let { info ->
             if (boundCatalogs[field] != catalogGeneration) {
                 if (role == null) field.setFolders(info.folders)
-                else field.setFolders(info.folders, info.automaticSpecialFolders[role.type])
+                else field.setFolders(info.folders, info.automaticSpecialFolders[role])
                 boundCatalogs[field] = catalogGeneration
             }
         }
@@ -174,7 +182,7 @@ internal class FolderAssignmentEditor(
         val assignment = if (role == null) {
             SpecialFolderAssignment(current.autoExpandFolderId, SpecialFolderSelection.MANUAL, current.importedAutoExpandFolder)
         } else {
-            current.specialFolderAssignment(role.type)
+            current.specialFolderAssignment(role)
         }
         field.boundChoiceVersion = if (catalogReady) {
             FolderChoiceRevision(current.id, field.key, current.lastFolderListRefreshTime, catalogGeneration, assignment)
@@ -192,7 +200,7 @@ internal class FolderAssignmentEditor(
     fun saveState(out: Bundle) {
         out.putString(STATE_ACCOUNT, ownerId.toString())
         out.putBoolean(STATE_EXPANDED, presentation.expanded())
-        out.putString(STATE_ROLE, selectedRole.key)
+        out.putString(STATE_ROLE, fields.getValue(selectedRole).key)
     }
 
     companion object {
