@@ -24,6 +24,22 @@ fn expect(entity: &str, plain: Option<&str>, html: Option<&str>) {
 }
 
 #[test]
+fn digests_select_only_the_first_outer_body_not_an_encapsulated_message() {
+    let nested = "\r\nFrom: member@example.invalid\r\nSubject: Inside\r\n\r\nMember body.";
+    let typed = format!("Content-Type: message/rfc822\r\n{nested}");
+    for member in [nested, typed.as_str()] {
+        expect(&multipart("DIGEST", "d", "", &[member, PLAIN, HTML]), Some("Plain"), None);
+        expect(&multipart("digest", "d", "", &[member]), None, None);
+        expect(&multipart("digest", "d", "", &[ATTACHED, HTML, member]), None, Some("<p>Rich</p>"));
+        let alternatives = multipart("alternative", "a", "", &["\r\nUnlabelled plain",
+            "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n\r\n!!!!"]);
+        expect(&multipart("digest", "d", "", &[member, &alternatives]), Some("Unlabelled plain"), None);
+        let unknown = "Content-Type: application/octet-stream\r\n\r\nopaque";
+        expect(&multipart("digest", "d", "", &[member, unknown, PLAIN]), None, None);
+    }
+}
+
+#[test]
 fn windows_korean_extension_is_not_a_readable_euc_kr_alternative() {
     let part = "Content-Type: text/plain; charset=EUC-KR\r\nContent-Transfer-Encoding: base64\r\n\r\ngUE=";
     expect(part, None, None);

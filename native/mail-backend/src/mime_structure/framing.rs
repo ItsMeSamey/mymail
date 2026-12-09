@@ -2,6 +2,12 @@
 //! requires decoding/allocating an attachment, or assuming it contains UTF-8.
 use alloc::{borrow::Cow, string::String, vec::Vec};
 
+/// A digest member without its own Content-Type is an encapsulated message,
+/// not a text/plain leaf. This default belongs only to the direct parent.
+pub fn default_child_type(parent: &str) -> &'static str {
+    if parent.eq_ignore_ascii_case("multipart/digest") { "message/rfc822" } else { "text/plain" }
+}
+
 pub struct ContentType<'a> {
     pub kind: &'a str,
     pub boundary: Option<Cow<'a, str>>,

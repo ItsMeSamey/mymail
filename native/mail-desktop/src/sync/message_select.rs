@@ -7,13 +7,15 @@ mod inline;
 use mail_backend::mime_structure::{MAX_DEPTH, MAX_PARTS};
 
 #[derive(Clone, Copy, PartialEq)]
-enum Multipart { Alternative, Mixed, Related, Signed, Report }
+enum Multipart { Alternative, Mixed, Related, Signed, Report, Digest }
 
 fn multipart(kind: &str) -> Option<Multipart> {
     if kind.eq_ignore_ascii_case("multipart/alternative") {
         Some(Multipart::Alternative)
     } else if kind.eq_ignore_ascii_case("multipart/mixed") {
         Some(Multipart::Mixed)
+    } else if kind.eq_ignore_ascii_case("multipart/digest") {
+        Some(Multipart::Digest)
     } else if kind.eq_ignore_ascii_case("multipart/related") {
         Some(Multipart::Related)
     } else if kind.eq_ignore_ascii_case("multipart/signed") {
@@ -144,7 +146,8 @@ impl<'a> Plan<'a> {
             } else { NO_SCOPE }
         } else { inherited_scope };
         let mut has_png = false;
-        let mut mixed_root = 0;
+        let mut body_root = 0;
+        let default_child = framing::default_child_type(media.kind);
         // Only the first entity supplies signed content or a report's human
         // explanation. Frame/count all direct parts, never select a later one.
         let visible = if matches!(kind, Multipart::Signed | Multipart::Report) { 1 } else { parts.len() };
@@ -156,14 +159,14 @@ impl<'a> Plan<'a> {
                 ambiguous |= explicit;
                 continue;
             };
-            // Mixed can begin with attached files, including entire forwarded messages.
-            // Skip only a positively identified attachment; an unknown or broken first
-            // entity must not promote unrelated later text to the message body.
-            if kind == Multipart::Mixed && index == mixed_root
+            // An attachment before the outer body is not a body candidate.
+            // A digest member is a separate message even without disposition
+            // or Content-Type. Never quote its headers or text as the cover.
+            if index == body_root && matches!(kind, Multipart::Mixed | Multipart::Digest)
                 && child.disposition.as_deref().and_then(framing::disposition)
                     .is_some_and(|d| d.kind.eq_ignore_ascii_case("attachment"))
             {
-                mixed_root += 1;
+                body_root += 1;
                 continue;
             }
             let eligible = if explicit {
@@ -172,16 +175,21 @@ impl<'a> Plan<'a> {
                 if matched { matches += 1; }
                 matched && matches == 1
             } else {
-                kind == Multipart::Alternative || index == mixed_root
+                kind == Multipart::Alternative || index == body_root
             };
             let body_inline = is_inline(&child);
             let image_candidate = related && scope != NO_SCOPE && !eligible && !has_png;
-            if !body_inline && !image_candidate { continue; }
-            let raw = child.media.as_deref().unwrap_or("text/plain");
+            let digest_root = kind == Multipart::Digest && index == body_root;
+            if !body_inline && !image_candidate && !digest_root { continue; }
+            let raw = child.media.as_deref().unwrap_or(default_child);
             let Some(ty) = framing::content_type(raw) else {
                 if body_inline && multipart(raw.split(';').next().unwrap_or(raw).trim()).is_some() { return Err(()); }
                 continue;
             };
+            if digest_root && ty.kind.eq_ignore_ascii_case("message/rfc822") {
+                body_root += 1;
+                continue;
+            }
             // A directly referenced image may have a presentation filename.
             // That does not make a named part eligible as a message body.
             if image_candidate && ty.kind.eq_ignore_ascii_case("image/png") {

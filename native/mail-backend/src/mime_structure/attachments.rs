@@ -34,7 +34,7 @@ fn walk(fields: &Fields, body: &[u8], default: &str, flat: bool, depth: usize, r
         *remaining = remaining.checked_sub(children.len())?;
         let alternative = !flat && kind.eq_ignore_ascii_case("multipart/alternative");
         let signed = !flat && kind.eq_ignore_ascii_case("multipart/signed");
-        let default = if kind.eq_ignore_ascii_case("multipart/digest") { "message/rfc822" } else { "text/plain" };
+        let default = framing::default_child_type(kind);
         let mut seen = Leaves::default();
         for (i, child) in children.into_iter().enumerate() {
             let (fields, bytes) = part_headers(child, false)?;

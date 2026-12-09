@@ -231,6 +231,29 @@ fn imported_fixed_and_flowed_quotes_style_the_same_text_used_for_reply() {
 }
 
 #[test]
+fn replying_to_a_digest_uses_the_outer_sender_and_cover_not_an_inner_letter() {
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let file = register(&profile).join("digest");
+    let raw = concat!("From: editor@example.invalid\r\nSubject: Daily digest\r\n",
+        "Content-Type: multipart/digest; boundary=d\r\n\r\n",
+        "--d\r\n\r\nFrom: member@example.invalid\r\nReply-To: inner@example.invalid\r\n",
+        "Subject: Member letter\r\n\r\nNested body.\r\n",
+        "--d\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n",
+        "Résumé of today's mail.\r\n--d--\r\n");
+    fs::write(&file, raw.as_bytes()).unwrap();
+    refresh(&profile, 1, 0, 0);
+    let mut app = App::open(&profile);
+    select(&mut app, "Daily digest");
+    assert_eq!(app.body_text(), "Résumé of today's mail.");
+    let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(draft.fields().to, "editor@example.invalid");
+    assert_eq!(draft.fields().body, "\n\n>Résumé of today's mail.");
+    assert!(draft.key().is_none());
+    assert_eq!(fs::read(file).unwrap(), raw.as_bytes());
+}
+
+#[test]
 fn fixed_and_flowed_literal_links_use_the_current_reader_and_unsaved_compose_route() {
     use crate::reader_link_copy::ReaderLinkAction;
     let fixture = Fixture::new();
