@@ -9,7 +9,7 @@ unsafe extern "C" {
 }
 
 pub(super) fn plain(text: String) -> ReaderDocument {
-    let mut doc = ReaderDocument::from_plain_owned(text);
+    let mut doc = ReaderDocument::from_plain_body(text);
     if !doc.text.contains('>') { return doc; }
     let len = doc.text.encode_utf16().count();
     let mut input = Vec::new();

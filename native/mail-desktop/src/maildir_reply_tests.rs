@@ -231,6 +231,43 @@ fn imported_fixed_and_flowed_quotes_style_the_same_text_used_for_reply() {
 }
 
 #[test]
+fn fixed_and_flowed_literal_links_use_the_current_reader_and_unsaved_compose_route() {
+    use crate::reader_link_copy::ReaderLinkAction;
+    let fixture = Fixture::new();
+    let profile = fixture.path();
+    let new = register(&profile);
+    let address = "mailto:desk%2B1@example.invalid?subject=Local%20note";
+    let url = "https://example.invalid/check?q=42";
+    let fixed = format!("é💌 <{address}>\r\nVisit {url}.");
+    let flowed = format!("é💌 <{address}>\r\nVisit https://example.invalid/che \r\nck?q=42.");
+    for (subject, format, body) in [("Fixed links", "", &fixed), ("Flowed links", "; format=flowed; delsp=yes", &flowed)] {
+        fs::write(new.join(subject), format!("From: writer@example.invalid\r\nSubject: {subject}\r\nContent-Type: text/plain; charset=utf-8{format}\r\nContent-Transfer-Encoding: 8bit\r\n\r\n{body}")).unwrap();
+    }
+    refresh(&profile, 2, 0, 0);
+    let mut app = App::open(&profile);
+    let mut previous = None;
+    for subject in ["Fixed links", "Flowed links", "Fixed links"] {
+        select(&mut app, subject);
+        assert_eq!(app.body_text(), fixed.replace("\r\n", "\n"));
+        if let Some(old) = previous.take() {
+            assert!(app.reader_link_action(&old).is_none());
+            assert!(app.link_to_copy(&old).is_none());
+        }
+        let mail = app.offer_reader_link_at(app.body_text().find(address).unwrap()).unwrap();
+        assert_eq!(app.link_to_copy(&mail).as_deref(), Some("desk+1@example.invalid"));
+        let Some(ReaderLinkAction::Compose(draft)) = app.reader_link_action(&mail) else { panic!("expected local draft") };
+        assert_eq!(draft.fields().to, "desk+1@example.invalid");
+        assert_eq!(draft.fields().subject, "Local note");
+        assert!(draft.key().is_none() && !draft.is_dirty());
+        let web = app.offer_link_copy(1).unwrap();
+        assert_eq!(app.link_to_copy(&web).as_deref(), Some(url));
+        assert!(matches!(app.reader_link_action(&web), Some(ReaderLinkAction::Web(ref uri)) if uri == url));
+        assert!(app.offer_reader_link_at(app.body_text().len()-1).is_none(), "period is not actionable");
+        previous = Some(mail);
+    }
+}
+
+#[test]
 fn localized_imported_subject_reaches_reader_and_unsent_reply() {
     let fixture = Fixture::new();
     let profile = fixture.path();

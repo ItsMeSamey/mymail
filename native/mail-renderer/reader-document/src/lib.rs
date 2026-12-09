@@ -1,5 +1,6 @@
 //! Inert, theme-independent body text for native desktop text controls.
 mod html;
+mod plain_links;
 
 #[cfg(test)]
 mod visibility_tests;
@@ -54,6 +55,14 @@ impl ReaderDocument {
         html::check_with_label(input, html::image_label(image_label))
     }
     pub fn from_plain(input: &str) -> Self { Self::from_plain_owned(input.to_owned()) }
+
+    /// Only a decoded message body gets interactive literal URI ranges. A
+    /// status, preview or other plain control string remains non-actionable.
+    pub fn from_plain_body(input: String) -> Self {
+        let mut doc = Self::from_plain_owned(input);
+        doc.links = plain_links::find(&doc.text);
+        doc
+    }
 
     /// Find a link's source index from a native control's converted UTF-8 byte offset.
     pub fn link_index_at(&self, byte_index: usize) -> Option<usize> {

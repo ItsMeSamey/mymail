@@ -14,9 +14,9 @@ use std::cell::RefCell;
 const MAX_BYTES: usize = 1 << 20;
 const MAX_DEPTH: usize = 128;
 const MAX_SPANS: usize = ReaderDocument::MAX_SPANS;
-const MAX_LINKS: usize = 1024;
+pub(super) const MAX_LINKS: usize = 1024;
 const MAX_HREF: usize = 4096;
-const MAX_HREF_BYTES: usize = 64 * 1024;
+pub(super) const MAX_HREF_BYTES: usize = 64 * 1024;
 const LIMIT: &str = "Message exceeds readable view limits";
 
 const IMAGE_FALLBACK: &str = "Embedded image";
