@@ -18,9 +18,7 @@ import org.smallthingz.ui.NativeTextInk
  * account/crypto status, subject expansion and callback ownership stay with MessageHeader.
  */
 class MessageHeaderChrome(private val header: MessageHeader, private val fonts: FontSizes) {
-    private var paneControlsBound = false
-
-    fun bind(senderInToolbar: Boolean) {
+    fun bind() {
         header.findViewById<NativeReaderAccountBadge>(R.id.account_name)?.let { bindAccountBadge(it) }
         text(header, R.id.subject, MailParagraphRole.SUBJECT, fonts.messageViewSubject)
         text(header, R.id.from, MailParagraphRole.BODY_LARGE, fonts.messageViewSender)
@@ -33,20 +31,9 @@ class MessageHeaderChrome(private val header: MessageHeader, private val fonts: 
         val subject = header.findViewById<View>(R.id.subject)
         ViewCompat.setAccessibilityHeading(subject, true)
         bindControl(subject, accent)
-        paneControlsBound = false
-        if (!senderInToolbar) bindPaneControls(accent)
+        header.findViewById<View>(R.id.participants_container).foreground = header.context.readerActionBackground(accent, radiusDp = 0)
         header.findViewById<ViewGroup>(R.id.attachment_summary_container)?.let { bindAttachmentSummary(it) }
         // Account chip and crypto icon retain their existing semantic colors.
-    }
-
-    fun showPaneControls() {
-        if (paneControlsBound) return
-        bindPaneControls(header.context.nativeSemanticPalette().primary)
-    }
-
-    private fun bindPaneControls(accent: Int) {
-        header.findViewById<View>(R.id.participants_container).foreground = header.context.readerActionBackground(accent, radiusDp = 0)
-        paneControlsBound = true
     }
 
     fun bindAccountBadge(badge: NativeReaderAccountBadge) {

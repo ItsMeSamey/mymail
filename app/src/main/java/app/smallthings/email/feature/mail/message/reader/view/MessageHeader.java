@@ -133,13 +133,13 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        if (reverbChrome != null) reverbChrome.bind(senderInToolbar);
+        if (reverbChrome != null) reverbChrome.bind();
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        if (reverbChrome != null) reverbChrome.bind(senderInToolbar);
+        if (reverbChrome != null) reverbChrome.bind();
         if (contactPictureView != null) bindSenderAvatar();
     }
 
