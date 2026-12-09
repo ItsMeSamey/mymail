@@ -94,6 +94,11 @@ unsafe extern "C" {
     pub fn gtk_widget_grab_focus(widget: Widget);
     pub fn gtk_widget_get_toplevel(widget: Widget) -> Widget;
     pub fn gtk_widget_is_sensitive(widget: Widget) -> c_int;
+    fn gtk_window_list_toplevels() -> *mut ListNode;
+    fn gtk_window_get_group(window: Widget) -> Widget;
+    fn gtk_window_group_get_current_grab(group: Widget) -> Widget;
+    fn gtk_window_get_modal(window: Widget) -> i32;
+    fn gtk_window_get_transient_for(window: Widget) -> Widget;
     pub fn gtk_window_get_focus(window: Widget) -> Widget;
     pub fn gtk_widget_is_ancestor(widget: Widget, ancestor: Widget) -> c_int;
     pub fn gtk_widget_get_mapped(widget: Widget) -> c_int;
@@ -357,4 +362,34 @@ impl KeyLatch {
         };
         (Self::Held, fresh)
     }
+}
+
+// A transient dialog and a popover both own input, but only the former
+// appears in the window list. GTK's unqualified grab API uses the default
+// group even when the command came from another window group.
+pub(super) unsafe fn window_grab(root: Widget) -> Widget {
+    gtk_window_group_get_current_grab(gtk_window_get_group(root))
+}
+
+pub(super) unsafe fn window_accepts_input(root: Widget, target: Option<Widget>) -> bool {
+    let grab = window_grab(root);
+    (grab.is_null() || target.is_some_and(|w| w == grab || gtk_widget_is_ancestor(w, grab) != 0))
+        && mapped_modal(root).is_null()
+}
+
+pub(super) unsafe fn mapped_modal(root: Widget) -> Widget {
+    let head = gtk_window_list_toplevels();
+    let mut current = head;
+    let mut found = std::ptr::null_mut();
+    while !current.is_null() {
+        let window = (*current).data;
+        if gtk_window_get_transient_for(window) == root && gtk_window_get_modal(window) != 0
+            && gtk_widget_get_mapped(window) != 0 {
+            found = window;
+            break;
+        }
+        current = (*current).next;
+    }
+    g_list_free(head);
+    found
 }

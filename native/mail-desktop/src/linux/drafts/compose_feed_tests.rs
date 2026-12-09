@@ -3,6 +3,9 @@ use super::*;
 use crate::{App, linux::{self, async_reader::AsyncReader, first_launch_tests::{assert_refresh_offered as offered, resize}, reader_back, Window}, tests::Fixture};
 
 unsafe extern "C" {
+    fn gtk_window_group_new() -> Widget;
+    fn gtk_window_group_add_window(group: Widget, window: Widget);
+    fn gtk_window_group_remove_window(group: Widget, window: Widget);
     fn gtk_accel_groups_activate(root: Widget, key: u32, mods: u32) -> i32;
     fn gtk_button_get_image(button: Widget) -> Widget;
     fn atk_object_get_name(object: Widget) -> *const c_char;
@@ -48,6 +51,24 @@ fn one_feed_compose_button_but_explicit_commands_still_work_in_the_reader_and_se
         offered(button, true);
         assert_eq!(CStr::from_ptr(atk_object_get_name(name)), compose_caption());
         assert_eq!((gtk_widget_get_allocated_width(icon), gtk_widget_get_allocated_height(icon)), (24,24));
+        // The pencil remains mapped while Settings owns input. Neither a late
+        // activation nor an explicit accelerator should displace the popover.
+        let group = gtk_window_group_new();
+        gtk_window_group_add_window(group, root);
+        linux::service_ui::open_settings_without_service(&w);
+        let pop = await_action(|| linux::service_ui::gtk_menu_button_get_popover(w.settings));
+        assert_eq!(window_grab(root), pop);
+        let focus = gtk_window_get_focus(root);
+        gtk_button_clicked(button);
+        gtk_accel_groups_activate(root, u32::from(b'n'), 4);
+        w.account.recover_focus(button);
+        assert!(!w.drafts.has_live_editor());
+        assert_eq!(gtk_window_get_focus(root), focus);
+        assert_eq!(window_grab(root), pop);
+        gtk_toggle_button_set_active(w.settings, 0);
+        assert!(window_grab(root).is_null());
+        gtk_window_group_remove_window(group, root);
+        g_object_unref(group);
         gtk_button_clicked(button);
         assert!(w.drafts.has_live_editor());
         w.drafts.close();

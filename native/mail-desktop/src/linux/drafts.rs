@@ -34,7 +34,6 @@ unsafe extern "C" {
     fn gtk_window_present(window: Widget);
     fn gtk_window_present_with_time(window: Widget, timestamp: u32);
     fn gtk_window_is_active(window: Widget) -> i32;
-    fn gtk_grab_get_current() -> Widget;
     fn gtk_accelerator_get_default_mod_mask() -> u32;
     fn gdk_event_get_keyval(event: Widget, keyval: *mut u32) -> i32;
     fn gdk_event_get_state(event: Widget, state: *mut u32) -> i32;
@@ -181,7 +180,7 @@ impl Controls {
 
     pub(super) unsafe fn compose_from_shortcut(&self) -> bool {
         if gtk_widget_get_mapped(self.root) == 0 || gtk_widget_is_sensitive(self.root) == 0
-            || !gtk_grab_get_current().is_null() { return false; }
+            || !window_accepts_input(self.root, None) { return false; }
         open_editor(self, None)
     }
 
@@ -251,7 +250,7 @@ unsafe extern "C" fn new_message(_: Widget, owner: Widget, _: u32, _: u32, data:
 unsafe extern "C" fn compose(button: Widget, data: Widget) {
     let host = &*data.cast::<Controls>();
     if button == host.compose && host.feed_action.get() && gtk_widget_get_mapped(button) != 0
-        && gtk_widget_is_sensitive(button) != 0
+        && gtk_widget_is_sensitive(button) != 0 && window_accepts_input(host.root, Some(button))
         && host.account.upgrade().is_some_and(|a| a.try_borrow().is_ok_and(|a| a.offers_feed_compose())) {
         open_editor(host, None);
     }
@@ -1004,7 +1003,7 @@ unsafe extern "C" fn subpage_key(window: Widget, event: Widget, data: Widget) ->
     let e = &*data.cast::<Editor>();
     let page = e.screen.get();
     if page == Page::Edit { return 0; }
-    let grab = gtk_grab_get_current();
+    let grab = window_grab(window);
     let (mut key, mut state) = (0, 0);
     if (!grab.is_null() && grab != window)
         || gdk_event_get_keyval(event, &mut key) == 0 || key != 0xff1b

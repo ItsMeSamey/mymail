@@ -17,11 +17,6 @@ unsafe extern "C" {
     fn gtk_button_new() -> Widget;
     fn gtk_widget_set_halign(widget: Widget, align: i32);
     fn gtk_widget_get_visible(widget: Widget) -> i32;
-    fn gtk_window_list_toplevels() -> *mut ListNode;
-    fn gtk_window_get_group(window: Widget) -> Widget;
-    fn gtk_window_group_get_current_grab(group: Widget) -> Widget;
-    fn gtk_window_get_modal(window: Widget) -> i32;
-    fn gtk_window_get_transient_for(window: Widget) -> Widget;
     fn gtk_file_chooser_native_new(
         title: *const c_char,
         parent: Widget,
@@ -156,20 +151,11 @@ impl Controls {
         self.refresh_action.get() == RefreshAction::Sync && self.refresh_input_open()
     }
 
-    // GtkButton::activate can deliver clicked after a popover takes the grab.
-    // The toolbar remains mapped and sensitive; commands inside Settings are
-    // still legitimate. Check this window's group, not just the default group.
-    unsafe fn accepts_input(&self, widget: Widget) -> bool {
-        let grab = gtk_window_group_get_current_grab(gtk_window_get_group(self.root));
-        (grab.is_null() || grab == widget || gtk_widget_is_ancestor(widget, grab) != 0)
-            && mapped_modal(self.root).is_null()
-    }
-
     unsafe fn refresh_input_open(&self) -> bool {
         let button = self.refresh();
         self.dialog.get().is_null() && !self.busy.get()
             && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(button) != 0
-            && self.accepts_input(button)
+            && window_accepts_input(self.root, Some(button))
     }
 
     fn focused_command(&self, focus: Widget) -> Option<Command> {
@@ -204,7 +190,7 @@ impl Controls {
     // A main-loop completion can re-enable its toolbar while a dialog owns
     // input. Grabbing focus on the parent then changes GTK's return target.
     pub(super) unsafe fn recover_focus(&self, target: Widget) {
-        if self.dialog.get().is_null() && mapped_modal(self.root).is_null() {
+        if self.dialog.get().is_null() && window_accepts_input(self.root, Some(target)) {
             gtk_widget_grab_focus(target);
         }
     }
@@ -325,34 +311,15 @@ enum Offer {
     Switch(u64, crate::store::AccountPickerOrigin),
 }
 
-// A modal Storage dialog owns the account it was opened for. Do not switch
-// beneath it even if a click/response is emitted directly instead of by GTK.
-unsafe fn mapped_modal(root: Widget) -> Widget {
-    let head = gtk_window_list_toplevels();
-    let mut current = head;
-    let mut found = ptr::null_mut();
-    while !current.is_null() {
-        let window = (*current).data;
-        if gtk_window_get_transient_for(window) == root && gtk_window_get_modal(window) != 0
-            && gtk_widget_get_mapped(window) != 0 {
-            found = window;
-            break;
-        }
-        current = (*current).next;
-    }
-    g_list_free(head);
-    found
-}
-
 unsafe fn can_pick_maildir(s: &Window) -> bool {
     // A queued button action (or a terminating native chooser) can still
     // deliver its signal after another modal has taken this window.
-    s.account.maildir_offered.get() && !s.publishing.get() && s.account.accepts_input(s.account.choose())
+    s.account.maildir_offered.get() && !s.publishing.get() && window_accepts_input(s.account.root, Some(s.account.choose()))
         && s.app.try_borrow_mut().is_ok_and(|a| a.profile_missing || a.store.is_some())
 }
 
 unsafe fn can_open_file(s: &Window, button: Widget) -> bool {
-    !s.publishing.get() && !s.drafts.has_live_editor() && s.account.accepts_input(button)
+    !s.publishing.get() && !s.drafts.has_live_editor() && window_accepts_input(s.account.root, Some(button))
 }
 
 unsafe extern "C" fn choose(button: Widget, data: *mut c_void) {
