@@ -32,7 +32,7 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
@@ -237,7 +237,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             assertNotEquals(row.folderId, row.account.draftsFolderId)
             assertTrue(unread())
             val options = HtmlSettings(false, false)
-            val settings = mock<MessageReaderHtmlSettingsProvider> { on { create() }.thenReturn(options) }
+            val settings = mock<HtmlSettingsProvider> { on { create() }.thenReturn(options) }
             val processor = HtmlProcessor(setOf("reader"), object : HtmlHeadPrefixProvider {
                 override val headHtml = "<meta name='viewport' content='width=device-width'>"
                 override val headPrefixHtml = MessageHtmlThemeSlot.HEAD_PREFIX_HTML
@@ -256,7 +256,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
             }
             val sourceFactory = MessageLoaderHelperFactory(
                 extractors,
-                settings, mock(), accounts, stores,
+                settings, accounts, stores,
             )
             val gate = SourceGate()
             ReflectionHelpers.setField(sourceFactory, "readerPreparation", gate)

@@ -7,7 +7,6 @@ import android.view.View;
 import android.view.View.OnClickListener;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
-import android.graphics.Typeface;
 import android.os.Build;
 
 import app.smallthings.email.compat.legacy.di.DI;
@@ -45,8 +44,6 @@ public class QuotedMessageMvpView {
         mQuotedTextEdit = messageCompose.findViewById(R.id.quoted_text_edit);
         mQuotedTextDelete = messageCompose.findViewById(R.id.quoted_text_delete);
         mQuotedText = messageCompose.findViewById(R.id.quoted_text);
-        if(generalSettingsManager.getConfig().getDisplay().getVisualSettings().isUseMessageViewFixedWidthFont())
-            mQuotedText.setTypeface(Typeface.MONOSPACE);
         mQuotedText.getInputExtras(true).putBoolean("allowEmoji", true);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
                 && generalSettingsManager.getConfig().getPrivacy().isIncognitoKeyboardEnabled()) {

@@ -1,6 +1,7 @@
 package app.smallthings.email.core.preference.display.visualSettings
 
 import app.smallthings.email.core.preference.AnimationPreference
+import app.smallthings.email.core.preference.BodyContentType
 import app.smallthings.email.core.preference.FixedSettingsPolicy
 
 import kotlinx.coroutines.CoroutineDispatcher
@@ -23,7 +24,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.storage.Storage
 import app.smallthings.email.core.preference.storage.StorageEditor
 import app.smallthings.email.core.preference.storage.StorageProvider
-import app.smallthings.email.core.preference.storage.getEnumOrDefault
 import app.smallthings.email.core.preference.storage.putEnum
 
 class DefaultDisplayVisualSettingsPreferenceManager(
@@ -73,21 +73,19 @@ class DefaultDisplayVisualSettingsPreferenceManager(
     }
 
     private fun admit(previous: DisplayVisualSettings, next: DisplayVisualSettings) {
-        writes.admit(normalize(previous), normalize(next), ::encode, policyKeys)
+        writes.admit(previous, next, ::encode, policyKeys)
         internalConfigState.value = loadConfig()
         writes.scheduleFlush(scope, ioDispatcher)
     }
-
-    private fun normalize(value: DisplayVisualSettings): DisplayVisualSettings = FixedSettingsPolicy.normalize(value)
 
     private fun encode(storageEditor: StorageEditor, config: DisplayVisualSettings) {
         storageEditor.putEnum(DisplayVisualSettingKey.Animation.value, AnimationPreference.FOLLOW_SYSTEM)
         storageEditor.putBoolean(
             DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
-            config.isUseMessageViewFixedWidthFont,
+            DISPLAY_SETTINGS_DEFAULT_IS_USE_MESSAGE_VIEW_FIXED_WIDTH_FONT,
         )
         storageEditor.putBoolean(DisplayVisualSettingKey.AutoFitWidth.value, config.isAutoFitWidth)
-        storageEditor.putEnum(DisplayVisualSettingKey.MessageViewBodyContentType.value, config.bodyContentType)
+        storageEditor.putEnum(DisplayVisualSettingKey.MessageViewBodyContentType.value, BodyContentType.TEXT_HTML)
         storageEditor.putBoolean(
             DisplayVisualSettingKey.DrawerExpandAllFolder.value,
             config.drawerExpandAllFolder,
@@ -96,23 +94,15 @@ class DefaultDisplayVisualSettingsPreferenceManager(
     }
 
     private fun loadConfig(storage: Storage = writes.snapshot()): DisplayVisualSettings = DisplayVisualSettings(
-        isUseMessageViewFixedWidthFont = storage.getBoolean(
-            DisplayVisualSettingKey.MessageViewFixedWidthFont.value,
-            DISPLAY_SETTINGS_DEFAULT_IS_USE_MESSAGE_VIEW_FIXED_WIDTH_FONT,
-        ),
         isAutoFitWidth = storage.getBoolean(
             DisplayVisualSettingKey.AutoFitWidth.value,
             DISPLAY_SETTINGS_DEFAULT_IS_AUTO_FIT_WIDTH,
-        ),
-        bodyContentType = storage.getEnumOrDefault(
-            DisplayVisualSettingKey.MessageViewBodyContentType.value,
-            DISPLAY_SETTINGS_DEFAULT_BODY_CONTENT_TYPE,
         ),
         drawerExpandAllFolder = storage.getBoolean(
             DisplayVisualSettingKey.DrawerExpandAllFolder.value,
             DISPLAY_SETTINGS_DEFAULT_DRAWER_EXPAND_ALL_FOLDER,
         ),
-    ).let { FixedSettingsPolicy.normalize(it) }
+    )
 
     override fun getConfig(): DisplayVisualSettings = internalConfigState.value.copy(
         messageListSettings = messageListPreferences.getConfig(),

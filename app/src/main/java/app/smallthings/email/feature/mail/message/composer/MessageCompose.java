@@ -22,7 +22,6 @@ import android.content.Intent;
 import android.content.IntentSender;
 import android.content.IntentSender.SendIntentException;
 import android.content.pm.ActivityInfo;
-import android.graphics.Typeface;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.AsyncTask;
@@ -663,8 +662,6 @@ public class MessageCompose extends BaseActivity implements
         replyToView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
         recipientMvpView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
         quotedMessageMvpView.setFontSizes(LegacyMail.getFontSizes(), fontSize);
-        if(generalSettingsManager.getConfig().getDisplay().getVisualSettings().isUseMessageViewFixedWidthFont())
-            messageContentView.setTypeface(Typeface.MONOSPACE);
         LegacyMail.getFontSizes().setViewTextSize(messageContentView, fontSize);
         LegacyMail.getFontSizes().setViewTextSize(signatureView, fontSize);
 

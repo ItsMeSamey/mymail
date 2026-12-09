@@ -116,9 +116,11 @@ class FixedSettingsPolicyTest {
 
     @Test
     fun `reader keeps proportional fonts and prefers HTML despite old settings`() = runTest {
-        val provider = TestStorageProvider(
-            mapOf("messageViewFixedWidthFont" to "true", "messageViewBodyContentType" to "TEXT_PLAIN"),
+        val old = mapOf(
+            "messageViewFixedWidthFont" to "true", "messageViewBodyContentType" to "TEXT_PLAIN",
+            "drawerExpandAllFolder" to "true", "autofitWidth" to "false",
         )
+        val provider = TestStorageProvider(old)
         val logger = TestLogger()
         val broker = DefaultPreferenceChangeBroker()
         val dispatcher = StandardTestDispatcher(testScheduler)
@@ -127,18 +129,23 @@ class FixedSettingsPolicyTest {
             logger, provider, list, dispatcher, backgroundScope, broker,
         )
         val config = manager.getConfig()
-        assertFalse(config.isUseMessageViewFixedWidthFont)
-        assertEquals(BodyContentType.TEXT_HTML, config.bodyContentType)
-
-        manager.saveVisualSettings(config.copy(
-            isUseMessageViewFixedWidthFont = true,
-            bodyContentType = BodyContentType.TEXT_PLAIN,
-            drawerExpandAllFolder = true,
-        ))
+        assertTrue(config.drawerExpandAllFolder)
+        assertFalse(config.isAutoFitWidth)
+        manager.saveVisualSettingsChanges(config, config)
+        assertEquals(old, provider.values)
         testScheduler.runCurrent()
         assertEquals("false", provider.values["messageViewFixedWidthFont"])
         assertEquals("TEXT_HTML", provider.values["messageViewBodyContentType"])
-        assertEquals(config.copy(drawerExpandAllFolder = true), manager.getConfig())
+        assertEquals("true", provider.values["drawerExpandAllFolder"])
+        assertEquals("false", provider.values["autofitWidth"])
+
+        val edited = config.copy(drawerExpandAllFolder = false)
+        manager.saveVisualSettingsChanges(config, edited)
+        testScheduler.runCurrent()
+        assertEquals(edited, manager.getConfig())
+        assertEquals("false", provider.values["drawerExpandAllFolder"])
+        assertEquals("false", provider.values["messageViewFixedWidthFont"])
+        assertEquals("TEXT_HTML", provider.values["messageViewBodyContentType"])
     }
 
     @Test

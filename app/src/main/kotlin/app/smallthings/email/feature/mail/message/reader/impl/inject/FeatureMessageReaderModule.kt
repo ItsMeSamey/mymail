@@ -7,14 +7,12 @@ import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableName
 import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.PlainTextMessagePreElementCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.SignatureCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultCssVariableNameProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultGlobalCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultPlainTextMessagePreElementCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultSignatureCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.css.LegacyGlobalCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.impl.html.DefaultMessageReaderHtmlSettingsProvider
 import app.smallthings.email.feature.mail.message.reader.impl.ui.MailPart
 import app.smallthings.email.feature.mail.message.reader.impl.ui.MessageReaderViewModel
 import org.koin.core.module.dsl.viewModel
@@ -22,7 +20,6 @@ import org.koin.dsl.module
 import org.koin.core.module.Module
 
 val featureMessageReaderModule = module {
-    factory<MessageReaderHtmlSettingsProvider> { DefaultMessageReaderHtmlSettingsProvider(get(), get()) }
     single<CssVariableNameProvider> { DefaultCssVariableNameProvider(get()) }
     factory<GlobalCssStyleProvider.Factory> {
         val featureFlagProvider = get<FeatureFlagProvider>()

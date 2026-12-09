@@ -9,7 +9,7 @@ import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.mail.internet.MessageExtractor
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart
 import app.smallthings.email.legacy.mailstore.BinaryMemoryBody
@@ -110,7 +110,7 @@ class SelectedReaderHtmlSourceTest {
         val accountId = AccountIdFactory.create()
         val account = mock<LegacyAccount> { on { isFinishedSetup } doReturn true }
         val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
-        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val factory = MessageLoaderHelperFactory(mock(), mock(), accounts, mock())
         val message = message(body, accountId)
         val preparation = SelectedReaderPreparation()
         val reference = MessageReference(accountId, 1L, "selected")
@@ -142,7 +142,7 @@ class SelectedReaderHtmlSourceTest {
     fun pressIssuedBeforeCacheRetirementDoesNotOpenReplacementAccountOrStore() {
         val accounts = mock<LegacyAccountManager>()
         val stores = mock<LocalStoreProvider>()
-        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, stores)
+        val factory = MessageLoaderHelperFactory(mock(), mock(), accounts, stores)
         val reference = MessageReference(AccountIdFactory.create(), 1L, "selected")
         val issued = cache.currentGeneration()
         cache.clear()
@@ -161,8 +161,8 @@ class SelectedReaderHtmlSourceTest {
         }
         val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
         val normalSettings = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-        val settings = mock<MessageReaderHtmlSettingsProvider> { on { create() } doReturn normalSettings }
-        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val settings = mock<HtmlSettingsProvider> { on { create() } doReturn normalSettings }
+        val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
         val policy = MessageLoaderHelperFactory.PreparedReaderImagePolicy(
             reference, 2, 3, cache.currentGeneration(), normalSettings, ShowPictures.NEVER, true,
         )
@@ -190,7 +190,7 @@ class SelectedReaderHtmlSourceTest {
             on { isOpenPgpProviderConfigured() } doReturn true
         }
         val accounts = mock<LegacyAccountManager> { on { findById(accountId) } doReturn account }
-        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val factory = MessageLoaderHelperFactory(mock(), mock(), accounts, mock())
         val selection = SelectedReaderPreparation()
         val expected = message(body, accountId)
         val read = MessageLoaderHelperFactory.createSelectedReaderRead(reference, generation, selection, null) { expected }

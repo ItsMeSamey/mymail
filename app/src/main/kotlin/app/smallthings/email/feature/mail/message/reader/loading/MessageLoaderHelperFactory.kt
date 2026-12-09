@@ -23,16 +23,14 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.helper.Utility
-import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
 
 import app.smallthings.email.legacy.view.NativeReaderProjection
 
 class MessageLoaderHelperFactory(
     private val messageViewInfoExtractorFactory: MessageViewInfoExtractorFactory,
-    private val messageReaderHtmlSettingsProvider: MessageReaderHtmlSettingsProvider,
-    private val messageComposerHtmlSettingsProvider: MessageComposerHtmlSettingsProvider,
+    private val htmlSettingsProvider: HtmlSettingsProvider,
     private val accountManager: LegacyAccountManager,
     private val localStoreProvider: LocalStoreProvider,
 ) {
@@ -63,7 +61,7 @@ class MessageLoaderHelperFactory(
             } ?: return@withContext
             currentCoroutineContext().ensureActive()
             if (!isEligible()) return@withContext
-            val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+            val extractor = messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
             if (isEligible()) extractor.prepareSelectedReaderHtml(html, candidate.owner) { preparation.isCurrent }
         } finally {
             trace?.mark("optional-extract-end")
@@ -90,7 +88,7 @@ class MessageLoaderHelperFactory(
         if (part.databaseId != databaseId || !current()) return null
         val cacheOwner = ReaderHtmlCache.shared.messageAtGeneration(generation, reference.accountId.toString(),
             reference.folderId, databaseId, reference.uid) ?: return null
-        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        val extractor = messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
         val html = extractor.prepareReaderDocumentHtml(part, cacheOwner, ::current) ?: return null
         return if (current() && html.length <= 16_384) IdleInboxHtml(stamp, html) else null
     }
@@ -111,7 +109,7 @@ class MessageLoaderHelperFactory(
         if (!current()) return@withContext null
         val owner = ReaderHtmlCache.shared.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
             id, reference.uid)?.authorizeCanonicalRoot(part.messagePartId) ?: return@withContext null
-        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        val extractor = messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
         extractor.prepareReaderDocumentHtml(part, owner, ::current)?.takeIf { current() }?.let { it to part.messagePartId }
     }
 
@@ -131,7 +129,7 @@ class MessageLoaderHelperFactory(
         if (part.databaseId != databaseId || part.messagePartId <= 0 || !current()) return false
         val owner = cache.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
             databaseId, reference.uid)?.authorizeCanonicalRoot(part.messagePartId) ?: return false
-        val extractor = messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+        val extractor = messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
         val html = extractor.passiveReaderDocumentHtml(part, owner, ::current) ?: return false
         if (html.length !in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX || !current()) return false
         val selected = ReaderHtmlCache.ProjectionOwner(epoch, reference.accountId.toString(), reference.folderId,
@@ -165,7 +163,7 @@ class MessageLoaderHelperFactory(
 
     private fun matchesImagePolicy(policy: PreparedReaderImagePolicy, account: LegacyAccount): Boolean {
         return account.isFinishedSetup && !account.isOpenPgpProviderConfigured() && account.showPictures == policy.showPictures &&
-            messageReaderHtmlSettingsProvider.create() == policy.htmlSettings
+            htmlSettingsProvider.create() == policy.htmlSettings
     }
 
     internal data class NeighborDocument(
@@ -188,7 +186,7 @@ class MessageLoaderHelperFactory(
             val bodyStamp = part.readerBodyStamp ?: return@withContext null
             val job = currentCoroutineContext().job
             job.ensureActive()
-            val policy = messageReaderHtmlSettingsProvider.create()
+            val policy = htmlSettingsProvider.create()
             val extractor = messageViewInfoExtractorFactory.create(policy)
             val plain = part.isMimeType("text/plain")
             val owner = ReaderHtmlCache.shared.messageAtGeneration(
@@ -238,7 +236,7 @@ class MessageLoaderHelperFactory(
                 } ?: return@withContext null
                 if (expectedDatabaseId != null && message.databaseId != expectedDatabaseId) return@withContext null
                 job.ensureActive()
-                val policy = messageReaderHtmlSettingsProvider.create()
+                val policy = htmlSettingsProvider.create()
                 val extractor = messageViewInfoExtractorFactory.create(policy)
                 val owner = ReaderHtmlCache.shared.messageAtGeneration(
                     sourceGeneration, reference.accountId.toString(), reference.folderId, message.databaseId, reference.uid,
@@ -288,7 +286,7 @@ class MessageLoaderHelperFactory(
         fragmentManager: FragmentManager,
         callback: MessageLoaderCallbacks,
     ): MessageLoaderHelper {
-        val htmlSettings = messageReaderHtmlSettingsProvider.create()
+        val htmlSettings = htmlSettingsProvider.create()
         val messageViewInfoExtractor = messageViewInfoExtractorFactory.create(htmlSettings).forReader()
         return MessageLoaderHelper(
             context,
@@ -306,7 +304,7 @@ class MessageLoaderHelperFactory(
         fragmentManager: FragmentManager,
         callback: MessageLoaderCallbacks,
     ): MessageLoaderHelper {
-        val htmlSettings = messageComposerHtmlSettingsProvider.create()
+        val htmlSettings = htmlSettingsProvider.create()
         val messageViewInfoExtractor = messageViewInfoExtractorFactory.create(htmlSettings)
         return MessageLoaderHelper(
             context,
@@ -329,7 +327,7 @@ class MessageLoaderHelperFactory(
         return createSelectedReaderRead(reference, generation, preparation, trace, prepareBody = { message ->
             val account = accountManager.tryGetLoadedAccount(reference.accountId)
             val prepared = account != null && body.prepare(message, account, {
-                messageViewInfoExtractorFactory.create(messageReaderHtmlSettingsProvider.create())
+                messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
             }) { preparation.isCurrent }
             trace?.mark(if (prepared) "selected-decode-prepared" else "selected-decode-ineligible")
             prepared

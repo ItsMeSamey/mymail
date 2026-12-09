@@ -50,8 +50,6 @@ import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.EmailAddress
 import app.smallthings.email.core.common.mail.toEmailAddressOrNull
-import app.smallthings.email.core.preference.BodyContentType
-import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettingsPreferenceManager
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.api.domain.ReplyAction
 import java.util.function.Supplier
@@ -74,7 +72,6 @@ class MessageTopView(
     private val contactRepository: ContactRepository by inject()
     private val contactPermissionResolver: ContactPermissionResolver by inject()
     private val accountManager: LegacyAccountManager by inject()
-    private val visualSettingsPrefManager: DisplayVisualSettingsPreferenceManager by inject()
     private val contactImageGate = ReaderContactImageGate()
 
     private lateinit var layoutInflater: LayoutInflater
@@ -415,8 +412,6 @@ class MessageTopView(
         progressSlot = findViewById(R.id.message_progress)
 
         containerView = findViewById(R.id.message_container)
-
-        renderPlainFormat = visualSettingsPrefManager.getConfig().bodyContentType == BodyContentType.TEXT_PLAIN
 
         hideHeaderView()
     }

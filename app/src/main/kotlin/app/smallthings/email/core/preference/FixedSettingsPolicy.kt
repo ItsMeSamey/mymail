@@ -3,7 +3,6 @@ package app.smallthings.email.core.preference
 import app.smallthings.email.core.preference.debugging.DebuggingSettings
 import app.smallthings.email.core.preference.display.coreSettings.writeFixedDisplayCoreValues
 import app.smallthings.email.core.preference.display.inboxSettings.fixedInboxKeys
-import app.smallthings.email.core.preference.display.visualSettings.DisplayVisualSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettingKey
 import app.smallthings.email.core.preference.display.visualSettings.message.list.UiDensity
 import app.smallthings.email.core.preference.network.NetworkSettings
@@ -21,11 +20,6 @@ object FixedSettingsPolicy {
         "messageViewMoveActionVisible" to false,
         "messageViewCopyActionVisible" to false,
         "messageViewSpamActionVisible" to false,
-    )
-
-    fun normalize(settings: DisplayVisualSettings): DisplayVisualSettings = settings.copy(
-        isUseMessageViewFixedWidthFont = false,
-        bodyContentType = BodyContentType.TEXT_HTML,
     )
 
     fun normalize(settings: NetworkSettings): NetworkSettings = settings.copy(backgroundOps = BackgroundOps.ALWAYS)

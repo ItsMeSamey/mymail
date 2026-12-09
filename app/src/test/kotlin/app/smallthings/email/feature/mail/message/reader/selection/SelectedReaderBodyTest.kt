@@ -72,7 +72,7 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
         })
         whenever(factories.create(settings)).thenReturn(processor("<meta charset=utf-8>"))
         val extractors = MessageViewInfoExtractorFactory(attachments, factories, UiTestCoreResourceProvider())
-        val factory = MessageLoaderHelperFactory(extractors, mock { on { create() }.thenReturn(settings) }, mock(), accounts, stores)
+        val factory = MessageLoaderHelperFactory(extractors, mock { on { create() }.thenReturn(settings) }, accounts, stores)
         val store = stores.getInstance(id)
         val worker = Executors.newSingleThreadExecutor()
         val cache = ReaderHtmlCache.shared

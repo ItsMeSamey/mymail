@@ -20,8 +20,7 @@ val activityModule = module {
     single {
         MessageLoaderHelperFactory(
             messageViewInfoExtractorFactory = get(),
-            messageReaderHtmlSettingsProvider = get(),
-            messageComposerHtmlSettingsProvider = get(),
+            htmlSettingsProvider = get(),
             accountManager = get(),
             localStoreProvider = get(),
         )

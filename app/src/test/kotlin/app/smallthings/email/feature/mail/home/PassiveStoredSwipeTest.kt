@@ -12,7 +12,7 @@ import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.DisplayMessageListSettings
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
@@ -92,11 +92,11 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             assertFalse(checkNotNull(folder.getMessage("good")).isSet(Flag.SEEN))
 
             whenever(accounts.tryGetLoadedAccount(id)).thenReturn(account)
-            val settingsProvider = mock<MessageReaderHtmlSettingsProvider>()
+            val settingsProvider = mock<HtmlSettingsProvider>()
             whenever(settingsProvider.create()).thenReturn(settings)
             val sourceFactory = MessageLoaderHelperFactory(
                 MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider()),
-                settingsProvider, mock(), accounts, opened,
+                settingsProvider, accounts, opened,
             )
             val generation = ReaderHtmlCache.shared.currentGeneration()
             fun confirmed(uid: String, row: Long, gen: Long = generation) = runBlocking {
@@ -259,14 +259,14 @@ class PassiveStoredSwipeTest : LegacyUiRobolectricTest() {
             val folder = store.getFolder(folderId)
             val selected = checkNotNull(folder.getMessage(uid))
             val options = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-            val settings = mock<MessageReaderHtmlSettingsProvider>()
+            val settings = mock<HtmlSettingsProvider>()
             whenever(settings.create()).thenReturn(options)
             val processors = mock<HtmlProcessorFactory>()
             whenever(processors.create(options)).thenReturn(HtmlProcessor(setOf("reader"), object : HtmlHeadProvider {
                 override val headHtml = ""
             }))
             val extractors = MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider())
-            val factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
+            val factory = MessageLoaderHelperFactory(extractors, settings, accounts, opened)
             val reference = MessageReference(id, folderId, uid)
             val generation = cache.currentGeneration()
             var stagedPlain: String? = null

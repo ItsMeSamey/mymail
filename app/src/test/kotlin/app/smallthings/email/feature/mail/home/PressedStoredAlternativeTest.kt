@@ -10,7 +10,7 @@ import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
 import app.smallthings.email.legacy.ReaderTestApp
@@ -91,7 +91,7 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
         val reference = MessageReference(id, folderId, "pressed")
         val generation = ReaderHtmlCache.shared.currentGeneration()
         val options = HtmlSettings(false, false)
-        val settings = mock<MessageReaderHtmlSettingsProvider>()
+        val settings = mock<HtmlSettingsProvider>()
         val processors = mock<HtmlProcessorFactory>()
         val extractors: MessageViewInfoExtractorFactory
         val factory: MessageLoaderHelperFactory
@@ -117,7 +117,7 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
                 override val headHtml = ""
             }))
             extractors = MessageViewInfoExtractorFactory(attachments, processors, UiTestCoreResourceProvider())
-            factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
+            factory = MessageLoaderHelperFactory(extractors, settings, accounts, opened)
             insert("pressed", smallHtml)
             val initial = checkNotNull(folder.getMessage("pressed"))
             whenever(row.messageReference).thenReturn(reference)

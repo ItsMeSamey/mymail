@@ -8,8 +8,7 @@ import android.content.IntentSender
 import android.provider.Settings
 import app.smallthings.email.feature.mail.message.composer.signature.HtmlSignatureSanitizer
 import app.smallthings.email.core.common.mail.html.HtmlSettings
-import app.smallthings.email.feature.mail.message.composer.html.MessageComposerHtmlSettingsProvider
-import app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.core.common.inject.factoryListOf
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
@@ -231,15 +230,8 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             single<HtmlSignatureSanitizer> {
                 HtmlSignatureSanitizer { error("Unexpected HTML signature in plain-text draft fixture") }
             }
-            single<MessageReaderHtmlSettingsProvider> {
-                object : MessageReaderHtmlSettingsProvider {
-                    override fun create() = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-                }
-            }
-            single<MessageComposerHtmlSettingsProvider> {
-                object : MessageComposerHtmlSettingsProvider {
-                    override fun create() = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-                }
+            single<HtmlSettingsProvider> {
+                HtmlSettingsProvider { HtmlSettings(useDarkMode = false, useFixedWidthFont = false) }
             }
             // App-owned boundaries omitted by the legacy LegacyUiTestApp; draft components stay real.
             single<ThemeProvider> {

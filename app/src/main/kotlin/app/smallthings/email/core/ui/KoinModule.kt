@@ -9,16 +9,18 @@ import app.smallthings.email.legacy.ui.helper.DisplayHtmlUiFactory
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.ui.share.ShareIntentBuilder
 import app.smallthings.email.core.common.inject.getList
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
+import app.smallthings.email.core.ui.format.DefaultHtmlSettingsProvider
 import org.koin.core.qualifier.named
 import org.koin.dsl.module
 
 val uiModule = module {
+    factory<HtmlSettingsProvider> { DefaultHtmlSettingsProvider(themeManager = get()) }
     factory {
         DisplayHtmlUiFactory(
             cssClassNameProvider = get(),
             cssStyleProviders = getList(),
-            messageReaderHtmlSettingsProvider = get(),
-            messageComposerHtmlSettingsProvider = get(),
+            htmlSettingsProvider = get(),
         )
     }
     single<MessagingControllerMailChecker> { get<MessagingController>() }

@@ -61,6 +61,7 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.android.account.ShowPictures
 import app.smallthings.email.core.common.mail.html.HtmlSettings
+import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.core.ui.nativeui.NativeXmlButton
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
@@ -1241,7 +1242,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val store = koin.get<app.smallthings.email.compat.legacy.mailstore.MessageStoreManager>().getMessageStore(account.id)
         val creator = koin.get<app.smallthings.email.legacy.mailstore.SaveMessageDataCreator>()
         val options = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(options)
         val processors = mock<app.smallthings.email.legacy.message.html.HtmlProcessorFactory>()
         whenever(processors.create(options)).thenReturn(app.smallthings.email.compat.html.cleaner.HtmlProcessor(setOf("reader"),
@@ -1249,7 +1250,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val extractors = app.smallthings.email.legacy.mailstore.MessageViewInfoExtractorFactory(
             koin.get(), processors, app.smallthings.email.legacy.UiTestCoreResourceProvider())
         val accounts = koin.get<LegacyAccountManager>()
-        val factory = MessageLoaderHelperFactory(extractors, settings, mock(), accounts, opened)
+        val factory = MessageLoaderHelperFactory(extractors, settings, accounts, opened)
 
         fun saveLocal(uid: String, name: String): LocalMessage {
             val stream = checkNotNull(javaClass.getResourceAsStream("/reader/swipe/$name.gz"))
@@ -2808,9 +2809,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         whenever(accounts.findById(owner.id)).thenAnswer { blockingReads++; loaded ?: owner }
         whenever(accounts.tryGetLoadedAccount(owner.id)).thenAnswer { cacheReads++; loaded }
         val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(html)
-        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
         val policy = PreparedReaderImagePolicy(
             reference, 317L, 71L, app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
             html, owner.showPictures, true,
@@ -2870,7 +2871,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Test
     fun containerDeclinesBusyPreparedPolicyBeforePublishingToThePager() = exercise {
         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
-        val factory = MessageLoaderHelperFactory(mock(), mock(), mock(), accounts, mock())
+        val factory = MessageLoaderHelperFactory(mock(), mock(), accounts, mock())
         val policy = PreparedReaderImagePolicy(
             reference, 317L, 71L, app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(),
             HtmlSettings(useDarkMode = false, useFixedWidthFont = false), account.showPictures, true,
@@ -3107,9 +3108,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     private fun Session.startWithPreparedConsent(): PreparedReaderImagePolicy {
         val accounts = org.koin.core.context.GlobalContext.get().get<LegacyAccountManager>()
         val html = HtmlSettings(useDarkMode = false, useFixedWidthFont = false)
-        val settings = mock<app.smallthings.email.feature.mail.message.reader.api.html.MessageReaderHtmlSettingsProvider>()
+        val settings = mock<HtmlSettingsProvider>()
         whenever(settings.create()).thenReturn(html)
-        val factory = MessageLoaderHelperFactory(mock(), settings, mock(), accounts, mock())
+        val factory = MessageLoaderHelperFactory(mock(), settings, accounts, mock())
         val policy = PreparedReaderImagePolicy(reference, 2, 3,
             app.smallthings.email.compat.html.cleaner.ReaderHtmlCache.shared.currentGeneration(), html, account.showPictures, true)
         whenever(localMessage.databaseId).thenReturn(policy.databaseId)
