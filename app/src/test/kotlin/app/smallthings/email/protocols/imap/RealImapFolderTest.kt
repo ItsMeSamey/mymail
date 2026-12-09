@@ -779,6 +779,33 @@ class RealImapFolderTest {
     }
 
     @Test
+    fun getMessages_deliversOrderedDuplicateObjectsAndStopsOnListenerFailure() {
+        val folder = createFolder("Folder")
+        prepareImapFolderForOpen(OpenMode.READ_ONLY)
+        setupUidSearchResponses("* SEARCH 4 4294967295 9 9 2147483648")
+        folder.open(OpenMode.READ_ONLY)
+
+        val order = listOf("4294967295", "2147483648", "9", "9", "4")
+        val delivered = mutableListOf<ImapMessage>()
+        val result = folder.getMessages(1, 10, null) { delivered.add(it) }
+        assertThat(delivered.map { it.uid }).isEqualTo(order)
+        assertThat(result.size).isEqualTo(order.size)
+        for (i in result.indices) assertThat(result[i] === delivered[i]).isTrue()
+        assertThat(result[2] === result[3]).isFalse()
+
+        val failure = IllegalStateException("Stop delivery")
+        val attempted = mutableListOf<ImapMessage>()
+        val thrown = runCatching {
+            folder.getMessages(1, 10, null) {
+                attempted.add(it)
+                if (attempted.size == 3) throw failure
+            }
+        }.exceptionOrNull()
+        assertThat(thrown === failure).isTrue()
+        assertThat(attempted.map { it.uid }).isEqualTo(order.take(3))
+    }
+
+    @Test
     fun getMessages_withInvalidStartArgument_shouldThrow() {
         val folder = createFolder("Folder")
 

@@ -112,41 +112,48 @@ internal object FolderDownloadPlan {
 
     fun newestImapFirst(
         messages: List<ImapMessage>, limit: Int = 0, newestFirst: Boolean = false,
-    ): List<ImapMessage> {
-        val count = if (limit > 0) minOf(limit, messages.size) else messages.size
+    ): List<ImapMessage> = newestImapFirst(messages, limit, newestFirst) { it.uid?.toLongOrNull() }
+
+    fun newestImapUidsFirst(uids: List<Long>): List<Long> =
+        newestImapFirst(uids, limit = 0, newestFirst = false) { it }
+
+    private fun <T> newestImapFirst(
+        rows: List<T>, limit: Int, newestFirst: Boolean, uidOf: (T) -> Long?,
+    ): List<T> {
+        val count = if (limit > 0) minOf(limit, rows.size) else rows.size
         // RealImapFolder already emits newest first. Filtering the input retains that order.
-        if (newestFirst || messages.size < 2) return if (count == messages.size) messages else messages.subList(0, count)
+        if (newestFirst || rows.size < 2) return if (count == rows.size) rows else rows.subList(0, count)
         // A folder search can already have been ordered by this planner. Check one UID per
         // row before allocating a native buffer, retaining the original order for equal UIDs.
         var previousUid = 0xffff_ffffL
-        val alreadyOrdered = messages.all { message ->
-            val uid = message.uid?.toLongOrNull() ?: return@all false
+        val alreadyOrdered = rows.all { row ->
+            val uid = uidOf(row) ?: return@all false
             if (uid !in 1..previousUid) return@all false
             previousUid = uid
             true
         }
-        if (alreadyOrdered) return if (count == messages.size) messages else messages.subList(0, count)
+        if (alreadyOrdered) return if (count == rows.size) rows else rows.subList(0, count)
 
-        val rows = LongArray(messages.size)
+        val packed = LongArray(rows.size)
         var validUids = true
-        for (i in messages.indices) {
-            val uid = messages[i].uid?.toLongOrNull()
+        for (i in rows.indices) {
+            val uid = uidOf(rows[i])
             if (uid == null || uid !in 1..0xffff_ffffL) {
                 validUids = false
                 break
             }
-            rows[i] = (uid shl 32) or i.toLong()
+            packed[i] = (uid shl 32) or i.toLong()
         }
         if (validUids) {
             val sorted = try {
                 MailNativeLibrary.load()
-                imapOrder(rows)
+                imapOrder(packed)
                 true
             } catch (_: UnsatisfiedLinkError) {
                 false
             }
-            if (sorted) return List(count) { messages[rows[it].toInt()] }
+            if (sorted) return List(count) { rows[packed[it].toInt()] }
         }
-        return messages.sortedByDescending { it.uid?.toLongOrNull() }.subList(0, count)
+        return rows.sortedByDescending(uidOf).subList(0, count)
     }
 }

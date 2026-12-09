@@ -545,11 +545,7 @@ internal class RealImapFolder(
         searchResponse: SearchResponse,
         listener: MessageRetrievalListener<ImapMessage>?,
     ): List<ImapMessage> {
-        // Sort the uids in numerically decreasing order
-        // By doing it in decreasing order, we ensure newest messages are dealt with first
-        // This makes the most sense when a limit is imposed, and also prevents UI from going
-        // crazy adding stuff at the top.
-        val uids = searchResponse.numbers.sortedDescending()
+        val uids = FolderDownloadPlan.newestImapUidsFirst(searchResponse.numbers)
 
         return uids.map { uidLong ->
             val uid = uidLong.toString()
@@ -1340,7 +1336,7 @@ internal class RealImapFolder(
                 val imapResponses = executeSimpleCommand(searchCommand)
                 val searchResponse = if (strict) SearchResponse.parseStrict(imapResponses) else SearchResponse.parse(imapResponses)
 
-                return FolderDownloadPlan.newestImapFirst(searchResponse.numbers.map { ImapMessage(it.toString()) })
+                return getMessages(searchResponse, null)
             } catch (ioe: IOException) {
                 throw ioExceptionHandler(connection, ioe)
             }

@@ -104,6 +104,13 @@ class FolderDownloadPlanTest {
     }
 
     @Test
+    fun parsedImapUidOrderPreservesSignedCompatibilityValues() {
+        val uids = listOf(0L, Long.MIN_VALUE, 9L, 4294967296L, -1L, 9L, Long.MAX_VALUE)
+        assertThat(FolderDownloadPlan.newestImapUidsFirst(uids))
+            .isEqualTo(listOf(Long.MAX_VALUE, 4294967296L, 9L, 9L, 0L, -1L, Long.MIN_VALUE))
+    }
+
+    @Test
     fun imapLimitPreservesReturnedRowsAndStableUnsignedUidOrder() {
         val highest = ImapMessage("4294967295")
         val first = ImapMessage("10")
