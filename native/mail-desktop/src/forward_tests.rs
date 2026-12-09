@@ -889,6 +889,15 @@ const TRANSFERS: &[TransferLetter] = &[
         wire_body: b"WmG/87PmIGfqtmyx", decoded: "Zażółć gęślą", flowed: None },
     TransferLetter { subject: "Izmir letter", charset: "l5", encoding: "base64",
         wire_body: b"3WxldGn+aW0g/fDe", decoded: "İletişim ığŞ", flowed: None },
+    TransferLetter { subject: "Ocean postcard", charset: "utf-32", encoding: "base64",
+        wire_body: b"//4AAG9wAADwUwAAIAAAAArzAQANAAAACgAAAC0AAAAtAAAAIAAAAA0AAAAKAAAAOYIAAOFUAAA=",
+        decoded: "灯台 🌊\r\n-- \r\n船員", flowed: None },
+    TransferLetter { subject: "Mountain postcard", charset: "utf-32be", encoding: "base64",
+        wire_body: b"AABccQAAACAAAfX7AAAADQAAAAoAAAAtAAAALQAAACAAAAANAAAACgAAAEEAAAByAAAAaQ==",
+        decoded: "山 🗻\r\n-- \r\nAri", flowed: None },
+    TransferLetter { subject: "Island postcard", charset: "utf-32le", encoding: "base64",
+        wire_body: b"zgAAAGwAAABlAAAAIAAAAPP2AQANAAAACgAAAC0AAAAtAAAAIAAAAA0AAAAKAAAAUgAAAGUAAABuAAAA6QAAAA==",
+        decoded: "Île 🛳\r\n-- \r\nRené", flowed: None },
     TransferLetter { subject: "Seoul letter", charset: "euc-kr", encoding: "base64",
         wire_body: b"vK2/77+hvK0gv8Igxu3B9g0KLS0gDQq/7MO8sbk=",
         decoded: "서울에서 온 편지\r\n-- \r\n우체국", flowed: None },
@@ -923,6 +932,8 @@ impl TransferLetter {
     fn original_octets(&self) -> usize {
         match self.charset {
             "utf-8" => self.decoded.len(),
+            "utf-32" => 4 + 4 * self.decoded.chars().count(), // generic sample has a little-endian BOM
+            "utf-32le" | "utf-32be" => 4 * self.decoded.chars().count(),
             "utf-16le" | "utf-16" => 2 * self.decoded.encode_utf16().count(), // no BOM in these samples
             "windows-1252" | "iso-8859-1" | "windows-1251" | "koi8-r" | "latin2" | "l5" => self.decoded.chars().count(),
             "euc-kr" => 29, // KS X 1001 octets in the Seoul fixture, not its UTF-8 length

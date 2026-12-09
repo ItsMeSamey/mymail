@@ -149,6 +149,10 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
         // Avoid accepting WHATWG aliases such as ISO-8859-9 -> Windows-1254.
         // These explicit compatibility codecs are used by the desktop MIME reader.
         other => {
+            if let Some(codec) = crate::body_decode::Utf32::declared(other) {
+                out.extend(codec.text(bytes).ok_or(())?.encode_utf16());
+                return Ok(());
+            }
             let enc = match other {
                 "utf-8" | "utf8" | "koi8-r" |
                 "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" =>

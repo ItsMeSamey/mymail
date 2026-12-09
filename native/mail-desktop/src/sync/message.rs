@@ -54,7 +54,9 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
                 crate::body_decode::strict_utf16(label, data)?.into_owned(),
         label if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) => {
             if label.trim_ascii() != label { return None; }
-            if let Some(codec) = crate::body_decode::legacy_display_encoding(label).filter(|_| matches!(field, CharsetField::Body)) {
+            if let Some(codec) = crate::body_decode::Utf32::declared(label) {
+                codec.text(data)?
+            } else if let Some(codec) = crate::body_decode::legacy_display_encoding(label).filter(|_| matches!(field, CharsetField::Body)) {
                 codec.decode(data)?.into_owned()
             } else {
                 let enc = if matches!(field, CharsetField::Body) {
@@ -176,7 +178,8 @@ fn intact_subject_transfers(mut tail: &str, usage: SubjectUse) -> Option<()> {
         // without intervening literal text. The strict decoder still decides
         // whether any recognized byte sequence can actually be decoded.
         if matches!(usage, SubjectUse::Recovery) && encoded.label != "0"
-            && crate::body_decode::declared_encoding(encoded.label).is_none() {
+            && crate::body_decode::declared_encoding(encoded.label).is_none()
+            && crate::body_decode::Utf32::declared(encoded.label).is_none() {
             return None;
         }
         tail = next;

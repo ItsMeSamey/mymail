@@ -29,6 +29,37 @@ pub fn decode_owned(encoding: &str, charset: &str, html: bool, bytes: Vec<u8>) -
     decode_input(encoding, charset, html, Cow::Owned(bytes))
 }
 
+/// Explicit MIME UTF-32. Do not guess it from NUL bytes or a UTF-16LE BOM prefix.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Utf32 { Auto, Big, Little }
+
+impl Utf32 {
+    pub(crate) fn declared(label: &str) -> Option<Self> {
+        if label.eq_ignore_ascii_case("utf-32") { Some(Self::Auto) }
+        else if label.eq_ignore_ascii_case("utf-32be") { Some(Self::Big) }
+        else if label.eq_ignore_ascii_case("utf-32le") { Some(Self::Little) }
+        else { None }
+    }
+
+    pub(crate) fn text(self, bytes: &[u8]) -> Option<String> {
+        let (words, rest) = bytes.as_chunks::<4>();
+        if !rest.is_empty() { return None; }
+        let mark = words.first().and_then(|first| match u32::from_be_bytes(*first) {
+            0xfeff => Some(Self::Big), 0xfffe0000 => Some(Self::Little), _ => None,
+        });
+        // Java and ICU differ on whether a matching explicit-endian BOM is
+        // text. Only the generic label unambiguously consumes an initial mark.
+        if self != Self::Auto && mark.is_some() { return None; }
+        let little = mark.unwrap_or(self) == Self::Little;
+        let words = if mark.is_some() { &words[1..] } else { words };
+        let mut text = String::with_capacity(words.len());
+        for &word in words {
+            text.push(char::from_u32(if little { u32::from_le_bytes(word) } else { u32::from_be_bytes(word) })?);
+        }
+        Some(text)
+    }
+}
+
 // Mail uses CP932 as a MIME alias for Shift_JIS.
 pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     if label.eq_ignore_ascii_case("cp932") { Some(encoding_rs::SHIFT_JIS) }
@@ -213,11 +244,15 @@ fn decode_input(
     bytes: Cow<'_, [u8]>,
 ) -> Result<String, DecodeError> {
     let body = transfer(encoding, bytes)?;
+    let declared = charset.trim().trim_matches('"');
+    if let Some(codec) = Utf32::declared(declared) {
+        return codec.text(&body).ok_or(DecodeError::Charset);
+    }
     if let Some((enc, n)) = Encoding::for_bom(&body) {
         return Ok(enc.decode_without_bom_handling(&body[n..]).0.into_owned());
     }
     let label = if html && charset.is_empty() { html_charset(&body).unwrap_or("") }
-        else { charset.trim().trim_matches('"') };
+        else { declared };
     let assume = label.is_empty() || label == "0" || label.eq_ignore_ascii_case("us-ascii")
         || label.eq_ignore_ascii_case("ascii");
     let enc = if assume { None } else { declared_body_encoding(label) };
@@ -381,6 +416,28 @@ pub(crate) fn base64(bytes: &[u8], padding: Base64Padding) -> Result<Vec<u8>, De
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn declared_utf32_only_admits_complete_scalars_in_the_selected_order() {
+        let scalars = ['A', '界', '💙', '\u{feff}', '\u{10ffff}'];
+        let expected: String = scalars.iter().collect();
+        for (le, tag, mark) in [(true, "UTF-32LE", [0xff,0xfe,0,0]), (false, "utf-32be", [0,0,0xfe,0xff])] {
+            let bytes: Vec<_> = scalars.iter().flat_map(|&c|
+                if le { (c as u32).to_le_bytes() } else { (c as u32).to_be_bytes() }).collect();
+            assert_eq!(decode("binary", tag, &bytes).unwrap(), expected);
+            if !le { assert_eq!(decode("binary", "utf-32", &bytes).unwrap(), expected); }
+            let marked = [&mark[..], &bytes].concat();
+            assert_eq!(decode("binary", "Utf-32", &marked).unwrap(), expected);
+            assert_eq!(decode("binary", tag, &marked), Err(DecodeError::Charset));
+            for len in 1..4 {
+                assert_eq!(decode("binary", tag, &bytes[..bytes.len()-len]), Err(DecodeError::Charset));
+            }
+        }
+        for invalid in [0xd800u32, 0xdfff, 0x110000, u32::MAX] {
+            assert_eq!(decode("8bit", "utf-32", &invalid.to_be_bytes()), Err(DecodeError::Charset));
+            assert_eq!(decode("8bit", "utf-32le", &invalid.to_le_bytes()), Err(DecodeError::Charset));
+        }
+    }
     #[test]
     fn normal_identity_encodings_pass_text_unchanged() {
         for tag in ["", "7BIT", " 8bit ", "BiNaRy"] {

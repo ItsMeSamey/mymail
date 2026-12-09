@@ -3,7 +3,7 @@
 use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderKind, ReaderPart, Store};
 use mail_backend::draft::{ReplyId, ReplyTarget};
 use std::borrow::Cow;
-use crate::body_decode::{strict_euc_kr, LegacyCharset};
+use crate::body_decode::{strict_euc_kr, LegacyCharset, Utf32};
 use crate::reader_envelope::{CompactRecipients, Envelope};
 use crate::sync::{disclose_envelope, HeaderBlock};
 
@@ -178,14 +178,15 @@ fn forward_id(value: &str) -> Option<ReplyTarget> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, EucKr, Legacy(LegacyCharset) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Utf32(Utf32), Latin1, Windows1252, EucKr, Legacy(LegacyCharset) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
             else if label.eq_ignore_ascii_case("utf-8") { Self::Utf8 }
             else if let Some(label) = ["utf-16", "utf-16be", "utf-16le"].into_iter().find(|s| label.eq_ignore_ascii_case(s)) {
                 Self::Utf16(label)
-            } else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
+            } else if let Some(codec) = Utf32::declared(label) { Self::Utf32(codec) }
+            else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
             else if label.eq_ignore_ascii_case("euc-kr") { Self::EucKr }
             else if label.eq_ignore_ascii_case("windows-1251") || label.eq_ignore_ascii_case("cp1251") {
@@ -200,12 +201,12 @@ impl PlainCharset {
 fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) -> Option<Cow<'a, str>> {
     if !direct_encoding(encoding) { return None; }
     if let Some((bom, _)) = encoding_rs::Encoding::for_bom(bytes) {
-        // Only the generic UTF-16 declaration consumes its endian mark in both readers.
-        if charset != PlainCharset::Utf16("utf-16") || bom == encoding_rs::UTF_8 { return None; }
+        // UTF-32 validates its full four-byte units below, including a possible FF FE 00 00 mark.
+        if !matches!(charset, PlainCharset::Utf32(_)) && (charset != PlainCharset::Utf16("utf-16") || bom == encoding_rs::UTF_8) { return None; }
     }
     let ascii = bytes.is_ascii();
     if (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit"))
-        && (!ascii || matches!(charset, PlainCharset::Utf16(_))) { return None; }
+        && (!ascii || matches!(charset, PlainCharset::Utf16(_) | PlainCharset::Utf32(_))) { return None; }
     let text = match charset {
         PlainCharset::Ascii if !ascii => return None,
         PlainCharset::Utf8 | PlainCharset::Ascii => Cow::Borrowed(std::str::from_utf8(bytes).ok()?),
@@ -214,6 +215,7 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
         PlainCharset::Windows1252 | PlainCharset::Latin1 =>
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
         PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
+        PlainCharset::Utf32(codec) => Cow::Owned(codec.text(bytes)?),
         PlainCharset::EucKr => strict_euc_kr(bytes)?,
         PlainCharset::Legacy(codec) => codec.decode(bytes)?,
     };
@@ -538,6 +540,18 @@ mod tests {
         let original = b"Content-Type: text/plain; charset=utf-16\r\nContent-Transfer-Encoding: base64\r\n\r\n//5BAD7Y7d3lZQ==";
         assert!(ForwardSource::imap(original, "A🧭日".as_bytes()).is_some());
         assert!(ForwardSource::imap(original, "A�日".as_bytes()).is_none());
+    }
+
+    #[test]
+    fn utf32_forward_does_not_reinterpret_ambiguous_or_incomplete_originals() {
+        let le = PlainCharset::parse("utf-32le").unwrap();
+        let auto = PlainCharset::parse("utf-32").unwrap();
+        assert!(lossless_plain(b"A\0\0\0", le, "7bit").is_none());
+        for bytes in [b"\xff\xfe\0\0A\0\0\0".as_slice(), b"\0\0\xfe\xff\0\0\0A", b"A\0\0"] {
+            assert!(lossless_plain(bytes, le, "binary").is_none());
+        }
+        assert!(lossless_plain(b"\0\0\xd8\0", auto, "binary").is_none());
+        assert!(lossless_plain(b"\0\0\0A\0\0\0\0", auto, "binary").is_none());
     }
 
     #[test]

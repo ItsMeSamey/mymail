@@ -476,6 +476,7 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 fn complete_legacy_subject_words_survive_inbox_reader_quote_and_header_disclosure() {
     for (label, a, b, first_text, expected) in [
         ("windows-1256", "0dPH4Q==", "ySCB08o=", "رسال", "رسالة پست"),
+        ("utf-32le", "L24AACAAAADr9AEA", "IAAAAOAAAAAgAAAANwAAAA==", "港 📫", "港 📫 à 7"),
         ("macintosh", "Uo5zdW2OIA==", "gW5nc3Rymm0=", "Résumé ", "Résumé Ångström"),
         ("iso-8859-2", "WmG/87Pm", "IGfqtmyx", "Zażółć", "Zażółć gęślą"),
         ("iso-8859-15", "vHV2cmUg", "4CAxMCCk", "Œuvre ", "Œuvre à 10 €"),
