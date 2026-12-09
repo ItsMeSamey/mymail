@@ -217,7 +217,6 @@ class LegacyAccountStorageHandlerTest {
         val result = testSubject.load(ACCOUNT_ID, storage)
 
         assertThat(result.displayCount).isEqualTo(0)
-        assertThat(result.maximumPolledMessageAge).isEqualTo(-1)
         assertThat(result.maximumAutoDownloadMessageSize).isEqualTo(131_072)
         assertThat(result.idleRefreshMinutes).isEqualTo(24)
         assertThat(result.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
@@ -236,6 +235,12 @@ class LegacyAccountStorageHandlerTest {
         assertThat(result.isSyncRemoteDeletions).isFalse()
         assertThat(result.isUploadSentMessages).isFalse()
         assertThat(result.automaticCheckIntervalMinutes).isEqualTo(30)
+
+        val editor = FakeStorageEditor()
+        testSubject.save(result, storage, editor)
+        assertThat(storage.getString("$ACCOUNT_ID.maximumPolledMessageAge")).isEqualTo("7")
+        assertThat(editor.values["$ACCOUNT_ID.maximumPolledMessageAge"]).isEqualTo("-1")
+        assertThat(editor.values["$ACCOUNT_ID.syncRemoteDeletions"]).isEqualTo("false")
     }
 
     @Test
@@ -507,7 +512,6 @@ class LegacyAccountStorageHandlerTest {
             isHideUserAgent = true,
             isHideTimeZone = true,
             isSubscribedFoldersOnly = true,
-            maximumPolledMessageAge = 28,
             maximumAutoDownloadMessageSize = 65536,
             messageFormat = MessageFormat.AUTO,
             isMessageFormatAuto = true,

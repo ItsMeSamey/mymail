@@ -24,7 +24,6 @@ internal object FixedAccountSettings {
 
     fun applyTo(account: LegacyAccount): LegacyAccount = account.copy(
         displayCount = ALL_MESSAGES,
-        maximumPolledMessageAge = ALL_DATES,
         maximumAutoDownloadMessageSize = DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE,
         idleRefreshMinutes = IDLE_REFRESH_MINUTES,
         deletePolicy = DELETE_POLICY,

@@ -205,6 +205,7 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
             .putString("$id.markMessageAsReadOnDelete", "false")
             .putString("$id.idleRefreshMinutes", "6")
             .putString("$id.displayCount", "25")
+            .putString("$id.maximumPolledMessageAge", "7")
             .putString("$id.automaticCheckIntervalMinutes", "30")
             .commit()
 
@@ -216,9 +217,11 @@ class SettingsExporterTest : LegacyMailRobolectricTest() {
         assertThat(values["markMessageAsReadOnDelete"]).isEqualTo("true")
         assertThat(values["idleRefreshMinutes"]).isEqualTo("24")
         assertThat(values["displayCount"]).isEqualTo("0")
+        assertThat(values["maximumPolledMessageAge"]).isEqualTo("-1")
         assertThat(values["automaticCheckIntervalMinutes"]).isEqualTo("30")
         assertThat(storageProvider.storage.getStringOrNull("$id.markMessageAsReadOnDelete")).isEqualTo("false")
         assertThat(storageProvider.storage.getStringOrNull("$id.idleRefreshMinutes")).isEqualTo("6")
+        assertThat(storageProvider.storage.getStringOrNull("$id.maximumPolledMessageAge")).isEqualTo("7")
     }
 
     @Test

@@ -54,6 +54,9 @@ import app.smallthings.email.feature.mcp.runtime.MailToolExecutor
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.tools.McpToolCodec
 import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.AccountStorageHandler
+import app.smallthings.email.feature.account.storage.fake.FakeStorage
+import app.smallthings.email.feature.account.storage.fake.FakeStorageEditor
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
 import app.smallthings.email.compat.html.cleaner.HtmlHeadProvider
 import app.smallthings.email.compat.html.cleaner.HtmlProcessor
@@ -204,11 +207,17 @@ class MessagingControllerLocalTransactionTest : LegacyMailRobolectricTest() {
             type = FolderType.INBOX,
             settings = FolderSettings(0, true, false, false, false, false),
         ))).single()
-        account = account.copy(
-            maximumPolledMessageAge = 7,
-            lastFolderListRefreshTime = System.currentTimeMillis(),
-            isSyncRemoteDeletions = false,
+        val storageHandler: AccountStorageHandler by inject()
+        val editor = FakeStorageEditor()
+        storageHandler.save(
+            account.copy(lastFolderListRefreshTime = System.currentTimeMillis()),
+            FakeStorage(),
+            editor,
         )
+        editor.putInt("$accountId.maximumPolledMessageAge", 7)
+        editor.putBoolean("$accountId.syncRemoteDeletions", false)
+        val stored = FakeStorage(editor.values.filterValues { it != null }.mapValues { requireNotNull(it.value) })
+        account = storageHandler.load(accountId, stored)
 
         controller.loadMoreMessagesSynchronous(accountId, folderId)
 

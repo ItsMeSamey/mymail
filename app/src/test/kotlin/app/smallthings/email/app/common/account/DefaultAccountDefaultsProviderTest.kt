@@ -101,7 +101,6 @@ class DefaultAccountDefaultsProviderTest {
         assertThat(defaultedAccount.legacyInboxFolder).isNull()
         assertThat(defaultedAccount.maxPushFolders).isEqualTo(10)
         assertThat(defaultedAccount.isSubscribedFoldersOnly).isFalse()
-        assertThat(defaultedAccount.maximumPolledMessageAge).isEqualTo(-1)
         assertThat(defaultedAccount.maximumAutoDownloadMessageSize)
             .isEqualTo(DEFAULT_MAXIMUM_AUTO_DOWNLOAD_MESSAGE_SIZE)
         assertThat(defaultedAccount.messageFormat).isEqualTo(DEFAULT_MESSAGE_FORMAT)

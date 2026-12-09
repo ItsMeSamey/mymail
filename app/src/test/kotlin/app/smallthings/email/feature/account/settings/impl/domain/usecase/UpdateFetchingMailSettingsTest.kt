@@ -82,7 +82,6 @@ internal class UpdateFetchingMailSettingsTest {
             ),
 
             displayCount = 10,
-            maximumPolledMessageAge = 7,
             maximumAutoDownloadMessageSize = 1024,
             automaticCheckIntervalMinutes = 15,
             isSyncRemoteDeletions = false,

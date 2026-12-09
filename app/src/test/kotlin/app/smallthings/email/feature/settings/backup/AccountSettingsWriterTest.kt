@@ -139,9 +139,9 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
             "automaticCheckIntervalMinutes" to "30",
             "quoteStyle" to "HEADER",
         )
-        val account = createValidatedAccount(id).copy(
-            settings = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true),
-        )
+        val validated = AccountSettingsDescriptions.validate(Settings.VERSION, legacySettings, true)
+        assertThat(validated["maximumPolledMessageAge"]).isEqualTo(7)
+        val account = createValidatedAccount(id).copy(settings = validated)
 
         get<AccountSettingsWriter>().write(account)
 
@@ -151,13 +151,14 @@ class AccountSettingsWriterTest : LegacyMailRobolectricTest() {
         assertThat(imported.isSyncRemoteDeletions).isEqualTo(false)
         assertThat(imported.isUploadSentMessages).isEqualTo(false)
         assertThat(imported.displayCount).isEqualTo(0)
-        assertThat(imported.maximumPolledMessageAge).isEqualTo(-1)
         assertThat(imported.idleRefreshMinutes).isEqualTo(24)
         assertThat(imported.deletePolicy).isEqualTo(DeletePolicy.ON_DELETE)
         assertThat(imported.messageFormat).isEqualTo(MessageFormat.HTML)
         assertThat(imported.automaticCheckIntervalMinutes).isEqualTo(30)
         assertThat(imported.quoteStyle).isEqualTo(QuoteStyle.HEADER)
-        assertThat(get<StorageProvider>().storage.getStringOrNull("$id.markMessageAsReadOnView")).isEqualTo("true")
+        val storage = get<StorageProvider>().storage
+        assertThat(storage.getStringOrNull("$id.markMessageAsReadOnView")).isEqualTo("true")
+        assertThat(storage.getStringOrNull("$id.maximumPolledMessageAge")).isEqualTo("-1")
     }
 
     @Test

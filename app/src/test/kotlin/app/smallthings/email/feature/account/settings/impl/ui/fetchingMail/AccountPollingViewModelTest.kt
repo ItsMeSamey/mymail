@@ -63,7 +63,6 @@ internal class AccountPollingViewModelTest {
             name = "Demo",
             email = "demo@example.com",
             displayCount = 500,
-            maximumPolledMessageAge = 365,
             maximumAutoDownloadMessageSize = 5242880,
             automaticCheckIntervalMinutes = 720,
             isSyncRemoteDeletions = true,

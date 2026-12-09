@@ -371,7 +371,7 @@ class LegacyAccountStorageHandler(
             editor.putBoolean(keyGen.create("syncRemoteDeletions"), isSyncRemoteDeletions)
             editor.putInt(keyGen.create("maxPushFolders"), maxPushFolders)
             editor.putBoolean(keyGen.create("subscribedFoldersOnly"), isSubscribedFoldersOnly)
-            editor.putInt(keyGen.create("maximumPolledMessageAge"), maximumPolledMessageAge)
+            editor.putInt(keyGen.create("maximumPolledMessageAge"), FixedAccountSettings.ALL_DATES)
             editor.putInt(keyGen.create("maximumAutoDownloadMessageSize"), maximumAutoDownloadMessageSize)
             editor.putString(keyGen.create("messageFormat"), messageFormat.name)
             editor.putBoolean(keyGen.create("messageReadReceipt"), isMessageReadReceipt)
