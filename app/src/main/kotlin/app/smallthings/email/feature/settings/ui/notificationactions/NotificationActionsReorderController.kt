@@ -37,9 +37,12 @@ internal class NotificationActionsReorderController(
         dragDidMove = false
     }
 
-    fun startDrag(itemKey: String) {
+    fun selectDrag(itemKey: String?) {
+        if (draggedKey == itemKey) return
+        val commit = dragDidMove
         draggedKey = itemKey
         dragDidMove = false
+        if (commit) notifyStateChanged()
     }
 
     /** Applies RecyclerView's drag target while preserving the existing cutoff constraints. */
@@ -51,18 +54,8 @@ internal class NotificationActionsReorderController(
         return moved
     }
 
-    fun endDrag() {
-        val shouldNotify = dragDidMove
-
-        draggedKey = null
-        dragDidMove = false
-
-        if (!shouldNotify) return
-
-        notifyStateChanged()
-    }
-
     fun moveByStep(itemKey: String, delta: Int): Boolean {
+        if (draggedKey != null) return false
         val from = renderedItemsState.indexOfFirst { it.key == itemKey }
         val to = from + delta
         val didMove = from != -1 && moveRenderedItem(from = from, to = to)

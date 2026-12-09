@@ -56,7 +56,7 @@ class NotificationActionsReorderControllerTest {
         val controller = NotificationActionsReorderController(initialActions, 3) { actions, cutoff ->
             commits += actions to cutoff
         }
-        controller.startDrag(controller.keyForAction(NotificationAction.Spam))
+        controller.selectDrag(controller.keyForAction(NotificationAction.Spam))
 
         assertThat(controller.moveDraggedTo(-1)).isEqualTo(false)
         assertThat(controller.actionOrder()).isEqualTo(initialActions)
@@ -74,9 +74,30 @@ class NotificationActionsReorderControllerTest {
         assertThat(controller.cutoffIndex).isEqualTo(3)
         assertThat(commits.toList()).isEqualTo(emptyList())
 
-        controller.endDrag()
-        controller.endDrag()
+        controller.selectDrag(null)
+        controller.selectDrag(null)
         assertThat(commits.toList()).isEqualTo(listOf(expected to 3))
+    }
+
+    @Test
+    fun `switching drag owners commits each moved order exactly once`() {
+        val commits = mutableListOf<List<NotificationAction>>()
+        val controller = NotificationActionsReorderController(initialActions, 3) { rows, _ -> commits.add(rows) }
+        val spam = controller.keyForAction(NotificationAction.Spam)
+        val star = controller.keyForAction(NotificationAction.Star)
+        controller.selectDrag(spam)
+        assertThat(controller.moveDraggedTo(controller.cutoffIndex)).isTrue()
+        val first = controller.actionOrder()
+        controller.selectDrag(spam)
+        assertThat(controller.moveByStep(star, -1)).isEqualTo(false)
+        assertThat(commits.size).isEqualTo(0)
+        controller.selectDrag(star)
+        assertThat(commits.toList()).isEqualTo(listOf(first))
+        assertThat(controller.moveDraggedTo(0)).isTrue()
+        val second = controller.actionOrder()
+        controller.selectDrag(null)
+        controller.selectDrag(null)
+        assertThat(commits.toList()).isEqualTo(listOf(first, second))
     }
 
     private fun createController(): NotificationActionsReorderController {

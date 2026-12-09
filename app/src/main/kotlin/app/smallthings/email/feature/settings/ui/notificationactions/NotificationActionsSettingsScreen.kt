@@ -83,6 +83,7 @@ private class NotificationActionsSettingsView(
                 viewHolder: RecyclerView.ViewHolder,
                 target: RecyclerView.ViewHolder,
             ): Boolean {
+                if (actionAdapter.itemAt(viewHolder.bindingAdapterPosition)?.key != controller.draggedKey) return false
                 val targetPosition = target.bindingAdapterPosition
                 if (targetPosition == RecyclerView.NO_POSITION || !controller.moveDraggedTo(targetPosition)) return false
                 actionAdapter.refresh()
@@ -92,11 +93,10 @@ private class NotificationActionsSettingsView(
             override fun onSwiped(viewHolder: RecyclerView.ViewHolder, direction: Int) = Unit
 
             override fun onSelectedChanged(viewHolder: RecyclerView.ViewHolder?, actionState: Int) {
-                if (actionState == ItemTouchHelper.ACTION_STATE_DRAG && viewHolder != null) {
-                    actionAdapter.itemAt(viewHolder.bindingAdapterPosition)?.let { controller.startDrag(it.key) }
-                    if (animationsEnabled) {
-                        viewHolder.itemView.animate().scaleX(1.02f).scaleY(1.02f).setDuration(150).start()
-                    }
+                val active = viewHolder?.takeIf { actionState == ItemTouchHelper.ACTION_STATE_DRAG }
+                controller.selectDrag(active?.let { actionAdapter.itemAt(it.bindingAdapterPosition)?.key })
+                if (active != null && animationsEnabled) {
+                    active.itemView.animate().scaleX(1.02f).scaleY(1.02f).setDuration(150).start()
                 }
                 super.onSelectedChanged(viewHolder, actionState)
             }
@@ -126,8 +126,7 @@ private class NotificationActionsSettingsView(
                     viewHolder.itemView.scaleX = 1f
                     viewHolder.itemView.scaleY = 1f
                 }
-                controller.endDrag()
-                actionAdapter.refresh()
+                // Recovery animation can finish after another row has started dragging.
             }
 
             override fun getAnimationDuration(recyclerView: RecyclerView, animationType: Int, animateDx: Float,
@@ -140,7 +139,7 @@ private class NotificationActionsSettingsView(
     }
 
     override fun onDetachedFromWindow() {
-        controller.endDrag()
+        controller.selectDrag(null)
         super.onDetachedFromWindow()
     }
 
@@ -190,7 +189,6 @@ private class NotificationActionsSettingsView(
 
     private inner class ActionHolder(private val cutoff: Boolean) : RecyclerView.ViewHolder(LinearLayout(context)) {
         private val row = itemView as LinearLayout
-        private var key: String? = null
         private val icon = ImageView(context)
         private val title = paragraph(MailParagraphRole.BODY_LARGE)
         private val up = arrowButton(true)
@@ -243,13 +241,12 @@ private class NotificationActionsSettingsView(
             "", androidx.appcompat.R.attr.isLightTheme,
         )
 
-        private fun move(delta: Int) {
-            val itemKey = key ?: return
+        private fun move(itemKey: String, delta: Int) {
+            if (actionAdapter.itemAt(bindingAdapterPosition)?.key != itemKey) return
             if (controller.moveByStep(itemKey, delta)) actionAdapter.refresh()
         }
 
         fun bind(item: NotificationListItem, position: Int) {
-            key = item.key
             val dimmed = position > controller.cutoffIndex
             if (item !is NotificationListItem.Action) return
             val label = context.getString(item.action.labelRes)
@@ -261,8 +258,8 @@ private class NotificationActionsSettingsView(
             val state = context.getString(if (dimmed) R.string.notification_actions_hidden_state else R.string.notification_actions_shown_state)
             up.contentDescription = "$state. ${context.getString(R.string.accessibility_move_item_up, label)}"
             down.contentDescription = "$state. ${context.getString(R.string.accessibility_move_item_down, label)}"
-            up.bindAction(controller.canMove(item.key, -1)) { move(-1) }
-            down.bindAction(controller.canMove(item.key, 1)) { move(1) }
+            up.bindAction(controller.canMove(item.key, -1)) { move(item.key, -1) }
+            down.bindAction(controller.canMove(item.key, 1)) { move(item.key, 1) }
         }
     }
 }
