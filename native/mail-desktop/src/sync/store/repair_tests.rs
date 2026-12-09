@@ -360,6 +360,42 @@ fn explicit_manual_repairs_only_the_open_unchanged_report_after_slot_one() {
 }
 
 #[test]
+fn a_selected_historical_html_body_recovers_without_redecoding_the_cached_inbox_title() {
+    // An older import could retain the original encoded subject but omit the body.
+    // Re-reading an HTML hint is a display repair, not a new message or reply target.
+    let f = fixture();
+    let raw = b"Subject: =?ISO-8859-2?Q?Za=BF=F3=B3=E6?=\r\nContent-Type: text/html\r\n\
+        Content-Transfer-Encoding: quoted-printable\r\n\r\n\
+        <meta http-equiv=3DContent-Type content=3D\"text/html; charset=3Dwindows-1251\"><p>=CF=E8=F1=FC=EC=EE</p>";
+    let source = f.maildir.join("new/letter");
+    fs::write(&source, raw).unwrap();
+    f.message("other", "Other", "Still readable.");
+    assert_eq!(f.sync(), (2, 0, 0));
+    let db = Db::open(&f.profile).unwrap();
+    db.exec(c"DELETE FROM maildir_bodies WHERE id=(SELECT id FROM maildir_messages WHERE subject='Zażółć');
+        UPDATE maildir_messages SET subject='=?ISO-8859-2?Q?Za=BF=F3=B3=E6?=' WHERE subject='Zażółć'").unwrap();
+
+    let mut app = crate::App::open(&f.profile);
+    let old_title = "=?ISO-8859-2?Q?Za=BF=F3=B3=E6?=";
+    let id = app.messages.iter().find(|r| r.1 == old_title).unwrap().0;
+    app.select_message(id);
+    let target = app.manual_refresh_target().unwrap();
+    assert_eq!(crate::sync::run_pending_selected(&f.profile, Some(&target)).unwrap(),
+        Outcome::Synced { added: 0, updated: 1, removed: 0 });
+    app.reload();
+    assert_eq!(app.message_id, Some(id));
+    app.select_message(id);
+    assert_eq!(app.body_text(), "Письмо");
+    assert!(app.manual_refresh_target().is_none());
+
+    let mut reopened = crate::App::open(&f.profile);
+    assert!(reopened.messages.iter().any(|r| r.0 == id && r.1 == old_title));
+    reopened.select_message(id);
+    assert_eq!(reopened.body_text(), "Письмо"); // The mirror is already UTF-8; do not apply the hint twice.
+    assert_eq!(fs::read(source).unwrap(), raw.as_slice());
+}
+
+#[test]
 fn changed_flags_or_replaced_profile_do_not_authorize_selected_repair() {
     let (f, raw) = reports_without_bodies();
     let stale = target_for(&f, "First");
