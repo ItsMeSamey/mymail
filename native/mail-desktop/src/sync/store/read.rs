@@ -161,7 +161,7 @@ fn historical_projection(bytes: &[u8], source: RepairSource) -> Historical {
         let Some(address) = message::announcement_reply(bytes) else { return Historical::Unavailable; };
         Some(address)
     } else { None };
-    let message = message::parse(bytes);
+    let message = message::parse_historical(bytes);
     if message.text.is_some() || message.html.is_some() {
         let reply = announcement.or_else(|| message::direct_reply(bytes, true));
         return Historical::Verified(message, reply);

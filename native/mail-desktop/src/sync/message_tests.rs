@@ -1,4 +1,29 @@
-use super::parse;
+use super::{parse, parse_complete, parse_historical, parse_maildir};
+
+#[test]
+fn sender_only_rows_have_a_passive_label_not_a_from_identity() {
+    for (header, expected) in [
+        ("Sender: Relay <r@example.invalid>", Some("Relay")),
+        ("From: \t\r\nSender: =?UTF-8?Q?Post=C3=A9?=\r\n <r@example.invalid>", Some("Posté")),
+        ("sEnDeR: \"other@example.invalid\" <r@example.invalid>", Some("r@example.invalid")),
+        ("Sender: a@example.invalid, b@example.invalid", None),
+        ("Sender: a@example.invalid\r\nSender: b@example.invalid", None),
+        ("From: \r\nFrom: \r\nSender: r@example.invalid", None),
+        ("From: bad\x01\r\nSender: r@example.invalid", None),
+        ("Sender: group: r@example.invalid;", None),
+        ("To: r@example.invalid", None),
+    ] {
+        let raw = format!("{header}\r\n\r\nBody");
+        for row in [parse(raw.as_bytes()), parse_complete(raw.as_bytes()), parse_maildir(raw.as_bytes()).0] {
+            assert_eq!(row.sender.as_deref(), expected, "{header}");
+            assert!(row.authors.is_empty(), "{header}");
+        }
+        assert!(parse_historical(raw.as_bytes()).sender.is_none(), "{header}");
+    }
+    let from = parse(b"Sender: Relay <r@example.invalid>\r\nFrom: A <a@example.invalid>\r\n\r\nBody");
+    assert_eq!(from.authors[0].address, "a@example.invalid");
+    assert!(parse(b"Sender: Relay <r@example.invalid>\r\n").sender.is_none());
+}
 
 #[test]
 fn complete_sources_use_the_same_envelope_and_body_without_inferring_from_prefixes() {

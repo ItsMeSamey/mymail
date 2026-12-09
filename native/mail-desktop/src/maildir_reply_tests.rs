@@ -137,7 +137,13 @@ fn maildir_reply_uses_one_verified_recipient_and_only_the_published_text() {
     for (subject, _, expected) in cases {
         select(&mut app, subject);
         assert_eq!(app.body_text(), "Only visible text.");
-        let offer = app.reply_offer(app.reader_header_key().unwrap());
+        let key = app.reader_header_key().unwrap();
+        if matches!(subject, "Original sender" | "Empty author") {
+            let row = &app.messages.iter().find(|row| row.0 == key.id).unwrap().2;
+            assert_eq!(row.sender, if subject == "Original sender" { "Posting service" } else { "relay@example.invalid" });
+            assert!(app.sender_offer(key).is_none(), "a Sender label is not a From action");
+        }
+        let offer = app.reply_offer(key);
         assert_eq!(offer.is_some(), expected.is_some(), "{subject}");
         assert!(
             app.drawn_reply() == offer.as_ref(),

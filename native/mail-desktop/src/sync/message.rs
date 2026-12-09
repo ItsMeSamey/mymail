@@ -12,7 +12,7 @@ pub(super) struct Parsed {
     pub subject: String,
     /// Known only from complete MIME structure; never inferred from a prefix.
     pub attachment_presence: Option<bool>,
-    /// Bounded, unfolded From source. Never interpret this fallback as a delivery address.
+    /// Unfolded From, or a passive Sender label for a freshly indexed message. Never route this text.
     pub sender: Option<String>,
     pub authors: Vec<Author>,
     pub text: Option<String>,
@@ -327,12 +327,17 @@ pub(super) fn project(raw: &[u8]) -> Option<(bool, String)> {
 }
 
 pub(super) fn parse(raw: &[u8]) -> Parsed {
-    parse_root(Root::prefix(raw), selection::select)
+    parse_root(Root::prefix(raw), Some(raw), selection::select)
+}
+
+/// Historical repairs must compare the original From projection, without inventing a Sender.
+pub(super) fn parse_historical(raw: &[u8]) -> Parsed {
+    parse_root(Root::prefix(raw), None, selection::select)
 }
 
 /// A verified complete source, without Maildir's inline resource retention.
 pub(super) fn parse_complete(raw: &[u8]) -> Parsed {
-    parse_root(Root::complete(raw), selection::select)
+    parse_root(Root::complete(raw), Some(raw), selection::select)
 }
 
 /// Recheck an IMAP suffix against the same inline selection that wrote it.
@@ -366,11 +371,11 @@ pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize
 
 pub(super) fn parse_maildir(raw: &[u8]) -> (Parsed, Vec<InlineCidPart>) {
     let mut images = Vec::new();
-    let parsed = parse_root(Root::complete(raw), |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
+    let parsed = parse_root(Root::complete(raw), Some(raw), |fields, bytes| selection::select_maildir(fields, bytes, &mut images));
     (parsed, images)
 }
 
-fn parse_root(root: Option<Root<'_>>, select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
+fn parse_root(root: Option<Root<'_>>, fresh_headers: Option<&[u8]>, select: impl FnOnce(&Fields, &[u8]) -> Option<Body>) -> Parsed {
     let mut parsed = Parsed {
         subject: String::new(),
         attachment_presence: None,
@@ -389,6 +394,8 @@ fn parse_root(root: Option<Root<'_>>, select: impl FnOnce(&Fields, &[u8]) -> Opt
         });
         if let Some(raw) = &parsed.sender {
             parsed.authors = message_sender::authors(raw).unwrap_or_default();
+        } else {
+            parsed.sender = fresh_headers.and_then(message_envelope::sender_label);
         }
         match select(&fields, data) {
             Some(Body::Plain(s)) => parsed.text = Some(s),

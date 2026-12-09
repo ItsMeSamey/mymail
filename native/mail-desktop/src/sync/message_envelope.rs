@@ -79,6 +79,17 @@ pub(in crate::sync) fn recipient_headers(raw: &[u8]) -> Option<Vec<u8>> {
     (count > 0 && header.len() <= MAX_HEADERS).then_some(header)
 }
 
+/// A fresh Inbox row can show the original Sender when From is absent or blank.
+/// The result is display text only, never a From tuple or a recipient for an action.
+pub(super) fn sender_label(raw: &[u8]) -> Option<String> {
+    let ([from, sender, ..], seen) = envelope_fields(HeaderBlock::MessagePrefix(raw), 3, false)?;
+    if seen & 1 != 0 && !from.as_deref()?.trim_matches([' ', '\t']).is_empty() { return None; }
+    let mut people = mailboxes(sender.as_deref()?, WordField::Display, false)?;
+    if people.len() != 1 { return None; }
+    let person = people.pop()?;
+    Some(person.label.filter(|name| crate::store::show_name(name, &person.address)).unwrap_or(person.address))
+}
+
 fn participants(people: Vec<super::Author>) -> Vec<Participant> {
     people.into_iter().map(|p| Participant {
         name: p.label.filter(|n| crate::store::show_name(n, &p.address)).unwrap_or_default(),
