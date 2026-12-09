@@ -1,6 +1,5 @@
 package app.smallthings.email.legacy.helper
 
-import android.graphics.Color
 import app.smallthings.email.compat.core.android.common.contact.Contact
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import assertk.assertThat
@@ -93,7 +92,7 @@ class MessageHelperTest : RobolectricTest() {
     }
 
     @Test
-    fun testResolvedContactUsesThemeEvenWithCustomBackupColor() {
+    fun testResolvedContactReturnsUnstyledSenderName() {
         val address = Address(EMAIL_ADDRESS.address)
         setupContactRepositoryWithFakeContact(EMAIL_ADDRESS)
 
@@ -101,7 +100,6 @@ class MessageHelperTest : RobolectricTest() {
             DisplayMessageListSettings(
                 isShowCorrespondentNames = true,
                 isShowContactName = true,
-                contactNameColor = Color.RED,
             ),
         )
         val friendly = messageHelper.getSenderDisplayName(address)

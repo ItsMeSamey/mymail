@@ -66,7 +66,6 @@ class DefaultMessageListPreferencesManager(
             config.isShowCorrespondentNames,
         )
         storageEditor.putInt(DisplayMessageListSettingKey.MessageListPreviewLines.value, config.previewLines)
-        storageEditor.putInt(DisplayMessageListSettingKey.RegisteredNameColor.value, config.contactNameColor)
         storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDensity.value, config.uiDensity)
         storageEditor.putEnum(DisplayMessageListSettingKey.MessageListDateTimeFormat.value, config.dateTimeFormat)
     }
@@ -91,10 +90,6 @@ class DefaultMessageListPreferencesManager(
         uiDensity = storage.getEnumOrDefault(
             DisplayMessageListSettingKey.MessageListDensity.value,
             MESSAGE_LIST_SETTINGS_DEFAULT_UI_DENSITY,
-        ),
-        contactNameColor = storage.getInt(
-            DisplayMessageListSettingKey.RegisteredNameColor.value,
-            DISPLAY_SETTINGS_DEFAULT_CONTACT_NAME_COLOR,
         ),
         dateTimeFormat = storage.getEnumOrDefault(
             DisplayMessageListSettingKey.MessageListDateTimeFormat.value,

@@ -175,29 +175,24 @@ class FixedSettingsPolicyTest {
     }
 
     @Test
-    fun `contact name color follows theme without losing inactive backup color or other choices`() = runTest {
+    fun `an inactive backup contact color neither changes display preferences nor gets overwritten`() = runTest {
         val provider = TestStorageProvider(mapOf("changeRegisteredNameColor" to "true", "registeredNameColor" to "-65536"))
         val manager = DefaultMessageListPreferencesManager(
             TestLogger(), provider, DefaultPreferenceChangeBroker(), StandardTestDispatcher(testScheduler), this,
         )
-        assertEquals(-65536, manager.getConfig().contactNameColor)
-
-        manager.save(
-            DisplayMessageListSettings(contactNameColor = -16711936, previewLines = 4),
-        )
+        val edited = manager.getConfig().copy(previewLines = 4)
+        manager.save(edited)
         assertEquals("true", provider.values["changeRegisteredNameColor"])
-        testScheduler.runCurrent()
-        assertEquals("false", provider.values["changeRegisteredNameColor"])
-        assertEquals("-16711936", provider.values["registeredNameColor"])
-        assertEquals(4, manager.getConfig().previewLines)
+        assertEquals("-65536", provider.values["registeredNameColor"])
+        assertEquals(edited, manager.getConfig())
 
-        provider.values["changeRegisteredNameColor"] = "true"
-        // An existing store may have a non-opaque ARGB value even though backup XML uses RGB.
+        // A compatible storage update may contain non-opaque ARGB while a list edit is pending.
         provider.values["registeredNameColor"] = 0x12345678.toString()
         manager.receive(PreferenceScope.DISPLAY_VISUAL_MESSAGE_LIST)
-        assertEquals(0x12345678, manager.getConfig().contactNameColor)
-        manager.saveChanges(manager.getConfig(), manager.getConfig())
+        assertEquals(edited, manager.getConfig())
         testScheduler.runCurrent()
+        assertEquals("4", provider.values["messageListPreviewLines"])
+        assertEquals(edited, manager.getConfig())
         assertEquals("false", provider.values["changeRegisteredNameColor"])
         assertEquals(0x12345678.toString(), provider.values["registeredNameColor"])
     }
