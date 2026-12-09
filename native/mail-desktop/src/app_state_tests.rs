@@ -1644,3 +1644,113 @@ fn displaced_account_with_matching_ids_does_not_inherit_deferred_sender() {
     assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (InboxSort::default(), None));
     assert_eq!(app.messages.iter().map(|row| row.0).collect::<Vec<_>>(), [20,21,10]);
 }
+
+#[test]
+fn sort_shortcuts_cycle_in_stock_enum_order_and_remember_each_reversal() {
+    use crate::{reader_navigation::SortShortcut::{Cycle, Reverse},
+        store::{DateOrder::{EarliestFirst, LatestFirst}, InboxSort, SenderContext, SortField::*}};
+    let f = sender_intent_fixture();
+    f.exec(c"ALTER TABLE messages ADD internal_date INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD read INTEGER DEFAULT 0; ALTER TABLE messages ADD flagged INTEGER DEFAULT 0;
+        ALTER TABLE messages ADD uid TEXT; UPDATE messages SET uid='uid-'||id;
+        ALTER TABLE messages ADD attachment_count INTEGER DEFAULT 0");
+    let mut app = App::open(&f.path());
+    app.set_sender_context_with(SenderContext { show_names: true, unknown_sender: "Unknown" }, None, || Ok(())).unwrap();
+    let seed = InboxSort::default().choose(Arrival).with_order(EarliestFirst).choose(Unread).with_order(EarliestFirst).choose(Date);
+    app.set_inbox_sort_with(seed, None, || Ok(())).unwrap();
+    app.select_message(10);
+
+    // This is SortType.entries, not the order of menu entries (Star precedes Unread there).
+    let has_text_order = crate::store::subject_mapping_available();
+    let cycle: Vec<_> = [Arrival, Subject, Sender, Unread, Starred, Attachment, Date].into_iter()
+        .filter(|&field| has_text_order || !matches!(field, Subject | Sender)).collect();
+    for &field in &cycle {
+        let current = app.inbox_sort();
+        let proposed = app.inbox_shortcut_sort(Cycle).unwrap();
+        let remembered = if matches!(field, Arrival | Unread) { EarliestFirst } else { LatestFirst };
+        assert_eq!((proposed.field(), proposed.order()), (field, remembered));
+        assert_eq!(app.inbox_sort(), current); // A proposal neither commits nor disturbs the open row.
+        app.set_inbox_sort_with(proposed, None, || Ok(())).unwrap();
+        let reversed = app.inbox_shortcut_sort(Reverse).unwrap();
+        let opposite = if remembered == LatestFirst { EarliestFirst } else { LatestFirst };
+        assert_eq!(reversed, proposed.with_order(opposite));
+        app.set_inbox_sort_with(reversed, None, || Ok(())).unwrap();
+        assert_eq!(app.message_id, Some(10));
+    }
+    for &field in &cycle {
+        let proposed = app.inbox_shortcut_sort(Cycle).unwrap();
+        let reversed = if matches!(field, Arrival | Unread) { LatestFirst } else { EarliestFirst };
+        assert_eq!((proposed.field(), proposed.order()), (field, reversed));
+        app.set_inbox_sort_with(proposed, None, || Ok(())).unwrap();
+    }
+}
+
+#[test]
+fn explicit_sort_shortcuts_from_archive_supersede_unavailable_saved_sender() {
+    use crate::{reader_navigation::SortShortcut::{Cycle, Reverse},
+        store::{DateOrder::EarliestFirst, InboxSort, SenderContext, SortField::*}};
+    let f = sender_intent_fixture();
+    f.exec(c"ALTER TABLE messages ADD attachment_count INTEGER DEFAULT 0");
+    for shortcut in [Cycle, Reverse] {
+        let mut app = App::open(&f.path());
+        app.set_sender_context_with(SenderContext { show_names: false, unknown_sender: "Unknown" }, None, || Ok(())).unwrap();
+        assert!(app.select_folder(2));
+        let saved = InboxSort::default().choose(Sender).with_order(EarliestFirst);
+        app.set_inbox_sort(saved).unwrap();
+        assert_eq!((app.inbox_sort().field(), app.deferred_inbox_sort), (Date, Some(saved)));
+        let explicit = app.inbox_shortcut_sort(shortcut).unwrap();
+        let displayed = saved.for_source(false);
+        let first_available = if crate::store::subject_mapping_available() { Subject } else { Attachment };
+        assert_eq!(explicit, displayed.choose(if shortcut == Reverse { Date } else { first_available }));
+        assert_eq!(app.deferred_inbox_sort, Some(saved));
+        app.set_inbox_sort_with(explicit, None, || Ok(())).unwrap();
+        if shortcut == Cycle {
+            // From Subject in Archive, skip Sender (wrong role) and both unavailable flags;
+            // without text comparison the Attachment choice instead wraps straight to Date.
+            let next = if first_available == Subject { Attachment } else { Date };
+            assert_eq!(app.inbox_shortcut_sort(Cycle), Some(explicit.choose(next)));
+        }
+        assert!(app.select_folder(1));
+        assert_eq!((app.inbox_sort(), app.deferred_inbox_sort), (explicit, None));
+    }
+}
+
+#[test]
+fn sort_shortcuts_distinguish_a_real_date_only_account_from_welcome_and_first_scan() {
+    use crate::{reader_navigation::SortShortcut::{Cycle, Reverse}, store::{DateOrder::EarliestFirst, InboxSort}};
+    let f = Fixture::new();
+    let welcome = App::open(&f.path());
+    assert_eq!((welcome.inbox_shortcut_sort(Cycle), welcome.inbox_shortcut_sort(Reverse)), (None, None));
+    f.populate();
+    // Removing the PK proof makes text order unavailable without depending on system ICU.
+    f.exec(c"ALTER TABLE messages RENAME TO original; CREATE TABLE messages AS SELECT * FROM original WHERE 0;
+        UPDATE folders SET visible=0");
+    let empty = App::open(&f.path());
+    assert!(empty.store.is_some() && empty.folders.is_empty());
+    assert_eq!(empty.inbox_shortcut_sort(Cycle), None); // don't wrap to Date and reverse it
+    assert_eq!(empty.inbox_shortcut_sort(Reverse), Some(InboxSort::default().with_order(EarliestFirst)));
+
+    let mirror = Fixture::new();
+    let source = mirror.path().with_file_name("maildir");
+    for part in ["cur", "new", "tmp"] { std::fs::create_dir_all(source.join(part)).unwrap(); }
+    crate::sync::configure_maildir(&mirror.path(), &source).unwrap();
+    let pending = App::open(&mirror.path());
+    assert!(pending.maildir_first_scan_pending() && pending.messages.is_empty());
+    assert_eq!((pending.inbox_shortcut_sort(Cycle), pending.inbox_shortcut_sort(Reverse)), (None, None));
+}
+
+#[cfg(unix)]
+#[test]
+fn sort_shortcut_proposed_before_a_file_swap_cannot_save_on_the_new_account() {
+    use crate::reader_navigation::SortShortcut::Reverse;
+    let f = sender_intent_fixture();
+    let other = sender_intent_fixture();
+    let mut app = App::open(&f.path());
+    let before = app.inbox_sort();
+    let proposed = app.inbox_shortcut_sort(Reverse).unwrap();
+    std::fs::rename(other.path(), f.path()).unwrap();
+    assert!(app.set_inbox_sort_with(proposed, None, || panic!("displaced shortcut persisted")).is_err());
+    assert_eq!(app.inbox_sort(), before);
+    assert_eq!(app.reload_comparing_rows(true), FeedChange::OtherMailbox);
+    assert_eq!(app.inbox_sort(), before);
+}

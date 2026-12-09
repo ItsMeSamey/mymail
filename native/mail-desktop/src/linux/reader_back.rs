@@ -1,5 +1,5 @@
 //! Reader shortcuts run only on their native input owners.
-use crate::reader_navigation::{ReaderShortcut, Step};
+use crate::reader_navigation::{ReaderShortcut, SortShortcut, Step};
 use super::{back_clicked, gtk::*, SinglePane, Window};
 
 unsafe extern "C" {
@@ -21,7 +21,7 @@ pub(super) unsafe fn connect(root: Widget, data: Widget) {
     for widget in [window.feed, window.back, window.reader] {
         super::gtk::connect(widget, c"key-press-event", reader_key as *const (), data);
     }
-    super::gtk::connect(root, c"key-release-event", release_reverse as *const (), data);
+    super::gtk::connect(root, c"key-release-event", release_sort as *const (), data);
     super::gtk::connect(root, c"focus-out-event", leave_window as *const (), data);
     g_signal_connect_data(
         root, c"key-press-event".as_ptr(),
@@ -38,42 +38,31 @@ unsafe fn plain_key(event: Widget) -> Option<u32> {
         && gtk_grab_get_current().is_null()).then_some(key)
 }
 
-unsafe extern "C" fn release_reverse(_: Widget, event: Widget, data: Widget) -> i32 {
+fn sort_latch(window: &Window, action: SortShortcut) -> &std::cell::Cell<KeyLatch> {
+    &window.sort_keys[match action { SortShortcut::Cycle => 0, SortShortcut::Reverse => 1 }]
+}
+
+unsafe extern "C" fn release_sort(_: Widget, event: Widget, data: Widget) -> i32 {
     // Release belongs to the toplevel even if rebuilding feed rows moved focus.
     let mut key = 0;
-    let latch = &(*data.cast::<Window>()).reverse_key;
-    if gdk_event_get_keyval(event, &mut key) != 0 && matches!(gdk_keyval_to_unicode(key), 0x49 | 0x69)
-        && matches!(latch.get(), KeyLatch::Held) {
-        latch.set(KeyLatch::Released(gdk_event_get_time(event)));
+    if gdk_event_get_keyval(event, &mut key) != 0 {
+        let action = char::from_u32(gdk_keyval_to_unicode(key))
+            .and_then(|c| ReaderShortcut::letter(u32::from(c.to_ascii_lowercase())));
+        if let Some(ReaderShortcut::Sort(action)) = action {
+            let latch = sort_latch(&*data.cast::<Window>(), action);
+            if matches!(latch.get(), KeyLatch::Held) { latch.set(KeyLatch::Released(gdk_event_get_time(event))); }
+        }
     }
     0
 }
 unsafe extern "C" fn leave_window(_: Widget, _: Widget, data: Widget) -> i32 {
-    (*data.cast::<Window>()).reverse_key.set(KeyLatch::Ready);
+    for latch in &(*data.cast::<Window>()).sort_keys { latch.set(KeyLatch::Ready); }
     0
 }
 
 unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
     let Some(key) = plain_key(event) else { return 0 };
     let window = &*data.cast::<Window>();
-    if widget == window.feed && gdk_keyval_to_unicode(key) == u32::from('i') {
-        let row = gtk_container_get_focus_child(widget);
-        if window.publishing.get() || gtk_widget_get_mapped(widget) == 0
-            || (gtk_widget_has_focus(widget) == 0 && (row.is_null() || gtk_widget_has_focus(row) == 0))
-        { return 0; }
-        let Ok(app) = window.app.try_borrow_mut() else { return 0; };
-        if app.store.is_none() { return 0; }
-        let sort = app.inbox_sort();
-        drop(app);
-        let (next, fresh) = window.reverse_key.get().press(gdk_event_get_time(event));
-        window.reverse_key.set(next);
-        if fresh {
-            if let Err(error) = super::change_inbox_sort(window, sort.choose(sort.field()), None) {
-                window.set_notice(&error);
-            }
-        }
-        return 1;
-    }
     let arrow = matches!(key, 0xff51 | 0xff53);
     let shortcut = match key {
         0xff51 => ReaderShortcut::Move(Step::Previous),
@@ -82,10 +71,28 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
     };
     if widget == window.feed {
         let row = gtk_container_get_focus_child(widget);
-        return i32::from(matches!(shortcut, ReaderShortcut::Compose) && !window.publishing.get()
-            && gtk_widget_get_mapped(widget) != 0
-            && (gtk_widget_is_focus(widget) != 0 || (!row.is_null() && gtk_widget_is_focus(row) != 0))
-            && window.drafts.compose_from_shortcut());
+        if window.publishing.get() || gtk_widget_get_mapped(widget) == 0 { return 0; }
+        return match shortcut {
+            ReaderShortcut::Sort(action) => {
+                // This is a feed command, not a toplevel accelerator. Do not
+                // dispatch from a retained focus child in an inactive window.
+                if gtk_toggle_button_get_active(window.settings) != 0 || gtk_widget_is_sensitive(widget) == 0
+                    || (gtk_widget_has_focus(widget) == 0 && (row.is_null() || gtk_widget_has_focus(row) == 0)) { return 0; }
+                let Ok(app) = window.app.try_borrow_mut() else { return 0 };
+                let Some(next) = app.inbox_shortcut_sort(action) else { return 0 };
+                drop(app);
+                let latch = sort_latch(window, action);
+                let (state, fresh) = latch.get().press(gdk_event_get_time(event));
+                latch.set(state);
+                if fresh {
+                    if let Err(error) = super::change_inbox_sort(window, next, None) { window.set_notice(&error); }
+                }
+                1
+            }
+            ReaderShortcut::Compose => i32::from((gtk_widget_is_focus(widget) != 0
+                || (!row.is_null() && gtk_widget_is_focus(row) != 0)) && window.drafts.compose_from_shortcut()),
+            _ => 0,
+        };
     }
     let wide_body = widget == window.reader && window.viewport.get().is_some_and(|v| v.uses_split());
     let compact = window.single.get() == SinglePane::Reader && gtk_widget_get_mapped(window.back) != 0;
@@ -99,6 +106,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
     let (mut start, mut end) = (0, 0);
     if gtk_label_get_selection_bounds(window.title, &mut start, &mut end) != 0 { return 0; }
     let step = match shortcut {
+        ReaderShortcut::Sort(_) => return 0,
         ReaderShortcut::Move(step) => step,
         ReaderShortcut::Reply => return i32::from(window.details.reply_from_keyboard(window)),
         ReaderShortcut::Compose => return i32::from(window.drafts.compose_from_shortcut()),
@@ -567,6 +575,10 @@ unsafe fn exercise_subject_pages(window: &Window, fixture: &crate::tests::Fixtur
 
 #[cfg(test)]
 pub(super) unsafe fn emit_key(root: Widget, keyval: u32, state: u32) {
+    emit_key_at(root, keyval, state, 0, true);
+}
+#[cfg(test)]
+pub(super) unsafe fn emit_key_at(root: Widget, keyval: u32, state: u32, time: u32, press: bool) {
     // Fields through keyval in GDK 3's GdkEventKey. GDK owns the full allocation.
     #[repr(C)]
     struct Key { kind: i32, window: Widget, sent: i8, time: u32, state: u32, keyval: u32 }
@@ -580,11 +592,12 @@ pub(super) unsafe fn emit_key(root: Widget, keyval: u32, state: u32) {
         fn gtk_widget_event(widget: Widget, event: Widget) -> i32;
         fn g_object_ref(object: Widget) -> Widget;
     }
-    let event = gdk_event_new(8); // GDK_KEY_PRESS
+    let event = gdk_event_new(if press { 8 } else { 9 }); // GDK_KEY_PRESS / GDK_KEY_RELEASE
     let key = &mut *event.cast::<Key>();
     key.window = g_object_ref(gtk_widget_get_window(root));
     key.keyval = keyval;
     key.state = state;
+    key.time = time;
     let seat = gdk_display_get_default_seat(gtk_widget_get_display(root));
     gdk_event_set_device(event, gdk_seat_get_keyboard(seat));
     gtk_widget_event(root, event);

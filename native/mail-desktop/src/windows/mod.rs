@@ -224,10 +224,13 @@ unsafe extern "system" {
 }
 
 unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
-    // Interpret the translated character, never the VK_I key or IME result messages.
-    if msg.message != 0x0102 || msg.w_param != usize::from(b'i') || msg.l_param & (1 << 29) != 0
-        || slot.picking_source.get() || modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
-    let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.reverse_feed_sort(msg.hwnd));
+    use crate::reader_navigation::ReaderShortcut;
+    // Only translated lowercase shortcuts from the feed, not VK codes or IME result messages.
+    if msg.message != 0x0102 { return false; }
+    let Some(ReaderShortcut::Sort(action)) = u32::try_from(msg.w_param).ok().and_then(ReaderShortcut::letter) else { return false };
+    if msg.l_param & (1 << 29) != 0 || slot.picking_source.get() || modified_key()
+        || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
+    let target = slot.view.try_borrow().ok().and_then(|view| view.as_ref()?.feed_sort_target(msg.hwnd,action));
     let Some((root,menu,pos)) = target else { return false };
     // An open input method owns its input, including commits that arrive as WM_CHAR.
     let context = ImmGetContext(msg.hwnd);
@@ -236,7 +239,7 @@ unsafe fn dispatch_sort_key(slot: &Slot, msg: &Msg) -> bool {
         ImmReleaseContext(msg.hwnd, context);
         if open { return false; }
     }
-    // Eat auto-repeat in the list, without reversing again or moving its highlight.
+    // Eat auto-repeat in the list, without changing the order or moving its highlight again.
     if msg.l_param & (1 << 30) == 0 {
         SendMessageW(root,0x126,pos,menu);
     }
@@ -256,12 +259,12 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
     };
     if modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
     let target = {
-        let mut borrowed = slot.view.borrow_mut();
+        let Ok(mut borrowed) = slot.view.try_borrow_mut() else { return false };
         let Some(view) = borrowed.as_mut() else { return false };
         match shortcut {
             ReaderShortcut::Compose if msg.l_param & (1 << 30) == 0 =>
                 view.compose_shortcut_target(msg.hwnd).map(|root| (root, view::NEW_DRAFT, 0)),
-            ReaderShortcut::Compose => return false,
+            ReaderShortcut::Compose | ReaderShortcut::Sort(_) => return false, // sorting belongs exclusively to the feed
             _ if !view.reader_key_owner(msg.hwnd, msg.message == WM_KEYDOWN) => return false,
             ReaderShortcut::Move(step) => return view.adjacent(step),
             ReaderShortcut::Reply if msg.l_param & (1 << 30) == 0 =>

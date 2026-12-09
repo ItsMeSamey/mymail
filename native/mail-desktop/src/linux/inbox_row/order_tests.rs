@@ -586,9 +586,14 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
             assert_eq!(ids(), [22,10,31]); // restore that field's independent direction
         }
         gtk_widget_grab_focus(by.button);
-        reader_back::emit_key(root, u32::from('i'), 0); // chooser owns this key
-        assert_eq!(w.app.borrow().date_order(), DateOrder::LatestFirst);
+        let before = w.app.borrow().inbox_sort();
+        for key in ['i','o'] { reader_back::emit_key(root, u32::from(key), 0); }
+        assert_eq!(w.app.borrow().inbox_sort(), before); // chooser owns these keys
         gtk_toggle_button_set_active(w.settings, 0);
+        gtk_widget_grab_focus(w.reader);
+        for key in ['o','i'] { reader_back::emit_key(root, u32::from(key), 0); }
+        assert_eq!(w.app.borrow().inbox_sort(), before); // reader text is not the feed
+        assert_eq!(gtk_window_get_focus(root), w.reader);
         let cursor = gtk_list_box_get_selected_row(w.feed);
         gtk_widget_grab_focus(cursor);
         let until = std::time::Instant::now() + std::time::Duration::from_secs(3);
@@ -604,6 +609,41 @@ fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
         assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
         assert_eq!(w.feed_row_id(gtk_window_get_focus(root)), Some(22));
         assert_eq!(w.app.borrow().body_text(), "Fixture body.");
+        // The two physical keys latch independently. A refused cycle must not
+        // publish a row or claim that focus/highlight changed. A synthetic X11
+        // release/press pair at the same server time is still one held key.
+        let sort = w.app.borrow().inbox_sort();
+        let held = gtk_window_get_focus(root);
+        let generation = w.app.borrow().reader_generation;
+        let o = u32::from('o');
+        reader_back::emit_key_at(root, o, 4, 9, true); // Ctrl+O is not this command
+        assert_eq!(w.app.borrow().inbox_sort(), sort);
+        let config = std::path::PathBuf::from(std::env::var_os("XDG_CONFIG_HOME").unwrap()).join("app.smallthings.email");
+        let lock = std::fs::File::open(config).unwrap();
+        crate::linux_platform::try_exclusive(&lock).unwrap();
+        reader_back::emit_key_at(root, o, 0, 10, true);
+        assert!(text(w.status).starts_with("Could not save presentation setting:"));
+        drop(lock);
+        reader_back::emit_key_at(root, o, 0, 11, true);
+        reader_back::emit_key_at(root, o, 0, 12, false);
+        reader_back::emit_key_at(root, o, 0, 12, true);
+        assert_eq!(w.app.borrow().inbox_sort(), sort);
+        assert_eq!(w.app.borrow().reader_generation, generation);
+        assert_eq!(gtk_list_box_get_selected_row(w.feed), held);
+        assert_eq!(gtk_window_get_focus(root), held);
+        reader_back::emit_key_at(root, o, 0, 13, false);
+        reader_back::emit_key_at(root, o, 0, 14, true);
+        let cycled = if has_subject { SortField::Subject } else { SortField::Date };
+        assert_eq!(w.app.borrow().inbox_sort(), sort.choose(cycled));
+        assert_eq!(ids(), if has_subject { [10,22,31] } else { [22,31,10] });
+        assert_eq!(w.app.borrow().message_id, Some(10));
+        assert_eq!(w.feed_row_id(gtk_list_box_get_selected_row(w.feed)), Some(22));
+        assert_eq!(w.feed_row_id(gtk_window_get_focus(root)), Some(22));
+        // The menu reads the actual keyboard publication, and switching back
+        // remembers Arrival's independent reversed order across reopening.
+        gtk_toggle_button_set_active(w.settings, 1);
+        by.choose_sort(fields, cycled, SortField::Arrival);
+        assert_eq!(w.app.borrow().inbox_sort(), sort);
         w.async_reader.close();
         let pending = w.pending_layout.replace(0);
         if pending != 0 { linux::g_source_remove(pending); }

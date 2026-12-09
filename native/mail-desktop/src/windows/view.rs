@@ -1423,13 +1423,16 @@ impl View {
         EnableMenuItem(self.menu, ORDER_MENU as u32, if available && self.order_fields.is_some() { 0 } else { DISABLED });
     }
 
-    pub(super) unsafe fn reverse_feed_sort(&self, focus: Hwnd) -> Option<(Hwnd,isize,usize)> {
+    pub(super) unsafe fn feed_sort_target(&self, focus: Hwnd, action: crate::reader_navigation::SortShortcut) -> Option<(Hwnd,isize,usize)> {
         if focus != self.feed || !offered(focus) || !self.order_available() || self.order_fields.is_none()
+            || self.source_menus == SourceMenus::Withdrawn || GetActiveWindow() != self.root
             || GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED != 0 { return None; }
-        let sort = self.app.inbox_sort();
-        let direction = direction_commands(sort.field())[usize::from(sort.order() == DateOrder::LatestFirst)];
-        let pos = (0..GetMenuItemCount(self.order_menu)).find(|&p| GetMenuItemID(self.order_menu,p) == u32::from(direction))?;
-        Some((self.root,self.order_menu,pos as usize))
+        let next = self.app.inbox_shortcut_sort(action)?;
+        let id = if next.field() == self.app.inbox_sort().field() {
+            direction_commands(next.field())[usize::from(next.order() == DateOrder::EarliestFirst)]
+        } else { field_command(next.field()) };
+        let pos = (0..GetMenuItemCount(self.order_menu)).find(|&p| GetMenuItemID(self.order_menu,p) == u32::from(id))? as usize;
+        (self.menu_command(self.order_menu,pos) == Some(id)).then_some((self.root,self.order_menu,pos))
     }
 
     unsafe fn mail_status(&mut self) {

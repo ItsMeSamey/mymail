@@ -2421,18 +2421,36 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         let arrival_latest = ["Fixture subject", "Tie 19", "Tie 18", "Oldest", "Newest"];
         let arrival_early = ["Newest", "Oldest", "Tie 19", "Tie 18", "Fixture subject"];
 
+        // Dispatch translated characters through the actual list even if the executing
+        // user has an IME enabled; keep the active reader independent of the highlight.
+        let context = ImmAssociateContext(feed, 0);
+        SendMessageW(feed, LB_SETCURSEL, 0, 0); // 'Oldest' (id 22), NOT the open reader id 10
+        assert!(!sort_key(feed,WM_KEYDOWN,b'O' as usize,1));
+        assert!(!sort_key(feed,0x102,b'O' as usize,1));
+        assert!(!sort_key(feed,0x286,b'o' as usize,1));
+        w.slot.picking_source.set(true);
+        assert!(!sort_key(feed,0x102,b'o' as usize,1));
+        w.slot.picking_source.set(false);
         EnableMenuItem(menu(&w), SORT_ARRIVAL.into(), 3);
+        assert!(!sort_key(feed,0x102,b'o' as usize,1)); // current native option disabled
         cmd(&w, SORT_ARRIVAL); // queued command to disabled item isn't deliberate activation
         assert_eq!(fields(&w), [true,false]);
         EnableMenuItem(menu(&w), SORT_ARRIVAL.into(), 0);
-        cmd(&w, SORT_ARRIVAL);
-        assert_eq!(subjects(&w), arrival_latest);
+        assert!(sort_key(feed,0x102,b'o' as usize,1));
+        assert!(sort_key(feed,0x102,b'o' as usize,1 | (1<<30)));
+        assert_eq!(subjects(&w), arrival_latest); // only one advance
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),3);
+        assert_eq!(prefs::inbox_sort(&ka).unwrap().field(),crate::store::SortField::Arrival);
         assert_eq!(fields(&w), [false,true]);
         assert_eq!(checked(&w), [true,false]); // Arrival has its own initial direction
         assert_eq!(GetFocus(), feed);
         w.await_body("Fixture body.");
         SetFocus(body);
-        assert!(!sort_key(body,0x102,b'i' as usize,1)); // reader's text input is untouched
+        for letter in [b'i',b'o'] {
+            assert!(!sort_key(body,0x102,usize::from(letter),1));
+            assert!(!super::dispatch_reader_key(&w.slot,&Msg {hwnd:body,message:0x102,
+                w_param:usize::from(letter),l_param:1,..Default::default()})); // not rerouted as a reader shortcut
+        }
         SetFocus(feed);
         assert!(!sort_key(feed,WM_KEYDOWN,b'I' as usize,1)); // only a translated lowercase i
         assert!(!sort_key(feed,0x102,b'I' as usize,1));
@@ -2443,12 +2461,12 @@ fn settings_date_order_changes_the_page_not_the_open_message_or_another_account(
         w.slot.picking_source.set(false);
         assert_eq!(subjects(&w), arrival_latest);
 
-        // Isolate the test list from the executing user's current input method.
-        let context = ImmAssociateContext(feed, 0);
         assert!(sort_key(feed,0x102,b'i' as usize,1));
         assert!(sort_key(feed,0x102,b'i' as usize,1 | (1<<30)));
         ImmAssociateContext(feed, context);
         assert_eq!(subjects(&w), arrival_early); // one reversal; tie IDs still DESC
+        assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),1);
+        assert_eq!(prefs::inbox_sort(&ka).unwrap().order(),EarliestFirst);
         assert_eq!(checked(&w), [false,true]);
         assert_eq!(GetFocus(),feed);
         assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 10);
@@ -2740,7 +2758,10 @@ fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_directio
         assert_ne!(menu(&w),h); // Star inserted before Read/unread: retire old native positions
         let h = menu(&w);
         assert_eq!(ids(h),expected(&[SORT_DATE,SORT_SUBJECT,SORT_STARRED,SORT_UNREAD,UNREAD_FIRST,UNREAD_LAST]));
-        command(&w,SORT_STARRED);
+        // Star appears BEFORE Read/unread in the popup but AFTER it in the stock 'o' cycle.
+        let context = ImmAssociateContext(feed,0);
+        assert!(super::dispatch_sort_key(&w.slot,&Msg {hwnd:feed,message:0x102,w_param:b'o'.into(),l_param:1,..Default::default()}));
+        ImmAssociateContext(feed,context);
         let h = menu(&w);
         let starred_first = ["Both","Star","R","U","Fixture subject"];
         assert_eq!(feed_subjects(&w),starred_first);

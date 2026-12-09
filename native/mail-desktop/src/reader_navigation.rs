@@ -18,7 +18,10 @@ impl Eq for ReaderVisit {}
 #[derive(Clone, Copy)]
 pub(crate) enum Step { Previous, Next }
 
-pub(crate) enum ReaderShortcut { Move(Step), Reply, Compose }
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum SortShortcut { Cycle, Reverse }
+
+pub(crate) enum ReaderShortcut { Move(Step), Reply, Compose, Sort(SortShortcut) }
 
 impl ReaderShortcut {
     pub(crate) fn letter(value: u32) -> Option<Self> {
@@ -27,12 +30,38 @@ impl ReaderShortcut {
             'n' | 'k' => Some(Self::Move(Step::Next)),
             'r' => Some(Self::Reply),
             'c' => Some(Self::Compose),
+            'o' => Some(Self::Sort(SortShortcut::Cycle)),
+            'i' => Some(Self::Sort(SortShortcut::Reverse)),
             _ => None,
         }
     }
 }
 
 impl App {
+    /// Propose the same ordering change as the stock Inbox keyboard action.
+    /// The host still owns focus and commits through its ordinary sort menu.
+    pub(crate) fn inbox_shortcut_sort(&self, action: SortShortcut) -> Option<crate::store::InboxSort> {
+        use crate::store::SortField::*;
+        if self.store.is_none() || (self.maildir_first_scan_pending() && self.messages.is_empty()) {
+            return None;
+        }
+        let current = self.inbox_sort();
+        let field = current.field();
+        if action == SortShortcut::Reverse {
+            return self.sort_field_available(field).then(|| current.choose(field));
+        }
+        // SortType.entries order, not the presentation order or persisted wire values.
+        let mut next = field;
+        loop {
+            next = match next {
+                Date => Arrival, Arrival => Subject, Subject => Sender, Sender => Unread,
+                Unread => Starred, Starred => Attachment, Attachment => Date,
+            };
+            if next == field { return None; }
+            if self.sort_field_available(next) { return Some(current.choose(next)); }
+        }
+    }
+
     pub(crate) fn drawn_reply_visit(&self) -> Option<ReaderVisit> {
         self.drawn_reply()?;
         Some(ReaderVisit { key: self.reader_header_key()?, file: self.source_file.clone()? })
