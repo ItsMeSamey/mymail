@@ -394,28 +394,24 @@ impl Store {
                 }
             };
             let Some(bytes) = bytes else { continue };
+            let mut part = ReaderPart { kind: *kind, require_readable, charset: charset.clone(),
+                encoding: encoding.clone(), bytes };
             if tree.len() == 1 && node.id == root_id && node.parent == -1 &&
                 *kind == ReaderKind::Plain && *location == 1 && !node.cid_conflict {
                 if let Some(slot) = metadata.as_deref_mut() {
                     if self.is_mirror() {
-                        if let Some(known) = self.projected_imap_metadata(folder,id,&bytes) {
+                        if let Some(known) = self.projected_imap_metadata(folder,id,&part.bytes) {
                             *slot = known;
                             read_root_header = true;
                         } else {
-                            slot.forward = self.maildir_forward(folder, id, &bytes);
+                            slot.forward = self.maildir_forward(folder, id, &part.bytes);
                         }
                     } else {
-                        slot.forward = self.selected_forward(folder, id, root_id, charset, encoding, &bytes);
+                        slot.forward = self.selected_forward(folder, id, root_id, &mut part);
                     }
                 }
             }
-            match render(ReaderPart {
-                kind: *kind,
-                require_readable,
-                charset: charset.clone(),
-                encoding: encoding.clone(),
-                bytes,
-            }, Some((root_id, node, &tree))) {
+            match render(part, Some((root_id, node, &tree))) {
                 Ok(value) => {
                     if !read_root_header {
                         if let Some(slot) = metadata.as_deref_mut() {

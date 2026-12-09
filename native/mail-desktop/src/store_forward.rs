@@ -1,6 +1,7 @@
 //! Forward evidence is paired with the successful plain reader document, under
 //! the same physical message/root snapshot. The body is never read a second time.
-use super::{sqlite3_column_type, DateSource, QuoteHeaders, Store};
+use super::{sqlite3_column_type, DateSource, QuoteHeaders, ReaderPart, Store};
+use std::borrow::Cow;
 use crate::reader_envelope::{CompactRecipients, Envelope};
 use crate::sync::{disclose_envelope, HeaderBlock};
 
@@ -123,7 +124,10 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, c
         if !d.kind.eq_ignore_ascii_case("inline") || d.named { return None; }
     }
     if let Some(value) = fields.encoding.as_deref() {
-        if value.is_empty() || !direct_encoding(value) || !encoding.eq_ignore_ascii_case(value) { return None; }
+        if value.is_empty() || !encoding.eq_ignore_ascii_case(value) { return None; }
+    } else if !direct_encoding(encoding) {
+        // The original must actually declare the encoded transfer stored by the importer.
+        return None;
     }
     let mut envelope = Envelope::default();
     let groups = (1 << 0) | (1 << 3) | (1 << 4);
@@ -159,6 +163,27 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: &str, encoding: &str) -> Option<
     Some(text)
 }
 
+// Only accept complete, unambiguous transfers for which the stock decoder
+// and the selected plain reader agree. Ordinary unencoded messages stay borrowed.
+fn original_transfer<'a>(wire: &'a [u8], encoding: &str) -> Option<Cow<'a, [u8]>> {
+    use crate::body_decode::{base64, quoted_printable, Base64Padding, QuotedMode};
+    if direct_encoding(encoding) {
+        return Some(Cow::Borrowed(wire));
+    }
+    if !wire.is_ascii() { return None; }
+    if encoding.eq_ignore_ascii_case("base64") {
+        Some(Cow::Owned(base64(wire, Base64Padding::Required).ok()?))
+    } else if encoding.eq_ignore_ascii_case("quoted-printable") {
+        // Literal trailing whitespace can be transport padding. Escaped
+        // whitespace, including a signature separator, remains unambiguous.
+        if wire.split(|&b| b == b'\n').any(|line| {
+            let line = line.strip_suffix(b"\r").unwrap_or(line);
+            matches!(line.last(), Some(b' ' | b'\t'))
+        }) { return None; }
+        quoted_printable(wire, QuotedMode::WireBody)
+    } else { None }
+}
+
 impl ForwardSource {
     /// The active cache has provided a complete original and the exact bytes
     /// handed to this selected plain reader, from one pinned SQLite snapshot.
@@ -175,9 +200,9 @@ impl ForwardSource {
 
     fn complete_wire(raw: &[u8], selected: &[u8], retain: Option<&mut Vec<u8>>) -> Option<Self> {
         let (fields, body) = mail_backend::mime_structure::part_headers(raw, false)?;
-        if body != selected { return None; }
         let encoding = fields.encoding.as_deref().unwrap_or("7bit");
-        let text = lossless_plain(body, "utf-8", encoding)?;
+        if original_transfer(body, encoding)?.as_ref() != selected { return None; }
+        let text = lossless_plain(selected, "utf-8", if direct_encoding(encoding) { encoding } else { "8bit" })?;
         let header = &raw[..raw.len() - body.len()];
         let original = original_headers(header, &fields, None, encoding, HeaderSource::Wire, [true;3], text.is_ascii(), retain)?;
         Some(Self::from_original(original))
@@ -209,12 +234,12 @@ impl Store {
         Some(ForwardSource::from_original(original))
     }
 
-    pub(super) fn selected_forward(&self, folder: i64, id: i64, root: i64, charset: &str, encoding: &str,
-        bytes: &[u8]) -> Option<ForwardSource> {
-        // This initial subset proves a lossless DB-backed plain text projection.
-        // BOM replacement, guessed charsets, file-backed leaves and transfer
-        // reconstruction require separate correspondence with the original.
-        let text = lossless_plain(bytes, charset, encoding)?;
+    pub(super) fn selected_forward(&self, folder: i64, id: i64, root: i64, part: &mut ReaderPart) -> Option<ForwardSource> {
+        let charset = part.charset.as_str();
+        let encoding = part.encoding.as_str();
+        let decoded = original_transfer(&part.bytes, encoding)?;
+        let transformed = !direct_encoding(encoding);
+        let text = lossless_plain(&decoded, charset, if transformed { "8bit" } else { encoding })?;
 
         let (_pin, origin) = self.page_shape().ok()?;
         if origin != DateSource::Account || !self.has_physical_reader_headers().ok()? { return None; }
@@ -240,10 +265,10 @@ impl Store {
                 AND (m.message_id IS NULL OR (typeof(m.message_id)='text' AND length(CAST(m.message_id AS BLOB))<=4096))
                 AND (p.charset IS NULL OR (typeof(p.charset)='text' AND length(CAST(p.charset AS BLOB))<=128))
                 AND (p.encoding IS NULL OR (typeof(p.encoding)='text' AND length(CAST(p.encoding AS BLOB))<=128))
-                AND typeof(p.decoded_body_size)='integer' AND p.decoded_body_size=?4
+                AND typeof(p.decoded_body_size)='integer' AND p.decoded_body_size=?5
                 AND typeof(p.header)='blob' AND length(p.header) BETWEEN 1 AND 65536
                 AND p.data_location=1 AND typeof(p.data)='blob' AND length(p.data)=?4
-                AND (p.display_name IS NULL OR p.display_name='')", &[folder,id,root,bytes.len() as i64]).ok()?;
+                AND (p.display_name IS NULL OR p.display_name='')", &[folder,id,root,part.bytes.len() as i64,decoded.len() as i64]).ok()?;
         if !q.next().ok()? { return None; }
         let subject = Some(q.string(0).ok()?);
         if subject.as_deref().is_some_and(|s| s.chars().any(|c| c.is_control() || matches!(c,'\u{2028}'|'\u{2029}'))) { return None; }
@@ -276,6 +301,12 @@ impl Store {
                 PackedGroup::Addresses(_) => (),
             }
             if group.iter().any(|p| p.address.chars().any(char::is_control)) { return None; }
+        }
+        // Publish the exact bytes that proved this Forward to the renderer. Do
+        // not alter the part on refusal: its normal tolerant reader still runs.
+        if transformed {
+            if let Cow::Owned(plain) = decoded { part.bytes = plain; }
+            part.encoding.clear();
         }
         Some(ForwardSource { headers: QuoteHeaders { from_to_cc, sent_ms, subject }, message_id })
     }
@@ -325,11 +356,34 @@ mod tests {
             b"Content-Type: text/plain; format=flowed\r\n\r\nBody",
             b"Content-Disposition: attachment; filename=a.txt\r\n\r\nBody",
             b"Content-Type: text/html\r\n\r\nBody",
-            b"Content-Transfer-Encoding: quoted-printable\r\n\r\nBody",
+            b"Content-Transfer-Encoding: quoted-printable\r\n\r\nBody=XX",
         ] { assert!(ForwardSource::imap(raw,b"Body").is_none()); }
         assert!(ForwardSource::imap(b"\r\nBody",b"Cached body").is_none());
         assert!(ForwardSource::imap(b"\r\nA\rB",b"A\rB").is_none());
         assert!(ForwardSource::imap(b"\r\n-----BEGIN PGP SIGNED MESSAGE-----",b"-----BEGIN PGP SIGNED MESSAGE-----").is_none());
+    }
+
+    #[test]
+    fn encoded_wire_requires_exact_decoded_plain_text_in_both_caches() {
+        for (cte, wire) in [("BASE64", "Y2Fm\r\nw6k="), ("Quoted-Printable", "ca=\r\nf=C3=A9")] {
+            let raw = format!("Subject: Report\r\nContent-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
+            let selected = "café".as_bytes();
+            assert_eq!(ForwardSource::imap(raw.as_bytes(), selected).unwrap().headers.subject.as_deref(), Some("Report"));
+            assert_eq!(ForwardSource::maildir_headers(raw.as_bytes(), selected).unwrap().as_slice(), b"Subject: Report\r\n\r\n");
+            assert!(ForwardSource::imap(raw.as_bytes(), wire.as_bytes()).is_none());
+            assert!(ForwardSource::maildir_headers(raw.as_bytes(), b"other").is_none());
+        }
+        for (media, cte, wire, selected) in [
+            ("text/plain", "base64", "Y2Fmw6k=", "café"),
+            ("text/plain", "base64", "QQ", "A"),
+            ("text/plain", "quoted-printable", "=ZZ", "=ZZ"),
+            ("text/plain", "quoted-printable", "x \r\ny", "x \r\ny"),
+            ("text/plain", "base64", "DQA=", "\r\0"),
+            ("text/plain; format=flowed", "quoted-printable", "=41", "A"),
+        ] {
+            let raw = format!("Content-Type: {media}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
+            assert!(ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_none());
+        }
     }
 
     #[test]

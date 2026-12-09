@@ -374,3 +374,133 @@ fn welcome_maildir_forwards_only_a_proved_original_even_with_the_source_offline(
     fs::rename(&source, &parked).unwrap();
     read_history();
 }
+
+struct TransferLetter {
+    subject: &'static str,
+    encoding: &'static str,
+    wire_body: &'static str,
+    decoded: &'static str,
+}
+
+const TRANSFERS: [TransferLetter; 2] = [
+    TransferLetter { subject: "Crew note", encoding: "quoted-printable",
+        wire_body: "Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
+        decoded: "Français à bord.\r\n-- \r\nÉquipage" },
+    TransferLetter { subject: "Pier note", encoding: "base64",
+        wire_body: "Q2Fmw6kgYXQgdGhlIHBp\r\nZXIuDQotLSANClJlbsOp",
+        decoded: "Café at the pier.\r\n-- \r\nRené" },
+];
+
+impl TransferLetter {
+    fn wire(&self) -> String {
+        format!("From: harbor@example.invalid\r\nTo: lists@example.invalid\r\nSubject: {}\r\n\
+            Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: {}\r\n\r\n{}",
+            self.subject, self.encoding, self.wire_body)
+    }
+
+    fn open_forward(&self, app: &mut App) -> ReaderVisit {
+        let id = app.messages.iter().find(|row| row.1 == self.subject).unwrap().0;
+        let request = app.begin_reader(id).unwrap();
+        let result = read(app, request);
+        assert!(app.finish_reader(result));
+        let visible = self.decoded.replace("\r\n", "\n");
+        assert_eq!(app.body_text(), visible);
+        let visit = app.drawn_forward_visit().unwrap();
+        let draft = app.forward_draft(&visit, &[], |_| None).unwrap();
+        assert!(draft.key().is_none() && !draft.is_dirty() && matches!(draft.title(), StockLabel::ForwardTitle));
+        let fields = draft.fields();
+        assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
+        assert_eq!(fields.subject, format!("Fwd: {}", self.subject));
+        assert_eq!(fields.body, format!("\n-------- Original Message --------\nFrom: harbor@example.invalid\n\
+            To: lists@example.invalid\nSubject: {}\n\n{}", self.subject, visible));
+        visit
+    }
+}
+
+#[test]
+fn account_forwards_the_rendered_decoded_part_only_with_its_original_size_and_encoding() {
+    for letter in &TRANSFERS {
+        let f = complete_message();
+        let profile = f.path();
+        {
+            let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+            let q = db.prepare(c"UPDATE message_parts SET data=?1,decoded_body_size=?2,encoding=?3,
+                header=CAST(CAST(header AS TEXT)||'Content-Transfer-Encoding: '||?3||char(13,10) AS BLOB)
+                WHERE id=20").unwrap();
+            q.bind_blob(1, letter.wire_body.as_bytes()).unwrap();
+            q.bind_int(2, letter.decoded.len() as i64).unwrap();
+            q.bind_text(3, letter.encoding).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        let mut app = App::open(&profile);
+        let visit = publish_selected(&mut app);
+        let visible = letter.decoded.replace("\r\n", "\n");
+        assert_eq!(app.body_text(), visible);
+        let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+        assert!(draft.fields().body.ends_with(&format!("\n\n{visible}")));
+        assert!(draft.fields().to.is_empty() && draft.fields().cc.is_empty() && draft.fields().bcc.is_empty());
+        assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<original@example.invalid>");
+
+        // Android stores both the original wire BLOB and the number of decoded
+        // octets. Mistaking the wire length for the latter must retire Forward
+        // without pretending the ordinary reader can no longer decode the body.
+        f.exec(c"UPDATE message_parts SET decoded_body_size=length(data) WHERE id=20");
+        assert!(app.forward_draft(&visit, &[], format_date).is_none());
+        app.reload();
+        let key = app.begin_reader(MESSAGE).unwrap();
+        let result = read(&app, key);
+        assert!(app.finish_reader(result));
+        assert_eq!(app.body_text(), visible);
+        assert!(app.drawn_forward_visit().is_none());
+    }
+}
+
+#[test]
+fn offline_maildir_forwards_complete_transfer_decoded_letters_including_signatures() {
+    let f = Fixture::new();
+    let profile = f.path();
+    let source = profile.with_file_name("maildir");
+    for dir in ["cur", "new", "tmp"] { fs::create_dir_all(source.join(dir)).unwrap(); }
+    for letter in &TRANSFERS { fs::write(source.join("new").join(letter.encoding), letter.wire()).unwrap(); }
+    let import = crate::sync::refresh_selected(&profile, Some(&source), |chosen| chosen.unwrap().scan(&profile))
+        .map_err(|e| e.message).unwrap();
+    assert_eq!(import, crate::sync::Outcome::Synced { added: 2, updated: 0, removed: 0 });
+    fs::rename(&source, profile.with_file_name("offline")).unwrap();
+    let mut app = App::open(&profile);
+    for letter in &TRANSFERS { letter.open_forward(&mut app); }
+}
+
+#[test]
+fn cached_imap_forwards_only_the_verified_transfer_decoded_selected_body() {
+    let f = Fixture::new();
+    let profile = f.path();
+    crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
+    f.exec(c"UPDATE remote SET active=1,epoch=1,through_uid=2 WHERE id=1");
+    {
+        let db = crate::sync::sqlite::Db::open(&profile).unwrap();
+        for (index, letter) in TRANSFERS.iter().enumerate() {
+            let q = db.prepare(c"INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,decoded,has_attachments)
+                VALUES(?1,1,?1,0,?2,?3,1,0,?4,0)").unwrap();
+            q.bind_int(1, index as i64 + 1).unwrap();
+            q.bind_text(2, letter.subject).unwrap();
+            q.bind_blob(3, letter.wire().as_bytes()).unwrap();
+            q.bind_blob(4, letter.decoded.as_bytes()).unwrap();
+            assert!(!q.row().unwrap());
+        }
+        db.exec(c"INSERT INTO imap_dates(id,date_ms) SELECT id,0 FROM imap_messages").unwrap();
+    }
+    let mut app = App::open(&profile);
+    TRANSFERS[0].open_forward(&mut app);
+    let original = TRANSFERS[1].open_forward(&mut app);
+    // Same active UID, original wire bytes and UTF-8 body prefix. An altered
+    // signature is still readable but is no longer the complete decoded original.
+    f.exec(c"UPDATE imap_messages SET decoded=CAST('Café at the pier.'||char(13,10)||'-- '||char(13,10)||'Someone else' AS BLOB)
+        WHERE id=2");
+    assert!(app.forward_draft(&original, &[], |_| None).is_none());
+    app.reload();
+    let request = app.begin_reader(original.key.id).unwrap();
+    let result = read(&app, request);
+    assert!(app.finish_reader(result));
+    assert_eq!(app.body_text(), "Café at the pier.\n-- \nSomeone else");
+    assert!(app.drawn_forward_visit().is_none());
+}
