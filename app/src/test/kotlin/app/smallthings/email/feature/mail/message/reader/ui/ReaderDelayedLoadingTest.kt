@@ -2965,11 +2965,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             whenever(config.current()).thenReturn(app.smallthings.email.core.android.webkit.WebViewConfig(false, false, 100))
             loadKoinModules(module {
                 single<WebViewConfigProvider> { config }
-                single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> {
-                    object : app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider {
-                        override val blockquoteDefaultBorderLeftColor = "--quote-border"
-                    }
-                }
             })
             whenever(loaderFactory.currentPressedAccount(policy)).thenReturn(account)
             val folder = mock<app.smallthings.email.legacy.mailstore.LocalFolder>()
@@ -4042,7 +4037,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             val config = app.smallthings.email.core.android.webkit.WebViewConfig(false, false, 100)
             loadKoinModules(module {
                 single<WebViewConfigProvider> { mock { on { current() }.thenReturn(config) } }
-                single<app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider> { mock() }
             })
             ReflectionHelpers.setField(top, "layoutInflater", LayoutInflater.from(host))
             bindOwnedFailureTestHeader()

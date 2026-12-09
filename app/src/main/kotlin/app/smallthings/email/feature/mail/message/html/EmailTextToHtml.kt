@@ -2,14 +2,13 @@ package app.smallthings.email.legacy.message.html
 
 import app.smallthings.email.compat.legacy.di.DI
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import org.intellij.lang.annotations.Language
 
 class EmailTextToHtml private constructor(
     private val cssClassNameProvider: CssClassNameProvider,
-    private val cssVariableNameProvider: CssVariableNameProvider,
     private val text: String,
 ) {
+    private val quoteBorder = cssClassNameProvider.blockquoteDefaultBorderLeftColor
     private val html = StringBuilder(text.length + EXTRA_BUFFER_LENGTH)
     private var previousQuoteDepth = 0
 
@@ -46,7 +45,7 @@ class EmailTextToHtml private constructor(
         } else if (quoteDepth > previousQuoteDepth) {
             for (depth in (previousQuoteDepth + 1)..quoteDepth) {
                 val borderColorStyle =
-                    "${cssVariableNameProvider.blockquoteDefaultBorderLeftColor}: ${quoteColor(depth)};"
+                    "$quoteBorder: ${quoteColor(depth)};"
 
                 @Language("HTML")
                 val blockQuoteStartTag =
@@ -73,8 +72,7 @@ class EmailTextToHtml private constructor(
         @JvmStatic
         fun convert(text: String): String {
             val cssClassNameProvider = DI.get<CssClassNameProvider>()
-            val cssVariableNameProvider = DI.get<CssVariableNameProvider>()
-            return EmailTextToHtml(cssClassNameProvider, cssVariableNameProvider, text).convert()
+            return EmailTextToHtml(cssClassNameProvider, text).convert()
         }
     }
 }

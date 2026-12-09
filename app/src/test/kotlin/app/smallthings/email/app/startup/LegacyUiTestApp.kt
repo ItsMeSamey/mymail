@@ -17,7 +17,6 @@ import app.smallthings.email.core.logging.DebugLogConfigurator
 import app.smallthings.email.core.preference.storage.StoragePersister
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.legacy.logging.Log
 import org.koin.core.module.Module
 import org.koin.core.qualifier.named
@@ -69,7 +68,6 @@ private val legacyUiTestModule = module {
     single<ContactPictureLoader> { mock() }
     single<LegacyAccountManager> { mock() }
     single<PlatformConfigProvider> { UiTestPlatformConfigProvider() }
-    single<CssVariableNameProvider> { mock() }
     single<CssClassNameProvider> { mock() }
     factoryListOf<CssStyleProvider>()
 }

@@ -6,7 +6,6 @@ import assertk.assertions.doesNotContain
 import kotlin.test.Test
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 
 class DefaultGlobalCssStyleProviderTest {
 
@@ -49,13 +48,11 @@ class DefaultGlobalCssStyleProviderTest {
 
         // Assert
         assertThat(style).contains("white-space: pre-wrap")
+        assertThat(style).contains("var(--default-namespace__blockquote-default-border-color, #ccc)")
     }
 
     private fun createTestSubject(): DefaultGlobalCssStyleProvider.Factory {
-        return DefaultGlobalCssStyleProvider.Factory(
-            cssClassNameProvider = FakeCssClassNameProvider,
-            cssVariableNameProvider = FakeCssVariableNameProvider,
-        )
+        return DefaultGlobalCssStyleProvider.Factory(FakeCssClassNameProvider)
     }
 
     private fun createHtmlSettings(): HtmlSettings {
@@ -70,9 +67,5 @@ class DefaultGlobalCssStyleProviderTest {
         override val mainContentClassName = "main-content"
         override val plainTextMessagePreClassName = "plain-text-message-pre"
         override val signatureClassName = "signature"
-    }
-
-    private object FakeCssVariableNameProvider : CssVariableNameProvider {
-        override val blockquoteDefaultBorderLeftColor = "--blockquote-default-border-left-color"
     }
 }

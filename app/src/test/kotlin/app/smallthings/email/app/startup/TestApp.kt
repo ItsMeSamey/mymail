@@ -30,7 +30,6 @@ import app.smallthings.email.feature.mail.folder.api.OutboxFolderManager
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.legacy.core.FakeAccountDefaultsProvider
 import app.smallthings.email.legacy.core.mailstore.folder.FakeLocalMessageUidPrefixProvider
 import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
@@ -93,7 +92,6 @@ private val legacyCoreTestModule = module {
     single<AvatarImageRepository> { mock() }
     single<NotificationIconResourceProvider> { TestNotificationIconResourceProvider() }
     single<PlatformConfigProvider> { FakePlatformConfigProvider() }
-    single<CssVariableNameProvider> { mock() }
     single<CssClassNameProvider> {
         mock {
             whenever(it.plainTextMessagePreClassName).doReturn("k9mail")

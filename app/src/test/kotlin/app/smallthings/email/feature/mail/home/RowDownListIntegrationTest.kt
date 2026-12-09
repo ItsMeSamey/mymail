@@ -31,7 +31,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListDateTimeFormat
 import app.smallthings.email.core.preference.display.visualSettings.message.list.MessageListPreferencesManager
 import app.smallthings.email.feature.account.AccountIdFactory
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.core.common.mail.html.HtmlSettingsProvider
 import app.smallthings.email.legacy.UiFakeLegacyAccount
 import app.smallthings.email.legacy.LegacyUiRobolectricTest
@@ -265,9 +264,6 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                 single { sourceFactory }
                 single { webConfig }
                 single<AppLanguageManager> { mock() }
-                single<CssVariableNameProvider> { object : CssVariableNameProvider {
-                    override val blockquoteDefaultBorderLeftColor = "--quote-border"
-                } }
             })
             try {
                 val paused = ShadowChoreographer.isPaused()

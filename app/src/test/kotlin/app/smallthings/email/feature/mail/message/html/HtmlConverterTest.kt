@@ -6,7 +6,6 @@ import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.mail.testing.crlf
 import app.smallthings.email.legacy.mail.testing.removeLineBreaks
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import org.intellij.lang.annotations.Language
 import org.junit.Before
 import org.junit.Rule
@@ -29,14 +28,9 @@ class HtmlConverterTest : LegacyMailRobolectricTest() {
 
     @Before
     fun setup() {
-        declareMock<CssVariableNameProvider> {
-            mock {
-                whenever(blockquoteDefaultBorderLeftColor) doReturn mockedBlockquoteVarName
-            }
-        }
-
         declareMock<CssClassNameProvider> {
             mock {
+                whenever(blockquoteDefaultBorderLeftColor) doReturn mockedBlockquoteVarName
                 whenever(plainTextMessagePreClassName) doReturn mockedPreClassName
             }
         }

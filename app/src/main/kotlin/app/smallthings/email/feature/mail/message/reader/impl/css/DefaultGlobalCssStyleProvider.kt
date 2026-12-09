@@ -3,13 +3,11 @@ package app.smallthings.email.feature.mail.message.reader.impl.css
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.CssVariableNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
 import org.intellij.lang.annotations.Language
 
 internal class DefaultGlobalCssStyleProvider private constructor(
     cssClassNameProvider: CssClassNameProvider,
-    cssVariableNameProvider: CssVariableNameProvider,
 ) : GlobalCssStyleProvider {
     @Language("HTML")
     override val style: String = """
@@ -41,19 +39,15 @@ internal class DefaultGlobalCssStyleProvider private constructor(
         |    padding-left: 1ex !important;
         |    border-left-width: 1px !important;
         |    border-left-style: solid !important;
-        |    border-left-color: var(${cssVariableNameProvider.blockquoteDefaultBorderLeftColor}, #ccc);
+        |    border-left-color: var(${cssClassNameProvider.blockquoteDefaultBorderLeftColor}, #ccc);
         |  }
         |</style>
     """.trimMargin()
 
     internal class Factory(
         private val cssClassNameProvider: CssClassNameProvider,
-        private val cssVariableNameProvider: CssVariableNameProvider,
     ) : GlobalCssStyleProvider.Factory {
-        override fun create(htmlSettings: HtmlSettings): CssStyleProvider = DefaultGlobalCssStyleProvider(
-            cssClassNameProvider = cssClassNameProvider,
-            cssVariableNameProvider = cssVariableNameProvider,
-        )
+        override fun create(htmlSettings: HtmlSettings): CssStyleProvider = DefaultGlobalCssStyleProvider(cssClassNameProvider)
     }
 }
 

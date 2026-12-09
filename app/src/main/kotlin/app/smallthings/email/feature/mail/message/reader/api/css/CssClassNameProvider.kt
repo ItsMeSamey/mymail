@@ -15,6 +15,10 @@ interface CssClassNameProvider {
      */
     val defaultNamespaceClassName: String
 
+    /** Shared by the quoted text writer and the reader stylesheet. */
+    val blockquoteDefaultBorderLeftColor: String
+        get() = "--${defaultNamespaceClassName}__blockquote-default-border-color"
+
     /**
      * The class name for the root element of the message content. This is typically the `<body>` tag.
      */
