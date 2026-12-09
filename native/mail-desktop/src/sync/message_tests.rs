@@ -56,12 +56,14 @@ fn inbox_and_forward_use_the_stock_stateful_subject_not_a_per_word_guess() {
         ("a(=?UTF-16BE?B?2D0=?==?utf-16be?B?3Iw=?=)b", "a(💌)b"),
         ("=?CP932?Q?=95?=\t=?Shift_JIS?Q?=F1=8D=90?=", "報告"),
         ("Cost =?windows-1252?Q?=80?=", "Cost €"),
+        ("=?UTF-8?Q?Example_=3D=3Fnot_a_word?=", "Example =?not a word"),
+        ("=?US-ASCII?Q?=3D=3FUTF-8=3FQ=3Fhello=3F=3D?=", "=?UTF-8?Q?hello?="),
     ] {
         assert_eq!(super::subject(wire.into()), expected);
         assert_eq!(super::forward_subject(wire.into()).as_deref(), Some(expected));
     }
     // The Inbox can still display the undecodable original; it cannot seed Forward.
-    for wire in ["=?US-ASCII?Q?=E9?=", "=?UTF-16?B?AA==?=", "=?UTF-8?B?YR?=",
+    for wire in ["=?UTF-8?Q?valid?= or =?unfinished", "=?US-ASCII?Q?=E9?=", "=?UTF-16?B?AA==?=", "=?UTF-8?B?YR?=",
         "=?windows-1252?Q?bad=XY?=", "=?x-unknown?Q?what?=", "=?UTF-16LE?Q?=0A=00?=",
         "=?UTF-8?Q?=C3?= =?UTF-8?B?qQ==?=", "=?Shift_JIS?Q?A=00B?="] {
         assert!(super::forward_subject(wire.into()).is_none(), "{wire}");

@@ -178,7 +178,8 @@ fn complete_subject_words(raw: &str) -> Option<String> {
 pub(crate) fn forward_subject(raw: String) -> Option<String> {
     if raw.len() > MAX_FROM || raw.chars().any(invalid_display_char) { return None; }
     let value = if raw.contains("=?") { complete_subject_words(&raw)? } else { raw };
-    (!value.contains("=?") && value.len() <= MAX_FROM &&
+    // Only the wire is syntax. Text produced by a validated word is not another header to decode.
+    (value.len() <= MAX_FROM &&
         !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
 }
 
