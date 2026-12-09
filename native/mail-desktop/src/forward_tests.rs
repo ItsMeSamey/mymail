@@ -176,6 +176,11 @@ fn physical_forward_quotes_sender_only_when_from_is_absent_and_sender_is_unambig
         ("Sender: Dispatch Desk <dispatch@example.invalid>", Some("Dispatch Desk <dispatch@example.invalid>")),
         ("Sender: Dispatch Desk <dispatch@example.invalid>\r\nFrom: Writer <writer@example.invalid>",
             Some("Writer <writer@example.invalid>")),
+        (r#"From: "Desk; West" <desk@example.invalid>"#, Some(r#""Desk; West" <desk@example.invalid>"#)),
+        (r#"Sender: "Desk; West" <desk@example.invalid>"#, Some(r#""Desk; West" <desk@example.invalid>"#)),
+        (r#"From: "A; B" <a@example.invalid>, b@example.invalid"#, Some(r#""A; B" <a@example.invalid>, b@example.invalid"#)),
+        (r#"From: "one;two"@example.invalid"#, None),
+        ("From: Team: a@example.invalid;", None),
         ("Sender: undisclosed:;", None),
         ("Sender: dispatch@example.invalid\r\nSender: other@example.invalid", None),
     ] {

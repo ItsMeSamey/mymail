@@ -125,7 +125,6 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
             .position(|role| name.eq_ignore_ascii_case(role)).filter(|&i| missing[i]) {
             if seen & (1 << i) != 0 { return None; }
             seen |= 1 << i;
-            if i == 0 && field.contains(&b';') { return None; }
             if i == 0 && field.trim_ascii().is_empty() { empty_from = true; }
             else { fallback_headers.extend_from_slice(&raw[start..offset]); }
         }
@@ -135,7 +134,7 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
     let use_sender = missing[0] && (seen & 1 == 0 || empty_from) && sender.is_some();
     if let Some((line, value)) = sender {
         if use_sender {
-            if duplicate_sender || value.contains(&b';') { return None; }
+            if duplicate_sender { return None; }
             fallback_headers.extend_from_slice(b"From:");
             fallback_headers.extend_from_slice(value);
             if let Some(out) = retain { retain_field(out, line)?; }
@@ -159,6 +158,10 @@ fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, e
         return None;
     }
     if (use_sender && envelope.groups[0].len() != 1) || (seen & 1 != 0 && envelope.groups[0].is_empty()) { return None; }
+    // The mailbox parser distinguishes a semicolon inside a quoted display
+    // name from a group delimiter. Android removes quotes from a local part
+    // containing a semicolon; do not claim an exact quote for that address.
+    if envelope.groups[0].iter().any(|person| person.address.contains(';')) { return None; }
     // A parsed To/Cc address-list can legitimately contain only empty groups.
     // Mail omits that quote line; disclose_envelope already rejected invalid lists.
     for person in [&envelope.groups[0], &envelope.groups[3], &envelope.groups[4]].into_iter().flatten() {
