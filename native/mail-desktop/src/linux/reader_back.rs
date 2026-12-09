@@ -5,7 +5,6 @@ use std::ptr;
 
 unsafe extern "C" {
     fn gtk_button_clicked(button: Widget);
-    fn gtk_grab_get_current() -> Widget;
     fn gtk_window_is_active(window: Widget) -> i32;
     fn gtk_text_view_get_buffer(view: Widget) -> Widget;
     fn gtk_text_buffer_get_has_selection(buffer: Widget) -> i32;
@@ -42,7 +41,7 @@ unsafe extern "C" fn subject_popup(pane: Widget, data: Widget) -> i32 {
     let w = &*data.cast::<Window>();
     if pane != w.subject_scroll || gtk_widget_has_focus(pane) == 0 || w.publishing.get()
         || gtk_widget_get_mapped(w.title) == 0 || gtk_widget_is_sensitive(w.title) == 0
-        || !gtk_grab_get_current().is_null() { return 0; }
+        || !window_grab(w.root()).is_null() { return 0; }
     let mut shown = 0i32;
     g_signal_emit_by_name(w.title, c"popup-menu".as_ptr(), &raw mut shown);
     shown
@@ -53,8 +52,9 @@ unsafe extern "C" fn subject_key(owner: Widget, event: Widget, data: Widget) -> 
     if gdk_event_get_keyval(event, &mut key) == 0 || !matches!(key, 0x63 | 0x43) // c or Caps Lock C
         || gdk_event_get_state(event, &mut mods) == 0
         || mods & (gtk_accelerator_get_default_mod_mask() | 0x1f00) != 4 // GDK_CONTROL_MASK only
-        || !gtk_grab_get_current().is_null() || gtk_widget_has_focus(owner) == 0 { return 0; }
+        || gtk_widget_has_focus(owner) == 0 { return 0; }
     let w = &*data.cast::<Window>();
+    if !window_grab(w.root()).is_null() { return 0; }
     if owner == w.subject_scroll && !w.publishing.get() && gtk_widget_get_mapped(w.title) != 0
         && gtk_widget_is_sensitive(w.title) != 0
         && gtk_label_get_selection_bounds(w.title, ptr::null_mut(), ptr::null_mut()) != 0 {
@@ -64,12 +64,12 @@ unsafe extern "C" fn subject_key(owner: Widget, event: Widget, data: Widget) -> 
     i32::from(super::reader_subject::keyboard_text(w, w.title).is_some_and(|s| copy_text(w.title, &s)))
 }
 
-unsafe fn plain_key(event: Widget) -> Option<u32> {
+unsafe fn plain_key(root: Widget, event: Widget) -> Option<u32> {
     let mut key = 0;
     let mut state = 0;
     (gdk_event_get_keyval(event, &mut key) != 0 && gdk_event_get_state(event, &mut state) != 0
         && state & (gtk_accelerator_get_default_mod_mask() | 0x1f00) == 0
-        && gtk_grab_get_current().is_null()).then_some(key)
+        && window_grab(root).is_null()).then_some(key)
 }
 
 fn sort_latch(window: &Window, action: SortShortcut) -> &std::cell::Cell<KeyLatch> {
@@ -107,8 +107,8 @@ unsafe extern "C" fn leave_window(_: Widget, _: Widget, data: Widget) -> i32 {
 }
 
 unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> i32 {
-    let Some(key) = plain_key(event) else { return 0 };
     let window = &*data.cast::<Window>();
+    let Some(key) = plain_key(window.root(), event) else { return 0 };
     if key == F5 {
         if widget != window.feed || !focused_feed(window) { return 0; }
         // Record even a refused press: holding F5 through a busy/Retry
@@ -185,7 +185,7 @@ unsafe extern "C" fn reader_key(widget: Widget, event: Widget, data: Widget) -> 
 }
 
 unsafe extern "C" fn key_pressed(root: Widget, event: Widget, data: Widget) -> i32 {
-    if plain_key(event) != Some(0xff1b) || gtk_window_is_active(root) == 0 { return 0; }
+    if plain_key(root, event) != Some(0xff1b) || gtk_window_is_active(root) == 0 { return 0; }
     let window = &*data.cast::<Window>();
     if window.viewport.get().is_some_and(|v| v.uses_split()) {
         let focus = gtk_window_get_focus(root);
@@ -381,6 +381,11 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
     use crate::{tests::Fixture, App};
     use std::{ffi::c_char, ptr};
     unsafe extern "C" {
+        fn gtk_window_group_new() -> Widget;
+        fn gtk_window_group_add_window(group: Widget, window: Widget);
+        fn g_object_unref(object: Widget);
+        fn gtk_grab_add(widget: Widget);
+        fn gtk_grab_remove(widget: Widget);
         fn gtk_text_view_set_cursor_visible(view: Widget, visible: i32);
         fn gtk_text_buffer_set_text(buffer: Widget, text: *const c_char, len: i32);
         fn g_signal_emit_by_name(object: Widget, name: *const c_char, ...);
@@ -392,6 +397,8 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let root = gtk_window_new(0);
+        let group = gtk_window_group_new();
+        gtk_window_group_add_window(group, root);
         let mut window = Box::new(Window::new(App::open(&fixture.path()), root, AsyncReader::new(&fixture.path()).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
         connect(root, data);
@@ -436,9 +443,21 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         emit_key(root, 0xff1b, 0);
         assert_eq!(active(), first);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
-        gtk_widget_destroy(other_root);
         activate_test_window(root);
+        // A queued reader command must respect this window's grab, even if
+        // the reader retains focus; a grab in the default group is unrelated.
+        gtk_grab_add(window.settings);
+        assert_eq!(window_grab(root), window.settings);
+        emit_key(window.reader, u32::from(b'n'), 0);
+        emit_key(root, 0xff1b, 0);
+        assert_eq!(active(), first);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), row(2));
+        gtk_grab_remove(window.settings);
+        gtk_grab_add(other_root);
+        assert!(window_grab(root).is_null());
         emit_key(root, u32::from(b'n'), 0);
+        gtk_grab_remove(other_root);
+        gtk_widget_destroy(other_root);
         assert_eq!(active().id, 12);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), row(1));
         assert_eq!(gtk_window_get_focus(root), window.reader);
@@ -468,6 +487,7 @@ fn split_reader_keys_follow_the_open_message_only_while_the_body_owns_input() {
         assert_eq!(active().id, 10);
         window.async_reader.close();
         gtk_widget_destroy(root);
+        g_object_unref(group);
     }
 }
 

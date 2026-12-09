@@ -15,7 +15,6 @@ pub(super) struct Configure {
 }
 
 unsafe extern "C" {
-    fn gtk_grab_get_current() -> Widget;
     fn gtk_widget_get_window(widget: Widget) -> Widget;
     fn gtk_widget_get_allocated_width(widget: Widget) -> i32;
 }
@@ -28,8 +27,9 @@ pub(super) struct Withdrawn(Owner, Widget);
 
 impl Withdrawn {
     pub(super) unsafe fn capture(w: &Window, split: bool, pane: SinglePane, setup: bool) -> Option<Self> {
-        if setup || !gtk_grab_get_current().is_null() { return None; }
-        let focus = gtk_window_get_focus(gtk_widget_get_toplevel(w.bar));
+        let root = w.root();
+        if setup || !window_grab(root).is_null() { return None; }
+        let focus = gtk_window_get_focus(root);
         if focus.is_null() { return None; }
         if split {
             return (focus == w.back && gtk_widget_get_mapped(w.back) != 0).then_some(Self(Owner::Back, focus));
@@ -44,8 +44,9 @@ impl Withdrawn {
     }
 
     pub(super) unsafe fn restore(self, w: &Window) {
-        let focus = gtk_window_get_focus(gtk_widget_get_toplevel(w.bar));
-        if !gtk_grab_get_current().is_null() || (!focus.is_null() &&
+        let root = w.root();
+        let focus = gtk_window_get_focus(root);
+        if !window_grab(root).is_null() || (!focus.is_null() &&
             (focus != self.1 || gtk_widget_get_mapped(focus) != 0)) { return; }
         let chooser = w.folders.chooser();
         let choices = match self.0 {

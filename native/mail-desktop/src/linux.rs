@@ -121,6 +121,8 @@ unsafe fn scroll(child: Widget) -> Widget {
     }
 }
 impl Window {
+    unsafe fn root(&self) -> Widget { gtk_widget_get_toplevel(self.column) }
+
     unsafe fn new(mut app: App, root: Widget, async_reader: async_reader::AsyncReader) -> Self {
         unsafe {
             let column = gtk_box_new(1, 0);
