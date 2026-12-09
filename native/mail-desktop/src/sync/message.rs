@@ -164,6 +164,23 @@ fn decode_words(mut remaining: &str, field: WordField) -> String {
     output
 }
 
+/// Forward needs the complete decoded header rather than the list's clipped label.
+pub(crate) fn forward_subject(raw: String) -> Option<String> {
+    if raw.len() > MAX_FROM || raw.chars().any(invalid_display_char) { return None; }
+    let value = if raw.contains("=?") {
+        // Accept complete encoded words only. Stateful platform charsets can
+        // require an Android-specific byte-run decoder across word boundaries.
+        for token in raw.split([' ', '\t']).filter(|word| word.contains("=?")) {
+            let (charset, _) = token.strip_prefix("=?")?.split_once('?')?;
+            let charset = charset.split('*').next()?;
+            if !["utf-8", "us-ascii", "iso-8859-1"].iter().any(|s| charset.eq_ignore_ascii_case(s)) { return None; }
+        }
+        decode_words(&raw, WordField::Display)
+    } else { raw };
+    (!value.contains("=?") && value.len() <= MAX_FROM &&
+        !value.chars().any(|c| c.is_control() || matches!(c, '\u{2028}'|'\u{2029}'))).then_some(value)
+}
+
 fn subject(raw: String) -> String {
     const MAX_CHARS: usize = 1024;
     // The byte bound implies the character bound. Keep the unfolded buffer

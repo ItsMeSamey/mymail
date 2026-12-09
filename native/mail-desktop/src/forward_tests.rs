@@ -211,3 +211,76 @@ fn physical_empty_subject_and_stock_line_endings_survive_forward() {
     assert_eq!(app.body_text(), "x\n");
     assert!(app.drawn_forward_visit().is_none());
 }
+
+#[test]
+fn reopened_offline_imap_forwards_the_selected_complete_original_not_a_display_row_or_retired_epoch() {
+    let f = Fixture::new();
+    let profile = f.path();
+    // Registration and synthetic local cache only. Never run a sync or open a transport.
+    crate::sync::configure_imap(&profile, "cache.invalid", 993, "fixture", "INBOX").unwrap();
+    f.exec(c"UPDATE remote SET active=7,epoch=8,through_uid=3 WHERE id=1;
+        WITH rows(id,epoch,uid,subj,kind,complete,own,body) AS (VALUES
+            (10,7,1,'Local tide report','text/plain',1,'original','Original body.'||char(13,10)||'-- '||char(13,10)||'Harbor'),
+            (11,7,2,'Cached rich text','text/html',1,'html','<p>Rich body.</p>'),
+            (12,7,3,'Partial message','text/plain',0,'partial',''),
+            (20,8,1,'Later epoch','text/plain',1,'replacement','New body.')),
+        wire AS (SELECT *, 'From: Harbor <harbor@example.invalid>'||char(13,10)||
+            'To: Old receiver <old@example.invalid>'||char(13,10)||'Cc: copy@example.invalid'||char(13,10)||
+            'Bcc: hidden@example.invalid'||char(13,10)||'Date: Thu, 1 Jan 1970 00:00:00 +0000'||char(13,10)||
+            'Subject: '||subj||char(13,10)||'Message-ID: <'||own||'@fixture.invalid>'||char(13,10)||
+            'References: <ancestor@fixture.invalid>'||char(13,10)||'Content-Type: '||kind||'; charset=us-ascii'||
+            char(13,10)||'Content-Transfer-Encoding: 7bit'||char(13,10,13,10) AS h FROM rows)
+        INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html,text_start,has_attachments)
+            SELECT id,epoch,uid,0,CASE WHEN id=10 THEN 'Indexed caption' ELSE subj END,CAST(h||body AS BLOB),complete,kind='text/html',
+                CASE WHEN complete=1 THEN length(h)+1 END,0 FROM wire;
+        INSERT INTO imap_dates(id,date_ms) SELECT id,123000 FROM imap_messages;");
+    let before = fs::read(&profile).unwrap();
+    let first_visit = publish_selected(&mut App::open(&profile));
+    let mut app = App::open(&profile);
+    let reopened = publish_selected(&mut app);
+    assert_eq!(app.messages.iter().find(|row| row.0 == MESSAGE).unwrap().1, "Indexed caption");
+    // Forward's subject and sent instant below come from the original, not its list projections.
+    assert_eq!(first_visit.key, reopened.key);
+    assert!(app.forward_draft(&first_visit, &[], format_date).is_none());
+    let mut draft = app.forward_draft(&reopened, &[], format_date).unwrap();
+    assert!(draft.key().is_none() && matches!(draft.title(), StockLabel::ForwardTitle));
+    let fields = draft.fields();
+    assert!(fields.to.is_empty() && fields.cc.is_empty() && fields.bcc.is_empty() && fields.reply_to.is_empty());
+    assert_eq!(fields.subject, "Fwd: Local tide report");
+    assert_eq!(fields.body, concat!("\n-------- Original Message --------\nFrom: Harbor <harbor@example.invalid>\n",
+        "Sent: fixture date\nTo: Old receiver <old@example.invalid>\nCc: copy@example.invalid\n",
+        "Subject: Local tide report\n\nOriginal body.\n-- \nHarbor"));
+    let thread = fields.in_reply_to.as_ref().unwrap();
+    assert_eq!(thread.message_id(), "<original@fixture.invalid>");
+    assert_eq!(thread.references().as_deref(), Some("<original@fixture.invalid>"));
+    draft.set(crate::draft::Field::To, "new-receiver@example.invalid".into());
+    assert_eq!(draft.fields().to, "new-receiver@example.invalid");
+    assert!(draft.key().is_none());
+    for id in [11, 12] {
+        let request = app.begin_reader(id).unwrap();
+        assert!(app.forward_draft(&reopened, &[], format_date).is_none());
+        let result = read(&app, request);
+        if id == 11 { assert!(result.scene.as_ref().unwrap().text.contains("Rich body.")); }
+        assert!(result.forward.is_none());
+        assert!(app.finish_reader(result));
+        assert!(app.drawn_forward_visit().is_none());
+    }
+    assert_eq!(fs::read(&profile).unwrap(), before); // Opening/forwarding didn't repair or update the cache.
+
+    let request = app.begin_reader(MESSAGE).unwrap();
+    let late = read(&app, request);
+    assert!(late.forward.is_some());
+    f.exec(c"UPDATE remote SET active=8 WHERE id=1");
+    assert!(app.finish_reader(late)); // handled delivery, not an accepted Forward
+    assert!(app.drawn_forward_visit().is_none());
+    app.reload();
+    assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), [20]);
+    let replacement = app.begin_reader(20).unwrap();
+    let result = read(&app, replacement);
+    assert!(app.finish_reader(result));
+    let visit = app.drawn_forward_visit().unwrap();
+    let draft = app.forward_draft(&visit, &[], format_date).unwrap();
+    assert_eq!(draft.fields().subject, "Fwd: Later epoch");
+    assert!(draft.fields().body.ends_with("\n\nNew body."));
+    assert_eq!(draft.fields().in_reply_to.as_ref().unwrap().message_id(), "<replacement@fixture.invalid>");
+}

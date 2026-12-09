@@ -2,35 +2,59 @@
 //! has no body projection. This never participates in repair scheduling.
 use super::{ReaderKind, ReaderPart, Result, Store, UNAVAILABLE};
 
+use super::super::{ForwardSource, SelectedMetadata, Statement};
+
 impl Store {
-    pub(super) fn read_unprojected_imap<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
-        recipients: Option<&mut Option<crate::reader_envelope::CompactRecipients>>,
-        render: impl FnOnce(ReaderPart) -> Result<T>) -> Result<T> {
+    // Both callers keep the admitted visible message row at SQLITE_ROW. Verify
+    // the complete payload, active view and repair overlay before opening raw.
+    fn selected_imap_original(&self, folder: i64, id: i64, unprojected: bool) -> Result<Statement<'_>> {
         if !self.is_mirror() || folder != 1 || id <= 0 { return Err(UNAVAILABLE.into()); }
-        check()?;
         if !unsafe { crate::sync::owns_selected_body_cache(self.0) }.unwrap_or(false) {
             return Err(UNAVAILABLE.into());
         }
-        check()?;
-        // The caller's LEFT JOIN still holds the visible message at ROW, with
-        // no root in the verified main.message_parts view (including the v4+
-        // repair overlay). No second overlay lookup or cursor read is necessary.
-        let mut q = self.prepare(c"SELECT i.raw FROM main.imap_messages i
-            JOIN main.remote r ON r.id=?1 AND typeof(r.active)='integer' AND r.active=i.epoch
+        let mut q = self.prepare(c"SELECT i.raw,
+            typeof(coalesce(o.flags,i.flags))='integer' AND coalesce(o.flags,i.flags) BETWEEN 0 AND 63
+                AND (coalesce(o.flags,i.flags) & 24)=0,
+            ?3 OR (SELECT user_version>=3 FROM pragma_user_version)
+            FROM main.imap_messages i JOIN main.remote r ON r.id=?1 AND typeof(r.active)='integer' AND r.active=i.epoch
+            LEFT JOIN main.imap_flag_overrides o ON o.id=i.id
             WHERE i.id=?2 AND typeof(i.epoch)='integer' AND i.epoch BETWEEN 1 AND 4294967295
             AND typeof(i.uid)='integer' AND i.uid BETWEEN 1 AND 4294967295
-            AND typeof(i.complete)='integer' AND i.complete=1 AND i.text_start IS NULL AND i.decoded IS NULL
-            AND typeof(i.raw)='blob' AND length(i.raw) BETWEEN 1 AND 1048576", &[folder,id])?;
+            AND typeof(i.complete)='integer' AND i.complete=1
+            AND (?3=0 OR (i.text_start IS NULL AND i.decoded IS NULL))
+            AND typeof(i.raw)='blob' AND length(i.raw) BETWEEN 1 AND 1048576", &[folder,id,i64::from(unprojected)])?;
         if !q.next()? { return Err(UNAVAILABLE.into()); }
+        Ok(q)
+    }
+
+    pub(super) fn projected_imap_metadata(&self, folder: i64, id: i64, selected: &[u8]) -> Option<SelectedMetadata> {
+        let q = self.selected_imap_original(folder, id, false).ok()?;
+        Some(imap_metadata(&q, q.bytes(0).ok()?, Some(selected)))
+    }
+
+    pub(super) fn read_unprojected_imap<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
+        metadata: Option<&mut SelectedMetadata>,
+        render: impl FnOnce(ReaderPart) -> Result<T>) -> Result<T> {
         check()?;
-        let (html, text) = crate::sync::cached_reader_projection(q.bytes(0)?).ok_or(UNAVAILABLE)?;
+        let q = self.selected_imap_original(folder, id, true)?;
         check()?;
-        if let Some(slot) = recipients {
-            *slot = crate::reader_envelope::CompactRecipients::from_header(crate::sync::HeaderBlock::MessagePrefix(q.bytes(0)?));
+        let raw = q.bytes(0)?;
+        let (html, text) = crate::sync::cached_reader_projection(raw).ok_or(UNAVAILABLE)?;
+        check()?;
+        if let Some(slot) = metadata {
+            *slot = imap_metadata(&q, raw, (!html).then_some(text.as_bytes()));
         }
         render(ReaderPart { kind: if html { ReaderKind::Html } else { ReaderKind::Plain },
             require_readable: true, bytes: text.into_bytes(), encoding: "8bit".into(), charset: "utf-8".into() })
     }
+}
+
+fn imap_metadata(q: &Statement<'_>, raw: &[u8], selected: Option<&[u8]>) -> SelectedMetadata {
+    let recipients = if super::number(q,2) == 1 {
+        crate::reader_envelope::CompactRecipients::from_header(crate::sync::HeaderBlock::MessagePrefix(raw))
+    } else { None };
+    let forward = selected.filter(|_| super::number(q,1) == 1).and_then(|text| ForwardSource::imap(raw,text));
+    SelectedMetadata { recipients, forward }
 }
 
 #[cfg(test)]
@@ -178,5 +202,63 @@ Replacement.' AS BLOB),1,0);
         assert!(s.read_scene(1,12).is_err());
         f.exec(c"DELETE FROM imap_messages WHERE id=12");
         assert!(s.read_scene(1,12).is_err());
+    }
+
+    #[test]
+    fn original_fold_spacing_is_preserved_in_both_forward_editor_fields() {
+        let f = fixture();
+        f.exec(c"UPDATE imap_messages SET raw=CAST('X-Valid.42!: unknown'||char(13,10)||
+            'Subject:   first  '||char(13,10)||'   second   '||char(13,10,13,10)||'Body' AS BLOB) WHERE id=11");
+        let mut app = crate::App::open(&f.path());
+        app.select_message(11);
+        let visit = app.drawn_forward_visit().unwrap();
+        let draft = app.forward_draft(&visit, &[], |_| None).unwrap();
+        assert_eq!(draft.fields().subject,"Fwd: first     second");
+        assert!(draft.fields().body.contains("\nSubject: first     second\n"));
+    }
+
+    #[test]
+    fn forward_uses_only_the_complete_active_original_matching_the_selected_plain_body() {
+        let f = fixture();
+        f.exec(c"UPDATE imap_messages SET raw=CAST('Subject: =?UTF-8?Q?Caf=C3=A9?='||char(13,10)||
+            'From: A <a@example.invalid>'||char(13,10)||'Cc: b@example.invalid'||char(13,10)||
+            'Bcc: private@example.invalid'||char(13,10)||'Message-ID: <own@example.invalid>'||char(13,10)||
+            'References: <ancestor@example.invalid>'||char(13,10)||'Date: Thu, 1 Jan 1970 00:00:00 +0000'||
+            char(13,10,13,10)||'Text'||char(13,10)||'-- '||char(13,10)||'Signed by Author' AS BLOB)
+            WHERE id=11");
+        let store = Store::open(&f.path()).unwrap();
+        let read = |id| store.read_body_with_metadata(1,id,|| Ok(()),crate::reader::project);
+        let (body, metadata) = read(11).unwrap();
+        assert_eq!(body.text,"Text\n-- \nSigned by Author");
+        let source = metadata.forward.unwrap();
+        assert_eq!(source.message_id.as_deref(),Some("<own@example.invalid>"));
+        assert_eq!(source.headers.subject.as_deref(),Some("Café"));
+        assert_eq!(source.headers.sent_ms,Some(0));
+        assert_eq!(source.headers.from_to_cc.map(|group| group.len()),[1,0,1]);
+        assert_eq!(metadata.recipients.unwrap().total(),2);
+        assert!(read(12).is_err());
+
+        f.exec(c"UPDATE imap_messages SET text_start=instr(raw,CAST('Text'||char(13,10) AS BLOB)) WHERE id=11");
+        assert!(read(11).unwrap().1.forward.is_some());
+        f.exec(c"UPDATE imap_messages SET text_start=text_start+1 WHERE id=11");
+        let (shifted, metadata) = read(11).unwrap();
+        assert!(shifted.text.starts_with("ext") && metadata.forward.is_none() && metadata.recipients.is_some());
+
+        f.exec(c"UPDATE imap_messages SET text_start=NULL, decoded=CAST('Cached text' AS BLOB) WHERE id=11");
+        let (cached, metadata) = read(11).unwrap();
+        assert_eq!(cached.text,"Cached text");
+        assert!(metadata.forward.is_none());
+        f.exec(c"UPDATE imap_messages SET decoded=NULL WHERE id=11;
+            INSERT INTO imap_repaired_bodies SELECT 11,substr(raw,instr(raw,CAST('Text'||char(13,10) AS BLOB))),0 FROM imap_messages WHERE id=11");
+        assert!(read(11).unwrap().1.forward.is_some());
+        f.exec(c"UPDATE imap_messages SET complete=0 WHERE id=11");
+        assert!(read(11).unwrap().1.forward.is_none());
+        f.exec(c"UPDATE imap_messages SET complete=1 WHERE id=11; INSERT INTO imap_flag_overrides VALUES(11,16)");
+        assert!(read(11).unwrap().1.forward.is_none());
+        f.exec(c"UPDATE remote SET active=8");
+        assert!(read(11).is_err());
+        let staged = read(12).unwrap().1.forward.unwrap();
+        assert_eq!(staged.headers.subject.as_deref(),Some("Cached replacement"));
+        assert!(staged.headers.sent_ms.is_none() && staged.message_id.is_none());
     }
 }

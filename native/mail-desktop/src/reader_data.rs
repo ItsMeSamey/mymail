@@ -320,7 +320,7 @@ impl Store {
             // Only a visible, selected IMAP local ID can request its own
             // original, under this same active snapshot. No synthetic tree/CID.
             if number(&root, 0) != id { return Err(UNAVAILABLE.into()); }
-            return self.read_unprojected_imap(folder, id, check, metadata.map(|m| &mut m.recipients), |part| render(part, None));
+            return self.read_unprojected_imap(folder, id, check, metadata, |part| render(part, None));
         }
         let root_id = number(&root, 1);
         let mut q = self.prepare(c"SELECT id,parent,CASE typeof(seq) WHEN 'integer' THEN seq ELSE -1 END,
@@ -394,10 +394,17 @@ impl Store {
                 }
             };
             let Some(bytes) = bytes else { continue };
-            if !self.is_mirror() && tree.len() == 1 && node.id == root_id && node.parent == -1 &&
+            if tree.len() == 1 && node.id == root_id && node.parent == -1 &&
                 *kind == ReaderKind::Plain && *location == 1 && !node.cid_conflict {
                 if let Some(slot) = metadata.as_deref_mut() {
-                    slot.forward = self.selected_forward(folder, id, root_id, charset, encoding, &bytes);
+                    if self.is_mirror() {
+                        if let Some(known) = self.projected_imap_metadata(folder,id,&bytes) {
+                            *slot = known;
+                            read_root_header = true;
+                        }
+                    } else {
+                        slot.forward = self.selected_forward(folder, id, root_id, charset, encoding, &bytes);
+                    }
                 }
             }
             match render(ReaderPart {

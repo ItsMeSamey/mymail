@@ -19,51 +19,80 @@ fn direct_encoding(value: &str) -> bool {
     value.is_empty() || ["7bit", "8bit", "binary"].iter().any(|e| value.eq_ignore_ascii_case(e))
 }
 
-fn original_headers(raw: &[u8], charset: &str, encoding: &str, own_id: Option<&str>, missing: [bool; 3], ascii: bool) -> Option<Envelope> {
-    use mail_backend::mime_structure::{framing, part_headers};
+enum HeaderSource<'a> { Account(Option<&'a str>), Imap }
+
+struct Original {
+    envelope: Envelope,
+    id: Option<String>,
+    sent_ms: Option<i64>,
+    subject: Option<String>,
+}
+
+fn original_headers(raw: &[u8], fields: &mail_backend::mime_structure::Fields, cache_charset: Option<&str>, encoding: &str,
+    source: HeaderSource<'_>, missing: [bool; 3], ascii: bool) -> Option<Original> {
+    use mail_backend::mime_structure::framing;
     if !raw.ends_with(b"\n") { return None; }
     // Android stores header fields without the terminating empty line.
     // Repeated fallback address fields are ambiguous for a complete forward.
     let mut seen = 0u8;
     let mut fallback_headers = Vec::new();
     let mut lines = raw.split_inclusive(|&b| b == b'\n').peekable();
-    let mut seen_id = false;
+    let mut message_id = None;
+    let mut sent_ms = None;
+    let mut subject = None;
     let mut has_sender = false;
     let mut offset = 0;
     while let Some(line) = lines.next() {
         let start = offset;
         offset += line.len();
-        let Some(colon) = line.iter().position(|&b| b == b':') else { continue; };
-        let name = &line[..colon];
+        let first = line.strip_suffix(b"\n")?;
+        let first = first.strip_suffix(b"\r").unwrap_or(first);
+        if first.is_empty() {
+            if offset != raw.len() { return None; }
+            break;
+        }
+        let colon = first.iter().position(|&b| b == b':')?;
+        let name = &first[..colon];
+        if name.is_empty() || !name.iter().all(u8::is_ascii_graphic) { return None; }
+        while let Some(next) = lines.next_if(|l| l.starts_with(b" ") || l.starts_with(b"\t")) {
+            offset += next.len();
+        }
+        let field = &raw[start + colon + 1..offset];
+        // Permit only physical line endings and RFC field whitespace. Neither
+        // leading controls nor malformed header names may disappear on trim.
+        if field.split_inclusive(|&b| b == b'\n').any(|l| {
+            let l = l.strip_suffix(b"\n").unwrap_or(l);
+            l.strip_suffix(b"\r").unwrap_or(l).iter().any(|b| b.is_ascii_control() && *b != b'\t')
+        }) { return None; }
         has_sender |= name.eq_ignore_ascii_case(b"Sender");
         if name.eq_ignore_ascii_case(b"Message-ID") {
-            if seen_id { return None; }
-            seen_id = true;
-            while let Some(next) = lines.next_if(|l| l.starts_with(b" ") || l.starts_with(b"\t")) {
-                offset += next.len();
-            }
-            let value = std::str::from_utf8(raw[start + colon + 1..offset].trim_ascii()).ok()?;
-            if value.len() > 4096 || Some(mail_backend::draft::ReplyId::from_message_id(value)?.as_str()) != own_id { return None; }
+            if message_id.is_some() { return None; }
+            let value = std::str::from_utf8(field.trim_ascii()).ok()?;
+            if value.len() > 4096 { return None; }
+            let id = forward_id(value)?;
+            if matches!(source, HeaderSource::Account(expected) if expected != Some(id.as_str())) { return None; }
+            message_id = Some(id);
+        } else if matches!(source, HeaderSource::Imap) && name.eq_ignore_ascii_case(b"Date") {
+            if sent_ms.is_some() { return None; }
+            sent_ms = Some(crate::sync::date_header_millis(field.trim_ascii())?);
+        } else if matches!(source, HeaderSource::Imap) && name.eq_ignore_ascii_case(b"Subject") {
+            if subject.is_some() || field.len() > mail_backend::mime_structure::MAX_FROM { return None; }
+            // RawField trims the complete value; MimeUtility.unfold then deletes
+            // CR/LF only. WSP on either side of an interior fold is meaningful.
+            let value = std::str::from_utf8(field).ok()?.trim().replace(['\r','\n'], "");
+            subject = Some(crate::sync::forward_subject(value)?);
         }
         if let Some(i) = [b"From".as_slice(), b"To", b"Cc"].iter()
             .position(|role| name.eq_ignore_ascii_case(role)).filter(|&i| missing[i]) {
             if seen & (1 << i) != 0 { return None; }
             seen |= 1 << i;
-            while let Some(next) = lines.next_if(|l| l.starts_with(b" ") || l.starts_with(b"\t")) {
-                offset += next.len();
-            }
-            // A fallback header cannot flatten a group into an ordinary address list.
-            if raw[start + colon + 1..offset].contains(&b';') { return None; }
+            if field.contains(&b';') { return None; }
             fallback_headers.extend_from_slice(&raw[start..offset]);
         }
     }
     // MimeMessage can use Sender when From is absent. Do not quote a
     // sender-only original until that fallback can be reproduced in full.
     if missing[0] && seen & 1 == 0 && has_sender { return None; }
-    let mut prefix = raw.to_vec();
-    prefix.extend_from_slice(b"\r\n");
-    let (fields, rest) = part_headers(&prefix, false)?;
-    if !rest.trim_ascii().is_empty() { return None; }
     if let Some(value) = fields.media.as_deref() {
         let ct = framing::content_type(value)?;
         // The forward subset accepts only an optional single charset parameter.
@@ -72,9 +101,12 @@ fn original_headers(raw: &[u8], charset: &str, encoding: &str, own_id: Option<&s
         if let Some(param) = params.next() {
             if !param.split_once('=')?.0.trim().eq_ignore_ascii_case("charset") || params.next().is_some() { return None; }
         }
-        if !ct.kind.eq_ignore_ascii_case("text/plain") || ct.named || ct.boundary.is_some()
-            || ct.charset.as_deref().is_some_and(|label| !label.eq_ignore_ascii_case(charset)) { return None; }
-        if !ascii && !ct.charset.as_deref().is_some_and(|s| s.eq_ignore_ascii_case("utf-8")) { return None; }
+        if !ct.kind.eq_ignore_ascii_case("text/plain") || ct.named || ct.boundary.is_some() { return None; }
+        if let Some(label) = ct.charset.as_deref() {
+            if cache_charset.is_some_and(|cache| !label.eq_ignore_ascii_case(cache)) { return None; }
+            if !label.eq_ignore_ascii_case("utf-8") &&
+                !(ascii && (label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii"))) { return None; }
+        } else if !ascii { return None; }
     } else if !ascii { return None; }
     if let Some(value) = fields.disposition.as_deref() {
         let d = framing::disposition(value)?;
@@ -95,7 +127,41 @@ fn original_headers(raw: &[u8], charset: &str, encoding: &str, own_id: Option<&s
                 s.chars().any(|c| c.is_control() || matches!(c, '\u{2028}' | '\u{2029}'))) { return None; }
         }
     }
-    Some(envelope)
+    Some(Original { envelope, id: message_id, sent_ms, subject })
+}
+
+fn forward_id(value: &str) -> Option<String> {
+    use mail_backend::draft::{ReplyId, ReplyTarget};
+    let target = ReplyTarget::direct(ReplyId::from_message_id(value)?, "");
+    (target.references()?.as_ref() == target.message_id()).then(|| target.message_id().to_owned())
+}
+
+fn lossless_plain<'a>(bytes: &'a [u8], charset: &str, encoding: &str) -> Option<&'a str> {
+    if !direct_encoding(encoding) || bytes.starts_with(&[0xef,0xbb,0xbf]) { return None; }
+    // The reader displays bare CR as LF, whereas the stock unsent editor
+    // normalizes only CRLF. Do not forward a different body than the original.
+    if bytes.ends_with(b"\r") || bytes.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n') { return None; }
+    let text = std::str::from_utf8(bytes).ok()?;
+    let ascii_label = charset.is_empty() || charset.eq_ignore_ascii_case("us-ascii") || charset.eq_ignore_ascii_case("ascii");
+    if !charset.eq_ignore_ascii_case("utf-8") && !(ascii_label && text.is_ascii()) { return None; }
+    if text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
+    if (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit")) && !text.is_ascii() { return None; }
+    Some(text)
+}
+
+impl ForwardSource {
+    /// The active cache has provided a complete original and the exact bytes
+    /// handed to this selected plain reader, from one pinned SQLite snapshot.
+    pub(super) fn imap(raw: &[u8], selected: &[u8]) -> Option<Self> {
+        let (fields, body) = mail_backend::mime_structure::part_headers(raw, false)?;
+        if body != selected { return None; }
+        let encoding = fields.encoding.as_deref().unwrap_or("7bit");
+        let text = lossless_plain(body, "utf-8", encoding)?;
+        let header = &raw[..raw.len() - body.len()];
+        let original = original_headers(header, &fields, None, encoding, HeaderSource::Imap, [true;3], text.is_ascii())?;
+        let [from, _, _, to, cc, _] = original.envelope.groups;
+        Some(Self { headers: QuoteHeaders { from_to_cc: [from,to,cc], sent_ms: original.sent_ms, subject: original.subject }, message_id: original.id })
+    }
 }
 
 impl Store {
@@ -104,14 +170,7 @@ impl Store {
         // This initial subset proves a lossless DB-backed plain text projection.
         // BOM replacement, guessed charsets, file-backed leaves and transfer
         // reconstruction require separate correspondence with the original.
-        if !direct_encoding(encoding) || bytes.starts_with(&[0xef,0xbb,0xbf]) { return None; }
-        // The reader displays bare CR as LF, whereas the stock unsent editor
-        // normalizes only CRLF. Do not forward a different body than the original.
-        if bytes.ends_with(b"\r") || bytes.windows(2).any(|w| w[0] == b'\r' && w[1] != b'\n') { return None; }
-        let text = std::str::from_utf8(bytes).ok()?;
-        let ascii_label = charset.is_empty() || charset.eq_ignore_ascii_case("us-ascii") || charset.eq_ignore_ascii_case("ascii");
-        if !charset.eq_ignore_ascii_case("utf-8") && !(ascii_label && text.is_ascii()) { return None; }
-        if text.chars().any(|c| c.is_control() && !matches!(c,'\t'|'\r'|'\n')) || text.contains("-----BEGIN PGP ") { return None; }
+        let text = lossless_plain(bytes, charset, encoding)?;
 
         let (_pin, origin) = self.page_shape().ok()?;
         if origin != DateSource::Account || !self.has_physical_reader_headers().ok()? { return None; }
@@ -148,14 +207,8 @@ impl Store {
         let stored_encoding = q.string(4).ok()?;
         if !stored_charset.is_empty() && !stored_charset.eq_ignore_ascii_case(charset) { return None; }
         if !stored_encoding.eq_ignore_ascii_case(encoding) { return None; }
-        if (encoding.is_empty() || encoding.eq_ignore_ascii_case("7bit")) && !bytes.is_ascii() { return None; }
         let value = std::str::from_utf8(q.bytes(2).ok()?).ok()?;
-        let message_id = if value.is_empty() { None } else {
-            use mail_backend::draft::{ReplyId, ReplyTarget};
-            let target = ReplyTarget::direct(ReplyId::from_message_id(value)?, "");
-            if target.references()?.as_ref() != target.message_id() { return None; }
-            Some(target.message_id().to_owned())
-        };
+        let message_id = if value.is_empty() { None } else { Some(forward_id(value)?) };
         if unsafe { sqlite3_column_type(q.raw, 5) } != 1 { return None; }
         let sent_ms = Some(unsafe { super::sqlite3_column_int64(q.raw, 5) });
         use super::store_reply::PackedGroup;
@@ -163,8 +216,13 @@ impl Store {
         let missing = packed.each_ref().map(|g| match g {
             PackedGroup::Missing => true, PackedGroup::Addresses(people) => people.is_empty(), PackedGroup::Invalid => false,
         });
-        let envelope = original_headers(q.bytes(1).ok()?, charset, encoding, message_id.as_deref(), missing, text.is_ascii())?;
-        let [from, _, _, to, cc, _] = envelope.groups;
+        let raw = q.bytes(1).ok()?;
+        let mut prefix = raw.to_vec();
+        prefix.extend_from_slice(b"\r\n");
+        let (fields, rest) = mail_backend::mime_structure::part_headers(&prefix, false)?;
+        if !rest.trim_ascii().is_empty() { return None; }
+        let original = original_headers(raw, &fields, Some(charset), encoding, HeaderSource::Account(message_id.as_deref()), missing, text.is_ascii())?;
+        let [from, _, _, to, cc, _] = original.envelope.groups;
         let mut from_to_cc = [from,to,cc];
         for (group, source) in from_to_cc.iter_mut().zip(packed) {
             match source {
@@ -195,6 +253,39 @@ mod tests {
                 'From: A <a@example.invalid>'||char(13,10)||'To: b@example.invalid'||char(13,10)||
                 'Bcc: hidden@example.invalid'||char(13,10)||'References: <ancestor@example.invalid>'||char(13,10) AS BLOB)");
         f
+    }
+
+    #[test]
+    fn imap_forward_keeps_missing_and_empty_fields_and_declines_uncertain_wire_content() {
+        for (raw, subject) in [
+            (b"\r\nBody".as_slice(), None), (b"Subject:\r\n\r\nBody", Some("")),
+        ] {
+            let source = ForwardSource::imap(raw,b"Body").unwrap();
+            assert_eq!(source.headers.subject.as_deref(),subject);
+            assert!(source.headers.sent_ms.is_none() && source.message_id.is_none());
+        }
+        let subject = ForwardSource::imap(b"Subject: Hello =?UTF-8?Q?caf=C3?=  \r\n   =?UTF-8?Q?=A9?=  end\r\n\r\nBody", b"Body").unwrap().headers.subject;
+        assert_eq!(subject.as_deref(),Some("Hello café  end"));
+        for raw in [
+            b"Date: damaged utc date\r\n\r\nBody".as_slice(),
+            b"Date: Thu, 1 Jan 1970 00:00:00 +0000\r\nDate: Thu, 1 Jan 1970 00:00:00 +0000\r\n\r\nBody",
+            b"Subject: a\r\nSubject: b\r\n\r\nBody",
+            b"Subject: =?UTF-8?Q?=C3?=\r\n =?UTF-8?Q?=FF?=\r\n\r\nBody",
+            b"Content-Type : text/html\r\n\r\nBody",
+            b"Message-ID : <invented@example.invalid>\r\n\r\nBody",
+            b"X-Invalid Name: x\r\n\r\nBody",
+            b"Undelimited\r\n\r\nBody",
+            b"Subject: \x0c\r\n\r\nBody",
+            b"Message-ID: invalid\r\n\r\nBody",
+            b"Content-Type: multipart/signed; boundary=x\r\n\r\nBody",
+            b"Content-Type: text/plain; format=flowed\r\n\r\nBody",
+            b"Content-Disposition: attachment; filename=a.txt\r\n\r\nBody",
+            b"Content-Type: text/html\r\n\r\nBody",
+            b"Content-Transfer-Encoding: quoted-printable\r\n\r\nBody",
+        ] { assert!(ForwardSource::imap(raw,b"Body").is_none()); }
+        assert!(ForwardSource::imap(b"\r\nBody",b"Cached body").is_none());
+        assert!(ForwardSource::imap(b"\r\nA\rB",b"A\rB").is_none());
+        assert!(ForwardSource::imap(b"\r\n-----BEGIN PGP SIGNED MESSAGE-----",b"-----BEGIN PGP SIGNED MESSAGE-----").is_none());
     }
 
     #[test]
