@@ -408,7 +408,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val current = requireNotNull(adapter.currentItem(bound))
         assertSame(updated, current)
         fun shortcut(request: InboxSelection.Action, folderOutbox: Boolean = false) =
-            InboxSelection.focusedAction(request, current, folderOutbox) { error("Unexpected account lookup") }
+            InboxSelection.singleRowAction(request, current, folderOutbox) { error("Unexpected account lookup") }
         assertThat(shortcut(InboxSelection.Action.Read)).isEqualTo(InboxSelection.Action.Unread)
         assertThat(shortcut(InboxSelection.Action.Archive)).isNull()
         assertThat(shortcut(InboxSelection.Action.Read, folderOutbox = true)).isNull()
@@ -524,6 +524,28 @@ class MessageListAdapterTest : RobolectricTest() {
         adapter.onBindViewHolder(holder, 0)
         swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
         verify(listener, never()).onSwipeAction(replacement, SwipeAction.Delete)
+        swipe.onSwipeEnded(holder)
+
+        // The identity is still valid, but the opposite of the displayed flag
+        // is not the operation the user started. An unrelated flag is harmless.
+        for (command in listOf(SwipeAction.ToggleRead, SwipeAction.ToggleStar)) {
+            val changed = if (command == SwipeAction.ToggleRead) replacement.copy(isRead = !replacement.isRead)
+                else replacement.copy(isStarred = !replacement.isStarred)
+            val other = if (command == SwipeAction.ToggleStar) replacement.copy(isRead = !replacement.isRead)
+                else replacement.copy(isStarred = !replacement.isStarred)
+            actions.value = mapOf(item.account.id to SwipeActions(SwipeAction.None, command))
+            for (updated in listOf(changed, other)) {
+                adapter.submitMessages(listOf(MessageListViewItem.Message(replacement)), Dispatchers.Unconfined, threaded = true)
+                adapter.onBindViewHolder(holder, 0)
+                swipe.onSwipeStarted(holder, ItemTouchHelper.RIGHT)
+                adapter.submitMessages(listOf(MessageListViewItem.Message(updated)), Dispatchers.Unconfined, threaded = true)
+                adapter.onBindViewHolder(holder, 0)
+                swipe.onSwiped(holder, ItemTouchHelper.RIGHT)
+                if (updated === changed) verify(listener, never()).onSwipeAction(updated, command)
+                else verify(listener).onSwipeAction(updated, command)
+                swipe.onSwipeEnded(holder)
+            }
+        }
     }
 
     @Test

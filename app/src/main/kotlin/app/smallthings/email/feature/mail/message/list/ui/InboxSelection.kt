@@ -69,8 +69,8 @@ internal object InboxSelection {
         Archive(R.id.archive, 512), Spam(R.id.spam, 1024), Drafts(R.id.move_to_drafts, 2048),
     }
 
-    /** A hardware shortcut targets the focused message, not the contextual multi-selection. */
-    fun focusedAction(request: Action, row: MessageListItem, folderOutbox: Boolean, capabilities: (AccountId) -> Long): Action? {
+    /** A row gesture or keyboard shortcut targets one message, not the contextual multi-selection. */
+    fun singleRowAction(request: Action, row: MessageListItem, folderOutbox: Boolean, capabilities: (AccountId) -> Long): Action? {
         val inverse = when (request) {
             Action.Flag -> Action.Unflag
             Action.Read -> Action.Unread

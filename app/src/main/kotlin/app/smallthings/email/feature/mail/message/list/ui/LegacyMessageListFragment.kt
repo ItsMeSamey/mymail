@@ -2045,12 +2045,17 @@ open class LegacyMessageListFragment :
     }
 
     internal fun onFocusedAction(request: InboxSelection.Action) {
-        val row = selectedMessageListItem ?: return
+        selectedMessageListItem?.let { performRowAction(request, it, requireFocus = true) }
+    }
+
+    private fun performRowAction(request: InboxSelection.Action, row: MessageListItem, requireFocus: Boolean = false) {
         val grouped = showingThreadedList
         val outbox = isOutbox
-        val action = InboxSelection.focusedAction(request, row, outbox) { id -> refileCapabilities(id, row.folderId) }
+        val action = InboxSelection.singleRowAction(request, row, outbox) { id -> refileCapabilities(id, row.folderId) }
         // A capability lookup can outlive the binding that requested it.
-        if (action == null || showingThreadedList != grouped || isOutbox != outbox || selectedMessageListItem !== row) return
+        if (action == null || showingThreadedList != grouped || isOutbox != outbox) return
+        val current = if (requireFocus) selectedMessageListItem else adapter.currentItem(row)
+        if (current !== row) return
         when (action) {
             InboxSelection.Action.Read, InboxSelection.Action.Unread -> setFlag(row, Flag.SEEN, action == InboxSelection.Action.Read)
             InboxSelection.Action.Flag, InboxSelection.Action.Unflag -> setFlag(row, Flag.FLAGGED, action == InboxSelection.Action.Flag)
@@ -2425,13 +2430,8 @@ open class LegacyMessageListFragment :
                     toggleMessageSelect(item)
                 }
 
-                SwipeAction.ToggleRead -> {
-                    setFlag(item, Flag.SEEN, !item.isRead)
-                }
-
-                SwipeAction.ToggleStar -> {
-                    setFlag(item, Flag.FLAGGED, !item.isStarred)
-                }
+                SwipeAction.ToggleRead -> performRowAction(InboxSelection.Action.Read, item)
+                SwipeAction.ToggleStar -> performRowAction(InboxSelection.Action.Flag, item)
 
                 SwipeAction.ArchiveDisabled ->
                     NativeNotice

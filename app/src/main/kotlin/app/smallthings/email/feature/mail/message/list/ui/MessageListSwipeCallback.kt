@@ -105,8 +105,8 @@ class MessageListSwipeCallback(
         return false
     }
 
-    private fun SwipeTarget.liveAction(direction: Int) =
-        actions.currentCommand(swipeActions.value[item.account.id], direction)
+    private fun SwipeTarget.liveAction(direction: Int, now: MessageListItem = item) =
+        actions.currentCommand(swipeActions.value[item.account.id], direction, item, now)
 
     override fun getMovementFlags(recyclerView: RecyclerView, viewHolder: ViewHolder): Int {
         val item = viewHolder.messageListItem ?: return 0
@@ -146,7 +146,7 @@ class MessageListSwipeCallback(
     override fun onSwipeDirectionChanged(viewHolder: ViewHolder, direction: Int) {
         val item = currentSwipeItem(viewHolder) ?: return
         val target = swipes.getValue(viewHolder)
-        val action = target.liveAction(direction) ?: return
+        val action = target.liveAction(direction, item) ?: return
         if (swipeActionSupportProvider.isActionSupported(item, action)) {
             listener.onSwipeActionChanged(item, action, target.restoreSelection)
         }
@@ -154,7 +154,7 @@ class MessageListSwipeCallback(
 
     override fun onSwiped(viewHolder: ViewHolder, direction: Int) {
         val item = currentSwipeItem(viewHolder)
-        val action = swipes[viewHolder]?.liveAction(direction)
+        val action = item?.let { swipes[viewHolder]?.liveAction(direction, it) }
         if (item == null || action == null || !swipeActionSupportProvider.isActionSupported(item, action)) {
             listener.resetObsoleteSwipe(viewHolder)
             return
@@ -211,7 +211,7 @@ class MessageListSwipeCallback(
             canvas.withTranslation(x = view.left.toFloat(), y = view.top.toFloat()) {
                 val item = currentSwipeItem(viewHolder) ?: return@withTranslation
                 val rightward = dX > 0
-                val action = swipes[viewHolder]?.liveAction(if (rightward) ItemTouchHelper.RIGHT else ItemTouchHelper.LEFT)
+                val action = swipes[viewHolder]?.liveAction(if (rightward) ItemTouchHelper.RIGHT else ItemTouchHelper.LEFT, item)
                     ?: return@withTranslation
                 val config = (if (rightward) swipeRightConfig else swipeLeftConfig)[item.account.id]
                     ?.takeIf { it.action == action } ?: return@withTranslation
@@ -274,7 +274,7 @@ class MessageListSwipeCallback(
         item: MessageListItem,
         isSelected: Boolean,
         swipeActionConfig: SwipeActionConfig,
-    ) = if (isToggled(swipeAction, item) || (swipeAction == SwipeAction.ToggleSelection && isSelected)) {
+    ) = if (swipeAction.isToggled(item) || (swipeAction == SwipeAction.ToggleSelection && isSelected)) {
         swipeActionConfig.actionNameToggled ?: error("action has no toggled name")
     } else {
         swipeActionConfig.actionName
@@ -284,7 +284,7 @@ class MessageListSwipeCallback(
         swipeAction: SwipeAction,
         item: MessageListItem,
         swipeActionConfig: SwipeActionConfig,
-    ): Drawable? = if (isToggled(swipeAction, item)) {
+    ): Drawable? = if (swipeAction.isToggled(item)) {
         swipeActionConfig.iconToggled ?: error("action has no toggled icon")
     } else {
         swipeActionConfig.icon
@@ -354,14 +354,6 @@ class MessageListSwipeCallback(
             }
     }
 
-    private fun isToggled(swipeAction: SwipeAction, item: MessageListItem): Boolean {
-        return when (swipeAction) {
-            SwipeAction.ToggleRead -> item.isRead
-            SwipeAction.ToggleStar -> item.isStarred
-            else -> false
-        }
-    }
-
     private val ViewHolder.messageListItem: MessageListItem?
         get() = when (this) {
             is NativeMessageViewHolder -> actionableItem?.let(adapter::currentItem)
@@ -387,9 +379,16 @@ private fun SwipeActions.command(direction: Int) = when (direction) {
     else -> error("Unsupported direction: $direction")
 }
 
-// ItemTouchHelper can deliver the release after a new preference or account list arrives.
-private fun SwipeActions.currentCommand(current: SwipeActions?, direction: Int): SwipeAction? =
-    command(direction).takeIf { it != SwipeAction.None && it == current?.command(direction) }
+private fun SwipeAction.isToggled(item: MessageListItem) = when (this) {
+    SwipeAction.ToggleRead -> item.isRead
+    SwipeAction.ToggleStar -> item.isStarred
+    else -> false
+}
+
+// A deferred release must still mean the command shown for that direction, not
+// its opposite after another window changed the flag on the same message.
+internal fun SwipeActions.currentCommand(current: SwipeActions?, direction: Int, started: MessageListItem, now: MessageListItem): SwipeAction? =
+    command(direction).takeIf { it != SwipeAction.None && it == current?.command(direction) && it.isToggled(started) == it.isToggled(now) }
 
 private data class SwipeActionConfig(
     val action: SwipeAction,
