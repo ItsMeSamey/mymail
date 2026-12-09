@@ -70,10 +70,10 @@ class NativeMessageItemView internal constructor(
 
     private fun role(bit: Int, source: Boolean): Boolean =
         if (plan == Row.UNAVAILABLE) source else plan.toInt() and bit != 0
-    private val unread get() = role(Row.BOLD, state.state != MessageItemUi.State.Read)
-    private val selectedRow get() = role(Row.SELECT, state.selected)
-    private val activeRow get() = role(Row.ACTIVATE, state.active)
-    private val filledStar get() = role(Row.FILLED_STAR, state.starred)
+    private val unread get() = role(Row.BOLD, !state.has(Row.READ))
+    private val selectedRow get() = role(Row.SELECT, state.has(Row.SELECTED))
+    private val activeRow get() = role(Row.ACTIVATE, state.has(Row.ACTIVE))
+    private val filledStar get() = role(Row.FILLED_STAR, state.has(Row.STARRED))
     private val showAvatar get() = role(Row.AVATAR_ACTION, preferences.showMessageAvatar)
     private val showStar get() = role(Row.STAR_ACTION, true)
     internal val senderFirst get() = role(Row.SENDER_TITLE, preferences.senderAboveSubject)
@@ -82,7 +82,7 @@ class NativeMessageItemView internal constructor(
     private val shownLines get() = if (plan == Row.UNAVAILABLE) preferences.excerptLines.coerceAtLeast(1) else (plan ushr 32).toInt()
     private fun statusIcon(): Int {
         val index = if (plan != Row.UNAVAILABLE) (plan.toInt() ushr 3) and 3 else
-            (if (state.answered) 1 else 0) or (if (state.forwarded) 2 else 0)
+            (if (state.has(Row.ANSWERED)) 1 else 0) or (if (state.has(Row.FORWARDED)) 2 else 0)
         return when (index) {
             1 -> R.drawable.message_list_reply
             2 -> R.drawable.message_list_forward
@@ -91,9 +91,9 @@ class NativeMessageItemView internal constructor(
         }
     }
     private val surface: Int get() = if (plan != Row.UNAVAILABLE) plan.toInt() and 7 else when {
-        state.selected && colors.surfaceVariant == colors.surfaceContainerHigh -> Row.SELECTED_PRIMARY
-        state.selected -> Row.SELECTED_SURFACE
-        state.active -> Row.ACTIVE_SURFACE
+        state.has(Row.SELECTED) && colors.surfaceVariant == colors.surfaceContainerHigh -> Row.SELECTED_PRIMARY
+        state.has(Row.SELECTED) -> Row.SELECTED_SURFACE
+        state.has(Row.ACTIVE) -> Row.ACTIVE_SURFACE
         unread -> Row.UNREAD_SURFACE
         else -> Row.PAGE
     }
@@ -188,7 +188,7 @@ class NativeMessageItemView internal constructor(
             id = R.id.message_list_attachment
             setImageResource(R.drawable.message_list_attachment)
             imageTintList = ColorStateList.valueOf(foregroundColor)
-            visibility = if (role(Row.ATTACHMENT, state.hasAttachments)) VISIBLE else GONE
+            visibility = if (role(Row.ATTACHMENT, state.has(Row.ATTACHMENTS))) VISIBLE else GONE
             importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
         }, LinearLayout.LayoutParams(dp(24), dp(24)).apply { marginEnd = dp(4) })
         header.addView(label(boldWhenUnread(state.formattedReceivedAt), preferences.typography.dateSizeSp).apply {
@@ -299,7 +299,7 @@ class NativeMessageItemView internal constructor(
             date.text = boldWhenUnread(state.formattedReceivedAt)
         }
         findViewById<ImageView>(R.id.message_list_attachment).apply {
-            visibility = if (role(Row.ATTACHMENT, state.hasAttachments)) VISIBLE else GONE
+            visibility = if (role(Row.ATTACHMENT, state.has(Row.ATTACHMENTS))) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
         val prefix = if (senderFirst) state.subject else state.senders.displayName

@@ -1313,7 +1313,8 @@ class MessageListAdapterTest : RobolectricTest() {
         val row = root.getChildAt(0)
         val background = row.background
 
-        holder.bind(item.copy(isStarred = true), isActive = true, isSelected = true, formattedReceivedAt = "12:34")
+        holder.bind(item.copy(isRead = true, isStarred = true, isAnswered = true, isForwarded = true, hasAttachments = true),
+            isActive = true, isSelected = true, formattedReceivedAt = "12:34")
 
         assertThat(root.descendants().toList() == descendants).isTrue()
         assertThat(root.getChildAt(0) === row && row.background === background).isTrue()
@@ -1321,6 +1322,19 @@ class MessageListAdapterTest : RobolectricTest() {
         assertThat(root.contactPictureContainerView.contentDescription.toString())
             .isEqualTo(context.getString(MessageListR.string.swipe_action_deselect))
         assertThat(root.findViewById<View>(MessageListR.id.message_list_avatar_image).isGone).isTrue()
+        val status = root.findViewById<ImageView>(MessageListR.id.message_list_status)
+        assertTrue(status.isVisible)
+        assertEquals(MessageListR.drawable.message_list_compare_arrows, shadowOf(status.drawable).createdFromResId)
+        assertNull(root.firstLineView.contentDescription)
+        assertThat(root.attachmentCountView).isVisible()
+
+        holder.bind(item, isActive = false, isSelected = false, formattedReceivedAt = "12:34")
+        assertTrue(status.isGone)
+        assertThat(root.firstLineView.contentDescription).isEqualTo(
+            context.getString(MessageListR.string.message_list_content_description_unread_prefix, root.firstLineView.text),
+        )
+        assertThat(root.attachmentCountView).isGone()
+        assertFalse(row.isSelected || row.isActivated || root.starView.isSelected)
     }
 
     @Test
@@ -1607,11 +1621,9 @@ class MessageListAdapterTest : RobolectricTest() {
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val prefs = MessageListPreferences(true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
-            state = MessageItemUi.State.Unread,
+            flags = 0,
             senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
             subject = "Subject", excerpt = "Preview", formattedReceivedAt = "12:34",
-            hasAttachments = false, starred = false, answered = false,
-            forwarded = false, selected = false,
         )
         val row = NativeMessageItemView(context, first, prefs, null, {}, {}, {}, {},
             initialColors = context.nativeSemanticPalette(), initialPlan = NativeInboxRow.UNAVAILABLE, projection = null,
@@ -1625,7 +1637,7 @@ class MessageListAdapterTest : RobolectricTest() {
             assertTrue(image.isAttachedToWindow)
             val target = DrawableImageViewTarget(image)
             val original = requireNotNull(target.request)
-            bind(first.copy(starred = true))
+            bind(first.copy(flags = first.flags or NativeInboxRow.STARRED))
             assertSame(original, target.request)
             assertFalse(original.isCleared)
             val next = first.copy(senders = first.senders.copy(avatar = Avatar.ImageRequest(nextBitmap)))
@@ -1639,7 +1651,7 @@ class MessageListAdapterTest : RobolectricTest() {
             val retry = requireNotNull(target.request)
             assertNotSame(replacement, retry)
             assertFalse(retry.isCleared)
-            bind(next.copy(selected = true))
+            bind(next.copy(flags = next.flags or NativeInboxRow.SELECTED))
             assertTrue(retry.isCleared)
             assertNull(target.request)
             bind(next)

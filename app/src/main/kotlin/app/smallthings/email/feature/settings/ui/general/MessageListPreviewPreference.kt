@@ -109,17 +109,15 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
         setPaddingRelative(0, 0, 0, (8 * resources.displayMetrics.density).roundToInt())
         val options = sample.options
         val threadCount = 3
+        val flags = options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt)
         val state = MessageItemUi(
-            state = MessageItemUi.State.Read,
+            flags = flags,
             senders = sample.sender,
             subject = subject, excerpt = excerpt, formattedReceivedAt = sample.date,
-            hasAttachments = false, starred = false, answered = false, forwarded = false,
-            selected = false, threadCount = threadCount,
+            threadCount = threadCount,
         )
         val colors = context.nativeSemanticPalette()
-        val plan = projection?.project(
-            options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt), threadCount, options.excerptLines,
-        ) ?: Row.UNAVAILABLE
+        val plan = projection?.project(flags, threadCount, options.excerptLines) ?: Row.UNAVAILABLE
         val displayed = row?.apply {
             bindProjected(state, options, null, colors, plan)
         } ?: NativeMessageItemView(context, state, options, null, {}, {}, {}, {},

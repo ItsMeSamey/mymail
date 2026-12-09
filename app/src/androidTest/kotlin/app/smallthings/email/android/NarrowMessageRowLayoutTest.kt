@@ -29,16 +29,11 @@ class NarrowMessageRowLayoutTest {
                     fontScale = scale
                 })
                 val message = MessageItemUi(
-                    state = MessageItemUi.State.Unread,
+                    flags = NativeInboxRow.ATTACHMENTS or NativeInboxRow.STARRED or NativeInboxRow.SELECTED,
                     senders = ComposedAddressUi("Alex Example", Avatar.Monogram("AE"), 0xff4b6cb7.toInt()),
                     subject = "Roadmap review",
                     excerpt = "A deterministic preview of the message body.",
                     formattedReceivedAt = "16/06/2023",
-                    hasAttachments = true,
-                    starred = true,
-                    answered = false,
-                    forwarded = false,
-                    selected = true,
                     threadCount = 12,
                 )
                 val preferences = MessageListPreferences(
