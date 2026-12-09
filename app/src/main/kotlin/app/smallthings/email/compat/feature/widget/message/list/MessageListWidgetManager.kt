@@ -16,7 +16,7 @@ private const val TAG = "MessageListWidgetManager"
 class MessageListWidgetManager(
     private val context: Context,
     private val messageListRepository: MessageListRepository,
-    private val config: MessageListWidgetConfig,
+    private val providerClasses: List<Class<out BaseMessageListWidgetProvider>>,
 ) {
     private var appWidgetManager: AppWidgetManager? = null
 
@@ -31,7 +31,7 @@ class MessageListWidgetManager(
             Log.v(TAG, "Message list widget is not supported on this device.")
         }
 
-        if (config.providerClasses.any { getAppWidgetIds(it).isNotEmpty() }) {
+        if (providerClasses.any { getAppWidgetIds(it).isNotEmpty() }) {
             resetMessageListWidget()
             registerMessageListChangedListener()
         }
@@ -59,7 +59,7 @@ class MessageListWidgetManager(
     internal fun onWidgetRemoved() {
         Log.v(TAG, "Message list widget removed")
 
-        if (config.providerClasses.none { getAppWidgetIds(it).isNotEmpty() }) {
+        if (providerClasses.none { getAppWidgetIds(it).isNotEmpty() }) {
             unregisterMessageListChangedListener()
         }
     }
@@ -86,14 +86,14 @@ class MessageListWidgetManager(
 
     @Suppress("DEPRECATION")
     private fun triggerMessageListWidgetUpdate() {
-        val appWidgetIds = config.providerClasses.flatMap { getAppWidgetIds(it).asIterable() }.toIntArray()
+        val appWidgetIds = providerClasses.flatMap { getAppWidgetIds(it).asIterable() }.toIntArray()
         if (appWidgetIds.isNotEmpty()) {
             appWidgetManager?.notifyAppWidgetViewDataChanged(appWidgetIds, R.id.listView)
         }
     }
 
     private fun resetMessageListWidget() {
-        for (provider in config.providerClasses) {
+        for (provider in providerClasses) {
             val appWidgetIds = getAppWidgetIds(provider)
             if (appWidgetIds.isNotEmpty()) {
                 context.sendBroadcast(Intent(context, provider).apply {

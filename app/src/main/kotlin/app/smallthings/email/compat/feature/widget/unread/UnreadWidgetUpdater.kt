@@ -7,12 +7,12 @@ import android.content.Intent
 
 class UnreadWidgetUpdater(
     private val context: Context,
-    private val config: UnreadWidgetConfig,
+    private val providerClass: Class<out BaseUnreadWidgetProvider>,
 ) {
     private val appWidgetManager = AppWidgetManager.getInstance(context)
 
     fun updateAll() {
-        val thisWidget = ComponentName(context, config.providerClass)
+        val thisWidget = ComponentName(context, providerClass)
         val widgetIds = appWidgetManager.getAppWidgetIds(thisWidget)
 
         if (widgetIds.isNotEmpty()) {
@@ -25,7 +25,7 @@ class UnreadWidgetUpdater(
     }
 
     private fun updateWidgets(context: Context, widgetIds: IntArray) {
-        val updateIntent = Intent(context, config.providerClass)
+        val updateIntent = Intent(context, providerClass)
         updateIntent.action = AppWidgetManager.ACTION_APPWIDGET_UPDATE
         updateIntent.putExtra(AppWidgetManager.EXTRA_APPWIDGET_IDS, widgetIds)
 

@@ -9,7 +9,8 @@ import android.os.Bundle
 import android.view.View
 import android.widget.RemoteViews
 import app.smallthings.email.android.R
-import app.smallthings.email.android.widget.TbMessageListWidgetConfig
+import app.smallthings.email.android.widget.widgetModule
+import org.koin.core.context.GlobalContext
 import app.smallthings.email.android.widget.provider.MessageListWidgetProvider
 import app.smallthings.email.compat.legacy.mailstore.MessageListRepository
 import app.smallthings.email.feature.widget.message.list.MessageListWidgetReceiver
@@ -41,14 +42,13 @@ class MessageListWidgetCompatibilityTest : LegacyUiRobolectricTest() {
     private val manager get() = AppWidgetManager.getInstance(context)
     private val host get() = shadowOf(manager)
     private val repository = mock<MessageListRepository>()
-    private val config = TbMessageListWidgetConfig()
 
     @Before
     fun setUp() {
-        loadKoinModules(module {
+        loadKoinModules(listOf(widgetModule, module {
             single<CoreResourceProvider> { LegacyMailCoreResourceProvider(context) }
-            single { MessageListWidgetManager(context, repository, config) }
-        })
+            single<MessageListRepository> { repository }
+        }))
     }
 
     @Test
@@ -77,12 +77,12 @@ class MessageListWidgetCompatibilityTest : LegacyUiRobolectricTest() {
     @Test
     fun coldStartRefreshTargetsBothKnownComponentsAndTheirOwnIds() {
         val ids = listOf(51, 83)
-        for ((provider, id) in config.providerClasses.zip(ids)) {
+        for ((provider, id) in listOf(MessageListWidgetProvider::class.java, MessageListWidgetReceiver::class.java).zip(ids)) {
             host.addBoundWidget(id, AppWidgetProviderInfo().apply { this.provider = ComponentName(context, provider) })
         }
         val application = shadowOf(context)
         val previouslySent = application.broadcastIntents.size
-        MessageListWidgetManager(context, repository, config).init()
+        GlobalContext.get().get<MessageListWidgetManager>().init()
         val updates = application.broadcastIntents.drop(previouslySent)
             .filter { it.action == AppWidgetManager.ACTION_APPWIDGET_UPDATE }
 

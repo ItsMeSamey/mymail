@@ -4,7 +4,7 @@ import android.app.Application
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProviderInfo
 import android.content.ComponentName
-import app.smallthings.email.android.widget.TbUnreadWidgetConfig
+import app.smallthings.email.android.widget.provider.UnreadWidgetProvider
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import org.junit.Test
@@ -22,9 +22,8 @@ class UnreadWidgetUpdaterTest {
         val context = RuntimeEnvironment.getApplication()
         val application = shadowOf(context)
         val manager = shadowOf(AppWidgetManager.getInstance(context))
-        val config = TbUnreadWidgetConfig()
-        val providerComponent = ComponentName(context, config.providerClass)
-        val updater = UnreadWidgetUpdater(context, config)
+        val providerComponent = ComponentName(context, UnreadWidgetProvider::class.java)
+        val updater = UnreadWidgetUpdater(context, UnreadWidgetProvider::class.java)
         val previouslySent = application.broadcastIntents.size
 
         repeat(3) { updater.updateAll() }

@@ -22,12 +22,6 @@ val unreadWidgetModule = module {
         )
     }
     single {
-        UnreadWidgetUpdater(
-            context = get(),
-            config = get(),
-        )
-    }
-    single {
         UnreadWidgetUpdateListener(
             unreadWidgetUpdater = get(),
             logger = get(),
