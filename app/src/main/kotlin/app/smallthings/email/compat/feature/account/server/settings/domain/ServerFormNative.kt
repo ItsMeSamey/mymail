@@ -99,6 +99,7 @@ internal object ServerFormNative {
         val result = submitV1(protocol.wire, auth, server, port ?: 0L, facts)
         if (result == 0) return allValid
         return ServerFormValidation(
+            valid = false,
             server = outcome(result and SERVER_ERROR_MASK, ValidateServerError.EmptyServer, ValidateServerError.InvalidHostnameOrIpAddress),
             port = outcome(result ushr 2 and 3, ValidatePortError.EmptyPort, ValidatePortError.InvalidPort),
             username = outcome(
@@ -110,7 +111,7 @@ internal object ServerFormNative {
     }
 
     private val success = ValidationSuccess
-    private val allValid = ServerFormValidation(success, success, success, success, success)
+    private val allValid = ServerFormValidation(true, success, success, success, success, success)
 
     private fun outcome(code: Int, first: ValidationError, second: ValidationError? = null): ValidationOutcome = when (code) {
         0 -> success
@@ -120,13 +121,11 @@ internal object ServerFormNative {
     }
 }
 
-data class ServerFormValidation(
+internal class ServerFormValidation(
+    val valid: Boolean,
     val server: ValidationOutcome, val port: ValidationOutcome, val username: ValidationOutcome,
-    val password: ValidationOutcome, val imapPrefix: ValidationOutcome = ValidationSuccess,
-) {
-    val valid: Boolean get() = server is Outcome.Success && port is Outcome.Success && username is Outcome.Success &&
-        password is Outcome.Success && imapPrefix is Outcome.Success
-}
+    val password: ValidationOutcome, val imapPrefix: ValidationOutcome,
+)
 
 internal sealed interface ValidateServerError : ValidationError {
     data object EmptyServer : ValidateServerError
