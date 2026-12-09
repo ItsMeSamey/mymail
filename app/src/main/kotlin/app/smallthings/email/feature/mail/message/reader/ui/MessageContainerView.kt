@@ -39,6 +39,7 @@ import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
+import app.smallthings.email.legacy.helper.MailTo
 import app.smallthings.email.legacy.helper.ClipboardManager
 import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Part
@@ -204,7 +205,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         } else {
             when (uri?.scheme?.lowercase()) {
                 "tel" -> createPhoneNumberMenu(menu, uri.schemeSpecificPart)
-                "mailto" -> createEmailMenu(menu, uri.schemeSpecificPart?.substringBefore('?'))
+                "mailto" -> createEmailMenu(menu, MailTo.primaryRecipient(uri))
                 else -> createLinkMenu(menu, link, nativeLinkText = linkText)
             }
         }
@@ -419,7 +420,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             if (released || generation != documentGeneration) return@OnMenuItemClickListener false
             when (item.itemId) {
                 MENU_ITEM_EMAIL_SEND -> {
-                    val uri = Uri.parse("mailto:" + email)
+                    val uri = Uri.fromParts("mailto", email, null)
                     val intent = Intent(Intent.ACTION_VIEW, uri)
                     startActivityIfAvailable(context, intent)
                 }

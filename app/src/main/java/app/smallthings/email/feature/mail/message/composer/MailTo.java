@@ -38,6 +38,13 @@ public final class MailTo {
         return uri != null && MAILTO_SCHEME.equals(uri.getScheme());
     }
 
+    /** Decode only the path addressee, not query recipients or message content. */
+    public static String primaryRecipient(Uri uri) {
+        String encoded = uri.getEncodedSchemeSpecificPart();
+        int end = encoded.indexOf('?');
+        return Uri.decode(end < 0 ? encoded : encoded.substring(0, end));
+    }
+
     public static MailTo parse(Uri uri) throws NullPointerException, IllegalArgumentException {
         if (uri == null || uri.toString() == null) {
             throw new NullPointerException("Argument 'uri' must not be null");
@@ -47,18 +54,11 @@ public final class MailTo {
             throw new IllegalArgumentException("Not a mailto scheme");
         }
 
-        // Split on the URI delimiter before decoding a mailbox that may itself contain a question mark.
-        String schemaSpecific = uri.getEncodedSchemeSpecificPart();
-        int end = schemaSpecific.indexOf('?');
-        if (end == -1) {
-            end = schemaSpecific.length();
-        }
-
         CaseInsensitiveParamWrapper params =
                 new CaseInsensitiveParamWrapper(Uri.parse("foo://bar?" + uri.getEncodedQuery()));
 
         // Extract the recipient's email address from the mailto URI if there's one.
-        String recipient = Uri.decode(schemaSpecific.substring(0, end));
+        String recipient = primaryRecipient(uri);
 
         List<String> toList = params.getQueryParameters(TO);
         if (recipient.length() != 0) {

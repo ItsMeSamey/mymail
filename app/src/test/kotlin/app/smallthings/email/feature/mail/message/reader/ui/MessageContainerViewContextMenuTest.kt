@@ -199,6 +199,21 @@ class MessageContainerViewContextMenuTest : RobolectricTest() {
     }
 
     @Test
+    fun emailMenuPreservesLiteralDelimitersWithoutRetargetingTheAddress() {
+        val address = "team?tag#one+two@example.invalid"
+        val link = "mailto:team%3Ftag%23one%2Btwo@example.invalid?bcc=hidden@example.invalid"
+        val menu = checkNotNull(container.contentActionsFor(link, null, null))
+        assertEquals(listOf(address), menu.headings())
+        menu.click(R.string.webview_contextmenu_email_copy_action)
+        val clipboard = activity.getSystemService(Context.CLIPBOARD_SERVICE) as AndroidClipboardManager
+        assertEquals(address, clipboard.primaryClip!!.getItemAt(0).text.toString())
+        menu.click(R.string.webview_contextmenu_email_send_action)
+        val intent = shadowOf(activity).nextStartedActivity
+        assertEquals(Intent.ACTION_VIEW, intent.action)
+        assertEquals(android.net.Uri.fromParts("mailto", address, null), intent.data)
+    }
+
+    @Test
     fun plainDocumentContentLeavesNativeTextSelectionAvailable() {
         assertEquals(null, container.contentActionsFor(null, null, null))
     }
