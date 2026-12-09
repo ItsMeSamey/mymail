@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.notificationactions
 
+import app.smallthings.email.legacy.notification.NotificationAction
+import app.smallthings.email.legacy.notification.PortableNotificationPresentation
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -7,20 +9,30 @@ import kotlin.test.Test
 
 class NotificationActionsReorderControllerTest {
     private val initialActions = listOf(
-        MessageNotificationAction.Reply,
-        MessageNotificationAction.Archive,
-        MessageNotificationAction.MarkAsRead,
-        MessageNotificationAction.Spam,
-        MessageNotificationAction.Star,
-        MessageNotificationAction.Delete,
+        NotificationAction.Reply,
+        NotificationAction.Archive,
+        NotificationAction.MarkAsRead,
+        NotificationAction.Spam,
+        NotificationAction.Star,
+        NotificationAction.Delete,
     )
+
+    @Test
+    fun `Settings fills missing actions without changing the persisted native selection`() {
+        val tokens = listOf("spam", "obsolete", "star", "spam")
+        val rows = NotificationAction.settingsOrder(tokens)
+        assertThat(rows.map { it.token }).isEqualTo(listOf("spam", "star", "reply", "mark_as_read", "delete", "archive"))
+        assertThat(rows.map { it.nativeId }).isEqualTo(listOf(6, 4, 1, 2, 3, 5))
+        assertThat(PortableNotificationPresentation.preferenceOrder(tokens)).isEqualTo(0x46)
+        assertThat(PortableNotificationPresentation.singleActions(0x46)).isEqualTo(rows.take(2))
+    }
 
     @Test
     fun `moveByStep crossing into full visible section kicks previous last visible below cutoff`() {
         val controller = createController()
 
         val moved = controller.moveByStep(
-            itemKey = controller.keyForAction(MessageNotificationAction.Spam),
+            itemKey = controller.keyForAction(NotificationAction.Spam),
             delta = -1,
         )
 
@@ -28,35 +40,35 @@ class NotificationActionsReorderControllerTest {
         assertThat(controller.cutoffIndex).isEqualTo(3)
         assertThat(controller.actionOrder()).isEqualTo(
             listOf(
-                MessageNotificationAction.Reply,
-                MessageNotificationAction.Archive,
-                MessageNotificationAction.Spam,
-                MessageNotificationAction.MarkAsRead,
-                MessageNotificationAction.Star,
-                MessageNotificationAction.Delete,
+                NotificationAction.Reply,
+                NotificationAction.Archive,
+                NotificationAction.Spam,
+                NotificationAction.MarkAsRead,
+                NotificationAction.Star,
+                NotificationAction.Delete,
             ),
         )
     }
 
     @Test
     fun `RecyclerView drag commits one reordered catalog after crossing a full cutoff`() {
-        val commits = mutableListOf<Pair<List<MessageNotificationAction>, Int>>()
+        val commits = mutableListOf<Pair<List<NotificationAction>, Int>>()
         val controller = NotificationActionsReorderController(initialActions, 3) { actions, cutoff ->
             commits += actions to cutoff
         }
-        controller.startDrag(controller.keyForAction(MessageNotificationAction.Spam))
+        controller.startDrag(controller.keyForAction(NotificationAction.Spam))
 
         assertThat(controller.moveDraggedTo(-1)).isEqualTo(false)
         assertThat(controller.actionOrder()).isEqualTo(initialActions)
         assertThat(controller.moveDraggedTo(controller.cutoffIndex)).isTrue()
 
         val expected = listOf(
-            MessageNotificationAction.Reply,
-            MessageNotificationAction.Archive,
-            MessageNotificationAction.Spam,
-            MessageNotificationAction.MarkAsRead,
-            MessageNotificationAction.Star,
-            MessageNotificationAction.Delete,
+            NotificationAction.Reply,
+            NotificationAction.Archive,
+            NotificationAction.Spam,
+            NotificationAction.MarkAsRead,
+            NotificationAction.Star,
+            NotificationAction.Delete,
         )
         assertThat(controller.actionOrder()).isEqualTo(expected)
         assertThat(controller.cutoffIndex).isEqualTo(3)
@@ -75,13 +87,13 @@ class NotificationActionsReorderControllerTest {
         )
     }
 
-    private fun NotificationActionsReorderController.actionOrder(): List<MessageNotificationAction> {
+    private fun NotificationActionsReorderController.actionOrder(): List<NotificationAction> {
         return items
             .filterIsInstance<NotificationListItem.Action>()
             .map { it.action }
     }
 
-    private fun NotificationActionsReorderController.keyForAction(action: MessageNotificationAction): String {
+    private fun NotificationActionsReorderController.keyForAction(action: NotificationAction): String {
         return items
             .filterIsInstance<NotificationListItem.Action>()
             .first { it.action == action }

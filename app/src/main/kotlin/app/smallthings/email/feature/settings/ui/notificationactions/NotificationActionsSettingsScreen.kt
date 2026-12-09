@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.notificationactions
 
-import android.content.Context
 import android.animation.ValueAnimator
+import android.content.Context
 import android.graphics.Canvas
 import android.os.Build
 import android.view.Gravity
@@ -16,29 +16,30 @@ import androidx.recyclerview.widget.LinearLayoutManager
 import androidx.recyclerview.widget.RecyclerView
 import androidx.recyclerview.widget.SimpleItemAnimator
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.nativePageBackground
-import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import org.smallthingz.ui.NativeWindowBackdrop
-import org.smallthingz.ui.ToolbarIconAction
+import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.notification.NotificationAction
+import org.smallthingz.ui.NativeWindowBackdrop
+import org.smallthingz.ui.ToolbarIconAction
 import kotlin.math.roundToInt
 
 internal fun NotificationActionsSettingsScreen(
     context: Context,
     description: String,
-    initialActions: List<MessageNotificationAction>,
+    initialActions: List<NotificationAction>,
     initialCutoff: Int,
-    onStateChange: (List<MessageNotificationAction>, Int) -> Unit,
+    onStateChange: (List<NotificationAction>, Int) -> Unit,
 ): View = NotificationActionsSettingsView(context, description, initialActions, initialCutoff, onStateChange)
 
 private class NotificationActionsSettingsView(
     context: Context,
     description: String,
-    initialActions: List<MessageNotificationAction>,
+    initialActions: List<NotificationAction>,
     initialCutoff: Int,
-    onStateChange: (List<MessageNotificationAction>, Int) -> Unit,
+    onStateChange: (List<NotificationAction>, Int) -> Unit,
 ) : LinearLayout(context) {
     private val paragraphColors = context.mailParagraphColors()
     private val side = dp(16)
@@ -158,7 +159,7 @@ private class NotificationActionsSettingsView(
         override fun getItemCount(): Int = displayed.size
 
         override fun getItemId(position: Int): Long = when (val item = displayed[position]) {
-            is NotificationListItem.Action -> item.action.ordinal.toLong() + 1
+            is NotificationListItem.Action -> item.action.nativeId.toLong()
             NotificationListItem.Cutoff -> 0
         }
 

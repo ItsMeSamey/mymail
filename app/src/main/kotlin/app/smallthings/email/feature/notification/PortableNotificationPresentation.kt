@@ -1,6 +1,5 @@
 package app.smallthings.email.legacy.notification
 
-import app.smallthings.email.core.common.notification.NotificationActionTokens
 import org.smallthingz.ui.NativeMailNotification as Native
 
 /** Only scalar settings and counts cross JNI. Android keeps styled text, IDs, and PendingIntents. */
@@ -8,32 +7,15 @@ internal object PortableNotificationPresentation {
     fun preferenceOrder(tokens: List<String>): Int {
         var order = 0
         for (token in tokens) {
-            val action = when (token) {
-                NotificationActionTokens.REPLY -> Native.REPLY
-                NotificationActionTokens.MARK_AS_READ -> Native.READ
-                NotificationActionTokens.DELETE -> Native.DELETE
-                NotificationActionTokens.STAR -> Native.STAR
-                NotificationActionTokens.ARCHIVE -> Native.ARCHIVE
-                NotificationActionTokens.SPAM -> Native.SPAM
-                else -> continue
-            }
-            order = Native.appendAction(order, action)
+            val action = NotificationAction.fromToken(token) ?: continue
+            order = Native.appendAction(order, action.nativeId)
             if (order ushr 20 != 0) break
         }
         return order
     }
 
-    fun singleActions(plan: Long): List<NotificationAction> = phoneActions(plan) { action ->
-        when (action) {
-            Native.REPLY -> NotificationAction.Reply
-            Native.READ -> NotificationAction.MarkAsRead
-            Native.DELETE -> NotificationAction.Delete
-            Native.STAR -> NotificationAction.Star
-            Native.ARCHIVE -> NotificationAction.Archive
-            Native.SPAM -> NotificationAction.Spam
-            else -> error("Unsupported single notification action")
-        }
-    }
+    fun singleActions(plan: Long): List<NotificationAction> =
+        phoneActions(plan, NotificationAction::fromNative)
 
     fun summaryActions(plan: Long): List<SummaryNotificationAction> = phoneActions(plan) { action ->
         when (action) {

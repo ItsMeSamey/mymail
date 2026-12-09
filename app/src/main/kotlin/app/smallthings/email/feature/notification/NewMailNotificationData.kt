@@ -1,7 +1,12 @@
 package app.smallthings.email.legacy.notification
 
+import androidx.annotation.DrawableRes
+import androidx.annotation.StringRes
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.common.notification.NotificationActionTokens as Tokens
 import app.smallthings.email.feature.account.AccountId
+import org.smallthingz.ui.NativeMailNotification as Native
 
 internal data class NewMailNotificationData(
     val cancelNotificationIds: List<Int>,
@@ -62,13 +67,27 @@ internal data class SummaryInboxNotificationData(
     val wearActions: List<SummaryWearNotificationAction>,
 ) : SummaryNotificationData
 
-internal enum class NotificationAction {
-    Reply,
-    MarkAsRead,
-    Delete,
-    Archive,
-    Spam,
-    Star,
+/** The same persisted action is edited in Settings and selected by the Rust notification plan. */
+internal enum class NotificationAction(
+    val token: String,
+    val nativeId: Int,
+    @StringRes val labelRes: Int,
+    @DrawableRes val iconRes: Int,
+) {
+    Reply(Tokens.REPLY, Native.REPLY, R.string.notification_action_reply, R.drawable.ic_reply),
+    MarkAsRead(Tokens.MARK_AS_READ, Native.READ, R.string.notification_action_mark_as_read, R.drawable.ic_mark_email_read),
+    Delete(Tokens.DELETE, Native.DELETE, R.string.notification_action_delete, R.drawable.ic_delete),
+    Archive(Tokens.ARCHIVE, Native.ARCHIVE, R.string.notification_action_archive, R.drawable.ic_archive),
+    Spam(Tokens.SPAM, Native.SPAM, R.string.notification_action_spam, R.drawable.ic_report),
+    Star(Tokens.STAR, Native.STAR, R.string.notification_action_star, R.drawable.ic_star);
+
+    companion object {
+        fun fromToken(token: String) = entries.firstOrNull { it.token == token }
+        fun fromNative(id: Int) = entries.first { it.nativeId == id }
+
+        private val supported = Tokens.DEFAULT_ORDER.map { it to requireNotNull(fromToken(it)) }
+        fun settingsOrder(tokens: List<String>) = Tokens.normalizeOrder(tokens, supported)
+    }
 }
 
 internal enum class WearNotificationAction {

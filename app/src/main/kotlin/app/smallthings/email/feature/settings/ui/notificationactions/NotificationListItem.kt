@@ -1,8 +1,10 @@
 package app.smallthings.email.legacy.ui.settings.notificationactions
 
+import app.smallthings.email.legacy.notification.NotificationAction
+
 internal sealed interface NotificationListItem {
     data class Action(
-        val action: MessageNotificationAction,
+        val action: NotificationAction,
     ) : NotificationListItem
 
     data object Cutoff : NotificationListItem

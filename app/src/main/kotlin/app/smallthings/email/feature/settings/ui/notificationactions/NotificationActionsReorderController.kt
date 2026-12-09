@@ -1,11 +1,12 @@
 package app.smallthings.email.legacy.ui.settings.notificationactions
 
 import app.smallthings.email.core.preference.notification.NOTIFICATION_PREFERENCE_MAX_MESSAGE_ACTIONS_SHOWN
+import app.smallthings.email.legacy.notification.NotificationAction
 
 internal class NotificationActionsReorderController(
-    initialActions: List<MessageNotificationAction>,
+    initialActions: List<NotificationAction>,
     initialCutoff: Int,
-    private val onStateChanged: (List<MessageNotificationAction>, Int) -> Unit,
+    private val onStateChanged: (List<NotificationAction>, Int) -> Unit,
 ) {
     private val renderedItemsState = mutableListOf<NotificationListItem>()
     private var cutoffIndexState = 0
@@ -26,7 +27,7 @@ internal class NotificationActionsReorderController(
     }
 
     fun setState(
-        initialActions: List<MessageNotificationAction>,
+        initialActions: List<NotificationAction>,
         initialCutoff: Int,
     ) {
         renderedItemsState.clear()
@@ -119,7 +120,7 @@ internal class NotificationActionsReorderController(
     }
 
     private fun buildRenderedItems(
-        actions: List<MessageNotificationAction>,
+        actions: List<NotificationAction>,
         cutoff: Int,
     ): List<NotificationListItem> {
         val clampedCutoff = cutoff.coerceIn(0, actions.size)
