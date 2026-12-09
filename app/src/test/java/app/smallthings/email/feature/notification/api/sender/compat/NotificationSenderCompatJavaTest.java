@@ -4,12 +4,8 @@ package app.smallthings.email.feature.notification.api.sender.compat;
 import java.util.ArrayList;
 import java.util.List;
 
-import kotlinx.coroutines.Dispatchers;
 import kotlinx.coroutines.test.TestCoroutineDispatchersKt;
-import kotlinx.coroutines.test.TestDispatcher;
-import kotlinx.coroutines.test.TestDispatchers;
 import net.thunderbird.components.core.outcome.Outcome;
-import app.smallthings.email.feature.notification.api.command.NotificationCommandException;
 import app.smallthings.email.feature.notification.api.command.outcome.CommandExecutionFailed;
 import app.smallthings.email.feature.notification.api.command.outcome.Failure;
 import app.smallthings.email.feature.notification.api.command.outcome.NotificationCommandOutcome;
@@ -20,32 +16,12 @@ import app.smallthings.email.feature.notification.testing.fake.command.FakeInApp
 import app.smallthings.email.feature.notification.testing.fake.command.FakeSystemNotificationCommand;
 import app.smallthings.email.feature.notification.testing.fake.sender.FakeNotificationSender;
 import org.jetbrains.annotations.NotNull;
-import org.junit.After;
-import org.junit.Before;
 import org.junit.Test;
 
 import static org.junit.Assert.assertEquals;
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.Mockito.spy;
-import static org.mockito.Mockito.times;
-import static org.mockito.Mockito.verify;
 
 
 public class NotificationSenderCompatJavaTest {
-    private TestDispatcher testDispatcher;
-
-    @Before
-    public void setUp() {
-        testDispatcher = TestCoroutineDispatchersKt.UnconfinedTestDispatcher(null, null);
-        TestDispatchers.setMain(Dispatchers.INSTANCE, testDispatcher);
-    }
-
-    @After
-    public void tearDown() {
-        // restore original Main
-        TestDispatchers.resetMain(Dispatchers.INSTANCE);
-    }
-
     @Test
     public void send_shouldCallListenerCallback_wheneverAResultIsReceived() {
         // Arrange
@@ -61,7 +37,7 @@ public class NotificationSenderCompatJavaTest {
                 new CommandExecutionFailed<>(
                     new FakeSystemNotificationCommand(),
                     "What an issue?",
-                    new NotificationCommandException("What an issue?")
+                    new IllegalStateException("What an issue?")
                 )
             )
         );
@@ -69,31 +45,14 @@ public class NotificationSenderCompatJavaTest {
 
         final FakeNotificationSender sender = new FakeNotificationSender(expectedResults);
 
-        final ResultListener listener = new ResultListener();
-        final NotificationSenderCompat.OnResultListener spyListener = spy(listener);
-
-        final NotificationSenderCompat testSubject = new NotificationSenderCompat(sender, testDispatcher);
-
-        // Act
-        testSubject.send(new FakeNotification(), spyListener);
-
-        // Assert
-        verify(spyListener, times(expectedResults.size())).onResult(any());
-        assertEquals(expectedResults, listener.actualResults);
-    }
-
-    private static class ResultListener implements NotificationSenderCompat.OnResultListener {
-        final ArrayList<
-            Outcome<
-                ? extends @NotNull Success<? extends @NotNull Notification>,
-                ? extends @NotNull Failure<? extends @NotNull Notification>
-                >
-            > actualResults = new ArrayList<>();
-
-        @Override
-        public void onResult(
-            @NotNull Outcome<? extends @NotNull Success<? extends @NotNull Notification>, ? extends @NotNull Failure<? extends @NotNull Notification>> outcome) {
-            actualResults.add(outcome);
+        var results = new ArrayList<Outcome<? extends Success<? extends Notification>, ? extends Failure<? extends Notification>>>();
+        var dispatcher = TestCoroutineDispatchersKt.UnconfinedTestDispatcher(null, null);
+        var subject = new NotificationSenderCompat(sender, dispatcher);
+        try {
+            subject.send(new FakeNotification(), results::add);
+            assertEquals(expectedResults, results);
+        } finally {
+            subject.dispose();
         }
     }
 }

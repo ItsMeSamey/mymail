@@ -8,7 +8,6 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.test.UnconfinedTestDispatcher
 import net.thunderbird.components.core.outcome.Outcome
 import app.smallthings.email.feature.notification.api.NotificationId
-import app.smallthings.email.feature.notification.api.command.NotificationCommandException
 import app.smallthings.email.feature.notification.api.command.outcome.CommandExecutionFailed
 import app.smallthings.email.feature.notification.api.command.outcome.NotificationCommandOutcome
 import app.smallthings.email.feature.notification.api.command.outcome.Success
@@ -29,7 +28,7 @@ class NotificationSenderCompatTest {
             Outcome.failure(
                 error = CommandExecutionFailed(
                     command = FakeSystemNotificationCommand(),
-                    throwable = NotificationCommandException("What an issue?"),
+                    throwable = IllegalStateException("What an issue?"),
                 ),
             ),
         )
