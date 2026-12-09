@@ -65,6 +65,53 @@ pub(crate) struct Envelope {
     pub date_header: Option<String>,
 }
 
+/// Complete recipient count, with only the first five candidates kept for compact layout.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct CompactRecipients {
+    people: Vec<Participant>,
+    total: usize,
+}
+
+impl CompactRecipients {
+    pub(crate) fn from_envelope(envelope: Envelope) -> Option<Self> {
+        if envelope.incomplete { return None; }
+        let groups = &envelope.groups[3..];
+        let total = groups.iter().map(Vec::len).sum();
+        if total == 0 || groups.iter().flatten().any(|p| p.address.is_empty()) { return None; }
+        let people = envelope.groups.into_iter().skip(3).flatten().take(5).collect();
+        Some(Self { people, total })
+    }
+
+    pub(crate) fn from_header(block: crate::sync::HeaderBlock<'_>) -> Option<Self> {
+        let mut envelope = Envelope::default();
+        if !crate::sync::disclose_envelope(block, 0b11_1000, 128, &mut envelope) { return None; }
+        Self::from_envelope(envelope)
+    }
+
+    pub(crate) fn total(&self) -> usize { self.total }
+
+    pub(crate) fn names<'a>(&'a self, show_names: bool, me: &'a str) -> impl Iterator<Item=&'a str> {
+        self.people.iter().map(move |p| {
+            if show_names && !p.name.trim().is_empty() && !reserved_recipient_name(&p.name, me)
+                && crate::store::show_name(&p.name, &p.address) { p.name.as_str() }
+            else { p.address.as_str() }
+        })
+    }
+}
+
+// Fold each scalar independently for the shipped self-labels. Expanding the
+// ligature "ﬁ" into "FI" would confuse a personal name with the Welsh "fi".
+fn reserved_recipient_name(name: &str, me: &str) -> bool {
+    if name.is_ascii() && me.is_ascii() { return name.eq_ignore_ascii_case(me); }
+    fn key(c: char) -> char {
+        let mut upper = c.to_uppercase();
+        let first = upper.next().unwrap();
+        let unit = if upper.next().is_none() { first } else { c };
+        unit.to_lowercase().next().unwrap()
+    }
+    name.chars().map(key).eq(me.chars().map(key))
+}
+
 impl ParticipantText for Participant {
     fn name(&self) -> &str { &self.name }
     fn address(&self) -> &str { &self.address }
@@ -135,3 +182,20 @@ pub(crate) fn inline_date(width_px: i32, date_px: i32, font_px: f32, scale: f32)
 #[cfg(test)]
 #[path = "reader_sender_draft_tests.rs"]
 mod sender_draft_tests;
+
+#[cfg(test)]
+mod compact_name_tests {
+    use super::*;
+    #[test]
+    fn reserved_personal_uses_the_current_translation_and_original_mailbox() {
+        let mut envelope = Envelope::default();
+        for name in ["МНЕ", "MÍ", "ME", "spoof@example.invalid"] {
+            envelope.groups[3].push(Participant { address: "real@example.invalid".into(), name: name.into() });
+        }
+        let summary = CompactRecipients::from_envelope(envelope).unwrap();
+        assert_eq!(summary.names(true, "мне").collect::<Vec<_>>(), ["real@example.invalid", "MÍ", "ME", "real@example.invalid"]);
+        assert_eq!(summary.names(true, "mí").nth(1), Some("real@example.invalid"));
+        assert!(reserved_recipient_name("Mİ", "mi"));
+        assert!(!reserved_recipient_name("ﬁ", "fi"));
+    }
+}

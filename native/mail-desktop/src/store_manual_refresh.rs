@@ -193,7 +193,7 @@ mod tests {
         let other_reader=other.begin_reader(10).unwrap();
         assert_ne!(other_reader,old_reader);
         assert!(!other.finish_reader(crate::reader_load::ReadResult { source:old_source,
-            request:old_reader,scene:Err("retired".into()),reply:None }));
+            request:old_reader,scene:Err("retired".into()),recipients: None, reply: None }));
         let other_visit=other.account_switch_source().unwrap();
         let returned=other.open_another_account(&other_visit,&a.path()).unwrap().unwrap();
         assert!(!returned.switch_source_current(&visit));

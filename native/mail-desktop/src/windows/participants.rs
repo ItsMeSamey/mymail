@@ -2,6 +2,7 @@
 pub(super) mod activation;
 pub(super) mod clipboard;
 pub(super) mod date;
+pub(super) mod recipients;
 mod dialog;
 use super::{
     api::{AppendMenuW, CreatePopupMenu, DestroyMenu, GetFocus, Hwnd, Point, Rect, TrackPopupMenuEx, wide},

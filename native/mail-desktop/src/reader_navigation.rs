@@ -80,6 +80,7 @@ impl App {
         self.reader_identity = Default::default();
         self.reader = Default::default();
         self.reply = None;
+        self.compact_recipients = None;
         if self.reader_owns_status {
             self.status.clear();
             self.reader_owns_status = false;
@@ -179,7 +180,7 @@ mod tests {
         fixture.populate();
         let mut app = App::open(&fixture.path());
         let rows = app.messages.as_ptr();
-        let error = |request| ReadResult { source: None, request, scene: Err("Read failed".into()), reply: None };
+        let error = |request| ReadResult { source: None, request, scene: Err("Read failed".into()), recipients: None, reply: None };
         let first = app.begin_reader(10).unwrap();
         assert!(app.finish_reader(error(first)));
         app.dismiss_reader();
@@ -218,7 +219,7 @@ mod tests {
         f.exec(c"DELETE FROM messages WHERE id=12;
             INSERT INTO messages VALUES(12,1,'replacement',0,0,1000,20,NULL);");
         assert!(app.finish_reader(crate::reader_load::ReadResult { source: app.source_file.clone(),
-            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), reply: None,
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("replacement")), recipients: None, reply: None,
         }));
         assert!(app.body_text().is_empty());
         assert!(app.status.text(&[]).contains("Refresh"));
@@ -274,7 +275,7 @@ mod tests {
         assert_eq!((next.id, next.generation), (503, first.generation + 1));
         assert!(app.body_text().is_empty());
         assert!(!app.finish_reader(crate::reader_load::ReadResult { source: None,
-            request: first, scene: Err("retired read".into()), reply: None,
+            request: first, scene: Err("retired read".into()), recipients: None, reply: None,
         }));
         assert_eq!(app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap().id, 504);
         assert_eq!(app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap().id, 503);
@@ -300,7 +301,7 @@ mod tests {
         let request = app.cross_reader_page(Step::Next, |_, _| true, |_| true).unwrap();
         f.exec(c"UPDATE messages SET subject='edited while loading' WHERE id=3;");
         assert!(app.finish_reader(crate::reader_load::ReadResult { source: app.source_file.clone(),
-            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), reply: None,
+            request, scene: Ok(mail_reader_document::ReaderDocument::from_plain("newer body")), recipients: None, reply: None,
         }));
         assert!(app.body_text().is_empty());
         assert!(app.status.text(&[]).contains("Refresh"));

@@ -10,6 +10,36 @@ const MAX_PEOPLE: usize = 128;
 const COLUMNS: [&str; 6] = ["sender_list", "", "reply_to_list", "to_list", "cc_list", "bcc_list"];
 
 impl Store {
+    /// Called with the visible selected body root still pinning its SQLite snapshot.
+    pub(super) fn selected_recipients(&self, folder: i64, id: i64) -> Option<crate::reader_envelope::CompactRecipients> {
+        let mut out = Envelope::default();
+        if self.is_mirror() {
+            self.disclose_imap_headers(folder, id, 0b11_1000, MAX_PEOPLE, &mut out).ok()?;
+        } else {
+            let (_pin, origin) = self.page_shape().ok()?;
+            if origin != super::DateSource::Account { return None; }
+            // table_info excludes generated columns. Only original physical fields
+            // can attest a complete count, even on extensible account schemas.
+            let mut shape = self.prepare(c"SELECT 1 FROM main.sqlite_master WHERE type='table'
+                AND name='messages' COLLATE NOCASE AND lower(sql) LIKE 'create table %'
+                AND (SELECT count(*) FROM pragma_table_info('messages','main')
+                    WHERE name COLLATE NOCASE IN ('to_list','cc_list','bcc_list'))=3", &[]).ok()?;
+            if !shape.next().ok()? { return None; }
+            // Never transfer an oversized field or interpret a BLOB as text.
+            let mut q = self.prepare(c"SELECT
+                CASE WHEN typeof(to_list)='text' AND length(CAST(to_list AS BLOB))<=16384 THEN to_list WHEN to_list IS NOT NULL THEN x'ff' END,
+                CASE WHEN typeof(cc_list)='text' AND length(CAST(cc_list AS BLOB))<=16384 THEN cc_list WHEN cc_list IS NOT NULL THEN x'ff' END,
+                CASE WHEN typeof(bcc_list)='text' AND length(CAST(bcc_list AS BLOB))<=16384 THEN bcc_list WHEN bcc_list IS NOT NULL THEN x'ff' END
+                FROM main.messages WHERE folder_id=?1 AND id=?2", &[folder,id]).ok()?;
+            if !q.next().ok()? { return None; }
+            let mut remaining = MAX_PEOPLE;
+            for (column, group) in out.groups[3..].iter_mut().enumerate() {
+                if !read_group(q.bytes(column as i32).ok()?, false, group, &mut remaining) { return None; }
+            }
+        }
+        crate::reader_envelope::CompactRecipients::from_envelope(out)
+    }
+
     pub(crate) fn reader_envelope(&self, folder: i64, id: i64) -> Result<Envelope> {
         let mut available = 0u8;
         let mut has_root_id = false;
@@ -57,7 +87,7 @@ impl Store {
             if !data.is_empty() { out.incomplete |= !read_group(data, self.is_mirror(), group, &mut remaining); }
         }
         if self.is_mirror() {
-            q.disclose_imap_headers(folder, id, !available & 0b11_1110, remaining, &mut out)?;
+            self.disclose_imap_headers(folder, id, !available & 0b11_1110, remaining, &mut out)?;
         }
         Ok(out)
     }
@@ -79,13 +109,24 @@ impl Statement<'_> {
         if !root.next()? { return Ok(false); }
         Ok(disclose_envelope(HeaderBlock::StoredFields(root.bytes(0)?), 0b11_1111, MAX_PEOPLE, out))
     }
+}
+
+impl Store {
+    pub(super) fn has_physical_reader_headers(&self) -> Result<bool> {
+        let mut shape = self.prepare(c"SELECT 1 WHERE
+            (SELECT count(*) FROM main.sqlite_master WHERE name COLLATE NOCASE IN ('messages','message_parts','folders')
+                AND type='table' AND lower(sql) LIKE 'create table %')=3
+            AND (SELECT count(*) FROM pragma_table_info('message_parts','main')
+                WHERE name COLLATE NOCASE IN ('id','root','parent','header'))=4", &[])?;
+        shape.next()
+    }
 
     fn disclose_imap_headers(&self, folder: i64, id: i64, missing: u8, remaining: usize,
         out: &mut Envelope) -> Result<()> {
         // The selected visible row remains at SQLITE_ROW, pinning its revision, active epoch,
         // registration and physical payload table during this read-only disclosure.
-        if !unsafe { crate::sync::owns_imap_header_source(self._store.0)? } { return Ok(()); }
-        let mut wire = self._store.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
+        if !unsafe { crate::sync::owns_imap_header_source(self.0)? } { return Ok(()); }
+        let mut wire = self.prepare(c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i
             JOIN main.remote r ON r.active=i.epoch
             WHERE r.id=?1 AND r.active>0 AND i.id=?2 AND i.complete=1
                 AND typeof(i.raw)='blob' AND length(i.raw)<=1048576", &[folder,id])?;

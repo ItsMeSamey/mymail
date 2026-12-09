@@ -25,6 +25,7 @@ pub(crate) enum StockLabel {
     SortAttachment, SortAttachmentsFirst, SortAttachmentsLast,
     SortSender, SortSenderAlpha, SortSenderReverseAlpha,
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
+    ReaderTo, ReaderExtraPrefix, ReaderMe,
 }
 
 impl StockLabel {
@@ -32,6 +33,20 @@ impl StockLabel {
         let slot = self as usize;
         ids.iter().find_map(|id| stock::lookup(id, slot)).unwrap_or(stock::DEFAULT[slot])
     }
+}
+
+pub(crate) fn format_reader_to(template: &str, names: &str) -> String {
+    let (before, after) = template.split_once("%s").expect("validated recipient template");
+    let mut text = String::with_capacity(before.len() + names.len() + after.len());
+    text.push_str(before);
+    text.push_str(names);
+    text.push_str(after);
+    text
+}
+
+#[cfg(test)]
+pub(crate) fn reader_to(ids: &[&str], names: &str) -> String {
+    format_reader_to(StockLabel::ReaderTo.label(ids), names)
 }
 
 impl crate::store::SortField {
@@ -178,6 +193,17 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn compact_reader_uses_the_localized_template_without_reformatting_names() {
+        use super::StockLabel::{ReaderExtraPrefix, ReaderMe};
+        let name = "%s, 지우";
+        assert_eq!(super::reader_to(&["pt", "ko"], name), "%s, 지우에게");
+        assert_eq!(super::reader_to(&["en"], name), "to %s, 지우");
+        assert_eq!(ReaderExtraPrefix.label(&["gd"]), "⁊");
+        assert_eq!(ReaderMe.label(&["xx", "he"]), "אני");
+        assert_eq!(super::reader_to(&["fr"], "Lou"), "à Lou");
+    }
 
     #[test]
     fn quote_choices_and_header_fields_use_the_original_mail_strings() {

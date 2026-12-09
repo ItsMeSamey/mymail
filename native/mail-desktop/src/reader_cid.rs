@@ -26,20 +26,23 @@ impl Store {
     #[cfg(test)]
     pub(crate) fn read_scene_with_cids(&self, folder: i64, id: i64)
         -> Result<(ReaderDocument, Option<CidPlan>)> {
-        self.read_scene_with_cids_while(folder, id, || Ok(()))
+        self.read_scene_with_cids_while(folder, id, || Ok(())).map(|(scene, plan, _)| (scene, plan))
     }
 
     pub(crate) fn read_scene_with_cids_while(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>)
-        -> Result<(ReaderDocument, Option<CidPlan>)> {
-        self.read_selected(folder, id, &check, |part, stored| {
+        -> Result<(ReaderDocument, Option<CidPlan>, Option<crate::reader_envelope::CompactRecipients>)> {
+        let mut recipients = None;
+        let (scene, plan) = self.read_selected(folder, id, &check, Some(&mut recipients), |part, stored| {
             let scene = crate::reader::project_while(part, &check)?;
             let plan = stored.and_then(|(root, leaf, tree)| {
                 if scene.inline_cids.is_empty() { None }
                 else if self.is_mirror() { self.maildir_plan(folder,id,root,leaf,&scene) }
                 else { self.cid_plan(folder, id, root, leaf, tree, &scene) }
             });
+            check()?;
             Ok((scene, plan))
-        })
+        })?;
+        Ok((scene, plan, recipients))
     }
 
     fn cid_plan(&self, folder: i64, message: i64, root: i64, leaf: &Node, tree: &[Node],

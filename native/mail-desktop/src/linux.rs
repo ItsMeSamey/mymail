@@ -249,6 +249,7 @@ impl Window {
                 .borrow_mut()
                 .finish_reader(crate::reader_load::ReadResult {
                     source: None,
+                    recipients: None,
                     reply: None,
                     request,
                     scene: Err(error),
@@ -499,6 +500,7 @@ impl Window {
                 let a = self.app.borrow();
                 self.reader_links.update(&a);
                 self.details.update(&a);
+                self.details.update_recipients(&a, self.prefs.appearance().show_correspondent_names);
                 let subject = a
                     .message_id
                     .and_then(|id| a.messages.iter().find(|r| r.0 == id))
@@ -782,7 +784,11 @@ unsafe extern "C" fn appearance_changed(control: Widget, data: Widget) {
         s.refresh_dates();
     } else {
         let app = s.app.borrow();
-        inbox_row::reproject(s.feed, &app.messages, app.message_id, s.prefs.appearance());
+        let appearance = s.prefs.appearance();
+        inbox_row::reproject(s.feed, &app.messages, app.message_id, appearance);
+        if control == s.inbox_settings.correspondent_names {
+            s.details.update_recipients(&app, appearance.show_correspondent_names);
+        }
     }
     if let Some(anchor) = anchor { anchor.restore(s.feed); }
     s.publishing.set(false);

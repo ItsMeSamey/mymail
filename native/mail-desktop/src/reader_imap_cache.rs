@@ -4,6 +4,7 @@ use super::{ReaderKind, ReaderPart, Result, Store, UNAVAILABLE};
 
 impl Store {
     pub(super) fn read_unprojected_imap<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
+        recipients: Option<&mut Option<crate::reader_envelope::CompactRecipients>>,
         render: impl FnOnce(ReaderPart) -> Result<T>) -> Result<T> {
         if !self.is_mirror() || folder != 1 || id <= 0 { return Err(UNAVAILABLE.into()); }
         check()?;
@@ -24,6 +25,9 @@ impl Store {
         check()?;
         let (html, text) = crate::sync::cached_reader_projection(q.bytes(0)?).ok_or(UNAVAILABLE)?;
         check()?;
+        if let Some(slot) = recipients {
+            *slot = crate::reader_envelope::CompactRecipients::from_header(crate::sync::HeaderBlock::MessagePrefix(q.bytes(0)?));
+        }
         render(ReaderPart { kind: if html { ReaderKind::Html } else { ReaderKind::Plain },
             require_readable: true, bytes: text.into_bytes(), encoding: "8bit".into(), charset: "utf-8".into() })
     }

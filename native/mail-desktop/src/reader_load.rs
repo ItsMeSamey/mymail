@@ -26,6 +26,7 @@ pub(crate) struct ReadResult {
     pub source: Option<Arc<File>>,
     pub scene: Result<ReaderDocument, String>,
     pub reply: Option<crate::reply::Offer>,
+    pub recipients: Option<crate::reader_envelope::CompactRecipients>,
 }
 
 #[derive(Default)]
@@ -66,14 +67,14 @@ impl Shared {
 
     #[cfg(test)]
     fn run(&self, mut read: impl FnMut(ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>), String>) {
-        self.drive(&mut read, |_| None, |read, req| read(req).map(|(doc, reply)| (doc, reply, None::<()>)), |_, _, _| {});
+        self.drive(&mut read, |_| None, |read, req| read(req).map(|(doc, reply)| (doc, reply, None, None::<()>)), |_, _, _| {});
     }
 
     fn drive<S, P>(
         &self,
         source: &mut S,
         witness: impl Fn(&S) -> Option<Arc<File>>,
-        mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, Option<P>), String>,
+        mut read: impl FnMut(&mut S, ReadRequest) -> Result<(ReaderDocument, Option<crate::reply::Offer>, Option<crate::reader_envelope::CompactRecipients>, Option<P>), String>,
         mut enrich: impl FnMut(&mut S, ReadRequest, P),
     ) {
         loop {
@@ -85,15 +86,15 @@ impl Shared {
                 s.active = true;
                 s.pending.take().unwrap()
             };
-            let (scene, reply, plan, file) = match read(source, req) {
-                Ok((doc, reply, plan)) => (Ok(doc), reply, plan, witness(source)),
-                Err(err) => (Err(err), None, None, None),
+            let (scene, reply, recipients, plan, file) = match read(source, req) {
+                Ok((doc, reply, recipients, plan)) => (Ok(doc), reply, recipients, plan, witness(source)),
+                Err(err) => (Err(err), None, None, None, None),
             };
             let mut s = self.lock();
             if s.closed { return; }
             if !std::mem::take(&mut s.active) { continue; }
             s.phase = plan.as_ref().map(|_| (req, Paint::WaitingForDelivery));
-            s.ready = Some(ReadResult { request: req, source: file, scene, reply });
+            s.ready = Some(ReadResult { request: req, source: file, scene, reply, recipients });
             self.post(s);
 
             if let Some(plan) = plan {
@@ -167,15 +168,14 @@ impl Opened {
 fn run_body(shared: &Shared, path: &Path) {
     shared.drive(&mut None, Opened::witness, |opened, req| Opened::read_current(opened, path, |s| {
         let check = || shared.check_active();
-        let doc = s.read_body_while(req.folder, req.id, check, |part|
-            crate::reader::project_while(part, check))?;
+        let (doc, recipients) = s.read_body_with_recipients(req.folder, req.id, check, |part| crate::reader::project_while(part, check))?;
         // This is only a presentation hint. Activation checks the published
         // feed's SQLite revision, open file identity, and exact offered route.
         let reply = shared.hint_if_active(|| {
             s.direct_reply(req.folder, req.id, false).ok().flatten()
                 .map(|pair| crate::reply::Offer::new(req, pair))
         });
-        Ok((doc, reply, None::<()>))
+        Ok((doc, reply, recipients, None::<()>))
     }), |_, _, _| {});
 }
 
@@ -306,7 +306,7 @@ mod tests {
     fn body_worker_reads_the_reloaded_file_on_the_first_matching_selection() {
         let original = crate::tests::Fixture::new();
         original.populate();
-        original.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10) AS BLOB)");
+        original.exec(c"UPDATE message_parts SET header=CAST('From: author@example.invalid'||char(13,10)||'To: First <first@example.invalid>'||char(13,10) AS BLOB)");
         let replacement = crate::tests::Fixture::new();
         replacement.populate();
         replacement.exec(c"UPDATE message_parts SET data=CAST('Replacement body.' AS BLOB) WHERE id=20");
@@ -323,15 +323,16 @@ mod tests {
         assert!(app.finish_reader(loader.take().unwrap()));
         assert_eq!(app.body_text(), "Fixture body.");
         assert!(app.drawn_reply().is_some());
+        assert_eq!(app.compact_reader_recipients().unwrap().names(true, "me").collect::<Vec<_>>(), ["First"]);
 
         loader.request(app.begin_reader(10).unwrap()).unwrap();
         next(&rx); // The worker has queued the successful read; the UI has not consumed it.
         std::fs::rename(replacement.path(), original.path()).unwrap();
         let queued = loader.take().unwrap();
         assert_eq!(queued.scene.as_ref().unwrap().text, "Fixture body.");
-        assert!(queued.reply.is_some());
+        assert!(queued.reply.is_some() && queued.recipients.is_some());
         assert!(app.finish_reader(queued));
-        assert!(app.body_text().is_empty() && app.drawn_reply().is_none());
+        assert!(app.body_text().is_empty() && app.drawn_reply().is_none() && app.compact_reader_recipients().is_none());
         assert_eq!(app.status, crate::AppStatus::Notice("The account database changed. Reopen the intended profile.".into()));
         app.reload();
         let second = app.begin_reader(10).unwrap();
@@ -340,6 +341,7 @@ mod tests {
         next(&rx);
         assert!(app.finish_reader(loader.take().unwrap()));
         assert_eq!(app.body_text(), "Replacement body.");
+        assert!(app.compact_reader_recipients().is_none());
         let worker = loader.worker.take().unwrap();
         drop(loader);
         worker.join().unwrap();

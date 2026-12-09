@@ -21,6 +21,8 @@ pub(super) const SENDER: u16 = 107;
 pub(super) const REPLY: u16 = 0x7311;
 const HEADER_DATE: u16 = 0x7310;
 const SENDER_ADDRESS: u16 = 0x7312;
+pub(super) const RECIPIENT_NAMES: u16 = 0x7320;
+pub(super) const RECIPIENT_COUNT: u16 = 0x7321;
 const NOTICE: u16 = 108;
 pub(super) const SERVICE: u16 = 110;
 pub(super) const SERVICE_STATUS: u16 = 111;
@@ -85,7 +87,7 @@ fn direction_commands(field: SortField) -> [u16; 2] {
 pub(super) fn grain_chrome(id: i32) -> bool {
     matches!(
         u16::try_from(id),
-        Ok(RAIL | FEED | STATUS | SUBJECT | SENDER | SENDER_ADDRESS | NOTICE | HEADER_DATE)
+        Ok(RAIL | FEED | STATUS | SUBJECT | SENDER | SENDER_ADDRESS | RECIPIENT_NAMES | RECIPIENT_COUNT | NOTICE | HEADER_DATE)
     )
 }
 
@@ -127,6 +129,7 @@ pub(super) struct View {
     subject: Hwnd,
     sender: Hwnd,
     sender_address: Hwnd,
+    recipients: participants::recipients::Line,
     reply: participants::activation::PublishedButton<crate::reader_navigation::ReaderVisit>,
     date: participants::date::Date,
     notice: Hwnd,
@@ -481,6 +484,11 @@ impl View {
         // SS_NOTIFY makes this read-only line hit-testable for the sender's
         // context menu without adding a button or another tab stop.
         let sender_address = control(root, "STATIC", "", SENDER_ADDRESS, 0x80 | 0x4000 | 0x200 | 0x100)?;
+        // Passive STATICs expose literal captions without sender actions or an extra tab stop.
+        let recipients = participants::recipients::Line::new(
+            control(root, "STATIC", "", RECIPIENT_NAMES, 0x80 | 0x4000 | 0x200)?,
+            control(root, "STATIC", "", RECIPIENT_COUNT, 0x80 | 0x200)?,
+        );
         let reply = participants::activation::PublishedButton::new(root, REPLY, labels.reply)?;
         let date = participants::date::Date::new(root, HEADER_DATE)?;
         let notice = control(root, "STATIC", "", NOTICE, 0x80)?;
@@ -521,6 +529,7 @@ impl View {
             subject,
             sender,
             sender_address,
+            recipients,
             reply,
             date,
             notice,
@@ -566,28 +575,26 @@ impl View {
     }
     unsafe fn refresh_font(&mut self) {
         let dpi = GetDpiForWindow(self.root).max(96);
-        let mut targets = [
+        let targets = [
             self.folders.chooser(),
             self.feed,
             self.back_btn,
             self.subject,
             self.sender,
             self.sender_address,
+            self.recipients.name,
+            self.recipients.count,
             self.date.hwnd(),
             self.notice,
             self.status,
             self.open_mailbox,
             self.open_account,
-            0,
+            self.reader.fallback_font_target().unwrap_or(0),
         ];
-        let count = if let Some(edit) = self.reader.fallback_font_target() {
-            targets[11] = edit;
-            12
-        } else {
-            11
-        };
+        let count = targets.len() - usize::from(targets.last() == Some(&0));
         self.font.refresh(dpi, &targets[..count]);
         self.date.remeasure();
+        self.recipients.remeasure();
         self.rows.borrow_mut().font_changed(self.feed);
         self.reader
             .set_presentation(&self.theme, dpi, self.scale_text);
@@ -696,6 +703,8 @@ impl View {
             }
         }
         if names {
+            self.refresh_header();
+            self.layout();
             self.sync_order_menu();
             CheckMenuItem(self.menu, SHOW_NAMES as u32, if next.show_correspondent_names { 8 } else { 0 });
         }
@@ -835,6 +844,9 @@ impl View {
         Ok(())
     }
     unsafe fn refresh_header(&mut self) {
+        // An accepted body can publish original recipients on the same header key.
+        self.recipients.bind(self.app.compact_reader_recipients(),
+            self.rows.borrow().appearance.show_correspondent_names, &self.labels);
         // Body completion cannot change the envelope. Don't scan the page,
         // rebuild native strings, or remeasure the date for the same header.
         let current = self.header_key();
@@ -1107,14 +1119,14 @@ impl View {
         } else {
             0
         };
-        let title = Area {
-            height: heading,
-            ..reader
-        };
+        // Equal leading/trailing margins for reader chrome; never inset the body.
+        let inset = ((16.0 * viewport.scale).round() as i32).min(reader.width / 4);
+        let chrome = Area { x: reader.x + inset, width: reader.width - 2 * inset, ..reader };
+        let title = Area { height: heading, ..chrome };
         let rest = Area {
             y: reader.y + heading,
             height: reader.height - heading,
-            ..reader
+            ..chrome
         };
         let key = self.app.drawn_reply_visit();
         let can_reply = self.reply.bind(self.root, REPLY, self.labels.reply, key)
@@ -1141,7 +1153,14 @@ impl View {
         );
         place(self.date.hwnd(), parts.date, false);
         place(self.sender_address, parts.address, false);
-        place(self.reader.hwnd(), Area { x: rest.x, width: rest.width, ..parts.body }, false);
+        let available = parts.body;
+        let line_height = if self.recipients.has_names() { bar.min(available.height) } else { 0 };
+        let [names, count] = self.recipients.present(Area { height: line_height, ..available },
+            (4.0 * viewport.scale).round() as i32, self.rtl);
+        place(self.recipients.name, names, false);
+        place(self.recipients.count, count, false);
+        place(self.reader.hwnd(), Area { x: reader.x, width: reader.width,
+            y: available.y + line_height, height: available.height - line_height }, false);
         // Only repair focus that belonged to a withdrawn control of this
         // window. The same live chooser (or feed/editor) keeps its own focus.
         let transition = was_split != split;
@@ -1372,6 +1391,7 @@ impl View {
                 self.app.finish_reader(crate::reader_load::ReadResult {
                     source: None, // Dispatch failed; the worker supplied no body.
                     reply: None,
+                    recipients: None,
                     request,
                     scene: Err(error),
                 });
@@ -1957,6 +1977,8 @@ impl View {
                 self.subject,
                 self.sender,
                 self.reply.hwnd(),
+                self.recipients.name,
+                self.recipients.count,
                 self.date.hwnd(),
                 self.notice,
                 self.status,

@@ -444,7 +444,7 @@ fn reloading_date_or_arrival_keeps_only_an_open_messages_surviving_membership() 
         let request = app.begin_reader(1).unwrap();
         let delayed = crate::reader_load::ReadResult {
             request, source: app.source_file.clone(),
-            scene: app.store.as_ref().unwrap().read_scene(request.folder, request.id), reply: None,
+            scene: app.store.as_ref().unwrap().read_scene(request.folder, request.id), recipients: None, reply: None,
         };
         assert_eq!(delayed.scene.as_ref().unwrap().text, "Fixture body.");
         // Same physical file, message ID, original body and folder. Only the final membership is removed.

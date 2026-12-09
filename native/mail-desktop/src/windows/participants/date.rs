@@ -25,6 +25,26 @@ unsafe extern "system" {
     fn GetTextExtentPoint32W(dc: isize, text: *const u16, n: i32, size: *mut Size) -> i32;
 }
 
+// Both participant lines use the exact font installed on their STATIC.
+pub(super) fn with_text_dc<T>(hwnd: Hwnd, f: impl FnOnce(isize) -> T) -> Option<T> {
+    unsafe {
+        let dc = GetDC(hwnd);
+        if dc == 0 { return None; }
+        let font = SendMessageW(hwnd, 0x31, 0, 0); // WM_GETFONT
+        let old = if font != 0 { SelectObject(dc, font) } else { 0 };
+        let result = f(dc);
+        if old != 0 && old != -1 { SelectObject(dc, old); }
+        ReleaseDC(hwnd, dc);
+        Some(result)
+    }
+}
+
+pub(super) fn text_width(dc: isize, text: &[u16]) -> Option<i32> {
+    let len = i32::try_from(text.len()).ok()?;
+    let mut size = Size::default();
+    (unsafe { GetTextExtentPoint32W(dc, text.as_ptr(), len, &mut size) } != 0).then_some(size.width)
+}
+
 pub(in crate::windows) struct Areas {
     pub sender: Area,
     pub address: Area,
@@ -84,20 +104,7 @@ impl Date {
 
     fn with_font<T>(&self, f: impl FnOnce(isize, *const u16, i32) -> T) -> Option<T> {
         let length = i32::try_from(self.text.len() - 1).ok().filter(|&n| n > 0)?;
-        unsafe {
-            let dc = GetDC(self.hwnd);
-            if dc == 0 {
-                return None;
-            }
-            let font = SendMessageW(self.hwnd, 0x31, 0, 0); // WM_GETFONT
-            let old = if font == 0 { 0 } else { SelectObject(dc, font) };
-            let result = f(dc, self.text.as_ptr(), length);
-            if old != 0 && old != -1 {
-                SelectObject(dc, old);
-            }
-            ReleaseDC(self.hwnd, dc);
-            Some(result)
-        }
+        with_text_dc(self.hwnd, |dc| f(dc, self.text.as_ptr(), length))
     }
 
     pub(in crate::windows) fn remeasure(&mut self) {

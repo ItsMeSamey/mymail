@@ -37,7 +37,10 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
     let original = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels"), &original) { return; }
     original.populate();
-    original.exec(c"UPDATE message_parts SET mime_type='multipart/related',data=NULL,data_location=0 WHERE id=20;
+    original.exec(c"UPDATE message_parts SET mime_type='multipart/related',data=NULL,data_location=0,
+            header=CAST('From: Buoy <buoy@example.invalid>' || char(13,10) ||
+            'To: Ada <a@example.invalid>, Bo <b@example.invalid>, Cy <c@example.invalid>' || char(13,10) ||
+            'Cc: Di <d@example.invalid>, Eli <e@example.invalid>, Fay <f@example.invalid>' || char(13,10) AS BLOB) WHERE id=20;
         INSERT INTO message_parts VALUES
         (21,20,20,'text/html',NULL,'8bit','utf-8',1,CAST('<p>Original account</p><img src=cid:badge@local alt=Badge>' AS BLOB),0,NULL,NULL),
         (22,20,20,'image/png',NULL,'base64',NULL,1,CAST('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGOQD9zzHwAD6wIsXbn0GAAAAABJRU5ErkJggg==' AS BLOB),1,NULL,'<badge@local>');");
@@ -45,7 +48,7 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
     let profile = original.path();
     fs::copy(&profile, other.path()).unwrap(); // Distinct inode, same folder, row, parts and CID.
     other.exec(c"UPDATE message_parts SET data=CAST('<p>Foreign account</p><img src=cid:badge@local alt=Badge>' AS BLOB) WHERE id=21;
-        UPDATE message_parts SET header=CAST('From: Other <other@example.invalid>' || char(13,10) AS BLOB) WHERE id=20;");
+        UPDATE message_parts SET header=CAST('From: Other <other@example.invalid>' || char(13,10) || 'To: Wrong <wrong@example.invalid>' || char(13,10) AS BLOB) WHERE id=20;");
     let saved = profile.with_extension("original");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -54,6 +57,7 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
         let mut w = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
         let data = ptr::from_mut(&mut *w).cast();
         connect(w.column, c"size-allocate", crate::linux::allocated as *const (), data);
+        w.details.connect(data);
         w.async_reader.connect(data).unwrap();
         w.present(root);
         fs::rename(&profile, &saved).unwrap();
@@ -77,10 +81,20 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
         assert_eq!(atk_text_get_character_count(gtk_widget_get_accessible(w.reader)), 0);
         assert_eq!(w.app.borrow().reader_header_key(), Some(stale));
         assert!(w.app.borrow().drawn_reply().is_none());
+        assert_eq!(w.details.recipient_labels(), (c"", c""));
         assert!(!w.async_reader.needs_paint(stale) && pictures(w.reader) == 0);
 
         assert!(w.open_row(0));
+        assert_eq!(w.details.recipient_labels(), (c"", c"")); // new visit, no accepted envelope yet
+        let requested = w.app.borrow().reader_header_key();
         until(|| w.app.borrow().body_text().contains("Original account"));
+        assert_eq!(w.app.borrow().reader_header_key(), requested);
+        let ids = crate::linux::captions::catalogs();
+        let full = crate::catalog::reader_to(ids, "Ada, Bo, Cy, Di, Eli");
+        let tail = format!("{}1", crate::catalog::StockLabel::ReaderExtraPrefix.label(ids));
+        let (names, count) = w.details.recipient_labels();
+        assert_eq!(names.to_str().unwrap(), full);
+        assert_eq!(count.to_str().unwrap(), tail); // total includes Cc, displayed names capped at five
         let key = w.app.borrow().reader_header_key().unwrap();
         assert!(w.inline_cids.matches(w.reader, Some(key)));
         let buffer = gtk_text_view_get_buffer(w.reader);
@@ -103,6 +117,12 @@ fn restored_account_rejects_a_queued_foreign_reader_and_wrong_source_pixels() {
         assert_eq!(gtk_text_view_get_buffer(w.reader), buffer);
         assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);
         assert_eq!(w.app.borrow().reader_header_key(), Some(key));
+        w.details.update_recipients(&w.app.borrow(), false);
+        assert!(w.details.recipient_labels().0.to_str().unwrap().contains("a@example.invalid"));
+        assert_ne!(gtk_text_buffer_get_has_selection(buffer), 0);
+        assert!(w.app.borrow_mut().select_folder(2));
+        w.publish_messages(None);
+        assert_eq!(w.details.recipient_labels(), (c"", c""));
         w.inline_cids.retire();
         w.async_reader.close();
         let pending = w.pending_layout.replace(0);

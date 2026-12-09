@@ -74,6 +74,7 @@ pub struct App {
     // A selected refresh can outlive this App. Share its original handle, not a duplicated fd.
     source_file: Option<std::sync::Arc<std::fs::File>>,
     reply: Option<reply::Offer>,
+    compact_recipients: Option<(reader_load::ReadRequest, reader_envelope::CompactRecipients)>,
     pub folders: Vec<store::FolderRow>,
     pub messages: Vec<store::MessageRow>,
     pub folder_id: Option<i64>,
@@ -193,7 +194,7 @@ impl App {
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
-            source_file: None, reply: None,
+            source_file: None, reply: None, compact_recipients: None,
             store: None, folders: vec![], messages: vec![], folder_id: None, message_id: None,
             reader: ReaderDocument::default(), reader_generation: 0, verify_page_on_delivery: false, retained_prior_body: false, page: store::PageRequest::Newest, older: None, newer: None, folder_limit: false, status: AppStatus::Notice(String::new()), reader_owns_status: false,
         }
@@ -684,6 +685,7 @@ impl App {
         self.reader_generation = request.generation;
         self.verify_page_on_delivery = verify_page;
         self.reply = None;
+        self.compact_recipients = None;
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = false; }
         if self.message_id != Some(request.id) { self.reader = ReaderDocument::default(); self.retained_prior_body = false; }
@@ -738,6 +740,11 @@ impl App {
         Ok(envelope)
     }
 
+    pub(crate) fn compact_reader_recipients(&self) -> Option<&reader_envelope::CompactRecipients> {
+        let (key, recipients) = self.compact_recipients.as_ref()?;
+        (self.reader_header_key() == Some(*key)).then_some(recipients)
+    }
+
     pub(crate) fn finish_reader(&mut self, mut result: reader_load::ReadResult) -> bool {
         let req = result.request;
         if self.reader_generation != req.generation || self.folder_id != Some(req.folder) || self.message_id != Some(req.id) { return false; }
@@ -753,6 +760,9 @@ impl App {
             }
         }
         self.retained_prior_body = false;
+        self.compact_recipients = result.recipients.filter(|_| result.scene.is_ok() &&
+            (self.verify_page_on_delivery || self.store.as_ref().is_some_and(|s| s.check_page_version().is_ok())))
+            .map(|recipients| (req, recipients));
         self.reply = if result.scene.is_ok() { result.reply } else { None };
         #[cfg(target_os = "linux")]
         { self.inline_body_applied = result.scene.as_ref().is_ok_and(|body| !body.inline_cids.is_empty()); }
@@ -775,10 +785,13 @@ impl App {
     fn select_message(&mut self, id: i64) {
         let Some(request) = self.begin_reader(id) else { return };
         if let Some(store) = &self.store {
-            let scene = store.read_scene(request.folder, id);
+            let (scene, recipients) = match store.read_body_with_recipients(request.folder, id, || Ok(()), reader::project) {
+                Ok((doc, recipients)) => (Ok(doc), recipients),
+                Err(error) => (Err(error), None),
+            };
             let reply = store.direct_reply(request.folder, request.id, true).ok().flatten()
                 .map(|pair| reply::Offer::new(request, pair));
-            self.finish_reader(reader_load::ReadResult { request, source: self.source_file.clone(), scene, reply });
+            self.finish_reader(reader_load::ReadResult { request, source: self.source_file.clone(), scene, reply, recipients });
         }
     }
 }

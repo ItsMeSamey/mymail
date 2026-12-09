@@ -900,7 +900,9 @@ fn same_row_ids_do_not_publish_another_account_body_or_reply() {
         f.exec(c"UPDATE folders SET visible=0 WHERE id=2;
             UPDATE message_parts SET header=CAST('From: Surveyor <surveyor@example.invalid>'||char(13,10) AS BLOB);");
     }
-    b.exec(c"UPDATE message_parts SET data=CAST('Other account body.' AS BLOB);");
+    b.exec(c"UPDATE message_parts SET data=CAST('Other account body.' AS BLOB),
+        header=CAST('From: Surveyor <surveyor@example.invalid>'||char(13,10)||
+        'To: private-b@example.invalid'||char(13,10) AS BLOB);");
     unsafe {
         for (foreign, presented, expected) in [(true, &a, crate::store::ACCOUNT_FILE_CHANGED), (false, &b, "Other account body.")] {
             let w = Window::new(App::open(&presented.path()));
@@ -918,6 +920,9 @@ fn same_row_ids_do_not_publish_another_account_body_or_reply() {
             w.await_body(expected); // actual worker and HWND READY dispatch
             assert_eq!(w.text(READER), expected);
             assert_eq!(w.visible(super::view::REPLY.into()), !foreign);
+            let name = i32::from(super::view::RECIPIENT_NAMES);
+            assert_eq!(w.visible(name), !foreign);
+            assert_eq!(w.text(name).contains("private-b@example.invalid"), !foreign);
             assert!(w.text(STATUS).is_empty());
         }
     }
@@ -3450,6 +3455,91 @@ fn missing_subject_is_localized_in_the_list_and_open_reader() {
         assert_eq!(window.text(SENDER), Catalogs::resolve(&["fr"]).pane(from));
         assert!(window.visible(SENDER_ADDRESS));
         assert_eq!(window.text(SENDER_ADDRESS), "a&b@example.invalid");
+    }
+}
+
+#[test]
+fn reader_recipient_line_uses_the_accepted_envelope_and_native_name_and_count_slots() {
+    use super::{locale::Catalogs, view::{RECIPIENT_COUNT, RECIPIENT_NAMES}};
+    let (names, extra) = (i32::from(RECIPIENT_NAMES), i32::from(RECIPIENT_COUNT));
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
+        UPDATE messages SET sender_list='from@example.invalid;'||char(1)||'Author' WHERE id=10;
+        UPDATE message_parts SET header=CAST('From: Author <from@example.invalid>'||char(13,10)||
+            'To: A & B <first@example.invalid>, This second friendly name is intentionally far wider than the compact pane <next@example.invalid>'||char(13,10)||
+            'Cc: Cia <c@example.invalid>, Di <d@example.invalid>'||char(13,10)||
+            'Bcc: Eve <e@example.invalid>, Fia <f@example.invalid>'||char(13,10) AS BLOB) WHERE id=20;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+            VALUES(12,1,'No recipients',0,0,1000,22);
+        INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data)
+            VALUES(22,22,-1,'text/plain','8bit','utf-8',1,CAST('Headerless.' AS BLOB));");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen();
+        let feed = w.item(FEED);
+        let set_names = |enabled| {
+            let mut appearance = w.slot.rows.borrow().appearance;
+            appearance.show_correspondent_names = enabled;
+            w.slot.view.borrow_mut().as_mut().unwrap().change_appearance(appearance, || Ok(()));
+        };
+        let language = |id| {
+            let mut v = w.slot.view.borrow_mut();
+            let view = v.as_mut().unwrap();
+            view.refresh_labels(Catalogs::resolve(&[id]));
+            view.layout();
+        };
+        let open = |index| {
+            SendMessageW(feed, LB_SETCURSEL, index, 0);
+            SendMessageW(feed, WM_KEYDOWN, 13, 1);
+            w.consume_open();
+        };
+        let rect = |id| {
+            let mut r = Rect::default();
+            assert_ne!(GetWindowRect(w.item(id), &mut r), 0);
+            r
+        };
+        set_names(true);
+        language("en");
+        open(0);
+        assert!(!w.visible(names) && !w.visible(extra)); // body post not delivered
+        w.await_body("Fixture body.");
+        assert!(w.visible(names) && w.visible(extra));
+        assert_eq!(w.text(SUBJECT), "Fixture subject");
+        assert_eq!(w.text(SENDER), "Author");
+        assert_eq!(w.text(SENDER_ADDRESS), "from@example.invalid");
+        assert_eq!(w.text(names), crate::catalog::reader_to(&["en"], "A & B"));
+        assert_eq!(w.text(extra), "+5");
+        for id in [names, extra] {
+            assert_eq!(GetWindowLongPtrW(w.item(id), -16) as u32 & (WS_TABSTOP | 0x100 /* SS_NOTIFY */), 0);
+        }
+        let (n, c, title, body) = (rect(names), rect(extra), rect(SUBJECT), rect(READER));
+        assert!(n.top >= rect(SENDER_ADDRESS).bottom && n.bottom <= body.top);
+        assert_eq!(n.top, c.top);
+        assert!(if super::prefs::rtl() { c.right <= n.left } else { n.right <= c.left });
+        assert_eq!(title.left - body.left, body.right - title.right);
+        assert!(title.left > body.left);
+        let focus = GetFocus();
+        language("gd"); // Count prefix is not universally '+'.
+        assert_eq!(w.text(extra), "⁊5");
+        // Wider reader can name all five admitted candidates; the sixth is only counted.
+        let dpi = GetDpiForWindow(w.hwnd).max(96) as i32;
+        assert_ne!(SetWindowPos(w.hwnd, 0, -30_000, -30_000, 5000*dpi/96, 800*dpi/96, SWP_NOZORDER | SWP_NOACTIVATE), 0);
+        language("ko"); // To is a suffix in this stock locale.
+        assert_eq!(w.text(names), crate::catalog::reader_to(&["ko"],
+            "A & B, This second friendly name is intentionally far wider than the compact pane, Cia, Di, Eve"));
+        assert_eq!(w.text(extra), "+1");
+        set_names(false);
+        assert_eq!(w.text(names), crate::catalog::reader_to(&["ko"],
+            "first@example.invalid, next@example.invalid, c@example.invalid, d@example.invalid, e@example.invalid"));
+        assert_eq!(GetFocus(), focus);
+        // Start another authentic reader visit. The prior recipient line must
+        // withdraw before the new worker returns, not just on successful load.
+        SendMessageW(feed, LB_SETCURSEL, 1, 0);
+        SendMessageW(w.hwnd, WM_COMMAND, FEED as usize | (usize::from(LBN_SELCHANGE) << 16), feed);
+        assert!(!w.visible(names) && w.text(names).is_empty() && w.text(extra).is_empty());
+        w.await_body("Headerless.");
+        assert!(!w.visible(names) && !w.visible(extra));
     }
 }
 

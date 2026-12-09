@@ -3,7 +3,7 @@ use serde_json::Value;
 use std::{collections::BTreeMap, env, fmt::Write, fs, path::{Path, PathBuf}, process::Command};
 
 // Order is shared with catalog::StockLabel.
-const KEYS: [&str; 60] = [
+const KEYS: [&str; 63] = [
     "action_copy_email_address", "action_copy_name_and_email_address",
     "message_to_label", "unknown_recipient",
     "special_mailbox_name_inbox", "special_mailbox_name_outbox",
@@ -28,6 +28,7 @@ const KEYS: [&str; 60] = [
     "account_settings_quote_style_label", "account_settings_quote_style_prefix", "account_settings_quote_style_header",
     "message_compose_quote_header_separator", "message_compose_quote_header_from", "message_compose_quote_header_send_date",
     "message_compose_quote_header_to", "message_compose_quote_header_cc", "message_compose_quote_header_subject",
+    "message_view_recipients_format", "message_view_additional_recipient_prefix", "message_view_to_me_text",
 ];
 
 fn catalog_directory() -> PathBuf {
@@ -85,10 +86,32 @@ fn validate(text: &str, node: roxmltree::Node<'_, '_>) {
         "Unsupported Android caption for {:?}", node.attribute("name"));
 }
 
-// Only these two resources contain Android format arguments. Verify the XLIFF
-// identity against the Formatter argument index before encoding a static token.
+const XLIFF: &str = "urn:oasis:names:tc:xliff:document:1.2";
+
+// The argument ID in this resource is itself translated in some catalogs.
+// There is exactly one recipient list; accept its value, not an English ID.
+fn recipient_template(node: roxmltree::Node<'_, '_>) -> String {
+    let mut text = String::new();
+    let mut found = false;
+    for part in node.children() {
+        if part.is_text() {
+            literal(part.text().unwrap(), &mut text);
+        } else {
+            assert!(!found && part.has_tag_name((XLIFF, "g")) && part.children().count() == 1
+                && part.first_child().is_some_and(|n| n.is_text() && n.text() == Some("%s")),
+                "Invalid compact-recipient argument: {part:?}");
+            found = true;
+            text.push_str("%s");
+        }
+    }
+    assert!(found, "Missing compact-recipient argument");
+    validate(&text, node);
+    text
+}
+
+// Verify the XLIFF identity against the Formatter argument index before
+// encoding the (potentially reordered) author and date tokens.
 fn reply_template(node: roxmltree::Node<'_, '_>, dated: bool) -> String {
-    const XLIFF: &str = "urn:oasis:names:tc:xliff:document:1.2";
     let (mut author, mut date) = (false, false);
     let mut text = String::new();
     for part in node.children() {
@@ -130,6 +153,7 @@ pub fn generate(out: &Path) {
                 let value = match KEYS[i] {
                     "message_compose_reply_header_fmt" => reply_template(node, false),
                     "message_compose_reply_header_fmt_with_date" => reply_template(node, true),
+                    "message_view_recipients_format" => recipient_template(node),
                     _ => label(node),
                 };
                 assert!(row[i].replace(value).is_none(), "Duplicate caption in {}", file.display());

@@ -1,5 +1,6 @@
 //! GTK disclosure for the selected reader. No envelope query or detail content on first paint.
 mod action;
+mod recipients;
 mod sender_menu;
 use sender_menu::SenderMenu;
 use super::{captions::caption, gtk::*, inbox_row, margins, Window};
@@ -21,6 +22,8 @@ unsafe extern "C" {
 
 pub(super) struct Controls {
     pub(super) root: Widget,
+    actions: Widget,
+    recipients: recipients::Line,
     sender: Widget,
     address: Widget,
     sender_menu: SenderMenu,
@@ -33,8 +36,10 @@ pub(super) struct Controls {
 impl Controls {
     pub(super) unsafe fn new() -> Self {
         use PaneLabel::DetailsTitle;
-        let root = gtk_box_new(0, 6);
-        margins(root, 16, 0);
+        let root = gtk_box_new(1, 0);
+        margins(root, 16, 4);
+        let actions = gtk_box_new(0, 6);
+        let recipients = recipients::Line::new();
         let sender = gtk_label_new(ptr::null());
         gtk_label_set_xalign(sender, 0.);
         gtk_label_set_ellipsize(sender, 3);
@@ -49,9 +54,11 @@ impl Controls {
         let date = gtk_label_new(ptr::null());
         gtk_style_context_add_class(gtk_widget_get_style_context(date), c"mail-secondary".as_ptr());
         let disclosure = DetailsPopover::new(caption(DetailsTitle));
-        gtk_box_pack_start(root, sender_menu.slot, 1, 1, 0);
-        gtk_box_pack_end(root, disclosure.button(), 0, 0, 0);
-        gtk_box_pack_end(root, date, 0, 0, 0);
+        gtk_box_pack_start(actions, sender_menu.slot, 1, 1, 0);
+        gtk_box_pack_end(actions, disclosure.button(), 0, 0, 0);
+        gtk_box_pack_end(actions, date, 0, 0, 0);
+        gtk_box_pack_start(root, actions, 0, 1, 0);
+        gtk_box_pack_start(root, recipients.root, 0, 1, 0);
         let reply = action::Slot::new(super::reply_button::new, activate_reply as *const (), 0);
         gtk_widget_show_all(root);
         gtk_widget_set_no_show_all(address, 1);
@@ -60,7 +67,7 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None) }
+        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, selection: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
@@ -77,6 +84,10 @@ impl Controls {
 
     pub(super) unsafe fn reply_from_keyboard(&self, window: &Window) -> bool {
         open_reply(window, self.reply.widget())
+    }
+
+    pub(super) unsafe fn update_recipients(&self, app: &App, show_names: bool) {
+        self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.actions));
     }
 
     pub(super) unsafe fn update(&self, app: &App) {
@@ -105,8 +116,11 @@ impl Controls {
     }
 
     unsafe fn bind_reply(&self, app: &App) {
-        self.reply.bind(self.root, self.fallback(app), app.drawn_reply_visit());
+        self.reply.bind(self.actions, self.fallback(app), app.drawn_reply_visit());
     }
+
+    #[cfg(test)]
+    pub(super) unsafe fn recipient_labels(&self) -> (&CStr, &CStr) { self.recipients.text() }
 
     #[cfg(test)]
     pub(super) fn reply_button(&self) -> Widget { self.reply.widget() }
@@ -131,6 +145,9 @@ impl Controls {
 unsafe extern "C" fn allocate(_: Widget, allocation: *const Allocation, state: *mut c_void) {
     let w = &*state.cast::<Window>();
     w.details.place_date((*allocation).width);
+    if let Ok(app) = w.app.try_borrow() {
+        w.details.update_recipients(&app, w.prefs.appearance().show_correspondent_names);
+    }
 }
 
 fn label_text(key: PaneLabel) -> &'static str {

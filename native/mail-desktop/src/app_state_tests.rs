@@ -49,10 +49,10 @@ fn refresh_follows_the_open_500th_message_after_an_arrival() {
     assert_eq!(app.reload_comparing_rows(true), FeedChange::SameFolder);
     assert_eq!((app.message_id, app.messages[0].0), (Some(10), 10));
     assert!(app.has_newer() && !app.has_older() && app.body_text().contains("Fixture body."));
-    assert!(!app.finish_reader(ReadResult { source: None, request: old, scene: Err("late".into()), reply: None }));
+    assert!(!app.finish_reader(ReadResult { source: None, request: old, scene: Err("late".into()), recipients: None, reply: None }));
     let current = app.begin_reader(10).unwrap();
     f.exec(c"UPDATE message_parts SET data=CAST('Changed meanwhile' AS BLOB) WHERE id=20");
-    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), reply: None }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: current, scene: Ok(ReaderDocument::from_plain("Changed meanwhile")), recipients: None, reply: None }));
     assert!(app.body_text().is_empty() && app.status.text(&[]).contains("Refresh"));
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged); // The recovered page itself is a valid refresh cursor.
     app.turn_page(false);
@@ -117,7 +117,7 @@ fn refresh_compares_visible_rows_while_reloading_reader_and_pager() {
         INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(99,1,'Older',0,0,-1);");
     assert_eq!(app.reload_comparing_rows(true), FeedChange::Unchanged);
     assert!(app.has_older());
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: pending, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: pending, recipients: None, reply: None, scene: Ok(ReaderDocument::from_plain("stale")) }));
     app.select_message(10);
     assert_eq!(app.body_text(), "Refreshed body");
 
@@ -297,8 +297,8 @@ fn reopening_same_id_after_folder_switch_rejects_old_reader_completion() {
     app.select_folder(2);
     app.select_folder(1);
     let fresh = app.begin_reader(10).unwrap();
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
-    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: old, scene: Ok(ReaderDocument::from_plain("old"))}));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: fresh, scene: Ok(ReaderDocument::from_plain("new"))}));
     assert_eq!(app.body_text(),"new");
 }
 
@@ -316,7 +316,7 @@ fn refreshed_header_never_pairs_with_an_old_message_body() {
     app.reload();
     assert_eq!(app.message_id,Some(10));
     assert!(!app.retained_prior_body && app.body_text().is_empty());
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: old,scene:Ok(ReaderDocument::from_plain("stale"))}));
     app.select_message(10);
     assert_eq!(app.body_text(),"Changed body");
 }
@@ -346,7 +346,7 @@ fn replacing_profile_with_matching_headers_resets_reader_folder_and_page() {
     inbox.reload();
     assert_eq!((inbox.folder_id, inbox.messages[0].0), (Some(1), 10));
     assert!(inbox.message_id.is_none() && inbox.body_text().is_empty());
-    assert!(!inbox.finish_reader(ReadResult { source: inbox.source_file.clone(), request: pending, scene: Ok(ReaderDocument::from_plain("stale")), reply: None }));
+    assert!(!inbox.finish_reader(ReadResult { source: inbox.source_file.clone(), request: pending, scene: Ok(ReaderDocument::from_plain("stale")), recipients: None, reply: None }));
     inbox.select_message(10);
     assert_eq!(inbox.body_text(), "Replacement body.");
     archive.reload();
@@ -409,8 +409,8 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert_eq!(details.groups[3][0].address, "team@example.test");
     let second = app.begin_reader(11).unwrap();
     assert!(app.reader_details(first).is_err());
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
-    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: first, scene: Ok(ReaderDocument::from_plain("late")) }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: second, scene: Ok(ReaderDocument::from_plain("current")) }));
     assert_eq!(app.reader_header_key(), Some(second));
     let details = app.reader_details(second).unwrap();
     assert_eq!(details.groups[0][0].address, "next@example.test");
@@ -420,7 +420,7 @@ fn details_follow_the_selected_header_before_and_after_body_load() {
     assert!(app.reader_header_key().is_none(), "old body must not expose new details");
     let refreshed = app.begin_reader(second.id).unwrap();
     assert!(app.reader_header_key().is_none());
-    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), reply: None, request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
+    assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), recipients: None, reply: None, request: refreshed, scene: Ok(ReaderDocument::from_plain("refreshed")) }));
     assert_eq!(app.reader_header_key(),Some(refreshed));
     assert_eq!(app.reader_details(refreshed).unwrap().groups[0][0].address, "next@example.test");
     app.select_folder(2);
@@ -455,7 +455,7 @@ mod inline_publication {
     fn install(app: &mut App, request: ReadRequest) {
         let mut body = ReaderDocument::from_plain(" Logo");
         body.inline_cids.push(InlineCid { at: 0, label_end: 5, cid: "logo@example.invalid".into() });
-        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request, scene: Ok(body), reply: None }));
+        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request, scene: Ok(body), recipients: None, reply: None }));
     }
 
     #[test]
@@ -476,7 +476,7 @@ mod inline_publication {
         assert!(!app.accepts_inline_cids(second));
         let third = app.begin_reader(first.id).unwrap();
         assert!(!app.accepts_inline_cids(third));
-        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: third, scene: Ok(ReaderDocument::from_plain("text only")), reply: None }));
+        assert!(app.finish_reader(ReadResult { source: app.source_file.clone(), request: third, scene: Ok(ReaderDocument::from_plain("text only")), recipients: None, reply: None }));
         assert!(!app.accepts_inline_cids(third));
     }
 
@@ -569,7 +569,7 @@ fn date_sort_recovers_reader_and_highlight_and_never_persists_a_stale_transition
     assert_eq!(app.messages.iter().map(|r| r.0).collect::<Vec<_>>(), [10]);
     assert!(app.has_older() && !app.has_newer());
     assert!(app.body_text().contains("Fixture body."));
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("stale".into()), reply: None }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("stale".into()), recipients: None, reply: None }));
     app.select_message(10);
     let prev = app.cross_reader_page(Step::Previous, |_, _| true, |_| true).unwrap();
     assert_eq!(prev.id, 103);
@@ -725,7 +725,7 @@ fn startup_folder_does_not_open_unpublished_rows_or_reused_reader_ids() {
     assert_eq!(old.reload_comparing_rows(true),FeedChange::OtherFolder);
     assert_eq!((old.folder_id,old.message_id,old.startup_folder_id()),(Some(1),None,None));
     assert!(old.startup_folder_unavailable());
-    assert!(!old.finish_reader(ReadResult { source: old.source_file.clone(), request: stale, scene: Err("late".into()), reply: None }));
+    assert!(!old.finish_reader(ReadResult { source: old.source_file.clone(), request: stale, scene: Err("late".into()), recipients: None, reply: None }));
     f.exec(c"UPDATE folders SET server_id='chosen-original' WHERE id=3;
         WITH RECURSIVE seq(x) AS (VALUES(100) UNION ALL SELECT x+1 FROM seq WHERE x<2150)
         INSERT INTO folders(id,name,server_id,visible,type,local_only) SELECT x,'A','f'||x,1,'regular',0 FROM seq");
@@ -797,7 +797,7 @@ fn arrival_pages_use_the_selected_accounts_internal_date_and_keep_display_dates(
     app.set_inbox_sort_with(ascending, Some(101), || Ok(())).unwrap();
     assert_eq!((app.message_id,app.messages[0].0,app.messages[0].2.timestamp_ms), (Some(10),10,Some(1700000000)));
     assert!(app.body_text().contains("Fixture body."));
-    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("old".into()), reply: None }));
+    assert!(!app.finish_reader(ReadResult { source: app.source_file.clone(), request: old, scene: Err("old".into()), recipients: None, reply: None }));
     let value = |id: i64| if id == 10 { 90 } else { match id%5 { 2 => -3, 4 => 11, _ => 0 } };
     for order in [EarliestFirst, LatestFirst] {
         app.set_inbox_sort(ascending.with_order(order)).unwrap();
@@ -1783,12 +1783,12 @@ fn folder_epoch_scopes_the_physical_reader_even_before_the_first_flag_visit() {
         let old_file = app.source_file.clone();
         f.exec(c"UPDATE folder_extra_values SET value_integer=4294967295
             WHERE folder_id=1 AND name='imapUidValidity'");
-        assert!(app.finish_reader(ReadResult { request, source: old_file.clone(), scene: Ok(late()), reply: None }));
+        assert!(app.finish_reader(ReadResult { request, source: old_file.clone(), scene: Ok(late()), recipients: None, reply: None }));
         assert!(app.body_text().is_empty());
         app.reload_local_account(true).unwrap();
         assert_eq!(app.messages[0].0, 10); // The SQLite row, server UID, header and payload still exist.
         assert!(app.message_id.is_none() && app.reader_header_key().is_none());
-        assert!(!app.finish_reader(ReadResult { request, source: old_file, scene: Ok(late()), reply: None }));
+        assert!(!app.finish_reader(ReadResult { request, source: old_file, scene: Ok(late()), recipients: None, reply: None }));
         assert!(!app.store.as_ref().unwrap().has_flag_visits());
         // An explicit activation may open the current message at the recycled identity.
         app.select_message(10);
@@ -1836,4 +1836,65 @@ fn first_visible_page_restores_the_exact_start_folder_after_an_empty_launch() {
     reused.reload();
     assert_eq!(reused.folder_id,Some(1));
     assert!(reused.startup_folder_unavailable());
+}
+
+#[test]
+fn compact_recipients_follow_the_accepted_body_and_complete_original_roles() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET header=CAST(
+        'To: One <one@example.invalid>, One <one@example.invalid>'||char(13,10)||
+        'Cc: Two <two@example.invalid>, ME <three@example.invalid>'||char(13,10)||
+        'Bcc: four@example.invalid, five@example.invalid'||char(13,10) AS BLOB)");
+    let mut app = App::open(&f.path());
+    app.select_message(10);
+    let summary = app.compact_reader_recipients().unwrap();
+    assert_eq!(summary.total(), 6);
+    assert_eq!(summary.names(true, "me").collect::<Vec<_>>(), ["One", "One", "Two", "three@example.invalid", "four@example.invalid"]);
+    assert_eq!(summary.names(false, "me").collect::<Vec<_>>(), ["one@example.invalid", "one@example.invalid", "two@example.invalid", "three@example.invalid", "four@example.invalid"]);
+    let old = app.reader_header_key().unwrap();
+    let next = app.begin_reader(10).unwrap();
+    assert!(app.compact_reader_recipients().is_none());
+    assert!(!app.finish_reader(ReadResult { request: old, source: None, scene: Err("late".into()), reply: None, recipients: None }));
+    assert!(app.finish_reader(ReadResult { request: next, source: None, scene: Err("unavailable".into()), reply: None, recipients: None }));
+    assert!(app.compact_reader_recipients().is_none());
+
+    f.exec(c"UPDATE message_parts SET header=CAST('To: valid@example.invalid'||char(13,10)||'Bcc: incomplete <'||char(13,10) AS BLOB)");
+    app.reload();
+    app.select_message(10);
+    assert_eq!(app.body_text(), "Fixture body.");
+    assert!(app.compact_reader_recipients().is_none());
+
+    f.exec(c"UPDATE message_parts SET header=NULL;
+        ALTER TABLE messages ADD COLUMN to_list TEXT;
+        UPDATE messages SET to_list='packed@example.invalid' WHERE id=10");
+    app.reload();
+    app.select_message(10);
+    assert!(app.compact_reader_recipients().is_none());
+    // An unrelated oversized Content-ID doesn't invalidate real recipient columns.
+    f.exec(c"ALTER TABLE messages ADD COLUMN cc_list TEXT; ALTER TABLE messages ADD COLUMN bcc_list TEXT;
+        UPDATE message_parts SET content_id=hex(zeroblob(513)) WHERE id=20");
+    app.reload();
+    app.select_message(10);
+    assert_eq!(app.compact_reader_recipients().unwrap().names(false, "me").collect::<Vec<_>>(), ["packed@example.invalid"]);
+
+    f.exec(c"UPDATE messages SET bcc_list=CAST('unverified@example.invalid' AS BLOB) WHERE id=10");
+    app.reload();
+    app.select_message(10);
+    assert!(app.compact_reader_recipients().is_none());
+
+    f.exec(c"ALTER TABLE messages RENAME COLUMN bcc_list TO old_bcc;
+        ALTER TABLE messages ADD COLUMN bcc_list TEXT GENERATED ALWAYS AS ('derived@example.invalid') VIRTUAL");
+    app.reload();
+    app.select_message(10);
+    assert_eq!(app.body_text(), "Fixture body.");
+    assert!(app.compact_reader_recipients().is_none());
+
+    f.exec(c"ALTER TABLE messages RENAME TO physical_messages;
+        CREATE VIEW messages AS SELECT id,folder_id,subject,deleted,empty,date,message_part_id,encryption_type,
+            to_list,cc_list,'fabricated@example.invalid' AS bcc_list FROM physical_messages");
+    app.reload();
+    app.select_message(10);
+    assert_eq!(app.body_text(), "Fixture body.");
+    assert!(app.compact_reader_recipients().is_none());
 }

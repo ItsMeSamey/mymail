@@ -292,11 +292,20 @@ impl Store {
         &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
         mut render: impl FnMut(ReaderPart) -> Result<T>,
     ) -> Result<T> {
-        self.read_selected(folder, id, check, |part, _| render(part))
+        self.read_selected(folder, id, check, None, |part, _| render(part))
+    }
+
+    pub(crate) fn read_body_with_recipients<T>(&self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
+        mut render: impl FnMut(ReaderPart) -> Result<T>,
+    ) -> Result<(T, Option<crate::reader_envelope::CompactRecipients>)> {
+        let mut recipients = None;
+        let doc = self.read_selected(folder, id, check, Some(&mut recipients), |part, _| render(part))?;
+        Ok((doc, recipients))
     }
 
     fn read_selected<T>(
         &self, folder: i64, id: i64, check: impl Fn() -> Result<()>,
+        mut recipients: Option<&mut Option<crate::reader_envelope::CompactRecipients>>,
         mut render: impl FnMut(ReaderPart, Option<(i64, &Node, &[Node])>) -> Result<T>
     ) -> Result<T> {
         check()?;
@@ -311,7 +320,7 @@ impl Store {
             // Only a visible, selected IMAP local ID can request its own
             // original, under this same active snapshot. No synthetic tree/CID.
             if number(&root, 0) != id { return Err(UNAVAILABLE.into()); }
-            return self.read_unprojected_imap(folder, id, check, |part| render(part, None));
+            return self.read_unprojected_imap(folder, id, check, recipients, |part| render(part, None));
         }
         let root_id = number(&root, 1);
         let mut q = self.prepare(c"SELECT id,parent,CASE typeof(seq) WHEN 'integer' THEN seq ELSE -1 END,
@@ -322,17 +331,32 @@ impl Store {
             CASE WHEN length(header)<=65536 THEN header END,
             CASE WHEN length(charset)<=128 THEN charset END, CASE WHEN length(encoding)<=128 THEN encoding END,
             CASE typeof(data_location) WHEN 'integer' THEN data_location ELSE 0 END,
-            (coalesce(length(header),0)>65536 OR coalesce(length(content_id),0)>1024)
+            ((coalesce(length(header),0)>65536) << 1) | (coalesce(length(content_id),0)>1024)
             FROM message_parts WHERE root=? LIMIT 1025", &[root_id])?;
         let mut tree = Vec::new();
+        let mut read_root_header = false;
         while q.next()? {
             if tree.len() == MAX_PARTS {
                 return Err("The message contains too many MIME parts.".into());
             }
             let mime = q.string(3)?;
+            let header_type = unsafe { super::sqlite3_column_type(q.raw, 6) };
             let header = q.bytes(6)?;
+            let oversized = number(&q,10); // bit 1: header, bit 0: Content-ID
+            if !self.is_mirror() && number(&q, 0) == root_id {
+                if let Some(slot) = recipients.as_deref_mut() {
+                    // Prefer the original header already in the selected body tree.
+                    if header_type != 5 || oversized & 2 != 0 {
+                        read_root_header = true;
+                        if header_type == 4 && self.has_physical_reader_headers().unwrap_or(false) {
+                            *slot = crate::reader_envelope::CompactRecipients::from_header(
+                                crate::sync::HeaderBlock::StoredFields(header));
+                        }
+                    }
+                }
+            }
             let mut cid = q.string(4)?;
-            let mut cid_conflict = number(&q,10) != 0;
+            let mut cid_conflict = oversized != 0;
             let location = number(&q,9);
             let body = classify(&mime, header, q.string(7)?, q.string(8)?, location,
                 number(&q,5)==1, &mut cid, &mut cid_conflict).unwrap_or(Body::Skip);
@@ -377,7 +401,14 @@ impl Store {
                 encoding: encoding.clone(),
                 bytes,
             }, Some((root_id, node, &tree))) {
-                Ok(value) => return Ok(value),
+                Ok(value) => {
+                    if !read_root_header {
+                        if let Some(slot) = recipients {
+                            *slot = self.selected_recipients(folder, id);
+                        }
+                    }
+                    return Ok(value);
+                }
                 Err(e) => error = Some(e),
             }
         }
