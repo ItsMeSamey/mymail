@@ -20,6 +20,10 @@ unsafe extern "C" {
 
 pub(in crate::linux) unsafe fn new(title: Widget) -> Widget {
     let scroll = super::super::scroll(title);
+    // Keyboard users can focus the scroll pane itself. Keep its name distinct from
+    // the selectable heading's complete message text, using the stock field label.
+    let name = smallthingz_native_ui::mail::draft_labels::DraftLabel::Subject.label(super::captions::catalogs());
+    super::accessible_name(scroll, &super::cstring(name));
     // The layout has the allocated width and the actual styled font, including fallback glyphs.
     // Connect weakly: a retained heading must not call into a destroyed viewport.
     // Text can change without an allocation (e.g. the same scrolled box after returning
@@ -96,6 +100,11 @@ fn long_subject_scroll_belongs_to_the_open_reader_visit() {
             if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
         }
         assert_eq!(CStr::from_ptr(gtk_label_get_text(w.title)).to_str().unwrap(), heading);
+        unsafe extern "C" { fn atk_object_get_name(accessible: Widget) -> *const std::ffi::c_char; }
+        let ax_name = atk_object_get_name(gtk_widget_get_accessible(w.subject_scroll));
+        assert!(!ax_name.is_null());
+        assert_eq!(CStr::from_ptr(ax_name).to_str().unwrap(),
+            smallthingz_native_ui::mail::draft_labels::DraftLabel::Subject.label(super::captions::catalogs()));
         assert!(gtk_widget_get_allocated_height(w.reader) > 1);
         gtk_label_select_region(w.title, 4, 13);
         gtk_adjustment_set_value(a, gtk_adjustment_get_upper(a));
