@@ -24,10 +24,25 @@ unsafe extern "C" fn row_mapped(row: Widget, data: Widget) {
     let window = &*data.cast::<Window>();
     if window.pending_focus.take(row) && window.single.get() == SinglePane::Feed
         && window.viewport.get().is_some_and(|v| !v.uses_split())
+        && window_accepts_input(window.root(), None) && focus_row(window, row)
     {
-        gtk_widget_grab_focus(row);
         gtk_list_box_select_row(window.feed, row);
     }
+}
+
+unsafe fn owns_row(row: Widget, focus: Widget) -> bool {
+    !focus.is_null() && (focus == row || gtk_widget_is_ancestor(focus, row) != 0)
+}
+
+// Both callers verify input ownership before this handoff. Grabbing focus
+// emits synchronous signals: another handler can open a dialog,
+// move focus, or replace this entire feed before gtk_widget_grab_focus returns.
+unsafe fn focus_row(window: &Window, row: Widget) -> bool {
+    let root = window.root();
+    let publication = window.feed_publication.get();
+    gtk_widget_grab_focus(row);
+    window.feed_publication.get() == publication && window_accepts_input(root, None)
+        && owns_row(row, gtk_window_get_focus(root))
 }
 
 struct RowCursor { id: i64, index: usize }
@@ -64,7 +79,7 @@ impl RowFocus {
 
     pub(super) unsafe fn capture(window: &Window, root: Widget) -> Option<Self> {
         let focus = gtk_window_get_focus(root);
-        if focus.is_null() { return None; }
+        if focus.is_null() || !window_accepts_input(root, None) { return None; }
         let app = window.app.borrow();
         if focus == window.back && gtk_widget_get_mapped(window.back) != 0 {
             let id = app.message_id?;
@@ -86,6 +101,8 @@ impl RowFocus {
     }
 
     pub(super) unsafe fn restore(&self, window: &Window, fallback: Widget, change: crate::FeedChange) {
+        let root = window.root();
+        if !window_accepts_input(root, None) { return; }
         let (list, index) = {
             let app = window.app.borrow();
             match &self.0 {
@@ -120,15 +137,11 @@ impl RowFocus {
                 }
                 return;
             }
-            let root = gtk_widget_get_toplevel(list);
-            let belongs = |focus: Widget| !focus.is_null() && (focus == row || gtk_widget_is_ancestor(focus, row) != 0);
             let now = gtk_window_get_focus(root);
             if matches!(&self.0, Origin::Feed(_)) && change.keeps_folder()
-                && !now.is_null() && !belongs(now) { return; }
+                && !now.is_null() && !owns_row(row, now) { return; }
             let active = gtk_list_box_get_selected_row(list);
-            let publication = window.feed_publication.get();
-            gtk_widget_grab_focus(row);
-            if window.feed_publication.get() != publication || !belongs(gtk_window_get_focus(root)) { return; }
+            if !focus_row(window, row) { return; }
             // A disappearing reader leaves no active message. Select a keyboard
             // destination without activating/opening it; otherwise retain selection.
             let wanted = if active.is_null() && matches!(&self.0, Origin::Back(_)) { row } else { active };

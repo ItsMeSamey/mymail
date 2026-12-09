@@ -333,6 +333,9 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         return;
     }
     unsafe extern "C" {
+        fn gtk_grab_add(owner: Widget);
+        fn gtk_grab_remove(owner: Widget);
+        fn gtk_window_set_focus(window: Widget, focus: Widget);
         fn g_free(ptr: Widget);
         fn g_object_ref(object: Widget) -> Widget;
         fn g_object_unref(object: Widget);
@@ -498,6 +501,20 @@ fn window_refresh_retains_selection_until_visible_rows_change() {
         assert_eq!(gtk_window_get_focus(root), by_id(10));
         assert_eq!(window.app.borrow().message_id, Some(12));
         assert_eq!(window.open_index.get(), gtk_list_box_row_get_index(by_id(12)));
+
+        // A popup can take the GTK grab without taking the old keyboard focus.
+        // It can also appear after capture while GTK is replacing rows.
+        gtk_grab_add(window.settings);
+        assert!(crate::linux::refresh_focus::RowFocus::capture(&window, root).is_none());
+        gtk_window_set_focus(root, ptr::null_mut());
+        gtk_list_box_select_row(feed, by_id(12));
+        focus.restore(&window, window.account.refresh(), change);
+        assert!(gtk_window_get_focus(root).is_null());
+        assert_eq!(gtk_list_box_get_selected_row(feed), by_id(12));
+        gtk_grab_remove(window.settings);
+        focus.restore(&window, window.account.refresh(), change);
+        assert_eq!(gtk_window_get_focus(root), by_id(10));
+        assert_eq!(gtk_list_box_get_selected_row(feed), by_id(12));
 
         // Losing the highlighted row leaves the surviving reader selected.
         f.exec(c"UPDATE messages SET deleted=1 WHERE id=10;");
