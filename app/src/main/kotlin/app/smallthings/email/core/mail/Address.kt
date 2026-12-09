@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.mail
 
 import app.smallthings.email.legacy.mail.helper.Rfc822Tokenizer
-import app.smallthings.email.legacy.mail.helper.TextUtils.isEmpty
 import java.io.Serializable
 import java.util.regex.Pattern
 import app.smallthings.email.legacy.logging.Log
@@ -126,7 +125,7 @@ class Address @JvmOverloads constructor(
          */
         @JvmStatic
         fun parseUnencoded(addressList: String?): Array<Address> {
-            if (isEmpty(addressList)) return EMPTY_ADDRESS_ARRAY
+            if (addressList.isNullOrEmpty()) return EMPTY_ADDRESS_ARRAY
 
             return Rfc822Tokenizer.tokenize(addressList)
                 .filterNot { it.address.isBlank() }
@@ -142,7 +141,7 @@ class Address @JvmOverloads constructor(
          */
         @JvmStatic
         fun parse(addressList: String?): Array<Address> {
-            if (isEmpty(addressList)) return EMPTY_ADDRESS_ARRAY
+            if (addressList.isNullOrEmpty()) return EMPTY_ADDRESS_ARRAY
 
             return try {
                 DefaultAddressParser.DEFAULT
