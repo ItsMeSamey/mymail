@@ -115,8 +115,7 @@ internal val appCommonAccountModule = module {
             avatarMonogramCreator = get(),
             accountDefaultsProvider = get(),
             featureFlagProvider = get(),
-            getFolderIdsForTypeUseCase = get(),
-            setPushForFolderUseCase = get(),
+            messageStoreManager = get(),
         )
     }
 }

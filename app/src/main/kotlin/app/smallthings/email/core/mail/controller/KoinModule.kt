@@ -2,8 +2,6 @@ package app.smallthings.email.legacy.controller
 
 import android.content.Context
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
-import app.smallthings.email.compat.legacy.mailstore.domain.GetFolderIdsForTypeUseCase
-import app.smallthings.email.compat.legacy.mailstore.domain.SetPushForFolderUseCase
 import app.smallthings.email.compat.legacy.message.controller.MessageCountsProvider
 import app.smallthings.email.compat.legacy.message.controller.MessagingControllerRegistry
 import app.smallthings.email.legacy.backend.BackendManager
@@ -75,18 +73,6 @@ val controllerModule = module {
             messagingControllerRegistry = get(),
             outboxFolderManager = get(),
             logger = get(),
-        )
-    }
-
-    single<GetFolderIdsForTypeUseCase> {
-        GetFolderIdsForTypeUseCase(
-            messageStoreManager = get(),
-        )
-    }
-
-    single<SetPushForFolderUseCase> {
-        SetPushForFolderUseCase(
-            messageStoreManager = get(),
         )
     }
 }

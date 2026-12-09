@@ -8,8 +8,8 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Special
 import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderSettings
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator.AccountCreatorResult
-import app.smallthings.email.compat.legacy.mailstore.domain.GetFolderIdsForTypeUseCase
-import app.smallthings.email.compat.legacy.mailstore.domain.SetPushForFolderUseCase
+import app.smallthings.email.compat.legacy.mailstore.MessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.legacy.Core
 import app.smallthings.email.legacy.backend.BackendManager
 import app.smallthings.email.legacy.controller.MessagingController
@@ -58,8 +58,7 @@ internal class AccountCreator(
     private val avatarMonogramCreator: AvatarMonogramCreator,
     private val accountDefaultsProvider: AccountDefaultsProvider,
     private val featureFlagProvider: FeatureFlagProvider,
-    private val getFolderIdsForTypeUseCase: GetFolderIdsForTypeUseCase,
-    private val setPushForFolderUseCase: SetPushForFolderUseCase,
+    private val messageStoreManager: MessageStoreManager,
     private val coroutineDispatcher: CoroutineDispatcher = Dispatchers.IO,
     private val enableServices: (Context) -> Unit = Core::setServicesEnabled,
 ) : AccountSetupExternalContract.AccountCreator {
@@ -137,9 +136,7 @@ internal class AccountCreator(
         runPostCreateTask("configure Inbox push") {
             featureFlagProvider.provide(GeneratedFeatureFlagKey.PUSH_ENABLED_ON_INBOX_BY_DEFAULT)
                 .onEnabled {
-                    getFolderIdsForTypeUseCase(account.id, FolderType.INBOX).firstOrNull()?.let { inboxFolderId ->
-                        setPushForFolderUseCase(accountUuid = account.id, folderId = inboxFolderId, enabled = true)
-                    }
+                    messageStoreManager.getMessageStore(account.id).enableInitialInboxPush()
                 }
         }
         if (account.options.checkFrequencyInMinutes == -1) {
@@ -255,4 +252,12 @@ private fun LegacyAccount.setIncomingServerSettings(serverSettings: ServerSettin
             incomingServerSettings = serverSettings,
         )
     }
+}
+
+// Discovery has already assigned the folder roles. Storage order and display names are not roles.
+internal fun MessageStore.enableInitialInboxPush() {
+    val inboxId = getFolders(excludeLocalOnly = true) { row ->
+        if (row.type == FolderType.INBOX) row.id else null
+    }.firstNotNullOfOrNull { it } ?: return
+    setPushEnabled(inboxId, true)
 }

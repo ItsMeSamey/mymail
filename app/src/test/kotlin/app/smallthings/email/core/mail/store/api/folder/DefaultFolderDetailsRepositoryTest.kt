@@ -6,13 +6,11 @@ import app.smallthings.email.compat.legacy.mailstore.FolderMapper
 import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
 import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
 import app.smallthings.email.compat.legacy.mailstore.MoreMessages
-import app.smallthings.email.compat.legacy.mailstore.domain.GetFolderIdsForTypeUseCase
-import app.smallthings.email.compat.legacy.mailstore.domain.SetPushForFolderUseCase
+import app.smallthings.email.app.common.account.enableInitialInboxPush
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isInstanceOf
-import assertk.assertions.isNotEmpty
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import app.smallthings.email.legacy.mail.AuthType
@@ -276,93 +274,22 @@ class DefaultFolderDetailsRepositoryTest {
         }
 
     @Test
-    fun `SetPushForFolderUseCase should call setPushEnabled`() = runTest {
-        // Setup fakes
-        var folderAccessor = FakeFolderDetailsAccessor(
-            id = INBOX_FOLDER_ID,
-            isPushEnabled = false,
-        )
-        whenever(messageStore.setPushEnabled(folderId = INBOX_FOLDER_ID, enable = true)).then {
-            folderAccessor = FakeFolderDetailsAccessor(
-                id = INBOX_FOLDER_ID,
-                isPushEnabled = true,
-            )
-        }
-
-        // Get initial values
-        stubGetFolder(INBOX_FOLDER_ID, folderAccessor)
-        var inboxFolderDetails = (testSubject.findById(accountId, INBOX_FOLDER_ID) as Outcome.Success).data
-
-        // Check that push has not been enabled yet
-        assertThat(inboxFolderDetails?.isPushEnabled == true, name = "isPushEnabled before SetPushForFolderUseCase")
-            .isFalse()
-
-        // Call the same use case used in the account creation function to enable push
-        SetPushForFolderUseCase(
-            messageStoreManager,
-        ).invoke(
-            accountUuid = accountId,
-            folderId = inboxFolderDetails?.folder?.id ?: 0L,
-            enabled = true,
-        )
-
-        // Get updated folder details
-        stubGetFolder(INBOX_FOLDER_ID, folderAccessor)
-        inboxFolderDetails = (testSubject.findById(accountId, INBOX_FOLDER_ID) as Outcome.Success).data
-
-        // Check folder's push settings changed
-        assertThat(inboxFolderDetails?.isPushEnabled == true, name = "isPushEnabled after SetPushForFolderUseCase")
-            .isTrue()
+    fun `setup enables push on the first remote Inbox even when it is not the first row`() {
+        val unrelated = FakeFolderDetailsAccessor(REGULAR_FOLDER_ID, "Inbox", type = FolderType.REGULAR)
+        val first = FakeFolderDetailsAccessor(INBOX_FOLDER_ID, "Work", type = FolderType.INBOX)
+        val second = FakeFolderDetailsAccessor(INBOX_FOLDER_ID + 10, "Other", type = FolderType.INBOX)
+        stubGetFolders(unrelated, first, second)
+        messageStore.enableInitialInboxPush()
+        verify(messageStore).setPushEnabled(INBOX_FOLDER_ID, true)
+        verify(messageStore, never()).setPushEnabled(unrelated.id, true)
+        verify(messageStore, never()).setPushEnabled(second.id, true)
     }
 
     @Test
-    fun `GetFolderIdsForTypeUseCase should return relevant message ids`() = runTest {
-        // Setup
-        val accessor = FakeFolderDetailsAccessor(
-            id = REGULAR_FOLDER_ID,
-            name = "Regular",
-            type = FolderType.REGULAR,
-            isInTopGroup = true,
-            isSyncEnabled = true,
-            isVisible = true,
-            isNotificationsEnabled = false,
-            isPushEnabled = true,
-        )
-        stubGetFolders(accessor)
-        val testSubject = GetFolderIdsForTypeUseCase(messageStoreManager)
-
-        // Test
-        val folderList = testSubject.invoke(
-            accountUuid = accountId,
-            folderType = FolderType.REGULAR
-        )
-        assertThat(folderList).isNotEmpty()
-        assertThat(folderList.first()).isEqualTo(REGULAR_FOLDER_ID)
-    }
-
-    @Test
-    fun `GetFolderIdsForTypeUseCase should return no message ids if type does not match`() = runTest {
-        // Setup
-        val accessor = FakeFolderDetailsAccessor(
-            id = INBOX_FOLDER_ID,
-            name = "Inbox",
-            type = FolderType.INBOX,
-            isInTopGroup = true,
-            isSyncEnabled = true,
-            isVisible = true,
-            isNotificationsEnabled = false,
-            isPushEnabled = true,
-        )
-        stubGetFolders(accessor)
-        val testSubject = GetFolderIdsForTypeUseCase(messageStoreManager)
-
-        // Test
-        val folderList = testSubject.invoke(
-            accountUuid = accountId,
-            folderType = FolderType.REGULAR
-        )
-        assertThat(folderList).isNotEmpty()
-        assertThat(folderList.first()).isNull()
+    fun `setup without a remote Inbox does not change any push setting`() {
+        stubGetFolders(FakeFolderDetailsAccessor(REGULAR_FOLDER_ID, "Inbox", type = FolderType.REGULAR))
+        messageStore.enableInitialInboxPush()
+        verify(messageStore, never()).setPushEnabled(any(), any())
     }
 
     private fun stubGetFolder(folderId: Long, accessor: FolderDetailsAccessor) {
@@ -371,10 +298,10 @@ class DefaultFolderDetailsRepositoryTest {
             mapper.map(accessor)
         }
     }
-    private fun stubGetFolders(accessor: FolderDetailsAccessor) {
-        whenever(messageStore.getFolders<FolderDetails>(eq(true), any())).thenAnswer { invocation ->
-            val mapper = invocation.getArgument<FolderMapper<FolderDetails?>>(1)
-            listOf(mapper.map(accessor))
+    private fun stubGetFolders(vararg accessors: FolderDetailsAccessor) {
+        whenever(messageStore.getFolders<Long?>(eq(true), any())).thenAnswer { invocation ->
+            val mapper = invocation.getArgument<FolderMapper<Long?>>(1)
+            accessors.map(mapper::map)
         }
     }
 }

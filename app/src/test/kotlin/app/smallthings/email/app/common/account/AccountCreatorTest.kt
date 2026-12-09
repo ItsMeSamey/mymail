@@ -69,8 +69,7 @@ class AccountCreatorTest {
         avatarMonogramCreator = { _, _ -> "AB" },
         accountDefaultsProvider = accountDefaultsProvider,
         featureFlagProvider = { FeatureFlagResult.Disabled },
-        getFolderIdsForTypeUseCase = mock(),
-        setPushForFolderUseCase = mock(),
+        messageStoreManager = mock(),
         coroutineDispatcher = UnconfinedTestDispatcher(),
         enableServices = {},
     )
