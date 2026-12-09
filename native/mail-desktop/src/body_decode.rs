@@ -35,6 +35,18 @@ pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
+pub(crate) fn declared_body_encoding(label: &str) -> Option<&'static Encoding> {
+    declared_encoding(label).or_else(|| {
+        // Android falls back to base ISO-2022-JP for unsupported numbered labels.
+        const PREFIX: &[u8] = b"iso-2022-jp-";
+        let (prefix, digits) = label.as_bytes().split_at_checked(PREFIX.len())?;
+        (prefix.eq_ignore_ascii_case(PREFIX)
+            && !digits.is_empty()
+            && digits.iter().all(u8::is_ascii_digit))
+            .then_some(encoding_rs::ISO_2022_JP)
+    })
+}
+
 fn decode_input(
     encoding: &str,
     charset: &str,
@@ -47,7 +59,7 @@ fn decode_input(
     let label = charset.trim().trim_matches('"');
     let assume = label.is_empty() || label == "0" || label.eq_ignore_ascii_case("us-ascii")
         || label.eq_ignore_ascii_case("ascii");
-    let enc = if assume { None } else { declared_encoding(label) };
+    let enc = if assume { None } else { declared_body_encoding(label) };
     if let Some(enc) = enc.filter(|&e| e != UTF_8) {
         return Ok(enc.decode_without_bom_handling(&body).0.into_owned());
     }
@@ -266,6 +278,17 @@ mod tests {
         assert_eq!(decode("8bit", "X-no-such-encoding", b"\xff"), Err(DecodeError::Charset));
         assert_eq!(decode("8bit", "UTF-8", b"a\xffb").unwrap(), "a�b");
     }
+    #[test]
+    fn numbered_jis_fallback_requires_an_ascii_digit_suffix() {
+        let jis = b"\x1b$B$\x22\x1b(B";
+        assert_eq!(decode("7bit", " \"IsO-2022-Jp-00042\" ", jis).unwrap(), "あ");
+        for label in ["iso-2022-jp-", "iso-2022-jp-4a", "iso-2022-jp-+42", "iso-2022-jp-４２",
+                      "x-iso-2022-jp-42", "iso-2022-jp-42-0"] {
+            assert_eq!(decode("7bit", label, jis).unwrap().as_bytes(), jis, "{label}");
+            assert_eq!(decode("8bit", label, &[0xff]), Err(DecodeError::Charset), "{label}");
+        }
+    }
+
     #[test]
     fn unicode_bom_wins_over_wrong_or_missing_label() {
         assert_eq!(decode("binary","ISO-8859-1", b"\xff\xfeh\0i\0").unwrap(), "hi");

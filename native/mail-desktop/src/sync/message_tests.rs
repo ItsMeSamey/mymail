@@ -222,6 +222,29 @@ fn leaves_unlabelled_binary_and_invalid_utf8_opaque() {
 }
 
 #[test]
+fn numbered_jis_import_decodes_the_body_without_extending_encoded_words() {
+    let word = "=?ISO-2022-JP-0042?B?GyRCJCIbKEI=?=";
+    let mail = format!("Subject: {word}\r\nFrom: {word} <sender@example.invalid>\r\n\
+        Content-Type: text/plain; charset=ISO-2022-JP-0042\r\n\
+        Content-Transfer-Encoding: base64\r\n\r\nGyRCJCIbKEI=");
+    let (maildir, _) = super::parse_maildir(mail.as_bytes());
+    for parsed in [maildir, super::parse_complete(mail.as_bytes())] {
+        assert_eq!(parsed.text.as_deref(), Some("あ"));
+        assert_eq!(parsed.subject, word);
+        assert_eq!(parsed.authors[0].label.as_deref(), Some(word));
+    }
+    assert_eq!(super::direct_reply(mail.as_bytes(), true).as_deref(), Some("sender@example.invalid"));
+    for (label, encoded) in [
+        ("ISO-2022-JP-0042", "/w=="), // invalid byte
+        ("ISO-2022-JP-1", "GyQoRDAhGyhC"), // JIS X 0212 escape outside base ISO-2022-JP
+    ] {
+        let message = format!("Content-Type: text/plain; charset={label}\r\n\
+            Content-Transfer-Encoding: base64\r\n\r\n{encoded}");
+        assert!(super::parse_complete(message.as_bytes()).text.is_none(), "{label}");
+    }
+}
+
+#[test]
 fn explicitly_declared_windows_1252_can_supply_the_preferred_body() {
     let plain = parse(b"Content-Type: text/plain; charset=Windows-1252\r\n\r\n\x93Price: \x805\x94");
     assert_eq!(plain.text.as_deref(), Some("“Price: €5”"));

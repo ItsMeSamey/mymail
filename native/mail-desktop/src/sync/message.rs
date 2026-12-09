@@ -60,7 +60,11 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
                 }
                 _ => {
                     if label.trim_ascii() != label { return None; }
-                    let enc = crate::body_decode::declared_encoding(label)?;
+                    let enc = if matches!(field, CharsetField::Body) {
+                        crate::body_decode::declared_body_encoding(label)
+                    } else {
+                        crate::body_decode::declared_encoding(label)
+                    }?;
                     // Use the shared aliases only for the tested MIME codec families.
                     // The Web label table also folds ISO, ASCII and TIS labels into
                     // incompatible Windows encodings.

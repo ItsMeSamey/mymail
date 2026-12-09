@@ -49,6 +49,17 @@ fn report_uses_only_its_first_stored_entity_and_its_readable_alternatives() {
 }
 
 #[test]
+fn selected_reader_decodes_numbered_jis_after_stored_transfer() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"UPDATE message_parts SET charset='IsO-2022-Jp-0042',encoding='base64',
+        data=CAST('GyRCJCIbKEI=' AS BLOB) WHERE id=20");
+    let store = Store::open(&f.path()).unwrap();
+    let (scene, _) = store.read_scene_with_cids(1, 10).unwrap();
+    assert_eq!(scene.text, "あ");
+}
+
+#[test]
 fn nested_alternative_uses_html_then_plain_only_if_decode_fails() {
     let f = Fixture::new();
     f.populate();
