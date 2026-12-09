@@ -345,6 +345,9 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
             }
             slot.rtl.set(prefs::rtl());
         }
+        if m == splitters::WM_SYSCOLORCHANGE {
+            splitters::forward_system_colors(w);
+        }
         let theme = slot.palette.get();
         // Native edit/form controls and authored document content retain their
         // own background. Grain is restricted to Mail-owned chrome.

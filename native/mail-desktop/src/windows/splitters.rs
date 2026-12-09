@@ -13,6 +13,8 @@ pub const END_DRAG: u32 = 0x8032;
 pub const NUDGE: u32 = 0x8033;
 pub const SET_TO: u32 = 0x8034;
 const SYNC_POSITION: u32 = 0x8035;
+const FIRST_ID: i32 = 0x7300;
+pub(super) const WM_SYSCOLORCHANGE: u32 = 0x0015;
 const GETPOS: u32 = 0x0400;
 const SETPOS: u32 = 0x0405;
 
@@ -32,6 +34,7 @@ unsafe extern "system" {
 #[link(name = "user32")]
 unsafe extern "system" {
     fn GetParent(h: Hwnd) -> Hwnd;
+    fn GetDlgItem(parent: Hwnd, id: i32) -> Hwnd;
     fn MapWindowPoints(src: Hwnd, dst: Hwnd, points: *mut Point, count: u32) -> i32;
     fn GetCapture() -> Hwnd;
     fn SetCapture(h: Hwnd) -> Hwnd;
@@ -39,6 +42,16 @@ unsafe extern "system" {
     fn PostMessageW(h: Hwnd, msg: u32, w: usize, l: isize) -> i32;
     fn SetCursor(cursor: isize) -> isize;
     fn NotifyWinEvent(event: u32, h: Hwnd, object: i32, child: i32);
+}
+
+// WM_SYSCOLORCHANGE goes to top-level windows, not to their common controls.
+// Resolve the live child for each send; no View borrow is held through a native
+// callback, and the two trackbars keep their colors even while compact mode hides them.
+pub(super) unsafe fn forward_system_colors(parent: Hwnd) {
+    for id in [FIRST_ID, FIRST_ID + 1] {
+        let h = GetDlgItem(parent, id);
+        if h != 0 { SendMessageW(h, WM_SYSCOLORCHANGE, 0, 0); }
+    }
 }
 
 pub struct Splitters {
@@ -106,7 +119,7 @@ unsafe fn create(parent: Hwnd, index: usize, label: &str) -> Result<Hwnd, String
         0,
         0,
         parent,
-        (0x7300 + index) as isize,
+        FIRST_ID as isize + index as isize,
         GetModuleHandleW(ptr::null()),
         ptr::null_mut(),
     );

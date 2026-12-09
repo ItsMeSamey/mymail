@@ -4898,3 +4898,48 @@ fn expanded_folder_descriptions_belong_only_to_the_native_popup_items() {
         SendMessageW(combo,0x14f,0,0);
     }
 }
+
+#[test]
+fn native_split_handles_receive_the_top_level_system_color_change() {
+    use super::splitters::WM_SYSCOLORCHANGE;
+    type Sub = unsafe extern "system" fn(Hwnd,u32,usize,isize,usize,usize)->isize;
+    #[link(name="comctl32")]
+    unsafe extern "system" {
+        fn SetWindowSubclass(h:Hwnd, proc:Sub, id:usize, data:usize)->i32;
+        fn DefSubclassProc(h:Hwnd, m:u32, w:usize, l:isize)->isize;
+    }
+    unsafe extern "system" fn observed(h:Hwnd,m:u32,w:usize,l:isize,_:usize,data:usize)->isize {
+        if m == WM_SYSCOLORCHANGE {
+            let count = &*(data as *const Cell<u32>);
+            count.set(count.get()+1);
+        }
+        DefSubclassProc(h,m,w,l)
+    }
+    let f=Fixture::new();
+    f.populate();
+    // Both counters outlive both HWNDs and the subclass callbacks on destruction.
+    let calls=[Cell::new(0u32),Cell::new(0u32)];
+    unsafe {
+        let window=Window::new(App::open(&f.path()));
+        window.show_offscreen();
+        let handles=[window.item(FOLDER_DIVIDER),window.item(FEED_DIVIDER)];
+        for (&h,calls) in handles.iter().zip(&calls) {
+            assert_ne!(SetWindowSubclass(h,observed,1,calls as *const Cell<u32> as usize),0);
+        }
+        // Compact controls still exist; the next expansion must not use stale colors.
+        assert!(!window.visible(FOLDER_DIVIDER) && !window.visible(FEED_DIVIDER));
+        SendMessageW(window.hwnd,WM_SYSCOLORCHANGE,0,0);
+        assert_eq!(calls.each_ref().map(Cell::get),[1,1]);
+        let width=(2200*GetDpiForWindow(window.hwnd).max(96)/96) as i32;
+        assert_ne!(SetWindowPos(window.hwnd,0,-30_000,-30_000,width,640,SWP_NOZORDER|SWP_NOACTIVATE),0);
+        assert!(window.visible(FOLDER_DIVIDER) && window.visible(FEED_DIVIDER));
+        SetFocus(handles[0]);
+        let positions=|| handles.map(|h|SendMessageW(h,0x0400,0,0)); // TBM_GETPOS
+        let before=positions();
+        SendMessageW(window.hwnd,WM_SYSCOLORCHANGE,0,0);
+        assert_eq!(calls.each_ref().map(Cell::get),[2,2]);
+        assert_eq!(positions(),before);
+        assert_eq!(GetFocus(),handles[0]);
+        assert_eq!(handles,[window.item(FOLDER_DIVIDER),window.item(FEED_DIVIDER)]);
+    }
+}
