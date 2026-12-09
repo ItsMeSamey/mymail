@@ -317,8 +317,18 @@ mod tests {
         let mut app = App::open(&f.path());
         app.select_message(10);
         let offer = app.reply_offer(app.reader_header_key().unwrap()).unwrap();
-        let reply = app.reply_draft(&offer).unwrap();
+        let mut reply = app.reply_draft(&offer).unwrap();
         assert_eq!(reply.fields().to, "\"west,team\"@example.invalid, a@example.invalid, a@example.invalid");
+        // Like Android's already-added recipients, this verified list goes straight to the body.
+        let routed = reply.fields().to.clone();
+        assert_eq!(reply.focus(), draft::Field::Body);
+        reply.set(draft::Field::To, routed.clone()); // Native widget echoes the seed.
+        reply.set(draft::Field::Subject, String::new());
+        assert_eq!(reply.focus(), draft::Field::Subject);
+        reply.set(draft::Field::To, "unfinished@".into());
+        assert_eq!(reply.focus(), draft::Field::To);
+        reply.set(draft::Field::To, routed); // User-edited text no longer carries the reader's proof.
+        assert_eq!(reply.focus(), draft::Field::To);
         assert!(reply.fields().cc.is_empty() && reply.fields().bcc.is_empty() && reply.key().is_none());
         assert_eq!(reply.fields().in_reply_to.as_ref().unwrap().message_id(), "<first@thread>");
         f.exec(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),' a@example.invalid,',' b@example.invalid,') AS BLOB)");

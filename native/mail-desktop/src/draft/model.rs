@@ -36,6 +36,7 @@ pub struct DraftSession {
     fields: DraftFields,
     key: Option<DraftKey>,
     rows: RecipientFields,
+    to_from_reader: bool, // A focus hint, never stored or used for delivery.
     session: u64,
     edit: u64,
     saved_edit: u64,
@@ -47,7 +48,12 @@ impl DraftSession {
     pub fn new() -> Self { Self::unsaved(DraftFields::default()) }
     /// Initial contents are not a user edit or a previous storage revision.
     pub(crate) fn unsaved(fields: DraftFields) -> Self { Self::open(EditorOrigin::Compose, None, fields) }
-    pub(crate) fn reply(fields: DraftFields) -> Self { Self::open(EditorOrigin::Reply, None, fields) }
+    /// The reader has already confirmed these To addresses against the selected message.
+    pub(crate) fn reply(fields: DraftFields) -> Self {
+        let mut session = Self::open(EditorOrigin::Reply, None, fields);
+        session.to_from_reader = !session.fields.to.is_empty();
+        session
+    }
     pub(crate) fn forward(fields: DraftFields) -> Self { Self::open(EditorOrigin::Forward, None, fields) }
     pub fn resume(key: DraftKey, fields: DraftFields) -> Self {
         Self::open(EditorOrigin::EditDraft, Some(key), fields)
@@ -56,7 +62,7 @@ impl DraftSession {
     fn open(origin: EditorOrigin, key: Option<DraftKey>, fields: DraftFields) -> Self {
         let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
             !fields.cc.is_empty(), !fields.bcc.is_empty());
-        Self { origin, saved_request_read_receipt: fields.request_read_receipt, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+        Self { origin, to_from_reader: false, saved_request_read_receipt: fields.request_read_receipt, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
     }
 
     pub(crate) fn title(&self) -> crate::catalog::StockLabel {
@@ -81,7 +87,9 @@ impl DraftSession {
     /// A conflict copy has a new persisted identity and invalidates outstanding
     /// receipts, but the user is still in the editor opened by the same action.
     pub(super) fn accept_saved_copy(&mut self, key: DraftKey) {
-        *self = Self::open(self.origin, Some(key), std::mem::take(&mut self.fields));
+        let mut copy = Self::open(self.origin, Some(key), std::mem::take(&mut self.fields));
+        copy.to_from_reader = self.to_from_reader;
+        *self = copy;
     }
 
     pub fn key(&self) -> Option<DraftKey> { self.key }
@@ -105,6 +113,7 @@ impl DraftSession {
     pub fn set(&mut self, field: Field, value: String) {
         let text = self.fields.get_mut(field);
         if *text == value { return; }
+        if field == Field::To { self.to_from_reader = false; }
         if !value.is_empty() {
             match field {
                 Field::Cc => self.rows.cc = true,
@@ -128,7 +137,7 @@ impl DraftSession {
     /// Desktop drafts retain raw To text. Advance only when the whole field
     /// reads as complete recipients; leave a pending fragment ready to edit.
     pub fn focus(&self) -> Field {
-        let added = complete_recipient_field(&self.fields.to);
+        let added = self.to_from_reader || complete_recipient_field(&self.fields.to);
         match composer::editor_focus(added, !self.fields.subject.is_empty()) {
             EditorField::To => Field::To,
             EditorField::Subject => Field::Subject,

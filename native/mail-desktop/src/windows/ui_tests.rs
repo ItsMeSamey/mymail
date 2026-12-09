@@ -67,7 +67,7 @@ thread_local! {
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
     static CLOSE_WITHOUT_SAVE: Cell<bool> = const { Cell::new(false) };
     static RESUME_ONLY_DRAFT: Cell<Hwnd> = const { Cell::new(0) };
-    static EDITOR_TITLE: RefCell<Option<(Option<String>, Option<String>, bool)>> = const { RefCell::new(None) };
+    static EDITOR_TITLE: RefCell<Option<(Option<String>, Option<String>, bool, Option<i32>)>> = const { RefCell::new(None) };
     static MOVE_LINK_CARET_IN_MENU: Cell<Hwnd> = const { Cell::new(0) };
     static OBSERVE_SENDER_MENU: Cell<Option<(Hwnd, Option<usize>)>> = const { Cell::new(None) };
     static SENDER_ITEMS: RefCell<Vec<String>> = const { RefCell::new(Vec::new()) };
@@ -121,7 +121,8 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
         let (before, focus) = (control_text(l), GetFocus());
         SetWindowTextW(l, wide("fixture: stale title").as_ptr());
         SendMessageW(l, WM_SETTINGCHANGE, 0, 0);
-        EDITOR_TITLE.replace(Some((before, control_text(l), GetFocus() == focus)));
+        let field = (200..=204).find(|&id| focus == GetDlgItem(l, id));
+        EDITOR_TITLE.replace(Some((before, control_text(l), GetFocus() == focus, field)));
         REPLY_FIELDS.replace(Some([200,201,202,203,204].map(|id| control_text(GetDlgItem(l, id)))));
         let id = if CLOSE_WITHOUT_SAVE.replace(false) { 2 } else { 1 };
         SendMessageW(GetDlgItem(l,id), 0xf5, 0, 0); // stock Close or Save and close
@@ -4289,16 +4290,17 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         let editor_quote = quote.replace('\n', "\r\n");
         use crate::catalog::StockLabel::{ComposeTitle, ReplyTitle};
         let check_title = |key: crate::catalog::StockLabel| {
-            let (initial, relabeled, same_focus) = EDITOR_TITLE.take().unwrap();
+            let (initial, relabeled, same_focus, field) = EDITOR_TITLE.take().unwrap();
             assert_eq!(initial.as_deref(), Some(key.label(&ids)));
             assert_eq!(initial, relabeled);
             assert!(same_focus);
+            field
         };
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(window.item(reply), WM_KEYDOWN, 13, 1);
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
-        check_title(ReplyTitle);
+        assert_eq!(check_title(ReplyTitle), Some(204));
         let drafts = crate::draft::Drafts::open(&fixture.path()).unwrap();
         let rows = drafts.list().unwrap();
         assert_eq!(rows.len(), 1);
@@ -4312,7 +4314,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         RESUME_ONLY_DRAFT.set(window.hwnd);
         OBSERVE_REPLY.set(window.hwnd);
         super::drafts::drafts(window.hwnd, &fixture.path()).unwrap();
-        check_title(ComposeTitle);
+        assert_eq!(check_title(ComposeTitle), Some(200)); // Saved text, not a freshly confirmed reply.
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
         let width = (1600 * GetDpiForWindow(window.hwnd).max(96) / 96) as i32;
@@ -4330,7 +4332,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         assert!(key(feed, 0x0102, b'c' as usize, 1));
         assert!(REPLY_FIELDS.take().unwrap().iter().all(|value| value.as_deref() == Some("")));
-        check_title(ComposeTitle);
+        let _ = check_title(ComposeTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         let compose = window.item(COMPOSE);
         assert!(window.visible(COMPOSE));
@@ -4359,7 +4361,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         OBSERVE_REPLY.set(window.hwnd);
         SendMessageW(compose, WM_KEYDOWN, 13, 1); // actual push button; native BM_CLICK dispatch
         assert!(REPLY_FIELDS.take().unwrap().iter().all(|s| s.as_deref() == Some("")));
-        check_title(ComposeTitle);
+        let _ = check_title(ComposeTitle);
         assert_eq!(window.slot.view.borrow().as_ref().unwrap().header_key(), active);
         assert_eq!(window.text(SENDER), active_sender);
         assert_eq!(GetFocus(), compose);
@@ -4378,7 +4380,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert!(key(body, 0x0102, r, 1));
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             [REPLY_ROUTE,"","","Re: Fixture subject",editor_quote.as_str()]);
-        check_title(ReplyTitle);
+        assert_eq!(check_title(ReplyTitle), Some(204));
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(drafts.list().unwrap().len(), 2);
         // The participant's action is not the Mail menu's Ctrl+N Compose.
@@ -4402,7 +4404,7 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         assert_eq!(SENDER_ITEMS.take().as_slice(), captions.as_slice());
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|s| s.unwrap()),
             ["sender@example.invalid","","","",""]);
-        check_title(ComposeTitle);
+        let _ = check_title(ComposeTitle);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 1);
         assert_eq!(GetFocus(), sender);
         // Snapshot a secondary click on the separate address line. Reusing its
@@ -4577,7 +4579,7 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
     let check_editor = || {
         assert_eq!(REPLY_FIELDS.take().unwrap().map(|x| x.unwrap()),
             ["office+tag@example.invalid","c@example.invalid","","Port notice","Dock two"]);
-        let (_,_,focus_kept) = EDITOR_TITLE.take().unwrap();
+        let (_,_,focus_kept,_) = EDITOR_TITLE.take().unwrap();
         assert!(focus_kept);
         assert!(crate::draft::Drafts::open(&f.path()).unwrap().list().unwrap().is_empty());
     };
@@ -4696,7 +4698,7 @@ unsafe fn forward_button_and_shortcut_open_only_the_current_plain_source() {
     assert!(body.ends_with("Second body.\r\n-- \r\nSigned."));
     let ids = super::locale::preferred_ids();
     let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-    let (title, retitled, focus) = EDITOR_TITLE.take().unwrap();
+    let (title, retitled, focus, _) = EDITOR_TITLE.take().unwrap();
     assert_eq!(title.as_deref(), Some(StockLabel::ForwardTitle.label(&ids)));
     assert_eq!(retitled, title); assert!(focus);
     let saved = drafts.list().unwrap();

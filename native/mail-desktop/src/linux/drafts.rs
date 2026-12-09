@@ -1629,6 +1629,7 @@ fn reader_reply_character_opens_the_rendered_message_as_an_unsaved_draft() {
             let editors = window.drafts.editor.borrow();
             let editor = editors.as_ref().unwrap();
             assert_editor_title(editor, crate::catalog::StockLabel::ReplyTitle);
+            assert_eq!(gtk_window_get_focus(editor.window), editor.inputs[4]);
             assert_eq!(CStr::from_ptr(gtk_entry_get_text(editor.inputs[0])), c"\"west,desk\"@example.invalid, other@example.invalid, other@example.invalid");
             for &input in &editor.inputs[1..=2] {
                 assert_eq!(CStr::from_ptr(gtk_entry_get_text(input)), c"");
