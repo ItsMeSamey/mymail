@@ -10,7 +10,8 @@ import java.util.Objects;
 import android.os.Bundle;
 
 import androidx.annotation.NonNull;
-import app.smallthings.email.compat.core.android.common.compat.BundleCompat;
+import androidx.core.os.BundleCompat;
+
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.MessageFormat;
 import app.smallthings.email.compat.legacy.di.DI;
@@ -195,7 +196,7 @@ public class QuotedMessagePresenter {
 
     public void onRestoreInstanceState(@NonNull Bundle savedInstanceState) {
         generatedQuoteSource = null;
-        quotedHtmlContent = BundleCompat.INSTANCE.getSerializable(
+        quotedHtmlContent = BundleCompat.getSerializable(
             savedInstanceState,
             STATE_KEY_HTML_QUOTE,
             InsertableHtmlContent.class

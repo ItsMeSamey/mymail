@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.activity
 
+import androidx.core.os.BundleCompat
 import androidx.lifecycle.ViewModelProvider
 import app.smallthings.email.legacy.controller.UiDeleteRow
 import app.smallthings.email.legacy.controller.UiMessageDeletion
@@ -41,7 +42,6 @@ import androidx.recyclerview.widget.RecyclerView
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.legacy.ui.base.extensions.withRouteMotion
-import app.smallthings.email.compat.core.android.common.compat.BundleCompat
 import app.smallthings.email.compat.core.android.common.contact.CachingRepository
 import app.smallthings.email.compat.core.android.common.contact.ContactRepository
 import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity

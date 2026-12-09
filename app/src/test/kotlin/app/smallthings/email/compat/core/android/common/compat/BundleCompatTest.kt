@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.core.android.common.compat
 
 import android.os.Bundle
+import androidx.core.os.BundleCompat
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import java.io.Serializable

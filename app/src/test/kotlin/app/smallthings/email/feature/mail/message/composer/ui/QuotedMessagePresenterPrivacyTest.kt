@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.compose
 
 import android.os.Bundle
-import app.smallthings.email.compat.core.android.common.compat.BundleCompat
+import androidx.core.os.BundleCompat
 import app.smallthings.email.core.android.account.QuoteStyle
 import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.feature.account.AccountIdFactory
