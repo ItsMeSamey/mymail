@@ -1,4 +1,4 @@
-//! Inline keyboard traversal and deliberate link activation. Plain pointer gestures belong to GtkTextView.
+//! Inline keyboard traversal and deliberate link activation. Ordinary selection stays with GtkTextView.
 use super::{
     gtk::{self, KeyLatch, Widget},
     reader_links,
@@ -66,14 +66,33 @@ struct Press {
 #[derive(Default)]
 pub(super) struct Hit {
     pub(super) scene: RefCell<Option<(crate::reader_navigation::ReaderVisit, u64)>>,
+    pub(super) menu_epoch: Cell<u64>,
     pointer: Cell<Option<Press>>,
     enter: Cell<KeyLatch>,
+}
+
+impl Hit {
+    pub(super) unsafe fn dismiss_menu(&self, view: Widget) -> u64 {
+        let epoch = self.menu_epoch.get().wrapping_add(1);
+        self.menu_epoch.set(epoch);
+        reader_links::clear_menu(view);
+        epoch
+    }
+}
+unsafe extern "C" fn unmap(view: Widget, state: Widget) {
+    let hit = &(&*state.cast::<Window>()).link_hit;
+    hit.pointer.take();
+    hit.dismiss_menu(view);
+}
+pub(super) unsafe fn has_selection(view: Widget) -> bool {
+    gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(view)) != 0
 }
 
 /// Call only after the Window Box has its final address. All callbacks belong to this child widget.
 pub(super) unsafe fn connect(view: Widget, state: Widget) {
     // At either end, let GTK move focus out of the read-only message.
     gtk_text_view_set_accepts_tab(view, 0);
+    gtk::connect(view, c"unmap", unmap as *const (), state);
     gtk::connect(view, c"button-press-event", press as *const (), state);
     gtk::connect(view, c"motion-notify-event", motion as *const (), state);
     gtk::connect(view, c"button-release-event", release as *const (), state);
@@ -160,11 +179,9 @@ unsafe extern "C" fn focus_out(view: Widget, event: Widget, state: Widget) -> c_
 unsafe extern "C" fn press(view: Widget, event: Widget, state: Widget) -> c_int {
     let window = &*(state as *const Window);
     window.link_hit.pointer.take();
-    if gtk::gdk_event_get_event_type(event) != 4
-        || !left(event)
-        || !modified(event)
-        || gtk_text_buffer_get_has_selection(gtk_text_view_get_buffer(view)) != 0
-    {
+    if gtk::gdk_event_get_event_type(event) != 4 || has_selection(view) { return 0; }
+    let context = reader_links::gdk_event_triggers_context_menu(event) != 0;
+    if !context && (!left(event) || !modified(event)) {
         return 0;
     }
     let Some(p) = point(view, event) else {
@@ -173,6 +190,7 @@ unsafe extern "C" fn press(view: Widget, event: Widget, state: Widget) -> c_int 
     let Some(a) = hit_char(view, p).and_then(|off| anchor(window, off)) else {
         return 0;
     };
+    if context { return i32::from(reader_links::show_inline(window, a, event)); }
     window.link_hit.pointer.set(Some(Press {
         anchor: a,
         point: p,

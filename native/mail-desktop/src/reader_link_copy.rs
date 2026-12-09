@@ -23,6 +23,8 @@ pub(crate) struct LinkCopyOffer {
 }
 
 impl LinkCopyOffer {
+    pub(crate) fn index(&self) -> usize { self.index }
+
     // Only validated web and mailto targets enter an offer. A mail action copies
     // the decoded path, never the draft's To/Cc/Bcc, subject, body or fragment.
     pub(crate) fn is_email(&self) -> bool {

@@ -2,6 +2,7 @@
 //! opened; displaying a message or moving a cursor never opens a URI.
 #[path = "reader_links_copy.rs"]
 mod copy;
+pub(super) use copy::{clear_menu, gdk_event_triggers_context_menu, show_inline};
 use super::{gtk::*, Window};
 use crate::{reader_link_copy::{LinkCopyOffer, ReaderLinkAction}, App};
 use mail_reader_document::{ReaderDocument, ReaderLink};

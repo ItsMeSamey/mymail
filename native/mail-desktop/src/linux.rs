@@ -552,6 +552,7 @@ impl Window {
             {
                 let a = self.app.borrow();
                 self.link_hit.scene.take(); // Never act on coordinates while replacing the native buffer.
+                self.link_hit.dismiss_menu(self.reader);
                 self.reader_links.update(&a);
                 let changed_visit = self.details.update(&a);
                 self.details.update_recipients(&a, self.prefs.appearance().show_correspondent_names);
