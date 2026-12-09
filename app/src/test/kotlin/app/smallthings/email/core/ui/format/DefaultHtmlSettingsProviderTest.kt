@@ -14,9 +14,9 @@ import org.junit.Test
 
 class DefaultHtmlSettingsProviderTest {
     @Test
-    fun `dark application overrides an old light composer preference`() {
+    fun `dark application supplies dark HTML`() {
         val testSubject = DefaultHtmlSettingsProvider(
-            FakeThemeManager(appTheme = Theme.DARK, messageComposeTheme = Theme.LIGHT),
+            FakeThemeManager(appTheme = Theme.DARK),
         )
 
         val result = testSubject.create()
@@ -25,9 +25,9 @@ class DefaultHtmlSettingsProviderTest {
     }
 
     @Test
-    fun `light application overrides an old dark composer preference`() {
+    fun `light application supplies light HTML`() {
         val testSubject = DefaultHtmlSettingsProvider(
-            FakeThemeManager(appTheme = Theme.LIGHT, messageComposeTheme = Theme.DARK),
+            FakeThemeManager(appTheme = Theme.LIGHT),
         )
 
         assertThat(testSubject.create().useDarkMode).isEqualTo(false)
@@ -35,7 +35,7 @@ class DefaultHtmlSettingsProviderTest {
 
     @Test
     fun `existing factory uses current application theme for reader and composer documents`() {
-        val themes = FakeThemeManager(appTheme = Theme.LIGHT, messageComposeTheme = Theme.LIGHT)
+        val themes = FakeThemeManager(appTheme = Theme.LIGHT)
         val applied = mutableListOf<HtmlSettings>()
         val css = GlobalCssStyleProvider.Factory { settings ->
             applied.add(settings)
@@ -61,12 +61,8 @@ class DefaultHtmlSettingsProviderTest {
 
 private class FakeThemeManager(
     override var appTheme: Theme,
-    override val messageComposeTheme: Theme,
 ) : ThemeManager {
-    override val messageViewTheme: Theme = Theme.LIGHT
     override val appThemeResourceId: Int = 0
-    override val messageViewThemeResourceId: Int = 0
-    override val messageComposeThemeResourceId: Int = 0
     override val dialogThemeResourceId: Int = 0
     override val translucentDialogThemeResourceId: Int = 0
 }

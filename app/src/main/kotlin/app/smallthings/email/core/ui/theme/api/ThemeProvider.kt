@@ -7,12 +7,6 @@ interface ThemeProvider {
     val appThemeResourceId: Int
 
     @get:StyleRes
-    val appLightThemeResourceId: Int
-
-    @get:StyleRes
-    val appDarkThemeResourceId: Int
-
-    @get:StyleRes
     val dialogThemeResourceId: Int
 
     @get:StyleRes

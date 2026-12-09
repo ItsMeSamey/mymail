@@ -51,8 +51,6 @@ class OpenPgpChooserTest : LegacyUiRobolectricTest() {
             single<ThemeProvider> {
                 object : ThemeProvider {
                     override val appThemeResourceId = R.style.Theme_Email_Light
-                    override val appLightThemeResourceId = R.style.Theme_Email_Light
-                    override val appDarkThemeResourceId = R.style.Theme_Email_Dark
                     override val dialogThemeResourceId = R.style.Theme_Email_DayNight_Dialog
                     override val translucentDialogThemeResourceId = dialogThemeResourceId
                 }

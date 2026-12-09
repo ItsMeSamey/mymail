@@ -31,22 +31,8 @@ class ThemeManager(
             AppTheme.FOLLOW_SYSTEM -> getSystemTheme()
         }
 
-    override val messageViewTheme: Theme
-        get() = appTheme
-
-    override val messageComposeTheme: Theme
-        get() = appTheme
-
     @get:StyleRes
     override val appThemeResourceId: Int = themeProvider.appThemeResourceId
-
-    @get:StyleRes
-    override val messageViewThemeResourceId: Int
-        get() = appThemeResourceId
-
-    @get:StyleRes
-    override val messageComposeThemeResourceId: Int
-        get() = appThemeResourceId
 
     @get:StyleRes
     override val dialogThemeResourceId: Int = themeProvider.dialogThemeResourceId

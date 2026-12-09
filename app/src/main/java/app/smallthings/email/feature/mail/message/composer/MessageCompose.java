@@ -151,7 +151,6 @@ import app.smallthings.email.core.featureflag.FeatureFlagProvider;
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey;
 import net.thunderbird.components.core.outcome.OutcomeKt;
 import app.smallthings.email.core.preference.GeneralSettingsManager;
-import app.smallthings.email.core.ui.theme.manager.ThemeManager;
 import app.smallthings.email.feature.mail.message.composer.dialog.SentFolderNotFoundConfirmationDialogFragmentFactory;
 import app.smallthings.email.feature.notification.api.command.outcome.CommandExecutionFailed;
 import app.smallthings.email.feature.notification.api.content.NotificationFactoryCoroutineCompat;
@@ -405,9 +404,7 @@ public class MessageCompose extends BaseActivity implements
 
         sizeFormatter = new SizeFormatter(getResources());
 
-        ThemeManager themeManager = getThemeManager();
-        int messageComposeThemeResourceId = themeManager.getMessageComposeThemeResourceId();
-        ContextThemeWrapper themeContext = new ContextThemeWrapper(this, messageComposeThemeResourceId);
+        ContextThemeWrapper themeContext = new ContextThemeWrapper(this, getThemeManager().getAppThemeResourceId());
 
         LayoutInflater themedLayoutInflater = LayoutInflater.from(themeContext);
         contentContainer.setLayoutInflater(themedLayoutInflater);

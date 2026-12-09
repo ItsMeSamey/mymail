@@ -292,8 +292,7 @@ class MessageViewFragment :
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View? {
-        val messageViewThemeResourceId = themeManager.messageViewThemeResourceId
-        val themedContext = ContextThemeWrapper(inflater.context, messageViewThemeResourceId)
+        val themedContext = ContextThemeWrapper(inflater.context, themeManager.appThemeResourceId)
         val layoutInflater = LayoutInflater.from(themedContext)
 
         val pager = parentFragment as? MessageViewContainerFragment

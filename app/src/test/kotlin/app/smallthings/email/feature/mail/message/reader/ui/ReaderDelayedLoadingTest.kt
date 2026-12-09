@@ -1466,8 +1466,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             single<ThemeProvider> {
                 object : ThemeProvider {
                     override val appThemeResourceId = ThemeR.style.Theme2_Main_DayNight
-                    override val appLightThemeResourceId = ThemeR.style.Theme2_Main_Light
-                    override val appDarkThemeResourceId = ThemeR.style.Theme2_Main_Dark
                     override val dialogThemeResourceId = android.R.style.Theme_Material_Light_Dialog
                     override val translucentDialogThemeResourceId = dialogThemeResourceId
                 }
