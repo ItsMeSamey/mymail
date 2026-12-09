@@ -438,20 +438,47 @@ internal object AuthoredTextContrast {
 
     private external fun declarationRanges(css: String): IntArray?
 
-    private fun parse(css: String, base: Int): Map<String, Decl> {
-        if (css.isEmpty()) return emptyMap()
+    // Native offsets are UTF-16 indices into this exact CSS string. Do not
+    // split on semicolons in quoted strings or nested function arguments.
+    private fun paintRanges(css: String): IntArray? {
+        if (css.isEmpty()) return null
         MailNativeLibrary.load()
-        val ranges = declarationRanges(css) ?: return emptyMap()
-        val map = mutableMapOf<String, Decl>()
+        return declarationRanges(css)
+    }
+
+    private inline fun visitPaint(css: String, ranges: IntArray, visit: (String, Int, Int, Boolean) -> Unit) {
         var at = 0
         while (at < ranges.size) {
             val key = ranges[at]
             val name = if (key < 0) props[key.inv()] else css.substring(key, ranges[at + 1])
             val location = ranges[at + 2]
-            val important = location < 0
-            val value = css.substring(if (important) location.inv() else location, ranges[at + 3])
-            val v = Decl(value, base + (if (important) 500000000 else 0), important)
+            visit(name, if (location < 0) location.inv() else location, ranges[at + 3], location < 0)
             at += 4
+        }
+    }
+
+    // Unlike contrast resolution, author-paper inference requires a single
+    // declaration. A reset, another foreground or competing background may
+    // change its meaning. Do not guess if the native value limit was exceeded.
+    fun singlePaperPaint(css: String, background: Boolean): String? {
+        val property = if (background) "background-color" else "color"
+        if (css.length > 4096 || !css.contains(property, true) || '\\' in css || "/*" in css) return null
+        val ranges = paintRanges(css) ?: return null
+        var value: String? = null
+        visitPaint(css, ranges) { name, begin, end, important ->
+            if (name == property) {
+                if (value != null || background && important) return null
+                value = css.substring(begin, end)
+            } else if (name == "all" || background && (name == "color" || name.startsWith("background"))) return null
+        }
+        return value
+    }
+
+    private fun parse(css: String, base: Int): Map<String, Decl> {
+        val ranges = paintRanges(css) ?: return emptyMap()
+        val map = mutableMapOf<String, Decl>()
+        visitPaint(css, ranges) { name, begin, end, important ->
+            val v = Decl(css.substring(begin, end), base + (if (important) 500000000 else 0), important)
             if (name == "background" || name == "all") {
                 if (name == "all") put(map, "background-blend-mode", v)
                 val paint = v.copy(shorthand = if (name == "all") ReaderBackgroundShorthand.Unproven

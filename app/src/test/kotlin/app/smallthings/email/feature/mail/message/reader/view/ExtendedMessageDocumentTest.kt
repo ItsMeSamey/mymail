@@ -81,12 +81,20 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
         assertThat(marked("background-color:#fff", "Short note", ".brand {color: #492275}")).isTrue()
         assertThat(marked("background-color:white", text)).isFalse()
         assertThat(marked("background-color:#eee")).isFalse()
+        assertThat(marked("--label:'x;background-color:white;y'")).isFalse()
+        assertThat(marked("background-color:white; background-attachment:fixed")).isFalse()
+        assertThat(marked("background-color:white !important")).isFalse()
         assertThat(marked("background-color:white; background-image:url(cid:logo)")).isFalse()
         assertThat(marked("background-color:white", attributes = "data-email-reader-ink=black")).isFalse()
         assertThat(marked("background-color:white", css = "aside {background: #162031}")).isFalse()
         assertThat(marked("background-color:white", css = "table {background: #182035 !important}")).isFalse()
         assertThat(marked("background-color:white", css = "aside {background: #162031; color: currentColor}")).isFalse()
         assertThat(marked("background-color:white", css = ".night {background: #162031; color: #fff}")).isTrue()
+        // A word inside sender content is not an independent foreground for this surface.
+        assertThat(marked("background-color:white", css = ".night {background: #162031; --label:'x;color:red;y'}")).isFalse()
+        assertThat(marked("background-color:white", css = ".night {background: #162031; --label:'x;color:red;y'; COLOR: #fff ! important}")).isTrue()
+        assertThat(marked("background-color:white", css = ".night {background: #162031; color:red; color:inherit}")).isFalse()
+        assertThat(marked("background-color:white", css = ".night {background: #162031; color:white; all:initial}")).isFalse()
     }
 
     @Test

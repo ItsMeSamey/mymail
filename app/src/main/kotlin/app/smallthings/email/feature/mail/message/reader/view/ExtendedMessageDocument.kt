@@ -253,25 +253,18 @@ private class ExtendedPaperCoverage {
             table.hasAttr("data-email-reader-white-paper") || table.hasAttr("data-email-reader-neutral")
         ) return false
         val style = table.attr("style")
-        if (style.length > 2048 || !style.contains("background-color", ignoreCase = true)) return false
-        var paper = false
-        for (declaration in style.split(';')) {
-            val property = declaration.substringBefore(':').trim().lowercase()
-            if (property == "background-color") {
-                if (paper || declaration.substringAfter(':').trim().lowercase() !in WHITE) return false
-                paper = true
-            } else if (property.startsWith("background") || property == "all" || property == "color") {
-                return false
-            }
+        if (style.length > 2048 || AuthoredTextContrast.singlePaperPaint(style, background = true)?.lowercase() !in WHITE) return false
+        // The paint API omits unknown properties. Keep the existing conservative
+        // rejection of background extensions; only Rust can establish the color.
+        return style.splitToSequence(';').none { token ->
+            val name = token.substringBefore(':').trim()
+            name.startsWith("background", true) && !name.equals("background-color", true)
         }
-        return paper
     }
 
     // Inherited, system, variable and contextual colors still depend on the document default.
     private fun hasIndependentInk(declarations: String): Boolean {
-        val colors = declarations.split(';').filter { it.substringBefore(':').trim().equals("color", true) }
-        val value = colors.singleOrNull()?.substringAfter(':')?.trim()?.lowercase()?.removeSuffix("!important")?.trimEnd()
-            ?: return false
+        val value = AuthoredTextContrast.singlePaperPaint(declarations, background = false)?.lowercase() ?: return false
         return hexInk.matches(value) || rgbInk.matches(value) || value in NAMED_INK
     }
 
