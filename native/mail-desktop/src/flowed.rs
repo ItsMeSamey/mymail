@@ -147,10 +147,18 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
                 "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
                 "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" =>
                     crate::body_decode::declared_encoding(other),
-                _ => crate::body_decode::extra_header_encoding(other),
+                _ => crate::body_decode::read_only_word_encoding(other),
             }.ok_or(())?;
             let text = enc.decode_without_bom_handling_and_without_replacement(bytes).ok_or(())?;
-            out.extend(text.encode_utf16());
+            if enc == encoding_rs::KOI8_U {
+                // In MIME Mail/ICU these two bytes are box drawing characters;
+                // the Web table uses Belarusian letters. Each byte is one BMP unit.
+                out.extend(bytes.iter().zip(text.encode_utf16()).map(|(&b, unit)| match b {
+                    0xae => 0x255d, 0xbe => 0x256c, _ => unit,
+                }));
+            } else {
+                out.extend(text.encode_utf16());
+            }
         }
     }
     Ok(())

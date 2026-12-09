@@ -171,7 +171,7 @@ fn intact_subject_transfers(mut tail: &str, usage: SubjectUse) -> Option<()> {
         if (encoded.label.eq_ignore_ascii_case("us-ascii") || encoded.label.eq_ignore_ascii_case("ascii")
             || encoded.label == "0") && !encoded.bytes.is_ascii() { return None; }
         // A display-only codec must not make a previously refused draft actionable.
-        if matches!(usage, SubjectUse::Draft) && crate::body_decode::extra_header_encoding(encoded.label).is_some() {
+        if matches!(usage, SubjectUse::Draft) && crate::body_decode::read_only_word_encoding(encoded.label).is_some() {
             return None;
         }
         // In the display recovery path an unknown charset is a boundary even

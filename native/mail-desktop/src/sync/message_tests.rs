@@ -436,10 +436,11 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 }
 
 #[test]
-fn central_european_and_latin9_words_survive_inbox_reader_and_header_disclosure() {
+fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
     for (label, a, b, first_text, expected) in [
         ("iso-8859-2", "WmG/87Pm", "IGfqtmyx", "Zażółć", "Zażółć gęślą"),
         ("iso-8859-15", "vHV2cmUg", "4CAxMCCk", "Œuvre ", "Œuvre à 10 €"),
+        ("koi8-u", "7MnT1CCm2iDryaTXwQ==", "OiC9rSC0pCC2piC3pw==", "Лист із Києва", "Лист із Києва: Ґґ Єє Іі Її"),
     ] {
         let first = format!("=?{}?B?{a}?=", label.to_ascii_uppercase());
         let second = format!("=?{label}?b?{b}?=");
@@ -458,8 +459,14 @@ fn central_european_and_latin9_words_survive_inbox_reader_and_header_disclosure(
     let bad = "=?x-unknown?Q?bad?=";
     let wire = format!("Subject: =?iso-8859-15?Q?=A4?=  {bad}\r\n\r\nBody");
     assert_eq!(parse(wire.as_bytes()).subject, format!("€  {bad}"));
-    // Web aliases, differing KOI8-U tables and control characters are not admitted here.
-    for word in ["=?latin2?Q?=A1?=", "=?koi8-u?Q?=AE?=", "=?iso-8859-15?Q?=85?="] {
+    // Same two octets in Latin-2 are not box-drawing characters.
+    for (label, glyphs) in [("koi8-u", "╝╬"), ("iso-8859-2", "Žž")] {
+        let word = format!("=?{label}?Q?=AE=BE?=");
+        assert_eq!(super::reader_subject(word.clone()).as_deref(), Some(glyphs));
+        assert!(super::forward_subject(word).is_none());
+    }
+    // Do not opt arbitrary Web aliases or control characters into header display.
+    for word in ["=?latin2?Q?=A1?=", "=?iso-8859-15?Q?=85?="] {
         assert!(crate::reader_headers::display(format!("X: {word}").as_bytes(), true).is_none());
         assert!(super::reader_subject(word.into()).is_none());
     }
