@@ -151,9 +151,16 @@ impl Controls {
     /// Feed inputs may invoke the displayed Check mail command, never a Retry
     /// that happens to share its toolbar position.
     pub(super) unsafe fn check_mail_offered(&self) -> bool {
-        let refresh = self.refresh();
-        self.refresh_action.get() == RefreshAction::Sync && self.dialog.get().is_null()
-            && !self.busy.get() && gtk_widget_get_mapped(refresh) != 0 && gtk_widget_is_sensitive(refresh) != 0
+        self.refresh_action.get() == RefreshAction::Sync && self.refresh_input_open()
+    }
+
+    // GtkButton::activate delivers clicked later. A modal can already own input
+    // even though the underlying toolbar button still reports itself sensitive.
+    unsafe fn refresh_input_open(&self) -> bool {
+        let button = self.refresh();
+        self.dialog.get().is_null() && !self.busy.get()
+            && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(button) != 0
+            && mapped_modal(self.root).is_null()
     }
 
     fn focused_command(&self, focus: Widget) -> Option<Command> {
@@ -581,6 +588,8 @@ pub(super) unsafe fn start(s: &Window, source: Option<PathBuf>) {
         if !can_pick_maildir(s) { return; }
         Request::Choose(path)
     } else {
+        if !s.account.refresh_input_open()
+            || s.app.try_borrow_mut().is_err() { return; }
         match s.account.refresh_action.get() {
             // An emitted click can reach even a hidden, insensitive GtkButton.
             // A path appearing after setup was drawn is not a presented account.

@@ -230,6 +230,52 @@ fn first_maildir_chooser_yields_to_its_windows_modal_at_open_and_accept() {
 }
 
 #[test]
+#[ignore = "requires a private GTK display"]
+fn late_check_mail_leaves_the_presented_inbox_unchanged_under_its_modal() {
+    let f = Fixture::new();
+    if !reader_back::private_child(concat!(module_path!(), "::late_check_mail_leaves_the_presented_inbox_unchanged_under_its_modal"), &f) { return; }
+    f.populate();
+    let profile = f.path();
+    unsafe {
+        assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
+        let root = gtk_window_new(0);
+        let mut s = Box::new(Window::new(App::open(&profile), root, AsyncReader::new(&profile).unwrap()));
+        let data = ptr::from_mut(&mut *s).cast();
+        s.account.connect(data);
+        s.present(root);
+        let refresh = s.account.refresh();
+        assert!(s.account.check_mail_offered());
+        f.exec(c"UPDATE messages SET subject='Updated after the dialog' WHERE id=10");
+        let title = || s.app.borrow().messages[0].1.clone();
+        let generation = s.app.borrow().reader_generation;
+        let modal = gtk_window_new(0);
+        gtk_window_set_modal(modal, 1);
+        gtk_window_set_transient_for(modal, root);
+        unsafe extern "C" fn delivered(_: Widget, count: Widget) { let n = &*count.cast::<Cell<i32>>(); n.set(n.get()+1); }
+        let count = Cell::new(0i32);
+        connect(refresh, c"clicked", delivered as *const (), ptr::from_ref(&count).cast_mut().cast());
+        assert_ne!(gtk_widget_activate(refresh), 0);
+        assert_eq!(count.get(), 0);
+        gtk_widget_show_all(modal);
+        until(|| count.get() == 1);
+        assert!(!s.account.check_mail_offered());
+        assert_eq!(title(), "Fixture subject");
+        assert_eq!(s.app.borrow().reader_generation, generation);
+
+        gtk_widget_destroy(modal);
+        assert!(s.account.check_mail_offered());
+        gtk_button_clicked(refresh);
+        assert_eq!(title(), "Updated after the dialog");
+        assert_eq!(count.get(), 2);
+        s.account.close();
+        s.async_reader.close();
+        let pending = s.pending_layout.replace(0);
+        if pending != 0 { crate::linux::g_source_remove(pending); }
+        gtk_widget_destroy(root);
+    }
+}
+
+#[test]
 #[ignore = "requires a private GTK display using the non-portal file chooser"]
 fn welcome_opens_only_the_accepted_file_and_reads_it_in_the_same_window() {
     let startup = Fixture::new();
