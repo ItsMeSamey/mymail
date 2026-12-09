@@ -25,7 +25,6 @@ import app.smallthings.email.legacy.mail.MessageRetrievalListener;
 import app.smallthings.email.core.common.exception.MessagingException;
 import app.smallthings.email.legacy.mail.Multipart;
 import app.smallthings.email.legacy.mail.Part;
-import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody;
 import app.smallthings.email.legacy.mail.internet.MimeBodyPart;
 import app.smallthings.email.legacy.mail.internet.MimeHeader;
@@ -1262,12 +1261,7 @@ public class LocalFolder {
 
     private long decodeAndCountBytes(InputStream rawInputStream, String encoding, long fallbackValue) {
         try (InputStream decodingInputStream = localStore.getDecodingInputStream(rawInputStream, encoding)) {
-
-            try (CountingOutputStream countingOutputStream = new CountingOutputStream()) {
-                IOUtils.copy(decodingInputStream, countingOutputStream);
-                return countingOutputStream.getCount();
-            }
-
+            return IOUtils.consume(decodingInputStream);
         } catch (IOException e) {
             return fallbackValue;
         }

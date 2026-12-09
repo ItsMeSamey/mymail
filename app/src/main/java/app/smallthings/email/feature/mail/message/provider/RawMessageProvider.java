@@ -20,7 +20,8 @@ import app.smallthings.email.compat.legacy.di.DI;
 import app.smallthings.email.compat.legacy.message.controller.MessageReference;
 import app.smallthings.email.legacy.mail.FetchProfile;
 import app.smallthings.email.core.common.exception.MessagingException;
-import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
+import org.apache.commons.io.output.CountingOutputStream;
+import org.apache.commons.io.output.NullOutputStream;
 import app.smallthings.email.legacy.mailstore.LocalFolder;
 import app.smallthings.email.legacy.mailstore.LocalMessage;
 import app.smallthings.email.legacy.mailstore.LocalStore;
@@ -99,9 +100,9 @@ public class RawMessageProvider extends ContentProvider {
 
     private long computeMessageSize(LocalMessage message) {
         // TODO: Store message size in database when saving message so this can be a simple lookup instead.
-        try (CountingOutputStream countingOutputStream = new CountingOutputStream()) {
+        try (CountingOutputStream countingOutputStream = new CountingOutputStream(NullOutputStream.INSTANCE)) {
             message.writeTo(countingOutputStream);
-            return countingOutputStream.getCount();
+            return countingOutputStream.getByteCount();
         } catch (IOException | MessagingException e) {
             Log.w(TAG, e, "Unable to compute message size");
             return 0;

@@ -11,7 +11,8 @@ import java.util.Set;
 
 import androidx.annotation.Nullable;
 import app.smallthings.email.core.common.mail.Flag;
-import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
+import org.apache.commons.io.output.CountingOutputStream;
+import org.apache.commons.io.output.NullOutputStream;
 import app.smallthings.email.legacy.mail.filter.EOLConvertingOutputStream;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.legacy.logging.Log;
@@ -176,11 +177,11 @@ public abstract class Message implements Part, Body {
     public abstract void setEncoding(String encoding) throws MessagingException;
 
     public long calculateSize() {
-        try (CountingOutputStream out = new CountingOutputStream()) {
+        try (CountingOutputStream out = new CountingOutputStream(NullOutputStream.INSTANCE)) {
             EOLConvertingOutputStream eolOut = new EOLConvertingOutputStream(out);
             writeTo(eolOut);
             eolOut.flush();
-            return out.getCount();
+            return out.getByteCount();
         } catch (IOException | MessagingException e) {
             Log.e(TAG, e, "Failed to calculate a message size");
         }

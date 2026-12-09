@@ -9,7 +9,8 @@ import java.io.OutputStream;
 
 import app.smallthings.email.legacy.mail.Body;
 import app.smallthings.email.core.common.exception.MessagingException;
-import app.smallthings.email.legacy.mail.filter.CountingOutputStream;
+import org.apache.commons.io.output.CountingOutputStream;
+import org.apache.commons.io.output.NullOutputStream;
 import app.smallthings.email.legacy.mail.filter.SignSafeOutputStream;
 
 import org.apache.james.mime4j.Charsets;
@@ -112,9 +113,9 @@ public class TextBody implements Body, SizeAware {
     }
 
     private long getLengthWhenQuotedPrintableEncoded(byte[] bytes) throws IOException {
-        try (CountingOutputStream countingOutputStream = new CountingOutputStream()) {
+        try (CountingOutputStream countingOutputStream = new CountingOutputStream(NullOutputStream.INSTANCE)) {
             writeSignSafeQuotedPrintable(countingOutputStream, bytes);
-            return countingOutputStream.getCount();
+            return countingOutputStream.getByteCount();
         }
     }
 

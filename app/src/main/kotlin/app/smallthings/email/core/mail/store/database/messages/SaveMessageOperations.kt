@@ -11,7 +11,6 @@ import app.smallthings.email.legacy.mail.Message.RecipientType
 import app.smallthings.email.legacy.mail.MessageDownloadState
 import app.smallthings.email.legacy.mail.Multipart
 import app.smallthings.email.legacy.mail.Part
-import app.smallthings.email.legacy.mail.filter.CountingOutputStream
 import app.smallthings.email.legacy.mail.internet.BinaryTempFileBody
 import app.smallthings.email.legacy.mail.internet.MimeHeader
 import app.smallthings.email.legacy.mail.internet.MimeUtility
@@ -327,10 +326,7 @@ internal class SaveMessageOperations(
     private fun decodeAndCountBytes(rawInputStream: InputStream, encoding: String, fallbackValue: Long): Long {
         return try {
             getDecodingInputStream(rawInputStream, encoding).use { decodingInputStream ->
-                CountingOutputStream().use { countingOutputStream ->
-                    IOUtils.copy(decodingInputStream, countingOutputStream)
-                    countingOutputStream.count
-                }
+                IOUtils.consume(decodingInputStream)
             }
         } catch (e: IOException) {
             fallbackValue
