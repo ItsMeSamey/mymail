@@ -824,7 +824,7 @@ struct TransferLetter {
 const FLOWED_QP: &[u8] = b"Caf=C3=\r\n=A9=20\r\nau port.\r\n  indented\r\n> Old=20\r\n> line=20\r\n>> Deeper\r\nSigned=20\r\n--=20\r\nCapitaine";
 const FLOWED_DECODED: &str = "Café \r\nau port.\r\n  indented\r\n> Old \r\n> line \r\n>> Deeper\r\nSigned \r\n-- \r\nCapitaine";
 
-const TRANSFERS: [TransferLetter; 10] = [
+const TRANSFERS: [TransferLetter; 11] = [
     TransferLetter { subject: "Crew note", charset: "utf-8", encoding: "quoted-printable",
         wire_body: b"Fran=C3=A7ais =C3=A0=\r\n bord.\r\n--=20\r\n=C3=89quipage",
         decoded: "Français à bord.\r\n-- \r\nÉquipage", flowed: None },
@@ -855,6 +855,9 @@ const TRANSFERS: [TransferLetter; 10] = [
     TransferLetter { subject: "Deck letter", charset: "koi8-r", encoding: "base64",
         wire_body: b"8M/e1MEgzsEgws/S1NUNCrPW",
         decoded: "Почта на борту\r\nЁж", flowed: None },
+    TransferLetter { subject: "Seoul letter", charset: "euc-kr", encoding: "base64",
+        wire_body: b"vK2/77+hvK0gv8Igxu3B9g0KLS0gDQq/7MO8sbk=",
+        decoded: "서울에서 온 편지\r\n-- \r\n우체국", flowed: None },
 ];
 
 impl TransferLetter {
@@ -888,6 +891,7 @@ impl TransferLetter {
             "utf-8" => self.decoded.len(),
             "utf-16le" | "utf-16" => 2 * self.decoded.encode_utf16().count(), // no BOM in these samples
             "windows-1252" | "iso-8859-1" | "windows-1251" | "koi8-r" => self.decoded.chars().count(),
+            "euc-kr" => 29, // KS X 1001 octets in the Seoul fixture, not its UTF-8 length
             _ => unreachable!(),
         }
     }

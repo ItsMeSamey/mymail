@@ -178,7 +178,7 @@ fn forward_id(value: &str) -> Option<ReplyTarget> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, Legacy(LegacyCharset) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Latin1, Windows1252, EucKr, Legacy(LegacyCharset) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
@@ -187,6 +187,7 @@ impl PlainCharset {
                 Self::Utf16(label)
             } else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
+            else if label.eq_ignore_ascii_case("euc-kr") { Self::EucKr }
             // The original and Web Windows-1251 tables differ at 0x98 (replacement
             // versus C1). lossless_plain refuses that control instead of seeding a draft.
             else if label.eq_ignore_ascii_case("windows-1251") { Self::Legacy(LegacyCharset::Table(encoding_rs::WINDOWS_1251)) }
@@ -194,6 +195,19 @@ impl PlainCharset {
             // Only labels verified against Mail, not every alias in the Web tables.
             else { Self::Legacy(crate::body_decode::legacy_display_encoding(label)?) })
     }
+}
+
+// The Web EUC-KR decoder also accepts Windows-949 extensions. Those bytes
+// can display as Hangul here but replacement characters in Mail. Admit only
+// ASCII and assigned two-byte KS X 1001 characters to an authored draft.
+fn strict_euc_kr(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    let mut units = bytes.iter().copied();
+    while let Some(lead) = units.next() {
+        if !lead.is_ascii() && (!(0xa1..=0xfe).contains(&lead) || !(0xa1..=0xfe).contains(&units.next()?)) {
+            return None;
+        }
+    }
+    encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
 }
 
 fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) -> Option<Cow<'a, str>> {
@@ -213,6 +227,7 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
         PlainCharset::Windows1252 | PlainCharset::Latin1 =>
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
         PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
+        PlainCharset::EucKr => strict_euc_kr(bytes)?,
         PlainCharset::Legacy(codec) => codec.decode(bytes)?,
     };
     // Test decoded characters, not the octets of a wide character. Stock only normalizes CRLF.
@@ -536,6 +551,17 @@ mod tests {
         let original = b"Content-Type: text/plain; charset=utf-16\r\nContent-Transfer-Encoding: base64\r\n\r\n//5BAD7Y7d3lZQ==";
         assert!(ForwardSource::imap(original, "A🧭日".as_bytes()).is_some());
         assert!(ForwardSource::imap(original, "A�日".as_bytes()).is_none());
+    }
+
+    #[test]
+    fn korean_forward_does_not_admit_web_extensions_or_fall_back_to_a_partial_message() {
+        assert_eq!(strict_euc_kr(b"A\xbc\xad\xbf\xef.").as_deref(), Some("A서울."));
+        for bytes in [b"\x81A".as_slice(), b"\xb0A", b"\xa2\xe8", b"ok\xc7", b"\xfe\xff"] {
+            assert!(strict_euc_kr(bytes).is_none());
+        }
+        let raw = b"Content-Type: text/plain; charset=EUC-KR\r\nContent-Transfer-Encoding: base64\r\n\r\ngUE=";
+        assert!(ForwardSource::imap(raw, "갂".as_bytes()).is_none()); // 81 41 is CP949, not EUC-KR
+        assert!(ForwardSource::maildir_headers(raw, "갂".as_bytes()).is_none());
     }
 
     #[test]
