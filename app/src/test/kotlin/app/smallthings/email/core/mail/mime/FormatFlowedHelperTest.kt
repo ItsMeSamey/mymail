@@ -7,6 +7,27 @@ import org.junit.Test
 
 class FormatFlowedHelperTest {
     @Test
+    fun `the Android adapter agrees with the portable flowed reader`() {
+        fun lines(s: String) = s.replace("\\r\\n", "\r\n")
+        checkNotNull(javaClass.getResourceAsStream("/mime/flowed.tsv")).bufferedReader().useLines { cases ->
+            cases.forEach { row ->
+                val (name, delSp, wire, expected) = row.split('\t')
+                org.junit.Assert.assertEquals(name, lines(expected), FlowedMessageUtils.deflow(lines(wire), delSp.toBooleanStrict()))
+            }
+        }
+    }
+
+    @Test
+    fun `plain single line returns its original string`() {
+        val text = "Café 🍜 with an interior\rcharacter"
+        for (delSp in listOf(false, true)) {
+            org.junit.Assert.assertSame(text, FlowedMessageUtils.deflow(text, delSp))
+            org.junit.Assert.assertEquals(if (delSp) text else "$text ", FlowedMessageUtils.deflow("$text ", delSp))
+            org.junit.Assert.assertEquals(text, FlowedMessageUtils.deflow("$text\r", delSp))
+        }
+    }
+
+    @Test
     fun `plain text and format=flowed`() {
         val contentTypeHeader = "text/plain; format=flowed"
 
