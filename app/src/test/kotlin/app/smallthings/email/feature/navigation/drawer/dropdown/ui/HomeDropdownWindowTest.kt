@@ -85,8 +85,12 @@ class HomeDropdownWindowTest {
             whenever(model.state).thenReturn(states)
             val host = activity.findViewById<FrameLayout>(android.R.id.content)
             HomeFolderMenu(anchor, model).use { menu ->
-                val field = HomeFolderMenu::class.java.getDeclaredField("options").apply { isAccessible = true }
-                fun optionCount() = (field.get(menu) as Map<*, *>).size
+                // The projection and its ID index now share the per-opening owner.
+                val opening = HomeFolderMenu::class.java.getDeclaredField("opening").apply { isAccessible = true }
+                fun retired() {
+                    await { opening.get(menu) == null }
+                    assertThat(host.childCount).isEqualTo(1)
+                }
                 fun overlay() = host.getChildAt(1) as ViewGroup
                 fun open() {
                     menu.show()
@@ -94,17 +98,18 @@ class HomeDropdownWindowTest {
                         assertThat(menu.usesPortableMenu).isEqualTo(it.toBooleanStrict())
                     }
                     await { menu.isShowing && overlay().choiceFooterCommand().let { it.isFocusable && it.width > 0 } }
-                    assertThat(optionCount()).isEqualTo(2)
+                    val wheel = overlay().getChildAt(1) as ViewGroup
+                    assertThat((0 until wheel.childCount).count { wheel.getChildAt(it) is ViewGroup }).isEqualTo(2)
                 }
                 open()
                 activity.onBackPressedDispatcher.onBackPressed()
                 await { !menu.isShowing }
-                assertThat(optionCount()).isEqualTo(0)
+                retired()
 
                 anchor.visibility = View.GONE
                 menu.show()
                 assertThat(menu.isShowing).isFalse()
-                assertThat(optionCount()).isEqualTo(0)
+                retired()
                 anchor.visibility = View.VISIBLE
 
                 open()
@@ -113,7 +118,7 @@ class HomeDropdownWindowTest {
                 activity.onBackPressedDispatcher.onBackPressed()
                 await { !menu.isShowing }
                 verify(model).event(DrawerContract.Event.OnFolderClick(archive))
-                assertThat(optionCount()).isEqualTo(0)
+                retired()
 
                 states.value = state.copy(selectedFolderId = archive.folderId)
                 open()
@@ -124,9 +129,11 @@ class HomeDropdownWindowTest {
                 assertThat(rows.first().getChildAt(rows.first().childCount - 1).visibility).isEqualTo(View.VISIBLE)
                 assertThat(rows.first().createAccessibilityNodeInfo().isSelected).isTrue()
                 recordHomeDropdownFrame(activity.window.decorView, "home-folder-reopened-360dp")
-                assertThat(overlay().choiceFooterCommand().performClick()).isTrue()
+                val footer = overlay().choiceFooterCommand()
+                assertThat(footer.performClick()).isTrue()
+                footer.performClick() // Same retired control; no second action before deferred owner cleanup.
                 verify(model).event(DrawerContract.Event.OnManageFoldersClick(account.id, UnifiedAccountId))
-                assertThat(optionCount()).isEqualTo(0)
+                retired()
             }
         } finally {
             controller.close()
@@ -230,7 +237,9 @@ class HomeDropdownWindowTest {
                 assertThat((circle.getChildAt(0) as TextView).text.toString()).isEqualTo("P")
                 assertThat(mark.visibility).isEqualTo(View.GONE)
                 assertThat(ViewCompat.getStateDescription(selected)).isEqualTo("9 unread, 2 starred")
+                val pendingFooter = footer()
                 activity.onBackPressedDispatcher.onBackPressed()
+                pendingFooter.performClick() // The option already committed; its close animation is still pending.
                 assertThat(events.toList()).isEqualTo(listOf(DrawerContract.Event.OnAccountClick(second)))
                 await("Back must retire the overlay") { !menu.isShowing }
 
@@ -246,7 +255,9 @@ class HomeDropdownWindowTest {
 
                 open()
                 browse()
-                assertThat(footer().performClick()).isTrue()
+                val add = footer()
+                assertThat(add.performClick()).isTrue()
+                add.performClick()
                 assertThat(menu.isShowing).isFalse()
                 assertThat(events.toList()).isEqualTo(List(2) { DrawerContract.Event.OnAccountClick(second) } + DrawerContract.Event.OnAddAccountClick)
 

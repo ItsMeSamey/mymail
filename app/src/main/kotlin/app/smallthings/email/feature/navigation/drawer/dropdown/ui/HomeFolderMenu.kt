@@ -52,9 +52,7 @@ internal class HomeFolderMenu(
         val native: PortableFolderOpening?,
         var state: DrawerContract.State,
         var choices: Map<String, DisplayFolder>,
-    ) {
-        var consumed = false
-    }
+    )
     private var opening: Opening? = null
     private val main = Handler(Looper.getMainLooper())
     internal val usesPortableMenu get() = opening?.native != null
@@ -121,7 +119,7 @@ internal class HomeFolderMenu(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
             { context.homeOptionIcon(R.drawable.ic_folder) },
         ) {
-            if (consume(current) && current.native?.manage() != false) openManageFolders(source, current.native != null)
+            if (admits(current) && current.native?.manage() != false) openManageFolders(source, current.native != null)
         } else null
 
         try {
@@ -139,7 +137,7 @@ internal class HomeFolderMenu(
                     }
                 },
             ) { id ->
-                if (consume(current)) {
+                if (admits(current)) {
                     val selected = viewModel.state.value.folderChoices()?.get(id)
                     if (selected != null && current.native?.select(selected) != false) {
                         viewModel.event(DrawerContract.Event.OnFolderClick(selected))
@@ -152,9 +150,8 @@ internal class HomeFolderMenu(
         }
     }
 
-    private fun consume(current: Opening): Boolean {
-        if (opening !== current || current.consumed || !chooser.admitsInput()) return false
-        current.consumed = true
+    private fun admits(current: Opening): Boolean {
+        if (opening !== current || !chooser.admitsInput()) return false
         val old = current.state
         val live = viewModel.state.value
         if (!old.hasSameFolderMenuTargets(live) || old.selectedFolderId != live.selectedFolderId) return false

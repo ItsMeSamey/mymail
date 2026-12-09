@@ -28,8 +28,6 @@ internal class HomeAccountMenu(
     private val send: (DrawerContract.Event) -> Unit,
 ) {
     private class Opening(val native: PortableAccountOpening?, var state: DrawerContract.State) {
-        var consumed = false
-
         fun change(next: DrawerContract.State): Int {
             if (state.accounts === next.accounts && state.selectedAccountId == next.selectedAccountId) {
                 return NativeAccountMenu.UNCHANGED
@@ -83,9 +81,8 @@ internal class HomeAccountMenu(
         }
     }
 
-    private fun consume(current: Opening, state: DrawerContract.State): Boolean {
-        if (opening !== current || current.consumed || !chooser.admitsInput()) return false
-        current.consumed = true
+    private fun admits(current: Opening, state: DrawerContract.State): Boolean {
+        if (opening !== current || !chooser.admitsInput()) return false
         return when (current.change(state)) {
             NativeAccountMenu.UNCHANGED, NativeAccountMenu.REFRESH -> true
             else -> false
@@ -94,14 +91,14 @@ internal class HomeAccountMenu(
 
     private fun selectAccount(current: Opening, id: AccountId) {
         val state = currentState()
-        if (!consume(current, state)) return
+        if (!admits(current, state)) return
         val chosen = state.accounts.singleOrNull { it.id == id }
         val admitted = current.native?.select(id, chosen != null) ?: (chosen != null)
         if (admitted && chosen != null) send(DrawerContract.Event.OnAccountClick(chosen))
     }
 
     private fun addAccount(current: Opening) {
-        if (consume(current, currentState()) && current.native?.add() != false) send(DrawerContract.Event.OnAddAccountClick)
+        if (admits(current, currentState()) && current.native?.add() != false) send(DrawerContract.Event.OnAddAccountClick)
     }
 
     fun bind(state: DrawerContract.State) {
