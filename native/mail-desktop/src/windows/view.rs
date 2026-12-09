@@ -1403,6 +1403,11 @@ impl View {
         }
         self.layout();
     }
+    // GetFocus alone can retain a child HWND across a disabled owner or picker.
+    pub(super) unsafe fn shortcut_input_offered(&self, focus: Hwnd) -> bool {
+        GetActiveWindow() == self.root && offered(self.root) && offered(focus)
+    }
+
     pub(super) unsafe fn reader_key_owner(&self, focus: Hwnd, arrow: bool) -> bool {
         let body = self.reader.hwnd();
         // Horizontal arrows in an EDIT/RichEdit belong to its native text caret.
@@ -1414,9 +1419,7 @@ impl View {
         start == end
     }
     pub(super) unsafe fn compose_shortcut_target(&self, focus: Hwnd) -> Option<Hwnd> {
-        ((focus == self.feed || self.reader_key_owner(focus, false))
-            && GetWindowLongPtrW(focus, -16) as u32 & (WS_VISIBLE | WS_DISABLED) == WS_VISIBLE
-            && GetWindowLongPtrW(self.root, -16) as u32 & WS_DISABLED == 0).then_some(self.root)
+        (focus == self.feed || self.reader_key_owner(focus, false)).then_some(self.root)
     }
 
     pub(super) unsafe fn reader_action_target(&self, id: u16) -> Option<(Hwnd, u16, Hwnd)> {
@@ -1652,8 +1655,9 @@ impl View {
     }
 
     pub(super) unsafe fn feed_key_target(&self, focus: Hwnd, key: super::FeedKey) -> Option<(Hwnd,isize,usize)> {
-        if focus != self.feed || !offered(focus) || self.source_menus == SourceMenus::Withdrawn
-            || GetActiveWindow() != self.root || GetWindowLongPtrW(self.root,-16) as u32 & WS_DISABLED != 0 { return None; }
+        if focus != self.feed || !self.shortcut_input_offered(focus) || self.source_menus == SourceMenus::Withdrawn {
+            return None;
+        }
         let (menu,id) = match key {
             super::FeedKey::CheckMail if self.can_refresh(self.actions.busy()) && Self::has_feed(&self.app) =>
                 (self.mail,REFRESH),

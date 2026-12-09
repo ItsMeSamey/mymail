@@ -302,10 +302,12 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
         },
         _ => return false,
     };
-    if modified_key() || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
+    if slot.picking_source.get() || msg.l_param & (1 << 29) != 0 || modified_key()
+        || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
     let target = {
         let Ok(mut borrowed) = slot.view.try_borrow_mut() else { return false };
         let Some(view) = borrowed.as_mut() else { return false };
+        if !view.shortcut_input_offered(msg.hwnd) { return false; }
         match shortcut {
             ReaderShortcut::Compose if msg.l_param & (1 << 30) == 0 =>
                 view.compose_shortcut_target(msg.hwnd).map(|root| (root, view::NEW_DRAFT, 0)),
@@ -320,8 +322,7 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
         }
     };
     let Some((root, command, control)) = target else { return false };
-    if command == view::FORWARD && (slot.picking_source.get() || msg.l_param & (1 << 29) != 0
-        || GetActiveWindow() != root || ime_open(msg.hwnd)) { return false; }
+    if command == view::FORWARD && ime_open(msg.hwnd) { return false; }
     // Opening a modal dialog can reenter the window procedure.
     let notify = usize::from(command == view::NEW_DRAFT) << 16; // fresh keyboard command, not a menu notification
     SendMessageW(root, WM_COMMAND, usize::from(command) | notify, control);

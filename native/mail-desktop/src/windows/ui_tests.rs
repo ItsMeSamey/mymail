@@ -4868,6 +4868,15 @@ fn wide_reader_shortcuts_keep_focus_and_follow_the_open_message() {
         assert_eq!(active(), first);
         assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 2);
         SendMessageW(body, 0x00b1, 0, 0);
+        window.slot.picking_source.set(true);
+        assert!(!send(body, 0x0102, b'n' as usize));
+        window.slot.picking_source.set(false);
+        EnableWindow(window.hwnd, 0);
+        assert!(!send(body, 0x0102, b'n' as usize));
+        assert_eq!(active(), first);
+        assert_eq!(SendMessageW(feed, LB_GETCURSEL, 0, 0), 2);
+        EnableWindow(window.hwnd, 1);
+        SetFocus(body);
         assert!(send(body, 0x0102, b'n' as usize));
         assert_eq!(active().id, 12);
         assert_eq!(GetFocus(), body);
