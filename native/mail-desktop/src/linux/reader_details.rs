@@ -4,14 +4,17 @@ mod recipients;
 mod sender_menu;
 use sender_menu::SenderMenu;
 use super::{captions::caption, gtk::*, inbox_row, margins, Window};
-use crate::{reader_envelope::inline_date, reader_load::ReadRequest, App};
+use crate::{reader_envelope::inline_date, catalog::StockLabel, reader_headers::HeaderDisclosure, reader_navigation::ReaderVisit, App};
 use smallthingz_native_ui::mail::{
     desktop_details::{details_text, Disclosure},
     linux::reader_details::DetailsPopover, pane_labels::PaneLabel,
 };
-use std::{cell::Cell, ffi::{c_char, c_void, CStr}, ptr};
+use std::{cell::{Cell, RefCell}, ffi::{c_char, c_void, CStr}, ptr, rc::Rc};
 
 unsafe extern "C" {
+    fn gtk_widget_get_ancestor(widget: Widget, ty: usize) -> Widget;
+    fn gtk_window_get_type() -> usize;
+    fn g_object_get(object: Widget, name: *const c_char, ...);
     #[cfg(test)]
     fn gtk_widget_get_visible(w: Widget) -> i32;
     fn gtk_label_get_layout(label: Widget) -> Widget;
@@ -31,7 +34,9 @@ pub(super) struct Controls {
     disclosure: DetailsPopover,
     reply: action::Slot<crate::reader_navigation::ReaderVisit>,
     forward: action::Slot<crate::reader_navigation::ReaderVisit>,
-    selection: Cell<Option<ReadRequest>>,
+    selection: RefCell<Option<ReaderVisit>>,
+    headers: Rc<RefCell<Option<ReaderVisit>>>,
+    heading_range: Cell<Option<(i32, i32)>>,
 }
 
 impl Controls {
@@ -69,7 +74,7 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, forward, selection: Cell::new(None) }
+        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, forward, selection: RefCell::default(), headers: Rc::default(), heading_range: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
@@ -78,9 +83,15 @@ impl Controls {
         self.forward.connect(state);
         connect(self.root, c"size-allocate", allocate as *const (), state);
         connect(self.disclosure.popover(), c"show", expand as *const (), state);
+        connect(self.disclosure.popover(), c"hide", hidden as *const (), state);
+    }
+
+    pub(super) fn header_action(&self, visit: &ReaderVisit) -> Option<(Widget, Rc<RefCell<Option<ReaderVisit>>>)> {
+        (self.selection.borrow().as_ref() == Some(visit)).then(|| (self.disclosure.button(), self.headers.clone()))
     }
 
     pub(super) unsafe fn dismiss(&self) {
+        self.heading_range.set(None); // Back or a different reader owns focus now.
         self.sender_menu.dismiss();
         self.disclosure.dismiss();
     }
@@ -101,7 +112,9 @@ impl Controls {
         self.bind_reply(app);
         self.bind_forward(app);
         let key = app.reader_header_key();
-        if self.selection.replace(key) == key { return; }
+        let visit = app.drawn_reader_visit();
+        if *self.selection.borrow() == visit { return; }
+        self.selection.replace(visit);
         self.dismiss();
         let row = key.and_then(|k| app.messages.iter().find(|r| r.0 == k.id));
         let (name, mailbox) = row.map(|r| r.2.reader_sender(label_text(PaneLabel::DetailsFrom))).unwrap_or_default();
@@ -169,13 +182,56 @@ fn label_text(key: PaneLabel) -> &'static str {
     caption(key).to_str().expect("SDK captions are UTF-8")
 }
 
-unsafe extern "C" fn expand(_: Widget, state: *mut c_void) {
+unsafe extern "C" fn hidden(popover: Widget, state: Widget) {
     let w = &*state.cast::<Window>();
     let ui = &w.details;
-    let Some(key) = ui.selection.get() else { ui.dismiss(); return };
+    if ui.headers.take().is_some() {
+        accessible_name(popover, caption(PaneLabel::DetailsTitle));
+    }
+    // GTK may emit hide before *and* after returning focus (reduced motion).
+    // Only undo its automatic select-all on a normal return to this subject;
+    // never grab focus or change another input's selection.
+    if ui.heading_range.get().is_none() { return; }
+    let root = gtk_widget_get_ancestor(popover, gtk_window_get_type());
+    if !root.is_null() && gtk_window_get_focus(root) == w.title && gtk_widget_get_mapped(w.title) != 0 {
+        let (anchor, cursor) = ui.heading_range.take().unwrap();
+        let (mut start, mut end) = (0, 0);
+        if gtk_label_get_selection_bounds(w.title, &mut start, &mut end) != 0 && start == 0
+            && CStr::from_ptr(gtk_label_get_text(w.title)).to_str().is_ok_and(|s| s.chars().count() == end as usize) {
+            gtk_label_select_region(w.title, anchor, cursor);
+        }
+    }
+}
+
+unsafe extern "C" fn expand(popover: Widget, state: *mut c_void) {
+    let w = &*state.cast::<Window>();
+    let ui = &w.details;
+    ui.heading_range.set(None);
+    let Some(visit) = ui.selection.borrow().clone() else { ui.dismiss(); return };
+    let headers = ui.headers.borrow().clone();
+    if let Some(offered) = headers {
+        if w.publishing.get() || offered != visit { ui.dismiss(); return; }
+        let result = w.app.try_borrow().ok().map(|app| app.stored_reader_headers(&offered));
+        let text = match result {
+            Some(HeaderDisclosure::Text(text)) => text,
+            Some(HeaderDisclosure::Unavailable) => StockLabel::HeaderLoadError.label(super::captions::catalogs()).to_owned(),
+            _ => { ui.dismiss(); return; }
+        };
+        let (mut anchor, mut cursor) = (0i32, 0i32);
+        g_object_get(w.title, c"selection-bound".as_ptr(), &mut anchor as *mut i32,
+            c"cursor-position".as_ptr(), &mut cursor as *mut i32, ptr::null::<c_char>());
+        ui.heading_range.set(Some((anchor, cursor)));
+        accessible_name(popover, &cstring(StockLabel::ShowHeaders.label(super::captions::catalogs())));
+        // AT notification may synchronously withdraw the reader or close this disclosure.
+        if ui.headers.borrow().as_ref() == Some(&offered) && ui.selection.borrow().as_ref() == Some(&offered) {
+            ui.disclosure.present(text);
+        }
+        return;
+    }
+    let key = visit.key;
     let result = {
         let Ok(app) = w.app.try_borrow() else { ui.dismiss(); return };
-        if app.reader_header_key() != Some(key) { ui.dismiss(); return; }
+        if app.drawn_reader_visit().as_ref() != Some(&visit) { drop(app); ui.dismiss(); return; }
         app.reader_details(key)
     };
     let date = result.as_ref().ok().and_then(|envelope| envelope.details_date(inbox_row::detail_date))

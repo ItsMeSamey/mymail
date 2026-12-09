@@ -10,7 +10,7 @@ use super::{
     surface::Surfaces,
 };
 use crate::{reader_envelope::{SenderCopy, SenderOffer}, reader_load::ReadRequest, App};
-use smallthingz_native_ui::{common_action::CommonAction, mail::{desktop_details::{details_text, Disclosure}, pane_labels::PaneLabel}};
+use smallthingz_native_ui::mail::{desktop_details::{details_text, Disclosure}, pane_labels::PaneLabel};
 use std::cell::RefCell;
 
 #[link(name = "user32")]
@@ -80,14 +80,16 @@ pub(super) fn close_if_showing(owner: Hwnd) {
 }
 
 pub(super) struct Details {
-    pub(super) key: ReadRequest,
+    pub(super) visit: crate::reader_navigation::ReaderVisit,
     title: &'static str,
+    close: &'static str,
     body: String,
 }
 
 impl Details {
     pub(super) fn for_selection(app: &App, key: ReadRequest, catalog: &Catalogs) -> Option<Self> {
-        if app.reader_header_key() != Some(key) {
+        let visit = app.drawn_reader_visit()?;
+        if visit.key != key {
             return None;
         }
         let envelope = app.reader_details(key).ok();
@@ -106,16 +108,25 @@ impl Details {
                 body.push_str(&date);
             }
         }
-        Some(Self { key, title, body })
+        Some(Self { visit, title, close: catalog.details_ok, body })
+    }
+
+    pub(super) fn headers(app: &App, visit: &crate::reader_navigation::ReaderVisit, catalog: &Catalogs) -> Option<Self> {
+        use crate::reader_headers::HeaderDisclosure;
+        let [title, unavailable] = catalog.headers;
+        let body = match app.stored_reader_headers(visit) {
+            HeaderDisclosure::Stale => return None,
+            HeaderDisclosure::Unavailable => unavailable.to_owned(),
+            HeaderDisclosure::Text(text) => text,
+        };
+        Some(Self { visit: visit.clone(), title, close: catalog.details_ok, body })
     }
 
     pub(super) fn show(self, owner: Hwnd, surfaces: &RefCell<Surfaces>) -> Result<(), String> {
-        let ids = locale::preferred_ids();
-        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
         dialog::show(
             owner,
             self.title,
-            CommonAction::Ok.label(&ids),
+            self.close,
             &self.body,
             surfaces,
         )

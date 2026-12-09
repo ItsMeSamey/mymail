@@ -1,7 +1,7 @@
-//! Whole-heading copy supplements GtkLabel's native selection, not its renderer or text role.
+//! Reader actions on the subject's native context menu. GtkLabel still owns text selection and range Copy.
 use super::{captions, gtk::*, AccountRef, Window};
 use crate::{catalog::StockLabel, reader_navigation::ReaderVisit, App};
-use std::{ffi::{c_char, c_ulong, CStr}, ptr, rc::Rc};
+use std::{cell::RefCell, ffi::{c_char, c_ulong, CStr}, ptr, rc::Rc};
 
 unsafe extern "C" {
     fn gtk_menu_get_type() -> usize;
@@ -89,15 +89,53 @@ unsafe extern "C" fn activate(item: Widget, label: Widget) {
     if let Some(value) = menu_text(item, label, captions::no_subject()) { copy_text(label, &value); }
 }
 
+// A native menu item may outlive the popup which offered it. Tie the command
+// both to that menu's lifetime and to the actual reader file and visit.
+struct Headers {
+    app: AccountRef, visit: ReaderVisit, menu: Widget, mode: Rc<RefCell<Option<ReaderVisit>>>,
+}
+const HEADERS: &CStr = c"mail-reader-view-headers";
+unsafe extern "C" fn free_headers(data: Widget) { drop(Box::from_raw(data.cast::<Headers>())); }
+unsafe extern "C" fn retire_headers(_: Widget, item: Widget) {
+    g_object_set_data_full(item, HEADERS.as_ptr(), ptr::null_mut(), None);
+}
+unsafe extern "C" fn show_headers(item: Widget, button: Widget) {
+    let Some(offer) = g_object_get_data(item, HEADERS.as_ptr()).cast::<Headers>().as_ref() else { return };
+    if gtk_widget_get_parent(item) != offer.menu || gtk_widget_get_mapped(button) == 0
+        || gtk_widget_is_sensitive(button) == 0 || gtk_toggle_button_get_active(button) != 0 { return; }
+    let Some(app) = offer.app.upgrade() else { return };
+    if !app.try_borrow().is_ok_and(|a| a.drawn_reader_visit().as_ref() == Some(&offer.visit)) { return; }
+    let mode = offer.mode.clone();
+    let visit = offer.visit.clone();
+    mode.replace(Some(visit.clone()));
+    // GtkMenuShell deactivates before invoking the chosen item. Let the normal
+    // GtkMenuButton own opening, grabs, Escape and focus return.
+    gtk_toggle_button_set_active(button, 1);
+    if gtk_toggle_button_get_active(button) == 0 && mode.borrow().as_ref() == Some(&visit) { mode.take(); }
+}
+
 pub(super) unsafe extern "C" fn populate(label: Widget, menu: Widget, data: Widget) {
     let w = &*data.cast::<Window>();
-    if w.publishing.get() || label != w.title || !whole_heading(label)
-        || g_type_check_instance_is_a(menu, gtk_menu_get_type()) == 0 { return; }
+    if w.publishing.get() || label != w.title || gtk_widget_get_mapped(label) == 0
+        || gtk_widget_is_sensitive(label) == 0 || g_type_check_instance_is_a(menu, gtk_menu_get_type()) == 0 { return; }
     let Some((visit, presented)) = w.app.try_borrow().ok().and_then(|app| {
         let visit = app.drawn_reader_visit()?;
-        let presented = text(&app, &visit, label, captions::no_subject())?;
+        let presented = text(&app, &visit, label, captions::no_subject());
         Some((visit, presented))
     }) else { return };
+    let Some((button, mode)) = w.details.header_action(&visit) else { return };
+    let headers = g_object_ref_sink(gtk_menu_item_new_with_label(
+        cstring(StockLabel::ShowHeaders.label(captions::catalogs())).as_ptr()));
+    let offered = Headers { app: Rc::downgrade(&w.app), visit: visit.clone(), menu, mode };
+    g_object_set_data_full(headers, HEADERS.as_ptr(), Box::into_raw(Box::new(offered)).cast(), Some(free_headers));
+    g_signal_connect_object(headers, c"activate".as_ptr(), show_headers, button, 0);
+    g_signal_connect_object(menu, c"selection-done".as_ptr(), retire_headers, headers, 0);
+    g_signal_connect_object(menu, c"destroy".as_ptr(), retire_headers, headers, 0);
+    gtk_widget_show_all(headers);
+    if !g_object_get_data(headers, HEADERS.as_ptr()).is_null() { gtk_menu_shell_prepend(menu, headers); }
+    let still_open = !g_object_get_data(headers, HEADERS.as_ptr()).is_null();
+    g_object_unref(headers);
+    let Some(presented) = presented.filter(|_| still_open) else { return }; // Range Copy is native.
     let name = cstring(StockLabel::CopyAction.label(captions::catalogs()));
     let item = g_object_ref_sink(gtk_menu_item_new_with_label(name.as_ptr()));
     let offer = Box::new(Offer { app: Rc::downgrade(&w.app), visit, presented, menu });
@@ -249,3 +287,6 @@ fn whole_copy_uses_the_painted_visit_and_leaves_range_copy_to_gtk() {
         gtk_widget_destroy(root);
     }
 }
+
+#[cfg(test)]
+mod headers_tests;

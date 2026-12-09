@@ -1724,6 +1724,14 @@ impl View {
         let text=row.display_subject(self.labels.no_subject).into_owned();
         super::subject::caption_matches(h,&text).then_some(super::subject::Offer {visit,host:h,text})
     }
+    pub(super) fn matches_detail_visit(&self, visit:&crate::reader_navigation::ReaderVisit) -> bool {
+        self.app.drawn_reader_visit().as_ref() == Some(visit)
+    }
+    pub(super) unsafe fn subject_headers(&self, offer:&super::subject::Offer) -> Option<participants::Details> {
+        let now = self.subject_offer(offer.host)?;
+        if now.visit != offer.visit || now.text != offer.text { return None; }
+        participants::Details::headers(&self.app, &offer.visit, &self.labels)
+    }
     pub(super) unsafe fn subject_text(&self,offer:&super::subject::Offer)->Option<String> {
         if !self.subject_host(offer.host) || self.painted_header!=Some(Some(offer.visit.key)) { return None; }
         let text=self.app.reader_subject_for_copy(&offer.visit,self.labels.no_subject)?;
@@ -2165,7 +2173,7 @@ impl View {
             0x007b if self.subject_host(w as Hwnd) => {
                 let offer=self.subject_offer(w as Hwnd)?;
                 let point=participants::context_point(offer.host,l,self.rtl)?;
-                self.modal=Some(Modal::SubjectMenu(super::subject::Menu { offer,point,label:self.labels.copy_action,rtl:self.rtl }));
+                self.modal=Some(Modal::SubjectMenu(super::subject::Menu { offer,point,labels:[self.labels.copy_action,self.labels.headers[0]],rtl:self.rtl }));
             }
             0x007b if w as Hwnd == self.sender || (w as Hwnd == self.sender_address && self.show_address) => {
                 let key = self.sender_card_key()?;

@@ -39,7 +39,7 @@ struct Slot {
     surfaces: RefCell<surface::Surfaces>,
     rows: std::rc::Rc<RefCell<rows::Rows>>,
     rtl: Cell<bool>,
-    detail_key: Cell<Option<crate::reader_load::ReadRequest>>,
+    detail_visit: RefCell<Option<crate::reader_navigation::ReaderVisit>>,
     picking_source: Cell<bool>,
     link_popup: Cell<bool>,
 }
@@ -52,10 +52,27 @@ impl Slot {
             surfaces: RefCell::new(surface::Surfaces::new(&theme)),
             rows: Default::default(),
             rtl: Cell::new(prefs::rtl()),
-            detail_key: Cell::new(None),
+            detail_visit: RefCell::new(None),
             picking_source: Cell::new(false),
             link_popup: Cell::new(false),
         }
+    }
+
+    unsafe fn show_details(&self, root: Hwnd, details:participants::Details) -> Option<String> {
+        if self.detail_visit.borrow().is_some() || self.picking_source.get()
+            || GetWindowLongPtrW(root,GWLP_USERDATA) != self as *const Slot as isize
+            || GetWindowLongPtrW(root,-16) as u32 & 0x0800_0000 != 0 { return None; }
+        let focus = GetFocus();
+        self.detail_visit.replace(Some(details.visit.clone()));
+        let result = details.show(root, &self.surfaces).err();
+        let same_visit = self.detail_visit.take().is_some_and(|visit| self.view.try_borrow().ok()
+            .is_some_and(|v|v.as_ref().is_some_and(|v|v.matches_detail_visit(&visit))));
+        if same_visit && GetActiveWindow() == root && GetWindowLongPtrW(root,GWLP_USERDATA) == self as *const Slot as isize
+            && matches!(GetFocus(), h if h == 0 || h == root) && IsChild(root,focus) != 0
+            && GetWindowLongPtrW(focus,-16) as u32 & (WS_VISIBLE | 0x0800_0000) == WS_VISIBLE {
+            SetFocus(focus);
+        }
+        result
     }
 
     unsafe fn pick_source(&self, root: Hwnd, request: source::Pick, pick: impl FnOnce(Hwnd) -> Result<Option<std::path::PathBuf>, String>) -> Option<String> {
@@ -398,28 +415,27 @@ unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> 
         let result = slot.view.try_borrow_mut().ok().and_then(|mut borrowed| {
             let v = borrowed.as_mut()?;
             let reply = v.message(m, wp, lp, theme);
-            let stale = slot.detail_key.get().is_some_and(|key| v.header_key() != Some(key));
+            let stale = slot.detail_visit.borrow().as_ref().is_some_and(|visit| !v.matches_detail_visit(visit));
             Some((reply, v.take_error(), v.take_modal(), stale))
         });
         if let Some((reply, error, modal, stale)) = result {
-            if stale { slot.detail_key.set(None); participants::close_if_showing(w); }
+            if stale { slot.detail_visit.take(); participants::close_if_showing(w); }
             // DialogBoxParamW and the shell picker run nested message loops.
             // All view borrows must end first; native dialogs restore owner focus.
             let error = match modal {
                 Some(Modal::Pick(request)) => slot.pick_source(w, request, |root| source::pick(root, request)),
                 Some(Modal::Storage(profile)) => storage::show(w, &profile).err(),
-                Some(Modal::Participants(snapshot)) if slot.detail_key.get().is_none() => {
-                    slot.detail_key.set(Some(snapshot.key));
-                    let result = snapshot.show(w, &slot.surfaces).err();
-                    slot.detail_key.set(None);
-                    result
-                }
-                Some(Modal::Participants(_)) => None,
-                Some(Modal::SubjectMenu(menu)) => {
-                    if menu.chosen(w) {
-                        subject::publish(slot,w,&menu.offer,|h,s|participants::clipboard::publish(h,s)).err().map(|e|e.to_string())
-                    } else { None }
-                }
+                Some(Modal::Participants(snapshot)) => slot.show_details(w,snapshot),
+                Some(Modal::SubjectMenu(menu)) => match menu.chosen(w) {
+                    Some(subject::Choice::Copy) =>
+                        subject::publish(slot,w,&menu.offer,|h,s|participants::clipboard::publish(h,s)).err().map(|e|e.to_string()),
+                    Some(subject::Choice::Headers) if GetWindowLongPtrW(w,GWLP_USERDATA) == slot as *const Slot as isize
+                        && !slot.picking_source.get() && slot.detail_visit.borrow().is_none() => {
+                        let snapshot = slot.view.try_borrow().ok().and_then(|v| v.as_ref()?.subject_headers(&menu.offer));
+                        snapshot.and_then(|s| slot.show_details(w,s))
+                    }
+                    _ => None,
+                },
                 Some(Modal::SenderMenu(menu)) => {
                     let Some(action) = menu.chosen(w) else { return 0 };
                     if GetWindowLongPtrW(w, GWLP_USERDATA) != slot as *const Slot as isize {

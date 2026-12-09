@@ -9,6 +9,7 @@ mod reader;
 mod reader_load;
 mod reader_navigation;
 mod reader_link_copy;
+mod reader_headers;
 mod row_status_icon;
 mod reply;
 mod reply_attribution;

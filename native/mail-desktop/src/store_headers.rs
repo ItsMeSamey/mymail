@@ -10,6 +10,65 @@ const MAX_PEOPLE: usize = 128;
 const COLUMNS: [&str; 6] = ["sender_list", "", "reply_to_list", "to_list", "cc_list", "bcc_list"];
 
 impl Store {
+    /// On-demand only. The caller verifies its mounted reader visit and held
+    /// file. Never substitute the list envelope or the Maildir header subsets.
+    pub(crate) fn stored_reader_headers(&self, folder: i64, id: i64) -> Result<Option<String>> {
+        let result = {
+            // Keep the catalog, selected row and bytes in one SQLite snapshot.
+            let mut pin = self.prepare(c"SELECT 1 FROM main.sqlite_master LIMIT 1", &[])?;
+            let present = pin.next()?;
+            self.check_page_version()?;
+            if present && folder > 0 && id > 0 { self.selected_header_text(folder, id) } else { Ok(None) }
+        };
+        // A concurrent commit must not turn a stale read into a current action.
+        self.check_page_version()?;
+        result
+    }
+
+    fn selected_header_text(&self, folder: i64, id: i64) -> Result<Option<String>> {
+        let stored = !self.is_mirror();
+        let sql = if stored {
+            let (_shape, origin) = self.page_shape()?;
+            if origin != super::DateSource::Account || !self.has_physical_reader_headers()? { return Ok(None); }
+            let mut pointer = self.prepare(c"SELECT 1 FROM pragma_table_info('messages','main')
+                WHERE name='message_part_id' COLLATE NOCASE", &[])?;
+            if !pointer.next()? { return Ok(None); }
+            match self.thread_relation()?.1 {
+                super::ThreadRelation::Physical => {
+                    let mut member = self.prepare(c"SELECT 1 FROM main.threads WHERE message_id=?1 LIMIT 1", &[id])?;
+                    if !member.next()? { return Ok(None); }
+                }
+                super::ThreadRelation::Incompatible => return Ok(None),
+                super::ThreadRelation::Absent => {}
+            }
+            // Android's writeHeaderTo block can be empty or lack a terminating
+            // blank line. It describes the stored root, not necessarily all
+            // fields on the server. Reject an ambiguously shared root.
+            c"SELECT p.header FROM main.messages m JOIN main.folders f ON f.id=m.folder_id
+                JOIN main.message_parts p ON p.id=m.message_part_id AND p.root=p.id AND p.parent=-1
+                WHERE f.visible=1 AND m.folder_id=?1 AND m.id=?2 AND m.deleted=0 AND m.empty=0
+                AND typeof(m.message_part_id)='integer' AND typeof(p.header)='blob' AND length(p.header)<=65536
+                AND NOT EXISTS(SELECT 1 FROM main.messages other WHERE other.message_part_id=p.id LIMIT 1 OFFSET 1)"
+        } else {
+            if folder != 1 || !unsafe { crate::sync::owns_selected_body_cache(self.0)? } { return Ok(None); }
+            // The verified cache schema owns the active view and its local
+            // override table. Never read past the prefix budget into Rust;
+            // display(..., false) requires the actual header/body separator.
+            c"SELECT substr(i.raw,1,65536) FROM main.imap_messages i JOIN main.remote r ON r.active=i.epoch
+                LEFT JOIN main.imap_flag_overrides o ON o.id=i.id
+                WHERE r.id=?1 AND i.id=?2 AND typeof(r.active)='integer' AND typeof(i.epoch)='integer'
+                AND EXISTS(SELECT 1 FROM main.messages m WHERE m.folder_id=?1 AND m.id=?2 AND m.deleted=0 AND m.empty=0)
+                AND i.epoch BETWEEN 1 AND 4294967295 AND typeof(i.uid)='integer' AND i.uid BETWEEN 1 AND 4294967295
+                AND typeof(coalesce(o.flags,i.flags))='integer' AND coalesce(o.flags,i.flags) BETWEEN 0 AND 63
+                AND (coalesce(o.flags,i.flags) & 8)=0 AND typeof(i.complete)='integer' AND i.complete=1
+                AND typeof(i.raw)='blob' AND length(i.raw) BETWEEN 1 AND 1048576"
+        };
+        let mut row = self.prepare(sql, &[folder, id])?;
+        if !row.next()? { return Ok(None); }
+        let text = crate::reader_headers::display(row.bytes(0)?, stored);
+        Ok(if row.next()? { None } else { text })
+    }
+
     /// Called with the visible selected body root still pinning its SQLite snapshot.
     pub(super) fn selected_recipients(&self, folder: i64, id: i64) -> Option<crate::reader_envelope::CompactRecipients> {
         let mut out = Envelope::default();
@@ -195,6 +254,63 @@ fn read_group(data: &[u8], mirror: bool, group: &mut Vec<Participant>, remaining
 mod tests {
     use super::*;
     use crate::tests::Fixture;
+
+    #[test]
+    fn show_headers_uses_only_the_unambiguous_visible_physical_root() {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"ALTER TABLE messages ADD flags TEXT;
+            UPDATE messages SET flags='X_DOWNLOADED_PARTIAL' WHERE id=10;
+            UPDATE message_parts SET header=CAST('X-Local: yes' || char(13,10) AS BLOB) WHERE id=20;
+            INSERT INTO message_parts(id,root,parent,header) VALUES
+                (21,20,20,CAST('X-Child: secret' AS BLOB)), (22,22,-1,x''),
+                (23,23,-1,'X-Text: unsupported'), (24,24,-1,zeroblob(65537)),
+                (25,25,-1,CAST('X-Shared: no' AS BLOB)), (26,26,-1,x'');
+            INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id) VALUES
+                (12,1,'child',0,0,1,21),(13,1,'empty headers',0,0,1,22),
+                (14,1,'text',0,0,1,23),(15,1,'over limit',0,0,1,24),
+                (16,1,'shared',0,0,1,25),(17,2,'other owner',0,0,1,25),
+                (18,1,'empty placeholder',0,1,1,26),(19,1,'not in threads',0,0,1,27);
+            INSERT INTO message_parts(id,root,parent,header) VALUES(27,27,-1,x'');
+            CREATE TABLE threads(id INTEGER PRIMARY KEY,message_id INTEGER);
+            INSERT INTO threads(message_id) SELECT id FROM messages WHERE id<>19");
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        assert_eq!(store.stored_reader_headers(1,10).unwrap().as_deref(), Some("X-Local: yes"));
+        assert_eq!(store.stored_reader_headers(1,13).unwrap().as_deref(), Some(""));
+        for (folder,id) in [(2,10),(1,12),(1,14),(1,15),(1,16),(2,17),(1,18),(1,19)] {
+            assert_eq!(store.stored_reader_headers(folder,id).unwrap(), None);
+        }
+        f.exec(c"UPDATE folders SET visible=0 WHERE id=1");
+        assert!(store.stored_reader_headers(1,10).is_err());
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(2, crate::store::PageRequest::Newest).unwrap();
+        assert_eq!(store.stored_reader_headers(1,10).unwrap(), None);
+    }
+
+    #[test]
+    fn show_headers_requires_a_complete_active_imap_original_with_a_bounded_separator() {
+        let f = Fixture::new();
+        crate::sync::configure_imap(&f.path(), "fixture.invalid", 993, "reader", "INBOX").unwrap();
+        f.exec(c"UPDATE remote SET active=7,epoch=7,through_uid=6;
+            INSERT INTO imap_messages(id,epoch,uid,flags,subject,raw,complete,html) VALUES
+              (10,7,1,0,'complete',CAST('X-Root: yes'||char(13,10,13,10)||'X-Body: no' AS BLOB),1,0),
+              (11,6,1,0,'old',CAST('X-Old: no'||char(10,10) AS BLOB),1,0),
+              (12,7,2,0,'partial',CAST('X-Partial: no'||char(10,10) AS BLOB),0,0),
+              (13,7,3,0,'not terminated',CAST('X-Cut: no'||char(13,10) AS BLOB),1,0),
+              (14,7,4,0,'late separator',CAST('X-Long: '||printf('%065536d',0)||char(10,10) AS BLOB),1,0),
+              (15,7,5,0,'deleted',CAST('X-Deleted: no'||char(10,10) AS BLOB),1,0),
+              (16,7,6,0,'empty headers',CAST(char(13,10)||'X-Body: still no' AS BLOB),1,0);
+            INSERT INTO imap_flag_overrides VALUES(15,8);
+            INSERT INTO imap_dates SELECT id,NULL FROM imap_messages");
+        let store = Store::open(&f.path()).unwrap();
+        store.message_page(1, crate::store::PageRequest::Newest).unwrap();
+        assert_eq!(store.stored_reader_headers(1,10).unwrap().as_deref(), Some("X-Root: yes"));
+        assert_eq!(store.stored_reader_headers(1,16).unwrap().as_deref(), Some(""));
+        for (folder,id) in [(2,10),(1,11),(1,12),(1,13),(1,14),(1,15)] {
+            assert_eq!(store.stored_reader_headers(folder,id).unwrap(), None);
+        }
+    }
 
     #[test]
     fn offline_details_use_the_selected_android_root_before_list_projections() {

@@ -103,13 +103,65 @@ fn word_matches(value: &[u16], expected: &[u8]) -> bool {
         }
         1
     }
-    // The mime4j repair policy for malformed Q words is specific to Android.
+    decode_words(value, chars).is_some_and(|s| s.as_bytes().eq_ignore_ascii_case(expected))
+}
+
+type WordChars = extern "C" fn(*mut c_void, *const u16, usize, *const u8, usize, *mut c_void) -> i32;
+
+// Both callers use Android's incoming scanner and grouping through the original ABI.
+fn decode_words(value: &[u16], chars: WordChars) -> Option<String> {
+    // Mime4j alone owns Android's unusual quoted-printable recovery.
     extern "C" fn unusual_q(_: *mut c_void, _: *const u16, _: usize, _: *mut c_void) -> bool { false }
-    let mut result: Option<String> = None;
+    let mut result = None;
     unsafe {
         mail_mime_decode_words_v1(value.as_ptr(), value.len(), (&raw mut result).cast(), chars, unusual_q, finish_text);
     }
-    result.is_some_and(|s| s.as_bytes().eq_ignore_ascii_case(expected))
+    result
+}
+
+// Android lowercases the declared name before grouping, including its CP932 alias.
+// Keep other aliases distinct when deciding whether neighboring byte runs join.
+fn header_charset(name: &[u16]) -> Option<Vec<u16>> {
+    let name = String::from_utf16(name).ok()?.to_ascii_lowercase();
+    let name = if name == "cp932" { "shift_jis" } else { &name };
+    Some(name.encode_utf16().collect())
+}
+
+fn decode_bytes(label: &[u16], bytes: &[u8], out: &mut Vec<u16>) -> Result<(), ()> {
+    let label = String::from_utf16(label).map_err(|_| ())?;
+    match label.as_str() {
+        "ascii" => out.extend(bytes.iter().map(|&b| if b.is_ascii() { u16::from(b) } else { 0xfffd })),
+        "latin1" => out.extend(bytes.iter().copied().map(u16::from)),
+        // Avoid accepting WHATWG aliases such as ISO-8859-9 -> Windows-1254.
+        // These explicit compatibility codecs are used by the desktop MIME reader.
+        "utf-8" | "utf8" | "windows-1252" | "cp1252" | "windows-1251" | "koi8-r" |
+        "shift_jis" | "big5" | "gbk" | "euc-kr" | "iso-2022-jp" => {
+            let enc = crate::body_decode::declared_encoding(&label).ok_or(())?;
+            let text = enc.decode_without_bom_handling_and_without_replacement(bytes).ok_or(())?;
+            out.extend(text.encode_utf16());
+        }
+        _ => return Err(()),
+    }
+    Ok(())
+}
+
+pub(crate) fn decode_header_value(value: &str) -> Option<String> {
+    extern "C" fn chars(_: *mut c_void, name: *const u16, len: usize, data: *const u8,
+                        count: usize, out: *mut c_void) -> i32 {
+        let label = unsafe { slice::from_raw_parts(name, len) };
+        let units = if data.is_null() {
+            let Some(name) = header_charset(label) else { return -1 };
+            name
+        } else {
+            let mut units = Vec::new();
+            if decode_bytes(label, unsafe { slice::from_raw_parts(data, count) }, &mut units).is_err() { return -1; }
+            units
+        };
+        unsafe { mail_mime_append_chars(out, units.as_ptr(), units.len()); }
+        1
+    }
+    let units: Vec<_> = value.encode_utf16().collect();
+    decode_words(&units, chars)
 }
 
 fn flags(mut wire: &[u16]) -> Option<bool> {

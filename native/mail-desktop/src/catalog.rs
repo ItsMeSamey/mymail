@@ -27,6 +27,7 @@ pub(crate) enum StockLabel {
     QuoteStyle, QuotePrefix, QuoteHeader, QuoteSeparator, QuoteFrom, QuoteDate, QuoteTo, QuoteCc, QuoteSubject,
     ReaderTo, ReaderExtraPrefix, ReaderMe,
     Forward, ForwardTitle, SourceUnavailable, ReadReceipt, FolderUnreadCount, FolderStarredCount, CopyAction, CopyLinkAddress,
+    ShowHeaders, HeaderLoadError,
 }
 
 impl StockLabel {
@@ -232,6 +233,15 @@ fn preferred_id(locale: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::{append_preference, preferred_id};
+
+    #[test]
+    fn header_action_and_load_error_follow_separate_stock_fallbacks() {
+        use super::StockLabel::{HeaderLoadError, ShowHeaders};
+        let ids = &["hi", "fr"];
+        assert_eq!(ShowHeaders.label(ids), "हैडर दिखाएं");
+        assert_eq!(HeaderLoadError.label(ids), "Une erreur est survenue lors du chargement des données");
+        assert_eq!(ShowHeaders.label(&[]), "Show headers");
+    }
 
     #[test]
     fn link_copy_uses_its_own_localized_caption() {

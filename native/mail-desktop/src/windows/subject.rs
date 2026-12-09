@@ -11,19 +11,23 @@ pub(super) struct Offer {
 pub(super) struct Menu {
     pub offer: Offer,
     pub point: Point,
-    pub label: &'static str,
+    pub labels: [&'static str; 2],
     pub rtl: bool,
 }
+#[derive(Debug, PartialEq, Eq)]
+pub(super) enum Choice { Copy, Headers }
 impl Menu {
-    pub(super) unsafe fn chosen(&self, root: Hwnd) -> bool {
+    pub(super) unsafe fn chosen(&self, root: Hwnd) -> Option<Choice> {
         let menu = CreatePopupMenu();
-        if menu == 0 { return false; }
-        let name = super::locale::mnemonic(self.label, 'c');
+        if menu == 0 { return None; }
+        let [copy, headers] = self.labels;
         let flags = 0x102 | if self.rtl { 0x8008 } else { 0 }; // RETURNCMD | RIGHTBUTTON; keep native menu init
-        let copy = AppendMenuW(menu,0,1,wide(&name).as_ptr()) != 0
-            && TrackPopupMenuEx(menu,flags,self.point.x,self.point.y,root,ptr::null()) == 1;
+        let selected = if AppendMenuW(menu,0,1,wide(&super::locale::mnemonic(copy,'c')).as_ptr()) != 0 {
+            AppendMenuW(menu,0,2,wide(&super::locale::mnemonic(headers,'h')).as_ptr());
+            TrackPopupMenuEx(menu,flags,self.point.x,self.point.y,root,ptr::null())
+        } else { 0 };
         DestroyMenu(menu);
-        copy
+        match selected { 1 => Some(Choice::Copy), 2 => Some(Choice::Headers), _ => None }
     }
 }
 

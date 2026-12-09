@@ -55,11 +55,13 @@ enum DetailsKey {
     Tab,
     Escape,
     SentEscape,
+    ReadAndClose,
 }
 
 // Observe only a details dialog attached to our own synthetic window. The
 // callback must not assert or retain a borrow across nested SendMessage calls.
 thread_local! {
+    static READ_ONLY_SELECTION: Cell<bool> = const { Cell::new(false) };
     static OBSERVE_DETAILS: Cell<Hwnd> = const { Cell::new(0) };
     static DETAILS_KEY: Cell<DetailsKey> = const { Cell::new(DetailsKey::Off) };
     static OBSERVE_REPLY: Cell<Hwnd> = const { Cell::new(0) };
@@ -157,6 +159,15 @@ unsafe extern "system" fn fixture_proc(h: Hwnd, m: u32, w: usize, l: isize) -> i
         }
         OBSERVE_DETAILS.set(0);
         OBSERVED.replace(control_text(l).zip(control_text(GetDlgItem(l, 10))));
+        if step == DetailsKey::ReadAndClose {
+            let edit = GetDlgItem(l,10);
+            SendMessageW(edit,0xb1,0,7); // EM_SETSEL: the original native EDIT, not a copied surrogate
+            READ_ONLY_SELECTION.set(GetFocus()==edit && GetWindowLongPtrW(edit,-16) as u32 & ES_READONLY != 0
+                && SendMessageW(edit,0xb0,0,0) == 7 << 16);
+            DETAILS_KEY.set(DetailsKey::Off);
+            SendMessageW(l,WM_CLOSE,0,0);
+            return 0;
+        }
         // Simulate a source selection change in the owning window. The product
         // must close the now-stale window, not the test.
         let folders = GetDlgItem(h, FOLDERS);
@@ -4381,8 +4392,52 @@ fn participant_details_reads_the_selected_envelope_and_closes_on_reselection() {
         queued_reply_stays_with_the_button_that_advertised_it();
         forward_button_and_shortcut_open_only_the_current_plain_source();
         explicit_mailto_opens_only_the_current_reader_draft();
+        stored_headers_share_the_details_dialog_but_not_its_envelope();
     }
     println!("{PROOF}");
+}
+
+unsafe fn stored_headers_share_the_details_dialog_but_not_its_envelope() {
+    let f=Fixture::new(); f.populate();
+    f.exec(c"UPDATE message_parts SET header=CAST('X-Trace: one'||char(13,10)||'X-Trace: two'||char(13,10)||'X-Port: Pier 8'||char(13,10) AS BLOB) WHERE id=20;
+        INSERT INTO message_parts(id,root,parent,mime_type,encoding,charset,data_location,data,seq)
+            VALUES(21,21,-1,'text/plain','8bit','utf-8',1,CAST('Second body.' AS BLOB),0);
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
+            VALUES(12,1,'Fixture subject',0,0,1699999999,21)");
+    let w=Window::new(App::open(&f.path())); w.show_offscreen();
+    let root=w.hwnd;
+    let width=(2200 * GetDpiForWindow(root).max(96) / 96) as i32;
+    SetWindowPos(root,0,-30_000,-30_000,width,640,SWP_NOZORDER|SWP_NOACTIVATE);
+    let feed=w.item(FEED);
+    let host=w.item(SENDER); // missing From: the subject occupies this existing heading button
+    let open=|i,text| {
+        SetFocus(feed); SendMessageW(feed,LB_SETCURSEL,i,0); SendMessageW(feed,WM_KEYDOWN,13,1);
+        w.consume_open(); w.await_body(text); SetFocus(host);
+    };
+    let show=|close| {
+        DETAILS_KEY.set(close); OBSERVE_DETAILS.set(root);
+        OBSERVE_SENDER_MENU.set(Some((root,Some(1))));
+        SendMessageW(root,0x7b,host as usize,-1); // real subject context menu
+        assert_eq!(GetPropW(root,wide("SmallThingz.Mail.MessageDetails.Dialog").as_ptr()),0);
+        OBSERVED.take().expect("View headers did not reach the native selectable EDIT")
+    };
+    open(0,"Fixture body.");
+    let labels=super::locale::Catalogs::resolve(&["fr"]);
+    let [title,error]=labels.headers;
+    w.slot.view.borrow_mut().as_mut().unwrap().refresh_labels(labels);
+    SetFocus(host);
+    let old=w.slot.view.borrow().as_ref().unwrap().subject_offer(host).unwrap();
+    let (caption,body)=show(DetailsKey::ReadAndClose);
+    assert_eq!(caption,title);
+    assert!(READ_ONLY_SELECTION.replace(false));
+    assert_eq!(body.replace("\r\n","\n"),"X-Trace: one\n\nX-Trace: two\n\nX-Port: Pier 8");
+    assert_eq!(GetFocus(),host);
+    open(1,"Second body."); // same HWND/title, different source root with no stored header
+    assert!(w.slot.view.borrow().as_ref().unwrap().subject_headers(&old).is_none());
+    let (caption,body)=show(DetailsKey::Off); // fixture switches to Archive while the modal is live
+    assert_eq!((caption.as_str(),body.as_str()),(title,error));
+    assert!(w.slot.view.borrow().as_ref().unwrap().header_key().is_none());
+    assert!(w.slot.detail_visit.borrow().is_none());
 }
 
 // Use only the existing isolated editor fixture; opening an authored link isn't a save or send.
@@ -5217,10 +5272,11 @@ fn copy_displayed_reader_heading_uses_the_offered_visit_and_not_the_body_or_send
         ImmAssociateContext(title,old_ime);
         let offered=menu(title,-1); // Shift+F10/Apps-key anchor
         OBSERVE_SENDER_MENU.set(Some((root,None)));
-        assert!(!offered.chosen(root)); // Escape: no clipboard side effect
+        assert_eq!(offered.chosen(root),None); // Escape: no clipboard side effect
         OBSERVE_SENDER_MENU.set(Some((root,Some(0))));
-        assert!(offered.chosen(root));
-        assert_eq!(SENDER_ITEMS.take(),vec![super::locale::mnemonic(crate::catalog::StockLabel::CopyAction.label(&["fr"]),'c')]);
+        assert_eq!(offered.chosen(root),Some(super::subject::Choice::Copy));
+        assert_eq!(SENDER_ITEMS.take(),[super::locale::mnemonic(crate::catalog::StockLabel::CopyAction.label(&["fr"]),'c'),
+            super::locale::mnemonic(crate::catalog::StockLabel::ShowHeaders.label(&["fr"]),'h')]);
         super::subject::publish(slot,root,&offered.offer,sink).unwrap();
         assert_eq!(GetFocus(),title);
         SetFocus(body);
