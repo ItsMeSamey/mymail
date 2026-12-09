@@ -257,20 +257,31 @@ fn decoration(value: &str, shorthand: bool) -> Option<InlineStyle> {
 fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut InlineStyle) {
     let mut important = false;
     let mut space_important = false;
+    // These are independent properties. A visible display type must not cancel
+    // visibility:hidden, and neither may expose an inert or hidden ancestor.
+    let (mut display, mut visibility) = ((false, false), (false, false));
     let (mut weight_important, mut style_important, mut family_important) = (false, false, false);
     for (name, full) in declarations(css).filter_map(|s| s.split_once(':')) {
         let name = name.trim();
         let (value, priority) = full.split_once('!').map_or((full.trim(), None),
             |(v, p)| (v.trim(), Some(p.trim())));
-        if (name.eq_ignore_ascii_case("display") && value.eq_ignore_ascii_case("none"))
-            || (name.eq_ignore_ascii_case("visibility")
-                && (value.eq_ignore_ascii_case("hidden") || value.eq_ignore_ascii_case("collapse")))
-        {
-            fmt.hidden = true;
-            continue;
-        }
         let p = priority.is_some_and(|p| p.eq_ignore_ascii_case("important"));
         if priority.is_some() && !p { continue; }
+        if name.eq_ignore_ascii_case("display") || name.eq_ignore_ascii_case("visibility") {
+            let (slot, hidden, shown): (_, &[&str], &[&str]) = if name.eq_ignore_ascii_case("display") {
+                (&mut display, &["none"], &["inline", "block", "inline-block", "contents", "list-item",
+                    "flow-root", "flex", "inline-flex", "grid", "inline-grid", "table", "inline-table",
+                    "table-row", "table-cell", "table-caption", "table-row-group", "table-header-group",
+                    "table-footer-group", "table-column", "table-column-group", "initial", "inherit", "unset"])
+            } else {
+                (&mut visibility, &["hidden", "collapse"], &["visible", "initial", "inherit", "unset"])
+            };
+            if !slot.1 || p {
+                let hide = hidden.iter().any(|v| value.eq_ignore_ascii_case(v));
+                if hide || shown.iter().any(|v| value.eq_ignore_ascii_case(v)) { *slot = (hide, p); }
+            }
+            continue;
+        }
         let longhand = name.eq_ignore_ascii_case("text-decoration-line");
         if longhand || name.eq_ignore_ascii_case("text-decoration") {
             if !important || p {
@@ -318,6 +329,7 @@ fn inline_format(css: &str, parent: Format, fmt: &mut Format, local: &mut Inline
             space_important = p;
         }
     }
+    fmt.hidden |= display.0 || visibility.0;
 }
 
 fn attr<'a>(tag: &'a Tag, name: &str) -> Option<&'a str> {

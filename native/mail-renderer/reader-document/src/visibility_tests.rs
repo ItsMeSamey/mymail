@@ -11,6 +11,26 @@ fn agrees(case: &str, html: &str, expected: Verdict) {
 }
 
 #[test]
+fn inline_display_and_visibility_have_independent_local_winners() {
+    for (css, verdict) in [
+        ("display:none; display:inline", Ok(())),
+        ("display:none!important; display:block", EMPTY),
+        ("display:none!important; display:block !IMPORTANT", Ok(())),
+        ("display:none; display:made-up", EMPTY),
+        ("display:none !not-important", Ok(())),
+        ("visibility:collapse; visibility:visible", Ok(())),
+        ("visibility:hidden !important; visibility:visible; display:block", EMPTY),
+        ("display:none; visibility:visible", EMPTY),
+        ("display:block!important; display:none; visibility:hidden; visibility:visible", Ok(())),
+    ] {
+        agrees(css, &format!("<a style='{css}' href='https://shown.invalid/'>é</a>"), verdict);
+    }
+    for outer in ["hidden", "aria-hidden='true'", "style='display:none'"] {
+        agrees(outer, &format!("<div {outer}><a style='display:inline;visibility:visible'>no</a></div>"), EMPTY);
+    }
+}
+
+#[test]
 fn rendered_unicode_whitespace_is_not_readable_content() {
     for (i, html) in [
         "", "\u{feff}", "\u{feff}\u{feff}", " \t\r\n\u{000c}", "&nbsp;&#x2007;&#x202f;",

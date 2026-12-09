@@ -2,6 +2,27 @@ use super::*;
 use crate::tests::Fixture;
 
 #[test]
+fn alternative_uses_a_visible_html_link_and_falls_back_when_its_own_style_hides_it() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(cr#"UPDATE message_parts SET mime_type='multipart/alternative',data=NULL WHERE id=20;
+        INSERT INTO message_parts(id,root,parent,seq,mime_type,data_location,data,encoding,charset) VALUES
+        (21,20,20,1,'text/plain',1,CAST('Plain alternative' AS BLOB),'8bit','utf-8'),
+        (22,20,20,2,'text/html',1,CAST('<a style="display:none;display:inline" href="https://shown.invalid/">Réponse</a><span hidden>inert</span>' AS BLOB),'8bit','utf-8')"#);
+    let store = Store::open(&f.path()).unwrap();
+    let shown = store.read_scene(1, 10).unwrap();
+    assert_eq!(shown.text, "Réponse");
+    assert_eq!(shown.links.len(), 1);
+    let link = &shown.links[0];
+    assert_eq!((&shown.text[link.start..link.end], link.web_target()), ("Réponse", Some("https://shown.invalid/")));
+
+    f.exec(cr#"UPDATE message_parts SET data=CAST('<a style="display:none !important;display:inline" href="https://hidden.invalid/">Hidden</a>' AS BLOB) WHERE id=22"#);
+    let fallback = store.read_scene(1, 10).unwrap();
+    assert_eq!(fallback.text, "Plain alternative");
+    assert!(fallback.links.is_empty());
+}
+
+#[test]
 fn stored_html_keeps_literal_font_emphasis_in_the_published_reader_ranges() {
     use mail_reader_document::InlineStyle;
     let f = Fixture::new();
