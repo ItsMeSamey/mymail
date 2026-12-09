@@ -51,8 +51,11 @@ internal class HomeAccountMenu(
         val candidate = if (!linkUnavailable && NativeUi.hasComponent(NativeUi.HOME)) PortableAccountOpening() else null
         val result = candidate?.projectIfLinked(state)
         if (candidate != null && result == null) linkUnavailable = true
-        if (result == NativeAccountMenu.DUPLICATE) return
-        val native = candidate.takeIf { result == NativeAccountMenu.REFRESH }
+        val native = when (result) {
+            NativeAccountMenu.REFRESH -> candidate
+            NativeAccountMenu.BAD_TEXT, null -> null // Keep lossless Android labels for an unprojectable opening.
+            else -> return
+        }
         val labels = if (native == null) state.accounts.associate { it.id to context.menuAccountLabel(it, state.accounts) } else emptyMap()
         if (native == null && (labels.size != state.accounts.size || state.accounts.any {
             it is MailDisplayAccount && it.id == app.smallthings.email.feature.account.UnifiedAccountId

@@ -110,8 +110,11 @@ internal class HomeFolderMenu(
         } catch (_: UnsatisfiedLinkError) {
             null
         }
-        if (change == NativeAccountMenu.DUPLICATE) return
-        val native = candidate.takeIf { change == NativeAccountMenu.REFRESH }
+        val native = when (change) {
+            NativeAccountMenu.REFRESH -> candidate
+            NativeAccountMenu.BAD_TEXT, null -> null // Keep lossless Android labels for an unprojectable opening.
+            else -> return
+        }
         val current = Opening(native, state, choices)
         opening = current
         snapshot = state
