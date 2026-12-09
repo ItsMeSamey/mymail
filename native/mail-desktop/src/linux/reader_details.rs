@@ -12,6 +12,16 @@ use smallthingz_native_ui::mail::{
 use std::{cell::{Cell, RefCell}, ffi::{c_char, c_void, CStr}, ptr, rc::Rc};
 
 unsafe extern "C" {
+    fn gtk_label_set_lines(label: Widget, lines: i32);
+    fn g_object_ref(object: Widget) -> Widget;
+    fn g_object_unref(object: Widget);
+    fn gtk_widget_queue_resize(widget: Widget);
+    fn gtk_grid_new() -> Widget;
+    fn gtk_grid_attach(grid: Widget, child: Widget, column: i32, row: i32, width: i32, height: i32);
+    fn gtk_grid_set_column_spacing(grid: Widget, spacing: u32);
+    fn gtk_container_child_set(container: Widget, child: Widget, first: *const c_char, ...);
+    fn gtk_widget_set_hexpand(widget: Widget, expand: i32);
+    fn gtk_widget_get_preferred_width(widget: Widget, minimum: *mut i32, natural: *mut i32);
     fn gtk_widget_get_ancestor(widget: Widget, ty: usize) -> Widget;
     fn gtk_window_get_type() -> usize;
     fn g_object_get(object: Widget, name: *const c_char, ...);
@@ -31,6 +41,7 @@ pub(super) struct Controls {
     address: Widget,
     sender_menu: SenderMenu,
     date: Widget,
+    date_inline: Cell<bool>,
     disclosure: DetailsPopover,
     reply: action::Slot<crate::reader_navigation::ReaderVisit>,
     forward: action::Slot<crate::reader_navigation::ReaderVisit>,
@@ -42,7 +53,8 @@ pub(super) struct Controls {
 impl Controls {
     pub(super) unsafe fn new() -> Self {
         use PaneLabel::DetailsTitle;
-        let root = gtk_box_new(1, 0);
+        let root = gtk_grid_new();
+        gtk_grid_set_column_spacing(root, 6);
         margins(root, 16, 4);
         let actions = gtk_box_new(0, 6);
         let recipients = recipients::Line::new();
@@ -58,13 +70,19 @@ impl Controls {
         for label in [sender, address] { accessible_description(label, c""); }
         let sender_menu = SenderMenu::new(sender, address);
         let date = gtk_label_new(ptr::null());
+        gtk_label_set_xalign(date, 0.);
+        gtk_label_set_line_wrap(date, 1);
+        gtk_label_set_line_wrap_mode(date, 2); // PANGO_WRAP_WORD_CHAR
+        gtk_label_set_ellipsize(date, 3);
+        gtk_label_set_lines(date, 2); // Same two-line bound as the original reader.
         gtk_style_context_add_class(gtk_widget_get_style_context(date), c"mail-secondary".as_ptr());
         let disclosure = DetailsPopover::new(caption(DetailsTitle));
         gtk_box_pack_start(actions, sender_menu.slot, 1, 1, 0);
-        gtk_box_pack_end(actions, disclosure.button(), 0, 0, 0);
-        gtk_box_pack_end(actions, date, 0, 0, 0);
-        gtk_box_pack_start(root, actions, 0, 1, 0);
-        gtk_box_pack_start(root, recipients.root, 0, 1, 0);
+        gtk_widget_set_hexpand(actions, 1);
+        gtk_grid_attach(root, actions, 0, 0, 1, 1);
+        gtk_grid_attach(root, disclosure.button(), 2, 0, 1, 1);
+        gtk_grid_attach(root, recipients.root, 0, 1, 3, 1);
+        gtk_grid_attach(root, date, 0, 2, 3, 1);
         let reply = action::Slot::new(super::reply_button::new, activate_reply as *const ());
         let forward = action::Slot::new(super::reply_button::forward, activate_forward as *const ());
         gtk_widget_show_all(root);
@@ -74,7 +92,7 @@ impl Controls {
         gtk_widget_set_visible(date, 0);
         gtk_widget_set_no_show_all(root, 1);
         gtk_widget_set_visible(root, 0);
-        Self { root, actions, recipients, sender, address, sender_menu, date, disclosure, reply, forward, selection: RefCell::default(), headers: Rc::default(), heading_range: Cell::new(None) }
+        Self { root, actions, recipients, sender, address, sender_menu, date, date_inline: Cell::new(false), disclosure, reply, forward, selection: RefCell::default(), headers: Rc::default(), heading_range: Cell::new(None) }
     }
 
     pub(super) unsafe fn connect(&self, state: *mut c_void) {
@@ -105,7 +123,7 @@ impl Controls {
     }
 
     pub(super) unsafe fn update_recipients(&self, app: &App, show_names: bool) {
-        self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.actions));
+        self.recipients.bind(app.compact_reader_recipients(), show_names, gtk_widget_get_allocated_width(self.root));
     }
 
     /// True only when the published reader visit changed, never for a same-visit body refresh.
@@ -160,16 +178,30 @@ impl Controls {
 
     unsafe fn place_date(&self, width: i32) {
         let present = !CStr::from_ptr(gtk_label_get_text(self.date)).to_bytes().is_empty();
-        let visible = present && {
-            let mut date_width = 0;
-            pango_layout_get_pixel_size(gtk_label_get_layout(self.date), &mut date_width, ptr::null_mut());
-            let arrows: i32 = [self.reply.widget(), self.forward.widget()].into_iter()
-                .filter(|b| !b.is_null()).map(|b| gtk_widget_get_allocated_width(b) + 6).sum();
-            let available = width - gtk_widget_get_allocated_width(self.disclosure.button()) - arrows - 12;
-            inline_date(available, date_width, (10. * 96. / 72.) * font_scale(self.sender), 1.)
-        };
-        gtk_widget_set_visible(self.date, i32::from(visible));
+        gtk_widget_set_visible(self.date, i32::from(present));
+        if !present { return; }
+        // Use the natural single-line width, not the previously wrapped layout.
+        let mut date_width = 0;
+        gtk_widget_get_preferred_width(self.date, ptr::null_mut(), &mut date_width);
+        let arrows: i32 = [self.reply.widget(), self.forward.widget()].into_iter()
+            .filter(|b| !b.is_null()).map(|b| gtk_widget_get_allocated_width(b) + 6).sum();
+        let available = width - gtk_widget_get_allocated_width(self.disclosure.button()) - arrows - 12;
+        let inline = inline_date(available, date_width, (10. * 96. / 72.) * font_scale(self.sender), 1.);
+        if self.date_inline.replace(inline) != inline {
+            let (col, row, span) = if inline { (1i32, 0i32, 1i32) } else { (0, 2, 3) };
+            // Keep the same native label, accessible and action widgets throughout resize.
+            gtk_container_child_set(self.root, self.date, c"left-attach".as_ptr(), col,
+                c"top-attach".as_ptr(), row, c"width".as_ptr(), span, ptr::null::<c_char>());
+            // A resize requested by child-set inside size-allocate can be consumed
+            // by that same allocation. Invalidate once after the transition.
+            super::g_idle_add_full(200, resize_grid, g_object_ref(self.root), Some(g_object_unref));
+        }
     }
+}
+
+unsafe extern "C" fn resize_grid(grid: Widget) -> i32 {
+    gtk_widget_queue_resize(grid);
+    0
 }
 
 unsafe extern "C" fn allocate(_: Widget, allocation: *const Allocation, state: *mut c_void) {
@@ -308,6 +340,7 @@ fn selected_sender_mailbox_binds_and_clears_its_native_label() {
     unsafe extern "C" {
         fn atk_object_get_name(object: Widget) -> *const c_char;
         fn atk_object_get_description(object: Widget) -> *const c_char;
+        fn gtk_container_child_get(container: Widget, child: Widget, first: *const c_char, ...);
     }
     let fixture = Fixture::new();
     fixture.populate();
@@ -332,6 +365,21 @@ fn selected_sender_mailbox_binds_and_clears_its_native_label() {
             assert_eq!(CStr::from_ptr(gtk_label_get_text(details.sender)), name);
             assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), mailbox);
             assert_eq!(gtk_widget_get_mapped(details.address) != 0, !mailbox.to_bytes().is_empty());
+            if id == 10 {
+                let stamp = CStr::from_ptr(gtk_label_get_text(details.date)).to_owned();
+                let accessible = gtk_widget_get_accessible(details.date);
+                assert!(!stamp.to_bytes().is_empty());
+                for (width, row, span) in [(2048, 0, 1), (96, 2, 3), (2048, 0, 1)] {
+                    details.place_date(width);
+                    let (mut actual_row, mut actual_span) = (-1i32, -1i32);
+                    gtk_container_child_get(details.root, details.date, c"top-attach".as_ptr(), &mut actual_row as *mut i32,
+                        c"width".as_ptr(), &mut actual_span as *mut i32, ptr::null::<c_char>());
+                    assert_eq!((actual_row, actual_span), (row, span));
+                    assert_ne!(gtk_widget_get_mapped(details.date), 0);
+                    assert_eq!(gtk_widget_get_accessible(details.date), accessible);
+                    assert_eq!(CStr::from_ptr(atk_object_get_name(accessible)), stamp.as_c_str());
+                }
+            }
             let actionable = !mailbox.to_bytes().is_empty();
             assert_eq!(gtk_widget_get_mapped(details.sender_button()) != 0, actionable);
             for label in [details.sender, details.address] {
@@ -354,6 +402,7 @@ fn selected_sender_mailbox_binds_and_clears_its_native_label() {
         details.update(&app);
         assert_eq!(CStr::from_ptr(gtk_label_get_text(details.address)), c"");
         assert_eq!(gtk_widget_get_visible(details.root), 0);
+        assert_eq!(gtk_widget_get_visible(details.date), 0);
         gtk_widget_destroy(root);
     }
 }
