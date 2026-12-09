@@ -473,7 +473,7 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 }
 
 #[test]
-fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
+fn complete_legacy_subject_words_survive_inbox_reader_quote_and_header_disclosure() {
     for (label, a, b, first_text, expected) in [
         ("windows-1256", "0dPH4Q==", "ySCB08o=", "رسال", "رسالة پست"),
         ("macintosh", "Uo5zdW2OIA==", "gW5nc3Rymm0=", "Résumé ", "Résumé Ångström"),
@@ -490,7 +490,7 @@ fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
         assert_eq!(message.text.as_deref(), Some("Body"));
         assert_eq!(message.authors[0].label.as_deref(), Some(first.as_str()));
         assert_eq!(super::reader_subject(subject.clone()).as_deref(), Some(expected));
-        assert!(super::forward_subject(subject.replace('\t', " ")).is_none());
+        assert_eq!(super::forward_subject(subject.replace('\t', " ")).as_deref(), Some(expected));
         assert_eq!(crate::reader_headers::display(wire.as_bytes(), false).unwrap(),
             format!("Subject: {expected}\n\nFrom: {first_text} <a@example.invalid>"));
     }
@@ -502,7 +502,7 @@ fn read_only_legacy_words_survive_inbox_reader_and_header_disclosure() {
     for (label, glyphs) in [("koi8-u", "╝╬"), ("iso-8859-2", "Žž")] {
         let word = format!("=?{label}?Q?=AE=BE?=");
         assert_eq!(super::reader_subject(word.clone()).as_deref(), Some(glyphs));
-        assert!(super::forward_subject(word).is_none());
+        assert_eq!(super::forward_subject(word).as_deref(), Some(glyphs));
     }
     // Do not opt arbitrary Web aliases or control characters into header display.
     for word in ["=?x-unverified-latin2?Q?=A1?=", "=?iso-8859-15?Q?=85?="] {
@@ -543,7 +543,7 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
             assert_eq!(message.authors[0].label.as_deref(), Some(word.as_str()));
         }
         assert_eq!(super::reader_subject(word.clone()).as_deref(), Some(expected));
-        assert!(super::forward_subject(word).is_none());
+        assert_eq!(super::forward_subject(word).as_deref(), Some(expected), "{charset}");
     }
 }
 

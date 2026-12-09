@@ -523,6 +523,36 @@ fn offline_imap_reply_uses_the_original_subject_for_both_editor_and_header_quote
     assert_eq!(app.messages[0].1, indexed);
     assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().subject,
         format!("Re: {first}     {second} replacement"));
+    // A different original can have the exact same indexed prefix. Qualify both
+    // draft actions from its intact MIME words, never the retained display row.
+    let previous = app.drawn_forward_visit().unwrap();
+    let replace = db.prepare(c"UPDATE imap_messages SET raw=?1 WHERE id=10").unwrap();
+    replace.bind_blob(1, wire("=?L2?Q?=BF=F3=B3=E6?= =?KOI8-U?Q?=AE=BE?=").as_bytes()).unwrap();
+    assert!(!replace.row().unwrap());
+    drop(replace);
+    assert!(app.forward_draft(&previous, &[], |_| None).is_none());
+    app.reload();
+    let fresh = publish_selected(&mut app);
+    let decoded = format!("{first}     {second} żółć╝╬");
+    assert_eq!(app.reply_draft(app.drawn_reply().unwrap()).unwrap().fields().subject, format!("Re: {decoded}"));
+    let forward = app.forward_draft(&fresh, &[], |_| None).unwrap();
+    assert_eq!(forward.fields().subject, format!("Fwd: {decoded}"));
+    assert!(forward.fields().to.is_empty() && forward.fields().cc.is_empty() && forward.fields().bcc.is_empty());
+    // Win-1255 CA is undefined in the original codec. Even if display can
+    // render a replacement character, that word and the previous decoded title
+    // cannot become editable text. Reply retains its separate indexed fallback.
+    let replace = db.prepare(c"UPDATE imap_messages SET raw=?1 WHERE id=10").unwrap();
+    replace.bind_blob(1, wire("=?cp1255?Q?=CA?=").as_bytes()).unwrap();
+    assert!(!replace.row().unwrap());
+    drop(replace);
+    assert!(app.forward_draft(&fresh, &[], |_| None).is_none());
+    app.reload();
+    let request = app.begin_reader(MESSAGE).unwrap();
+    let result = read(&app, request);
+    assert!(app.finish_reader(result));
+    assert!(app.drawn_forward_visit().is_none());
+    let reply = app.reply_draft(app.drawn_reply().unwrap()).unwrap();
+    assert_eq!(reply.fields().subject, format!("Re: {indexed}"));
 }
 
 #[test]
