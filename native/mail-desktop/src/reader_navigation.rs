@@ -77,7 +77,7 @@ impl App {
         let regroup = self.store.as_ref().and_then(|s| s.clear_flag_visits(self.inbox_sort.field()));
         self.reader_generation = self.reader_generation.wrapping_add(1);
         self.message_id = None;
-        self.flag_reader_identity = None;
+        self.reader_identity = Default::default();
         self.reader = Default::default();
         self.reply = None;
         if self.reader_owns_status {

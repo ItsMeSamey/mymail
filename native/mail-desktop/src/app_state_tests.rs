@@ -1754,3 +1754,44 @@ fn sort_shortcut_proposed_before_a_file_swap_cannot_save_on_the_new_account() {
     assert_eq!(app.reload_comparing_rows(true), FeedChange::OtherMailbox);
     assert_eq!(app.inbox_sort(), before);
 }
+
+#[test]
+fn folder_epoch_scopes_the_physical_reader_even_before_the_first_flag_visit() {
+    use crate::store::SortField::{Date, Unread};
+    for field in [Date, Unread] {
+        let f = Fixture::new();
+        f.populate();
+        f.exec(c"PRAGMA journal_mode=WAL;
+            ALTER TABLE messages ADD uid TEXT;
+            ALTER TABLE messages ADD read INTEGER DEFAULT 0;
+            UPDATE messages SET uid='42' WHERE id=10;
+            CREATE TABLE folder_extra_values(folder_id INTEGER NOT NULL,name TEXT NOT NULL,
+                value_text TEXT,value_integer INTEGER,PRIMARY KEY(folder_id,name));
+            INSERT INTO folder_extra_values(folder_id,name,value_integer)
+                VALUES(1,'imapUidValidity',217),(2,'imapUidValidity',71),(1,'other',58)");
+        let mut app = App::open(&f.path());
+        if field != Date { app.set_inbox_sort(app.inbox_sort().choose(field)).unwrap(); }
+        app.select_message(10);
+        assert_eq!(app.body_text(), "Fixture body.");
+        // A write in another folder is not a change to this mailbox generation.
+        f.exec(c"UPDATE folder_extra_values SET value_integer=72 WHERE folder_id=2");
+        app.reload_local_account(true).unwrap();
+        assert_eq!(app.message_id, Some(10));
+        assert_eq!(app.body_text(), "Fixture body.");
+        let request = app.begin_reader(10).unwrap();
+        let late = || ReaderDocument::from_plain("Old mailbox generation");
+        let old_file = app.source_file.clone();
+        f.exec(c"UPDATE folder_extra_values SET value_integer=4294967295
+            WHERE folder_id=1 AND name='imapUidValidity'");
+        assert!(app.finish_reader(ReadResult { request, source: old_file.clone(), scene: Ok(late()), reply: None }));
+        assert!(app.body_text().is_empty());
+        app.reload_local_account(true).unwrap();
+        assert_eq!(app.messages[0].0, 10); // The SQLite row, server UID, header and payload still exist.
+        assert!(app.message_id.is_none() && app.reader_header_key().is_none());
+        assert!(!app.finish_reader(ReadResult { request, source: old_file, scene: Ok(late()), reply: None }));
+        assert!(!app.store.as_ref().unwrap().has_flag_visits());
+        // An explicit activation may open the current message at the recycled identity.
+        app.select_message(10);
+        assert_eq!(app.body_text(), "Fixture body.");
+    }
+}

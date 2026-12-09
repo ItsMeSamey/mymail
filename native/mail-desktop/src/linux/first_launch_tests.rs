@@ -399,7 +399,11 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
     let f = Fixture::new();
     if !private_display_test("check_mail_reloads_the_presented_offline_inbox_without_syncing", &f, None) { return; }
     f.populate();
-    f.exec(c"DELETE FROM messages");
+    f.exec(c"DELETE FROM messages;
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        CREATE TABLE folder_extra_values(folder_id INTEGER NOT NULL,name TEXT NOT NULL,
+            value_text TEXT,value_integer INTEGER,PRIMARY KEY(folder_id,name));
+        INSERT INTO folder_extra_values(folder_id,name,value_integer) VALUES(1,'imapUidValidity',217)");
     unsafe {
         assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
         let profile = f.path();
@@ -408,6 +412,7 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
         let mut window = Box::new(Window::new(App::open(&profile), root, async_reader::AsyncReader::new(&profile).unwrap()));
         let data = ptr::from_mut(&mut *window).cast();
         connect(window.column, c"size-allocate", allocated as *const (), data);
+        connect(window.feed, c"row-activated", message_chosen as *const (), data);
         window.account.connect(data);
         window.async_reader.connect(data).unwrap();
         window.present(root);
@@ -421,8 +426,8 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
 
         // The existing button should see a change in this same physical account,
         // without an asynchronous Maildir/IMAP operation or any profile write.
-        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id)
-                 VALUES(901,1,'Offline arrival',0,0,2000,20)");
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,message_part_id,uid)
+                 VALUES(901,1,'Offline arrival',0,0,2000,20,'42')");
         let committed = fs::read(&profile).unwrap();
         gtk_button_clicked(check);
         assert_eq!(fs::read(&profile).unwrap(), committed);
@@ -440,14 +445,52 @@ fn check_mail_reloads_the_presented_offline_inbox_without_syncing() {
         }
         gtk_list_box_select_row(window.feed, row);
         gtk_widget_grab_focus(row);
-        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date)
-                 VALUES(902,1,'Second arrival',0,0,3000)");
+        f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date,uid)
+                 VALUES(902,1,'Second arrival',0,0,3000,'43')");
         gtk_button_clicked(check);
         let retained = gtk_list_box_get_row_at_index(window.feed, 1);
         assert!(!retained.is_null());
         assert_eq!(gtk_list_box_get_selected_row(window.feed), retained);
         assert_eq!(gtk_window_get_focus(root), retained);
         assert_eq!((window.app.borrow().folder_id, window.app.borrow().message_id), (Some(1), Some(901)));
+
+        // Only the folder's UIDVALIDITY changes. Both rows, server UIDs, the
+        // account inode and the old message's body remain exactly as before.
+        let other_row = gtk_list_box_get_row_at_index(window.feed, 0);
+        gtk_widget_grab_focus(other_row);
+        gtk_list_box_select_row(window.feed, other_row);
+        assert_eq!(window.feed_row_id(other_row), Some(902));
+        f.exec(c"UPDATE folder_extra_values SET value_integer=218
+                 WHERE folder_id=1 AND name='imapUidValidity'");
+        let after_epoch = fs::read(&profile).unwrap();
+        gtk_button_clicked(check);
+        let cursor = gtk_list_box_get_selected_row(window.feed);
+        assert_eq!(window.feed_row_id(cursor), Some(902));
+        assert_eq!(gtk_window_get_focus(root), cursor);
+        assert_eq!(window.app.borrow().message_id, None);
+        assert_eq!(window.app.borrow().reader_header_key(), None);
+        assert_eq!(window.open_index.get(), -1);
+        assert_eq!(gtk_widget_get_mapped(window.title), 0);
+        assert_eq!(window.single.get(), SinglePane::Feed);
+        assert_reader_text(&window, caption(PaneLabel::SelectMessage).to_str().unwrap());
+
+        // Focusing/selecting the recycled row still isn't an activation.
+        let retained = gtk_list_box_get_row_at_index(window.feed, 1);
+        assert_eq!(window.feed_row_id(retained), Some(901));
+        gtk_widget_grab_focus(retained);
+        gtk_list_box_select_row(window.feed, retained);
+        assert_eq!(window.app.borrow().message_id, None);
+        assert_reader_text(&window, caption(PaneLabel::SelectMessage).to_str().unwrap());
+        unsafe extern "C" { fn g_signal_emit_by_name(widget: Widget, name: *const std::ffi::c_char, ...); }
+        g_signal_emit_by_name(window.feed, c"row-activated".as_ptr(), retained);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        while window.app.borrow().body_text() != "Fixture body." {
+            assert!(Instant::now() < deadline, "explicit activation did not load the new visit");
+            if g_main_context_iteration(ptr::null_mut(), 0) == 0 { std::thread::sleep(Duration::from_millis(2)); }
+        }
+        assert_eq!(window.app.borrow().message_id, Some(901));
+        assert_reader_text(&window, "Fixture body.");
+        assert_eq!(fs::read(&profile).unwrap(), after_epoch);
 
         // Row IDs alone don't identify an account. A stale click may report
         // the replacement but must not publish or sync the foreign account.

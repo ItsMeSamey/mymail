@@ -494,3 +494,54 @@ fn date_remains_readable_without_exposing_advanced_actions_on_an_incompatible_th
     f.exec(c"INSERT INTO threads VALUES(10),(10)");
     check(true, true);
 }
+
+#[test]
+fn epoch_bound_flag_overrides_cannot_move_a_recycled_message_on_the_same_store() {
+    use super::{InboxSort, SortField::Unread};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"PRAGMA journal_mode=WAL;
+        ALTER TABLE messages ADD uid TEXT; ALTER TABLE messages ADD read INTEGER DEFAULT 0;
+        CREATE TABLE folder_extra_values(folder_id INTEGER, name TEXT, value_integer INTEGER);
+        INSERT INTO folder_extra_values VALUES(1,'imapUidValidity',17),(2,'imapUidValidity',10);
+        UPDATE messages SET uid='7',date=10 WHERE id=10;
+        INSERT INTO messages(id,folder_id,subject,deleted,empty,date,uid,read) VALUES(12,1,'Other',0,0,1,'8',0)");
+    let sort = InboxSort::default().choose(Unread);
+    let store = Store::open(&f.path()).unwrap();
+    let ids = || store.ordered_page(1,PageRequest::Newest,sort).unwrap().rows.into_iter().map(|r|r.0).collect::<Vec<_>>();
+    assert_eq!(ids(), [10,12]);
+    let _ = store.remember_flag_visit(1,10,Unread).unwrap();
+    f.exec(c"UPDATE messages SET read=1 WHERE id=10; UPDATE folder_extra_values SET value_integer=11 WHERE folder_id=2");
+    assert_eq!(ids(), [10,12]);
+    f.exec(c"UPDATE folder_extra_values SET value_integer=18 WHERE folder_id=1");
+    assert_eq!(ids(), [12,10]); // Can't bind the old unread visit, even without a new Store.
+}
+
+#[test]
+fn malformed_or_replaced_epoch_metadata_does_not_prove_a_selected_readers_identity() {
+    use super::PhysicalReaderIdentity::{Legacy,Unverified,Verified};
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"ALTER TABLE messages ADD uid TEXT; UPDATE messages SET uid='3' WHERE id=10");
+    let store = Store::open(&f.path()).unwrap();
+    let identity = || store.physical_reader_identity(1,10,false,false).unwrap();
+    assert_eq!(identity(), Legacy);
+    f.exec(c"CREATE TABLE folder_extra_values(folder_id INTEGER,name TEXT,value_integer INTEGER)");
+    let absent = identity();
+    assert!(matches!(absent, Verified(_)));
+    f.exec(c"INSERT INTO folder_extra_values VALUES(1,'imapUidValidity',NULL)");
+    assert_eq!(identity(), absent);
+    f.exec(c"UPDATE folder_extra_values SET value_integer=4294967295");
+    let valid = identity();
+    assert!(matches!(valid, Verified(_)) && valid != absent);
+    for statement in [c"UPDATE folder_extra_values SET value_integer=0",
+        c"UPDATE folder_extra_values SET value_integer=4294967296",
+        c"UPDATE folder_extra_values SET value_integer='0x11'",
+        c"UPDATE folder_extra_values SET value_integer=1.5",
+        c"UPDATE folder_extra_values SET value_integer=X'31'",
+        c"DELETE FROM folder_extra_values; INSERT INTO folder_extra_values VALUES(1,'imapUidValidity',17),(1,'imapUidValidity',17)",
+        c"DROP TABLE folder_extra_values; CREATE VIEW folder_extra_values AS SELECT value_integer FROM unavailable"] {
+        f.exec(statement);
+        assert_eq!(identity(), Unverified);
+    }
+}

@@ -137,8 +137,7 @@ pub(crate) enum DateOrder { #[default] LatestFirst, EarliestFirst }
 struct FlagOverride {
     folder: i64,
     id: i64,
-    server: Option<String>,
-    uid: String,
+    identity: FlagReaderIdentity,
     unread: Option<bool>,
     starred: Option<bool>,
     changed: u8,
@@ -150,8 +149,19 @@ impl PriorFlagVisits {
     pub(super) fn affects(&self, field: SortField) -> bool { self.0.iter().any(|v| v.affects(field)) }
 }
 
-#[derive(Eq,PartialEq)]
-pub(super) struct FlagReaderIdentity { server: Option<String>, uid: String }
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(super) struct FlagReaderIdentity { server: Option<String>, uid: String, epoch: FolderEpoch }
+
+#[derive(Debug, Default, Eq, PartialEq)]
+pub(super) enum PhysicalReaderIdentity {
+    #[default]
+    Legacy,
+    Verified(FlagReaderIdentity),
+    Unverified,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum FolderEpoch { Legacy, Value(u32), Unverified }
 
 impl FlagOverride {
     fn affects(&self, field: SortField) -> bool {
@@ -1034,16 +1044,17 @@ impl Store {
     }
 
     pub(super) fn matches_flag_visit(&self, folder: i64, id: i64, key: &FlagReaderIdentity) -> bool {
-        self.5.borrow().iter().any(|v| v.folder==folder && v.id==id && v.server==key.server && v.uid==key.uid)
+        self.5.borrow().iter().any(|v| v.folder==folder && v.id==id && &v.identity==key)
     }
 
+    #[cfg(test)]
     pub(crate) fn has_flag_visit(&self, folder: i64, id: i64) -> bool {
         self.5.borrow().iter().any(|v| v.folder == folder && v.id == id)
     }
 
     pub(crate) fn inherit_flag_visits(&self, previous: &Self) -> Result<()> {
         for v in previous.5.borrow().iter() {
-            if let Some(mut now) = self.flag_visit(v.folder, v.id, false)?.filter(|now| now.uid==v.uid && now.server==v.server) {
+            if let Some(mut now) = self.flag_visit(v.folder, v.id, false)?.filter(|now| now.identity==v.identity) {
                 now.changed = u8::from(v.unread.zip(now.unread).is_some_and(|(a,b)| a!=b))*8
                     | u8::from(v.starred.zip(now.starred).is_some_and(|(a,b)| a!=b))*16;
                 now.unread = now.unread.and(v.unread);
@@ -1062,7 +1073,7 @@ impl Store {
         };
         let mut previous = None;
         let mut visits = self.5.borrow_mut();
-        if let Some(i) = visits.iter().position(|v| v.folder==folder && v.id==id && v.server==visit.server && v.uid==visit.uid) {
+        if let Some(i) = visits.iter().position(|v| v.folder==folder && v.id==id && v.identity==visit.identity) {
             visit = visits.remove(i);
         } else if visits.len() == 3 {
             if visits[0].affects(field) { previous = Some(PriorFlagVisits(visits.clone())); }
@@ -1072,13 +1083,59 @@ impl Store {
         Ok(previous)
     }
 
+    #[cfg(test)]
     pub(super) fn flag_reader_identity(&self, folder: i64, id: i64, current_page: bool) -> Result<Option<FlagReaderIdentity>> {
-        Ok(self.flag_visit(folder,id,current_page)?.map(|v| FlagReaderIdentity { server: v.server, uid: v.uid }))
+        Ok(self.flag_visit(folder,id,current_page)?.map(|v| v.identity))
+    }
+
+    /// Only the selected visible physical row needs a durable reader identity.
+    /// Older exports without the optional epoch table keep their previous admission.
+    pub(super) fn physical_reader_identity(&self, folder: i64, id: i64, current_page: bool, needs_legacy_key: bool) -> Result<PhysicalReaderIdentity> {
+        let (_pin, source) = self.page_shape()?;
+        if source != DateSource::Account { return Ok(PhysicalReaderIdentity::Unverified); }
+        let epoch = self.folder_epoch(folder)?;
+        if current_page { self.check_page_version()?; }
+        match epoch {
+            FolderEpoch::Legacy if !needs_legacy_key => Ok(PhysicalReaderIdentity::Legacy),
+            FolderEpoch::Unverified => Ok(PhysicalReaderIdentity::Unverified),
+            FolderEpoch::Value(_) | FolderEpoch::Legacy => Ok(self.visit_at_epoch(folder,id,false,epoch,false)?
+                .map_or(PhysicalReaderIdentity::Unverified, |v| PhysicalReaderIdentity::Verified(v.identity))),
+        }
+    }
+
+    // Called on a pinned read snapshot. Stock getLong maps a missing row or
+    // SQL NULL to zero. A supplied UIDVALIDITY must fit the provider's nonzero u32.
+    fn folder_epoch(&self, folder: i64) -> Result<FolderEpoch> {
+        let mut schema = self.prepare(c"SELECT type='table' AND substr(sql,1,13)='CREATE TABLE ' COLLATE NOCASE
+            FROM main.sqlite_master WHERE name='folder_extra_values' COLLATE NOCASE ORDER BY (type='table') DESC LIMIT 1", &[])?;
+        if !schema.next()? { return Ok(FolderEpoch::Legacy); }
+        if unsafe { sqlite3_column_int64(schema.raw,0) } != 1 { return Ok(FolderEpoch::Unverified); }
+        let mut columns = self.prepare(c"SELECT count(*)=3 FROM pragma_table_info('folder_extra_values','main')
+            WHERE name COLLATE NOCASE IN ('folder_id','name','value_integer')", &[])?;
+        if !columns.next()? || unsafe { sqlite3_column_int64(columns.raw,0) } != 1 { return Ok(FolderEpoch::Unverified); }
+        let mut q=self.prepare(c"SELECT value_integer
+            FROM main.folder_extra_values WHERE folder_id=?1 AND name COLLATE BINARY='imapUidValidity' LIMIT 2", &[folder])?;
+        if !q.next()? { return Ok(FolderEpoch::Value(0)); }
+        let epoch = if unsafe { sqlite3_column_type(q.raw,0) } == 5 {
+            FolderEpoch::Value(0)
+        } else if unsafe { sqlite3_column_type(q.raw,0) } == 1 {
+            u32::try_from(unsafe { sqlite3_column_int64(q.raw,0) }).ok().filter(|&n| n!=0)
+                .map_or(FolderEpoch::Unverified,FolderEpoch::Value)
+        } else { FolderEpoch::Unverified };
+        Ok(if q.next()? { FolderEpoch::Unverified } else { epoch })
     }
 
     fn flag_visit(&self, folder: i64, id: i64, current_page: bool) -> Result<Option<FlagOverride>> {
-        let read = if self.2 & 8 != 0 { ACCOUNT_READ } else { "NULL" };
-        let starred = if self.2 & 16 != 0 { ACCOUNT_STARRED } else { "NULL" };
+        let (_pin, source) = self.page_shape()?;
+        if source != DateSource::Account { return Ok(None); }
+        let epoch = self.folder_epoch(folder)?;
+        self.visit_at_epoch(folder,id,current_page,epoch,true)
+    }
+
+    fn visit_at_epoch(&self, folder: i64, id: i64, current_page: bool, epoch: FolderEpoch, capture_flags: bool) -> Result<Option<FlagOverride>> {
+        if epoch == FolderEpoch::Unverified { return Ok(None); }
+        let read = if capture_flags && self.2 & 8 != 0 { ACCOUNT_READ } else { "NULL" };
+        let starred = if capture_flags && self.2 & 16 != 0 { ACCOUNT_STARRED } else { "NULL" };
         let local = if self.2 & LOCAL_ONLY_COLUMN != 0 {
             " OR (f.server_id IS NULL AND typeof(f.local_only)='integer' AND f.local_only=1)"
         } else { "" };
@@ -1100,8 +1157,9 @@ impl Store {
         let server = if unsafe { sqlite3_column_type(q.raw,1) } == 5 { None }
             else if let Some(s) = text(1) { Some(s) } else { return Ok(None) };
         let bit = |col| unsafe { (sqlite3_column_type(q.raw, col) == 1).then(|| sqlite3_column_int64(q.raw, col) == 1) };
-        Ok(Some(FlagOverride { folder, id, server, uid,
-            unread: bit(2).map(|read| !read), starred: bit(3), changed: 0 }))
+        let visit = FlagOverride { folder, id, identity: FlagReaderIdentity { server, uid, epoch },
+            unread: bit(2).map(|read| !read), starred: bit(3), changed: 0 };
+        Ok((!q.next()?).then_some(visit))
     }
 
     fn thread_relation(&self) -> Result<(Statement<'_>, ThreadRelation)> {
@@ -1132,7 +1190,7 @@ impl Store {
         for (i, v) in self.5.borrow().iter().enumerate().filter(|(_,v)| v.folder==folder) {
             let Some(matched) = v.bit(field) else { continue };
             let base = 5+3*i;
-            let server = if v.server.is_some() { format!("server_id COLLATE BINARY=?{}", base+2) }
+            let server = if v.identity.server.is_some() { format!("server_id COLLATE BINARY=?{}", base+2) }
                 else { "server_id IS NULL AND typeof(local_only)='integer' AND local_only=1".into() };
             write!(cases, " WHEN m.id=?{base} AND m.uid COLLATE BINARY=?{} AND
                 EXISTS(SELECT 1 FROM folders WHERE id=?1 AND {server}) THEN {}", base+1, u8::from(matched)).unwrap();
@@ -1149,13 +1207,20 @@ impl Store {
                 return Err("Unable to bind the sender display settings.".into());
             }
         }
-        for (i,v) in self.5.borrow().iter().enumerate().filter(|(_,v)| v.folder==folder && v.bit(field).is_some()) {
+        let visits = self.5.borrow();
+        let eligible = visits.iter().enumerate().filter(|(_,v)| v.folder==folder && v.bit(field).is_some());
+        if eligible.clone().next().is_none() { return Ok(()); }
+        let current = self.folder_epoch(folder)?;
+        for (i,v) in eligible {
+            // A fresh statement leaves unbound ID parameters NULL, disabling
+            // stale CASE arms without computing an epoch for every message row.
+            if current != v.identity.epoch { continue; }
             let base = 5+3*i as c_int;
             let bind = |index, s: &str| unsafe {
                 sqlite3_bind_text(stmt.raw,index,s.as_ptr().cast(),s.len() as c_int,usize::MAX as *const c_void)==0
             };
-            if unsafe { sqlite3_bind_int64(stmt.raw, base, v.id) } != 0 || !bind(base+1,&v.uid)
-                || v.server.as_ref().is_some_and(|s| !bind(base+2,s)) {
+            if unsafe { sqlite3_bind_int64(stmt.raw, base, v.id) } != 0 || !bind(base+1,&v.identity.uid)
+                || v.identity.server.as_ref().is_some_and(|s| !bind(base+2,s)) {
                 return Err("Unable to select mail.".into());
             }
         }

@@ -1067,7 +1067,10 @@ impl View {
         let folder_focus = previous_focus == hwnd || previous_focus == rail;
         let reader_focus = [self.reader.hwnd(), self.sender, self.reply.hwnd(), self.subject,
             self.sender_address, self.date.hwnd()].contains(&previous_focus);
-        let pane_focus = transition && (self.handles.contains(previous_focus) ||
+        // The open compact reader can also disappear on a same-width refresh
+        // (e.g. its folder's UIDVALIDITY changed while the list ID survived).
+        let reader_withdrawn = self.app.message_id.is_none() && (reader_focus || previous_focus == self.back_btn);
+        let pane_focus = reader_withdrawn || transition && (self.handles.contains(previous_focus) ||
             previous_focus == self.back_btn || previous_focus == self.feed || reader_focus);
         if was_offered && (pane_focus || folder_focus || was_reply || previous_focus == self.compose)
             && !offered(previous_focus) && GetActiveWindow() == self.root

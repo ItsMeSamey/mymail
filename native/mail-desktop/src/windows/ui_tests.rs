@@ -949,6 +949,47 @@ fn explicit_refresh_repairs_the_open_maildir_notice_not_the_highlighted_row() {
 }
 
 #[test]
+fn compact_foreground_refresh_withdraws_a_changed_folder_epoch_without_reopening_the_same_row() {
+    let f = Fixture::new();
+    f.populate();
+    f.exec(c"PRAGMA journal_mode=WAL;
+        ALTER TABLE messages ADD COLUMN uid TEXT;
+        UPDATE messages SET uid='42' WHERE id=10;
+        CREATE TABLE folder_extra_values(folder_id INTEGER NOT NULL,name TEXT NOT NULL,
+            value_text TEXT,value_integer INTEGER,PRIMARY KEY(folder_id,name));
+        INSERT INTO folder_extra_values(folder_id,name,value_integer) VALUES(1,'imapUidValidity',217)");
+    unsafe {
+        let w = Window::new(App::open(&f.path()));
+        w.show_offscreen(); // compact: the actual reader owns focus, the feed is hidden
+        let (feed,body) = (w.item(FEED),w.item(READER));
+        let visit = || w.slot.view.borrow().as_ref().unwrap().header_key();
+        let open = || { SendMessageW(feed,WM_KEYDOWN,13,1); w.consume_open(); w.await_body("Fixture body."); };
+        SendMessageW(feed,LB_SETCURSEL,0,0);
+        open();
+        let old = visit().unwrap();
+        assert_eq!((old.folder,old.id),(1,10));
+        SetFocus(body); assert_eq!(GetFocus(),body);
+        assert!(w.visible(READER) && !w.visible(FEED));
+        let epoch = GetWindowLongPtrW(feed,GWLP_USERDATA);
+        assert_ne!(epoch,0);
+        // Only the folder's server generation changes. Same database, UID, row ID,
+        // subject, body and LISTBOX selection; none authorize the previous reader.
+        f.exec(c"UPDATE folder_extra_values SET value_integer=218 WHERE folder_id=1 AND name='imapUidValidity'");
+        SendMessageW(w.hwnd,WM_COMMAND,REFRESH,0);
+        assert!(visit().is_none() && w.visible(FEED) && !w.visible(READER) && !w.visible(BACK));
+        assert!(!w.text(READER).contains("Fixture body."));
+        assert_eq!(GetFocus(),feed); assert_eq!(SendMessageW(feed,LB_GETCURSEL,0,0),0);
+        assert_eq!(feed_subjects(&w),["Fixture subject"]);
+        assert_ne!(GetWindowLongPtrW(feed,GWLP_USERDATA),epoch);
+        SendMessageW(w.hwnd,feed::ACTIVATE,0,epoch); // queued pre-refresh acceptance is no longer valid
+        assert!(visit().is_none() && w.visible(FEED));
+        open(); // a genuine new Enter opens the new visit, not an automatic selection
+        let new = visit().unwrap();
+        assert_eq!((new.folder,new.id),(old.folder,old.id)); assert_ne!(new,old);
+    }
+}
+
+#[test]
 fn foreground_refresh_rereads_the_presented_offline_account_without_a_source_job() {
     let f = Fixture::new();
     f.populate();

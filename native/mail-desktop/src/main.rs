@@ -92,7 +92,7 @@ pub struct App {
     deferred_inbox_sort: Option<store::InboxSort>,
     flag_sort_fields: u8,
     flag_page_generation: u64,
-    flag_reader_identity: Option<store::FlagReaderIdentity>,
+    reader_identity: store::PhysicalReaderIdentity,
     startup: startup_folder::StartupState,
     reader_generation: u64,
     verify_page_on_delivery: bool,
@@ -152,7 +152,7 @@ impl App {
         updated.reader_generation = self.reader_generation.wrapping_add(1);
         let same_folder = self.folder_id == updated.folder_id && self.folder_id.is_some_and(|id| updated.retains_folder(self, id));
         if same_source && same_folder {
-            if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id && updated.retains_message(self, id)).map(|row| (id,row))) {
+            if let Some((id, row)) = self.message_id.and_then(|id| updated.messages.iter().find(|row| row.0 == id && updated.retains_reader()).map(|row| (id,row))) {
                 updated.message_id = Some(id);
                 updated.verify_page_on_delivery |= self.verify_page_on_delivery;
                 let same_header = self.messages.iter().find(|old| old.0 == id).is_some_and(|old|
@@ -189,7 +189,7 @@ impl App {
 
     fn empty(path: &Path) -> Self {
         Self {
-            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, sender_context: None, sender_folder: None, attachment_sort_available: false, rejected_order_folders: [None; 4], deferred_inbox_sort: None, flag_sort_fields: 0, flag_page_generation: 0, flag_reader_identity: None, refresh_source: None,
+            startup: Default::default(), inbox_sort: Default::default(), arrival_sort_available: false, subject_sort_available: false, sender_context: None, sender_folder: None, attachment_sort_available: false, rejected_order_folders: [None; 4], deferred_inbox_sort: None, flag_sort_fields: 0, flag_page_generation: 0, reader_identity: Default::default(), refresh_source: None,
             profile: path.to_owned(), profile_missing: false, awaiting_initial_account: false, first_scan_source: None,
             #[cfg(target_os = "linux")]
             inline_body_applied: false,
@@ -267,12 +267,18 @@ impl App {
                 self.deferred_inbox_sort = old.deferred_inbox_sort.filter(|sort| self.sort_field_available(sort.field()));
             }
             if let (Some(prior), Some(id), Some(folder)) = (&old.store, old.message_id, old.folder_id) {
-                if prior.has_flag_visits() || old.flag_reader_identity.is_some() {
-                    // Missing identity columns withdraw the reader proof while
-                    // leaving the ordinary account and its usable sort intact.
-                    self.flag_reader_identity = store.flag_reader_identity(folder,id,false).ok().flatten().filter(|now|
-                        old.flag_reader_identity.as_ref()==Some(now) || prior.matches_flag_visit(folder,id,now));
-                    if self.flag_reader_identity.is_some() && self.flag_sort_fields != 0 { store.inherit_flag_visits(prior)?; }
+                use store::PhysicalReaderIdentity::{Legacy, Unverified, Verified};
+                let needs_legacy_key = prior.has_flag_visits() || matches!(old.reader_identity, Verified(_));
+                let now = Self::selected_reader_identity(&store, origin.as_ref(), folder, id, false, needs_legacy_key);
+                let keep = match (&old.reader_identity, &now) {
+                    (Legacy, Legacy) => !prior.has_flag_visits(),
+                    (Verified(old), Verified(new)) => old == new,
+                    (Legacy, Verified(new)) => prior.matches_flag_visit(folder, id, new),
+                    _ => false,
+                };
+                self.reader_identity = if keep { now } else { Unverified };
+                if keep && prior.has_flag_visits() && self.flag_sort_fields != 0 {
+                    store.inherit_flag_visits(prior)?;
                 }
             }
         }
@@ -296,10 +302,15 @@ impl App {
         Ok(previous.is_some())
     }
 
-    fn retains_message(&self, old: &Self, id: i64) -> bool {
-        old.folder_id.zip(old.store.as_ref()).is_none_or(|(folder, prior)|
-            (!prior.has_flag_visits() && old.flag_reader_identity.is_none()) || self.flag_reader_identity.is_some()
-                || self.store.as_ref().is_some_and(|s| s.has_flag_visit(folder, id)))
+    fn selected_reader_identity(store: &store::Store, origin: Option<&sync::RefreshSource>,
+        folder: i64, id: i64, current_page: bool, needs_legacy_key: bool) -> store::PhysicalReaderIdentity {
+        use store::PhysicalReaderIdentity::{Legacy, Unverified};
+        if origin != Some(&sync::RefreshSource::LocalAccount) { return Legacy; }
+        store.physical_reader_identity(folder, id, current_page, needs_legacy_key).unwrap_or(Unverified)
+    }
+
+    fn retains_reader(&self) -> bool {
+        self.reader_identity != store::PhysicalReaderIdentity::Unverified
     }
 
     fn read_selected_page(&mut self, previous: Option<&Self>) -> Result<(), String> {
@@ -315,7 +326,7 @@ impl App {
         let same_folder = previous.filter(|old| old.folder_id == Some(id) && self.retains_folder(old, id));
         // A cursor from a removed Arrival column cannot seek in the Date ordering.
         let request = same_folder.filter(|old| self.deferred_inbox_sort.is_none() && old.inbox_sort == self.inbox_sort && !matches!(self.inbox_sort.field(),store::SortField::Subject | store::SortField::Attachment | store::SortField::Unread | store::SortField::Starred | store::SortField::Sender)
-            && old.message_id.map_or_else(|| old.store.as_ref().is_none_or(|s| !s.has_flag_visits()), |id| self.retains_message(old,id)))
+            && old.message_id.map_or_else(|| old.store.as_ref().is_none_or(|s| !s.has_flag_visits()), |_| self.retains_reader()))
             .map_or(store::PageRequest::Newest, |old| old.page);
         if !self.load_page(id, request) {
             return Err(self.status.text(&[]).to_owned());
@@ -323,7 +334,7 @@ impl App {
         if !self.messages.is_empty() {
             // Subject cursors resolve their full text in the original snapshot.
             // On refresh re-anchor a deep page by a surviving published row.
-            let anchor = same_folder.and_then(|old| old.message_id.filter(|&id| self.retains_message(old,id))
+            let anchor = same_folder.and_then(|old| old.message_id.filter(|_| self.retains_reader())
                 .or_else(|| (old.message_id.is_none() && old.inbox_sort == self.inbox_sort
                     && matches!(self.inbox_sort.field(),store::SortField::Subject | store::SortField::Attachment | store::SortField::Unread | store::SortField::Starred | store::SortField::Sender) && !matches!(old.page,store::PageRequest::Newest))
                     .then(|| old.messages.first().map(|r| r.0)).flatten()));
@@ -620,12 +631,15 @@ impl App {
         reader_load::ReadRequest { generation: self.reader_generation.wrapping_add(1), folder, id }
     }
     fn activate_reader(&mut self, request: reader_load::ReadRequest, verify_page: bool) {
-        self.restore_reader(request, verify_page);
-        self.flag_reader_identity = None;
-        if !matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred)
-            && self.store.as_ref().is_some_and(|s| s.has_flag_visits()) && self.reader_page_current() {
-            self.flag_reader_identity = self.store.as_ref().unwrap().flag_reader_identity(request.folder,request.id,true).ok().flatten();
+        use store::PhysicalReaderIdentity::{Legacy, Unverified};
+        let identity = self.store.as_ref().map(|s| Self::selected_reader_identity(s,
+            self.refresh_source.as_ref(), request.folder, request.id, true, s.has_flag_visits())).unwrap_or(Unverified);
+        if self.message_id == Some(request.id) && (identity == Unverified || identity != self.reader_identity) {
+            self.reader = ReaderDocument::default();
+            self.retained_prior_body = false;
         }
+        self.restore_reader(request, verify_page || identity != Legacy);
+        self.reader_identity = identity;
         if matches!(self.inbox_sort.field(), store::SortField::Unread | store::SortField::Starred)
             && self.reader_page_current() {
             let change = self.store.as_ref().unwrap().remember_flag_visit(request.folder, request.id, self.inbox_sort.field());
