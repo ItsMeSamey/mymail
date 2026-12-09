@@ -2,6 +2,8 @@ package app.smallthings.email.legacy.view;
 
 
 
+import static app.smallthings.email.legacy.ui.ThemeExtensionsKt.resolveColorAttribute;
+
 import android.content.Context;
 import android.content.res.Configuration;
 import android.text.TextUtils;
@@ -424,7 +426,7 @@ public class MessageHeader extends LinearLayout implements OnClickListener, OnLo
     }
 
     private void setCryptoDisplayStatus(MessageCryptoDisplayStatus displayStatus) {
-        int color = ThemeUtils.getStyledColor(getContext(), displayStatus.getColorAttr());
+        int color = resolveColorAttribute(getContext().getTheme(), displayStatus.getColorAttr());
         cryptoStatusIcon.setEnabled(displayStatus.isEnabled());
         cryptoStatusIcon.setVisibility(View.VISIBLE);
         cryptoStatusIcon.setImageResource(displayStatus.getStatusIconRes());

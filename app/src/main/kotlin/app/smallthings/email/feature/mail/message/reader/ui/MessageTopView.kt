@@ -35,7 +35,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.legacy.ui.helper.SizeFormatter
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.MessageHeader
-import app.smallthings.email.legacy.view.ThemeUtils
+import app.smallthings.email.legacy.ui.resolveColorAttribute
 import app.smallthings.email.legacy.view.ToolableViewAnimator
 import app.smallthings.email.core.ui.nativeui.NativeXmlTextView
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
@@ -754,7 +754,7 @@ class MessageTopView(
             cryptoProviderIcon.setImageDrawable(openPgpApiProviderIcon)
         } else {
             cryptoProviderIcon.setImageResource(R.drawable.status_lock_error)
-            cryptoProviderIcon.setColorFilter(ThemeUtils.getStyledColor(context, R.attr.openpgp_red))
+            cryptoProviderIcon.setColorFilter(context.theme.resolveColorAttribute(R.attr.openpgp_red))
         }
     }
 

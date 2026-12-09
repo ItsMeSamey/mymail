@@ -6,12 +6,8 @@ import android.util.TypedValue
 fun Theme.resolveColorAttribute(attrId: Int): Int {
     val typedValue = TypedValue()
 
-    val found = resolveAttribute(attrId, typedValue, true)
-    if (!found) {
-        throw IllegalStateException("Couldn't resolve attribute ($attrId)")
-    }
-
-    return typedValue.data
+    // An incomplete theme has no tint. Never reuse the last icon's color.
+    return if (resolveAttribute(attrId, typedValue, true)) typedValue.data else 0
 }
 
 fun Theme.getIntArray(attrId: Int): IntArray {
