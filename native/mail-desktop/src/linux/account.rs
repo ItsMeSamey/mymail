@@ -18,6 +18,8 @@ unsafe extern "C" {
     fn gtk_widget_set_halign(widget: Widget, align: i32);
     fn gtk_widget_get_visible(widget: Widget) -> i32;
     fn gtk_window_list_toplevels() -> *mut ListNode;
+    fn gtk_window_get_group(window: Widget) -> Widget;
+    fn gtk_window_group_get_current_grab(group: Widget) -> Widget;
     fn gtk_window_get_modal(window: Widget) -> i32;
     fn gtk_window_get_transient_for(window: Widget) -> Widget;
     fn gtk_file_chooser_native_new(
@@ -154,13 +156,20 @@ impl Controls {
         self.refresh_action.get() == RefreshAction::Sync && self.refresh_input_open()
     }
 
-    // GtkButton::activate delivers clicked later. A modal can already own input
-    // even though the underlying toolbar button still reports itself sensitive.
+    // GtkButton::activate can deliver clicked after a popover takes the grab.
+    // The toolbar remains mapped and sensitive; commands inside Settings are
+    // still legitimate. Check this window's group, not just the default group.
+    unsafe fn accepts_input(&self, widget: Widget) -> bool {
+        let grab = gtk_window_group_get_current_grab(gtk_window_get_group(self.root));
+        (grab.is_null() || grab == widget || gtk_widget_is_ancestor(widget, grab) != 0)
+            && mapped_modal(self.root).is_null()
+    }
+
     unsafe fn refresh_input_open(&self) -> bool {
         let button = self.refresh();
         self.dialog.get().is_null() && !self.busy.get()
             && gtk_widget_get_mapped(button) != 0 && gtk_widget_is_sensitive(button) != 0
-            && mapped_modal(self.root).is_null()
+            && self.accepts_input(button)
     }
 
     fn focused_command(&self, focus: Widget) -> Option<Command> {
@@ -338,12 +347,12 @@ unsafe fn mapped_modal(root: Widget) -> Widget {
 unsafe fn can_pick_maildir(s: &Window) -> bool {
     // A queued button action (or a terminating native chooser) can still
     // deliver its signal after another modal has taken this window.
-    s.account.maildir_offered.get() && !s.publishing.get() && mapped_modal(s.account.root).is_null()
+    s.account.maildir_offered.get() && !s.publishing.get() && s.account.accepts_input(s.account.choose())
         && s.app.try_borrow_mut().is_ok_and(|a| a.profile_missing || a.store.is_some())
 }
 
-unsafe fn can_open_file(s: &Window) -> bool {
-    !s.publishing.get() && !s.drafts.has_live_editor() && mapped_modal(s.account.root).is_null()
+unsafe fn can_open_file(s: &Window, button: Widget) -> bool {
+    !s.publishing.get() && !s.drafts.has_live_editor() && s.account.accepts_input(button)
 }
 
 unsafe extern "C" fn choose(button: Widget, data: *mut c_void) {
@@ -363,7 +372,7 @@ unsafe fn show_picker(data: *mut c_void, kind: Picker) {
             Offer::Maildir(origin)
         }
         Picker::Maildir => return,
-        _ if !can_open_file(s) => return,
+        _ if !can_open_file(s, if kind == Picker::Switch { a.switch } else { a.open }) => return,
         _ => {
             let Ok(app) = s.app.try_borrow_mut() else { return };
             match kind {
@@ -436,7 +445,8 @@ unsafe extern "C" fn response(d: Widget, id: i32, data: *mut c_void) {
         }
         return;
     }
-    if !can_open_file(s) { return; }
+    let button = if matches!(offer, Offer::Switch(..)) { s.account.switch } else { s.account.open };
+    if !can_open_file(s, button) { return; }
     let staged = {
         let Ok(current) = s.app.try_borrow_mut() else { return };
         match &offer {

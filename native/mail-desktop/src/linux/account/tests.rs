@@ -374,9 +374,24 @@ fn late_check_mail_leaves_the_presented_inbox_unchanged_under_its_modal() {
 
         gtk_widget_destroy(modal);
         assert!(s.account.check_mail_offered());
+        // Settings has a GtkPopover grab rather than a transient GtkWindow.
+        // Its own Choose account stays eligible; neither queued Check mail
+        // nor an underlying Choose Maildir activation belongs to that menu.
+        assert_ne!(gtk_widget_activate(refresh), 0);
+        crate::linux::service_ui::open_settings_without_service(&s);
+        until(|| count.get() == 2 && gtk_widget_get_mapped(s.account.switch) != 0);
+        assert!(mapped_modal(root).is_null());
+        assert!(can_open_file(&s, s.account.switch));
+        assert!(!s.account.check_mail_offered());
+        gtk_button_clicked(s.account.choose());
+        assert!(s.account.dialog.get().is_null());
+        assert_eq!(title(), "Fixture subject");
+        assert_eq!(s.app.borrow().reader_generation, generation);
+        gtk_toggle_button_set_active(s.settings, 0);
+        until(|| gtk_widget_get_mapped(s.account.switch) == 0 && s.account.check_mail_offered());
         gtk_button_clicked(refresh);
         assert_eq!(title(), "Updated after the dialog");
-        assert_eq!(count.get(), 2);
+        assert_eq!(count.get(), 3);
         s.account.close();
         s.async_reader.close();
         let pending = s.pending_layout.replace(0);
