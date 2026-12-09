@@ -4716,7 +4716,12 @@ unsafe fn forward_button_and_shortcut_open_only_the_current_plain_source() {
     assert!(!key(reader,true));
     OBSERVE_REPLY.set(w.hwnd);
     if super::ime_open(reader) {
-        assert!(!key(reader,false)); // an active input method owns its committed text
+        for letter in b"jpnkrcf" {
+            assert!(!super::dispatch_reader_key(&w.slot, &Msg { hwnd: reader,
+                message: 0x0102, w_param: usize::from(*letter), ..Default::default() }));
+        }
+        assert_eq!(w.slot.view.borrow().as_ref().unwrap().header_key().unwrap().id, 12);
+        assert!(REPLY_FIELDS.take().is_none()); // only the explicit button opens the dialog
         SendMessageW(b, 0x00f5, 0, 0);
     } else {
         assert!(key(reader,false));
@@ -4830,6 +4835,19 @@ fn compact_back_restores_the_open_message_after_split_browsing() {
         assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
         resize(320);
         assert!(window.visible(BACK));
+        SetFocus(window.item(BACK));
+        assert_eq!(GetFocus(), window.item(BACK));
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape)); // queued for the old focus
+        assert!(window.visible(BACK) && !window.visible(FEED));
+        SetFocus(escape.hwnd);
+        assert_eq!(GetFocus(), escape.hwnd);
+        window.slot.picking_source.set(true);
+        assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+        window.slot.picking_source.set(false);
+        {
+            let _publication = window.slot.view.borrow_mut();
+            assert!(!super::dispatch_back(&window.slot, window.hwnd, &escape));
+        }
         assert!(!super::dispatch_back(&window.slot, window.hwnd,
             &Msg { hwnd: 0, ..escape }));
         assert!(super::dispatch_back(&window.slot, window.hwnd, &escape));

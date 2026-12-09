@@ -1295,8 +1295,7 @@ impl View {
         // window. The same live chooser (or feed/editor) keeps its own focus.
         let transition = was_split != split;
         let folder_focus = previous_focus == hwnd || previous_focus == rail;
-        let reader_focus = [self.reader.hwnd(), self.sender, self.reply.hwnd(), self.forward.hwnd(), self.subject,
-            self.sender_address, self.date.hwnd()].contains(&previous_focus);
+        let reader_focus = self.is_reader_control(previous_focus);
         // The open compact reader can also disappear on a same-width refresh
         // (e.g. its folder's UIDVALIDITY changed while the list ID survived).
         let reader_withdrawn = self.app.message_id.is_none() && (reader_focus || previous_focus == self.back_btn);
@@ -1341,12 +1340,14 @@ impl View {
         };
         if h == self.root || offered(h) { h } else { self.root }
     }
+    fn is_reader_control(&self, hwnd: Hwnd) -> bool {
+        [self.reader.hwnd(), self.sender, self.reply.hwnd(), self.forward.hwnd(), self.subject,
+            self.sender_address, self.date.hwnd()].contains(&hwnd)
+    }
     pub(super) unsafe fn escape(&mut self, origin: Hwnd) -> bool {
+        if !self.shortcut_input_offered(origin) { return false; }
         if !self.split { return self.back(); }
-        if GetFocus() != origin || super::GetCapture() != 0 || GetWindowLongPtrW(origin, -16) as u32 & WS_VISIBLE == 0
-            || ![self.reader.hwnd(), self.sender, self.reply.hwnd(), self.forward.hwnd()].contains(&origin) {
-            return false;
-        }
+        if !self.is_reader_control(origin) { return false; }
         let Some(index) = self.app.open_reader_row() else { return false };
         if SendMessageW(self.feed, LB_GETCOUNT, 0, 0) != self.app.messages.len() as isize {
             return false;

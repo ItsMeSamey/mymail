@@ -319,6 +319,9 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
     };
     if slot.picking_source.get() || msg.l_param & (1 << 29) != 0 || modified_key()
         || GetFocus() != msg.hwnd || GetCapture() != 0 { return false; }
+    // WM_CHAR can be committed input from an IME rather than a fresh shortcut.
+    // Decide before navigation mutates the reader, not just before opening a draft.
+    if msg.message == 0x0102 && ime_open(msg.hwnd) { return false; }
     let target = {
         let Ok(mut borrowed) = slot.view.try_borrow_mut() else { return false };
         let Some(view) = borrowed.as_mut() else { return false };
@@ -337,7 +340,6 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
         }
     };
     let Some((root, command, control)) = target else { return false };
-    if command == view::FORWARD && ime_open(msg.hwnd) { return false; }
     // Opening a modal dialog can reenter the window procedure.
     let notify = usize::from(command == view::NEW_DRAFT) << 16; // fresh keyboard command, not a menu notification
     SendMessageW(root, WM_COMMAND, usize::from(command) | notify, control);
@@ -346,12 +348,14 @@ unsafe fn dispatch_reader_key(slot: &Slot, msg: &Msg) -> bool {
 
 unsafe fn dispatch_back(slot: &Slot, window: Hwnd, msg: &Msg) -> bool {
     if msg.message != WM_KEYDOWN || msg.w_param != 0x1b
+        || slot.picking_source.get() || GetFocus() != msg.hwnd || GetCapture() != 0
         || (msg.hwnd != window && IsChild(window, msg.hwnd) == 0)
         || modified_key()
     {
         return false;
     }
-    slot.view.borrow_mut().as_mut().is_some_and(|view| view.escape(msg.hwnd))
+    let Ok(mut borrowed) = slot.view.try_borrow_mut() else { return false };
+    borrowed.as_mut().is_some_and(|view| view.escape(msg.hwnd))
 }
 
 unsafe extern "system" fn window_proc(w: Hwnd, m: u32, wp: usize, lp: isize) -> isize {
