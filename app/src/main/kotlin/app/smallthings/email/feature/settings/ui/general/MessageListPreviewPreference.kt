@@ -14,7 +14,6 @@ import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import app.smallthings.email.legacy.FontSizes
 import app.smallthings.email.legacy.contacts.ContactLetterBitmapCreator
@@ -59,7 +58,7 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
         val sender = MessageHelper.toFriendly(address, names.isShowCorrespondentNames, contactRepository = null)
         val color = ContactLetterBitmapCreator(letters, context).calcUnknownContactColor(address)
         val next = MessageListSample(
-            options, ComposedAddressUi(sender, avatar = Avatar.Monogram(letters.extractContactLetter(address)), color = color),
+            options, sender, Avatar.Monogram(letters.extractContactLetter(address)), color,
             formatter.formatDate(receivedAt, options.dateTimeFormat),
         )
         if (next == sample) return
@@ -81,7 +80,9 @@ class MessageListPreviewPreference(context: Context, attrs: AttributeSet) : Pref
     }
 }
 
-private data class MessageListSample(val options: MessageListPreferences, val sender: ComposedAddressUi, val date: String)
+private data class MessageListSample(
+    val options: MessageListPreferences, val sender: CharSequence, val avatar: Avatar.Monogram, val color: Int, val date: String,
+)
 
 private class MessageListSampleView(context: Context) : LinearLayout(context) {
     private var row: NativeMessageItemView? = null
@@ -109,7 +110,7 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
         val threadCount = 3
         val flags = options.inboxRowFlags(isRead = true, subject = subject, preview = excerpt)
         val state = MessageItemUi(
-            senders = sample.sender,
+            sender = sample.sender, avatar = sample.avatar, contactColor = sample.color,
             subject = subject, excerpt = excerpt, formattedReceivedAt = sample.date,
             threadCount = threadCount,
         )
@@ -124,8 +125,8 @@ private class MessageListSampleView(context: Context) : LinearLayout(context) {
             addView(it, LayoutParams(-1, -2))
             row = it
         }
-        val first = if (displayed.senderFirst) sample.sender.displayName else subject
-        val second = if (displayed.senderFirst) subject else sample.sender.displayName
+        val first = if (displayed.senderFirst) sample.sender else subject
+        val second = if (displayed.senderFirst) subject else sample.sender
         val messageCount = if (displayed.showCount) {
             resources.getQuantityString(R.plurals.account_setup_options_email_display_count_messages, threadCount, threadCount)
         } else null

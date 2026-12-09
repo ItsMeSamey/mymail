@@ -50,7 +50,6 @@ import app.smallthings.email.feature.mail.message.list.preferences.MessageListPr
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListTypography
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import org.smallthingz.ui.NativeInboxRow
 import android.content.res.Configuration
@@ -1702,7 +1701,7 @@ class MessageListAdapterTest : RobolectricTest() {
         val nextBitmap = Bitmap.createBitmap(2, 2, Bitmap.Config.ARGB_8888).apply { eraseColor(Color.BLUE) }
         val prefs = MessageListPreferences(true, true, false, 1, DATE_TIME_FORMAT)
         val first = MessageItemUi(
-            senders = ComposedAddressUi("Synthetic", avatar = Avatar.ImageRequest(firstBitmap)),
+            sender = "Synthetic", avatar = Avatar.ImageRequest(firstBitmap),
             subject = "Subject", excerpt = "Preview", formattedReceivedAt = "12:34",
         )
         val projection = inboxRowProjection()
@@ -1724,7 +1723,7 @@ class MessageListAdapterTest : RobolectricTest() {
             bind(first, extra = NativeInboxRow.STARRED)
             assertSame(original, target.request)
             assertFalse(original.isCleared)
-            val next = first.copy(senders = first.senders.copy(avatar = Avatar.ImageRequest(nextBitmap)))
+            val next = first.copy(avatar = Avatar.ImageRequest(nextBitmap))
             bind(next)
             val replacement = requireNotNull(target.request)
             assertNotSame(original, replacement)

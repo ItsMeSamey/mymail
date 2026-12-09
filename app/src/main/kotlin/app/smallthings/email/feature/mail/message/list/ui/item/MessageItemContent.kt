@@ -15,7 +15,6 @@ import kotlin.time.ExperimentalTime
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 
 internal fun inboxRowProjection(): Row {
@@ -90,11 +89,9 @@ private fun MessageListItem.toMessageItemUi(
     avatar: Avatar?,
     plan: Long,
 ): MessageItemUi = MessageItemUi(
-    senders = ComposedAddressUi(
-        displayName = if (displayName is Spanned) SpannedString.valueOf(displayName) else displayName.toString(),
-        avatar = avatar,
-        color = contactColor,
-    ),
+    sender = if (displayName is Spanned) SpannedString.valueOf(displayName) else displayName.toString(),
+    avatar = avatar,
+    contactColor = contactColor,
     subject = when {
         plan.hasRowRole(Row.NO_SUBJECT) -> context.getString(R.string.general_no_subject)
         plan.hasRowRole(Row.STRIP_SUBJECT) -> Utility.stripSubject(subject.orEmpty())

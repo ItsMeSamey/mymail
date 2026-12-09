@@ -3,6 +3,10 @@ package app.smallthings.email.android
 import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
 import app.smallthings.email.legacy.ui.messagelist.item.inboxRowFlags
 import android.content.res.Configuration
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.SpannedString
+import android.text.style.UnderlineSpan
 import android.view.View
 import android.widget.TextView
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -11,7 +15,6 @@ import app.smallthings.email.core.preference.display.visualSettings.message.list
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
-import app.smallthings.email.feature.mail.message.list.ui.state.ComposedAddressUi
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import org.junit.Test
@@ -31,7 +34,7 @@ class NarrowMessageRowLayoutTest {
                     fontScale = scale
                 })
                 val message = MessageItemUi(
-                    senders = ComposedAddressUi("Alex Example", Avatar.Monogram("AE"), 0xff4b6cb7.toInt()),
+                    sender = "Alex Example", avatar = Avatar.Monogram("AE"), contactColor = 0xff4b6cb7.toInt(),
                     subject = "Roadmap review",
                     excerpt = "A deterministic preview of the message body.",
                     formattedReceivedAt = "16/06/2023",
@@ -74,7 +77,7 @@ class NarrowMessageRowLayoutTest {
                         layout(224)
                         date.requestLayout()
                         layout(224)
-                        val title = if (senderFirst) message.senders.displayName else message.subject
+                        val title = if (senderFirst) message.sender else message.subject
                         check(first.text.toString() == title)
                         check(first.contentDescription == context.getString(R.string.message_list_content_description_unread_prefix, title))
                         check(row.isSelected)
@@ -88,6 +91,19 @@ class NarrowMessageRowLayoutTest {
                         check(first.top + first.baseline == date.top + date.baseline)
                         layout(360)
                         check(first.top + first.baseline == date.top + date.baseline)
+                        // Equal characters, different markup: neither title nor summary may
+                        // reuse the previous sender's spans when the holder is rebound.
+                        val senderLabel = if (senderFirst) first else row.findViewById<TextView>(R.id.message_list_second_line)
+                        val marked = message.copy(sender = SpannedString(SpannableString(message.sender).apply {
+                            setSpan(UnderlineSpan(), 1, 4, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                        }))
+                        row.bindProjected(marked, options, null, context.nativeSemanticPalette(), plan(options))
+                        val styled = senderLabel.text as Spanned
+                        val underline = styled.getSpans(0, styled.length, UnderlineSpan::class.java).single()
+                        check(styled.getSpanStart(underline) == 1 && styled.getSpanEnd(underline) == 4)
+                        row.bindProjected(message, options, null, context.nativeSemanticPalette(), plan(options))
+                        val plain = senderLabel.text as Spanned
+                        check(plain.getSpans(0, plain.length, UnderlineSpan::class.java).isEmpty())
                     }
                 }
                 row.performClick()

@@ -164,7 +164,7 @@ class NativeMessageItemView internal constructor(
         }
         header.addView(status, LinearLayout.LayoutParams(dp(18), dp(20)).apply { marginEnd = dp(2) })
 
-        val firstText = if (senderFirst) state.senders.displayName else state.subject
+        val firstText = if (senderFirst) state.sender else state.subject
         val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         header.addView(label(boldWhenUnread(firstText), firstSize, large = true).apply {
             id = R.id.message_list_first_line
@@ -271,10 +271,10 @@ class NativeMessageItemView internal constructor(
             if (colorsChanged || previousIcon != icon) setImageResource(icon)
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
-        val firstText = if (senderFirst) state.senders.displayName else state.subject
+        val firstText = if (senderFirst) state.sender else state.subject
         val firstSize = if (senderFirst) preferences.typography.senderSizeSp else preferences.typography.subjectSizeSp
         val textRolesChanged = !wasBound || previousUnread != unread || previousSenderFirst != senderFirst
-        val previousTitle = if (previousSenderFirst) previous.senders.displayName else previous.subject
+        val previousTitle = if (previousSenderFirst) previous.sender else previous.subject
         val title = findViewById<MessageRowText>(R.id.message_list_first_line)
         title.updateStyle(foregroundColor, firstSize)
         if (textRolesChanged || !sameLabel(previousTitle, firstText)) title.text = boldWhenUnread(firstText)
@@ -293,8 +293,8 @@ class NativeMessageItemView internal constructor(
             visibility = if (plan.hasRowRole(Row.ATTACHMENT)) VISIBLE else GONE
             imageTintList = ColorStateList.valueOf(foregroundColor)
         }
-        val prefix = if (senderFirst) state.subject else state.senders.displayName
-        val oldPrefix = if (previousSenderFirst) previous.subject else previous.senders.displayName
+        val prefix = if (senderFirst) state.subject else state.sender
+        val oldPrefix = if (previousSenderFirst) previous.subject else previous.sender
         findViewById<MessageRowText>(R.id.message_list_second_line).apply {
             updateStyle(foregroundColor, preferences.typography.previewSizeSp)
             if (textRolesChanged || previousPreviewInk != previewColor || !sameLabel(oldPrefix, prefix) ||
@@ -333,8 +333,8 @@ class NativeMessageItemView internal constructor(
     }
 
     private fun bindAvatarSurface(frame: MessageAvatarFrame) {
-        val tint = state.senders.color ?: colors.primary
-        val imageRequest = state.senders.avatar is Avatar.ImageRequest
+        val tint = state.contactColor ?: colors.primary
+        val imageRequest = state.avatar is Avatar.ImageRequest
         val fill = when {
             selectedRow -> colors.secondaryContainer
             imageRequest -> Color.TRANSPARENT
@@ -358,7 +358,7 @@ class NativeMessageItemView internal constructor(
             old.visibility = GONE
             return
         }
-        val avatar = state.senders.avatar
+        val avatar = state.avatar
         val replacement = when (avatar) {
             is Avatar.ImageRequest ->
                 (old as? MessageAvatarImage ?: MessageAvatarImage(context, null, dark)).apply {
@@ -480,7 +480,7 @@ class NativeMessageItemView internal constructor(
             findViewById<MessageRowText>(id).apply { text = ""; contentDescription = null }
         }
         state = state.copy(subject = "", excerpt = "",
-            formattedReceivedAt = "", senders = state.senders.copy(displayName = "", avatar = null))
+            formattedReceivedAt = "", sender = "", avatar = null)
     }
 
     private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false, ink: Int = foregroundColor): MessageRowText =
@@ -501,7 +501,7 @@ class NativeMessageItemView internal constructor(
     }
 
     private fun previewText(): CharSequence {
-        val beforePreview = if (senderFirst) state.subject else state.senders.displayName
+        val beforePreview = if (senderFirst) state.subject else state.sender
         val prefixSize = if (senderFirst) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
         return SpannableStringBuilder(boldWhenUnread(beforePreview)).apply {
             if (prefixSize != null) {
@@ -521,7 +521,7 @@ class NativeMessageItemView internal constructor(
         importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
         bindAvatarSurface(this)
         // A GONE photo still attaches; do not start its decoder while selection hides the artwork.
-        val image = if (selectedRow || !showAvatar) View(context) else when (val avatar = state.senders.avatar) {
+        val image = if (selectedRow || !showAvatar) View(context) else when (val avatar = state.avatar) {
             is Avatar.Monogram -> label(avatar.value, null, large = true).apply { gravity = Gravity.CENTER }
             is Avatar.ImageRequest -> MessageAvatarImage(context, avatar, dark)
             is Avatar.Icon -> ImageView(context).apply {
