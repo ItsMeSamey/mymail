@@ -3,13 +3,11 @@ package app.smallthings.email.feature.mail.message.reader.impl.inject
 import app.smallthings.email.core.common.inject.factoryListOf
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
+import app.smallthings.email.feature.mail.message.reader.api.css.GeneratedMessageCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.PlainTextMessagePreElementCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.api.css.SignatureCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.ui.MessageReaderViewContract
 import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultGlobalCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultPlainTextMessagePreElementCssStyleProvider
-import app.smallthings.email.feature.mail.message.reader.impl.css.DefaultSignatureCssStyleProvider
+import app.smallthings.email.feature.mail.message.reader.impl.css.GeneratedMessageCss
 import app.smallthings.email.feature.mail.message.reader.impl.css.LegacyGlobalCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.impl.ui.MessageReaderViewModel
 import app.smallthings.email.legacy.mail.Part
@@ -27,14 +25,12 @@ val featureMessageReaderModule = module {
             LegacyGlobalCssStyleProvider.Factory()
         }
     }
-    factory<SignatureCssStyleProvider.Factory> { DefaultSignatureCssStyleProvider.Factory(get()) }
-    factory<PlainTextMessagePreElementCssStyleProvider.Factory> {
-        DefaultPlainTextMessagePreElementCssStyleProvider.Factory(cssClassNameProvider = get())
+    factory<GeneratedMessageCssStyleProvider.Factory> {
+        GeneratedMessageCss.Factory(cssClassNameProvider = get())
     }
     factoryListOf(
         { get<GlobalCssStyleProvider.Factory>() },
-        { get<SignatureCssStyleProvider.Factory>() },
-        { get<PlainTextMessagePreElementCssStyleProvider.Factory>() },
+        { get<GeneratedMessageCssStyleProvider.Factory>() },
     )
 
     includes(platformMessageReaderModule())

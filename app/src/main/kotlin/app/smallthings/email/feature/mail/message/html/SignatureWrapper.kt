@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.message.html
 
 internal object SignatureWrapper : TextToHtml.HtmlModifier {
+    const val CSS_CLASS = "k9mail-signature"
     private val SIGNATURE_REGEX = "(?m)^-- $".toRegex()
 
     override fun findModifications(text: CharSequence): List<HtmlModification> {
@@ -10,7 +11,7 @@ internal object SignatureWrapper : TextToHtml.HtmlModifier {
 
     class Signature(startIndex: Int, endIndex: Int) : HtmlModification.Wrap(startIndex, endIndex) {
         override fun appendPrefix(textToHtml: TextToHtml) {
-            textToHtml.appendHtml("<div class='k9mail-signature'>")
+            textToHtml.appendHtml("<div class='$CSS_CLASS'>")
         }
 
         override fun appendSuffix(textToHtml: TextToHtml) {

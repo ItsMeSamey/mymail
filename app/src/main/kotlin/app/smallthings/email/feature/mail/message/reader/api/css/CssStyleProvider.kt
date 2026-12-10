@@ -37,22 +37,7 @@ interface GlobalCssStyleProvider : CssStyleProvider {
     fun interface Factory : CssStyleProvider.Factory
 }
 
-/**
- * Provides CSS styles specifically for the `<pre>` element used to wrap plain text messages.
- *
- * This allows for custom styling of plain text content, such as setting the font family,
- * size, and controlling word wrapping behavior to ensure readability.
- */
-interface PlainTextMessagePreElementCssStyleProvider : CssStyleProvider {
-    fun interface Factory : CssStyleProvider.Factory
-}
-
-/**
- * Provides CSS styles specifically for email signatures.
- *
- * This is used to apply custom styling to the signature block within an email message,
- * allowing it to be visually distinct from the main message body.
- */
-interface SignatureCssStyleProvider : CssStyleProvider {
+/** CSS for the reader's generated plain-text container and signature. */
+interface GeneratedMessageCssStyleProvider : CssStyleProvider {
     fun interface Factory : CssStyleProvider.Factory
 }

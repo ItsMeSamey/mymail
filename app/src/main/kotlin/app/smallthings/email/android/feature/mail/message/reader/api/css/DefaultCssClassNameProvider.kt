@@ -1,6 +1,7 @@
 package app.smallthings.email.android.feature.mail.message.reader.api.css
 
 import app.smallthings.email.legacy.message.html.EmailTextToHtml
+import app.smallthings.email.legacy.message.html.SignatureWrapper
 import app.smallthings.email.core.featureflag.FeatureFlagProvider
 import app.smallthings.email.core.featureflag.keys.GeneratedFeatureFlagKey
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
@@ -23,6 +24,6 @@ class DefaultCssClassNameProvider(
             "${defaultNamespaceClassName}__signature"
         } else {
             // TODO(#10498): Remove when UseNewMessageReaderCssStyles is no longer required
-            "k9mail-signature"
+            SignatureWrapper.CSS_CLASS
         }
 }
