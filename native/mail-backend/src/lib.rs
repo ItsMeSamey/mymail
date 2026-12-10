@@ -39,9 +39,13 @@ mod mailbox_ffi;
 pub mod message_capability;
 #[cfg(feature = "mime-catalog")]
 mod mime_catalog;
+#[cfg(feature = "mime-catalog")]
+pub use mime_catalog::{mime_extension, mime_type_by_extension};
 mod mime_decode;
 mod mime_encode;
 mod mime_params;
+#[cfg(feature = "compose-launch")]
+pub use mime_params::decoded_parameter;
 #[cfg(any(feature = "inbox-preview", test))]
 pub use mime_params::attachment_disposition;
 #[cfg(any(feature = "mime-structure", test))]
@@ -51,6 +55,7 @@ pub mod message_domain;
 mod mime_transfer;
 mod mime_words;
 pub mod notification;
+pub mod pending_commands;
 mod preview;
 #[cfg(feature = "inbox-preview")]
 pub use preview::inbox_text as inbox_preview;
@@ -63,3 +68,5 @@ mod server_form;
 mod smtp;
 pub mod storage;
 mod thread_headers;
+#[cfg(feature = "compose-launch")]
+pub use thread_headers::message_ids as composer_thread_ids;

@@ -91,6 +91,24 @@ fn thread_spans(references: &[u16], reply: &[u16]) -> Vec<i32> {
     spans
 }
 
+/// Native store counterpart of ThreadHeaderBackend.messageIds. References keep
+/// their order and duplicates; only the first reply id is appended if absent.
+#[cfg(feature = "compose-launch")]
+pub fn message_ids(references: &str, reply: &str) -> Vec<alloc::string::String> {
+    let references: Vec<u16> = references.encode_utf16().collect();
+    let reply: Vec<u16> = reply.encode_utf16().collect();
+    let mut ids: Vec<alloc::string::String> = matches(&references)
+        .map(|(start, end)| alloc::string::String::from_utf16(&references[start..end])
+            .expect("message id is a span of valid UTF-16"))
+        .collect();
+    if let Some((start, end)) = matches(&reply).next() {
+        let id = alloc::string::String::from_utf16(&reply[start..end])
+            .expect("message id is a span of valid UTF-16");
+        if !ids.contains(&id) { ids.push(id); }
+    }
+    ids
+}
+
 /// # Safety
 /// Nonempty inputs must point to readable UTF-16 arrays of the indicated lengths.
 /// The callback must consume the temporary span array before returning.

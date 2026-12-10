@@ -328,3 +328,81 @@ pub unsafe extern "C" fn mail_mime_params_v1(input: *const u16, len: usize, mode
         }
     }
 }
+
+/// Native RFC2231/RFC2047 parameter projection using the same parser and
+/// continuation reconstruction as the legacy ABI. Unsupported charset behavior
+/// remains the parser's literal fallback; malformed structure fails closed.
+#[cfg(feature = "charset")]
+pub fn decoded_parameter(raw: &str, name: &str) -> Result<Option<String>, ()> {
+    use crate::message_domain::{charset, header_words};
+    fn take<'a>(wire: &mut &'a [u16]) -> Result<&'a [u16], ()> {
+        if wire.len() < 2 { return Err(()); }
+        let length = ((wire[0] as usize) << 16) | wire[1] as usize;
+        let tail = &wire[2..];
+        let value = tail.get(..length).ok_or(())?;
+        *wire = &tail[length..];
+        Ok(value)
+    }
+    if name.is_empty() || !name.encode_utf16().all(token) { return Err(()); }
+    let units: Text = raw.encode_utf16().collect();
+    let encoded = parse(&units, DECODE, |label| {
+        String::from_utf16(label).ok().is_some_and(|label| charset::decode_supported_word(&[], &label, None).is_some())
+    }).map_err(|_| ())?;
+    let mut wire = encoded.as_slice();
+    let _base = take(&mut wire)?;
+    let mut result = None;
+    while let Some((&tag, rest)) = wire.split_first() {
+        wire = rest;
+        if tag == Record::ParseError as u16 { return Err(()); }
+        if ![Record::Plain as u16, Record::Word as u16, Record::Ignored as u16, Record::Extended as u16].contains(&tag) { return Err(()); }
+        let key = String::from_utf16(take(&mut wire)?).map_err(|_| ())?;
+        let value = String::from_utf16(take(&mut wire)?).map_err(|_| ())?;
+        let wanted = key.eq_ignore_ascii_case(name);
+        if tag == Record::Extended as u16 {
+            let charset_name = value;
+            let mut text = String::new();
+            loop {
+                let (&segment, rest) = wire.split_first().ok_or(())?;
+                wire = rest;
+                if segment == Record::End as u16 { break; }
+                let data = take(&mut wire)?;
+                if segment == Record::Bytes as u16 {
+                    if wanted {
+                        let bytes: Vec<u8> = data.iter().map(|v| u8::try_from(*v)).collect::<Result<_, _>>().map_err(|_| ())?;
+                        text.push_str(&charset::decode_message(&bytes, Some(&charset_name), None).map_err(|_| ())?);
+                    }
+                } else if segment == Record::Literal as u16 {
+                    if wanted { text.push_str(&String::from_utf16(data).map_err(|_| ())?); }
+                } else { return Err(()); }
+            }
+            if wanted { result = Some(text); }
+        } else if wanted && tag != Record::Ignored as u16 {
+            result = Some(if tag == Record::Word as u16 { header_words::decode(&value) } else { value });
+        }
+    }
+    Ok(result)
+}
+
+/// PartExtensions.charset uses basic parameters, accepting duplicate charset
+/// declarations only when their values agree case-insensitively. A malformed
+/// later parameter does not discard fields the legacy parser already returned.
+#[cfg(feature = "charset")]
+pub fn basic_charset(raw: &str) -> Result<Option<String>, ()> {
+    let units: Text = raw.encode_utf16().collect();
+    let mut cursor = Cursor::new(&units);
+    cursor.header().map_err(|_| ())?;
+    let mut duplicates = Vec::new();
+    let (parameters, _) = fields(&mut cursor, |field| {
+        if field.name == "charset" { duplicates.push(field.text.clone()); }
+    });
+    if let Some(field) = parameters.iter().find(|field| field.name == "charset") {
+        return String::from_utf16(&field.text).map(Some).map_err(|_| ());
+    }
+    let mut value: Option<String> = None;
+    for duplicate in duplicates {
+        let next = String::from_utf16(&duplicate).map_err(|_| ())?.to_lowercase();
+        if value.as_ref().is_some_and(|value| value != &next) { return Ok(None); }
+        value = Some(next);
+    }
+    Ok(value)
+}
