@@ -2,28 +2,8 @@
 use super::recipients::complete_recipient_field;
 use mail_backend::draft::{DraftFields, Field};
 use smallthingz_native_ui::composer::{self, EditorField, RecipientEvent, RecipientFields};
-use std::sync::atomic::{AtomicU64, Ordering};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DraftId(pub i64);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct Revision(pub i64);
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct DraftKey {
-    pub id: DraftId,
-    pub revision: Revision,
-}
-
-// Detached receipts can outlive the editor that issued them, including an unsaved
-// editor with no database identity yet. Session IDs stay entirely in-process.
-static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
-#[derive(Clone, Copy)]
-pub struct SaveTicket {
-    session: u64,
-    edit: u64,
-    base: Option<DraftKey>,
-    request_read_receipt: bool,
-}
+pub use mail_backend::composer_session::draft_revision::{DraftId, Revision, DraftKey, SaveTicket};
+use mail_backend::composer_session::draft_revision::DraftRevision;
 
 // NativeComposer.Mode wire ordinals for the editor entries desktop actually offers.
 // This describes the live editor, not a property of its fields or saved revision.
@@ -34,14 +14,9 @@ enum EditorOrigin { Compose = 0, Reply = 1, Forward = 3, EditDraft = 5 }
 pub struct DraftSession {
     origin: EditorOrigin,
     fields: DraftFields,
-    key: Option<DraftKey>,
+    revision: DraftRevision,
     rows: RecipientFields,
     to_from_reader: bool, // A focus hint, never stored or used for delivery.
-    session: u64,
-    edit: u64,
-    saved_edit: u64,
-    saved_request_read_receipt: bool,
-    autosaved: bool,
 }
 
 impl DraftSession {
@@ -62,7 +37,7 @@ impl DraftSession {
     fn open(origin: EditorOrigin, key: Option<DraftKey>, fields: DraftFields) -> Self {
         let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
             !fields.cc.is_empty(), !fields.bcc.is_empty());
-        Self { origin, to_from_reader: false, saved_request_read_receipt: fields.request_read_receipt, fields, key, rows, session: NEXT_SESSION.fetch_add(1, Ordering::Relaxed), edit: 0, saved_edit: 0, autosaved: false }
+        Self { origin, to_from_reader: false, revision: DraftRevision::new(key, fields.request_read_receipt), fields, rows }
     }
 
     pub(crate) fn title(&self) -> crate::catalog::StockLabel {
@@ -77,7 +52,7 @@ impl DraftSession {
     /// Ignore a cleared, never-saved edit without changing the action that opened it.
     #[cfg(any(target_os = "linux", test))]
     pub(crate) fn reset_empty_unsaved(&mut self) {
-        if self.key.is_none() && self.is_dirty() && self.fields.is_empty() {
+        if self.key().is_none() && self.is_dirty() && self.fields.is_empty() {
             let requested = self.fields.request_read_receipt;
             *self = Self::open(self.origin, None, DraftFields::default());
             self.set_request_read_receipt(requested);
@@ -92,9 +67,9 @@ impl DraftSession {
         *self = copy;
     }
 
-    pub fn key(&self) -> Option<DraftKey> { self.key }
+    pub fn key(&self) -> Option<DraftKey> { self.revision.key() }
     pub fn fields(&self) -> &DraftFields { &self.fields }
-    pub fn is_dirty(&self) -> bool { self.edit != self.saved_edit }
+    pub fn is_dirty(&self) -> bool { self.revision.is_dirty() }
 
     /// The receipt option is not a text edit. Toggling it alone must not
     /// schedule an automatic save, but explicit Save must retain the choice.
@@ -102,12 +77,12 @@ impl DraftSession {
         std::mem::replace(&mut self.fields.request_read_receipt, requested) != requested
     }
     pub(super) fn receipt_changed(&self) -> bool {
-        self.fields.request_read_receipt != self.saved_request_read_receipt
+        self.revision.receipt_changed(self.fields.request_read_receipt)
     }
 
     /// Disposition of the persisted revision, independent of subsequent editor changes.
-    pub(crate) fn was_autosaved(&self) -> bool { self.autosaved }
-    pub(crate) fn set_autosaved(&mut self, autosaved: bool) { self.autosaved = autosaved; }
+    pub(crate) fn was_autosaved(&self) -> bool { self.revision.was_autosaved() }
+    pub(crate) fn set_autosaved(&mut self, autosaved: bool) { self.revision.set_autosaved(autosaved); }
 
     /// Called on user/programmatic text changes, not on focus or layout events.
     pub fn set(&mut self, field: Field, value: String) {
@@ -122,7 +97,7 @@ impl DraftSession {
             }
         }
         *text = value;
-        self.edit = self.edit.checked_add(1).expect("draft edit counter exhausted");
+        self.revision.mark_edited();
     }
 
     pub fn recipient_fields(&self) -> &RecipientFields { &self.rows }
@@ -148,23 +123,13 @@ impl DraftSession {
     /// Capture beside the field snapshot, before dispatching a write. The store is
     /// a single writer; do not dispatch a second insert before the first returns.
     pub fn save_ticket(&self) -> SaveTicket {
-        SaveTicket { session: self.session, edit: self.edit, base: self.key, request_read_receipt: self.fields.request_read_receipt }
+        self.revision.save_ticket(self.fields.request_read_receipt)
     }
 
     /// Accept only the next revision of the same draft. A successful older write
     /// advances the database key but must not clear edits made since dispatch.
     pub fn acknowledge_saved(&mut self, ticket: SaveTicket, key: DraftKey) -> bool {
-        if ticket.session != self.session || ticket.base != self.key { return false; }
-        let next = match self.key {
-            None => key.id.0 > 0 && key.revision == Revision(1),
-            Some(base) => base.id == key.id && base.revision.0.checked_add(1) == Some(key.revision.0),
-        };
-        if next {
-            self.key = Some(key);
-            self.saved_edit = ticket.edit;
-            self.saved_request_read_receipt = ticket.request_read_receipt;
-        }
-        next
+        self.revision.acknowledge_saved(ticket, key)
     }
 
     /// Synchronous write of the current fields. For a detached write use its ticket.

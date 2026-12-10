@@ -9,7 +9,7 @@ const TARGET: i64 = 4;
 const SAME_REFERENCE: i64 = 8;
 
 #[derive(Clone, Copy)]
-enum Change { Keep, Toggle, Add, Remove, All, Restore }
+pub(crate) enum Change { Keep, Toggle, Add, Remove, All, Restore }
 
 impl Change {
     fn decode(value: i32) -> Option<Self> {
@@ -22,7 +22,7 @@ impl Change {
 
 /// Input triples are unique ID, thread size and relation to the previous selection.
 /// Compact the result into the same storage: affected message count followed by surviving IDs.
-fn reduce(change: Change, grouped: bool, previous_grouped: bool, rows: &mut [i64], proof: &[i64]) -> Option<usize> {
+pub(crate) fn reduce(change: Change, grouped: bool, previous_grouped: bool, rows: &mut [i64], proof: &[i64]) -> Option<usize> {
     let size = rows.len().checked_sub(1)?;
     if size % ROW != 0 { return None; }
     if matches!(change, Change::Restore) && proof.len() != (size / ROW).checked_mul(PROOF)? {
@@ -91,7 +91,7 @@ const FILE_ARCHIVE: i32 = 512;
 const FILE_SPAM: i32 = 1024;
 const TO_DRAFTS: i32 = 2048;
 
-fn toolbar(scope: u32, available: usize, rows: &[u64]) -> i32 {
+pub(crate) fn toolbar(scope: u32, available: usize, rows: &[u64]) -> i32 {
     let Some(&first) = rows.first() else { return 0 };
     let mut actions = DELETE;
     if rows.len() < available { actions |= SELECT_ALL; }

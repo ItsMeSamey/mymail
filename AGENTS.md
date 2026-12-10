@@ -5,6 +5,16 @@ User instructions take precedence over inherited upstream conventions.
 Carry forward the open requests, superseded instructions and evidence boundaries in
 [Mail requirements and evidence](docs/requirements.md).
 
+## Active source migration phase
+
+Port all application and UI implementation to Rust; retain required declarative
+assets, configuration, licenses and documentation. Do not delete functioning
+features merely to remove a language. The current human instruction defers all
+builds, tests and runtime verification until the non-Rust implementation cutover
+is complete. Source review is permitted. Afterwards, qualify platform behavior
+and interaction/visual parity before performance work. Partial ports and source
+publication do not establish completion or release readiness.
+
 ## Product and architecture
 
 - Temporary product name: Email. Application ID: `app.smallthings.email`.

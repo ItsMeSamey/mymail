@@ -57,7 +57,10 @@ def hostPrebuilt = providers.gradleProperty('mailNativeHostPrebuilt')
 def hostRuntimeOutput = layout.buildDirectory.dir('mail-native-runtime')
 def hostLibrary = hostRuntimeOutput.map { it.file('host/libsmallthingz_ui_jni.so') }
 def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
-    inputs.dir(runtimeSources)
+    inputs.files(fileTree(runtimeSources) {
+        include '*.json', 'Cargo.lock', 'package.gradle', 'producer/Cargo.toml', 'producer/Cargo.lock', 'producer/src/**'
+    })
+    inputs.property('offline', gradle.startParameter.offline)
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-jni')) { include 'Cargo.toml', 'src/**' })
     inputs.property('hostArchitecture', providers.systemProperty('os.arch'))
@@ -71,8 +74,13 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     if (hostPrebuilt.isPresent()) inputs.file(file(hostPrebuilt.get()))
     outputs.file(hostLibrary)
     environment 'JAVA_HOME', providers.systemProperty('java.home').get()
-    commandLine 'python3', runtimeSources.file('build.py').asFile, '--abi', 'host',
-        '--mail-source', repositoryDirectory.asFile, '--out', hostRuntimeOutput.get().asFile
+    workingDir repositoryDirectory.asFile
+    def producerCommand = ['cargo', 'run', '--locked', '--manifest-path',
+        runtimeSources.file('producer/Cargo.toml').asFile, '--target-dir',
+        layout.buildDirectory.dir('intermediates/mail-native-producer/cargo').get().asFile]
+    if (gradle.startParameter.offline) producerCommand.add('--offline')
+    commandLine(producerCommand + ['--', 'build', '--abi', 'host',
+        '--mail-source', repositoryDirectory.asFile, '--out', hostRuntimeOutput.get().asFile])
     def components = new groovy.json.JsonSlurper().parse(runtimeSources.file('artifacts.json').asFile).components
     components.each { component -> args '--component', component }
     if (gradle.startParameter.offline) args '--offline'

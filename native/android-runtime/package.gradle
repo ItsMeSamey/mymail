@@ -61,12 +61,19 @@ def checkoutState = [:]
     }.standardOutput.asText
 }
 if (offline) options.add('--offline')
-def runtimeInputs = fileTree(runtime) { include '*.py', '*.json', 'Cargo.lock', 'package.gradle' }
+def producer = new File(runtime, 'producer/Cargo.toml')
+def producerCommand = ['cargo', 'run', '--locked', '--manifest-path', producer,
+    '--target-dir', layout.buildDirectory.dir('intermediates/mail-native-producer/cargo').get().asFile]
+if (offline) producerCommand.add('--offline')
+producerCommand.addAll(['--', 'generate'])
+def runtimeInputs = fileTree(runtime) {
+    include '*.json', 'Cargo.lock', 'package.gradle', 'producer/Cargo.toml', 'producer/Cargo.lock', 'producer/src/**'
+}
 def common = { task ->
     task.inputs.files(runtimeInputs)
     task.inputs.property('offline', offline)
     checkoutState.each { name, value -> task.inputs.property("portableUi_${name}", value) }
-    task.environment 'PYTHONDONTWRITEBYTECODE', '1'
+    task.workingDir repository
 }
 def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
     common(delegate)
@@ -74,7 +81,7 @@ def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(release.legal.values().findAll { it.existing }.collect { new File(repository, it.existing) })
     outputs.dir(bindings)
-    commandLine(['python3', new File(runtime, 'generate.py'), 'bindings', '--out', bindings.get().asFile] + options)
+    commandLine(producerCommand + ['bindings', '--out', bindings.get().asFile] + options)
 }
 def generateLibraries = tasks.register('generateMailNativeLibraries', Exec) {
     common(delegate)
@@ -83,7 +90,7 @@ def generateLibraries = tasks.register('generateMailNativeLibraries', Exec) {
         .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(new File(repository, 'app/proguard-rules.pro'))
     outputs.dir(libraries)
-    def command = ['python3', new File(runtime, 'generate.py'), 'jni', '--out', libraries.get().asFile] + options
+    def command = producerCommand + ['jni', '--out', libraries.get().asFile] + options
     if (distribution.isPresent()) {
         def source = file(distribution.get())
         inputs.files(release.android.keySet().collect { new File(source, "${it}/libsmallthingz_ui_jni.so") })

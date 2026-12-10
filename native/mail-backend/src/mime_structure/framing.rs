@@ -181,7 +181,7 @@ pub fn content_type(raw: &str) -> Option<ContentType<'_>> {
     parse::<false>(raw, true)
 }
 
-pub(super) fn structural_type(raw: &str) -> Option<ContentType<'_>> {
+pub(crate) fn structural_type(raw: &str) -> Option<ContentType<'_>> {
     parse::<true>(raw, true)
 }
 

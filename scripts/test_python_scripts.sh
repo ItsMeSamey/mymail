@@ -54,6 +54,11 @@ echo ""
 python3 -m py_compile "$SCRIPT_DIR/ci/render-notes.py" && echo "  ✓ render-notes.py"
 python3 -m py_compile "$SCRIPT_DIR/changelog/generate_changelog_json.py" && echo "  ✓ changelog scripts"
 python3 -m unittest discover -s "$SCRIPT_DIR/changelog" -p 'test_*.py'
+# Native runtime producer regressions are Rust source, including locale and fingerprint parity.
+cargo test --locked --manifest-path "$SCRIPT_DIR/../native/android-runtime/producer/Cargo.toml" --target-dir "$VENV_DIR/native-runtime-target"
+if [ -n "${MAIL_PORTABLE_UI_SOURCE:-}" ]; then
+    cargo test --locked --manifest-path "$SCRIPT_DIR/../native/android-runtime/producer/Cargo.toml" --target-dir "$VENV_DIR/native-runtime-target" pinned_archive_locale_regressions -- --ignored
+fi
 # Renderer preparation now has a standalone Rust test harness.
 rustc --edition=2024 --test "$SCRIPT_DIR/../native/mail-renderer/producer/main.rs" -o "$VENV_DIR/renderer-producer-tests"
 "$VENV_DIR/renderer-producer-tests"

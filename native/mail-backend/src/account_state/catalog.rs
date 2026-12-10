@@ -1,0 +1,62 @@
+//! Ordered account state after the host account owner has completed hydration.
+//! The host owns parsing persisted identifiers, initializing rows, and publishing
+//! the cache. This snapshot neither opens storage nor performs account operations.
+
+use alloc::vec::Vec;
+
+/// One hydrated row. Identifiers are opaque, and `finished` is the resolved
+/// account-model value, not a raw preference.
+#[derive(Clone, PartialEq, Eq)]
+pub struct AccountRow<AccountId, RemovalId> {
+    pub id: AccountId,
+    pub finished: bool,
+    pub removal_id: Option<RemovalId>,
+}
+
+/// A reference to a pending row's exact ticket. The account owner must still
+/// recheck the current account and ticket before removing anything.
+pub struct RecoveryTicket<'a, AccountId, RemovalId> {
+    pub account_id: &'a AccountId,
+    pub removal_id: Option<&'a RemovalId>,
+}
+
+/// An immutable copy of the published account list, preserving order and
+/// duplicates. Row indices identify positions in this snapshot only.
+#[derive(Clone, PartialEq, Eq)]
+pub struct HydratedAccountSnapshot<AccountId, RemovalId> {
+    rows: Vec<AccountRow<AccountId, RemovalId>>,
+}
+
+/// An empty snapshot represents a successful load with no accounts. A failed
+/// or unavailable load is an error and must not produce a route or recovery.
+pub type SnapshotLoad<AccountId, RemovalId, LoadError> =
+    Result<HydratedAccountSnapshot<AccountId, RemovalId>, LoadError>;
+
+impl<AccountId, RemovalId> HydratedAccountSnapshot<AccountId, RemovalId> {
+    /// Takes ownership of the complete, already initialized rows. Call only
+    /// after the account owner's load succeeded.
+    pub fn new(rows: Vec<AccountRow<AccountId, RemovalId>>) -> Self {
+        Self { rows }
+    }
+
+    pub fn rows(&self) -> &[AccountRow<AccountId, RemovalId>] {
+        &self.rows
+    }
+
+    pub fn row(&self, index: usize) -> Option<&AccountRow<AccountId, RemovalId>> {
+        self.rows.get(index)
+    }
+
+    /// Resolve an index against this same snapshot. Finished or out-of-range
+    /// rows have no recovery ticket; a pending row may have a null removal ID.
+    pub fn recovery_ticket(&self, index: usize) -> Option<RecoveryTicket<'_, AccountId, RemovalId>> {
+        let row = self.row(index)?;
+        if row.finished {
+            return None;
+        }
+        Some(RecoveryTicket {
+            account_id: &row.id,
+            removal_id: row.removal_id.as_ref(),
+        })
+    }
+}

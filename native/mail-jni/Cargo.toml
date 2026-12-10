@@ -20,6 +20,10 @@ reader-refile = []
 mime-catalog = ["mail-backend/mime-catalog"]
 mime-parameters = []
 folder-roles = []
+storage-accounting = []
+imap-folder-name = []
+mailbox = []
+account-setup = []
 
 [dependencies]
 jni-sys = "=0.3.1"

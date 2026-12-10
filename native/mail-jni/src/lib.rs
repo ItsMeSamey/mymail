@@ -25,3 +25,12 @@ mod mime_transfer;
 
 #[cfg(feature = "folder-roles")]
 mod folder_roles;
+
+#[cfg(feature = "storage-accounting")]
+mod storage;
+#[cfg(feature = "imap-folder-name")]
+mod folder_name;
+#[cfg(feature = "mailbox")]
+mod mailbox;
+#[cfg(feature = "account-setup")]
+mod account_setup;

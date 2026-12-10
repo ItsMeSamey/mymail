@@ -16,14 +16,11 @@
   },
   "account-setup": {
     "crates": [
-      "mail-backend"
+      "mail-backend",
+      "mail-jni"
     ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/account_setup_jni.c"
-      ]
-    ],
+    "features": {"mail-jni": ["account-setup"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_compat_feature_account_setup_domain_AccountSetupPolicy_loadV1"
     ]
@@ -164,14 +161,11 @@
   },
   "storage-accounting": {
     "crates": [
-      "mail-backend"
+      "mail-backend",
+      "mail-jni"
     ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/storage_jni.c"
-      ]
-    ],
+    "features": {"mail-jni": ["storage-accounting"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_StorageBackend_reconcile",
       "Java_app_smallthings_email_backend_StorageBackend_sumVolumes",
@@ -531,14 +525,11 @@
   },
   "imap-folder-name": {
     "crates": [
-      "mail-backend"
+      "mail-backend",
+      "mail-jni"
     ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/folder_name_jni.c"
-      ]
-    ],
+    "features": {"mail-jni": ["imap-folder-name"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_ImapFolderNameBackend_convert"
     ]
@@ -591,14 +582,11 @@
   },
   "mailbox": {
     "crates": [
-      "mail-backend"
+      "mail-backend",
+      "mail-jni"
     ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/mailbox_jni.c"
-      ]
-    ],
+    "features": {"mail-jni": ["mailbox"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_core_common_mail_MailboxNative_scan",
       "Java_app_smallthings_email_core_common_mail_MailboxNative_parseEscaped",

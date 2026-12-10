@@ -19,7 +19,7 @@ pub fn viewer_extension(display_name: Option<&str>) -> Option<Cow<'_, str>> {
     }
 }
 
-fn is_default_mime_type(mime_type: &str) -> bool {
+pub(super) fn is_default_mime_type(mime_type: &str) -> bool {
     if mime_type.is_ascii() {
         return mime_type.eq_ignore_ascii_case(DEFAULT_ATTACHMENT_MIME_TYPE);
     }

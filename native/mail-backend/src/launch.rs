@@ -131,17 +131,10 @@ pub enum StartupDestination {
 
 /// One row from the account owner's fully initialized, ordered snapshot.
 /// Identifiers are opaque: the planner neither parses them nor invents a token.
-pub struct StartupAccount<AccountId, RemovalId> {
-    pub id: AccountId,
-    pub finished: bool,
-    pub removal_id: Option<RemovalId>,
-}
+pub use crate::account_state::catalog::AccountRow as StartupAccount;
 
 /// Recovery must use this exact ticket and the existing owner's durable recheck.
-pub struct RecoveryTicket<'a, AccountId, RemovalId> {
-    pub account_id: &'a AccountId,
-    pub removal_id: Option<&'a RemovalId>,
-}
+pub use crate::account_state::catalog::RecoveryTicket;
 
 /// A decision over one snapshot, not execution or authority to remove an account.
 #[must_use]

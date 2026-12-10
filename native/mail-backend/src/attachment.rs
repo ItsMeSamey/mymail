@@ -1,5 +1,7 @@
-//! Read-only projections for attachment lists. The host owns URI access and opening.
+//! Reader attachment state and presentation. The host owns URI access and opening.
 pub mod display;
+pub mod model;
 pub mod presentation;
+pub mod reader;
 pub mod selection;
 pub mod viewer;

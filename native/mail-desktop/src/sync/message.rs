@@ -355,7 +355,13 @@ fn inbox_body(fields: Fields, data: &[u8]) -> Option<Body> {
 /// reader's projection. Empty means computed, including when no candidate
 /// can be displayed; the caller must not substitute a reader body for it.
 pub(super) fn inbox_excerpt(raw: &[u8]) -> String {
-    let Some(body) = part_headers(raw, false).and_then(|(fields, data)| inbox_body(fields, data)) else {
+    let Some(part) = mail_backend::message_domain::preview_part(raw) else {
+        return String::new();
+    };
+    let Some(media) = framing::content_type(part.fields.media.as_deref().unwrap_or("text/plain")) else {
+        return String::new();
+    };
+    let Some(body) = leaf_body(&part.fields, part.body, &media) else {
         return String::new();
     };
     let (text, html) = match body {

@@ -5,6 +5,7 @@
 extern crate alloc;
 
 pub mod account_setup;
+pub mod account_state;
 pub mod attachment;
 #[cfg(any(feature = "compose-launch", test))]
 pub mod compose_envelope;
@@ -13,6 +14,8 @@ pub mod compose_presentation;
 pub mod compose_quote;
 #[cfg(any(feature = "compose-launch", test))]
 pub mod compose_recipients;
+#[cfg(any(feature = "compose-launch", test))]
+pub mod composer_session;
 mod download_plan;
 #[cfg(any(feature = "compose-launch", test))]
 pub mod draft;
@@ -25,6 +28,7 @@ pub mod imap;
 mod inbox_index;
 mod inbox_selection;
 pub mod inbox_sort;
+pub mod inbox_session;
 pub mod launch;
 pub mod mailbox;
 mod mailbox_ffi;
@@ -38,6 +42,8 @@ mod mime_params;
 pub use mime_params::attachment_disposition;
 #[cfg(any(feature = "mime-structure", test))]
 pub mod mime_structure;
+#[cfg(any(feature = "mime-structure", test))]
+pub mod message_domain;
 mod mime_transfer;
 mod mime_words;
 pub mod notification;
@@ -45,6 +51,8 @@ mod preview;
 #[cfg(feature = "inbox-preview")]
 pub use preview::inbox_text as inbox_preview;
 mod reader_css;
+pub mod reader_session;
+pub mod settings_session;
 mod server_form;
 mod smtp;
 pub mod storage;
