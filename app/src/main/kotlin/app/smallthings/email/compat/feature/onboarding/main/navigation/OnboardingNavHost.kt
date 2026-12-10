@@ -41,7 +41,6 @@ fun OnboardingNavHost(
     val routes = NativeRouteRegistry()
     val koin = GlobalContext.get()
     lateinit var host: NativeNavigationHost
-    val back = { if (!host.popBackStack()) onBack() }
     fun permissions() = host.navigate(
         NESTED_NAVIGATION_ROUTE_PERMISSIONS,
         popUpTo = NESTED_NAVIGATION_ROUTE_WELCOME,
@@ -66,15 +65,15 @@ fun OnboardingNavHost(
         AccountSetupNavHost(
             context = scope.context,
             lifecycleOwner = scope.lifecycleOwner,
-            onBack = back,
+            onBack = scope::back,
             onFinish = { accountId ->
                 accountUuid = accountId
                 permissions()
             },
         )
     }
-    routes.register(SETTINGS_IMPORT) {
-        SettingsImportScreen(activity, ::permissions, back)
+    routes.register(SETTINGS_IMPORT) { scope ->
+        SettingsImportScreen(activity, ::permissions, scope::back)
     }
     routes.register(NESTED_NAVIGATION_ROUTE_PERMISSIONS) { scope ->
         val factory = object : ViewModelProvider.Factory {

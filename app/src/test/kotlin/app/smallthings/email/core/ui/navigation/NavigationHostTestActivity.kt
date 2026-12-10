@@ -26,6 +26,8 @@ class NavigationDraftViewModel : ViewModel() {
 class NavigationHostTestActivity : ComponentActivity() {
     lateinit var host: NativeNavigationHost
         private set
+    lateinit var wizardBack: () -> Unit
+        private set
     var nestedHost: NativeNavigationHost? = null
         private set
     val models = mutableMapOf<String, NavigationDraftViewModel>()
@@ -99,12 +101,13 @@ class NavigationHostTestActivity : ComponentActivity() {
             register(STEP_TWO) { child -> draftEditor(child, STEP_TWO) }
         }
         val savedRegistry = scope.savedStateRegistryOwner.savedStateRegistry
+        wizardBack = scope::back
         val nested = NativeNavigationHost(
             context = scope.context,
             registry = registry,
             parentLifecycleOwner = scope.lifecycleOwner,
             startRoute = STEP_ONE,
-            onFinish = scope::back,
+            onFinish = wizardBack,
             restoredState = savedRegistry.consumeRestoredStateForKey(NESTED_STATE),
         )
         savedRegistry.registerSavedStateProvider(NESTED_STATE) { nested.saveState() }

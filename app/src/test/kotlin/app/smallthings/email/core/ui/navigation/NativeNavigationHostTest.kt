@@ -26,6 +26,28 @@ import org.robolectric.annotation.LooperMode
 @LooperMode(LooperMode.Mode.PAUSED)
 class NativeNavigationHostTest {
     @Test
+    fun `only the mounted wizard visit can leave onboarding`() {
+        Robolectric.buildActivity(NavigationHostTestActivity::class.java).setup().visible().use { controller ->
+            val activity = controller.get()
+            val host = activity.host
+            host.navigate(NavigationHostTestActivity.WIZARD)
+            val retired = activity.wizardBack
+            host.navigate(NavigationHostTestActivity.DETAILS)
+            retired()
+            assertEquals(NavigationHostTestActivity.DETAILS, host.currentRoute)
+            assertTrue(host.popBackStack())
+            retired() // Same visit is visible again.
+            assertEquals(NavigationHostTestActivity.FORM, host.currentRoute)
+            host.navigate(NavigationHostTestActivity.WIZARD)
+            retired() // Same route name, different visit.
+            assertEquals(NavigationHostTestActivity.WIZARD, host.currentRoute)
+            activity.wizardBack()
+            assertEquals(NavigationHostTestActivity.FORM, host.currentRoute)
+            assertEquals(0, activity.rootFinishCount)
+        }
+    }
+
+    @Test
     @Config(sdk = [35])
     fun predictiveBackSeeksBothEdgesWithoutReactivatingTheCoveredFormAndRetiresStaleGestures() {
         val intent = Intent(RuntimeEnvironment.getApplication(), NavigationHostTestActivity::class.java)
