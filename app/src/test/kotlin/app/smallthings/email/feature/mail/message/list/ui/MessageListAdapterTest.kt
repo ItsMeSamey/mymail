@@ -407,11 +407,17 @@ class MessageListAdapterTest : RobolectricTest() {
         val current = requireNotNull(adapter.currentItem(bound))
         assertSame(updated, current)
         fun shortcut(request: InboxSelection.Action, folderOutbox: Boolean = false) =
-            InboxSelection.singleRowAction(request, current, folderOutbox) { error("Unexpected account lookup") }
+            adapter.currentItem(bound)?.let { row ->
+                InboxSelection.singleRowAction(request, row, folderOutbox) { error("Unexpected account lookup") }
+            }
         assertThat(shortcut(InboxSelection.Action.Read)).isEqualTo(InboxSelection.Action.Unread)
         assertThat(shortcut(InboxSelection.Action.Archive)).isNull()
         assertThat(shortcut(InboxSelection.Action.Read, folderOutbox = true)).isNull()
+        assertThat(shortcut(InboxSelection.Action.Delete, folderOutbox = true)).isEqualTo(InboxSelection.Action.Delete)
+        adapter.replaceRows(MessageListViewItem.Message(bound.copy(isInOutbox = false)))
+        assertThat(shortcut(InboxSelection.Action.Delete)).isEqualTo(InboxSelection.Action.Delete)
         adapter.replaceRows(MessageListViewItem.Message(updated.copy(uidValidity = updated.uidValidity + 1)))
+        assertThat(shortcut(InboxSelection.Action.Delete)).isNull()
         assertThat(adapter.currentItem(bound)).isNull()
     }
 

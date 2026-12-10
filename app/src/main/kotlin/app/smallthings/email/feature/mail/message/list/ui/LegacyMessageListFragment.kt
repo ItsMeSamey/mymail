@@ -2032,11 +2032,7 @@ open class LegacyMessageListFragment :
             return adapter.currentItem(bound)
         }
 
-    fun onDelete() {
-        selectedMessageListItem?.let { message ->
-            onDelete(listOf(message))
-        }
-    }
+    fun onDelete() = onFocusedAction(InboxSelection.Action.Delete)
 
     fun toggleMessageSelect() {
         selectedMessageListItem?.let { messageListItem ->
@@ -2067,6 +2063,7 @@ open class LegacyMessageListFragment :
             InboxSelection.Action.Copy -> onCopy(row.messageReference)
             InboxSelection.Action.Archive -> onArchive(row.messageReference)
             InboxSelection.Action.Spam -> onSpam(listOf(row))
+            InboxSelection.Action.Delete -> onDelete(listOf(row))
             else -> Unit
         }
     }
@@ -2454,9 +2451,7 @@ open class LegacyMessageListFragment :
 
                 SwipeAction.Archive -> performRowAction(InboxSelection.Action.Archive, item)
 
-                SwipeAction.Delete -> {
-                    onDelete(listOf(item))
-                }
+                SwipeAction.Delete -> performRowAction(InboxSelection.Action.Delete, item)
 
                 SwipeAction.Spam -> performRowAction(InboxSelection.Action.Spam, item)
 
