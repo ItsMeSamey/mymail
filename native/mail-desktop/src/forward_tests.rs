@@ -122,8 +122,11 @@ fn stored_plain_format_reaches_the_unsent_forward_without_changing_the_original(
 }
 
 #[test]
-fn legacy_single_byte_forward_keeps_the_exact_selected_text_and_requires_matching_metadata() {
+fn legacy_forward_keeps_the_exact_selected_text_and_requires_matching_metadata() {
     for (declared, stored, wire, expected, eligible) in [
+        ("ISO-2022-JP", "iso-2022-jp", b"\x1b$BF|K\\\x1b(B".as_slice(), "日本", true),
+        ("", "iso-2022-jp", b"\x1b$BF|K\\\x1b(B", "日本", false),
+        ("us-ascii", "iso-2022-jp", b"\x1b$BF|K\\\x1b(B", "日本", false),
         ("windows-1256", "WINDOWS-1256", b"\xd1\xd3\xc7\xe1\xc9 \x81\xd3\xca".as_slice(), "رسالة پست", true),
         ("macintosh", "macintosh", b"R\x8esum\x8e", "Résumé", true),
         ("windows-1254", "WINDOWS-1254", b"\xddleti \x80", "İleti €", true),
@@ -150,9 +153,10 @@ fn legacy_single_byte_forward_keeps_the_exact_selected_text_and_requires_matchin
         {
             let db = crate::sync::sqlite::Db::open(&path).unwrap();
             let q = db.prepare(c"UPDATE message_parts SET header=CAST(replace(CAST(header AS TEXT),
-                'charset=UTF-8',?1||char(13,10)||'Content-Transfer-Encoding: 8bit') AS BLOB),
+                'text/plain; charset=UTF-8',?1||char(13,10)||'Content-Transfer-Encoding: 8bit') AS BLOB),
                 charset=?2,data=?3,decoded_body_size=length(?3) WHERE id=20").unwrap();
-            q.bind_text(1, &format!("charset={declared}")).unwrap();
+            let media = if declared.is_empty() { "text/plain".to_owned() } else { format!("text/plain; charset={declared}") };
+            q.bind_text(1, &media).unwrap();
             q.bind_text(2, stored).unwrap();
             q.bind_blob(3, wire).unwrap();
             assert!(!q.row().unwrap());

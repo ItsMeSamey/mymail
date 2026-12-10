@@ -373,7 +373,9 @@ impl Store {
         let charset_kind = PlainCharset::parse(charset)?;
         if matches!(charset_kind, PlainCharset::Utf16(_)) && (declared.is_empty() || fields.encoding.is_none()) { return None; }
         if declared.is_empty() {
-            if !decoded.is_ascii() { return None; }
+            // All ISO-2022-JP shift sequences are 7-bit. A cache label alone
+            // cannot reinterpret the original message's implicit US-ASCII.
+            if !decoded.is_ascii() || charset_kind == PlainCharset::Iso2022Jp { return None; }
         } else if PlainCharset::parse(&declared)? != charset_kind { return None; }
         let original = original_headers(raw, &fields, encoding, HeaderSource::Account(message_id.as_ref().map(ReplyTarget::message_id)), missing, None)?;
         // Do not newly admit a long index-only ID: the complete original
