@@ -2,18 +2,7 @@ import com.android.build.api.artifact.ArtifactTransformationRequest
 import com.android.build.api.artifact.SingleArtifact
 import com.android.build.api.variant.FilterConfiguration
 import com.android.build.api.variant.ResValue
-import com.android.zipflinger.Entry
-import com.android.zipflinger.ZipArchive
-import com.android.zipflinger.ZipSource
-import java.io.ByteArrayOutputStream
-import java.io.IOException
-import java.nio.file.Files
-import java.nio.file.Path
-import java.util.ArrayDeque
-import java.util.TreeMap
-import java.util.zip.ZipEntry
 import javax.inject.Inject
-import javax.xml.parsers.DocumentBuilderFactory
 
 plugins {
     alias(libs.plugins.android.application)
@@ -43,11 +32,26 @@ abstract class CompressDeliveryApks : DefaultTask() {
     @get:PathSensitive(PathSensitivity.RELATIVE)
     abstract val appTextResources: ConfigurableFileCollection
 
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val nativeResourceKeep: RegularFileProperty
+
     @get:OutputDirectory
     abstract val textSymbols: DirectoryProperty
 
-    @get:Classpath
-    abstract val archiveTools: ConfigurableFileCollection
+    @get:InputFile
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val producerManifest: RegularFileProperty
+
+    @get:InputFiles
+    @get:PathSensitive(PathSensitivity.RELATIVE)
+    abstract val producerSources: ConfigurableFileCollection
+
+    @get:Input
+    abstract val offline: Property<Boolean>
+
+    @get:LocalState
+    abstract val producerTarget: DirectoryProperty
 
     @get:OutputDirectory
     abstract val outputApks: DirectoryProperty
@@ -56,212 +60,40 @@ abstract class CompressDeliveryApks : DefaultTask() {
     lateinit var transform: ArtifactTransformationRequest<CompressDeliveryApks>
 
     @get:Inject
-    abstract val files: FileSystemOperations
-
-    @get:Inject
     abstract val processes: ExecOperations
-
-    private fun translatedLabels(): Set<String> {
-        val parser = DocumentBuilderFactory.newInstance().apply {
-            setFeature("http://apache.org/xml/features/disallow-doctype-decl", true)
-        }.newDocumentBuilder()
-        return buildSet {
-            for (file in appTextResources.files) {
-                val children = parser.parse(file).documentElement.childNodes
-                for (index in 0 until children.length) {
-                    val label = children.item(index) as? org.w3c.dom.Element ?: continue
-                    if (label.tagName in setOf("string", "plurals") && label.getAttribute("translatable") != "false") {
-                        add("${label.tagName}/${label.getAttribute("name")}")
-                    }
-                }
-            }
-        }
-    }
-
-    private fun dumpResources(vararg args: Any): String {
-        val stdout = ByteArrayOutputStream()
-        processes.exec {
-            commandLine(aapt2.get().asFile, "dump", *args)
-            standardOutput = stdout
-        }
-        return stdout.toString(Charsets.UTF_8.name())
-    }
-
-    private fun optimizeLabels(input: Path, scratch: Path, labels: Set<String>): Path {
-        val table = dumpResources("resources", "--no-values", input.toFile())
-        val symbols = textSymbols.file("${input.fileName}.txt").get().asFile
-        symbols.parentFile.mkdirs()
-        symbols.writeText(table)
-        if (dumpResources("overlayable", input.toFile()).isNotBlank()) return input
-        val manifest = dumpResources("xmltree", input.toFile(), "--file", "AndroidManifest.xml")
-        val exposed = Regex("@(0x[0-9a-fA-F]+)").findAll(manifest).map { it.groupValues[1] }.toSet()
-        val keep = mutableListOf<String>()
-        var selected = 0
-        for (line in table.lineSequence().filter { it.startsWith("    resource ") }) {
-            val fields = line.trim().split(Regex("""\s+"""), limit = 4)
-            check(fields.size >= 3) { "Unexpected AAPT2 resource: $line" }
-            val id = fields[1]
-            val name = fields[2]
-            if (name in labels && id !in exposed && fields.size == 3) selected++ else keep += "$name#no_collapse"
-        }
-        if (selected == 0) return input
-        val config = scratch.resolve("text.cfg").toFile()
-        config.writeText(keep.joinToString("\n", postfix = "\n"))
-        val optimized = scratch.resolve("text.apk")
-        processes.exec {
-            commandLine(aapt2.get().asFile, "optimize", "--collapse-resource-names", "--deduplicate-entry-values",
-                "--resources-config-path", config, "-o", optimized.toFile(), input.toFile())
-        }
-        return optimized
-    }
-
-    private fun matchesPreviousInput(input: Path, previous: Path, scratch: Path): Boolean {
-        val current = ZipSource(input)
-        val donor = ZipSource(previous)
-        val names = current.entries().keys
-        val nativeLibrary = Regex("""lib/[^/]+/[^/]+\.so""")
-        val methods = setOf(ZipEntry.STORED, ZipEntry.DEFLATED)
-        if (current.entries().values.any { it.compressionFlag.toInt() !in methods }) return false
-        val others = donor.entries().keys
-        if (!others.containsAll(names) || (others - names).any { !nativeLibrary.matches(it) }) return false
-
-        val orderedNames = names.sorted()
-        // Write the same projection as the packager, including compressed bytes and entry attributes.
-        fun project(source: ZipSource, output: Path) {
-            for (name in orderedNames) source.select(name, name)
-            ZipArchive(output).use { archive ->
-                archive.setComment(source.comment)
-                archive.add(source)
-            }
-        }
-        val here = scratch.resolve("current-entries.zip")
-        val there = scratch.resolve("previous-entries.zip")
-        try {
-            project(current, here)
-            project(donor, there)
-            return Files.mismatch(here, there) == -1L
-        } finally {
-            // Do not retain both APK projections while reordering and aligning. Outer cleanup retries failed unlinks.
-            here.toFile().delete()
-            there.toFile().delete()
-        }
-    }
-
-    private fun orderResourcesForAlignment(input: Path, output: Path, resourceApk: Path, payload: Path = input) {
-        val source = ZipSource(payload)
-        val afterTable = ZipSource(payload)
-        val table = ZipSource(resourceApk)
-        val tableName = "resources.arsc"
-        table.select(tableName, tableName)
-        var section = source
-        fun select(name: String) {
-            if (name == tableName) section = afterTable else section.select(name, name)
-        }
-        val original = (if (payload == input) source else ZipSource(input)).entries().values.sortedBy { it.payloadLocation.first }
-        val resources = TreeMap<Long, ArrayDeque<Entry>>()
-        fun isMovable(entry: Entry) = entry.compressionFlag.toInt() == ZipEntry.DEFLATED && entry.name.startsWith("res/")
-        fun header(entry: Entry) = 30L + entry.name.toByteArray(Charsets.UTF_8).size
-        fun size(entry: Entry) = header(entry) + (if (entry.name == tableName) table.entries().getValue(tableName) else entry).compressedSize
-        for (entry in original.filter(::isMovable)) {
-            resources.getOrPut(size(entry)) { ArrayDeque() }.addLast(entry)
-        }
-
-        var offset = 0L
-        val moved = mutableSetOf<String>()
-        fun takeResource(length: Long): Entry {
-            val bucket = resources.getValue(length)
-            val resource = bucket.removeFirst()
-            if (bucket.isEmpty()) resources.remove(length)
-            return resource
-        }
-
-        for (entry in original) {
-            if (moved.remove(entry.name)) continue
-            val alignment = when {
-                entry.isCompressed -> 1
-                entry.name.endsWith(".so") -> 16_384
-                else -> 4
-            }
-            if (isMovable(entry)) {
-                check(takeResource(size(entry)) === entry)
-            } else if (alignment == 16_384) {
-                // Fill the estimated SDK alignment gap using resources already compressed by AGP.
-                // SDK Zopfli can change that estimate. zipalign is authoritative for every final offset.
-                var gap = Math.floorMod(-offset - header(entry), alignment)
-                while (true) {
-                    val length = resources.floorKey(gap.toLong()) ?: break
-                    val resource = takeResource(length)
-                    select(resource.name)
-                    moved.add(resource.name)
-                    offset += length
-                    gap -= length.toInt()
-                }
-            }
-            select(entry.name)
-            offset += size(entry) + Math.floorMod(-offset - header(entry), alignment)
-        }
-        ZipArchive(output).use { archive ->
-            archive.setComment(source.comment)
-            archive.add(source)
-            archive.add(table)
-            archive.add(afterTable)
-        }
-    }
 
     @TaskAction
     fun compress() {
-        // Preserve the relative layout of companion files, including ART profiles.
-        files.sync {
-            from(inputApks)
-            into(outputApks)
-            exclude("**/*.apk", "output-metadata.json")
-        }
-        val labels = translatedLabels()
-        val align = zipalign.get().asFile
-        var previous: Pair<Path, Path>? = null
+        val input = inputApks.get().asFile
+        val output = outputApks.get().asFile
+        val artifacts = mutableListOf<String>()
+        // Pinned AGP visits elements synchronously and records paths without
+        // requiring output bytes. Its final action writes transformed metadata.
         transform.submit(this) { artifact ->
-            val input = artifact.path.toFile()
-            val relative = input.relativeTo(inputApks.get().asFile)
-            val output = outputApks.get().file(relative.path).asFile
-            output.parentFile.mkdirs()
-            val scratch = Files.createTempDirectory(temporaryDir.toPath(), "delivery-")
-            val ordered = scratch.resolve("ordered.apk")
-            try {
-                val compact = optimizeLabels(input.toPath(), scratch, labels)
-                val raw = input.toPath()
-                val reused = previous?.let { (previousInput, previousOutput) ->
-                    val attempt = scratch.resolve("reuse")
-                    try {
-                        Files.createDirectory(attempt)
-                        if (!matchesPreviousInput(raw, previousInput, attempt)) return@let false
-                        val staged = attempt.resolve("ordered.apk")
-                        orderResourcesForAlignment(raw, staged, compact, previousOutput)
-                        val alignment = processes.exec {
-                            commandLine(align, "-P", "16", "4", staged.toFile(), output)
-                            isIgnoreExitValue = true
-                        }
-                        alignment.exitValue == 0 && processes.exec {
-                            commandLine(align, "-c", "-P", "16", "4", output)
-                            isIgnoreExitValue = true
-                        }.exitValue == 0
-                    } catch (exception: IOException) {
-                        logger.info("Falling back to full APK compression", exception)
-                        false
-                    } finally {
-                        attempt.toFile().deleteRecursively()
-                    }
-                } == true
-                if (!reused) {
-                    Files.deleteIfExists(output.toPath())
-                    orderResourcesForAlignment(raw, ordered, compact)
-                    processes.exec { commandLine(align, "-z", "-P", "16", "4", ordered.toFile(), output) }
-                    processes.exec { commandLine(align, "-c", "-P", "16", "4", output) }
-                    previous = raw to output.toPath()
-                }
-            } finally {
-                scratch.toFile().deleteRecursively()
-            }
-            output
+            val relative = artifact.path.toFile().relativeTo(input)
+            artifacts += relative.invariantSeparatorsPath
+            output.resolve(relative.path)
+        }
+        val request = temporaryDir.resolve("delivery-request.json")
+        request.writeText(groovy.json.JsonOutput.toJson(mapOf(
+            "input_root" to input.absolutePath,
+            "output_root" to output.absolutePath,
+            "temp_root" to temporaryDir.resolve("work").absolutePath,
+            "text_symbols" to textSymbols.get().asFile.absolutePath,
+            "text_resources" to appTextResources.files.map { it.absolutePath },
+            "keep" to nativeResourceKeep.get().asFile.absolutePath,
+            "aapt2" to aapt2.get().asFile.absolutePath,
+            "zipalign" to zipalign.get().asFile.absolutePath,
+            "artifacts" to artifacts,
+        )), Charsets.UTF_8)
+        val manifest = producerManifest.get().asFile
+        val command = mutableListOf<Any>("cargo", "run", "--locked", "--manifest-path", manifest,
+            "--target-dir", producerTarget.get().asFile)
+        if (offline.get()) command += "--offline"
+        command.addAll(listOf("--", "compress-delivery-apks", "--request", request))
+        processes.exec {
+            workingDir(manifest.parentFile.parentFile.parentFile)
+            commandLine(command)
         }
     }
 }
@@ -563,8 +395,13 @@ androidComponents {
             appTextResources.from(tasks.named("generateMailNativeBindings").map {
                 it.outputs.files.singleFile.resolve("res/values/mail_product_english.xml")
             })
+            nativeResourceKeep.set(layout.projectDirectory.file("src/main/res/raw/app_smallthings_email_native_routes_keep.xml"))
             textSymbols.set(layout.buildDirectory.dir("outputs/private-text-symbols/${variant.name}"))
-            archiveTools.from(ZipSource::class.java.protectionDomain.codeSource.location.toURI())
+            val tools = isolated.rootProject.projectDirectory.dir("scripts/mail-tools")
+            producerManifest.set(tools.file("Cargo.toml"))
+            producerSources.from(fileTree(tools) { include("Cargo.toml", "Cargo.lock", "src/**") })
+            producerTarget.set(layout.buildDirectory.dir("intermediates/mail-delivery-producer/${variant.name}/cargo"))
+            offline.set(gradle.startParameter.isOffline)
         }
         val request = variant.artifacts.use(compress)
             .wiredWithDirectories(CompressDeliveryApks::inputApks, CompressDeliveryApks::outputApks)

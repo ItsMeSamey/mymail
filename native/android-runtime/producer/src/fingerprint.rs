@@ -35,6 +35,10 @@ fn category(relative: &Path) -> Option<&'static str> {
             _ => None,
         })
         .collect();
+    // This Markdown file is compiled by mail-pii via include_str!.
+    if relative == Path::new("native/mail-pii/tests/contracts.md") {
+        return Some("production");
+    }
     let first = *parts.first()?;
     let last = *parts.last()?;
     let extension = relative.extension().and_then(|ext| ext.to_str()).unwrap_or_default();

@@ -44,15 +44,47 @@ pub struct DecodedAttachmentPart<'a> {
     pub content_id: Option<&'a str>,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, mail_pii::PiiSafe, Eq, PartialEq)]
+#[pii(has_pii)]
 pub struct AttachmentInfo {
     mime_type: Option<String>,
+    #[pii(mask)]
     content_id: Option<String>,
+    #[pii(mask)]
     name: String,
     declared_name: bool,
     basic_name_end: usize,
     basic_size: Option<i64>,
     inline_image: bool,
+}
+
+#[cfg(test)]
+mod pii_tests {
+    use super::*;
+
+    #[test]
+    fn attachment_masks_filename_and_cid_but_keeps_other_metadata() {
+        let mut attachment = AttachmentInfo {
+            mime_type: Some("image/png".into()),
+            content_id: Some("fixture-cid@example.invalid".into()),
+            name: "fixture-image.png".into(),
+            declared_name: true,
+            basic_name_end: 13,
+            basic_size: Some(64),
+            inline_image: true,
+        };
+        let formatted = alloc::format!("{attachment:?}");
+        assert!(formatted.contains("content_id = <sensitive>"));
+        assert!(formatted.contains("name = <sensitive>"));
+        assert!(formatted.contains("mime_type = image/png"));
+        assert!(formatted.contains("basic_size = 64"));
+        assert!(formatted.contains("inline_image = true"));
+        assert!(!formatted.contains(attachment.name.as_str()));
+        assert!(!formatted.contains("fixture-cid"));
+        assert_eq!(formatted, alloc::format!("{attachment}"));
+        attachment.content_id = None;
+        assert!(alloc::format!("{attachment:?}").contains("content_id = <sensitive>"));
+    }
 }
 
 /// Apply attachment metadata policy to raw header values. The decoder adapter

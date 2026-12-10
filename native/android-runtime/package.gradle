@@ -88,6 +88,9 @@ def generateLibraries = tasks.register('generateMailNativeLibraries', Exec) {
     inputs.files(release.inputs.keySet().collect { new File(repository, it) })
     inputs.files(fileTree(new File(repository, 'native/mail-jni')) { include 'Cargo.toml', 'src/**' })
         .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(fileTree(new File(repository, 'native/mail-pii')) {
+        include 'Cargo.toml', 'Cargo.lock', 'src/**', 'derive/Cargo.toml', 'derive/src/**', 'tests/contracts.md'
+    }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(new File(repository, 'app/proguard-rules.pro'))
     outputs.dir(libraries)
     def command = producerCommand + ['jni', '--out', libraries.get().asFile] + options

@@ -6,6 +6,7 @@ mod compression;
 mod contributors;
 mod debian;
 mod demo;
+mod delivery;
 mod device_util;
 mod extract_eml;
 mod featureflags_check;
@@ -49,6 +50,7 @@ fn run() -> Result<()> {
     let args: Vec<String> = args.into_iter().map(|value| value.into_string().map_err(|_| "this command requires UTF-8 arguments"))
         .collect::<std::result::Result<_, _>>()?;
     match command {
+        "compress-delivery-apks" => delivery::run(&args),
         "qa-prepare" => qa_prepare::run(&args),
         "locales" => locales::run(&args), "imports" => imports::run(&args),
         "notices" => notices::run(&args), "apk-size" => apk_size::run(&args),

@@ -228,7 +228,7 @@ trim-paths = "all"
 
 [workspace]
 resolver = "2"
-exclude = ["engine"]
+exclude = ["engine", "mail-pii", "mail-pii/derive"]
 
 [dependencies]
 "#;
@@ -282,6 +282,9 @@ fn build_archive(
         manifest.push_str(&format!("{name} = {{ path = {name:?}, features = [{features}]{optional} }}\n"));
     }
     // Resolve the SDK Git dependency and JNI macro patch against the pinned engine.
+    // Backend portable formatting is a relative path dependency in the same
+    // generated source layout; keep its derive crate beside the backend.
+    symlink(origins["mail"].join("native/mail-pii"), package.join("mail-pii"))?;
     symlink(&origins["engine"], package.join("engine"))?;
     manifest.push_str(PATCHES);
     fs::write(package.join("Cargo.toml"), manifest)?;

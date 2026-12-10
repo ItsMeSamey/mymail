@@ -1,112 +1,98 @@
 // SPDX-License-Identifier: Apache-2.0
-//! Exercise the actual Zipflinger ABI and failure cleanup without a Gradle build.
+//! Exercise the production delivery projection without an Android or Gradle build.
+use crate::delivery::{matches_previous_input, project_complete_archive};
 use crate::Result;
-use std::env;
-use std::fs;
-use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::fs::{self, File};
+use std::io::{self, Write};
+use std::path::Path;
+use zip::{write::FileOptions, CompressionMethod, DateTime, ZipWriter};
 
-const FIXTURE: &str = r#"
-fun main(args: Array<String>) {
-    val root = Path.of(args.single())
-    val current = root.resolve("current.apk")
-    val donor = root.resolve("donor.apk")
-    val scratch = Files.createDirectory(root.resolve("scratch"))
-    fun apk(path: Path, payload: Int) {
-        ZipOutputStream(Files.newOutputStream(path)).use { out ->
-            out.putNextEntry(ZipEntry("classes.dex").apply { time = 1700000000000L })
-            out.write(payload)
-        }
+fn archive(path: &Path, entries: &[(&str, CompressionMethod, &[u8])], comment: &str) -> Result<()> {
+    let mut output = ZipWriter::new(File::create(path)?);
+    output.set_comment(comment);
+    for &(name, method, contents) in entries {
+        let options = FileOptions::default()
+            .compression_method(method)
+            .last_modified_time(DateTime::default());
+        output.start_file(name, options)?;
+        output.write_all(contents)?;
     }
-    fun noProjections() = Files.list(scratch).use { it.findAny().isEmpty }
-    apk(current, 1)
-    Files.copy(current, donor)
-    check(matchesPreviousInput(current, donor, scratch) && noProjections())
-    apk(donor, 2)
-    check(!matchesPreviousInput(current, donor, scratch) && noProjections())
-
-    // The first projection succeeds; the second cannot be created as a ZIP.
-    val blocked = Files.createDirectory(scratch.resolve("previous-entries.zip"))
-    val marker = Files.createFile(blocked.resolve("keep"))
-    val reference = runCatching {
-        val source = ZipSource(donor)
-        source.select("classes.dex", "classes.dex")
-        ZipArchive(blocked).use { it.setComment(source.comment); it.add(source) }
-    }.exceptionOrNull() ?: error("expected a projection error")
-    val failure = runCatching { matchesPreviousInput(current, donor, scratch) }.exceptionOrNull()
-    check(failure?.javaClass == reference.javaClass)
-    check(Files.notExists(scratch.resolve("current-entries.zip")) && Files.isRegularFile(marker))
-}
-"#;
-
-fn first_jar(directory: &Path, prefix: &str) -> Result<PathBuf> {
-    let mut matches = Vec::new();
-    for child in fs::read_dir(directory)? {
-        let child = child?;
-        let name = child.file_name();
-        let Some(suffix) = name.to_str().and_then(|name| name.strip_prefix(prefix)) else {
-            continue;
-        };
-        if suffix.ends_with(".jar") && suffix.as_bytes().first().is_some_and(u8::is_ascii_digit) {
-            matches.push(child.path());
-        }
-    }
-    matches.sort();
-    matches.into_iter().next().ok_or_else(|| {
-        format!("No {prefix}[0-9]*.jar in {}", directory.display()).into()
-    })
-}
-
-fn execute(command: &mut Command) -> Result<()> {
-    let status = command.status()?;
-    if !status.success() {
-        if let Some(code) = status.code() {
-            return Err(crate::Exit { code, message: String::new() }.into());
-        }
-        return Err(format!("{command:?} exited with {status}").into());
-    }
+    output.finish()?;
     Ok(())
 }
 
-pub fn run(args: &[String]) -> Result<()> {
-    if matches!(args.first().map(String::as_str), Some("-h" | "--help")) {
-        println!("Usage: mail-tools check-delivery-projection GRADLE_LIB ZIPFLINGER_JAR");
-        return Ok(());
-    }
-    let lib = fs::canonicalize(args.first().filter(|arg| !arg.is_empty())
-        .ok_or("pass the Gradle distribution lib directory containing kotlin-compiler-embeddable")?)?;
-    let zipflinger = fs::canonicalize(args.get(1).filter(|arg| !arg.is_empty())
-        .ok_or("pass the Android Zipflinger JAR")?)?;
-    let tmp = env::var_os("TMPDIR").filter(|path| !path.is_empty()).map_or_else(|| PathBuf::from("."), PathBuf::from);
-    let scratch = tempfile::Builder::new().prefix("projection-test.").rand_bytes(8).tempdir_in(tmp)?;
-    let stdlib = first_jar(&lib, "kotlin-stdlib-")?;
-    let annotations = first_jar(&lib, "annotations-")?;
-    let compile_cp = env::join_paths([&zipflinger, &stdlib, &annotations])?;
+fn require(condition: bool, message: &str) -> Result<()> {
+    if condition { Ok(()) } else { Err(message.into()) }
+}
 
-    let gradle = fs::read_to_string(crate::repo_root().join("app/build.gradle.kts"))?;
-    let mut lines = gradle.lines();
-    let start = lines.find(|line| line.starts_with("    private fun matchesPreviousInput("))
-        .ok_or("Missing matchesPreviousInput implementation in app/build.gradle.kts")?;
-    let mut kotlin = String::from("import com.android.zipflinger.*\nimport java.nio.file.*\nimport java.util.zip.*\n");
-    kotlin.push_str(start);
-    kotlin.push('\n');
-    loop {
-        let line = lines.next().ok_or("Unterminated matchesPreviousInput implementation")?;
-        kotlin.push_str(line);
-        kotlin.push('\n');
-        if line == "    }" {
-            break;
+fn check_projection() -> Result<()> {
+    use CompressionMethod::{Deflated, Stored};
+
+    let root = tempfile::tempdir()?;
+    let current = root.path().join("current.apk");
+    let donor = root.path().join("donor.apk");
+    let scratch = root.path().join("scratch");
+    fs::create_dir(&scratch)?;
+    let dex: (&str, CompressionMethod, &[u8]) = ("classes.dex", Deflated, &[1]);
+    archive(&current, &[dex], "fixture")?;
+    let compare = |expected, message| -> Result<()> {
+        require(matches_previous_input(&current, &donor, &scratch)? == expected, message)?;
+        require(fs::read_dir(&scratch)?.next().is_none(), "Projection scratch was not cleaned")
+    };
+
+    fs::copy(&current, &donor)?;
+    compare(true, "Identical delivery inputs did not match")?;
+
+    archive(&donor, &[("classes.dex", Deflated, &[2])], "fixture")?;
+    compare(false, "Changed compressed payload matched")?;
+
+    archive(&donor, &[("classes.dex", Stored, &[1])], "fixture")?;
+    compare(false, "Changed compression method matched")?;
+
+    archive(&donor, &[dex], "different archive comment")?;
+    compare(false, "Changed archive comment matched")?;
+
+    let native = ("lib/arm64-v8a/libfixture.so", Stored, &[3][..]);
+    archive(&donor, &[native, dex], "fixture")?;
+    compare(true, "A donor-only native library should not invalidate reuse")?;
+
+    archive(&donor, &[dex, ("assets/fixture", Stored, &[3])], "fixture")?;
+    compare(false, "A donor-only non-library should invalidate reuse")?;
+
+    // First projection can be written; the second output is blocked. Compare
+    // its error with the same underlying writer called directly, not an
+    // approximation using different flags or a different ZIP implementation.
+    fs::copy(&current, &donor)?;
+    let here = scratch.join("current-entries.zip");
+    let blocked = scratch.join("previous-entries.zip");
+    fs::create_dir(&blocked)?;
+    let marker = blocked.join("keep");
+    fs::write(&marker, b"owned by fixture")?;
+    let reference = project_complete_archive(&donor, &blocked)
+        .err().ok_or("Direct projection unexpectedly replaced blocked output")?;
+    let failure = matches_previous_input(&current, &donor, &scratch)
+        .err().ok_or("Delivery comparison unexpectedly replaced blocked output")?;
+    let reference = reference.downcast_ref::<io::Error>().ok_or("Direct projection did not return the expected I/O error")?;
+    let failure = failure.downcast_ref::<io::Error>().ok_or("Delivery comparison did not preserve the expected I/O error")?;
+    require(reference.kind() == failure.kind() && reference.raw_os_error() == failure.raw_os_error(),
+        "Delivery comparison changed the projection error")?;
+    require(!here.try_exists()?, "Delivery comparison retained the first projection after failure")?;
+    require(fs::read(marker)? == b"owned by fixture", "Delivery comparison changed the blocked output")
+}
+
+pub fn run(args: &[String]) -> Result<()> {
+    match args {
+        [] => check_projection(),
+        [flag] if flag == "-h" || flag == "--help" => {
+            println!("Usage: mail-tools check-delivery-projection");
+            Ok(())
         }
+        _ => Err("Usage: mail-tools check-delivery-projection".into()),
     }
-    kotlin.push_str(FIXTURE);
-    let probe = scratch.path().join("ProjectionProbe.kt");
-    let jar = scratch.path().join("probe.jar");
-    fs::write(&probe, kotlin)?;
-    execute(Command::new("java")
-        .args(["-XX:ActiveProcessorCount=1", "-Xmx192m", "-cp"]).arg(lib.join("*"))
-        .args(["org.jetbrains.kotlin.cli.jvm.K2JVMCompiler", "-no-stdlib", "-no-reflect", "-classpath"])
-        .arg(compile_cp).arg("-d").arg(&jar).arg(probe))?;
-    let run_cp = env::join_paths([&jar, &zipflinger, &stdlib, &annotations])?;
-    execute(Command::new("java").args(["-XX:ActiveProcessorCount=1", "-Xmx64m", "-cp"])
-        .arg(run_cp).arg("ProjectionProbeKt").arg(scratch.path()))
+}
+
+#[cfg(test)]
+#[test]
+fn rust_delivery_projection_preserves_match_and_cleanup_behavior() -> Result<()> {
+    check_projection()
 }

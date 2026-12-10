@@ -2,15 +2,28 @@
 //! guarded writes; dropdown browsing and presentation belong to the shared UI.
 
 use alloc::{string::String, vec::Vec};
-use core::cmp::Ordering;
+use core::{cmp::Ordering, fmt};
+use mail_pii::{PiiSafe, PiiSafeValue};
 
 use super::session::InstanceId;
 use crate::folder_roles::{Role, SELECTABLE};
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+impl PiiSafeValue for Role {
+    const HAS_PII: bool = false;
+
+    fn fmt_pii(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        // Role is a closed, fieldless enum of protocol categories.
+        fmt::Debug::fmt(self, formatter)
+    }
+}
+
+#[derive(Clone, PiiSafe, PartialEq, Eq)]
+#[pii(has_pii)]
 pub struct RemoteFolder {
     pub id: i64,
+    #[pii(mask)]
     pub server_id: String,
+    #[pii(mask)]
     pub name: String,
     pub role: Role,
 }
@@ -35,9 +48,12 @@ impl Field {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, PiiSafe, PartialEq, Eq)]
+#[pii(has_pii)]
 pub struct FolderCatalog {
+    #[pii(hide)]
     rows: Vec<RemoteFolder>,
+    #[pii(hide)]
     automatic: [Option<usize>; SELECTABLE.len()],
 }
 
@@ -245,6 +261,26 @@ impl<AccountId: Clone + Eq> FolderSettings<AccountId> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn folder_diagnostics_mask_labels_and_hide_catalog_contents() {
+        let folder = RemoteFolder {
+            id: 7,
+            server_id: "synthetic-server-id".into(),
+            name: "synthetic-folder-name".into(),
+            role: Role::Archive,
+        };
+        let masked = "RemoteFolder(id = 7, server_id = <sensitive>, name = <sensitive>, role = Archive)";
+        assert_eq!(alloc::format!("{folder:?}"), masked);
+        assert_eq!(alloc::format!("{folder}"), masked);
+
+        let catalog = FolderCatalog::new(alloc::vec![folder]);
+        assert_eq!(alloc::format!("{catalog:?}"), "FolderCatalog(+2 hidden properties)");
+        assert_eq!(
+            alloc::format!("{:?}", Load::Loaded(catalog)),
+            "Loaded(FolderCatalog(+2 hidden properties))",
+        );
+    }
 
     fn row(id: i64, name: &str, role: Role) -> RemoteFolder {
         RemoteFolder { id, server_id: name.into(), name: name.into(), role }

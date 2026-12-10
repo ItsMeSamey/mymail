@@ -3,10 +3,30 @@
 //! and Builder (Apache License 2.0).
 use alloc::{borrow::Cow, string::String, vec::Vec};
 
-#[derive(Clone, Debug, Eq, PartialEq)]
+#[derive(Clone, mail_pii::PiiSafe, Eq, PartialEq)]
+#[pii(has_pii)]
 pub struct HeaderMailbox {
+    #[pii(mask)]
     pub address: String,
     pub personal: Option<String>,
+}
+
+#[cfg(test)]
+mod pii_tests {
+    use super::*;
+
+    #[test]
+    fn mailbox_masks_address_but_keeps_the_display_label() {
+        let mailbox = HeaderMailbox {
+            address: "fixture@example.invalid".into(),
+            personal: Some("Fixture label".into()),
+        };
+        let formatted = alloc::format!("{mailbox:?}");
+        assert!(formatted.contains("address = <sensitive>"));
+        assert!(formatted.contains("personal = Fixture label"));
+        assert!(!formatted.contains(mailbox.address.as_str()));
+        assert_eq!(formatted, alloc::format!("{mailbox}"));
+    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

@@ -63,6 +63,9 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     inputs.property('offline', gradle.startParameter.offline)
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-jni')) { include 'Cargo.toml', 'src/**' })
+    inputs.files(fileTree(repositoryDirectory.dir('native/mail-pii')) {
+        include 'Cargo.toml', 'Cargo.lock', 'src/**', 'derive/Cargo.toml', 'derive/src/**', 'tests/contracts.md'
+    })
     inputs.property('hostArchitecture', providers.systemProperty('os.arch'))
     nativeSources.each { name, source ->
         if (source.isPresent()) {
