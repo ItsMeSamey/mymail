@@ -6,6 +6,9 @@ unsafe extern "C" {
     fn gtk_menu_button_get_popover(button: Widget) -> Widget;
     fn gtk_window_set_modal(window: Widget, modal: i32);
     fn gtk_window_set_transient_for(window: Widget, parent: Widget);
+    fn gtk_grab_add(widget: Widget);
+    fn gtk_grab_remove(widget: Widget);
+    fn g_signal_handler_disconnect(object: Widget, id: c_ulong);
     fn gtk_widget_get_type() -> usize;
     fn g_signal_lookup(name: *const c_char, ty: usize) -> u32;
     fn g_signal_handler_find(obj: Widget, mask: u32, id: u32, detail: u32, closure: Widget, func: Widget, data: Widget) -> c_ulong;
@@ -121,6 +124,34 @@ fn setting_targets_an_id_without_navigating_and_only_restores_it_for_the_next_ac
         });
         assert_eq!(w.app.borrow().startup_folder_id(), None);
         gtk_widget_destroy(dialog);
+
+        // The chooser above may itself own a second dialog. A late activation
+        // must not write behind it even when the main window has no modal child.
+        let secondary = gtk_window_new(0);
+        gtk_window_set_transient_for(secondary, root);
+        let nested = gtk_window_new(0);
+        gtk_window_set_transient_for(nested, secondary);
+        gtk_window_set_modal(nested, 1);
+        choose_after(&w, Some(31), &[None], |_| {
+            gtk_widget_show_all(secondary);
+            gtk_widget_show_all(nested);
+            assert_eq!(mapped_modal(root), nested);
+        });
+        assert_eq!(w.app.borrow().startup_folder_id(), None);
+        gtk_widget_destroy(nested);
+        gtk_widget_destroy(secondary);
+
+        // GTK deactivates the menu before delivering its item's activation.
+        // A grab installed in that interval owns input even without a dialog.
+        unsafe extern "C" fn grab_on_dismiss(_: Widget, other: Widget) { gtk_grab_add(other); }
+        let handler = g_signal_connect_data(field.menu, c"deactivate".as_ptr(),
+            std::mem::transmute::<*const (), unsafe extern "C" fn()>(grab_on_dismiss as *const ()),
+            w.feed, None, 0);
+        choose(&w, Some(31), &[None]);
+        assert_eq!(window_grab(root), w.feed);
+        assert_eq!(w.app.borrow().startup_folder_id(), None);
+        g_signal_handler_disconnect(field.menu, handler);
+        gtk_grab_remove(w.feed);
         choose(&w, Some(47), &[None]);
         assert_eq!(w.app.borrow().startup_folder_id(), Some(47));
         assert_eq!(w.app.borrow().folder_id, Some(1));

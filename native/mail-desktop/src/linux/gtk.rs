@@ -373,8 +373,12 @@ pub(super) unsafe fn window_grab(root: Widget) -> Widget {
 }
 
 pub(super) unsafe fn window_accepts_input(root: Widget, target: Option<Widget>) -> bool {
+    window_accepts_any_input(root, target.as_slice())
+}
+
+pub(super) unsafe fn window_accepts_any_input(root: Widget, targets: &[Widget]) -> bool {
     let grab = window_grab(root);
-    (grab.is_null() || target.is_some_and(|w| w == grab || gtk_widget_is_ancestor(w, grab) != 0))
+    (grab.is_null() || targets.iter().any(|&w| w == grab || gtk_widget_is_ancestor(w, grab) != 0))
         && mapped_modal(root).is_null()
 }
 
@@ -384,10 +388,17 @@ pub(super) unsafe fn mapped_modal(root: Widget) -> Widget {
     let mut found = std::ptr::null_mut();
     while !current.is_null() {
         let window = (*current).data;
-        if gtk_window_get_transient_for(window) == root && gtk_window_get_modal(window) != 0
-            && gtk_widget_get_mapped(window) != 0 {
-            found = window;
-            break;
+        if window != root && gtk_window_get_modal(window) != 0 && gtk_widget_get_mapped(window) != 0 {
+            let mut parent = gtk_window_get_transient_for(window);
+            if parent == root { found = window; break; }
+            // A nested chooser can belong to another grab group. Follow only
+            // its transient owners, bounded by the snapshot of live windows.
+            let mut remaining = head;
+            while found.is_null() && !parent.is_null() && !remaining.is_null() {
+                parent = gtk_window_get_transient_for(parent);
+                if parent == root { found = window; break; }
+                remaining = (*remaining).next;
+            }
         }
         current = (*current).next;
     }
