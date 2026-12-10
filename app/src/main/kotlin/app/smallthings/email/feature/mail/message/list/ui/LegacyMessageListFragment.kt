@@ -2066,6 +2066,7 @@ open class LegacyMessageListFragment :
             InboxSelection.Action.Move -> onMove(row.messageReference)
             InboxSelection.Action.Copy -> onCopy(row.messageReference)
             InboxSelection.Action.Archive -> onArchive(row.messageReference)
+            InboxSelection.Action.Spam -> onSpam(listOf(row))
             else -> Unit
         }
     }
@@ -2457,9 +2458,7 @@ open class LegacyMessageListFragment :
                     onDelete(listOf(item))
                 }
 
-                SwipeAction.Spam -> {
-                    onSpam(listOf(item))
-                }
+                SwipeAction.Spam -> performRowAction(InboxSelection.Action.Spam, item)
 
                 SwipeAction.Move -> {
                     val generation = adapter.groupingGeneration
@@ -2502,7 +2501,7 @@ open class LegacyMessageListFragment :
 
             SwipeAction.Delete -> true
             SwipeAction.Move -> resolveRowAction(InboxSelection.Action.Move, item, isOutbox) != null
-            SwipeAction.Spam -> !isOutbox && item.account.hasSpamFolder() && item.folderId != item.account.spamFolderId
+            SwipeAction.Spam -> resolveRowAction(InboxSelection.Action.Spam, item, isOutbox) != null
         }
     }
 
@@ -2702,7 +2701,10 @@ open class LegacyMessageListFragment :
         if ((action == null || action == InboxSelection.Action.Archive) && owner.hasArchiveFolder() && owner.archiveFolderId != source) {
             flags = flags or InboxSelection.HAS_ARCHIVE
         }
-        if (action == null && owner.hasSpamFolder()) flags = flags or InboxSelection.HAS_SPAM
+        if (action == null || action == InboxSelection.Action.Spam) {
+            val destination = owner.spamFolderId
+            if (destination != null && destination != source) flags = flags or InboxSelection.HAS_SPAM
+        }
         return flags
     }
 

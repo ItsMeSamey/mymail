@@ -438,6 +438,26 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun spamSwipeDoesNotRetargetAnArchiveOrRecycledRow() {
+        val adapter = createAdapter()
+        val row = createMessageListItem().copy(folderId = 1L shl 54)
+        adapter.replaceRows(MessageListViewItem.Message(row))
+        val swipe = SwipeActions(SwipeAction.Spam, SwipeAction.None)
+        fun release(now: SwipeActions, caps: Long): InboxSelection.Action? {
+            val bound = adapter.currentItem(row) ?: return null
+            if (swipe.currentCommand(now, ItemTouchHelper.LEFT, row, bound) != SwipeAction.Spam) return null
+            return InboxSelection.singleRowAction(InboxSelection.Action.Spam, bound, false) { caps }
+        }
+        val both = InboxSelection.CAN_MOVE or InboxSelection.HAS_SPAM
+        assertThat(release(swipe, both)).isEqualTo(InboxSelection.Action.Spam)
+        assertThat(release(swipe, InboxSelection.CAN_MOVE or InboxSelection.HAS_ARCHIVE)).isNull()
+        assertThat(release(swipe, InboxSelection.CAN_COPY or InboxSelection.HAS_SPAM)).isNull()
+        assertThat(release(SwipeActions(SwipeAction.Archive, SwipeAction.None), both)).isNull()
+        adapter.replaceRows(MessageListViewItem.Message(row.copy(folderId = row.folderId + 1)))
+        assertThat(release(swipe, both)).isNull()
+    }
+
+    @Test
     fun oldDiffCannotReplaceNewerRowsSelectionOrFooter() = runTest {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 8, messageUid = "first")

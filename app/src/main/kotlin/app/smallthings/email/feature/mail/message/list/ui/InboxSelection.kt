@@ -74,7 +74,7 @@ internal object InboxSelection {
         val inverse = when (request) {
             Action.Flag -> Action.Unflag
             Action.Read -> Action.Unread
-            Action.Move, Action.Copy, Action.Archive -> null
+            Action.Move, Action.Copy, Action.Archive, Action.Spam -> null
             else -> return null
         }
         val mask = actions(listOf(row), 1, false, true, folderOutbox, false, false) { id ->
