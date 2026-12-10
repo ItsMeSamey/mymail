@@ -144,6 +144,7 @@ struct Projection {
     stack: Vec<Frame>,
     out: ReaderDocument,
     pending: Gap,
+    ignore_initial_lf: bool, // HTML tree-builder rule for <pre> and <listing>
     breaks: usize, // authored <br>s, distinct from collapsible block margins
     link: Option<OpenLink>,
     href_bytes: usize,
@@ -390,7 +391,7 @@ fn boundary(name: &str) -> Gap {
         "p" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => Gap::Paragraph,
         "address" | "article" | "aside" | "blockquote" | "caption" | "dd" | "div" | "dl" | "dt"
         | "fieldset" | "figcaption" | "figure" | "footer" | "form" | "header" | "li" | "main"
-        | "nav" | "ol" | "pre" | "section" | "table" | "tr" | "ul" => Gap::Line,
+        | "nav" | "ol" | "listing" | "pre" | "section" | "table" | "tr" | "ul" => Gap::Line,
         _ => Gap::None,
     }
 }
@@ -600,7 +601,10 @@ impl Projection {
         }
         let parent = self.format();
         let mut fmt = parent;
-        if name == "pre" { fmt.space = WhiteSpace::Preserve; }
+        if matches!(name, "pre" | "listing") {
+            self.ignore_initial_lf = true;
+            fmt.space = WhiteSpace::Preserve;
+        }
         fmt.hidden |= hidden(name)
             || attr(&tag, "hidden").is_some()
             || attr(&tag, "aria-hidden").is_some_and(|a| a.trim().eq_ignore_ascii_case("true"));
@@ -622,7 +626,7 @@ impl Projection {
             match name {
                 "strong" | "b" | "th" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" => fmt.bold = true,
                 "em" | "i" | "cite" => fmt.italic = true,
-                "code" | "kbd" | "samp" | "pre" | "tt" => fmt.mono = true,
+                "code" | "kbd" | "samp" | "pre" | "listing" | "tt" => fmt.mono = true,
                 _ => {}
             }
             // A descendant cannot erase decoration lines painted by an ancestor.
@@ -725,6 +729,9 @@ impl TokenSink for Sink {
     fn process_token(&self, token: Token, _: u64) -> TokenSinkResult<()> {
         let mut p = self.0.borrow_mut();
         if !p.over_limit {
+            // Tokenizer diagnostics aren't DOM tokens. Comments and intervening tags are.
+            if matches!(token, Token::ParseError(_)) { return TokenSinkResult::Continue; }
+            let skip_lf = std::mem::take(&mut p.ignore_initial_lf);
             match token {
                 Token::TagToken(tag) if tag.kind == TagKind::StartTag => return p.start(tag),
                 Token::TagToken(tag) => {
@@ -734,7 +741,9 @@ impl TokenSink for Sink {
                 }
                 Token::CharacterTokens(text) => {
                     let fmt = p.format();
-                    p.text(&text, fmt);
+                    let text: &str = &text;
+                    let text = if skip_lf { text.strip_prefix('\n').unwrap_or(text) } else { text };
+                    if !text.is_empty() { p.text(text, fmt); }
                 }
                 Token::NullCharacterToken => {
                     let fmt = p.format();
@@ -750,6 +759,24 @@ impl TokenSink for Sink {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn preformatted_opening_drops_only_the_immediate_html_newline() {
+        for tag in ["pre", "listing"] {
+            for (source, expected) in [("\nA", "A"), ("\r\nA", "A"), ("&#10;A", "A"), ("\n\nA", "\nA"),
+                ("<!--x-->\nA", "\nA"), ("<b></b>\nA", "\nA"), (" \nA", " \nA")] {
+                let input = format!("<{tag}>{source}<a href='https://x.invalid/'>é</a></{tag}>");
+                let doc = project(&input).unwrap();
+                assert_eq!(doc.text, format!("{expected}é"));
+                assert_eq!(doc.link_index_at(expected.len()), Some(0));
+                assert_eq!(check(&input), Ok(()));
+            }
+        }
+        // A CSS declaration preserves whitespace but does not change HTML token consumption.
+        assert_eq!(project("<div style='white-space:pre'>\nA</div>").unwrap().text, "\nA");
+        let input = format!("{}<pre>\nA</pre>", " ".repeat(8192 - 5));
+        assert_eq!(project(&input).unwrap().text, "A");
+    }
 
     #[test]
     fn newsletter_preheader_entities_and_unicode() {
