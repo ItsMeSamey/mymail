@@ -77,10 +77,20 @@ internal object InboxSelection {
             Action.Move, Action.Copy, Action.Archive, Action.Spam, Action.Delete -> null
             else -> return null
         }
-        val mask = actions(listOf(row), 1, false, true, folderOutbox, false, false) { id ->
-            if (inverse != null || request == Action.Delete || folderOutbox || row.isInOutbox) 0L else capabilities(id)
-        }
+        val caps = if (inverse != null || request == Action.Delete || folderOutbox || row.isInOutbox) 0L else capabilities(row.account.id)
+        MailNativeLibrary.load()
+        val mask = toolbar(if (folderOutbox) 3 else 1, 1, longArrayOf(row.toolbarWord(caps)))
         return if (mask and request.bit != 0) request else inverse?.takeIf { mask and it.bit != 0 }
+    }
+
+    private fun MessageListItem.toolbarWord(ownerBits: Long): Long {
+        var flags = ownerBits
+        if (isRead) flags = flags or 1L
+        if (isStarred) flags = flags or 2L
+        if (threadCount > 1) flags = flags or 4L
+        if (folderId == account.draftsFolderId) flags = flags or 8L
+        if (isInOutbox) flags = flags or 16L
+        return flags
     }
 
     fun actions(
@@ -92,15 +102,9 @@ internal object InboxSelection {
         val accounts = mutableMapOf<AccountId, Long>()
         val rows = LongArray(selected.size) { index ->
             val row = selected[index]
-            var flags = accounts.getOrPut(row.account.id) {
+            row.toolbarWord(accounts.getOrPut(row.account.id) {
                 (accounts.size.toLong() shl 32) or capabilities(row.account.id)
-            }
-            if (row.isRead) flags = flags or 1L
-            if (row.isStarred) flags = flags or 2L
-            if (row.threadCount > 1) flags = flags or 4L
-            if (row.folderId == row.account.draftsFolderId) flags = flags or 8L
-            if (row.isInOutbox) flags = flags or 16L
-            flags
+            })
         }
         var scope = 0
         if (singleAccount) scope = scope or 1

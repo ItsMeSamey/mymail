@@ -2487,14 +2487,14 @@ open class LegacyMessageListFragment :
         when (action) {
             SwipeAction.None -> false
             SwipeAction.ToggleSelection -> true
-            SwipeAction.ToggleRead -> !isOutbox
-            SwipeAction.ToggleStar -> !isOutbox
+            SwipeAction.ToggleRead -> resolveRowAction(InboxSelection.Action.Read, item, isOutbox) != null
+            SwipeAction.ToggleStar -> resolveRowAction(InboxSelection.Action.Flag, item, isOutbox) != null
             SwipeAction.Archive -> resolveRowAction(InboxSelection.Action.Archive, item, isOutbox) != null
             SwipeAction.ArchiveDisabled, SwipeAction.ArchiveSetupArchiveFolder -> {
                 !isOutbox && item.folderId != item.account.archiveFolderId
             }
 
-            SwipeAction.Delete -> true
+            SwipeAction.Delete -> resolveRowAction(InboxSelection.Action.Delete, item, isOutbox) != null
             SwipeAction.Move -> resolveRowAction(InboxSelection.Action.Move, item, isOutbox) != null
             SwipeAction.Spam -> resolveRowAction(InboxSelection.Action.Spam, item, isOutbox) != null
         }

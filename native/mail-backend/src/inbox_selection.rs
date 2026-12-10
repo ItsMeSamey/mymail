@@ -199,6 +199,21 @@ mod tests {
     }
 
     #[test]
+    fn single_row_gestures_have_one_direction_and_ignore_unrelated_refile_facts() {
+        for mark in [0, READ, STAR, READ | STAR] {
+            for rest in [0, QUEUED, THREAD, DRAFT, MOVE_CAP | SPAM_CAP | COPY_CAP] {
+                let row = [mark | rest];
+                let toggles = MARK_READ | MARK_UNREAD | FLAG | UNFLAG;
+                let offered = toolbar(SINGLE, 1, &row);
+                let read = if mark & READ == 0 { MARK_READ } else { MARK_UNREAD };
+                let star = if mark & STAR == 0 { FLAG } else { UNFLAG };
+                assert_eq!(offered & (DELETE | toggles), DELETE | read | star);
+                assert_eq!(toolbar(SINGLE | OUTBOX, 1, &row) & (DELETE | toggles), DELETE);
+            }
+        }
+    }
+
+    #[test]
     fn toolbar_applies_account_folder_and_row_scope_to_every_command() {
         let caps = MOVE_CAP | COPY_CAP | ARCHIVE_CAP | SPAM_CAP;
         let all = (1 << 12) - 1;
