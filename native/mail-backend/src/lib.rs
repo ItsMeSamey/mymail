@@ -44,6 +44,8 @@ pub use mime_catalog::{mime_extension, mime_type_by_extension};
 mod mime_decode;
 mod mime_encode;
 mod mime_params;
+#[cfg(feature = "mime-structure")]
+pub use mime_params::mime_header_value;
 #[cfg(feature = "compose-launch")]
 pub use mime_params::decoded_parameter;
 #[cfg(any(feature = "inbox-preview", test))]
@@ -52,6 +54,10 @@ pub use mime_params::attachment_disposition;
 pub mod mime_structure;
 #[cfg(any(feature = "mime-structure", test))]
 pub mod message_domain;
+#[cfg(any(feature = "mime-structure", test))]
+pub mod incoming_message {
+    pub mod staging;
+}
 mod mime_transfer;
 mod mime_words;
 pub mod notification;

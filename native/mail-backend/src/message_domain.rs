@@ -7,6 +7,9 @@
 use alloc::string::String;
 
 pub mod headers;
+pub mod stored;
+pub mod wire;
+pub mod body_source;
 pub mod address;
 pub mod date;
 pub mod header_words;

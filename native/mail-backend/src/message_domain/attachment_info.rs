@@ -113,7 +113,7 @@ pub fn extract_attachment_info<'a, E>(
     }, extension))
 }
 
-fn normalized_mime_type(value: &str) -> Option<String> {
+pub fn normalized_mime_type(value: &str) -> Option<String> {
     fn token(value: &str) -> bool {
         !value.is_empty() && value.bytes().all(|b| b.is_ascii_alphanumeric()
             || b"-!#$%&'*+.^_`{|}~".contains(&b))

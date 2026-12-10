@@ -33,10 +33,15 @@ impl HeaderField {
         &self.raw_value
     }
 
+    /// Trim the complete raw value without removing fold line endings.
+    pub fn raw_trimmed_value(&self) -> &[u8] {
+        &self.raw_value[self.trimmed.clone()]
+    }
+
     /// Trim the complete field value and remove fold line endings, preserving
     /// continuation whitespace. Encoded words are not decoded here.
     pub fn unfolded_value(&self) -> &[u8] {
-        self.unfolded.as_deref().unwrap_or_else(|| &self.raw_value[self.trimmed.clone()])
+        self.unfolded.as_deref().unwrap_or_else(|| self.raw_trimmed_value())
     }
 
     /// Unfolded UTF-8 text if present; invalid UTF-8 is still available as bytes.
@@ -44,7 +49,7 @@ impl HeaderField {
         str::from_utf8(self.unfolded_value()).ok()
     }
 
-    fn new(name: &str, raw_value: &[u8]) -> Self {
+    fn new(name: String, raw_value: &[u8], stored: bool) -> Self {
         let (start, value) = match str::from_utf8(raw_value) {
             Ok(text) => {
                 let whitespace = |c: char| {
@@ -60,17 +65,23 @@ impl HeaderField {
                 (start, &raw_value[start..end])
             }
         };
-        let unfolded = value.contains(&b'\n').then(|| {
-            let mut parts = value.split(|&b| b == b'\n').peekable();
-            let mut bytes = Vec::with_capacity(value.len());
-            while let Some(line) = parts.next() {
-                let line = if parts.peek().is_some() { line.strip_suffix(b"\r").unwrap_or(line) } else { line };
-                bytes.extend_from_slice(line);
-            }
-            bytes
-        });
+        let unfolded = if stored {
+            value.iter().any(|&b| matches!(b, b'\r' | b'\n')).then(|| {
+                value.iter().copied().filter(|&b| !matches!(b, b'\r' | b'\n')).collect()
+            })
+        } else {
+            value.contains(&b'\n').then(|| {
+                let mut parts = value.split(|&b| b == b'\n').peekable();
+                let mut bytes = Vec::with_capacity(value.len());
+                while let Some(line) = parts.next() {
+                    let line = if parts.peek().is_some() { line.strip_suffix(b"\r").unwrap_or(line) } else { line };
+                    bytes.extend_from_slice(line);
+                }
+                bytes
+            })
+        };
         Self {
-            name: String::from(name),
+            name,
             raw_value: raw_value.into(),
             trimmed: start..start + value.len(),
             unfolded,
@@ -93,16 +104,18 @@ impl Headers {
         let mut field: Option<(&str, Range<usize>)> = None;
         loop {
             let start = raw.len() - rest.len();
-            let line = header_line(&mut rest, &mut budget).ok_or_else(|| {
-                if rest.len() >= budget { HeaderError::TooLarge } else { HeaderError::MissingSeparator }
-            })?;
+            let line = match header_line(&mut rest, &mut budget) {
+                Some(line) => line,
+                None if rest.len() >= budget => return Err(HeaderError::TooLarge),
+                None => return Err(HeaderError::MissingSeparator),
+            };
             if matches!(line.first(), Some(b' ' | b'\t')) {
                 let (_, span) = field.as_mut().ok_or(HeaderError::OrphanContinuation)?;
                 span.end = start + line.len();
                 continue;
             }
             if let Some((name, span)) = field.take() {
-                fields.push(HeaderField::new(name, &raw[span]));
+                fields.push(HeaderField::new(String::from(name), &raw[span], false));
             }
             if line.is_empty() {
                 return Ok((Self { fields }, rest));
@@ -117,6 +130,30 @@ impl Headers {
         }
     }
 
+    /// Parse a persisted blob up to a blank separator or EOF, skipping malformed
+    /// fields as Android's stored-header parser does. The caller owns byte admission.
+    pub fn parse_stored(raw: &[u8]) -> Result<Self, HeaderError> {
+        let mut fields = Vec::new();
+        let mut start = 0;
+        let mut end = 0;
+        for line in raw.split_inclusive(|&b| b == b'\n') {
+            if without_line_ending(line).is_empty() {
+                break;
+            }
+            if !matches!(line.first(), Some(b' ' | b'\t')) && start < end {
+                if let Some(field) = stored_field(&raw[start..end]) {
+                    fields.push(field);
+                }
+                start = end;
+            }
+            end += line.len();
+        }
+        if let Some(field) = stored_field(&raw[start..end]) {
+            fields.push(field);
+        }
+        Ok(Self { fields })
+    }
+
     pub fn fields(&self) -> &[HeaderField] {
         &self.fields
     }
@@ -127,5 +164,112 @@ impl Headers {
 
     pub fn all<'a>(&'a self, name: &'a str) -> impl Iterator<Item = &'a HeaderField> + 'a {
         self.fields.iter().filter(move |field| field.name.eq_ignore_ascii_case(name))
+    }
+}
+
+pub(super) fn without_line_ending(bytes: &[u8]) -> &[u8] {
+    let bytes = bytes.strip_suffix(b"\n").unwrap_or(bytes);
+    bytes.strip_suffix(b"\r").unwrap_or(bytes)
+}
+
+impl Headers {
+    pub(super) fn from_fields(fields: Vec<HeaderField>) -> Self {
+        Self { fields }
+    }
+}
+
+fn stored_field(raw: &[u8]) -> Option<HeaderField> {
+    header_record(without_line_ending(raw), false).map(|(field, _)| field)
+}
+
+/// A completed logical field, with its final physical EOL already removed.
+/// The legacy header-value view and MIME framing use different delimiters
+/// when an obsolete field-name comment contains a colon.
+pub(super) fn header_record(raw: &[u8], allow_empty: bool) -> Option<(HeaderField, &[u8])> {
+    let first = raw.iter().position(|&b| b == b':')?;
+    let prefix = &raw[..first];
+    let (name, actual) = if !prefix.contains(&b'(') && prefix.iter().all(u8::is_ascii_graphic) {
+        (String::from(str::from_utf8(prefix).ok()?), first)
+    } else {
+        let mut name = String::new();
+        let mut scanner = FieldName::default();
+        let mut colon = None;
+        for (index, &byte) in raw.iter().enumerate() {
+            match scanner.push(byte) {
+                NameStep::Byte => name.push(char::from(byte)),
+                NameStep::Delimiter => { colon = Some(index); break; }
+                NameStep::Invalid => return None,
+                NameStep::Ignored => {}
+            }
+        }
+        (name, colon?)
+    };
+    if name.is_empty() && !allow_empty {
+        return None;
+    }
+    Some((HeaderField::new(name, &raw[first + 1..], true), &raw[actual + 1..]))
+}
+
+/// Name recognition without retaining bytes, so wire parsing can skip even a
+/// very large malformed record while bounding scratch to the accepted budget.
+#[derive(Default)]
+pub(super) struct FieldName {
+    depth: usize,
+    escaped: bool,
+    seen_name: bool,
+    whitespace: bool,
+    accepted: bool,
+    invalid: bool,
+}
+
+enum NameStep { Byte, Delimiter, Invalid, Ignored }
+
+impl FieldName {
+    pub(super) fn feed(&mut self, byte: u8) {
+        if !self.accepted && !self.invalid {
+            self.push(byte);
+        }
+    }
+
+    pub(super) fn accepted(&self) -> bool {
+        self.accepted
+    }
+
+    fn push(&mut self, byte: u8) -> NameStep {
+        if self.depth != 0 {
+            if self.escaped {
+                self.escaped = false;
+            } else {
+                match byte {
+                    b'\\' => self.escaped = true,
+                    b'(' => self.depth += 1,
+                    b')' => self.depth -= 1,
+                    _ => {}
+                }
+            }
+            return NameStep::Ignored;
+        }
+        match byte {
+            b':' => {
+                self.accepted = true;
+                NameStep::Delimiter
+            }
+            b' ' | b'\t' | b'\r' | b'\n' => {
+                self.whitespace = self.seen_name;
+                NameStep::Ignored
+            }
+            b'(' => {
+                self.depth = 1;
+                NameStep::Ignored
+            }
+            b if b.is_ascii_graphic() && !self.whitespace => {
+                self.seen_name = true;
+                NameStep::Byte
+            }
+            _ => {
+                self.invalid = true;
+                NameStep::Invalid
+            }
+        }
     }
 }

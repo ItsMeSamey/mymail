@@ -311,6 +311,15 @@ fn parse(input: &[u16], mode: i32, mut supported: impl FnMut(&[u16]) -> bool) ->
     Ok(wire.0)
 }
 
+/// Extract a structured MIME header's main value without decoding parameters,
+/// matching the legacy parser's VALUE_ONLY profile.
+#[cfg(feature = "mime-structure")]
+pub fn mime_header_value(raw: &str) -> Result<String, ()> {
+    let units: Vec<_> = raw.encode_utf16().collect();
+    let value = Cursor::new(&units).header().map_err(|_| ())?;
+    String::from_utf16(&value).map_err(|_| ())
+}
+
 /// Input and result use JVM UTF-16 code units. Callbacks borrow slices only for the duration of the call.
 ///
 /// # Safety
@@ -331,7 +340,8 @@ pub unsafe extern "C" fn mail_mime_params_v1(input: *const u16, len: usize, mode
 
 /// Native RFC2231/RFC2047 parameter projection using the same parser and
 /// continuation reconstruction as the legacy ABI. Unsupported charset behavior
-/// remains the parser's literal fallback; malformed structure fails closed.
+/// remains the parser's literal fallback. A trailing malformed parameter keeps
+/// parameters already decoded, matching MimeValue.parameters plus its error offset.
 #[cfg(feature = "charset")]
 pub fn decoded_parameter(raw: &str, name: &str) -> Result<Option<String>, ()> {
     use crate::message_domain::{charset, header_words};
@@ -353,7 +363,12 @@ pub fn decoded_parameter(raw: &str, name: &str) -> Result<Option<String>, ()> {
     let mut result = None;
     while let Some((&tag, rest)) = wire.split_first() {
         wire = rest;
-        if tag == Record::ParseError as u16 { return Err(()); }
+        if tag == Record::ParseError as u16 {
+            // The legacy object retains prior parameters and records this UTF-16
+            // offset separately; it does not throw away the decoded prefix.
+            wire = wire.get(2..).ok_or(())?;
+            continue;
+        }
         if ![Record::Plain as u16, Record::Word as u16, Record::Ignored as u16, Record::Extended as u16].contains(&tag) { return Err(()); }
         let key = String::from_utf16(take(&mut wire)?).map_err(|_| ())?;
         let value = String::from_utf16(take(&mut wire)?).map_err(|_| ())?;
