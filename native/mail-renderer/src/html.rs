@@ -1,6 +1,6 @@
 //! HTML5 tree construction for the compact reader. html5ever decides where
 //! nodes belong (including implied html/head/body/tbody). The compact arena
-//! stores contiguous subtrees, so a repair that moves nodes needs the host.
+//! is produced only after the bounded mutable tree has completed repairs.
 use crate::node::{Attribute, ElementData, NodeData, Tree};
 use html5ever::buffer_queue::BufferQueue;
 use html5ever::tendril::StrTendril;
@@ -9,6 +9,10 @@ use html5ever::tree_builder::{ElementFlags, NodeOrText, QuirksMode, TreeBuilder,
 use html5ever::{ExpandedName, QualName, TokenizerResult, ns};
 use std::borrow::Cow;
 use std::cell::{Cell, RefCell};
+
+#[path = "html_tree.rs"]
+mod html_tree;
+use html_tree::{Arena, Kind};
 
 const MAX_HTML_BYTES: usize = 1024 * 1024;
 
@@ -73,6 +77,10 @@ impl TokenSink for MailTokens {
             {
                 sink.declined.set(true)
             }
+            Token::TagToken(tag) if tag.kind == TagKind::StartTag
+                && matches!(tag.name.as_ref(), "a" | "b" | "big" | "code" | "em" | "font" | "i" | "nobr" | "s" | "small" | "strike" | "strong" | "tt" | "u") => {
+                sink.formatting_tokens.set(sink.formatting_tokens.get().saturating_add(1));
+            }
             Token::DoctypeToken(dt) => {
                 // jsoup 1.24.1 HtmlTreeBuilderState.Initial deliberately uses a
                 // shorter quirks table. Only proceed when both builders choose
@@ -104,130 +112,70 @@ impl TokenSink for MailTokens {
 struct Handle {
     key: usize,
     name: Option<QualName>,
-    element: Option<u16>,
+    integration_point: bool,
 }
 
 struct Document {
     tree: Tree,
-    // Parser handles on the path to the most recently appended element,
-    // and their compact node IDs. Omitted metadata has no compact node.
-    path: Vec<(usize, Option<u16>)>,
-    text_parent: Option<usize>,
-    nodes: usize,
     stylesheets: usize,
     expanded_bytes: usize,
     paragraph_flow: String,
 }
 
 impl Document {
-    fn count_node(&mut self) -> Option<()> {
-        self.nodes += 1;
-        (self.nodes < crate::MAX_ELEMENTS && self.path.len() <= crate::MAX_DEPTH).then_some(())
-    }
-
-    // Count literal names, even where the old wire could use a one-byte token.
     fn charge(&mut self, bytes: usize) -> Option<()> {
         self.expanded_bytes = self.expanded_bytes.checked_add(bytes)?;
         (self.expanded_bytes <= crate::MAX_DOM_BYTES - 16).then_some(())
     }
 
-    fn close_to(&mut self, len: usize) {
-        for (_, id) in self.path.drain(len..) {
-            if let Some(id) = id {
-                self.tree.close(id);
+    fn flatten(&mut self, arena: &Arena, key: usize, parent: u16, depth: usize, visible: bool) -> Option<()> {
+        if depth > crate::MAX_DEPTH { return None; }
+        let node = arena.nodes.get(key)?;
+        let mut compact = None;
+        let keep = match &node.kind {
+            Kind::Element { name, attrs, .. } => {
+                let keep = visible && name.ns == *ns!(html) && keep_element(name.local.as_ref());
+                if keep {
+                    let index = self.element(name, attrs)?;
+                    compact = Some(self.tree.create(NodeData::Element(index), parent));
+                }
+                keep
             }
+            Kind::Text(text) if visible => {
+                self.charge(text.len() + 5)?;
+                let index = (self.tree.text_offsets.len() - 1) as u16;
+                self.tree.text.push_str(text);
+                self.tree.text_offsets.push(self.tree.text.len() as u32);
+                self.tree.create(NodeData::Text(index), parent);
+                false
+            }
+            Kind::Document => visible,
+            _ => false,
+        };
+        for &child in &node.children {
+            self.flatten(arena, child, compact.unwrap_or(parent), depth + 1, keep)?;
         }
-    }
-
-    fn append(&mut self, parent: &Handle, child: NodeOrText<Handle>) -> Option<()> {
-        let pos = self.path.iter().rposition(|(key, _)| *key == parent.key)?;
-        self.close_to(pos + 1);
-        let parent_id = self.path[pos].1;
-        match child {
-            NodeOrText::AppendNode(node) => {
-                self.count_node()?;
-                self.text_parent = None;
-                if node.name.is_some() {
-                    let id = match (parent_id, node.element) {
-                        (Some(parent), Some(index)) => {
-                            Some(self.tree.create(NodeData::Element(index), parent))
-                        }
-                        _ => None,
-                    };
-                    self.path.push((node.key, id));
-                }
-            }
-            NodeOrText::AppendText(text) if !text.is_empty() => {
-                let continued = self.text_parent == Some(parent.key);
-                if !continued {
-                    self.count_node()?;
-                }
-                self.text_parent = Some(parent.key);
-                if let Some(parent) = parent_id {
-                    self.charge(text.len() + if continued { 0 } else { 5 })?;
-                    if continued {
-                        self.tree.text.push_str(&text);
-                        *self.tree.text_offsets.last_mut()? = self.tree.text.len() as u32;
-                    } else {
-                        let index = (self.tree.text_offsets.len() - 1) as u16;
-                        self.tree.text.push_str(&text);
-                        self.tree.text_offsets.push(self.tree.text.len() as u32);
-                        self.tree.create(NodeData::Text(index), parent);
-                    }
-                }
-            }
-            NodeOrText::AppendText(_) => {}
+        if let Kind::Element { template: Some(contents), .. } = &node.kind {
+            // Template contents are a separate inert fragment, but still count
+            // toward traversal/depth limits exactly like suppressed descendants.
+            self.flatten(arena, *contents, parent, depth, false)?;
         }
+        if let Some(id) = compact { self.tree.close(id); }
         Some(())
     }
 
-    fn element(
-        &mut self,
-        name: &QualName,
-        attrs: Vec<html5ever::Attribute>,
-    ) -> Option<Option<u16>> {
+    fn element(&mut self, name: &QualName, attrs: &[html5ever::Attribute]) -> Option<u16> {
         let tag = name.local.as_ref();
-        if name.ns != *ns!(html) {
-            return None;
-        }
-        match tag {
-            // MailDom skips these metadata nodes and all of their contents.
-            "base" | "link" | "meta" | "title" => return Some(None),
-            // Ordinary authored and generated mail. Other elements, including
-            // active and foreign content, stay with the established reader.
-            "html" | "head" | "body" | "style" | "a" | "area" | "b" | "blockquote" | "br"
-            | "caption" | "center" | "cite" | "code" | "col" | "colgroup" | "dd" | "del"
-            | "div" | "dl" | "dt" | "em" | "font" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6"
-            | "hr" | "i" | "img" | "ins" | "kbd" | "li" | "map" | "ol" | "p" | "pre"
-            | "article" | "section" | "q" | "s" | "samp" | "small" | "span" | "strike"
-            | "strong" | "sub" | "sup" | "table" | "tbody" | "td" | "tfoot" | "th" | "thead"
-            | "tr" | "tt" | "u" | "ul" | "var" => {}
-            _ => return None,
-        }
-        // Stay inside jsoup's per-start-tag attribute limit. In particular,
-        // additional attributes can affect selectors and compact-reader policy.
-        if attrs.len() > 128 || self.tree.elements.len() >= crate::MAX_ELEMENTS {
-            return None;
-        }
+        if attrs.len() > 128 || self.tree.elements.len() >= crate::MAX_ELEMENTS { return None; }
         let start = self.tree.attrs.len() as u32;
         self.charge(10 + tag.len())?;
         let mut css = true;
         for attr in attrs {
             let key: &str = attr.name.local.as_ref();
-            if !key
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b"-_:.".contains(&b))
-            {
-                return None;
-            }
             if tag == "body" {
                 match key {
-                    "data-email-reader-paragraph-flow" => {
-                        self.paragraph_flow = attr.value.to_string()
-                    }
-                    "data-email-reader-local-gradient" | "data-email-reader-invisible-layout" => {
-                        return None;
-                    }
+                    "data-email-reader-paragraph-flow" => self.paragraph_flow = attr.value.to_string(),
+                    "data-email-reader-local-gradient" | "data-email-reader-invisible-layout" => return None,
                     _ => {}
                 }
             }
@@ -239,25 +187,25 @@ impl Document {
             }
             if attr.name.ns == *ns!() && keep_attribute(key) {
                 self.charge(8 + key.len() + attr.value.len())?;
-                self.tree.attrs.push(Attribute {
-                    name: attr.name.local,
-                    value: attr.value,
-                });
+                self.tree.attrs.push(Attribute { name: attr.name.local.clone(), value: attr.value.clone() });
             }
         }
         if tag == "style" && css {
             self.stylesheets += 1;
-            if self.stylesheets > 64 {
-                return None;
-            }
+            if self.stylesheets > 64 { return None; }
         }
         let index = self.tree.elements.len() as u16;
-        self.tree.elements.push(ElementData::new(
-            name.local.clone(),
-            start..self.tree.attrs.len() as u32,
-        ));
-        Some(Some(index))
+        self.tree.elements.push(ElementData::new(name.local.clone(), start..self.tree.attrs.len() as u32));
+        Some(index)
     }
+}
+
+fn keep_element(name: &str) -> bool {
+    !matches!(name, "script" | "template" | "link" | "meta" | "base" | "title"
+        | "form" | "input" | "button" | "textarea" | "select" | "option" | "optgroup"
+        | "fieldset" | "legend" | "datalist" | "label" | "output" | "keygen" | "iframe"
+        | "frame" | "frameset" | "fencedframe" | "portal" | "object" | "embed" | "applet"
+        | "canvas" | "audio" | "video" | "source" | "track")
 }
 
 pub(crate) fn row_span(value: &str) -> usize {
@@ -293,8 +241,10 @@ fn keep_attribute(name: &str) -> bool {
 }
 
 struct Sink {
-    doc: RefCell<Document>,
-    next: Cell<usize>,
+    arena: RefCell<Arena>,
+    formatting_tokens: Cell<usize>,
+    adoption_repair: Cell<bool>,
+    repair_excluded: Cell<bool>,
     declined: Cell<bool>,
     seen_quirks: Cell<bool>,
     has_head: Cell<bool>,
@@ -305,28 +255,28 @@ struct Sink {
 impl Sink {
     fn new() -> Self {
         Self {
-            doc: RefCell::new(Document {
-                tree: Tree::new(),
-                path: vec![(0, Some(0))],
-                text_parent: None,
-                nodes: 0,
-                stylesheets: 0,
-                expanded_bytes: 0,
-                paragraph_flow: String::new(),
-            }),
-            next: Cell::new(1),
-            declined: Cell::new(false),
-            seen_quirks: Cell::new(false),
-            has_head: Cell::new(false),
-            host_quirks: Cell::new(None),
-            document_mode: Cell::new(QuirksMode::NoQuirks),
+            arena: RefCell::new(Arena::new()), declined: Cell::new(false),
+            formatting_tokens: Cell::new(0), adoption_repair: Cell::new(false), repair_excluded: Cell::new(false),
+            seen_quirks: Cell::new(false), has_head: Cell::new(false),
+            host_quirks: Cell::new(None), document_mode: Cell::new(QuirksMode::NoQuirks),
         }
     }
 
-    fn handle(&self, name: Option<QualName>, element: Option<u16>) -> Handle {
-        let key = self.next.get();
-        self.next.set(key + 1);
-        Handle { key, name, element }
+    fn create(&self, kind: Kind, name: Option<QualName>) -> Handle {
+        let key = if self.declined.get() { None } else { self.arena.borrow_mut().create(kind) };
+        if key.is_none() { self.declined.set(true); }
+        Handle { key: key.unwrap_or(0), name, integration_point: false }
+    }
+
+    fn mutate(&self, f: impl FnOnce(&mut Arena) -> Option<()>) {
+        if !self.declined.get() && f(&mut self.arena.borrow_mut()).is_none() { self.declined.set(true); }
+    }
+}
+
+fn node_or_text(child: NodeOrText<Handle>) -> NodeOrText<usize> {
+    match child {
+        NodeOrText::AppendNode(handle) => NodeOrText::AppendNode(handle.key),
+        NodeOrText::AppendText(text) => NodeOrText::AppendText(text),
     }
 }
 
@@ -336,13 +286,12 @@ impl TreeSink for Sink {
     type ElemName<'a> = ExpandedName<'a>;
 
     fn finish(self) -> Self::Output {
-        if self.declined.get() {
-            return None;
-        }
-        let mut doc = self.doc.into_inner();
-        doc.close_to(0);
-        // Existing compact layouts use their established cascade. The new
-        // spanning-table path replaces a browser document and uses its mode.
+        if self.declined.get() || (self.adoption_repair.get()
+            && (self.formatting_tokens.get() > 12 || self.repair_excluded.get())) { return None; }
+        let arena = self.arena.into_inner();
+        let mut doc = Document { tree: Tree::new(), stylesheets: 0, expanded_bytes: 0, paragraph_flow: String::new() };
+        for &child in &arena.nodes[0].children { doc.flatten(&arena, child, 0, 1, true)?; }
+        doc.tree.close(0);
         if doc.tree.has_rowspans {
             use style::context::QuirksMode as StyleMode;
             doc.tree.quirks = match self.document_mode.get() {
@@ -355,105 +304,76 @@ impl TreeSink for Sink {
     }
 
     fn parse_error(&self, msg: Cow<'static, str>) {
-        // The tree builder reports this error once when a document omits its
-        // doctype, immediately before selecting quirks mode and creating html.
-        let expected = !self.seen_quirks.get()
-            && (msg == "Unexpected token"
-                || (msg == "Bad DOCTYPE" && self.host_quirks.get().is_some()));
-        if !expected {
-            self.declined.set(true);
-        }
+        let expected = !self.seen_quirks.get() && (msg == "Unexpected token"
+            || (msg == "Bad DOCTYPE" && self.host_quirks.get().is_some()));
+        // jsoup 1.24.1 and html5ever share this adoption-agency operation.
+        // Restrict the whole document to the common reconstruction/special-tag
+        // subset; notably, table text foster parenting is NOT equivalent.
+        if msg == "Formatting element not current node" {
+            self.adoption_repair.set(true);
+        } else if !expected { self.declined.set(true); }
     }
 
     fn set_quirks_mode(&self, mode: QuirksMode) {
         self.document_mode.set(mode);
-        if self
-            .host_quirks
-            .get()
-            .is_some_and(|host| host != (mode == QuirksMode::Quirks))
-        {
+        if self.host_quirks.get().is_some_and(|host| host != (mode == QuirksMode::Quirks)) {
             self.declined.set(true);
         }
         self.seen_quirks.set(true);
     }
-
-    fn get_document(&self) -> Handle {
-        Handle {
-            key: 0,
-            name: None,
-            element: None,
-        }
-    }
-
+    fn get_document(&self) -> Handle { Handle { key: 0, name: None, integration_point: false } }
     fn elem_name<'a>(&'a self, node: &'a Handle) -> ExpandedName<'a> {
-        node.name
-            .as_ref()
-            .expect("tree builder requested an element")
-            .expanded()
+        node.name.as_ref().expect("tree builder requested an element").expanded()
     }
-
-    fn same_node(&self, a: &Handle, b: &Handle) -> bool {
-        a.key == b.key
-    }
-
-    fn create_element(
-        &self,
-        name: QualName,
-        attrs: Vec<html5ever::Attribute>,
-        flags: ElementFlags,
-    ) -> Handle {
-        if name.local == html5ever::local_name!("head") {
-            self.has_head.set(true);
+    fn same_node(&self, a: &Handle, b: &Handle) -> bool { a.key == b.key }
+    fn create_element(&self, name: QualName, attrs: Vec<html5ever::Attribute>, flags: ElementFlags) -> Handle {
+        // Preserve the existing duplicate-attribute compatibility guard even
+        // if a tokenizer version changes which recoverable error it emits.
+        if flags.had_duplicate_attributes { self.declined.set(true); }
+        // jsoup parses a noscript fallback island even when scripting is on;
+        // html5ever's default treats its body as raw text instead.
+        if name.local.as_ref() == "noscript" { self.declined.set(true); }
+        if name.local == html5ever::local_name!("head") { self.has_head.set(true); }
+        if name.ns != *ns!(html) || matches!(name.local.as_ref(), "template" | "search" | "keygen" | "isindex") {
+            self.repair_excluded.set(true);
         }
-        let mut element = None;
-        if !self.declined.get() {
-            match self.doc.borrow_mut().element(&name, attrs) {
-                Some(index) if !flags.had_duplicate_attributes => element = index,
-                _ => self.declined.set(true),
-            }
-        }
-        self.handle(Some(name), element)
+        let template = if flags.template {
+            let handle = self.create(Kind::Document, None);
+            Some(handle.key)
+        } else { None };
+        let mut handle = self.create(Kind::Element { name: name.clone(), attrs, template }, Some(name));
+        handle.integration_point = flags.mathml_annotation_xml_integration_point;
+        handle
     }
-
-    fn create_comment(&self, _: StrTendril) -> Handle {
-        self.handle(None, None)
-    }
-
+    fn create_comment(&self, _: StrTendril) -> Handle { self.create(Kind::Omitted, None) }
+    fn create_pi(&self, _: StrTendril, _: StrTendril) -> Handle { self.create(Kind::Omitted, None) }
     fn append(&self, parent: &Handle, child: NodeOrText<Handle>) {
-        if !self.declined.get() && self.doc.borrow_mut().append(parent, child).is_none() {
-            self.declined.set(true);
-        }
+        self.mutate(|arena| arena.append(parent.key, node_or_text(child)));
     }
-
     fn append_doctype_to_document(&self, _: StrTendril, _: StrTendril, _: StrTendril) {
-        if self.doc.borrow_mut().count_node().is_none() {
-            self.declined.set(true);
-        }
+        let handle = self.create(Kind::Omitted, None);
+        self.mutate(|arena| arena.append(0, NodeOrText::AppendNode(handle.key)));
     }
-
-    // These operations cannot be represented by appending to a preorder
-    // arena. Never return a partial tree, even if subsequent tokens balance.
-    fn append_before_sibling(&self, _: &Handle, _: NodeOrText<Handle>) {
-        self.declined.set(true);
+    fn append_before_sibling(&self, sibling: &Handle, child: NodeOrText<Handle>) {
+        self.mutate(|arena| arena.before(sibling.key, node_or_text(child)));
     }
-    fn append_based_on_parent_node(&self, _: &Handle, _: &Handle, _: NodeOrText<Handle>) {
-        self.declined.set(true);
+    fn append_based_on_parent_node(&self, node: &Handle, previous: &Handle, child: NodeOrText<Handle>) {
+        self.mutate(|arena| {
+            if arena.nodes.get(node.key)?.parent.is_some() { arena.before(node.key, node_or_text(child)) }
+            else { arena.append(previous.key, node_or_text(child)) }
+        });
     }
-    fn add_attrs_if_missing(&self, _: &Handle, _: Vec<html5ever::Attribute>) {
-        self.declined.set(true);
+    fn add_attrs_if_missing(&self, node: &Handle, attrs: Vec<html5ever::Attribute>) {
+        self.mutate(|arena| arena.add_attrs(node.key, attrs));
     }
-    fn remove_from_parent(&self, _: &Handle) {
-        self.declined.set(true);
+    fn remove_from_parent(&self, node: &Handle) { self.mutate(|arena| arena.detach(node.key)); }
+    fn reparent_children(&self, node: &Handle, parent: &Handle) {
+        self.mutate(|arena| arena.reparent(node.key, parent.key));
     }
-    fn reparent_children(&self, _: &Handle, _: &Handle) {
-        self.declined.set(true);
-    }
-    fn get_template_contents(&self, _: &Handle) -> Handle {
-        self.declined.set(true);
-        self.handle(None, None)
-    }
-    fn create_pi(&self, _: StrTendril, _: StrTendril) -> Handle {
-        self.declined.set(true);
-        self.handle(None, None)
+    fn is_mathml_annotation_xml_integration_point(&self, node: &Handle) -> bool { node.integration_point }
+    fn get_template_contents(&self, node: &Handle) -> Handle {
+        let key = self.arena.borrow().template(node.key);
+        if key.is_none() { self.declined.set(true); }
+        Handle { key: key.unwrap_or(0), name: None, integration_point: false }
     }
 }
