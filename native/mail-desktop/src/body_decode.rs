@@ -171,6 +171,13 @@ pub(crate) fn strict_euc_kr(bytes: &[u8]) -> Option<Cow<'_, str>> {
     encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
 }
 
+// JIS X 0208 in its 7-bit row/cell representation. The Web table assigns
+// additional vendor cells and disagrees with Mail on seven punctuation cells.
+fn common_jis0208(row: u8, cell: u8) -> bool {
+    (0x21..=0x74).contains(&row) && row != 0x2d && (0x21..=0x7e).contains(&cell)
+        && !matches!((row, cell), (0x21, 0x3d | 0x41 | 0x42 | 0x5d | 0x71 | 0x72) | (0x22, 0x4c))
+}
+
 /// Decode the EUC-JP repertoire shared by Mail's Java/ICU codecs and the
 /// Web decoder. Do not turn a vendor symbol or an ambiguous punctuation
 /// code into new authored text during import or Forward.
@@ -181,15 +188,36 @@ pub(crate) fn strict_euc_jp(bytes: &[u8]) -> Option<Cow<'_, str>> {
             0..=0x7f => (),
             0x8e if (0xa1..=0xdf).contains(&units.next()?) => (),
             0x8f if (0xa1..=0xfe).contains(&units.next()?) && (0xa1..=0xfe).contains(&units.next()?) => (),
-            0xa1..=0xf4 if lead != 0xad => {
-                let trail = units.next()?;
-                if !(0xa1..=0xfe).contains(&trail) || matches!((lead, trail),
-                    (0xa1, 0xbd | 0xc1 | 0xc2 | 0xdd | 0xf1 | 0xf2) | (0xa2, 0xcc)) { return None; }
-            }
+            0xa1..=0xf4 if common_jis0208(lead - 0x80, units.next()?.checked_sub(0x80)?) => (),
             _ => return None,
         }
     }
     encoding_rs::EUC_JP.decode_without_bom_handling_and_without_replacement(bytes)
+}
+
+/// Only self-contained ASCII, JIS Roman and JIS X 0208-1983 runs can
+/// supply authored text. A tolerant display of the same bytes is not proof.
+pub(crate) fn strict_iso2022_jp(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    enum Set { Ascii, Roman, Double }
+    let mut set = Set::Ascii;
+    let mut units = bytes.iter().copied();
+    while let Some(b) = units.next() {
+        match b {
+            0x1b => set = match (units.next()?, units.next()?) {
+                (b'(', b'B') => Set::Ascii,
+                (b'(', b'J') => Set::Roman,
+                (b'$', b'B') => Set::Double,
+                _ => return None,
+            },
+            _ if matches!(set, Set::Double) => {
+                if !common_jis0208(b, units.next()?) { return None; }
+            }
+            b'\r' | b'\n' if !matches!(set, Set::Ascii) => return None,
+            _ => (), // The strict codec also rejects high bytes, SO/SI and empty shifts.
+        }
+    }
+    if !matches!(set, Set::Ascii) { return None; }
+    encoding_rs::ISO_2022_JP.decode_without_bom_handling_and_without_replacement(bytes)
 }
 
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian

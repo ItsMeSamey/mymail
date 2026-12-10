@@ -178,7 +178,7 @@ fn forward_id(value: &str) -> Option<ReplyTarget> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Utf32(Utf32), Latin1, Windows1252, EucKr, EucJp, Legacy(LegacyCharset) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Utf32(Utf32), Latin1, Windows1252, EucKr, EucJp, Iso2022Jp, Legacy(LegacyCharset) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
@@ -188,6 +188,7 @@ impl PlainCharset {
             } else if let Some(codec) = Utf32::declared(label) { Self::Utf32(codec) }
             else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
+            else if label.eq_ignore_ascii_case("iso-2022-jp") { Self::Iso2022Jp }
             else if label.eq_ignore_ascii_case("euc-jp") { Self::EucJp }
             else if label.eq_ignore_ascii_case("euc-kr") { Self::EucKr }
             else if label.eq_ignore_ascii_case("windows-1251") || label.eq_ignore_ascii_case("cp1251") {
@@ -217,6 +218,7 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
         PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
         PlainCharset::Utf32(codec) => Cow::Owned(codec.text(bytes)?),
+        PlainCharset::Iso2022Jp => crate::body_decode::strict_iso2022_jp(bytes)?,
         PlainCharset::EucJp => crate::body_decode::strict_euc_jp(bytes)?,
         PlainCharset::EucKr => strict_euc_kr(bytes)?,
         PlainCharset::Legacy(codec) => codec.decode(bytes)?,
@@ -523,6 +525,31 @@ mod tests {
             let raw = format!("Content-Type: {media}\r\nContent-Transfer-Encoding: {cte}\r\n\r\n{wire}");
             assert!(ForwardSource::imap(raw.as_bytes(), selected.as_bytes()).is_none());
         }
+    }
+
+    #[test]
+    fn stateful_japanese_forward_uses_the_complete_wire_and_the_selected_body() {
+        let word = "=?ISO-2022-JP?Q?=1B$BF|K=5C=1B(B?=";
+        let header = format!("Subject: {word}\r\nContent-Type: text/plain; charset=iSo-2022-Jp\r\n");
+        let selected = "a日本b¥‾c".as_bytes();
+        for (cte, wire) in [("7bit", "a\x1b$BF|K\\\x1b(Bb\x1b(J\\~\x1b(Bc"),
+                            ("quoted-printable", "a=1B$BF|K=5C=1B(Bb=1B(J=5C~=1B(Bc")] {
+            let raw = format!("{header}Content-Transfer-Encoding: {cte}\r\n\r\n{wire}");
+            assert_eq!(ForwardSource::imap(raw.as_bytes(), selected).unwrap().headers.subject.as_deref(), Some("日本"));
+            assert!(ForwardSource::maildir_headers(raw.as_bytes(), selected).is_some());
+            assert!(ForwardSource::imap(raw.as_bytes(), b"a wrong preview").is_none());
+        }
+        let cs = PlainCharset::parse("iso-2022-jp").unwrap();
+        for bad in [b"\x1b$BF|".as_slice(), b"\x1b$BF\x1b(B", b"\x1b$B!A\x1b(B", b"\x1b$B-!\x1b(B",
+                    b"\x1b$B\xa1!\x1b(B", b"\x1b$B!!\r\n\x1b(B", b"\x1b(J~\n\x1b(B", b"\x0e!",
+                    b"\x1b(I!\x1b(B", b"\x1b(J\x1b(B", b"\x1b$"] {
+            assert!(lossless_plain(bad, cs, "8bit").is_none(), "{bad:?}");
+        }
+        for bad in ["=?ISO-2022-JP?Q?=1B$B!A=1B(B?=", "=?ISO-2022-JP?Q?=1B$BF|?="] {
+            let raw = format!("Subject: {bad}\r\nContent-Type: text/plain\r\n\r\nbody");
+            assert!(ForwardSource::imap(raw.as_bytes(), b"body").is_none());
+        }
+        assert!(PlainCharset::parse("iso-2022-jp-2").is_none());
     }
 
     #[test]
