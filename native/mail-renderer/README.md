@@ -29,11 +29,12 @@ For a build that fits one Android target at a time, add `-PmailRendererSerialScr
 
 ## Host library and wire tests
 
-From this directory, prepare the verified dependency, then use ordinary Cargo commands. The wire integration tests use the shipping Java parser and decoder and require JDK 21 and `JSOUP_JAR`.
+From this directory, prepare the verified dependency, then use ordinary Cargo commands. Projection decoder fixtures run directly against the portable Rust decoder. The optional Java parser compatibility tests require JDK 21 and `JSOUP_JAR`; select them explicitly as below. Android carrier compatibility checks additionally require a matching host JNI library, which the Android build does not provide. An Android AAR library cannot be loaded into a host JVM.
 
 ```sh
 rustc --edition=2024 producer/main.rs -o /tmp/mail-renderer-producer
 /tmp/mail-renderer-producer prepare --root "$PWD"
 cargo +nightly-2026-11-25 build --locked --lib
-JSOUP_JAR=/path/to/jsoup-1.24.1.jar cargo +nightly-2026-11-25 test --locked
+cargo +nightly-2026-11-25 test --locked
+JSOUP_JAR=/path/to/jsoup-1.24.1.jar cargo +nightly-2026-11-25 test --locked --test render -- --ignored --skip android_carriers
 ```

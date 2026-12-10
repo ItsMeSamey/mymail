@@ -22,12 +22,6 @@ public final class PlainLayoutTransfer<T> {
             this.fit = fit;
             this.configuration = new Configuration(configuration);
         }
-
-        boolean matches(Viewport other) {
-            return window != null && window == other.window && width == other.width && height == other.height &&
-                    density == other.density && dark == other.dark && fit == other.fit &&
-                    configuration.equals(other.configuration);
-        }
     }
 
     private T layout;
@@ -35,24 +29,27 @@ public final class PlainLayoutTransfer<T> {
     private Viewport viewport;
     private boolean spent;
 
-    synchronized void offer(String projected, Viewport viewport, T layout, boolean imageFree) {
-        if (spent) return;
-        this.projected = imageFree ? projected : null;
-        this.viewport = imageFree ? viewport : null;
-        this.layout = imageFree ? layout : null;
+    void offer(String projected, Viewport viewport, T layout, boolean imageFree) {
+        try {
+            ViewTree.Library.ensureLoaded();
+            offerNative(projected, viewport, layout, imageFree);
+        } catch (LinkageError unavailable) {
+            // A pressed preview is optional; keep the selected preparation path available.
+        }
     }
 
+    private synchronized native void offerNative(String projected, Viewport viewport, T layout, boolean imageFree);
+
     T takeOrPrepare(String projected, Viewport viewport, Supplier<T> prepare) {
-        T result = take(projected, viewport);
+        T result;
+        try {
+            ViewTree.Library.ensureLoaded();
+            result = takeNative(projected, viewport);
+        } catch (LinkageError unavailable) {
+            result = null;
+        }
         return result != null ? result : prepare.get();
     }
 
-    private synchronized T take(String projected, Viewport viewport) {
-        T result = layout != null && this.projected == projected && this.viewport.matches(viewport) ? layout : null;
-        spent = true;
-        this.projected = null;
-        this.viewport = null;
-        this.layout = null;
-        return result;
-    }
+    private synchronized native T takeNative(String projected, Viewport viewport);
 }

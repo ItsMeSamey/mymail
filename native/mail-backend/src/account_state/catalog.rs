@@ -3,6 +3,32 @@
 //! the cache. This snapshot neither opens storage nor performs account operations.
 
 use alloc::vec::Vec;
+use alloc::string::String;
+
+/// Kotlin Uuid.parse accepts compact hex or exact 8-4-4-4-12 spelling.
+/// Preserve its lowercase dashed storage keys, not Java UUID's short groups.
+/// https://kotlinlang.org/api/core/2.2/kotlin-stdlib/kotlin.uuid/-uuid/-companion/parse.html
+pub fn parse_stored_id(input: &str) -> Option<String> {
+    let bytes = input.as_bytes();
+    if !matches!(bytes.len(), 32 | 36) { return None; }
+    let dashed = bytes.len() == 36;
+    let mut result = String::with_capacity(36);
+    let mut source = 0;
+    for digit in 0..32 {
+        if matches!(digit, 8 | 12 | 16 | 20) {
+            if dashed {
+                if bytes.get(source) != Some(&b'-') { return None; }
+                source += 1;
+            }
+            result.push('-');
+        }
+        let byte = *bytes.get(source)?;
+        if !byte.is_ascii_hexdigit() { return None; }
+        result.push(char::from(byte.to_ascii_lowercase()));
+        source += 1;
+    }
+    (source == bytes.len()).then_some(result)
+}
 
 /// One hydrated row. Identifiers are opaque, and `finished` is the resolved
 /// account-model value, not a raw preference.

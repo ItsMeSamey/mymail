@@ -17,6 +17,37 @@ pub use span_grid::layout as layout_intrinsic_table;
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(target_os = "android")]
+mod android_image;
+#[cfg(target_os = "android")]
+mod android_layout;
+#[cfg(target_os = "android")]
+mod android_layout_tables;
+#[cfg(target_os = "android")]
+mod android_span_table;
+#[cfg(target_os = "android")]
+mod android_layout_wire;
+#[cfg(target_os = "android")]
+mod android_layout_inline;
+#[cfg(target_os = "android")]
+mod android_layout_pictures;
+#[cfg(target_os = "android")]
+mod android_layout_measure;
+#[cfg(target_os = "android")]
+mod android_message_images;
+#[cfg(target_os = "android")]
+mod android_message_request;
+#[cfg(target_os = "android")]
+mod android_table_viewport;
+#[cfg(any(target_os = "android", test))]
+mod android_view_tree;
+#[cfg(target_os = "android")]
+mod android_table_plan;
+#[cfg(target_os = "android")]
+mod android_table_witness;
+#[cfg(target_os = "android")]
+mod android_plain_layout;
+mod android_reader_contrast;
 
 const MAX_DOM_BYTES: usize = 8 * 1024 * 1024;
 const MAX_ELEMENTS: usize = 10_000;

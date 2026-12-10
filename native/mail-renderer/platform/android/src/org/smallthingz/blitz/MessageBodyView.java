@@ -3,26 +3,23 @@ package org.smallthingz.blitz;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.util.AttributeSet;
-import android.util.Base64;
-import android.util.Base64InputStream;
 import android.util.DisplayMetrics;
 import android.view.View;
 import android.view.ViewParent;
 import android.widget.ScrollView;
 import android.widget.TableRow;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.Map;
 import java.util.Objects;
 
 /** Raw HTML message view with an attachment resolver and a separate opt-in picture delegate. */
 public class MessageBodyView extends EmailHtmlView {
-    private static final int MAX_IMAGE_BYTES = 8 * 1024 * 1024;
     private static final int MAX_MESSAGE_IMAGE_BYTES = 16 * 1024 * 1024;
+    // Dispatch tags returned by the native request planner.
+    private static final int LOAD_RETAINED_WIRE = 1, LOAD_TRANSFER = 2;
+    private static final int RENDER_DIRECT = 0, RENDER_UNSUPPORTED = 1;
 
     @FunctionalInterface
     public interface ImageProvider {
@@ -55,17 +52,29 @@ public class MessageBodyView extends EmailHtmlView {
     }
 
     /** Available only inside the successful current native listener for the originally supplied source. */
-    protected final LayoutWire committingLayoutWire(String source) {
-        return message != null && message.html == source ? message.committingWire : null;
-    }
+    protected final native LayoutWire committingLayoutWire(String source);
 
     /** Drop optional output when the selected owner, consent or active width changes. */
     protected final void discardLayoutHandoff() {
         if (message != null) message.takeWire();
     }
 
+    private native void cancelRequestState();
+    private native boolean grantPictureConsent();
+    private native Runnable takeDeferredPictures();
+    private native void initializeRequest(Request request, boolean blockRemote,
+            PlainLayoutTransfer<Document> transfer, boolean preview);
+    private native void finish(Request request, Throwable error);
+    private native int loadMode(Request request, PlainLayoutTransfer.Viewport viewport, boolean allowRemote);
+    private native boolean needsTableWindow(Request request, Document document);
+    private native int renderMode(Request request, Document document, boolean allowSpans, boolean needsWindow,
+            boolean fit);
+    private native boolean shouldOfferPreview(Request request, PlainLayoutTransfer.Viewport viewport);
+    private native boolean shouldNotifyWindowLost(Request request, Throwable error);
+
     private final MailRenderWork documentWork = MailRenderWork.forDocuments();
     private Request message;
+    private Submission submission;
     private boolean picturesAllowed;
     private Runnable deferredPictures;
     private boolean dark;
@@ -103,9 +112,11 @@ public class MessageBodyView extends EmailHtmlView {
 
     /** Grant permission for the current message. Repeated grants do no work. */
     public void showPictures() {
-        if (message == null || picturesAllowed) return;
-        discardLayoutHandoff();
-        picturesAllowed = true;
+        if (submission != null) {
+            submission.pictureGrant = true;
+            return;
+        }
+        if (message == null || !grantPictureConsent()) return;
         startDeferredIfAllowed();
     }
 
@@ -125,12 +136,7 @@ public class MessageBodyView extends EmailHtmlView {
             ImageProvider remote, RenderListener listener, SourceProjection projection,
             PlainLayoutTransfer<Document> transfer, boolean preview) {
         clearMessage();
-        picturesAllowed = !blockRemote;
-        message = new Request(html, inline, remote, listener, projection);
-        if (blockRemote && html.length() <= 16384) {
-            message.transfer = transfer;
-            message.preview = preview;
-        }
+        submission = new Submission(new Request(html, inline, remote, listener, projection), blockRemote, transfer, preview);
         render();
     }
 
@@ -147,6 +153,7 @@ public class MessageBodyView extends EmailHtmlView {
 
     private void retireMessage() {
         cancelRender();
+        submission = null;
         message = null;
         picturesAllowed = false;
     }
@@ -169,17 +176,17 @@ public class MessageBodyView extends EmailHtmlView {
     }
 
     private void cancelRender() {
-        generation++;
-        discardLayoutHandoff();
-        deferredPictures = null;
+        if (message != null) cancelRequestState();
+        else generation++;
         documentWork.cancel();
         work.cancel();
     }
 
     private void render() {
-        if (message == null || !isAttachedToWindow() || getWidth() <= 0) {
+        if ((message == null && submission == null) || !isAttachedToWindow() || getWidth() <= 0) {
             return;
         }
+        if (submission != null && !applySubmission(submission)) return;
         cancelRender();
         Request request = message;
         long token = generation;
@@ -205,6 +212,47 @@ public class MessageBodyView extends EmailHtmlView {
         });
     }
 
+    // Do not resolve the native library before the view has a usable platform surface.
+    private boolean applySubmission(Submission pending) {
+        try {
+            ViewTree.Library.ensureLoaded();
+            initializeRequest(pending.request, pending.blockRemote, pending.transfer, pending.preview);
+        } catch (LinkageError unavailable) {
+            cancelRender();
+            widthUsed = getWidth();
+            long token = generation;
+            documentWork.submit(() -> post(() -> {
+                if (generation != token || submission != pending) return;
+                submission = null;
+                RenderListener listener = pending.request.listener;
+                if (listener != null) {
+                    UnsupportedDocumentException fallback = new UnsupportedDocumentException("Native document layout unavailable");
+                    fallback.initCause(unavailable);
+                    listener.onFinished(fallback);
+                }
+            }));
+            return false;
+        }
+        submission = null;
+        if (pending.pictureGrant) grantPictureConsent();
+        return true;
+    }
+
+    private static final class Submission {
+        final Request request;
+        final boolean blockRemote;
+        final PlainLayoutTransfer<Document> transfer;
+        final boolean preview;
+        boolean pictureGrant;
+
+        Submission(Request request, boolean blockRemote, PlainLayoutTransfer<Document> transfer, boolean preview) {
+            this.request = request;
+            this.blockRemote = blockRemote;
+            this.transfer = transfer;
+            this.preview = preview;
+        }
+    }
+
     /** Override only when the host can display the complete source in another interactive renderer. */
     protected boolean hasExtendedTableFallback() { return false; }
 
@@ -218,7 +266,8 @@ public class MessageBodyView extends EmailHtmlView {
             String projected = request.source(allowSpans);
             final Document document;
             LayoutWire retained = null;
-            if (viewport == null && !allowRemote && !request.preview && request.projection instanceof LayoutProjection) {
+            int mode = loadMode(request, viewport, allowRemote);
+            if (mode == LOAD_RETAINED_WIRE) {
                 float density = getResources().getDisplayMetrics().density;
                 LayoutWire wire = readSelectedWire ? ((LayoutProjection) request.projection).previousWire(width, height, density, useDark) : null;
                 if (wire == null || !wire.matches(width, height, density, useDark)) {
@@ -226,7 +275,7 @@ public class MessageBodyView extends EmailHtmlView {
                 }
                 document = wire.decode();
                 if (wire.retainedBytes() <= LayoutWire.MAX_RETAINED_BYTES) retained = wire;
-            } else if (viewport != null && !request.preview) {
+            } else if (mode == LOAD_TRANSFER) {
                 document = request.transfer.takeOrPrepare(projected, viewport, new java.util.function.Supplier<Document>() {
                     @Override public Document get() { return prepare(getContext(), projected, width, height, useDark, allowSpans); }
                 });
@@ -236,25 +285,16 @@ public class MessageBodyView extends EmailHtmlView {
             if (Thread.currentThread().isInterrupted()) {
                 return;
             }
-            final boolean needsWindow = request.projection != null && hasExtendedTableFallback() &&
-                    document.exceedsInteractiveTableBudget();
+            final boolean needsWindow = needsTableWindow(request, document);
             FirstFrame first = new FirstFrame(request, document, token, projected, viewport);
             if ((needsWindow || document.spans != null) && retained != null && handoff != null) handoff.stage(retained);
             post(new Runnable() {
                 @Override public void run() {
                     if (generation != token) return;
-                    if (document.spans != null && (!allowSpans || !useWindowedTables())) {
-                        first.unsupported();
-                        return;
-                    }
-                    if (!needsWindow) {
-                        first.start(allowRemote, fit);
-                        return;
-                    }
-                    // A measured renderer may submit its worker while the selected host still shows the loading child.
-                    if (!fit || request.preview || !useWindowedTables()) {
-                        first.unsupported();
-                        return;
+                    switch (renderMode(request, document, allowSpans, needsWindow, fit)) {
+                        case RENDER_DIRECT: first.start(allowRemote, fit); return;
+                        case RENDER_UNSUPPORTED: first.unsupported(); return;
+                        default: break;
                     }
                     final TableWitnessClasses metrics = snapshotTableMetrics(document);
                     documentWork.submit(new Runnable() {
@@ -320,8 +360,7 @@ public class MessageBodyView extends EmailHtmlView {
         post(new Runnable() {
             @Override public void run() {
                 if (generation != token) return;
-                if (request.listener == null && error instanceof UnsupportedDocumentException &&
-                        (request.committedSpan || ((UnsupportedDocumentException)error).isInteractiveTableBudget())) {
+                if (shouldNotifyWindowLost(request, error)) {
                     request.takeWire();
                     onWindowedTableLost((UnsupportedDocumentException)error);
                 } else finish(request, error);
@@ -390,7 +429,7 @@ public class MessageBodyView extends EmailHtmlView {
             includedImages = images != null;
             boolean needsGeometry = plan != null || document.spans != null;
             displayDocument(document, images, plan, needsGeometry ? this : null);
-            if (viewport != null && request.preview) {
+            if (shouldOfferPreview(request, viewport)) {
                 request.transfer.offer(projected, viewport, document, document.images.length == 1);
             }
             if (!needsGeometry) ready();
@@ -401,17 +440,15 @@ public class MessageBodyView extends EmailHtmlView {
     protected void onRemotePicturesBlocked() {}
 
     private void startDeferredIfAllowed() {
-        if (picturesAllowed && deferredPictures != null) {
-            work.submit(deferredPictures);
-            deferredPictures = null;
-        }
+        Runnable pending = takeDeferredPictures();
+        if (pending != null) work.submit(pending);
     }
 
     private void loadDeferred(long token, Document document, Images resources) {
         int previous = resources.loadedCount;
         for (int i = 0; i < resources.deferredCount; i++) {
             if (Thread.currentThread().isInterrupted() || resources.remaining == 0) break;
-            resources.read(resources.deferred[i], resources.request.remote, false);
+            resources.readDeferred(resources.deferred[i]);
         }
         post(new Runnable() {
             @Override public void run() {
@@ -420,15 +457,6 @@ public class MessageBodyView extends EmailHtmlView {
                 finishPictures(document);
             }
         });
-    }
-
-    private void finish(Request request, Throwable error) {
-        if (error != null) request.takeWire();
-        if (request.listener != null) {
-            RenderListener listener = request.listener;
-            request.listener = null;
-            listener.onFinished(error);
-        }
     }
 
     /** Off-screen print layout uses the same document, image limits, and consent policy as the reader. */
@@ -473,11 +501,7 @@ public class MessageBodyView extends EmailHtmlView {
         LayoutWire committingWire;
         LayoutHandoff handoff;
 
-        LayoutWire takeWire() {
-            LayoutHandoff current = handoff;
-            handoff = null;
-            return current == null ? null : current.take();
-        }
+        native LayoutWire takeWire();
         final SourceProjection projection;
 
         Request(String html, ImageProvider inline, ImageProvider remote, RenderListener listener, SourceProjection projection) {
@@ -488,13 +512,7 @@ public class MessageBodyView extends EmailHtmlView {
             this.listener = listener;
         }
 
-        String layoutSource() { return source(false); }
-
-        String source(boolean allowSpans) {
-            if (html.length() > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
-            if (projection == null) return html;
-            return allowSpans ? projection.selectedSource() : projection.layoutSource();
-        }
+        native String source(boolean allowSpans);
     }
 
     private static final class Images {
@@ -512,63 +530,7 @@ public class MessageBodyView extends EmailHtmlView {
             decoded = new MailImageBatch(document, density, fit);
         }
 
-        private static InputStream openInlineRaster(String source) {
-            int payload = source.indexOf(',') + 1;
-            byte[] encoded = source.substring(payload).getBytes(StandardCharsets.US_ASCII);
-            return new Base64InputStream(new ByteArrayInputStream(encoded), Base64.DEFAULT);
-        }
-
-        void load(int id, boolean allowRemote) {
-            String source = document.images[id];
-            if (source.regionMatches(true, 0, "data:", 0, 5)) {
-                read(id, null, true);
-            } else if (source.regionMatches(true, 0, "cid:", 0, 4)) {
-                read(id, request.inline, false);
-            } else if (source.regionMatches(true, 0, "https:", 0, 6)
-                    || source.regionMatches(true, 0, "http:", 0, 5)) {
-                if (allowRemote) {
-                    read(id, request.remote, false);
-                } else if (request.remote != null) {
-                    if (deferred == null) deferred = new char[document.images.length - 1];
-                    deferred[deferredCount++] = (char) id;
-                }
-            }
-        }
-
-        private void read(int id, ImageProvider provider, boolean inlineRaster) {
-            if (!decoded.canDecode(id)) return;
-            String source = document.images[id];
-            if (!inlineRaster && provider == null) {
-                return;
-            }
-            try (InputStream stream = inlineRaster ? openInlineRaster(source) : provider.open(source)) {
-                if (stream == null) {
-                    return;
-                }
-                if (buffer == null) buffer = new byte[8192];
-                int limit = Math.min(MAX_IMAGE_BYTES, remaining);
-                int count;
-                byte[] bytes = new byte[0];
-                int size = 0;
-                while ((count = stream.read(buffer)) != -1) {
-                    if (count > limit - size || Thread.currentThread().isInterrupted()) {
-                        return;
-                    }
-                    int end = size + count;
-                    if (end > bytes.length) {
-                        int capacity = Math.min(limit, Math.max(end, bytes.length * 2));
-                        bytes = Arrays.copyOf(bytes, capacity);
-                    }
-                    System.arraycopy(buffer, 0, bytes, size, count);
-                    size = end;
-                }
-                if (size > 0) {
-                    remaining -= size;
-                    if (decoded.decode(id, bytes, size)) loadedCount++;
-                }
-            } catch (IOException | SecurityException error) {
-                // Unavailable images use the document's alternative text.
-            }
-        }
+        native void load(int id, boolean allowRemote);
+        native void readDeferred(int id);
     }
 }
