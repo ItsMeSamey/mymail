@@ -33,7 +33,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsScreen
 import app.smallthings.email.compat.feature.account.server.validation.ui.IncomingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.OutgoingServerValidationViewModel
-import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationScreen
+import app.smallthings.email.compat.feature.account.server.validation.ui.NativeServerValidationView
 import app.smallthings.email.core.ui.navigation.NativeRouteMotion
 import app.smallthings.email.feature.account.AccountIdFactory
 import kotlinx.coroutines.currentCoroutineContext
@@ -165,9 +165,9 @@ internal class EditServerSettingsView(
         )
     }
 
-    private fun renderServerValidation(checkedIncomingEdit: AccountState? = null): View = ServerValidationScreen(
+    private fun renderServerValidation(checkedIncomingEdit: AccountState? = null): View = NativeServerValidationView(
         context = context,
-        lifecycleOwner = lifecycleOwner,
+        owner = lifecycleOwner,
         title = title,
         onBack = { navigation.go("modify") },
         onNext = { navigation.go("save") },
@@ -176,7 +176,6 @@ internal class EditServerSettingsView(
         } else {
             model<OutgoingServerValidationViewModel>("validation")
         },
-        brandNameProvider = KoinPlatform.getKoin().get(),
     )
 
     private fun renderIncomingScopeFailure(failure: AccountUpdaterFailure): View {

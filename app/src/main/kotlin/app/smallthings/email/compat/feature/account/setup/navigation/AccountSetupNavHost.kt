@@ -17,7 +17,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.
 import app.smallthings.email.compat.feature.account.server.settings.ui.outgoing.OutgoingServerSettingsViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.IncomingServerValidationViewModel
 import app.smallthings.email.compat.feature.account.server.validation.ui.OutgoingServerValidationViewModel
-import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationScreen
+import app.smallthings.email.compat.feature.account.server.validation.ui.NativeServerValidationView
 import app.smallthings.email.compat.feature.account.setup.domain.AccountSetupPolicy
 import app.smallthings.email.compat.feature.account.setup.domain.SetupAction
 import app.smallthings.email.compat.feature.account.setup.domain.SetupEvent
@@ -133,11 +133,11 @@ fun AccountSetupNavHost(
         )
     }
     routes.register(NESTED_NAVIGATION_INCOMING_SERVER_VALIDATION) { scope ->
-        ServerValidationScreen(
-            context = scope.context, lifecycleOwner = scope.lifecycleOwner,
+        NativeServerValidationView(
+            context = scope.context, owner = scope.lifecycleOwner,
             onNext = { navigation.dispatch(SetupEvent.IncomingValidated) },
             onBack = back, viewModel = scope.setupViewModel<IncomingServerValidationViewModel>(),
-            brandNameProvider = brand,
+            title = brand.brandName,
         )
     }
     routes.register(OUTGOING_CONFIG) { scope ->
@@ -148,11 +148,11 @@ fun AccountSetupNavHost(
         )
     }
     routes.register(OUTGOING_VALIDATION) { scope ->
-        ServerValidationScreen(
-            context = scope.context, lifecycleOwner = scope.lifecycleOwner,
+        NativeServerValidationView(
+            context = scope.context, owner = scope.lifecycleOwner,
             onNext = { navigation.dispatch(SetupEvent.OutgoingValidated) },
             onBack = back, viewModel = scope.setupViewModel<OutgoingServerValidationViewModel>(),
-            brandNameProvider = brand,
+            title = brand.brandName,
         )
     }
     routes.register(SPECIAL_FOLDERS) { scope ->
