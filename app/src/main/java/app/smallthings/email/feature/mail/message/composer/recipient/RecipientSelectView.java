@@ -49,7 +49,7 @@ import app.smallthings.email.legacy.activity.compose.RecipientAdapter;
 import app.smallthings.email.legacy.activity.compose.RecipientLoader;
 import app.smallthings.email.legacy.mail.Address;
 import app.smallthings.email.android.R;
-import app.smallthings.email.legacy.ui.compose.NativeRecipientPopupChrome;
+import app.smallthings.email.legacy.ui.compose.RecipientChromePalette;
 import app.smallthings.email.legacy.view.RecipientSelectView.Recipient;
 import android.widget.TextView;
 import com.tokenautocomplete.TokenCompleteTextView;
@@ -87,7 +87,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
     private LoaderManager loaderManager;
 
     private ListPopupWindow alternatesPopup;
-    private NativeRecipientPopupChrome popupChrome;
+    private RecipientChromePalette popupChrome;
     private AlternateRecipientAdapter alternatesAdapter;
     private Recipient alternatesPopupRecipient;
     private TokenListener<Recipient> listener;
@@ -174,7 +174,7 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
         alternatesPopup.setListSelector(new ColorDrawable(Color.TRANSPARENT));
         alternatesAdapter = new AlternateRecipientAdapter(context, this);
         alternatesPopup.setAdapter(alternatesAdapter);
-        popupChrome = new NativeRecipientPopupChrome(context);
+        popupChrome = new RecipientChromePalette(context);
         bindPopupChrome();
 
         // if a token is completed, pick an entry based on best guess.
@@ -304,8 +304,8 @@ public class RecipientSelectView extends TokenCompleteTextView<Recipient> implem
 
     private void bindPopupChrome() {
         if (popupChrome == null) return;
-        setDropDownBackgroundDrawable(popupChrome.background());
-        alternatesPopup.setBackgroundDrawable(popupChrome.background());
+        setDropDownBackgroundDrawable(popupChrome.popupBackground());
+        alternatesPopup.setBackgroundDrawable(popupChrome.popupBackground());
     }
 
     @Override

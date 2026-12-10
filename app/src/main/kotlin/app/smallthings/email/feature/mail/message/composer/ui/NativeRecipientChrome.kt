@@ -39,6 +39,12 @@ internal class RecipientChromePalette(private val context: Context) {
         return resolve(colors.surfaceContainerHighest, colors.onSurface)
     }
 
+    // A popup may open after a theme change. Each window needs its own mutable drawable.
+    fun popupBackground(): Drawable {
+        refresh()
+        return surface(colors.surfaceContainerHigh, colors.outlineVariant, 12, 4)
+    }
+
     fun surface(fill: Int, stroke: Int, radiusDp: Int, paddingDp: Int = 0): Drawable {
         val density = context.resources.displayMetrics.density
         val radius = radiusDp * density
