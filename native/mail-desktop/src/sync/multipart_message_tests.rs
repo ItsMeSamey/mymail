@@ -24,6 +24,16 @@ fn expect(entity: &str, plain: Option<&str>, html: Option<&str>) {
 }
 
 #[test]
+fn a_hidden_preheader_with_an_omitted_end_does_not_displace_reader_html() {
+    let receipt = "<p hidden>Short preview<section><a href='https://receipt.invalid/'>Order 46</a></section>";
+    for (markup, visible) in [(receipt.to_owned(), true), (format!("<div hidden>{receipt}</div>"), false)] {
+        let rich = format!("Content-Type: text/html\r\n\r\n{markup}");
+        expect(&multipart("alternative", "alt", "", &[PLAIN, &rich]),
+            (!visible).then_some("Plain"), visible.then_some(markup.as_str()));
+    }
+}
+
+#[test]
 fn digests_select_only_the_first_outer_body_not_an_encapsulated_message() {
     let nested = "\r\nFrom: member@example.invalid\r\nSubject: Inside\r\n\r\nMember body.";
     let typed = format!("Content-Type: message/rfc822\r\n{nested}");

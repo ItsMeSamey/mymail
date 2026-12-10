@@ -592,6 +592,19 @@ impl Projection {
         {
             self.stack.pop();
         }
+        // These in-body start tags close a directly open paragraph. Only pop
+        // the paragraph itself: unclosed inline formatting has separate HTML
+        // reconstruction rules, and an intervening hidden subtree must stay inert.
+        // Table handling depends on quirks mode; it isn't an unconditional close.
+        if self.stack.last().is_some_and(|f| &*f.name == "p") && matches!(name,
+            "address" | "article" | "aside" | "blockquote" | "center" | "dd" | "details" | "dialog"
+            | "dir" | "div" | "dl" | "dt" | "fieldset" | "figcaption" | "figure" | "footer"
+            | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "header" | "hgroup" | "hr" | "li"
+            | "listing" | "main" | "menu" | "nav" | "ol" | "pre" | "search" | "section"
+            | "summary" | "ul"
+        ) {
+            self.pop_to(self.stack.len() - 1);
+        }
         match name {
             "li" => self.close_optional(&["li"], &["ol", "ul"]),
             "tr" => self.close_optional(&["tr"], &["table"]),

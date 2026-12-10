@@ -11,6 +11,25 @@ fn agrees(case: &str, html: &str, expected: Verdict) {
 }
 
 #[test]
+fn omitted_paragraph_end_keeps_following_receipt_sections_visible() {
+    for tag in ["div", "section", "h3", "blockquote", "listing", "hr", "menu", "dt"] {
+        let tail = format!("<{tag}><a href='https://receipt.invalid/'>注文</a>");
+        let explicit = ReaderDocument::from_html(&format!("<p hidden>preheader</p>{tail}")).unwrap();
+        let implicit = format!("<p hidden>preheader{tail}");
+        agrees(tag, &implicit, Ok(()));
+        let doc = ReaderDocument::from_html(&implicit).unwrap();
+        assert_eq!(doc, explicit);
+        assert_eq!(doc.text, "注文");
+        assert_eq!(doc.link_index_at(0), Some(0));
+        agrees("hidden outer section", &format!("<section hidden>{implicit}"), EMPTY);
+    }
+    let explicit = ReaderDocument::from_html("<p style='font-weight:bold'>First</p><div>Second</div>").unwrap();
+    let implicit = ReaderDocument::from_html("<p style='font-weight:bold'>First<div>Second</div>").unwrap();
+    assert_eq!(implicit, explicit);
+    agrees("inline tag does not end a paragraph", "<p hidden>One<span>Two</span>", EMPTY);
+}
+
+#[test]
 fn inline_display_and_visibility_have_independent_local_winners() {
     for (css, verdict) in [
         ("display:none; display:inline", Ok(())),
