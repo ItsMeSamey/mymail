@@ -205,7 +205,15 @@ pub(in crate::windows) fn dispatch_input_with(slot:&Slot,root:Hwnd,msg:&Msg,
         let Some(view) = view.as_ref() else {
             return false;
         };
-        input(view.reader_control(), msg)
+        let reader = view.reader_control();
+        let action = input(reader, msg);
+        // GetKeyState describes the thread queue at this key message. Consume
+        // only an actual link shortcut, not normal RichEdit/dialog navigation.
+        if msg.message == WM_KEYDOWN && !matches!(action, Action::Pass)
+            && [0x01, 0x02, 0x04, 0x05, 0x06].into_iter().any(modified) {
+            reader.links.right.borrow_mut().cancel();
+            Action::Handled
+        } else { action }
     };
     finish_with(slot,root,action,write)
 }

@@ -321,12 +321,20 @@ fn keyboard_anchor(doc: &mail_reader_document::ReaderDocument, (a, b): (c_int, c
 unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
     let (mut key, mut mods) = (0, 0);
     if gdk_event_get_keyval(event, &mut key) == 0 || gdk_event_get_state(event, &mut mods) == 0 { return 0; }
+    let buttons = mods & 0x1f00; // GDK_BUTTON1_MASK through GDK_BUTTON5_MASK
     let mods = mods & gtk_accelerator_get_default_mod_mask();
     let tab = matches!(key, 0xff09 | 0xfe20 | 0xff89) && mods & !1 == 0; // Tab, ISO_Left_Tab, KP_Tab
     let modified = activation_modifiers(mods, u32::MAX);
     if !tab && !(matches!(key, 0xff0d | 0xff8d) && (mods == 0 || modified)) { return 0; }
     let window = &*(state as *const Window);
     if !gtk::window_accepts_input(window.root(), Some(view)) || gtk::gtk_widget_has_focus(view) == 0 { return 1; }
+    // Only consume a chord that would act on a Mail link. Plain text and
+    // either end of Tab traversal still have the platform's normal behavior.
+    let pointer_owns_link = || {
+        if buttons == 0 { return false; }
+        window.link_hit.pointer.take();
+        true
+    };
     if window.publishing.get() { return 0; }
     let buffer = gtk_text_view_get_buffer(view);
     let range = bounds(buffer);
@@ -335,6 +343,7 @@ unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
     if window.link_hit.scene.borrow().as_ref() != Some(&scene) { return 0; }
     if tab {
         let Some((start, end)) = tab_range(&app.reader, range, mods == 1 || key == 0xfe20) else { return 0 };
+        if pointer_owns_link() { return 1; }
         drop(app); // Selection/AT notifications may reenter Mail.
         let (mut a, mut b) = (MaybeUninit::<Iter>::uninit(), MaybeUninit::<Iter>::uninit());
         gtk_text_buffer_get_iter_at_offset(buffer, a.as_mut_ptr(), start);
@@ -351,6 +360,7 @@ unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
         return 1;
     }
     let Some(offer) = keyboard_anchor(&app.reader, range, modified).and_then(|i| app.offer_reader_link(i)) else { return 0 };
+    if pointer_owns_link() { return 1; }
     drop(app);
     let latch = &window.link_hit.enter;
     let (next, fresh) = latch.get().press(gdk_event_get_time(event));
@@ -465,6 +475,19 @@ mod tests {
                 assert_eq!(bounds(buffer), target);
                 assert!(!w.drafts.has_live_editor());
             }
+            for button in [0x100, 0x200, 0x400, 0x800, 0x1000] {
+                for (key, mods) in [(0xff09, 0), (0xff0d, 0), (0xff8d, CONTROL)] {
+                    reader_back::emit_key(w.reader, key, button | mods);
+                    assert_eq!(bounds(buffer), first);
+                    assert!(!w.drafts.has_live_editor());
+                }
+            }
+            reader_back::emit_key(w.reader, 0xff09, 0);
+            assert_eq!(bounds(buffer), second);
+            reader_back::emit_key(w.reader, 0xfe20, 0x101);
+            assert_eq!(bounds(buffer), second);
+            reader_back::emit_key(w.reader, 0xfe20, 1);
+            assert_eq!(bounds(buffer), first);
             // A directed Tab/Return/Menu can arrive while the reader retains
             // keyboard focus behind a grab. Do not select, compose, or post GTK's
             // default menu. Dismissing the grab leaves the same link selected.
