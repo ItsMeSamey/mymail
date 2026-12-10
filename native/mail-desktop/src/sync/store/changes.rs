@@ -57,9 +57,9 @@ fn finish(stmt: &Stmt<'_>) -> Result<(), String> {
     stmt.reset()
 }
 
-fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64) -> Result<super::read::Ingest, String> {
+fn metadata(stmt: &Stmt<'_>, entry: &Entry, version: i64, store_excerpt: bool) -> Result<super::read::Ingest, String> {
     let size = i64::try_from(entry.bytes).map_err(|_| "Maildir message is too large.")?;
-    let ingest = super::read::parsed_with_reply(entry, version)?;
+    let ingest = super::read::parsed_with_reply(entry, version, store_excerpt)?;
     let message = &ingest.message;
     stmt.bind_int(1, i64::from(entry.flags))?;
     stmt.bind_int(2, entry.modified)?;
@@ -119,10 +119,27 @@ fn write_body(q: &Stmt<'_>, id: i64, html: i64, body: &str, version: i64, recipi
     finish(q)
 }
 
+fn write_excerpt(q: &Stmt<'_>, id: i64, excerpt: &str) -> Result<(), String> {
+    q.bind_int(1, id)?;
+    q.bind_text(2, excerpt)?;
+    finish(q)
+}
+
+fn drop_excerpt(q: &Stmt<'_>, id: i64) -> Result<(), String> {
+    q.bind_int(1, id)?;
+    finish(q)
+}
+
 pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Outcome, String> {
     let changes = differences(db, entries)?;
     let (mut added, mut updated, mut removed) = (0, 0, 0);
     if !changes.is_empty() {
+        let mut has_previews = super::schema::has_inbox_previews(db)?;
+        if !has_previews && changes.iter().any(|delta| matches!(delta,
+            Change::Add(entry) | Change::Replace(_, entry) if entry.bytes <= super::read::WHOLE_MESSAGE)) {
+            super::schema::initialize_inbox_previews(db)?;
+            has_previews = true;
+        }
         // Retire *all* stale assets first. Otherwise key order at the quota
         // boundary could strand space released by a later replacement/removal.
         for change in &changes {
@@ -152,6 +169,9 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
             c"INSERT OR REPLACE INTO maildir_bodies(id,body,html,recipient_headers) VALUES(?,?,?,?)"
         } else { c"INSERT OR REPLACE INTO maildir_bodies(id,body,html) VALUES(?,?,?)" })?;
         let drop_body = db.prepare(c"DELETE FROM maildir_bodies WHERE id=?")?;
+        let put_preview = has_previews.then(|| db.prepare(c"INSERT INTO main.maildir_inbox_previews(id,excerpt) VALUES(?,?)
+            ON CONFLICT(id) DO UPDATE SET excerpt=excluded.excerpt")).transpose()?;
+        let drop_preview = has_previews.then(|| db.prepare(c"DELETE FROM main.maildir_inbox_previews WHERE id=?")).transpose()?;
         let route = db.prepare(if version >= 14 {
             c"INSERT INTO maildir_reply(id,address,thread,sent_ms,recipient_count) VALUES(?,?,?,?,?)
                 ON CONFLICT(id) DO UPDATE SET address=excluded.address,thread=excluded.thread,sent_ms=excluded.sent_ms,recipient_count=excluded.recipient_count"
@@ -167,10 +187,14 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
         for change in changes {
             match change {
                 Change::Add(entry) => {
-                    let super::read::Ingest { message, reply, cids, recipients, forward } = metadata(&insert, entry, version)?;
+                    let super::read::Ingest { message, inbox_excerpt, reply, cids, recipients, forward } =
+                        metadata(&insert, entry, version, has_previews)?;
                     insert.bind_blob(7, entry.key())?;
                     finish(&insert)?;
                     let id = author_store::last_inserted_id(db)?;
+                    if let (Some(q), Some(excerpt)) = (&put_preview, inbox_excerpt.as_deref()) {
+                        write_excerpt(q, id, excerpt)?;
+                    }
                     put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::insert(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
@@ -180,9 +204,15 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
                     added += 1;
                 }
                 Change::Replace(id, entry) => {
-                    let super::read::Ingest { message, reply, cids, recipients, forward } = metadata(&replace, entry, version)?;
+                    let super::read::Ingest { message, inbox_excerpt, reply, cids, recipients, forward } =
+                        metadata(&replace, entry, version, has_previews)?;
                     replace.bind_int(7, id)?;
                     finish(&replace)?;
+                    if let (Some(q), Some(excerpt)) = (&put_preview, inbox_excerpt.as_deref()) {
+                        write_excerpt(q, id, excerpt)?;
+                    } else if let Some(q) = &drop_preview {
+                        drop_excerpt(q, id)?;
+                    }
                     put_reply(&route, id, reply.as_ref(), version)?;
                     author_store::replace(db, id, &message.authors)?;
                     super::cids::insert(db, id, &cids)?;
@@ -201,6 +231,7 @@ pub(super) fn synchronize(db: &Db, entries: &[Entry], version: i64) -> Result<Ou
                     updated += 1;
                 }
                 Change::Remove(id) => {
+                    if let Some(q) = &drop_preview { drop_excerpt(q, id)?; }
                     drop_route.bind_int(1, id)?;
                     finish(&drop_route)?;
                     author_store::remove(db, id)?;

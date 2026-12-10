@@ -853,6 +853,7 @@ impl View {
     }
 
     pub(super) unsafe fn change_sort(&mut self, sort: InboxSort, save: impl FnOnce(&str, InboxSort) -> Result<(), String>) {
+        use crate::catalog::InboxSortFeedback as _;
         let previous = self.app.inbox_sort();
         if !self.order_available() || previous == sort { return; }
         let Some(key) = self.order_key.clone() else { return; };

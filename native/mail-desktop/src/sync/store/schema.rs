@@ -80,6 +80,10 @@ const VERSION_8: &CStr = c"PRAGMA user_version=8";
 const VERSION_9: &CStr = c"PRAGMA user_version=9";
 const CIDS: &CStr = c"CREATE TABLE maildir_cids(message_id INTEGER NOT NULL,cid TEXT NOT NULL,encoding TEXT NOT NULL,wire BLOB NOT NULL,PRIMARY KEY(message_id,cid)) WITHOUT ROWID";
 const CID_USAGE: &CStr = c"CREATE TABLE maildir_cid_usage(slot INTEGER PRIMARY KEY CHECK(slot=1),wire_bytes INTEGER NOT NULL CHECK(wire_bytes BETWEEN 0 AND 33554432),records INTEGER NOT NULL CHECK(records BETWEEN 0 AND 2048))";
+// Independent Inbox projection. Absence means no complete source was admitted;
+// an empty TEXT value records that the complete source had no display excerpt.
+// 2048 bytes covers the producer's 512 UTF-16 unit bound in either SQLite encoding.
+const INBOX_PREVIEWS: &CStr = c"CREATE TABLE maildir_inbox_previews(id INTEGER PRIMARY KEY,excerpt TEXT NOT NULL CHECK(typeof(excerpt)='text' AND length(CAST(excerpt AS BLOB))<=2048))";
 // Names in binary collation order; selection must exhaust every application object.
 const V1: [&CStr; 7] = [FOLDERS, BODIES_V1, MAILDIR_MESSAGES, MAILDIR_MESSAGES_DATE, PARTS_V1, MESSAGES_V1, MIRROR];
 const V2: [&CStr; 7] = [FOLDERS, BODIES_V2, MAILDIR_MESSAGES_V2, MAILDIR_MESSAGES_DATE, PARTS_V2, MESSAGES_V2, MIRROR];
@@ -99,14 +103,27 @@ pub(super) fn version(db: &Db) -> Result<i64, String> {
 fn matches_base(db: &Db, expected: &[&CStr], shared_authors: bool) -> Result<bool, String> {
     let schema = db.prepare(c"SELECT sql FROM main.sqlite_master
         WHERE name NOT GLOB 'sqlite_*' AND NOT (?1 AND type='table' AND name='mail_authors')
+        AND NOT (type='table' AND name='maildir_inbox_previews' AND sql IS ?2 COLLATE BINARY)
         ORDER BY name COLLATE BINARY")?;
     schema.bind_int(1, i64::from(shared_authors))?;
+    schema.bind_text(2, INBOX_PREVIEWS.to_str().expect("static UTF-8 schema"))?;
     for object in expected {
         if !schema.row()? || !schema.key_order(0, object.to_bytes())?.is_eq() {
             return Ok(false);
         }
     }
     Ok(!schema.row()?)
+}
+
+pub(super) fn has_inbox_previews(db: &Db) -> Result<bool, String> {
+    let q = db.prepare(c"SELECT sql FROM main.sqlite_master
+        WHERE type='table' AND name='maildir_inbox_previews'")?;
+    Ok(q.row()? && q.key_order(0, INBOX_PREVIEWS.to_bytes())?.is_eq())
+}
+
+/// Ordinary sync may add the projection without touching any existing rows.
+pub(super) fn initialize_inbox_previews(db: &Db) -> Result<(), String> {
+    db.exec(INBOX_PREVIEWS)
 }
 
 /// Folder labels depend only on the original folder view and registration.

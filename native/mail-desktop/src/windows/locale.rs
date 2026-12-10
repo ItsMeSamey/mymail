@@ -1,6 +1,7 @@
 //! Resolve captions from ordered Windows display languages, not the regional
 //! formatting locale. Only the SDK's static translations survive setup.
 use smallthingz_native_ui::mail::pane_labels::PaneLabel;
+use crate::catalog::SortFieldLabels as _;
 use crate::store::{DateOrder, SortField};
 
 #[cfg_attr(target_os = "windows", link(name = "kernel32"))]

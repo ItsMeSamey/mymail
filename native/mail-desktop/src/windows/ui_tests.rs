@@ -3182,6 +3182,7 @@ fn attachment_sort_binds_the_physical_count_and_restores_the_wide_preference() {
 
 #[test]
 fn inbox_flag_sorts_follow_actual_columns_and_cannot_accept_a_withdrawn_direction() {
+    use crate::catalog::SortFieldLabels as _;
     use super::{locale::{menu_caption, mnemonic, Catalogs}, view::{
         ORDER_LATEST, ORDER_EARLIEST, SORT_DATE, SORT_ARRIVAL, SORT_SUBJECT, SORT_STARRED, SORT_UNREAD,
         STAR_FIRST, STAR_LAST, UNREAD_FIRST, UNREAD_LAST}};

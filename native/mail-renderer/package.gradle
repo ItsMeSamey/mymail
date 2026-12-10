@@ -23,10 +23,25 @@ def ndk = providers.environmentVariable('ANDROID_NDK_HOME').orElse(new File(sdk,
 def androidJar = providers.environmentVariable('ANDROID_JAR').orElse(new File(sdk, 'platforms/android-28/android.jar').path)
 def offline = gradle.startParameter.offline
 
+// Compile independently: the renderer Cargo graph needs the patched tree.
+def producer = layout.buildDirectory.file('generated/mail-renderer-tools/producer')
+def rustc = providers.environmentVariable('RUSTC').orElse('rustc')
+def compileProducer = tasks.register('compileMailRendererProducer', Exec) {
+    inputs.files(fileTree(source) { include 'producer/*.rs', 'qualified.json', 'toolchain.txt', 'vendor/stylo.sha256', 'upstream/blitz.rev' })
+          .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.property('rustc', rustc)
+    outputs.file(producer)
+    def binary = producer.get().asFile
+    doFirst { binary.parentFile.mkdirs() }
+    commandLine rustc.get(), '--edition=2024', source.file('producer/main.rs').asFile, '-o', binary
+}
+
 def generate = tasks.register('generateMailRenderer', Exec) {
+    dependsOn(compileProducer)
+    inputs.file(producer).withPathSensitivity(PathSensitivity.NONE)
     inputs.files(fileTree(source) {
-        include 'src/**', 'vendor/**', 'platform/android/**', 'Cargo.toml', 'Cargo.lock'
-        include 'build.py', 'prepare.py', 'qualified.json'
+        include 'src/**', 'vendor/**', 'upstream/**', 'platform/android/**', 'Cargo.toml', 'Cargo.lock'
+        include 'producer/*.rs', 'toolchain.txt', 'qualified.json'
     }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.files(prebuilt).withPathSensitivity(PathSensitivity.NONE)
     inputs.property('fromSource', fromSource)
@@ -34,7 +49,7 @@ def generate = tasks.register('generateMailRenderer', Exec) {
     inputs.property('androidJar', androidJar)
     inputs.property('ndk', ndk)
     outputs.file(aar)
-    def argv = ['python3', '-B', source.file('build.py').asFile.path, '--out', aar.get().asFile.path,
+    def argv = [producer.get().asFile.path, 'build', '--root', source.asFile.path, '--out', aar.get().asFile.path,
                 '--android-jar', androidJar.get(), '--ndk', ndk.get()]
     if (prebuilt.get().isFile()) argv.addAll(['--prebuilt', prebuilt.get().path])
     if (fromSource.get()) argv.add('--from-source')

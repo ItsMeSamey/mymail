@@ -1,6 +1,7 @@
 //! Read-only IMAP mirror. An old UIDVALIDITY stays visible while its
 //! replacement downloads; the final page publishes the new epoch atomically.
 mod dates;
+mod inbox_excerpt;
 mod reconcile;
 mod repair;
 pub(in crate::sync) use repair::repair_cached;
@@ -252,6 +253,24 @@ pub(crate) unsafe fn imap_page_layout(handle: *mut std::ffi::c_void) -> Result<(
     }) }
 }
 
+/// Admit only the optional excerpt projection in the caller's pinned Inbox
+/// snapshot. An absent or foreign layout never supplies display text.
+///
+/// # Safety
+/// The caller must exclusively borrow a live SQLite handle and hold its read
+/// snapshot through the preview query.
+pub(crate) unsafe fn owns_imap_inbox_preview(handle: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(handle, |db| {
+        let version = scalar(db, c"PRAGMA user_version")?;
+        Ok(version == CURRENT_VERSION
+            && scalar(db, c"PRAGMA application_id")? == APPLICATION_ID
+            && inbox_excerpt::matches(db)?
+            && owns_folder_inbox(db)?
+            && payload_matches(db, version)?
+            && reconcile::owns_author_views(db)?)
+    }) }
+}
+
 fn open_registered(profile: &Path) -> Result<Option<Db>, String> {
     match fs::symlink_metadata(profile) {
         Ok(info) if info.is_file() => (),
@@ -363,6 +382,14 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             caught_up: true,
         });
     }
+    // Decode excerpts before reserving the SQLite writer. A missing entry is
+    // distinct from the persisted empty result of a complete message.
+    let excerpts = bound.mailbox.eq_ignore_ascii_case("INBOX").then(|| {
+        page.messages
+            .iter()
+            .map(|msg| msg.body_complete.then(|| message::inbox_excerpt(&msg.body)))
+            .collect::<Vec<_>>()
+    });
     drop(db);
     let db = Db::open(profile)?;
     if !owned(&db)? {
@@ -374,6 +401,13 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             return Err(STALE.into());
         }
         prepare_ingest(&db)?;
+        let write_excerpt = if excerpts.as_ref().is_some_and(|values| values.iter().any(Option::is_some))
+            && inbox_excerpt::initialize(&db)?
+        {
+            Some(db.prepare(c"INSERT INTO imap_inbox_excerpts(id,excerpt) VALUES(?,?)")?)
+        } else {
+            None
+        };
         let epoch = page.uid_validity;
         if before.epoch != epoch && before.epoch != before.active {
             if epoch == before.active {
@@ -384,7 +418,7 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
         }
         let mut added = page.messages.len();
         let q=db.prepare(c"INSERT INTO imap_messages(epoch,uid,flags,subject,raw,complete,text_start,decoded,html,sender,has_attachments) VALUES(?,?,?,?,?,?,?,?,?,?,?)")?;
-        for msg in page.messages {
+        for (index, msg) in page.messages.into_iter().enumerate() {
             let body = if msg.body_complete { message::parse_complete(&msg.body) } else { message::parse(&msg.body) };
             q.bind_int(1, epoch.into())?;
             q.bind_int(2, msg.uid.into())?;
@@ -411,16 +445,26 @@ pub fn sync_authenticated_buffered<S: Read + Write>(
             }
             q.row()?;
             q.reset()?;
-            // The UID may recur in another epoch. Bind authors to the local
+            // The UID may recur in another epoch. Bind metadata to the local
             // message id before any other INSERT can change last_insert_rowid.
-            let author_id = if body.authors.is_empty() {
+            let excerpt = excerpts.as_ref().and_then(|values| values[index].as_deref());
+            let preview = write_excerpt.as_ref().zip(excerpt);
+            let message_id = if body.authors.is_empty() && preview.is_none() {
                 None
             } else {
-                Some(crate::sync::author_store::last_inserted_id(&db)?)
+                Some(db.last_inserted_id()?)
             };
             dates::record_insert(&db, msg.date_ms)?;
-            if let Some(id) = author_id {
-                crate::sync::author_store::insert(&db, id, &body.authors)?;
+            if let Some(id) = message_id {
+                if !body.authors.is_empty() {
+                    crate::sync::author_store::insert(&db, id, &body.authors)?;
+                }
+                if let Some((write, text)) = preview {
+                    write.bind_int(1, id)?;
+                    write.bind_text(2, text)?;
+                    write.row()?;
+                    write.reset()?;
+                }
             }
         }
         let mut active = before.active;

@@ -3,7 +3,7 @@
 
 #[repr(u8)]
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Route {
+pub enum Route {
     Discovery = 1,
     IncomingConfig,
     IncomingValidation,
@@ -15,8 +15,43 @@ enum Route {
     CreateAccount,
 }
 
-#[derive(Clone, Copy)]
-enum Action {
+impl Route {
+    /// Existing saved navigation identity, independent of the compact JNI policy.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Discovery => "autoconfig",
+            Self::IncomingConfig => "incoming-server/config",
+            Self::IncomingValidation => "incoming-server/validation",
+            Self::OutgoingConfig => "outgoing-server/config",
+            Self::OutgoingValidation => "outgoing-server/validation",
+            Self::SpecialFolders => "special-folders",
+            Self::DisplayOptions => "display-options",
+            Self::SyncOptions => "sync-options",
+            Self::CreateAccount => "create-account",
+        }
+    }
+
+    /// Decode navigation only after the retained setup owner confirms its draft
+    /// still exists. A saved route is not evidence that credentials survived.
+    pub fn from_name(name: &str) -> Option<Self> {
+        Some(match name {
+            "autoconfig" => Self::Discovery,
+            "incoming-server/config" => Self::IncomingConfig,
+            "incoming-server/validation" => Self::IncomingValidation,
+            "outgoing-server/config" => Self::OutgoingConfig,
+            "outgoing-server/validation" => Self::OutgoingValidation,
+            "special-folders" => Self::SpecialFolders,
+            "display-options" => Self::DisplayOptions,
+            "sync-options" => Self::SyncOptions,
+            "create-account" => Self::CreateAccount,
+            _ => return None,
+        })
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[must_use]
+pub enum Action {
     Push(Route),
     After(Route, Route), // keep the named stack anchor, then push the destination
     Finish,
@@ -36,8 +71,8 @@ impl Action {
     }
 }
 
-#[derive(Clone, Copy)]
-enum Event {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Event {
     Start, DiscoveryResult, IncomingEdited, IncomingValidated, OutgoingEdited, OutgoingValidated,
     FoldersDetected, FoldersEdited, DisplayAccepted, SyncAccepted, AccountCreated, DiscoveryBack, ScreenBack,
 }
@@ -48,13 +83,23 @@ const EVENTS: [Event; 13] = {
      FoldersDetected, FoldersEdited, DisplayAccepted, SyncAccepted, AccountCreated, DiscoveryBack, ScreenBack]
 };
 
-struct Setup {
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Setup {
     automatic: bool,
     special_folders: bool,
 }
 
 impl Setup {
-    const fn transition(&self, event: Event) -> Action {
+    /// Facts supplied by the existing setup owner after discovery/server editing.
+    /// This value contains no account state and performs no account operations.
+    pub const fn new(automatic: bool, special_folders: bool) -> Self {
+        Self { automatic, special_folders }
+    }
+
+    /// Return a navigation instruction; the existing host owns stack mutations,
+    /// account-return delivery and lifecycle admission. In particular `Finish`
+    /// requires the real account ID from the account-created callback.
+    pub const fn transition(&self, event: Event) -> Action {
         use Action::{After, Back, Exit, Finish, Push};
         use Event::*;
         use Route::*;

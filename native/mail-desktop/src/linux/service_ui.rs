@@ -275,6 +275,7 @@ pub(super) struct InboxControls { pub sender_order: Widget, pub correspondent_na
 
 impl InboxControls {
     pub(super) unsafe fn bind_sort(&self, app: &crate::App, window: &super::Window) {
+        use crate::catalog::SortFieldLabels as _;
         use crate::store::DateOrder::EarliestFirst;
         let sort = app.inbox_sort();
         let previous = window.shown_sort.replace(sort);
@@ -376,7 +377,7 @@ unsafe fn choice<const N: usize>(actions: Widget, title: &str, values: [&str; N]
 }
 
 pub(super) unsafe fn button(root: Widget, account: super::AccountRef, initial: crate::store::InboxAppearance) -> (Widget, InboxControls) {
-    use crate::catalog::StockLabel;
+    use crate::catalog::{SortFieldLabels as _, StockLabel};
     let ids = super::captions::catalogs();
     let actions = gtk_box_new(1, 4);
     let sender_order = check(actions, StockLabel::SenderAboveSubject.label(ids), initial.sender_first);

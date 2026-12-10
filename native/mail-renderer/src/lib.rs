@@ -5,8 +5,11 @@ mod node;
 mod span_css;
 mod span_grid;
 mod span_table;
+#[path = "../third_party/blitz/styling.rs"]
 mod styling;
+#[path = "../third_party/blitz/stylo_data.rs"]
 mod stylo_data;
+#[path = "../third_party/blitz/stylo_dom.rs"]
 mod stylo_dom;
 mod view;
 

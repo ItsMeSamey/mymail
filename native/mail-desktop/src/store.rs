@@ -1,5 +1,6 @@
 //! Read the existing Mail account database without creating a profile.
 use mail_backend::folder_roles::Role;
+pub(crate) use mail_backend::inbox_sort::{DateOrder, InboxSort, SortField};
 use std::cell::Cell;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::{Path, PathBuf};
@@ -144,9 +145,6 @@ impl FolderRow {
 /// single-line captions belong to the presentation, never to the source key.
 pub struct MessageRow(pub i64, pub String, pub RowMeta);
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum DateOrder { #[default] LatestFirst, EarliestFirst }
-
 #[derive(Clone, PartialEq)]
 struct FlagOverride {
     folder: i64,
@@ -186,9 +184,6 @@ impl FlagOverride {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) enum SortField { #[default] Date, Arrival, Unread, Starred, Subject, Attachment, Sender }
-
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SenderContext { pub show_names: bool, pub unknown_sender: &'static str }
 
@@ -197,18 +192,6 @@ macro_rules! sender_key {
         $row, ".sender_list END,?4,?5,mail_cursor_long(", $row, ".date)) COLLATE MAIL_SUBJECT_CI") };
 }
 pub(crate) const INVALID_SENDER_ORDER: &str = "Sender order requires complete display names in the account Inbox.";
-
-#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
-pub(crate) struct InboxSort {
-    field: SortField,
-    date: DateOrder,
-    arrival: DateOrder,
-    unread: DateOrder,
-    starred: DateOrder,
-    subject: DateOrder,
-    attachment: DateOrder,
-    sender: DateOrder,
-}
 
 // CursorWindow maps SQL NULL to zero for comparisons. Presentation keeps an
 // absent or unsupported timestamp absent. INTEGER never calls the converter.
@@ -231,81 +214,14 @@ impl ThreadRelation {
     }
 }
 
-impl InboxSort {
-    pub(crate) fn field(self) -> SortField { self.field }
-    pub(crate) fn order(self) -> DateOrder {
-        match self.field { SortField::Date => self.date, SortField::Arrival => self.arrival,
-            SortField::Unread => self.unread, SortField::Starred => self.starred, SortField::Subject => self.subject,
-            SortField::Attachment => self.attachment, SortField::Sender => self.sender }
+fn sort_column(field: SortField, source: DateSource) -> &'static str {
+    match field {
+        SortField::Attachment => "mail_cursor_long(m.date)",
+        SortField::Arrival => physical_time!("m.internal_date", "0"),
+        _ if source == DateSource::Account => physical_time!("m.date", "0"),
+        _ if source == DateSource::LegacyTables => "coalesce(CAST(m.date AS INTEGER),0)",
+        _ => "m.date",
     }
-
-    pub(crate) fn choose(self, field: SortField) -> Self {
-        if self.field != field { return Self { field, ..self }; }
-        self.with_order(match self.order() {
-            DateOrder::LatestFirst => DateOrder::EarliestFirst, DateOrder::EarliestFirst => DateOrder::LatestFirst,
-        })
-    }
-
-    pub(crate) fn with_order(self, order: DateOrder) -> Self {
-        match self.field {
-            SortField::Date => Self { date: order, ..self },
-            SortField::Arrival => Self { arrival: order, ..self },
-            SortField::Unread => Self { unread: order, ..self },
-            SortField::Starred => Self { starred: order, ..self },
-            SortField::Subject => Self { subject: order, ..self },
-            SortField::Attachment => Self { attachment: order, ..self },
-            SortField::Sender => Self { sender: order, ..self },
-        }
-    }
-
-    pub(crate) fn encode(self) -> u16 {
-        let field = match self.field {
-            SortField::Sender => 1024,
-            SortField::Subject => 128,
-            SortField::Attachment => 256,
-            field => (field as u16) << 2,
-        };
-        u16::from(self.date == DateOrder::EarliestFirst) | (u16::from(self.arrival == DateOrder::EarliestFirst) << 1)
-            | field
-            | (u16::from(self.unread == DateOrder::EarliestFirst) << 4)
-            | (u16::from(self.starred == DateOrder::EarliestFirst) << 5)
-            | (u16::from(self.subject == DateOrder::EarliestFirst) << 6)
-            | (u16::from(self.sender == DateOrder::EarliestFirst) << 11)
-            | (u16::from(self.attachment == DateOrder::EarliestFirst) << 9)
-    }
-
-    pub(crate) fn decode(value: u16) -> Option<Self> {
-        let direction = |bit: u16| if value & bit != 0 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst };
-        if value & !4095 != 0 { return None; }
-        let field = if value & 1024 != 0 {
-            if value & (256|128|12) != 0 { return None; }
-            SortField::Sender
-        } else if value & 256 != 0 {
-            if value & (128|12) != 0 { return None; }
-            SortField::Attachment
-        } else if value & 128 != 0 {
-            if value & 12 != 0 { return None; }
-            SortField::Subject
-        } else { [SortField::Date, SortField::Arrival, SortField::Unread, SortField::Starred][usize::from(value >> 2 & 3)] };
-        Some(Self { field,
-            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32), subject: direction(64), attachment: direction(512), sender: direction(2048),
-        })
-    }
-
-    pub(super) fn for_source(self, available: bool) -> Self {
-        if available { self } else { Self { field: SortField::Date, ..self } }
-    }
-
-    fn column(self, source: DateSource) -> &'static str {
-        match self.field {
-            SortField::Attachment => "mail_cursor_long(m.date)",
-            SortField::Arrival => physical_time!("m.internal_date", "0"),
-            _ if source == DateSource::Account => physical_time!("m.date", "0"),
-            _ if source == DateSource::LegacyTables => "coalesce(CAST(m.date AS INTEGER),0)",
-            _ => "m.date",
-        }
-    }
-
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -975,7 +891,7 @@ impl Store {
         let group = self.sort_group(folder, sort.field());
         let flags = if group.is_empty() { String::new() } else { format!(",{group}") };
         let selected_sql = CString::new(format!("SELECT m.id,{}{flags} FROM messages m
-             {VISIBLE_FOLDER_MESSAGES} AND m.id=?2{thread}", sort.column(account_dates))).expect("static sort column");
+             {VISIBLE_FOLDER_MESSAGES} AND m.id=?2{thread}", sort_column(sort.field(), account_dates))).expect("static sort column");
         let mut selected = self.prepare(&selected_sql, &[folder,id])?;
         self.bind_flag_visits(&selected, folder, sort.field())?;
         if !selected.next()? { return Ok(None); }
@@ -990,7 +906,7 @@ impl Store {
         // tied dates, NULL dates and the extreme signed SQLite IDs.
         self.visit_date_ranges(folder, newer, sort, maildir, account_dates, 0, |seek, order, ids, real| {
             let boundary = newer.subject_boundary(sort.field());
-            let query = format!("SELECT m.id,{}{flags} FROM messages m{boundary}{VISIBLE_FOLDER_MESSAGES}{thread}{seek} ORDER BY {order} LIMIT 1\0", sort.column(account_dates));
+            let query = format!("SELECT m.id,{}{flags} FROM messages m{boundary}{VISIBLE_FOLDER_MESSAGES}{thread}{seek} ORDER BY {order} LIMIT 1\0", sort_column(sort.field(), account_dates));
             let sql = CStr::from_bytes_with_nul(query.as_bytes()).expect("static SQL fragments contain no NULs");
             let mut neighbor = self.prepare_seek(sql, ids, real)?;
             self.bind_flag_visits(&neighbor, folder, sort.field())?;
@@ -1023,19 +939,19 @@ impl Store {
         maildir: bool, account_dates: DateSource, lookahead: usize,
         mut visit: impl FnMut(&str, &str, &[i64], [Option<u64>; 2]) -> Result<bool>) -> Result<()> {
         let anchor = match request { PageRequest::Newest => None, PageRequest::Older(c) | PageRequest::Newer(c) => Some(c) };
-        if matches!(order.field, SortField::Subject | SortField::Sender) {
+        if matches!(order.field(), SortField::Subject | SortField::Sender) {
             let back = matches!(request, PageRequest::Newer(_));
             let dir = |descending: bool| if descending ^ back { ("DESC","<") } else { ("ASC",">") };
             let (subjects,sc) = dir(order.order() == DateOrder::EarliestFirst);
-            let (dates,dc) = dir(order.date == DateOrder::LatestFirst);
+            let (dates,dc) = dir(order.date_order() == DateOrder::LatestFirst);
             let (ids,ic) = dir(true);
-            let (subject,boundary) = if order.field == SortField::Sender {
+            let (subject,boundary) = if order.field() == SortField::Sender {
                 (sender_key!("m"),sender_key!("b"))
             } else { ("coalesce(CAST(m.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI",
                 "coalesce(CAST(b.subject AS TEXT),'') COLLATE MAIL_SUBJECT_CI") };
-            let date = order.column(account_dates);
+            let date = sort_column(order.field(), account_dates);
             let mut seek = String::new();
-            let invalid = if order.field==SortField::Sender && anchor.is_none() { format!("({subject} IS NULL) DESC,") } else { String::new() };
+            let invalid = if order.field()==SortField::Sender && anchor.is_none() { format!("({subject} IS NULL) DESC,") } else { String::new() };
             let ordering = format!("{invalid}{subject} {subjects},{date} {dates},m.id {ids}");
             if let Some(c) = anchor {
                 // A prior revision cannot resolve an ID-only boundary. The
@@ -1047,13 +963,13 @@ impl Store {
             } else { visit(&seek,&ordering,&[folder],[None;2])?; }
             return Ok(());
         }
-        if matches!(order.field, SortField::Unread | SortField::Starred | SortField::Attachment) {
+        if matches!(order.field(), SortField::Unread | SortField::Starred | SortField::Attachment) {
             let back = matches!(request, PageRequest::Newer(_));
             let direction = |descending| if descending ^ back { ("DESC", "<") } else { ("ASC", ">") };
             let (flags, fc) = direction(order.order() == DateOrder::LatestFirst);
-            let (dates, dc) = direction(order.date == DateOrder::LatestFirst);
+            let (dates, dc) = direction(order.date_order() == DateOrder::LatestFirst);
             let (ids, ic) = direction(true);
-            let date = order.column(account_dates);
+            let date = sort_column(order.field(), account_dates);
             let mut seek = String::new();
             let group = self.sort_group(folder, order.field());
             let mut bindings = vec![folder];
@@ -1063,10 +979,10 @@ impl Store {
                 bindings.extend([i64::from(c.flag_group), c.date.unwrap_or(0), c.id]);
             }
             // Place unsupported values first, so admission cannot publish a partial folder.
-            let invalid = if order.field == SortField::Attachment && anchor.is_none() {
+            let invalid = if order.field() == SortField::Attachment && anchor.is_none() {
                 format!("(({group}) IS NULL OR {date} IS NULL) DESC,")
             } else if anchor.is_none() {
-                let actual = if order.field == SortField::Unread { ACCOUNT_READ } else { ACCOUNT_STARRED };
+                let actual = if order.field() == SortField::Unread { ACCOUNT_READ } else { ACCOUNT_STARRED };
                 format!("(({actual}) IS NULL) DESC,")
             } else { String::new() };
             visit(&seek, &format!("{invalid}({group}) {flags},{date} {dates},m.id {ids}"), &bindings, [None; 2])?;
@@ -1535,7 +1451,7 @@ impl Store {
                     write!(sql, " | (typeof({col})='integer' AND {col}=1)*{bit}").unwrap();
                 }
             }
-            if matches!(sort.field(), SortField::Arrival | SortField::Attachment) { sql.push(','); sql.push_str(sort.column(account_dates)); }
+            if matches!(sort.field(), SortField::Arrival | SortField::Attachment) { sql.push(','); sql.push_str(sort_column(sort.field(), account_dates)); }
             if matches!(sort.field(), SortField::Unread | SortField::Starred) {
                 sql.push(',');
                 sql.push_str(&self.sort_group(folder, sort.field()));

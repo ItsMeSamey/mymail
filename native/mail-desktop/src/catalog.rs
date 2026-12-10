@@ -59,8 +59,14 @@ pub(crate) fn reader_to(ids: &[&str], names: &str) -> String {
     format_reader_to(StockLabel::ReaderTo.label(ids), names)
 }
 
-impl crate::store::SortField {
-    pub(crate) const fn label(self) -> StockLabel {
+pub(crate) trait SortFieldLabels {
+    fn label(self) -> StockLabel;
+    fn direction_label(self, order: crate::store::DateOrder) -> StockSlot;
+    fn direction_labels(self, ids: &[&str]) -> [&'static str; 2];
+}
+
+impl SortFieldLabels for crate::store::SortField {
+    fn label(self) -> StockLabel {
         match self {
             Self::Date => StockLabel::SortDate,
             Self::Arrival => StockLabel::SortArrival,
@@ -72,7 +78,7 @@ impl crate::store::SortField {
         }
     }
 
-    pub(crate) const fn direction_label(self, order: crate::store::DateOrder) -> StockSlot {
+    fn direction_label(self, order: crate::store::DateOrder) -> StockSlot {
         let pair = match self {
             Self::Date | Self::Arrival => stock::SORT_TIME,
             Self::Subject => stock::SORT_SUBJECT,
@@ -87,16 +93,20 @@ impl crate::store::SortField {
         StockSlot(pair[descending as usize])
     }
 
-    pub(crate) fn direction_labels(self, ids: &[&str]) -> [&'static str; 2] {
+    fn direction_labels(self, ids: &[&str]) -> [&'static str; 2] {
         use crate::store::DateOrder::{EarliestFirst, LatestFirst};
         [LatestFirst, EarliestFirst].map(|order| self.direction_label(order).label(ids))
     }
 }
 
-impl crate::store::InboxSort {
+pub(crate) trait InboxSortFeedback {
     /// Feedback for an accepted user action. A change to an inactive field's
     /// remembered direction doesn't reorder the visible Inbox.
-    pub(crate) fn direction_feedback_after(self, previous: Self) -> Option<StockSlot> {
+    fn direction_feedback_after(self, previous: Self) -> Option<StockSlot>;
+}
+
+impl InboxSortFeedback for crate::store::InboxSort {
+    fn direction_feedback_after(self, previous: Self) -> Option<StockSlot> {
         let active = (self.field(), self.order());
         (active != (previous.field(), previous.order())).then(|| active.0.direction_label(active.1))
     }
@@ -242,7 +252,7 @@ fn preferred_id(locale: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
-    use super::{append_preference, preferred_id};
+    use super::{append_preference, preferred_id, InboxSortFeedback as _, SortFieldLabels as _};
 
     #[test]
     fn header_action_and_load_error_follow_separate_stock_fallbacks() {

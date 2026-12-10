@@ -79,6 +79,8 @@ def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
 def generateLibraries = tasks.register('generateMailNativeLibraries', Exec) {
     common(delegate)
     inputs.files(release.inputs.keySet().collect { new File(repository, it) })
+    inputs.files(fileTree(new File(repository, 'native/mail-jni')) { include 'Cargo.toml', 'src/**' })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.file(new File(repository, 'app/proguard-rules.pro'))
     outputs.dir(libraries)
     def command = ['python3', new File(runtime, 'generate.py'), 'jni', '--out', libraries.get().asFile] + options

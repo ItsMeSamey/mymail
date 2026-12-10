@@ -8,7 +8,7 @@ use std::{
     io::{BufRead, BufReader, Read},
 };
 
-const WHOLE_MESSAGE: u64 = 1 << 20;
+pub(super) const WHOLE_MESSAGE: u64 = 1 << 20;
 const HEADER_LIMIT: u64 = 64 << 10;
 const CHANGED: &str = "Maildir message changed during sync.";
 
@@ -111,16 +111,18 @@ pub(super) struct ReplyRoute {
 
 pub(super) struct Ingest {
     pub message: message::Parsed,
+    pub inbox_excerpt: Option<String>,
     pub reply: Option<ReplyRoute>,
     pub cids: Vec<message::InlineCidPart>,
     pub forward: Option<Vec<u8>>,
     pub recipients: Option<Vec<u8>>,
 }
 
-pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, String>
+pub(super) fn parsed_with_reply(entry: &Entry, version: i64, store_excerpt: bool) -> Result<Ingest, String>
 {
     let bytes = read(entry)?;
-    let (result, parts) = if entry.bytes <= WHOLE_MESSAGE {
+    let complete = entry.bytes <= WHOLE_MESSAGE;
+    let (result, parts) = if complete {
         message::parse_maildir(&bytes)
     } else {
         // Only the bounded root-header prefix was read: never persist a partial
@@ -144,7 +146,8 @@ pub(super) fn parsed_with_reply(entry: &Entry, version: i64) -> Result<Ingest, S
     let forward = if version >= 13 && result.attachment_presence == Some(false) {
         result.text.as_ref().and_then(|body| crate::store::ForwardSource::maildir_headers(&bytes, body.as_bytes()))
     } else { None };
-    Ok(Ingest { message: result, reply: route, cids: parts, recipients, forward })
+    let inbox_excerpt = (store_excerpt && complete).then(|| message::inbox_excerpt(&bytes));
+    Ok(Ingest { message: result, inbox_excerpt, reply: route, cids: parts, recipients, forward })
 }
 
 pub(super) enum Historical {
@@ -185,7 +188,7 @@ pub(super) fn historical(entry: &Entry, source: RepairSource) -> Result<Historic
 
 #[cfg(test)]
 pub(super) fn parsed(entry: &Entry) -> Result<message::Parsed, String> {
-    parsed_with_reply(entry, 0).map(|ingest| ingest.message)
+    parsed_with_reply(entry, 0, false).map(|ingest| ingest.message)
 }
 
 #[cfg(test)]

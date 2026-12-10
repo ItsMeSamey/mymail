@@ -892,6 +892,7 @@ unsafe extern "C" fn date_order_changed(control: Widget, data: Widget) {
 }
 
 unsafe fn change_inbox_sort(s: &Window, next: crate::store::InboxSort, offered_key: Option<&str>) -> Result<(), String> {
+    use crate::catalog::InboxSortFeedback as _;
     let (previous, was_reader_error, notice) = {
         let a = s.app.borrow();
         (a.inbox_sort(), a.reader_owns_status, a.sort_foreground_notice())

@@ -34,7 +34,7 @@ fn main() {
         let resource = out.join("email.res");
         compiler.arg("/nologo").arg("/fo").arg(&resource).arg("email.rc");
         // The resource already contains the application manifest with ID 1.
-        println!("cargo:rustc-link-arg-bin=email=/MANIFEST:NO");
+        println!("cargo:rustc-link-arg=/MANIFEST:NO");
         (compiler, resource)
     } else {
         println!("cargo:rerun-if-env-changed=WINDRES");
@@ -54,5 +54,7 @@ fn main() {
     let status = compiler.current_dir("windows-resources").status()
         .expect("Run the Windows SDK resource compiler (RC) or MinGW resource compiler (WINDRES)");
     assert!(status.success(), "Compiling Mail's Windows resources failed: {status}");
-    println!("cargo:rustc-link-arg-bin=email={}", resource.display());
+    // Native unit tests now link from the library, and open the same dialog
+    // resources via GetModuleHandleW(NULL). Link them into all package executables.
+    println!("cargo:rustc-link-arg={}", resource.display());
 }

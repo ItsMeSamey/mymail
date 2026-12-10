@@ -1,0 +1,224 @@
+//! Inbox sort state shared by platform presentation and preference adapters.
+
+/// The legacy desktop direction type. On non-time fields, LatestFirst
+/// denotes the default ordering (A–Z or matching messages first).
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum DateOrder {
+    #[default]
+    LatestFirst,
+    EarliestFirst,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub enum SortField {
+    #[default]
+    Date,
+    Arrival,
+    Unread,
+    Starred,
+    Subject,
+    Attachment,
+    Sender,
+}
+
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct InboxSort {
+    field: SortField,
+    date: DateOrder,
+    arrival: DateOrder,
+    unread: DateOrder,
+    starred: DateOrder,
+    subject: DateOrder,
+    attachment: DateOrder,
+    sender: DateOrder,
+}
+
+impl InboxSort {
+    pub fn field(self) -> SortField { self.field }
+    pub fn order(self) -> DateOrder { self.order_for(self.field) }
+
+    pub fn date_order(self) -> DateOrder { self.date }
+
+    pub fn order_for(self, field: SortField) -> DateOrder {
+        match field {
+            SortField::Date => self.date,
+            SortField::Arrival => self.arrival,
+            SortField::Unread => self.unread,
+            SortField::Starred => self.starred,
+            SortField::Subject => self.subject,
+            SortField::Attachment => self.attachment,
+            SortField::Sender => self.sender,
+        }
+    }
+
+    pub fn choose(self, field: SortField) -> Self {
+        if self.field != field { return Self { field, ..self }; }
+        self.with_order(match self.order() {
+            DateOrder::LatestFirst => DateOrder::EarliestFirst, DateOrder::EarliestFirst => DateOrder::LatestFirst,
+        })
+    }
+
+    pub fn with_order(self, order: DateOrder) -> Self {
+        match self.field {
+            SortField::Date => Self { date: order, ..self },
+            SortField::Arrival => Self { arrival: order, ..self },
+            SortField::Unread => Self { unread: order, ..self },
+            SortField::Starred => Self { starred: order, ..self },
+            SortField::Subject => Self { subject: order, ..self },
+            SortField::Attachment => Self { attachment: order, ..self },
+            SortField::Sender => Self { sender: order, ..self },
+        }
+    }
+
+    pub fn encode(self) -> u16 {
+        let field = match self.field {
+            SortField::Sender => 1024,
+            SortField::Subject => 128,
+            SortField::Attachment => 256,
+            SortField::Date => 0,
+            SortField::Arrival => 4,
+            SortField::Unread => 8,
+            SortField::Starred => 12,
+        };
+        u16::from(self.date == DateOrder::EarliestFirst) | (u16::from(self.arrival == DateOrder::EarliestFirst) << 1)
+            | field
+            | (u16::from(self.unread == DateOrder::EarliestFirst) << 4)
+            | (u16::from(self.starred == DateOrder::EarliestFirst) << 5)
+            | (u16::from(self.subject == DateOrder::EarliestFirst) << 6)
+            | (u16::from(self.sender == DateOrder::EarliestFirst) << 11)
+            | (u16::from(self.attachment == DateOrder::EarliestFirst) << 9)
+    }
+
+    pub fn decode(value: u16) -> Option<Self> {
+        let direction = |bit: u16| if value & bit != 0 { DateOrder::EarliestFirst } else { DateOrder::LatestFirst };
+        if value & !4095 != 0 { return None; }
+        let field = if value & 1024 != 0 {
+            if value & (256|128|12) != 0 { return None; }
+            SortField::Sender
+        } else if value & 256 != 0 {
+            if value & (128|12) != 0 { return None; }
+            SortField::Attachment
+        } else if value & 128 != 0 {
+            if value & 12 != 0 { return None; }
+            SortField::Subject
+        } else { [SortField::Date, SortField::Arrival, SortField::Unread, SortField::Starred][usize::from(value >> 2 & 3)] };
+        Some(Self { field,
+            date: direction(1), arrival: direction(2), unread: direction(16), starred: direction(32), subject: direction(64), attachment: direction(512), sender: direction(2048),
+        })
+    }
+
+    pub fn for_source(self, available: bool) -> Self {
+        if available { self } else { Self { field: SortField::Date, ..self } }
+    }
+}
+
+/// Android's account storage persists directions by field; general settings
+/// and legacy backups persist only the selected field and its direction.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum AndroidSortScope {
+    Account,
+    General,
+}
+
+pub const ANDROID_SORT_TYPE_KEY: &str = "sortTypeEnum";
+pub const ANDROID_SORT_ASCENDING_KEY: &str = "sortAscending";
+
+impl SortField {
+    const ANDROID_FIELDS: [Self; 7] = [
+        Self::Date, Self::Arrival, Self::Subject, Self::Sender,
+        Self::Unread, Self::Starred, Self::Attachment,
+    ];
+
+    pub const fn android_name(self) -> &'static str {
+        match self {
+            Self::Date => "SORT_DATE",
+            Self::Arrival => "SORT_ARRIVAL",
+            Self::Subject => "SORT_SUBJECT",
+            Self::Sender => "SORT_SENDER",
+            Self::Unread => "SORT_UNREAD",
+            Self::Starred => "SORT_FLAGGED",
+            Self::Attachment => "SORT_ATTACHMENT",
+        }
+    }
+
+    pub fn from_android_name(name: &str) -> Option<Self> {
+        Self::ANDROID_FIELDS.into_iter().find(|field| field.android_name() == name)
+    }
+
+    pub const fn android_direction_key(self) -> &'static str {
+        match self {
+            Self::Date => "sortAscending.SORT_DATE",
+            Self::Arrival => "sortAscending.SORT_ARRIVAL",
+            Self::Subject => "sortAscending.SORT_SUBJECT",
+            Self::Sender => "sortAscending.SORT_SENDER",
+            Self::Unread => "sortAscending.SORT_UNREAD",
+            Self::Starred => "sortAscending.SORT_FLAGGED",
+            Self::Attachment => "sortAscending.SORT_ATTACHMENT",
+        }
+    }
+
+    pub const fn android_default_ascending(self) -> bool {
+        !matches!(self, Self::Date | Self::Arrival)
+    }
+
+    pub fn android_ascending(self, order: DateOrder) -> bool {
+        self.android_default_ascending() ^ (order == DateOrder::EarliestFirst)
+    }
+
+    pub fn order_from_android_ascending(self, ascending: bool) -> DateOrder {
+        if ascending == self.android_default_ascending() {
+            DateOrder::LatestFirst
+        } else {
+            DateOrder::EarliestFirst
+        }
+    }
+}
+
+impl InboxSort {
+    /// Load Android's string-backed preferences. The adapter supplies the
+    /// account ID prefix (if any); these keys are relative to that scope.
+    pub fn from_android_preferences<'a>(
+        scope: AndroidSortScope,
+        mut read: impl FnMut(&'static str) -> Option<&'a str>,
+    ) -> Self {
+        let field = read(ANDROID_SORT_TYPE_KEY)
+            .and_then(SortField::from_android_name)
+            .unwrap_or_default();
+        let parse_bool = |value: &str| value.eq_ignore_ascii_case("true");
+        let mut sort = Self { field, ..Self::default() };
+        if scope == AndroidSortScope::Account {
+            for field in SortField::ANDROID_FIELDS {
+                if let Some(value) = read(field.android_direction_key()) {
+                    sort = Self { field, ..sort }
+                        .with_order(field.order_from_android_ascending(parse_bool(value)));
+                }
+            }
+        }
+        // The selected direction has an independent legacy key and takes
+        // precedence over the account's field-specific setting when present.
+        let ascending = read(ANDROID_SORT_ASCENDING_KEY).map(parse_bool).unwrap_or_else(|| {
+            scope == AndroidSortScope::Account && field.android_ascending(sort.order_for(field))
+        });
+        Self { field, ..sort }.with_order(field.order_from_android_ascending(ascending))
+    }
+
+    /// Emit the compatible settings keys. Account storage writes a direction
+    /// for every field, including defaults; general/backup storage writes
+    /// only the active field and direction.
+    pub fn write_android_preferences(
+        self,
+        scope: AndroidSortScope,
+        mut write: impl FnMut(&'static str, &'static str),
+    ) {
+        let value = |field: SortField| {
+            if field.android_ascending(self.order_for(field)) { "true" } else { "false" }
+        };
+        write(ANDROID_SORT_TYPE_KEY, self.field.android_name());
+        write(ANDROID_SORT_ASCENDING_KEY, value(self.field));
+        if scope == AndroidSortScope::Account {
+            for field in SortField::ANDROID_FIELDS {
+                write(field.android_direction_key(), value(field));
+            }
+        }
+    }
+}

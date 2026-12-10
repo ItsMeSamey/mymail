@@ -560,6 +560,7 @@ fn date_order_changes_the_page_not_the_open_message_and_a_refused_write_restores
 #[test]
 #[ignore = "requires a private GTK display"]
 fn arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader() {
+    use crate::catalog::SortFieldLabels as _;
     use crate::store::{SortField, DateOrder};
     let f = Fixture::new();
     if !reader_back::private_child(concat!(module_path!(), "::arrival_field_and_feed_reverse_reorder_the_real_page_but_not_the_reader"), &f) { return; }

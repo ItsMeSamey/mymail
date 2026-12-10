@@ -76,7 +76,11 @@ def build_archive(work, crates, origins, args, target, linker, selected):
     package = work / "rust"
     package.mkdir()
     declarations, dependencies = [], []
-    domains = {"mail-backend": origins["mail"] / "native/mail-backend", "smallthingz-native-ui": origins["ui"]}
+    domains = {
+        "mail-backend": origins["mail"] / "native/mail-backend",
+        "mail-jni": origins["mail"] / "native/mail-jni",
+        "smallthingz-native-ui": origins["ui"],
+    }
     unknown = crates - domains.keys()
     if unknown:
         raise ValueError(f"Unknown Rust domains: {sorted(unknown)}")
@@ -178,6 +182,7 @@ def main():
     origins["engine"] = resolve(args.engine_source, args.offline, "engine.json")
     names = sorted(set(args.component))
     mask, sources, crates, exports = selected_inputs(names, registry, origins)
+    selected = [registry[name] for name in names]
     host = args.abi == "host"
     if host:
         if platform.system() != "Linux":
@@ -203,7 +208,7 @@ def main():
     directory.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix="mail-android-link.") as temp:
         work = Path(temp).resolve()
-        archive = build_archive(work, crates, origins, args, target, target_linker, [registry[n] for n in names])
+        archive = build_archive(work, crates, origins, args, target, target_linker, selected)
         component_defines = sorted({define for name in names for define in registry[name].get("defines", [])})
         if any(not re.fullmatch(r"[A-Z_][A-Z_0-9]*", define) for define in component_defines):
             raise ValueError("Invalid component compiler definition")
@@ -221,9 +226,21 @@ def main():
         symbols = work/"exports.map"
         symbols.write_text("{ global:\n" + "".join(f"    {s};\n" for s in sorted(exports)) + "  local: *;\n};\n")
         library = work/LIBRARY
-        subprocess.run([clang_cpp, *link_flags, "-shared", *objects, archive,
+        # The JVM resolves these symbols at runtime, so no native object references
+        # them to pull their definitions out of the Rust static archive.
+        rust_exports = sorted({
+            symbol for component in selected if "mail-jni" in component["crates"]
+            for symbol in component["exports"]
+        })
+        # Do not hide archive-defined JNI entry points before the version script
+        # can export them; the script still localizes every unlisted definition.
+        if rust_exports:
+            archive_flags = [f"-Wl,--undefined={symbol}" for symbol in rust_exports]
+        else:
+            archive_flags = ["-Wl,--exclude-libs,ALL"]
+        subprocess.run([clang_cpp, *link_flags, "-shared", *objects, *archive_flags, archive,
                         "-Wl,-s,-z,defs,-soname,"+LIBRARY,
-                        "-Wl,--gc-sections,--exclude-libs,ALL,--no-undefined-version,--version-script="+str(symbols),
+                        "-Wl,--gc-sections,--no-undefined-version,--version-script="+str(symbols),
                         "-ldl", "-lm", "-o", library], check=True)
         needed = check_library(library, exports, machine, args.readelf)
         receipt = dict(abi=args.abi, rustTarget=target, api=None if host else 28, components=names, componentMask=mask,

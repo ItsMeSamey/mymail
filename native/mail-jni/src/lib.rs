@@ -1,0 +1,27 @@
+//! Existing Mail JVM entry points, linked into the single Android runtime DSO.
+// Keep the backend dependency in the link graph for the C-ABI domain calls.
+extern crate mail_backend;
+
+mod buffers;
+#[cfg(feature = "inbox-selection")]
+mod inbox;
+#[cfg(feature = "compose-quote")]
+mod compose;
+#[cfg(any(feature = "message-preview", feature = "flowed-body"))]
+mod text;
+#[cfg(any(feature = "reader-css", feature = "thread-headers", feature = "reader-refile"))]
+mod reader;
+
+#[cfg(feature = "mime-catalog")]
+mod mime_catalog;
+#[cfg(feature = "mime-parameters")]
+mod mime_decode;
+#[cfg(feature = "mime-parameters")]
+mod mime_encode;
+#[cfg(feature = "mime-parameters")]
+mod mime_params;
+#[cfg(feature = "mime-parameters")]
+mod mime_transfer;
+
+#[cfg(feature = "folder-roles")]
+mod folder_roles;

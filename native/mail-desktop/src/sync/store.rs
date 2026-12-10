@@ -159,6 +159,18 @@ pub(crate) unsafe fn owns_maildir_forward_cache(raw: *mut std::ffi::c_void) -> R
         matches!(r.version, 13 | 14) && !r.source.as_os_str().as_encoded_bytes().contains(&0)))) }
 }
 
+/// Read-only discovery of the independent Inbox projection.
+///
+/// # Safety
+/// The caller exclusively borrows and pins the live folder read snapshot.
+pub(crate) unsafe fn owns_maildir_inbox_preview(raw: *mut std::ffi::c_void) -> Result<bool, String> {
+    unsafe { Db::with_borrowed(raw, |db| {
+        if !schema::has_inbox_previews(db)? { return Ok(false); }
+        Ok(registration_snapshot(db, true)?.is_some_and(|r|
+            r.version >= 6 && !r.source.as_os_str().as_encoded_bytes().contains(&0)))
+    }) }
+}
+
 fn owns_recipient_schema(db: &Db) -> Result<bool, String> {
     Ok(registration_snapshot(db, true)?.is_some_and(|r| matches!(r.version, 12..=14)
         && !r.source.as_os_str().as_encoded_bytes().contains(&0)))

@@ -58,8 +58,9 @@
     }
   },
   "reader-refile": {
-    "crates": ["mail-backend"],
-    "sources": [["mail", "native/mail-backend/android/message_capability_jni.c"]],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["reader-refile"]},
+    "sources": [],
     "exports": ["Java_app_smallthings_email_feature_mail_message_reader_ui_NativeMessageCapability_refile"]
   },
   "message-details": {
@@ -110,8 +111,9 @@
     }
   },
   "inbox-selection": {
-    "crates": ["mail-backend"],
-    "sources": [["mail", "native/mail-backend/android/inbox_selection_jni.c"]],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["inbox-selection"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_reduce",
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_toolbar",
@@ -155,8 +157,9 @@
     ]
   },
   "thread-headers": {
-    "crates": ["mail-backend"],
-    "sources": [["mail", "native/mail-backend/android/thread_headers_jni.c"]],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["thread-headers"]},
+    "sources": [],
     "exports": ["Java_app_smallthings_email_backend_ThreadHeaderBackend_spans"]
   },
   "storage-accounting": {
@@ -541,46 +544,23 @@
     ]
   },
   "mime-catalog": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/mime_catalog_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["mime-catalog"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_MimeCatalogBackend_lookup"
     ]
   },
   "reader-css": {
-    "crates": ["mail-backend"],
-    "sources": [["mail", "native/mail-backend/android/reader_css_jni.c"]],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["reader-css"]},
+    "sources": [],
     "exports": ["Java_app_smallthings_email_legacy_view_AuthoredTextContrast_declarationRanges"]
   },
   "mime-parameters": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/mime_params_jni.c"
-      ],
-      [
-        "mail",
-        "native/mail-backend/android/mime_decode_jni.c"
-      ],
-      [
-        "mail",
-        "native/mail-backend/android/mime_encode_jni.c"
-      ],
-      [
-        "mail",
-        "native/mail-backend/android/mime_transfer_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["mime-parameters"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterDecoder_parse",
       "Java_app_smallthings_email_legacy_mail_internet_MimeParameterEncoder_encodeFields",
@@ -590,29 +570,20 @@
     ]
   },
   "flowed-body": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/flowed_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["flowed-body"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_mail_internet_FlowedMessageUtils_reconstruct"
     ]
   },
   "folder-roles": {
     "crates": [
-      "mail-backend"
+      "mail-backend",
+      "mail-jni"
     ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/folder_roles_jni.c"
-      ]
-    ],
+    "features": {"mail-jni": ["folder-roles"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_FolderRoleBackend_planV1",
       "Java_app_smallthings_email_backend_FolderRoleBackend_discoverV2"
@@ -639,15 +610,9 @@
     ]
   },
   "message-preview": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/preview_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["message-preview"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_message_extractors_PreviewTextBackend_clean",
       "Java_app_smallthings_email_legacy_message_html_EmailSectionExtractor_sectionSpans"
@@ -669,15 +634,9 @@
     ]
   },
   "compose-quote": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/compose_quote_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["compose-quote"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_message_quote_ComposeQuote_prefixText",
       "Java_app_smallthings_email_legacy_message_quote_ComposeQuote_htmlPoints"

@@ -4,7 +4,7 @@ use crate::flowed;
 use std::borrow::Cow;
 use mail_backend::mime_structure::{
     address_chunk, framing, header_line, invalid_header_char as invalid_display_char, part_headers,
-    Fields, Root, MAX_FROM, MAX_HEADERS,
+    preview_part, Fields, Root, MAX_COMPLETE, MAX_FROM, MAX_HEADERS,
 };
 
 const MAX_TEXT: usize = 1024 * 1024;
@@ -343,6 +343,33 @@ pub(super) fn parse_complete(raw: &[u8]) -> Parsed {
     parse_root(Root::complete(raw), Some(raw), selection::select)
 }
 
+/// Decode only the portable Inbox selector's chosen representation. Do not
+/// reinterpret decode failure as permission to inspect any sibling body.
+fn inbox_body(fields: Fields, data: &[u8]) -> Option<Body> {
+    let preview_part::TextPart { fields, body } = preview_part::select(fields, data)?;
+    let media = framing::content_type(fields.media.as_deref().unwrap_or("text/plain"))?;
+    leaf_body(&fields, body, &media)
+}
+
+/// Compute the list excerpt from complete source, without using the rich
+/// reader's projection. Empty means computed, including when no candidate
+/// can be displayed; the caller must not substitute a reader body for it.
+pub(super) fn inbox_excerpt(raw: &[u8]) -> String {
+    let Some(body) = part_headers(raw, false).and_then(|(fields, data)| inbox_body(fields, data)) else {
+        return String::new();
+    };
+    let (text, html) = match body {
+        Body::Plain(text) => (text, false),
+        Body::Html(text) => (text, true),
+    };
+    let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
+    if text.contains('\0') { return String::new(); }
+    mail_backend::inbox_preview(text, html, |s| {
+        mail_reader_document::ReaderDocument::from_html_with_image_label(s, crate::catalog::reader_image_label())
+            .ok().map(|doc| doc.text)
+    }).unwrap_or_default()
+}
+
 /// Recheck an IMAP suffix against the same inline selection that wrote it.
 /// Never treat an offset into a header or attachment as visible message text.
 pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize) -> Option<(String, bool)> {
@@ -365,7 +392,16 @@ pub(crate) fn selected_imap_excerpt(raw: &[u8], offset: usize, body_limit: usize
         };
         (&bytes[..len], &bytes[..len])
     } else { (data, suffix) };
-    let (body, html) = match selection::select(&fields, input)? {
+    // A real complete root suffix can use the separate Inbox selector, but
+    // never grant authority to an offset inside a MIME entity or its epilogue.
+    // Historical multipart offsets still have to match the rich projection
+    // that originally wrote them. The large plain prefix retains its old path.
+    let standalone = suffix.len() <= body_limit && raw.len() <= MAX_COMPLETE
+        && core::ptr::eq(data, suffix)
+        && framing::content_type(fields.media.as_deref().unwrap_or("text/plain"))
+            .is_some_and(|m| ["text/plain", "text/html"].iter().any(|t| m.kind.eq_ignore_ascii_case(t)));
+    let selected = if standalone { inbox_body(fields, data) } else { selection::select(&fields, input) };
+    let (body, html) = match selected? {
         Body::Plain(s) => (s, false),
         Body::Html(s) => (s, true),
     };

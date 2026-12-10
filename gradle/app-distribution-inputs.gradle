@@ -3,17 +3,25 @@ abstract class MailDistributionDirectory extends Exec {
 }
 
 def root = isolated.rootProject.projectDirectory
-def generator = root.file('scripts/generate-distribution-inputs.py').asFile
+def generator = root.dir('scripts/distribution-inputs')
+def cargo = providers.environmentVariable('CARGO').orElse('cargo')
 def renderer = root.dir('native/mail-renderer')
 def offline = gradle.startParameter.offline
 def cache = new File(gradle.gradleUserHomeDir, 'caches/mail-distribution-inputs')
 def registerInputs = { String name, String kind ->
     tasks.register(name, MailDistributionDirectory) {
         generatedDirectory.set(layout.buildDirectory.dir("generated/mail-distribution/${kind}"))
-        inputs.file(generator).withPathSensitivity(PathSensitivity.NONE)
-        def argv = ['python3', '-B', generator, kind, '--out', generatedDirectory.get().asFile, '--cache', cache]
+        inputs.files(fileTree(generator) { include 'Cargo.toml', 'Cargo.lock', 'src/**' })
+              .withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.property('cargo', cargo)
+        inputs.property('offline', offline)
+        workingDir(root.asFile)
+        def argv = [cargo.get(), 'run', '--locked', '--manifest-path', generator.file('Cargo.toml').asFile,
+                    '--target-dir', layout.buildDirectory.dir('intermediates/mail-distribution-cargo').get().asFile]
+        if (offline) argv.add('--offline')
+        argv.addAll(['--', kind, '--out', generatedDirectory.get().asFile, '--cache', cache])
         if (kind == 'notices') {
-            inputs.files(['Cargo.lock', 'runtime-notices.json', 'build.py', 'prepare.py', 'LICENSE-APACHE', 'LICENSE-MIT', 'vendor/LICENSE-MPL-2.0'].collect { renderer.file(it).asFile })
+            inputs.files(['Cargo.lock', 'runtime-notices.json', 'toolchain.txt', 'vendor/stylo.sha256', 'upstream/blitz.rev', 'LICENSE-APACHE', 'LICENSE-MIT', 'vendor/LICENSE-MPL-2.0'].collect { renderer.file(it).asFile })
                   .withPathSensitivity(PathSensitivity.RELATIVE)
             inputs.dir(root.dir('app/src/main/assets/legal')).withPathSensitivity(PathSensitivity.RELATIVE)
         }

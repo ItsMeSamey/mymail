@@ -7,7 +7,7 @@ pub(crate) use author_store::{typed_author_mirror, AuthorMirror};
 mod imap;
 mod imap_admission;
 mod imap_mirror;
-pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_page_layout, owns_imap_header_source,
+pub(crate) use imap_mirror::{folder_view_ddl as imap_folder_view_ddl, imap_page_layout, owns_imap_inbox_preview, owns_imap_header_source,
     owns_selected_body_cache, APPLICATION_ID as IMAP_APPLICATION_ID};
 mod maildir;
 pub(crate) use maildir::{PASSED, REPLIED};
@@ -72,7 +72,7 @@ pub(crate) unsafe fn foreground_source(handle: *mut std::ffi::c_void, scope: Sou
     }) }
 }
 
-pub(crate) use store::{owns_maildir_forward_cache, owns_maildir_recipient_cache, capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
+pub(crate) use store::{owns_maildir_inbox_preview, owns_maildir_forward_cache, owns_maildir_recipient_cache, capture_manual_maildir_target, first_scan_source, retry_first_maildir_scan, FirstMaildirScan, ManualMaildirTarget, RegisteredMaildir};
 #[cfg(target_os = "linux")]
 pub(crate) fn sync_watched_maildir(profile: &std::path::Path, source: &std::path::Path) -> Result<Outcome, String> {
     store::apply_current(profile, source, Refresh::Automatic)

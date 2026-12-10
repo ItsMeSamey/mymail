@@ -152,12 +152,21 @@ name = "mail-android-runtime"
 version = "0.1.0"
 dependencies = [
  "mail-backend",
+ "mail-jni",
  "smallthingz-native-ui",
 ]
 
 [[package]]
 name = "mail-backend"
 version = "0.1.0"
+
+[[package]]
+name = "mail-jni"
+version = "0.1.0"
+dependencies = [
+ "jni-sys 0.3.1",
+ "mail-backend",
+]
 
 [[package]]
 name = "memchr"

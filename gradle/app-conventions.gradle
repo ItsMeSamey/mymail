@@ -59,6 +59,7 @@ def hostLibrary = hostRuntimeOutput.map { it.file('host/libsmallthingz_ui_jni.so
 def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     inputs.dir(runtimeSources)
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
+    inputs.files(fileTree(repositoryDirectory.dir('native/mail-jni')) { include 'Cargo.toml', 'src/**' })
     inputs.property('hostArchitecture', providers.systemProperty('os.arch'))
     nativeSources.each { name, source ->
         if (source.isPresent()) {

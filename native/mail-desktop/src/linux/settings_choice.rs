@@ -1,7 +1,7 @@
 //! The anchored Settings fields admit deliberate activation of a checked native
 //! choice. Rebinding values, dismissing a popup and retiring its items do not commit.
 use super::{captions, gtk::*, pane_prefs::PanePrefs, service_ui::wrap_caption, Window};
-use crate::{catalog::StockLabel, reply::QuoteStyle, store::{InboxSort, SortField}, App};
+use crate::{catalog::{SortFieldLabels as _, StockLabel}, reply::QuoteStyle, store::{InboxSort, SortField}, App};
 use std::{ffi::c_char, ptr, rc::Rc};
 
 unsafe extern "C" {

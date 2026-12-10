@@ -12,6 +12,14 @@ Run the normal app assembly task. To generate just its native inputs, run the fo
 
 A release pipeline that has already produced the four registered libraries can pass `-PmailNativeDistribution=/path/to/jniLibs`. Each library is verified before staging. Source and distribution builds share the same expected output hashes. Both generators have normal Gradle inputs and outputs for incremental builds.
 
+Mail's Rust JNI adapters are in `../mail-jni`. Each component in
+`components.json` selects its adapters by Cargo feature; they export the existing
+JVM names from the same shared library. `../mail-backend` owns the portable
+operations. The hashes in `artifacts.json` identify a particular qualified
+release, not the Rust adapter sources in this migration. A new release needs
+matching source and library hashes for all four ABIs before it can be staged;
+an older prebuilt is not a substitute.
+
 For a Linux JVM host build, run `build.py --abi host` with `--component` for each registered component, `--out` for the output directory, and a host JDK in `JAVA_HOME`. Use `--host-prebuilt` to reuse an exact previously generated host ELF.
 
 To fingerprint working-tree inputs and verify the registered local producer inputs, run this at the Mail repository root. Keep the output outside the working tree.

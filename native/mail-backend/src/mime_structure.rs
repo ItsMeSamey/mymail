@@ -4,6 +4,7 @@ use alloc::{borrow::ToOwned, string::String};
 
 mod attachments;
 pub mod framing;
+pub mod preview_part;
 
 pub const MAX_HEADERS: usize = 64 * 1024;
 pub const MAX_FROM: usize = 4096;
