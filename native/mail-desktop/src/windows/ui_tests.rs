@@ -4661,6 +4661,21 @@ unsafe fn explicit_mailto_opens_only_the_current_reader_draft() {
         assert!(focus_kept);
         assert!(crate::draft::Drafts::open(&f.path()).unwrap().list().unwrap().is_empty());
     };
+    // A queued key for the focused RichEdit must not select another link
+    // behind a source chooser. Once the chooser retires, the same Tab works.
+    let selected = || {
+        let mut cp = [0i32; 2];
+        SendMessageW(h, 0x434, 0, cp.as_mut_ptr() as isize); // EM_EXGETSEL
+        cp
+    };
+    select(0);
+    let first = selected();
+    w.slot.picking_source.set(true);
+    assert!(key(9));
+    assert_eq!(selected(), first);
+    w.slot.picking_source.set(false);
+    assert!(key(9));
+    assert_eq!(selected(), [starts[1] as i32, (starts[1] + "Contact".len()) as i32]);
     select(0); observe(); assert!(key(13)); check_editor(); // Enter on selected RichEdit anchor
     let labels = super::locale::Catalogs::current();
     let (compose, copy) = (labels.compose, labels.copy_email_link);

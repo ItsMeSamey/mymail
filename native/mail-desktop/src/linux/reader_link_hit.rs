@@ -340,7 +340,12 @@ unsafe extern "C" fn key(view: Widget, event: Widget, state: Widget) -> c_int {
         gtk_text_buffer_get_iter_at_offset(buffer, a.as_mut_ptr(), start);
         gtk_text_buffer_get_iter_at_offset(buffer, b.as_mut_ptr(), end);
         gtk_text_buffer_select_range(buffer, a.as_ptr(), b.as_ptr());
-        if gtk::gtk_widget_has_focus(view) != 0 && gtk_text_view_get_buffer(view) == buffer {
+        // Selection notifications can synchronously redirect the caret, open a
+        // dialog, or republish a different visit into the same GtkTextBuffer.
+        if gtk::gtk_widget_has_focus(view) != 0 && gtk_text_view_get_buffer(view) == buffer
+            && gtk::window_accepts_input(window.root(), Some(view)) && bounds(buffer) == (start, end)
+            && !window.publishing.get() && window.link_hit.scene.borrow().as_ref() == Some(&scene)
+            && window.app.try_borrow().is_ok_and(|app| app.drawn_link_scene().as_ref() == Some(&scene)) {
             gtk_text_view_scroll_mark_onscreen(view, gtk_text_buffer_get_insert(buffer));
         }
         return 1;
@@ -406,11 +411,16 @@ mod tests {
         unsafe extern "C" {
             fn gtk_grab_add(widget: Widget);
             fn gtk_grab_remove(widget: Widget);
+            fn g_signal_handler_disconnect(instance: Widget, id: std::ffi::c_ulong);
+            fn g_main_context_iteration(context: Widget, block: i32) -> i32;
         }
+        unsafe extern "C" fn take_grab(_: Widget, _: Widget, button: Widget) { gtk_grab_add(button); }
         let f = Fixture::new();
         if !reader_back::private_child(concat!(module_path!(), "::body_tab_selects_a_link_without_navigation_and_return_opens_its_unsent_editor"), &f) { return; }
         f.populate();
-        f.exec(cr#"UPDATE message_parts SET mime_type='text/html',data=CAST(
+        f.exec(cr#"WITH RECURSIVE lines(n,body) AS (VALUES(0,'') UNION ALL
+            SELECT n+1,body||'Lead<br>' FROM lines WHERE n<150)
+            UPDATE message_parts SET mime_type='text/html',data=CAST((SELECT body FROM lines WHERE n=150)||
             'Lead <a href="mailto:a@example.invalid">é</a> <a href="mailto:b@example.invalid">𝄞Z</a>' AS BLOB) WHERE id=20"#);
         unsafe {
             assert_ne!(gtk_init_check(ptr::null_mut(), ptr::null_mut()), 0);
@@ -432,6 +442,24 @@ mod tests {
             gtk_text_buffer_select_range(buffer, start.as_ptr(), start.as_ptr());
             let first = tab_range(&w.app.borrow().reader, (0, 0), false).unwrap();
             let second = tab_range(&w.app.borrow().reader, first, false).unwrap();
+            let viewport_y = || {
+                let mut rect = MaybeUninit::uninit();
+                gtk_text_view_get_visible_rect(w.reader, rect.as_mut_ptr());
+                rect.assume_init().y
+            };
+            let y = viewport_y();
+            let on_selection = g_signal_connect_data(buffer, c"notify::has-selection".as_ptr(),
+                std::mem::transmute::<*const (), unsafe extern "C" fn()>(take_grab as *const ()),
+                w.settings, None, 0);
+            reader_back::emit_key(w.reader, 0xff09, 0);
+            assert_eq!(bounds(buffer), first); // The selection itself was admitted.
+            assert_eq!(window_grab(root), w.settings);
+            while g_main_context_iteration(ptr::null_mut(), 0) != 0 {}
+            assert_eq!(viewport_y(), y); // Do not follow it after the notification transferred input.
+            g_signal_handler_disconnect(buffer, on_selection);
+            gtk_grab_remove(w.settings);
+            gtk_text_buffer_get_iter_at_offset(buffer, start.as_mut_ptr(), 0);
+            gtk_text_buffer_select_range(buffer, start.as_ptr(), start.as_ptr());
             for (key, mods, target) in [(0xff09, 0, first), (0xff09, 0, second), (0xfe20, 1, first)] {
                 reader_back::emit_key(w.reader, key, mods);
                 assert_eq!(bounds(buffer), target);

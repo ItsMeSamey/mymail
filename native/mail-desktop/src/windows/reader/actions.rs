@@ -92,6 +92,7 @@ unsafe fn selected(hwnd: Hwnd) -> Range {
 enum Action {
     Pass,
     Handled,
+    Select(Target),
     Link(Target),
 }
 #[derive(Clone,Copy)]
@@ -158,12 +159,8 @@ fn input(reader: &ReaderControl, msg: &Msg) -> Action {
                 if let Some(next) =
                     gestures::tab_link(&links, range.start, range.end, modified(0x10)).copied()
                 {
-                    drop(links);
-                    unsafe {
-                        SendMessageW(hwnd, 0xb1, next.start as usize, next.end as isize);
-                        SendMessageW(hwnd, 0xb7, 0, 0);
-                    }
-                    return Action::Handled;
+                    return Action::Select(Target { hwnd, generation: state.generation.get(), link: next,
+                        point: Point::default(), selection: range, keyboard: true, context: false });
                 }
             } else if menu || modified(0x11) || range.start != range.end {
                 // Ctrl+Enter at a caret, or Enter on an explicitly selected link.
@@ -420,6 +417,19 @@ fn finish_with(slot:&Slot,root:Hwnd,act:Action,write:impl FnOnce(&str)->std::io:
     match act {
         Action::Pass => false,
         Action::Handled => true,
+        Action::Select(mut target) => {
+            // RichEdit can notify the host synchronously as the selection changes.
+            // Never hold the View borrow through EM_SETSEL or scroll a replacement.
+            let owns = |t| owner(slot, root) && !slot.link_popup.get()
+                && slot.view.try_borrow().is_ok_and(|v| v.as_ref().is_some_and(|v| current(v, t)));
+            if owns(target) {
+                let link = target.link;
+                unsafe { SendMessageW(target.hwnd, 0xb1, link.start as usize, link.end as isize); }
+                target.selection = Range { start: link.start, end: link.end };
+                if owns(target) { unsafe { SendMessageW(target.hwnd, 0xb7, 0, 0); } }
+            }
+            true
+        }
         Action::Link(t) => { if let Some(menu)=capture(slot,root,t) {popup(slot,root,menu,write);} true }
     }
 }
