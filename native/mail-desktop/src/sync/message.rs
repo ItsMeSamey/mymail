@@ -47,6 +47,8 @@ fn charset(data: &[u8], label: &str, field: CharsetField) -> Option<String> {
         "windows-1252" | "cp1252" => encoding_rs::WINDOWS_1252
             .decode_without_bom_handling_and_without_replacement(data)?
             .into_owned(),
+        "euc-jp" if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) =>
+            crate::body_decode::strict_euc_jp(data)?.into_owned(),
         "euc-kr" if matches!(field, CharsetField::Body | CharsetField::Word(WordField::Display)) =>
             crate::body_decode::strict_euc_kr(data)?.into_owned(),
         label @ ("utf-16" | "utf-16le" | "utf-16be")

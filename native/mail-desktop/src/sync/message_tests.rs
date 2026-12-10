@@ -232,6 +232,22 @@ fn malformed_subject_words_stay_literal_between_newly_decodable_neighbors() {
 }
 
 #[test]
+fn japanese_message_keeps_the_original_subject_and_rejects_divergent_units() {
+    let word = "=?EUC-JP?Q?=C6=FC=CB?= =?EUC-JP?Q?=DC=B8=EC?=";
+    let mut raw = format!("Subject: {word}\r\nContent-Type: text/plain; charset=EUC-JP\r\n\r\n").into_bytes();
+    raw.extend_from_slice(b"\xc6\xfc\xcb\xdc\xb8\xec");
+    let message = parse(&raw);
+    assert_eq!(message.subject, "日本語");
+    assert_eq!(message.text.as_deref(), Some("日本語"));
+    assert_eq!(super::forward_subject(word.into()).as_deref(), Some("日本語"));
+    for octets in ["=AD=A1", "=F9=A1", "=A1=C1", "=8F=A1", "=8E=E0", "=C6"] {
+        let word = format!("=?EUC-JP?Q?{octets}?=");
+        assert_eq!(parse(format!("Subject: {word}\r\n\r\nx").as_bytes()).subject, word);
+        assert!(super::forward_subject(word).is_none());
+    }
+}
+
+#[test]
 fn korean_subject_cannot_seed_a_draft_with_a_windows_only_syllable() {
     let word = "=?eUc-Kr?Q?=81A?=";
     let raw = format!("Subject: {word} done\r\n\r\nbody");

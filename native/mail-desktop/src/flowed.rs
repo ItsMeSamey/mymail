@@ -149,6 +149,7 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
             let codec = crate::body_decode::LegacyCharset::Windows(enc);
             out.extend(codec.header_text::<STRICT>(bytes).ok_or(())?.encode_utf16());
         }
+        "euc-jp" => out.extend(crate::body_decode::strict_euc_jp(bytes).ok_or(())?.encode_utf16()),
         "euc-kr" if STRICT => out.extend(crate::body_decode::strict_euc_kr(bytes).ok_or(())?.encode_utf16()),
         "utf-16" | "utf-16le" | "utf-16be" => {
             // Like CharsetSupport.decodeWordBytes, show a single replacement for

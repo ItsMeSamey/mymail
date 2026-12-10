@@ -171,6 +171,27 @@ pub(crate) fn strict_euc_kr(bytes: &[u8]) -> Option<Cow<'_, str>> {
     encoding_rs::EUC_KR.decode_without_bom_handling_and_without_replacement(bytes)
 }
 
+/// Decode the EUC-JP repertoire shared by Mail's Java/ICU codecs and the
+/// Web decoder. Do not turn a vendor symbol or an ambiguous punctuation
+/// code into new authored text during import or Forward.
+pub(crate) fn strict_euc_jp(bytes: &[u8]) -> Option<Cow<'_, str>> {
+    let mut units = bytes.iter().copied();
+    while let Some(lead) = units.next() {
+        match lead {
+            0..=0x7f => (),
+            0x8e if (0xa1..=0xdf).contains(&units.next()?) => (),
+            0x8f if (0xa1..=0xfe).contains(&units.next()?) && (0xa1..=0xfe).contains(&units.next()?) => (),
+            0xa1..=0xf4 if lead != 0xad => {
+                let trail = units.next()?;
+                if !(0xa1..=0xfe).contains(&trail) || matches!((lead, trail),
+                    (0xa1, 0xbd | 0xc1 | 0xc2 | 0xdd | 0xf1 | 0xf2) | (0xa2, 0xcc)) { return None; }
+            }
+            _ => return None,
+        }
+    }
+    encoding_rs::EUC_JP.decode_without_bom_handling_and_without_replacement(bytes)
+}
+
 /// Generic Java UTF-16 consumes its BOM and defaults to BE. Explicit endian
 /// labels retain a matching BOM as text; contradicting BOMs remain unsupported.
 pub(crate) fn strict_utf16<'a>(label: &str, bytes: &'a [u8]) -> Option<Cow<'a, str>> {

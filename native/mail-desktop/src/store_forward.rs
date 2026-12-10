@@ -178,7 +178,7 @@ fn forward_id(value: &str) -> Option<ReplyTarget> {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Utf32(Utf32), Latin1, Windows1252, EucKr, Legacy(LegacyCharset) }
+enum PlainCharset { Ascii, Utf8, Utf16(&'static str), Utf32(Utf32), Latin1, Windows1252, EucKr, EucJp, Legacy(LegacyCharset) }
 impl PlainCharset {
     fn parse(label: &str) -> Option<Self> {
         Some(if label.is_empty() || label.eq_ignore_ascii_case("us-ascii") || label.eq_ignore_ascii_case("ascii") { Self::Ascii }
@@ -188,6 +188,7 @@ impl PlainCharset {
             } else if let Some(codec) = Utf32::declared(label) { Self::Utf32(codec) }
             else if label.eq_ignore_ascii_case("iso-8859-1") || label.eq_ignore_ascii_case("latin1") { Self::Latin1 }
             else if label.eq_ignore_ascii_case("windows-1252") || label.eq_ignore_ascii_case("cp1252") { Self::Windows1252 }
+            else if label.eq_ignore_ascii_case("euc-jp") { Self::EucJp }
             else if label.eq_ignore_ascii_case("euc-kr") { Self::EucKr }
             else if label.eq_ignore_ascii_case("windows-1251") || label.eq_ignore_ascii_case("cp1251") {
                 Self::Legacy(LegacyCharset::Windows(encoding_rs::WINDOWS_1251))
@@ -216,6 +217,7 @@ fn lossless_plain<'a>(bytes: &'a [u8], charset: PlainCharset, encoding: &str) ->
             encoding_rs::WINDOWS_1252.decode_without_bom_handling_and_without_replacement(bytes)?,
         PlainCharset::Utf16(label) => crate::body_decode::strict_utf16(label, bytes)?,
         PlainCharset::Utf32(codec) => Cow::Owned(codec.text(bytes)?),
+        PlainCharset::EucJp => crate::body_decode::strict_euc_jp(bytes)?,
         PlainCharset::EucKr => strict_euc_kr(bytes)?,
         PlainCharset::Legacy(codec) => codec.decode(bytes)?,
     };
@@ -586,6 +588,7 @@ mod tests {
             ("ISO-8859-14", "=A1", "Ḃ"),
             ("ISO-8859-15", "=A4", "€"),
             ("KOI8-U", "=AE=BE", "╝╬"),
+            ("eUC-Jp", "=C6=FC=CB=DC=B8=EC=8E=B6", "日本語ｶ"),
             ("KOI8-R", "=F0=CF=DE=D4=C1", "Почта"),
             ("WiNdOwS-1251", "=CF=E8=F1=FC=EC=EE =88", "Письмо €"),
             ("windows-1256", "=D1=D3=C7=E1=C9=20=81=D3=CA", "رسالة پست"),
