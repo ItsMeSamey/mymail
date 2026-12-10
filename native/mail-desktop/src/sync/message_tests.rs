@@ -479,6 +479,8 @@ fn explicit_charsets_decode_the_body_and_subject_but_preserve_the_author_word() 
 #[test]
 fn complete_legacy_subject_words_survive_inbox_reader_quote_and_header_disclosure() {
     for (label, a, b, first_text, expected) in [
+        ("GrEeK8", "w/Hc", "7Ozh", "Γρά", "Γράμμα"),
+        ("latin9", "UHJpeCA=", "pA==", "Prix ", "Prix €"),
         ("windows-1256", "0dPH4Q==", "ySCB08o=", "رسال", "رسالة پست"),
         ("utf-32le", "L24AACAAAADr9AEA", "IAAAAOAAAAAgAAAANwAAAA==", "港 📫", "港 📫 à 7"),
         ("macintosh", "Uo5zdW2OIA==", "gW5nc3Rymm0=", "Résumé ", "Résumé Ångström"),
@@ -535,6 +537,9 @@ fn imported_legacy_messages_show_the_same_subject_and_body_without_changing_repl
         ("windows-1254", "=DDleti=20=80", "İleti €"), ("windows-1255", "=E3=E5=E0=F8", "דואר"),
         ("windows-1257", "=DEinut=EB", "Žinutė"), ("windows-1258", "Vie=F2t", "Vie\u{0323}t"),
         ("windows-874", "=A8=B4=CB=C1=D2=C2", "จดหมาย"),
+        ("arabic", "=D1=D3=C7=E4=C9", "رسالة"), ("hebrew", "=F9=EC=E5=ED", "שלום"),
+        ("cyrillic", "=BF=D8=E1=EC=DC=DE", "Письмо"), ("L3", "=A1a=BF-=AFebbu=F5", "Ħaż-Żebbuġ"),
+        ("LATIN4", "R=EFga", "Rīga"), ("L6", "S=E1mi", "Sámi"),
         ("windows-1256", "=D1=D3=C7=E1=C9=20=81=D3=CA", "رسالة پست"),
         ("macintosh", "R=8Esum=8E=20=81ngstr=9Am", "Résumé Ångström"),
     ] {

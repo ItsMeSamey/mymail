@@ -60,9 +60,10 @@ impl Utf32 {
     }
 }
 
-// Mail uses CP932 as a MIME alias for Shift_JIS.
+// MIME labels recognized by Mail but missing from the Web label table.
 pub(crate) fn declared_encoding(label: &str) -> Option<&'static Encoding> {
     if label.eq_ignore_ascii_case("cp932") { Some(encoding_rs::SHIFT_JIS) }
+    else if label.eq_ignore_ascii_case("latin9") { Some(encoding_rs::ISO_8859_15) }
     else { Encoding::for_label_no_replacement(label.as_bytes()) }
 }
 
@@ -83,8 +84,18 @@ fn classify_legacy(label: &str, enc: &'static Encoding) -> Option<LegacyCharset>
     // The OEM 866 labels share Mail's byte table. CP125x names identify the
     // corresponding Windows table; CP874 is a distinct IBM codec in Mail.
     let name = enc.name();
+    let latin = |n: char| label.strip_suffix(n)
+        .is_some_and(|p| p.eq_ignore_ascii_case("l") || p.eq_ignore_ascii_case("latin"));
     let exact_alias = match name {
-        "ISO-8859-2" => label.eq_ignore_ascii_case("latin2") || label.eq_ignore_ascii_case("l2"),
+        "ISO-8859-2" => latin('2'),
+        "ISO-8859-3" => latin('3'),
+        "ISO-8859-4" => latin('4'),
+        "ISO-8859-10" => latin('6'),
+        "ISO-8859-15" => latin('9'),
+        "ISO-8859-5" => label.eq_ignore_ascii_case("cyrillic"),
+        "ISO-8859-6" => label.eq_ignore_ascii_case("arabic"),
+        "ISO-8859-7" => label.eq_ignore_ascii_case("greek") || label.eq_ignore_ascii_case("greek8"),
+        "ISO-8859-8" => label.eq_ignore_ascii_case("hebrew"),
         "IBM866" => ["866", "cp866", "csibm866"].iter().any(|s| label.eq_ignore_ascii_case(s)),
         _ => name.strip_prefix("windows-125").and_then(|digit| label.strip_suffix(digit))
             .is_some_and(|prefix| prefix.eq_ignore_ascii_case("cp125")),
