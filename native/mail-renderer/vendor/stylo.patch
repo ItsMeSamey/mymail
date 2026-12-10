@@ -2428,7 +2428,7 @@
  
 --- /dev/null
 +++ b/device/mail_fonts.rs
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,203 @@
 +/* This Source Code Form is subject to the terms of the Mozilla Public
 + * License, v. 2.0. If a copy of the MPL was not distributed with this
 + * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
@@ -2446,7 +2446,7 @@
 +}
 +
 +impl MailFonts {
-+    /// Bind the measureFont method of this Android view for the document's cascade.
++    /// Bind the Android font metrics backend for the document's cascade.
 +    #[cfg(target_os = "android")]
 +    pub fn android(
 +        env: &mut jni::JNIEnv,
@@ -2484,14 +2484,12 @@
 +mod android {
 +    use super::{CSSPixelLength, Font};
 +    use crate::values::computed::font::{FontStyle, GenericFontFamily, SingleFontFamily};
-+    use jni::objects::{GlobalRef, JClass, JFloatArray, JStaticMethodID, JValue};
-+    use jni::signature::ReturnType;
++    use jni::objects::{GlobalRef, JClass, JObject, JValue};
 +    use jni::{JNIEnv, JavaVM};
 +    use std::fmt;
 +    pub struct AndroidFontMetrics {
 +        vm: JavaVM,
-+        method: JStaticMethodID,
-+        class: GlobalRef,
++        measured_font: GlobalRef,
 +    }
 +
 +    impl fmt::Debug for AndroidFontMetrics {
@@ -2501,18 +2499,20 @@
 +    }
 +
 +    impl AndroidFontMetrics {
-+        pub fn new(env: &mut JNIEnv, class: JClass) -> Result<Self, &'static str> {
-+            let method = env
-+                .get_static_method_id(&class, "measureFont", "(Ljava/lang/String;IZF)[F")
-+                .map_err(|_| "Unable to resolve Android font metrics")?;
++        pub fn new(env: &mut JNIEnv, _class: JClass) -> Result<Self, &'static str> {
++            let layout_wire = env
++                .find_class("org/smallthingz/blitz/EmailHtmlView$LayoutWire")
++                .map_err(|_| "Unable to resolve Android layout wire")?;
++            let measured_font = env
++                .get_static_field(layout_wire, "measuredFont", "Ljava/lang/ThreadLocal;")
++                .and_then(|field| field.l())
++                .and_then(|field| env.new_global_ref(field))
++                .map_err(|_| "Unable to access Android font measurement flag")?;
 +            Ok(Self {
-+                method,
 +                vm: env
 +                    .get_java_vm()
 +                    .map_err(|_| "Unable to access Android VM")?,
-+                class: env
-+                    .new_global_ref(class)
-+                    .map_err(|_| "Unable to access Android font metrics")?,
++                measured_font,
 +            })
 +        }
 +
@@ -2522,7 +2522,27 @@
 +            size: CSSPixelLength,
 +        ) -> jni::errors::Result<[f32; 5]> {
 +            let mut env = self.vm.get_env()?;
-+            env.with_local_frame(8, |env| {
++            env.with_local_frame(32, |env| {
++                // Only mark a layout that is actively tracking font use on this thread.
++                let flag = self.measured_font.as_obj();
++                let state = env.call_method(flag, "get", "()Ljava/lang/Object;", &[])?.l()?;
++                let boolean = env.find_class("java/lang/Boolean")?;
++                let no = env.get_static_field(&boolean, "FALSE", "Ljava/lang/Boolean;")?.l()?;
++                if env.call_method(
++                    &no,
++                    "equals",
++                    "(Ljava/lang/Object;)Z",
++                    &[JValue::Object(&state)],
++                )?.z()? {
++                    let yes = env.get_static_field(&boolean, "TRUE", "Ljava/lang/Boolean;")?.l()?;
++                    env.call_method(
++                        flag,
++                        "set",
++                        "(Ljava/lang/Object;)V",
++                        &[JValue::Object(&yes)],
++                    )?;
++                }
++
 +                let family = env.new_string(
 +                    font.font_family
 +                        .families
@@ -2531,24 +2551,72 @@
 +                        .map(family_name)
 +                        .unwrap_or("sans-serif"),
 +                )?;
-+                let class: &JClass = self.class.as_obj().into();
-+                let args = [
-+                    JValue::Object(family.as_ref()).as_jni(),
-+                    JValue::Int(font.font_weight.value().round() as i32).as_jni(),
-+                    JValue::Bool((font.font_style != FontStyle::NORMAL).into()).as_jni(),
-+                    JValue::Float(size.px()).as_jni(),
-+                ];
-+                // The method ID was resolved against this globally held class
-+                // with the same descriptor and argument/return types.
-+                let measured = unsafe {
-+                    env.call_static_method_unchecked(class, self.method, ReturnType::Array, &args)?
-+                };
-+                let array = JFloatArray::from(measured.l()?);
-+                let mut metrics = [0.0; 5];
-+                env.get_float_array_region(&array, 0, &mut metrics)?;
-+                Ok(metrics)
++                let typeface = env.find_class("android/graphics/Typeface")?;
++                let normal = env.call_static_method(
++                    &typeface,
++                    "create",
++                    "(Ljava/lang/String;I)Landroid/graphics/Typeface;",
++                    &[JValue::Object(family.as_ref()), JValue::Int(0)], // Typeface.NORMAL
++                )?.l()?;
++                let weight = (font.font_weight.value().round() as i32).clamp(1, 1000);
++                let italic = font.font_style != FontStyle::NORMAL;
++                let face = env.call_static_method(
++                    &typeface,
++                    "create",
++                    "(Landroid/graphics/Typeface;IZ)Landroid/graphics/Typeface;",
++                    &[JValue::Object(&normal), JValue::Int(weight), JValue::Bool(italic.into())],
++                )?.l()?;
++                let paint = env.new_object("android/graphics/Paint", "()V", &[])?;
++                env.call_method(
++                    &paint,
++                    "setTypeface",
++                    "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;",
++                    &[JValue::Object(&face)],
++                )?;
++                let size = size.px();
++                // Keep Math.max(0, Math.min(1024, size)) behavior for NaN and -0.
++                let size = if size <= 0.0 { 0.0 } else { size.clamp(0.0, 1024.0) };
++                env.call_method(&paint, "setTextSize", "(F)V", &[JValue::Float(size)])?;
++                let bounds = env.new_object("android/graphics/Rect", "()V", &[])?;
++                let x = height(env, &paint, &bounds, "x")?;
++                let cap = height(env, &paint, &bounds, "H")?;
++                let zero = advance(env, &paint, "0")?;
++                let ideograph = advance(env, &paint, "水")?;
++                let ascent = -env.call_method(&paint, "ascent", "()F", &[])?.f()?;
++                Ok([x, zero, cap, ideograph, ascent])
 +            })
 +        }
++    }
++
++    fn height(
++        env: &mut JNIEnv,
++        paint: &JObject,
++        bounds: &JObject,
++        glyph: &str,
++    ) -> jni::errors::Result<f32> {
++        let text = env.new_string(glyph)?;
++        env.call_method(
++            paint,
++            "getTextBounds",
++            "(Ljava/lang/String;IILandroid/graphics/Rect;)V",
++            &[
++                JValue::Object(text.as_ref()),
++                JValue::Int(0),
++                JValue::Int(1),
++                JValue::Object(bounds),
++            ],
++        )?;
++        Ok(-env.get_field(bounds, "top", "I")?.i()? as f32)
++    }
++
++    fn advance(env: &mut JNIEnv, paint: &JObject, glyph: &str) -> jni::errors::Result<f32> {
++        let text = env.new_string(glyph)?;
++        env.call_method(
++            paint,
++            "measureText",
++            "(Ljava/lang/String;)F",
++            &[JValue::Object(text.as_ref())],
++        )?.f()
 +    }
 +
 +    fn family_name(family: &SingleFontFamily) -> &str {

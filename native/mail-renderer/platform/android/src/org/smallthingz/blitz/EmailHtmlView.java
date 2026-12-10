@@ -491,7 +491,7 @@ public class EmailHtmlView extends FrameLayout {
     private static native byte[] nativeRender(byte[] dom, float width, float height,
             float density, boolean dark);
 
-    // Called from the CSS engine for font-relative units. Android also shapes and draws the text.
+    // Compatibility callback for older renderer libraries. Current Stylo measures through Rust JNI.
     private static float[] measureFont(String family, int weight, boolean italic, float size) {
         if (Boolean.FALSE.equals(LayoutWire.measuredFont.get())) LayoutWire.measuredFont.set(true);
         Paint paint = new Paint();
