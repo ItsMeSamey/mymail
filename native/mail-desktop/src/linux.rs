@@ -1006,18 +1006,36 @@ unsafe extern "C" fn message_chosen(_: Widget, row: Widget, data: *mut c_void) {
 unsafe extern "C" fn back_clicked(_: Widget, data: *mut c_void) {
     unsafe {
         let s = &*data.cast::<Window>();
+        let root = s.root();
+        let compact_reader = || s.single.get() == SinglePane::Reader && gtk_widget_get_mapped(s.back) != 0;
+        if s.publishing.get() || s.arranging.get() || !compact_reader() || gtk_widget_is_sensitive(s.back) == 0
+            || !window_accepts_input(root, Some(s.back)) { return; }
+        let visit = s.app.borrow().reader_header_key();
         s.details.dismiss();
+        if !compact_reader() || s.app.borrow().reader_header_key() != visit || !window_accepts_input(root, Some(s.back)) { return; }
         // Back hides this pane but keeps its selection for a later split view.
         // Unmap disarms its frame gate; a new selection or reload cancels its work.
+        let departed = gtk_window_get_focus(root);
         s.single.set(SinglePane::Feed);
         s.layout();
-        let idx = s.app.borrow().open_reader_row();
-        if let Some(idx) = idx {
-            let row = gtk_list_box_get_row_at_index(s.feed, idx as i32);
-            if !row.is_null() {
-                gtk_list_box_select_row(s.feed, row);
-                gtk_widget_grab_focus(row);
-            }
+        let row_for_visit = || {
+            let app = s.app.try_borrow().ok()?;
+            if visit.is_none() || app.reader_header_key() != visit || s.single.get() != SinglePane::Feed { return None; }
+            let row = gtk_list_box_get_row_at_index(s.feed, app.open_reader_row()? as i32);
+            (!row.is_null() && gtk_widget_get_mapped(row) != 0 && gtk_widget_is_sensitive(row) != 0).then_some(row)
+        };
+        let Some(row) = row_for_visit() else { return };
+        if !window_accepts_input(root, None) { return; }
+        let before = gtk_window_get_focus(root);
+        gtk_list_box_select_row(s.feed, row);
+        // row-selected runs synchronously: selection, focus, or the row itself
+        // may already belong to a different visit. Never dereference the old row.
+        let Some(current) = row_for_visit() else { return };
+        let focus = gtk_window_get_focus(root);
+        if current == row && gtk_list_box_get_selected_row(s.feed) == current
+            && (before.is_null() || before == departed || before == current)
+            && (focus.is_null() || focus == before) && window_accepts_input(root, None) {
+            gtk_widget_grab_focus(current);
         }
     }
 }

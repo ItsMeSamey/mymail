@@ -369,6 +369,26 @@ fn compact_escape_returns_to_the_open_message() {
         let returned = gtk_list_box_get_row_at_index(window.feed, 499);
         assert_eq!(gtk_window_get_focus(root), returned);
         assert_eq!(gtk_list_box_get_selected_row(window.feed), returned);
+        // A row-selected handler can take input while Back restores the open ID.
+        // Leave the selection on that ID but do not take keyboard focus back.
+        message_chosen(window.feed, returned, data);
+        let current_index = window.app.borrow().open_reader_row().unwrap();
+        let current = gtk_list_box_get_row_at_index(window.feed, current_index as i32);
+        let alternate = gtk_list_box_get_row_at_index(window.feed, if current_index == 0 { 1 } else { 0 });
+        gtk_list_box_select_row(window.feed, alternate);
+        let claim = std::cell::Cell::new(Some(window.settings));
+        unsafe extern "C" fn take_input(_: Widget, row: Widget, data: Widget) {
+            if !row.is_null() {
+                if let Some(target) = (&*data.cast::<std::cell::Cell<Option<Widget>>>()).take() { gtk_widget_grab_focus(target); }
+            }
+        }
+        super::gtk::connect(window.feed, c"row-selected", take_input as *const (), ptr::from_ref(&claim).cast_mut().cast());
+        gtk_widget_grab_focus(window.back);
+        emit_key(root, 0xff1b, 0);
+        assert!(claim.get().is_none());
+        assert_eq!(window.single.get(), SinglePane::Feed);
+        assert_eq!(gtk_window_get_focus(root), window.settings);
+        assert_eq!(gtk_list_box_get_selected_row(window.feed), current);
         window.async_reader.close();
         gtk_widget_destroy(root);
     }
