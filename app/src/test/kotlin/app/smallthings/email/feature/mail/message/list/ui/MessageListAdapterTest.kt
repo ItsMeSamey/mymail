@@ -416,6 +416,28 @@ class MessageListAdapterTest : RobolectricTest() {
     }
 
     @Test
+    fun archiveSwipeRequiresBothLiveCapabilitiesOnTheSameRow() {
+        val adapter = createAdapter()
+        val row = createMessageListItem()
+        adapter.replaceRows(MessageListViewItem.Message(row))
+        val swipe = SwipeActions(SwipeAction.None, SwipeAction.Archive)
+        fun action(live: SwipeActions, capabilities: Long): InboxSelection.Action? {
+            val current = adapter.currentItem(row) ?: return null
+            if (swipe.currentCommand(live, ItemTouchHelper.RIGHT, row, current) != SwipeAction.Archive) return null
+            return InboxSelection.singleRowAction(InboxSelection.Action.Archive, current, false) { capabilities }
+        }
+        val both = InboxSelection.CAN_MOVE or InboxSelection.HAS_ARCHIVE
+        assertThat(action(swipe, both)).isEqualTo(InboxSelection.Action.Archive)
+        assertThat(action(swipe, InboxSelection.CAN_MOVE)).isNull()
+        assertThat(action(swipe, InboxSelection.HAS_ARCHIVE or InboxSelection.CAN_COPY)).isNull()
+        for (notice in listOf(SwipeAction.ArchiveDisabled, SwipeAction.ArchiveSetupArchiveFolder)) {
+            assertThat(action(SwipeActions(SwipeAction.None, notice), both)).isNull()
+        }
+        adapter.replaceRows(MessageListViewItem.Message(row.copy(uidValidity = row.uidValidity + 1)))
+        assertThat(action(swipe, both)).isNull()
+    }
+
+    @Test
     fun oldDiffCannotReplaceNewerRowsSelectionOrFooter() = runTest {
         val adapter = createAdapter()
         val first = createMessageListItem(uniqueId = 8, messageUid = "first")

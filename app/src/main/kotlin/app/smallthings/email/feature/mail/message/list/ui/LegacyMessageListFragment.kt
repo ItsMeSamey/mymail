@@ -2049,13 +2049,7 @@ open class LegacyMessageListFragment :
     }
 
     private fun resolveRowAction(request: InboxSelection.Action, row: MessageListItem, outbox: Boolean) =
-        InboxSelection.singleRowAction(request, row, outbox) { id ->
-            if (request == InboxSelection.Action.Move) {
-                if (accountManager.findById(id) != null && messagingController.isMoveCapable(id)) InboxSelection.CAN_MOVE else 0L
-            } else {
-                refileCapabilities(id, row.folderId)
-            }
-        }
+        InboxSelection.singleRowAction(request, row, outbox) { id -> refileCapabilities(id, row.folderId, request) }
 
     private fun performRowAction(request: InboxSelection.Action, row: MessageListItem, requireFocus: Boolean = false) {
         val generation = adapter.groupingGeneration
@@ -2457,9 +2451,7 @@ open class LegacyMessageListFragment :
                     fragmentManager = parentFragmentManager,
                 )
 
-                SwipeAction.Archive -> {
-                    onArchive(item.messageReference)
-                }
+                SwipeAction.Archive -> performRowAction(InboxSelection.Action.Archive, item)
 
                 SwipeAction.Delete -> {
                     onDelete(listOf(item))
@@ -2503,7 +2495,8 @@ open class LegacyMessageListFragment :
             SwipeAction.ToggleSelection -> true
             SwipeAction.ToggleRead -> !isOutbox
             SwipeAction.ToggleStar -> !isOutbox
-            SwipeAction.Archive, SwipeAction.ArchiveDisabled, SwipeAction.ArchiveSetupArchiveFolder -> {
+            SwipeAction.Archive -> resolveRowAction(InboxSelection.Action.Archive, item, isOutbox) != null
+            SwipeAction.ArchiveDisabled, SwipeAction.ArchiveSetupArchiveFolder -> {
                 !isOutbox && item.folderId != item.account.archiveFolderId
             }
 
@@ -2697,13 +2690,19 @@ open class LegacyMessageListFragment :
         }
     }
 
-    private fun refileCapabilities(id: AccountId, source: Long? = null): Long {
+    private fun refileCapabilities(id: AccountId, source: Long? = null, action: InboxSelection.Action? = null): Long {
         val owner = accountManager.findById(id) ?: return 0L
         var flags = 0L
-        if (messagingController.isMoveCapable(id)) flags = flags or InboxSelection.CAN_MOVE
-        if (messagingController.isCopyCapable(id)) flags = flags or InboxSelection.CAN_COPY
-        if (owner.hasArchiveFolder() && owner.archiveFolderId != source) flags = flags or InboxSelection.HAS_ARCHIVE
-        if (owner.hasSpamFolder()) flags = flags or InboxSelection.HAS_SPAM
+        if (action != InboxSelection.Action.Copy && messagingController.isMoveCapable(id)) {
+            flags = flags or InboxSelection.CAN_MOVE
+        }
+        if ((action == null || action == InboxSelection.Action.Copy) && messagingController.isCopyCapable(id)) {
+            flags = flags or InboxSelection.CAN_COPY
+        }
+        if ((action == null || action == InboxSelection.Action.Archive) && owner.hasArchiveFolder() && owner.archiveFolderId != source) {
+            flags = flags or InboxSelection.HAS_ARCHIVE
+        }
+        if (action == null && owner.hasSpamFolder()) flags = flags or InboxSelection.HAS_SPAM
         return flags
     }
 
