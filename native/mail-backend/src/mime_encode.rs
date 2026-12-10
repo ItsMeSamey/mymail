@@ -1,6 +1,6 @@
 //! Wire encoding for RFC 2045 and RFC 2231 structured header parameters.
 use crate::mime_params::token;
-use alloc::{string::ToString, vec::Vec};
+use alloc::{string::{String, ToString}, vec::Vec};
 use core::{char::decode_utf16, ffi::c_void, slice};
 
 const LIMIT: usize = 78;
@@ -83,6 +83,25 @@ fn parameter(out: &mut Vec<u16>, name: &[u16], value: &[u16]) -> Result<(), ()> 
         line += 1;
     }
     Ok(())
+}
+
+/// Safe native entry point for structured headers. Parameter values use the
+/// same RFC 2231 folding/escaping algorithm as the existing wire ABI. The base
+/// is a field value, never a header line; names must be ordinary MIME tokens.
+pub(crate) fn encode_header(base: &str, parameters: &[(&str, &str)]) -> Result<String, ()> {
+    if base.is_empty() || !base.is_ascii() || base.bytes().any(|b| b.is_ascii_control()) {
+        return Err(());
+    }
+    let mut out: Vec<u16> = base.encode_utf16().collect();
+    for &(name, value) in parameters {
+        if name.is_empty() || !name.is_ascii() || !name.encode_utf16().all(token) {
+            return Err(());
+        }
+        let name: Vec<u16> = name.encode_utf16().collect();
+        let value: Vec<u16> = value.encode_utf16().collect();
+        parameter(&mut out, &name, &value)?;
+    }
+    String::from_utf16(&out).map_err(|_| ())
 }
 
 fn field<'a>(rest: &mut &'a [u16]) -> Option<&'a [u16]> {

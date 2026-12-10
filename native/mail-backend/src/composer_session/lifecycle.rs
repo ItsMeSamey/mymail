@@ -105,6 +105,7 @@ impl Lifecycle {
         }
     }
     pub fn phase(&self) -> Phase { self.phase }
+    pub fn active_operation(&self) -> Option<Operation> { self.active }
     pub fn is_busy(&self) -> bool { !matches!(self.phase, Phase::Idle | Phase::Finished) }
     pub fn is_dirty(&self) -> bool { self.edit != self.saved_edit }
     pub fn mark_edited(&mut self) { self.edit = self.edit.checked_add(1).expect("composer edit sequence exhausted"); }

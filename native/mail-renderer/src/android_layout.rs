@@ -392,7 +392,7 @@ pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024AndroidLayo
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024AndroidLayout_layoutWidth(
     _env: JNIEnv,
-    _class: jni::objects::JClass,
+    _layout: JObject,
     viewport_width: i32,
     fixed_css: f32,
     screen_density: f32,

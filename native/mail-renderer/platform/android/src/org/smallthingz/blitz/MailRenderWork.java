@@ -34,18 +34,42 @@ final class MailRenderWork {
 
     // Submission and cancellation belong to the main thread. No admission path runs image work on it.
     void submit(Runnable task) {
-        cancel();
+        if (ViewTree.Library.SchedulerGate.ready()) submitNative(task);
+        else submitFallback(task);
+    }
+
+    private void submitFallback(Runnable task) {
+        cancelFallback();
         try {
             pending = workers.submit(task);
         } catch (RejectedExecutionException full) {
-            retry = new Runnable() {
-                @Override public void run() { retry = null; submit(task); }
-            };
+            retry = retryCallback(task);
             MAIN.postDelayed(retry, 100);
         }
     }
 
+    // Stock Handler requires a Java Runnable until the shared scheduler is available.
+    private Runnable retryCallback(Runnable task) {
+        return () -> {
+            if (ViewTree.Library.SchedulerGate.ready()) {
+                retryNative(task);
+            } else {
+                retry = null;
+                submitFallback(task);
+            }
+        };
+    }
+
     void cancel() {
+        if (ViewTree.Library.SchedulerGate.ready()) cancelNative();
+        else cancelFallback();
+    }
+
+    private native void retryNative(Runnable task);
+    private native void submitNative(Runnable task);
+    private native void cancelNative();
+
+    private void cancelFallback() {
         if (retry != null) {
             MAIN.removeCallbacks(retry);
             retry = null;

@@ -9,15 +9,15 @@ use jni::objects::{JObject, JValue};
 use jni::sys::{jboolean, jint, jobject};
 
 const STRING: &str = "Ljava/lang/String;";
-const REQUEST: &str = "Lorg/smallthingz/blitz/MessageBodyView$Request;";
-const PROJECTION: &str = "Lorg/smallthingz/blitz/MessageBodyView$SourceProjection;";
-const HANDOFF: &str = "Lorg/smallthingz/blitz/MessageBodyView$LayoutHandoff;";
-const WIRE: &str = "Lorg/smallthingz/blitz/EmailHtmlView$LayoutWire;";
-const LISTENER: &str = "Lorg/smallthingz/blitz/MessageBodyView$RenderListener;";
-const TRANSFER: &str = "Lorg/smallthingz/blitz/PlainLayoutTransfer;";
+pub(super) const REQUEST: &str = "Lorg/smallthingz/blitz/MessageBodyView$Request;";
+pub(super) const PROJECTION: &str = "Lorg/smallthingz/blitz/MessageBodyView$SourceProjection;";
+pub(super) const HANDOFF: &str = "Lorg/smallthingz/blitz/MessageBodyView$LayoutHandoff;";
+pub(super) const WIRE: &str = "Lorg/smallthingz/blitz/EmailHtmlView$LayoutWire;";
+pub(super) const LISTENER: &str = "Lorg/smallthingz/blitz/MessageBodyView$RenderListener;";
+pub(super) const TRANSFER: &str = "Lorg/smallthingz/blitz/PlainLayoutTransfer;";
 const RUNNABLE: &str = "Ljava/lang/Runnable;";
 
-fn entry<'local, T>(
+pub(super) fn entry<'local, T>(
     env: &mut JNIEnv<'local>,
     default: T,
     run: impl FnOnce(&mut JNIEnv<'local>) -> Result<T>,
@@ -33,11 +33,11 @@ fn entry<'local, T>(
     }
 }
 
-fn clear_slot(env: &mut JNIEnv<'_>, owner: &JObject<'_>, name: &str, signature: &str) -> Result<()> {
+pub(super) fn clear_slot(env: &mut JNIEnv<'_>, owner: &JObject<'_>, name: &str, signature: &str) -> Result<()> {
     env.set_field(owner, name, signature, JValue::Object(&JObject::null()))
 }
 
-fn take_wire<'local>(env: &mut JNIEnv<'local>, request: &JObject<'_>) -> Result<JObject<'local>> {
+pub(super) fn take_wire<'local>(env: &mut JNIEnv<'local>, request: &JObject<'_>) -> Result<JObject<'local>> {
     let handoff = env.get_field(request, "handoff", HANDOFF)?.l()?;
     clear_slot(env, request, "handoff", HANDOFF)?;
     if handoff.is_null() {
@@ -174,22 +174,26 @@ pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_committingLayo
 pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_finish(
     mut env: JNIEnv<'_>, _view: JObject<'_>, request: JObject<'_>, error: JObject<'_>,
 ) {
-    entry(&mut env, (), |env| {
-        if !error.is_null() {
-            take_wire(env, &request)?;
-        }
-        let listener = env.get_field(&request, "listener", LISTENER)?.l()?;
-        if !listener.is_null() {
-            // This callback can synchronously switch requests.
-            clear_slot(env, &request, "listener", LISTENER)?;
-            env.call_method(&listener, "onFinished", "(Ljava/lang/Throwable;)V", &[JValue::Object(&error)])?;
-        }
-        Ok(())
-    });
+    entry(&mut env, (), |env| finish_request(env, &request, &error));
 }
 
-const UNSUPPORTED: &str = "org/smallthingz/blitz/UnsupportedDocumentException";
-const SPANS: &str = "Lorg/smallthingz/blitz/ViewTree$Spans;";
+pub(super) fn finish_request(
+    env: &mut JNIEnv<'_>, request: &JObject<'_>, error: &JObject<'_>,
+) -> Result<()> {
+    if !error.is_null() {
+        take_wire(env, request)?;
+    }
+    let listener = env.get_field(request, "listener", LISTENER)?.l()?;
+    if !listener.is_null() {
+        // This callback can synchronously switch requests.
+        clear_slot(env, request, "listener", LISTENER)?;
+        env.call_method(&listener, "onFinished", "(Ljava/lang/Throwable;)V", &[JValue::Object(error)])?;
+    }
+    Ok(())
+}
+
+pub(super) const UNSUPPORTED: &str = "org/smallthingz/blitz/UnsupportedDocumentException";
+pub(super) const SPANS: &str = "Lorg/smallthingz/blitz/ViewTree$Spans;";
 
 fn has_projection(env: &mut JNIEnv<'_>, request: &JObject<'_>) -> Result<bool> {
     Ok(!env.get_field(request, "projection", PROJECTION)?.l()?.is_null())
@@ -251,15 +255,6 @@ pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_renderMode(
             return Ok(1);
         }
         Ok(2)
-    })
-}
-
-#[unsafe(no_mangle)]
-pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_shouldOfferPreview(
-    mut env: JNIEnv<'_>, _view: JObject<'_>, request: JObject<'_>, viewport: JObject<'_>,
-) -> jboolean {
-    entry(&mut env, 0, |env| {
-        Ok(u8::from(!viewport.is_null() && env.get_field(&request, "preview", "Z")?.z()?))
     })
 }
 

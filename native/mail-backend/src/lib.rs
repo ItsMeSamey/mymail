@@ -16,6 +16,10 @@ pub mod compose_quote;
 pub mod compose_recipients;
 #[cfg(any(feature = "compose-launch", test))]
 pub mod composer_session;
+#[cfg(feature = "compose-launch")]
+pub mod composer_message;
+#[cfg(feature = "html-conversion")]
+pub mod html_conversion;
 mod download_plan;
 #[cfg(any(feature = "compose-launch", test))]
 pub mod draft;
@@ -52,6 +56,8 @@ mod preview;
 pub use preview::inbox_text as inbox_preview;
 mod reader_css;
 pub mod reader_session;
+#[cfg(any(feature = "mime-structure", test))]
+pub mod reader_extract;
 pub mod settings_session;
 mod server_form;
 mod smtp;

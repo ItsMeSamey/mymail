@@ -2,7 +2,8 @@ use crate::imap::{plan, PlanError};
 use core::{ffi::c_void, mem::size_of, slice};
 
 /// Plan one complete batch. The callback consumes a temporary NUL-terminated
-/// ASCII plan before this function returns. Status values are in imap_plan.h.
+/// ASCII plan before this function returns. Status codes: 0 success, 1 empty
+/// input, 2 no groups, 3 budget exceeded, 4 allocation failure.
 ///
 /// # Safety
 /// ids must reference count initialized and exclusively owned i64 values.

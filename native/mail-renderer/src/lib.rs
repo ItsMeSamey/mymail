@@ -18,6 +18,16 @@ pub use span_grid::layout as layout_intrinsic_table;
 #[cfg(target_os = "android")]
 mod android;
 #[cfg(target_os = "android")]
+mod android_surface;
+#[cfg(target_os = "android")]
+mod android_render_work;
+#[cfg(target_os = "android")]
+mod android_text_events;
+#[cfg(target_os = "android")]
+mod android_document;
+#[cfg(target_os = "android")]
+mod android_message_lifecycle;
+#[cfg(target_os = "android")]
 mod android_image;
 #[cfg(target_os = "android")]
 mod android_layout;

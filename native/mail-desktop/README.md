@@ -95,3 +95,28 @@ target/install-linux-menu --binary /path/to/built/email --prefix "$HOME/.local"
 This writes `bin/email` and the launcher/icons under `share/` within that prefix. For a custom prefix, include its `share` directory in the graphical session’s `XDG_DATA_DIRS` for menu discovery. The launcher points to the installed executable without needing its directory on `PATH`; rerun the installer after moving the prefix. Installation does not open a profile or enable a service.
 
 The installer uses `update-desktop-database` (desktop-file-utils) to make Email discoverable to apps opening mailto links. It does not set your default mail app. If the destination already has a hicolor icon cache, it also needs `gtk-update-icon-cache` or `gtk4-update-icon-cache`. If an updater fails, fix the reported problem and rerun the same command; no uninstall is needed.
+
+## Isolated Linux fixtures
+
+Fixture executables are excluded from normal builds. Enable `desktop-fixtures` explicitly;
+this feature is also required for the `portal_linux` integration test. From this directory:
+
+```sh
+cargo build --locked --features desktop-fixtures --bin mail-desktop-fixture --bin email
+cargo test --locked --features desktop-fixtures --test portal_linux
+rustc --edition=2021 install-linux-menu.rs -o target/install-linux-menu
+xvfb-run -a dbus-run-session -- target/debug/mail-desktop-fixture menu target/install-linux-menu
+target/debug/mail-desktop-fixture service-settings target/debug/email
+```
+
+These Rust commands replace `tests/linux-menu*.sh`, `tests/linux-service-settings.sh`
+and their Python fixtures. Menu checks use synthetic launchers and private XDG trees;
+service checks create a private profile, display, bus and fake service manager. Never
+substitute a personal profile or a live service manager. The portal test supplies its
+own activation-disabled D-Bus configuration. Direct internal fixture subcommands are
+not standalone test entry points.
+
+System dependencies include Xvfb, D-Bus, GTK 3, GLib/GIO, GdkPixbuf, AT-SPI,
+`desktop-file-validate`, `update-desktop-database`, icon-cache tools and ImageMagick.
+Python GI is no longer required. These commands describe verification entry points,
+not evidence that the fixtures have been executed.

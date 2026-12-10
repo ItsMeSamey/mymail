@@ -22,8 +22,8 @@ struct Provider {
 
 impl Provider {
     fn start(mode: &str) -> Self {
-        let mut process = Command::new("/usr/bin/python3")
-            .arg(fixture("portal_service.py")).arg(mode)
+        let mut process = Command::new(env!("CARGO_BIN_EXE_mail-desktop-fixture"))
+            .arg("portal").arg(mode)
             .stdin(Stdio::piped()).stdout(Stdio::piped()).spawn()
             .expect("start private Settings portal");
         let out = process.stdout.take().unwrap();

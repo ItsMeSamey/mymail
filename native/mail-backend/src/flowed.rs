@@ -42,6 +42,14 @@ fn reconstruct(mut input: &[u16], del_sp: bool, mut emit: impl FnMut(&[u16])) {
     }
 }
 
+/// Safe Rust entry point sharing the exact UTF-16 reconstruction implementation.
+pub(crate) fn deflow(input: &str, del_sp: bool) -> alloc::string::String {
+    let input: Vec<u16> = input.encode_utf16().collect();
+    let mut output = Vec::new();
+    reconstruct(&input, del_sp, |part| output.extend_from_slice(part));
+    alloc::string::String::from_utf16_lossy(&output)
+}
+
 // Two linear passes bound scratch space even for heavily quoted continuations.
 // The callback consumes the borrowed result before the vector is dropped.
 #[no_mangle]

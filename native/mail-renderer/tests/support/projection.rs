@@ -317,6 +317,25 @@ fn auto_width_itinerary_emits_bounded_grid_and_v2_stays_compatible() {
 }
 
 #[test]
+fn span_projection_binds_the_first_unicode_cell() {
+    let wire = document(
+        "<table><tr><td rowspan=2>Tuesday 🧪</td><td>Morning</td></tr>\
+         <tr><td>Afternoon</td></tr></table>",
+        360.0,
+    );
+    let (parser, body) = parse(&wire, 0).unwrap();
+    let spans = parser.spans.as_ref().unwrap();
+    assert_eq!((parser.version, spans.rows, spans.columns), (3, 2, 2));
+    let body = body.unwrap();
+    let first_cell = first(first(first(first(&body))));
+    assert_eq!(first_cell.cell, Some(0));
+    assert!(matches!(
+        first_cell.children.first(),
+        Some(Child::Text(range)) if text(&wire, range) == "Tuesday 🧪"
+    ));
+}
+
+#[test]
 fn projects_table_cells_and_limits_links_and_image_sources() {
     let wire = document(r##"<table width="100%" bgcolor="#101010" style="background-color:#203040"><tr><td colspan="2" align="right">
         <img src="cid:attachment" alt="photo"><img src="file:///secret" alt="missing">

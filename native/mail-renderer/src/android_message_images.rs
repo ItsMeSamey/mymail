@@ -4,8 +4,8 @@ use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 
 use jni::JNIEnv;
 use jni::errors::{Error, Result};
-use jni::objects::{JByteArray, JCharArray, JObject, JObjectArray, JValue};
-use jni::sys::{jboolean, jint};
+use jni::objects::{JByteArray, JCharArray, JClass, JObject, JObjectArray, JValue};
+use jni::sys::{jboolean, jint, jlong, jobject};
 
 const REQUEST: &str = "Lorg/smallthingz/blitz/MessageBodyView$Request;";
 const DOCUMENT: &str = "Lorg/smallthingz/blitz/EmailHtmlView$Document;";
@@ -14,45 +14,257 @@ const BATCH: &str = "Lorg/smallthingz/blitz/MailImageBatch;";
 const MAX_IMAGE_BYTES: i32 = 8 * 1024 * 1024;
 const BUFFER_SIZE: i32 = 8192;
 
+const VIEW: &str = "org/smallthingz/blitz/EmailHtmlView";
+const PRINT: &str = "org/smallthingz/blitz/MessageBodyView$PrintContent";
+const PICTURES: &str = "[Lorg/smallthingz/blitz/MailImageBatch$Picture;";
+
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024Images_load(
-    mut env: JNIEnv,
-    images: JObject,
-    id: jint,
-    allow_remote: jboolean,
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024Images_loadAll(
+    mut env: JNIEnv, images: JObject, allow_remote: jboolean, print: jboolean,
 ) {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        load(&mut env, &images, id, allow_remote != 0)
+        load_all(&mut env, &images, allow_remote != 0, print != 0)
     }));
     finish(&mut env, result);
 }
 
 #[unsafe(no_mangle)]
-pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024Images_readDeferred(
-    mut env: JNIEnv,
-    images: JObject,
-    id: jint,
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024Images_loadDeferred(
+    mut env: JNIEnv, images: JObject,
+) -> jboolean {
+    let result = catch_unwind(AssertUnwindSafe(|| load_deferred(&mut env, &images)));
+    u8::from(finish(&mut env, result).unwrap_or(false))
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024Images_publishReady(
+    mut env: JNIEnv, images: JObject, first: JObject,
 ) {
     let result = catch_unwind(AssertUnwindSafe(|| {
-        let sources = sources(&mut env, &images)?;
-        let source = env.get_object_array_element(&sources, id)?;
-        let remote = provider(&mut env, &images, "remote")?;
-        read(&mut env, &images, id, &source, Some(&remote))
+        if loaded(&mut env, &images)? > 0 {
+            let pictures = JObjectArray::from(pictures(&mut env, &images)?);
+            let count = env.get_array_length(&pictures)?;
+            // The first frame must see a separate snapshot. Arrays.copyOf
+            // preserves the source array's Picture[] runtime type.
+            let snapshot = env.call_static_method(
+                "java/util/Arrays", "copyOf", "([Ljava/lang/Object;I)[Ljava/lang/Object;",
+                &[JValue::Object(pictures.as_ref()), JValue::Int(count)],
+            )?.l()?;
+            env.set_field(&first, "readyImages", PICTURES, JValue::Object(&snapshot))?;
+        }
+        Ok(())
     }));
     finish(&mut env, result);
 }
 
-fn finish(env: &mut JNIEnv, result: std::thread::Result<Result<()>>) {
-    if !matches!(result, Ok(Ok(()))) && matches!(env.exception_check(), Ok(false)) {
-        let _ = env.throw_new("java/lang/IllegalStateException", "Mail image acquisition failed");
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_commitPictures(
+    mut env: JNIEnv, view: JObject, token: jlong, doc: JObject, first: JObject, images: JObject,
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if !is_current(&mut env, &view, token)? {
+            return Ok(());
+        }
+        if loaded(&mut env, &images)? > 0 && !env.get_field(&first, "includedImages", "Z")?.z()? {
+            update_pictures(&mut env, &view, &doc, &images)?;
+        }
+        if env.get_field(&images, "deferredCount", "I")?.i()? == 0 {
+            return finish_pictures(&mut env, &view, &doc);
+        }
+        let task = env.call_method(
+            &view, "deferredPictureTask",
+            "(JLorg/smallthingz/blitz/EmailHtmlView$Document;Lorg/smallthingz/blitz/MessageBodyView$Images;)Ljava/lang/Runnable;",
+            &[JValue::Long(token), JValue::Object(&doc), JValue::Object(&images)],
+        )?.l()?;
+        env.set_field(&view, "deferredPictures", "Ljava/lang/Runnable;", JValue::Object(&task))?;
+        let callback = if env.get_field(&view, "picturesAllowed", "Z")?.z()? {
+            "startDeferredIfAllowed"
+        } else {
+            "onRemotePicturesBlocked"
+        };
+        env.call_method(&view, callback, "()V", &[])?;
+        Ok(())
+    }));
+    finish(&mut env, result);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_commitDeferred(
+    mut env: JNIEnv, view: JObject, token: jlong, doc: JObject, images: JObject, changed: jboolean,
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        if is_current(&mut env, &view, token)? {
+            if changed != 0 {
+                update_pictures(&mut env, &view, &doc, &images)?;
+            }
+            finish_pictures(&mut env, &view, &doc)?;
+        }
+        Ok(())
+    }));
+    finish(&mut env, result);
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_prepareForPrintNative(
+    mut env: JNIEnv, _: JClass, context: JObject, html: JObject, width: jint, height: jint,
+    inline: JObject, remote: JObject,
+) -> jobject {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let doc = env.call_static_method(
+            VIEW, "prepare",
+            "(Landroid/content/Context;Ljava/lang/String;IIZ)Lorg/smallthingz/blitz/EmailHtmlView$Document;",
+            &[JValue::Object(&context), JValue::Object(&html), JValue::Int(width),
+              JValue::Int(height), JValue::Bool(0)],
+        )?.l()?;
+        let source_array = document_sources(&mut env, &doc)?;
+        let decoded = if env.get_array_length(&source_array)? == 1 {
+            JObject::null()
+        } else {
+            let request = env.new_object(
+                "org/smallthingz/blitz/MessageBodyView$Request",
+                "(Ljava/lang/String;Lorg/smallthingz/blitz/MessageBodyView$ImageProvider;Lorg/smallthingz/blitz/MessageBodyView$ImageProvider;Lorg/smallthingz/blitz/MessageBodyView$RenderListener;Lorg/smallthingz/blitz/MessageBodyView$SourceProjection;)V",
+                &[JValue::Object(&html), JValue::Object(&inline), JValue::Object(&remote),
+                  JValue::Object(&JObject::null()), JValue::Object(&JObject::null())],
+            )?;
+            let resources = env.call_method(&context, "getResources", "()Landroid/content/res/Resources;", &[])?.l()?;
+            let metrics = env.call_method(&resources, "getDisplayMetrics", "()Landroid/util/DisplayMetrics;", &[])?.l()?;
+            let density = env.get_field(&metrics, "density", "F")?.f()?;
+            let images = env.new_object(
+                "org/smallthingz/blitz/MessageBodyView$Images",
+                "(Lorg/smallthingz/blitz/MessageBodyView$Request;Lorg/smallthingz/blitz/EmailHtmlView$Document;FZ)V",
+                &[JValue::Object(&request), JValue::Object(&doc), JValue::Float(density), JValue::Bool(1)],
+            )?;
+            load_all(&mut env, &images, !remote.is_null(), true)?;
+            pictures(&mut env, &images)?
+        };
+        env.new_object(
+            PRINT, "(Lorg/smallthingz/blitz/EmailHtmlView$Document;[Lorg/smallthingz/blitz/MailImageBatch$Picture;)V",
+            &[JValue::Object(&doc), JValue::Object(&decoded)],
+        ).map(JObject::into_raw)
+    }));
+    finish(&mut env, result).unwrap_or(std::ptr::null_mut())
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_org_smallthingz_blitz_MessageBodyView_00024PrintContent_applyTo(
+    mut env: JNIEnv, print: JObject, view: JObject,
+) {
+    let result = catch_unwind(AssertUnwindSafe(|| {
+        let doc = env.get_field(&print, "document", DOCUMENT)?.l()?;
+        let pictures = env.get_field(&print, "images", PICTURES)?.l()?;
+        env.call_method(
+            &view, "displayDocument",
+            "(Lorg/smallthingz/blitz/EmailHtmlView$Document;[Lorg/smallthingz/blitz/MailImageBatch$Picture;)V",
+            &[JValue::Object(&doc), JValue::Object(&pictures)],
+        )?;
+        finish_pictures(&mut env, &view, &doc)
+    }));
+    finish(&mut env, result);
+}
+
+fn finish<T>(env: &mut JNIEnv, result: std::thread::Result<Result<T>>) -> Option<T> {
+    match result {
+        Ok(Ok(value)) => Some(value),
+        _ => {
+            if matches!(env.exception_check(), Ok(false)) {
+                let _ = env.throw_new("java/lang/IllegalStateException", "Mail image acquisition failed");
+            }
+            None
+        }
     }
+}
+
+fn is_current(env: &mut JNIEnv, view: &JObject, token: jlong) -> Result<bool> {
+    env.call_method(view, "isCurrent", "(J)Z", &[JValue::Long(token)])?.z()
+}
+
+fn finish_pictures(env: &mut JNIEnv, view: &JObject, doc: &JObject) -> Result<()> {
+    env.call_method(
+        view, "finishPictures", "(Lorg/smallthingz/blitz/EmailHtmlView$Document;)V",
+        &[JValue::Object(doc)],
+    )?;
+    Ok(())
+}
+
+fn update_pictures(env: &mut JNIEnv, view: &JObject, doc: &JObject, images: &JObject) -> Result<()> {
+    let pictures = pictures(env, images)?;
+    env.call_method(
+        view, "updatePictures",
+        "(Lorg/smallthingz/blitz/EmailHtmlView$Document;[Lorg/smallthingz/blitz/MailImageBatch$Picture;)V",
+        &[JValue::Object(doc), JValue::Object(&pictures)],
+    )?;
+    Ok(())
+}
+
+fn pictures<'local>(env: &mut JNIEnv<'local>, images: &JObject) -> Result<JObject<'local>> {
+    let batch = env.get_field(images, "decoded", BATCH)?.l()?;
+    env.get_field(&batch, "pictures", PICTURES)?.l()
+}
+
+fn loaded(env: &mut JNIEnv, images: &JObject) -> Result<jint> {
+    env.get_field(images, "loadedCount", "I")?.i()
+}
+
+fn current_thread<'local>(env: &mut JNIEnv<'local>) -> Result<JObject<'local>> {
+    env.call_static_method("java/lang/Thread", "currentThread", "()Ljava/lang/Thread;", &[])?.l()
+}
+
+fn interrupted(env: &mut JNIEnv, thread: &JObject) -> Result<bool> {
+    env.call_method(thread, "isInterrupted", "()Z", &[])?.z()
+}
+
+fn load_all(env: &mut JNIEnv, images: &JObject, allow_remote: bool, print: bool) -> Result<()> {
+    let source_array = sources(env, images)?;
+    let thread = current_thread(env)?;
+    for id in 1..env.get_array_length(&source_array)? {
+        if print {
+            // Print's loop tests budget before reporting cancellation.
+            if env.get_field(images, "remaining", "I")?.i()? <= 0 {
+                break;
+            }
+            if interrupted(env, &thread)? {
+                env.throw_new("java/util/concurrent/CancellationException", "")?;
+                return Err(Error::JavaException);
+            }
+        } else if interrupted(env, &thread)? || env.get_field(images, "remaining", "I")?.i()? == 0 {
+            break;
+        }
+        env.with_local_frame(32, |env| load(env, images, &source_array, id, allow_remote))?;
+    }
+    Ok(())
+}
+
+fn load_deferred(env: &mut JNIEnv, images: &JObject) -> Result<bool> {
+    let previous = loaded(env, images)?;
+    let thread = current_thread(env)?;
+    let source_array = sources(env, images)?;
+    let total = env.get_field(images, "deferredCount", "I")?.i()?;
+    if total > 0 {
+        let ids = JCharArray::from(env.get_field(images, "deferred", "[C")?.l()?);
+        let remote = provider(env, images, "remote")?;
+        for index in 0..total {
+            if interrupted(env, &thread)? || env.get_field(images, "remaining", "I")?.i()? == 0 {
+                break;
+            }
+            let mut id = [0];
+            env.get_char_array_region(&ids, index, &mut id)?;
+            env.with_local_frame(32, |env| {
+                let id = i32::from(id[0]);
+                let source = env.get_object_array_element(&source_array, id)?;
+                read(env, images, id, &source, Some(&remote))
+            })?;
+        }
+    }
+    Ok(loaded(env, images)? != previous)
 }
 
 fn sources<'local>(env: &mut JNIEnv<'local>, images: &JObject) -> Result<JObjectArray<'local>> {
     let doc = env.get_field(images, "document", DOCUMENT)?.l()?;
-    Ok(JObjectArray::from(
-        env.get_field(doc, "images", "[Ljava/lang/String;")?.l()?,
-    ))
+    document_sources(env, &doc)
+}
+
+fn document_sources<'local>(env: &mut JNIEnv<'local>, doc: &JObject) -> Result<JObjectArray<'local>> {
+    Ok(JObjectArray::from(env.get_field(doc, "images", "[Ljava/lang/String;")?.l()?))
 }
 
 fn provider<'local>(
@@ -81,9 +293,10 @@ fn has_scheme(env: &mut JNIEnv, source: &JObject, scheme: &str) -> Result<bool> 
     .z()
 }
 
-fn load(env: &mut JNIEnv, images: &JObject, id: jint, allow_remote: bool) -> Result<()> {
-    let sources = sources(env, images)?;
-    let source = env.get_object_array_element(&sources, id)?;
+fn load(
+    env: &mut JNIEnv, images: &JObject, sources: &JObjectArray, id: jint, allow_remote: bool,
+) -> Result<()> {
+    let source = env.get_object_array_element(sources, id)?;
     if has_scheme(env, &source, "data:")? {
         read(env, images, id, &source, None)?;
     } else if has_scheme(env, &source, "cid:")? {
@@ -96,7 +309,7 @@ fn load(env: &mut JNIEnv, images: &JObject, id: jint, allow_remote: bool) -> Res
         } else if !remote.is_null() {
             let mut deferred = JCharArray::from(env.get_field(images, "deferred", "[C")?.l()?);
             if deferred.is_null() {
-                deferred = env.new_char_array(env.get_array_length(&sources)? - 1)?;
+                deferred = env.new_char_array(env.get_array_length(sources)? - 1)?;
                 env.set_field(images, "deferred", "[C", JValue::Object(deferred.as_ref()))?;
             }
             let index = env.get_field(images, "deferredCount", "I")?.i()?;

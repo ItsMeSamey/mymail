@@ -1,49 +1,32 @@
-# Scripts Directory
+# Repository tooling
 
-Various scripts for CI/CD, release automation, and development tasks.
+Maintained repository commands are implemented in the locked Rust `mail-tools` CLI:
 
-## Python Scripts
-
-### Setup
-
-Install direct dependencies (hashed, no transitive deps):
-
-```bash
-python3 -m pip install -r scripts/requirements.txt
+```sh
+cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- <command> [arguments]
 ```
 
-### Available Scripts
+Commands: `locales`, `imports`, `notices`, `apk-size`, `verify-compression`,
+`verify-visual-apk`, `oauth`, `reader-abi`, `rename`, `demo-mailbox`, `extract-eml`,
+`app-cycle`, `screenshot`, `debian-build`, `changelog`, `render-notes`, `contributors`,
+`manage-pr-comment`, `fluidscan`, `validate-actions`, `validate-labels`, `sentinel`,
+`merged-pr-report`, `check-featureflags`, `check-source-origin`, and
+`check-delivery-projection`, and `qa-prepare`.
 
-**CI Scripts** (`ci/`)
-- `render-notes.py` - Fetches and renders release notes from email-notes
+Arguments and operation boundaries follow each replaced tool. Commands which
+previously needed Git, GitHub CLI, Android tools, a compiler, network access or
+credentials still need those external facilities. Running a reporting or device
+command can have side effects; compilation does not authorize those operations.
 
-## Virtual Environment
+Regression source is tested with:
 
-It's recommended to use a virtual environment:
-
-```bash
-python3 -m venv venv
-source venv/bin/activate  # On macOS/Linux
-python3 -m pip install -r scripts/requirements.txt
+```sh
+cargo test --locked --manifest-path scripts/mail-tools/Cargo.toml
+cargo test --locked --manifest-path native/android-runtime/producer/Cargo.toml
 ```
 
-To deactivate: `deactivate`
-
-## Testing
-
-To verify everything works:
-
-```bash
-./scripts/test_python_scripts.sh
-```
-
-This creates a temporary environment, installs dependencies, runs tests, and cleans up automatically.
-
-## Dependencies
-
-The `requirements.txt` includes **4 direct dependencies** (all pinned to specific versions):
-
-- **PyYAML** - YAML parsing for release notes
-- **Jinja2** - Template rendering for changelog files
-- **requests** - HTTP client for release-note inputs
-- **jsonschema** - Validation of generated changelog data
+The native runtime's exact-pin locale regression is opt-in and requires an
+already available clean SDK checkout; see its README. The feature flag, source
+origin and delivery projection commands retain their isolated external-tool
+fixtures and are run only in an authorized verification lane. Python runtime
+packages and shell test orchestration are no longer required for this tooling.

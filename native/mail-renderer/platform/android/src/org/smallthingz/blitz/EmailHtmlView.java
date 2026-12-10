@@ -6,7 +6,6 @@ import android.graphics.Paint;
 import android.graphics.Rect;
 import android.graphics.Typeface;
 import android.graphics.drawable.BitmapDrawable;
-import android.text.Spanned;
 import android.text.TextPaint;
 import android.text.style.ClickableSpan;
 import android.text.style.ImageSpan;
@@ -15,18 +14,12 @@ import android.util.DisplayMetrics;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
-import android.view.ViewGroup.LayoutParams;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.TableLayout;
 import android.widget.TableRow;
 import android.widget.TextView;
 
-import java.io.IOException;
-import java.nio.charset.StandardCharsets;
-import java.util.zip.DataFormatException;
-import java.util.zip.Deflater;
-import java.util.zip.Inflater;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -68,23 +61,15 @@ public class EmailHtmlView extends FrameLayout {
         private final int interactiveTableParts;
 
         // Each resolved row and cell mounts a separate Android View on the main thread.
-        boolean exceedsInteractiveTableBudget() { return interactiveTableParts > 600; }
+        native boolean exceedsInteractiveTableBudget();
 
-        TablePlan windowedTablePlan() { return TablePlan.find(body, interactiveTableParts); }
+        native TablePlan windowedTablePlan();
 
-        void requireInteractiveTableBudget() {
-            if (exceedsInteractiveTableBudget()) {
-                throw UnsupportedDocumentException.tableBudgetExceeded();
-            }
-        }
+        native void requireInteractiveTableBudget();
 
         final String[] images;
 
         final String paragraphFlow;
-
-        private Document(ViewTree tree, int widthPx) {
-            this(tree, widthPx, "");
-        }
 
         Document(ViewTree tree, int widthPx, String paragraphFlow) {
             this.paragraphFlow = paragraphFlow;
@@ -163,13 +148,19 @@ public class EmailHtmlView extends FrameLayout {
     }
 
     static Document prepare(Context context, String html, int widthPx, int heightPx, boolean dark, boolean allowSpans) {
-        DisplayMetrics metrics = context.getResources().getDisplayMetrics();
-        ResolvedTree resolved = renderTree(html, widthPx, heightPx, metrics.density, dark);
-        if (!allowSpans && resolved.tree.length != 0 && resolved.tree[0] == 3) {
-            throw UnsupportedDocumentException.tableRowSpan();
+        try {
+            ViewTree.Library.ensureLoaded();
+            return prepareNative(context, html, widthPx, heightPx, dark, allowSpans);
+        } catch (UnsatisfiedLinkError | NoClassDefFoundError unavailable) {
+            UnsupportedDocumentException fallback =
+                    new UnsupportedDocumentException("Native document layout unavailable");
+            fallback.initCause(unavailable);
+            throw fallback;
         }
-        return decodeTree(resolved.tree, ReaderTextContrast.readerCanvas(html), widthPx, resolved.paragraphFlow);
     }
+
+    private static native Document prepareNative(Context context, String html, int widthPx, int heightPx,
+            boolean dark, boolean allowSpans);
 
     // Constructed by the direct renderer and by the compatibility path from the same parsed body.
     private static final class ResolvedTree {
@@ -182,38 +173,9 @@ public class EmailHtmlView extends FrameLayout {
         }
     }
 
-    private static ResolvedTree renderTree(String html, int widthPx, int heightPx, float density, boolean dark) {
-        Objects.requireNonNull(html, "html");
-        if (html.length() > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
-        byte[] utf8 = html.getBytes(StandardCharsets.UTF_8);
-        if (utf8.length > MailDom.MAX_INPUT) throw new UnsupportedDocumentException("HTML exceeds 1 MiB");
-        float width = widthPx / density, height = heightPx / density;
-        try {
-            ViewTree.Library.ensureLoaded();
-            try {
-                ResolvedTree resolved = nativeRenderHtml(utf8, width, height, density, dark);
-                if (resolved != null) return resolved;
-            } catch (UnsatisfiedLinkError olderRenderer) {
-                // An older producer only supports the inert DOM wire.
-            }
-            MailDom.Parsed parsed = MailDom.read(html);
-            return new ResolvedTree(nativeRender(parsed.wire, width, height, density, dark), parsed.paragraphFlow);
-        } catch (UnsupportedDocumentException unsupported) {
-            throw unsupported;
-        } catch (IllegalArgumentException | UnsatisfiedLinkError | NoClassDefFoundError rejected) {
-            UnsupportedDocumentException fallback = new UnsupportedDocumentException("Native document layout unavailable");
-            fallback.initCause(rejected);
-            throw fallback;
-        }
-    }
+    private static native ResolvedTree renderTree(String html, int widthPx, int heightPx, float density, boolean dark);
 
-    private static Document decodeTree(byte[] tree, int canvas, int widthPx, String flow) {
-        try {
-            return new Document(ViewTree.read(tree, canvas), widthPx, flow);
-        } catch (IOException exception) {
-            throw new IllegalStateException("Invalid renderer output", exception);
-        }
-    }
+    private static native Document decodeTree(byte[] tree, int canvas, int widthPx, String flow);
 
     /** Opaque output for one exact projected source and native viewport. Contains no Android objects. */
     public static final class LayoutWire {
@@ -277,31 +239,6 @@ public class EmailHtmlView extends FrameLayout {
         native boolean matches(int w, int h, float scale, boolean useDark);
 
         native Document decode();
-
-        private static int deflate(byte[] raw, byte[] record) {
-            Deflater compressor = new Deflater(Deflater.BEST_SPEED);
-            try {
-                compressor.setInput(raw);
-                compressor.finish();
-                int count = compressor.deflate(record, 4, record.length - 4);
-                return compressor.finished() ? count : -1;
-            } finally {
-                compressor.end();
-            }
-        }
-
-        private static boolean inflate(byte[] record, byte[] raw) {
-            Inflater decompressor = new Inflater();
-            try {
-                decompressor.setInput(record, 4, record.length - 4);
-                return decompressor.inflate(raw) == raw.length && decompressor.finished()
-                        && decompressor.getRemaining() == 0;
-            } catch (DataFormatException corrupt) {
-                return false;
-            } finally {
-                decompressor.end();
-            }
-        }
     }
 
     /** Text is available immediately. Supplied picture bytes are decoded off the main thread. */
@@ -309,48 +246,62 @@ public class EmailHtmlView extends FrameLayout {
         Objects.requireNonNull(doc, "document");
         work.cancel();
         displayDocument(doc, null);
-        if (activeLayout == null) return;
-        if (images == null || images.isEmpty()) {
-            finishPictures(doc);
-            return;
-        }
-        AndroidLayout target = activeLayout;
-        byte[][] sources = new byte[doc.images.length][];
-        for (int i = 1; i < sources.length; i++) sources[i] = images.get(doc.images[i]);
+        StandalonePictures request = nativeCapturePictureSources(doc, images);
+        if (request == null) return;
         float density = getResources().getDisplayMetrics().density;
         boolean fit = autoFitWidth;
         work.submit(new Runnable() {
             @Override public void run() {
-                MailImageBatch batch = new MailImageBatch(doc, density, fit);
-                for (int i = 1; i < sources.length && !Thread.currentThread().isInterrupted(); i++) {
-                    batch.decode(i, sources[i]);
-                }
+                MailImageBatch.Picture[] pictures = nativeDecodePictureSources(doc, request.sources, density, fit);
                 MailRenderWork.onMain(new Runnable() {
                     @Override public void run() {
-                        if (target != activeLayout) return;
-                        target.showPictures(batch.pictures);
-                        finishPictures(doc);
+                        nativeFinishStandalonePictures(request.target, doc, pictures);
                     }
                 });
             }
         });
     }
 
+    private static final class StandalonePictures {
+        final AndroidLayout target;
+        final byte[][] sources;
+
+        private StandalonePictures(AndroidLayout target, byte[][] sources) {
+            this.target = target;
+            this.sources = sources;
+        }
+    }
+
+    private native StandalonePictures nativeCapturePictureSources(Document doc, Map<String, byte[]> images);
+
+    private static native MailImageBatch.Picture[] nativeDecodePictureSources(Document doc, byte[][] sources,
+            float density, boolean fit);
+
+    private native void nativeFinishStandalonePictures(AndroidLayout target, Document doc,
+            MailImageBatch.Picture[] pictures);
+
     final void clearDocument() {
         work.cancel();
-        activeLayout = null;
-        contentTarget = null;
-        removeAllViews();
+        if (activeLayout == null && contentTarget == null) {
+            removeAllViews();
+            return;
+        }
+        try {
+            nativeClearDocument();
+        } catch (LinkageError unavailable) {
+            // The renderer may never have loaded; still release Android children and references.
+            activeLayout = null;
+            contentTarget = null;
+            removeAllViews();
+        }
     }
 
-    final void updatePictures(Document doc, MailImageBatch.Picture[] pictures) {
-        if (activeLayout != null && activeLayout.documentId == doc.identity) activeLayout.showPictures(pictures);
-    }
+    private native void nativeClearDocument();
+
+    final native void updatePictures(Document doc, MailImageBatch.Picture[] pictures);
 
     // Remaining slots show authored alternatives once all eligible image sources are exhausted.
-    final void finishPictures(Document doc) {
-        if (activeLayout != null && activeLayout.documentId == doc.identity) activeLayout = null;
-    }
+    final native void finishPictures(Document doc);
 
     final TableWitnessClasses snapshotTableMetrics(Document doc) {
         AndroidLayout layout = new AndroidLayout(doc);
@@ -361,34 +312,8 @@ public class EmailHtmlView extends FrameLayout {
         displayDocument(doc, images, null, null);
     }
 
-    final void displayDocument(Document doc, MailImageBatch.Picture[] images,
-            TablePlan plan, TableViewport.Listener listener) {
-        if (doc.spans != null && listener == null) throw UnsupportedDocumentException.tableRowSpan();
-        contentTarget = null;
-        activeLayout = null;
-        if (doc.body == null) {
-            removeAllViews();
-            return;
-        }
-        AndroidLayout layout = new AndroidLayout(doc);
-        activeLayout = layout;
-        layout.windowedTable = plan;
-        layout.windowListener = listener;
-        FrameLayout.LayoutParams params = layout.rootParams(doc.body.style);
-        View content = layout.block(doc.body, null, doc.paragraphFlow);
-        if (images != null) layout.showPictures(images);
-        if (layout.pendingSlots.isEmpty()) activeLayout = null;
-        removeAllViews();
-        if (!autoFitWidth && layout.widthPx > doc.widthPx) {
-            android.widget.HorizontalScrollView scroll = new android.widget.HorizontalScrollView(getContext());
-            params.width = Math.max(1, layout.widthPx - params.leftMargin - params.rightMargin);
-            content.setMinimumWidth(params.width);
-            scroll.addView(content, params);
-            addView(scroll, new FrameLayout.LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT));
-        } else {
-            addView(content, params);
-        }
-    }
+    final native void displayDocument(Document doc, MailImageBatch.Picture[] images,
+            TablePlan plan, TableViewport.Listener listener);
 
     /** Synchronous convenience for short messages. */
     public void setHtml(String html, Map<String, byte[]> images) {
@@ -442,47 +367,17 @@ public class EmailHtmlView extends FrameLayout {
 
         MessageTextView() {
             super(EmailHtmlView.this.getContext());
-            setOnLongClickListener(new OnLongClickListener() {
-                @Override public boolean onLongClick(View view) {
-                    return openContextTarget();
-                }
-            });
+            setOnLongClickListener(view -> openContextTarget(EmailHtmlView.this));
         }
 
         @Override public boolean onTouchEvent(MotionEvent event) {
-            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-                pressX = event.getX();
-                pressY = event.getY();
-                // A selectable link with its own click listener owns its whole box.
-                // View otherwise consumes the first UP solely to acquire touch focus.
-                if (hasOnClickListeners() && isFocusableInTouchMode() && !isFocused()) {
-                    requestFocus();
-                }
-            }
+            beforeTouch(event);
             return super.onTouchEvent(event);
         }
 
-        private boolean openContextTarget() {
-            if (getLayout() == null || !(getText() instanceof Spanned)) {
-                return false;
-            }
-            Spanned text = (Spanned) getText();
-            int offset = getOffsetForPosition(pressX, pressY);
-            if (offset < 0) {
-                return false;
-            }
-            MessageLinkSpan[] links = text.getSpans(offset, offset, MessageLinkSpan.class);
-            MessageImageSpan[] images = text.getSpans(offset, offset, MessageImageSpan.class);
-            MessageLinkSpan link = links.length == 0 ? null : links[0];
-            String image = images.length == 0 ? null : images[0].source;
-            if (link == null && image == null) {
-                return false;
-            }
-            String label = link == null ? null : text.subSequence(text.getSpanStart(link), text.getSpanEnd(link)).toString();
-            contentTarget = new ContentTarget(link == null ? null : link.url, label, image);
-            return contentTargetListener == null
-                    ? EmailHtmlView.this.showContextMenu() : contentTargetListener.onTarget(contentTarget);
-        }
+        private native void beforeTouch(MotionEvent event);
+
+        private native boolean openContextTarget(EmailHtmlView owner);
     }
 
     private final class MessageLinkSpan extends ClickableSpan {
@@ -493,11 +388,12 @@ public class EmailHtmlView extends FrameLayout {
         }
 
         @Override public void onClick(View widget) {
-            if (linkListener != null) {
-                linkListener.onLinkClicked(url);
-            }
+            routeClick(EmailHtmlView.this);
         }
 
+        private native void routeClick(EmailHtmlView owner);
+
+        // Authored spans supply the color and decoration; suppress the stock link paint.
         @Override public void updateDrawState(TextPaint paint) {}
     }
 
@@ -633,7 +529,7 @@ public class EmailHtmlView extends FrameLayout {
             this.density = Float.intBitsToFloat((int) metrics);
         }
 
-        private static native long layoutWidth(int widthPx, float fixedWidthCss, float screenDensity, boolean fitWidth);
+        private native long layoutWidth(int widthPx, float fixedWidthCss, float screenDensity, boolean fitWidth);
 
         native View block(Element node, String href, String paragraphFlow);
 

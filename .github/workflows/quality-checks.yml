@@ -90,14 +90,14 @@ jobs:
         run: |
           if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
             if ! base=$(git rev-parse --verify HEAD^ 2>/dev/null); then
-              python3 scripts/check-source-imports.py
+              cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- imports
               exit
             fi
           else
             git cat-file -e "$BEFORE_SHA^{commit}" || git fetch --no-tags origin "$BEFORE_SHA"
             base=$(git merge-base HEAD "$BEFORE_SHA") || base=$BEFORE_SHA
           fi
-          python3 scripts/check-source-imports.py --since "$base"
+          cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- imports --since "$base"
 
       - name: Check packaged locales
-        run: python3 scripts/mail-locales.py
+        run: cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- locales

@@ -454,7 +454,9 @@ impl ReaderSession {
         match (&job.phase, result) {
             (Phase::Probe, Result::ContentPresent(true)) => self.consume(job, out),
             (Phase::Probe, Result::ContentPresent(false)) => {
-                if let Some(part) = job.target.part {
+                if job.action == Action::Preview {
+                    fail(out, job.action, Some(job.target.identity), Failure::PreviewFailed);
+                } else if let Some(part) = job.target.part {
                     let total_bytes = job.target.size;
                     if let Some(ticket) = self.advance(job, Phase::Download, Command::Download { part, total_bytes }, out) {
                         out.insert(out.len() - 1, Effect::OpenProgress { ticket, total_bytes });

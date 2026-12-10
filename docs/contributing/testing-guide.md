@@ -13,7 +13,7 @@ The [original capture protocol](https://github.com/ItsMeSamey/email/blob/0cf0cad
 
 ## Demo mailbox
 
-Put synthetic messages in `app/src/demoMail/resources/mailbox/<folderServerId>/<messageId>.eml`. After adding, removing or moving messages, run `python3 scripts/update-demo-mailbox.py` from the repository root to regenerate the mailbox’s `contents.json`.
+Put synthetic messages in `app/src/demoMail/resources/mailbox/<folderServerId>/<messageId>.eml`. After adding, removing or moving messages, run `cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- demo-mailbox` from the repository root to regenerate the mailbox’s `contents.json`.
 
 ## Debug logs
 

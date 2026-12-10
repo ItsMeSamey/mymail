@@ -1,10 +1,10 @@
 //! Bounded, versioned encoding for optional retained layout records.
 
-use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::panic::{AssertUnwindSafe, catch_unwind, resume_unwind};
 use std::ptr::null_mut;
 
 use jni::JNIEnv;
-use jni::errors::Result;
+use jni::errors::{Error, Result};
 use jni::objects::{JByteArray, JCharArray, JClass, JObject, JValue};
 use jni::sys::{jboolean, jbyteArray, jfloat, jint, jlong, jobject};
 
@@ -167,6 +167,75 @@ fn utf16(env: &mut JNIEnv<'_>, flow: &JObject<'_>) -> Result<Vec<u16>> {
     Ok(units)
 }
 
+// Like Java's finally, call end even if the codec operation threw. A pending
+// Java exception must be temporarily cleared before calling back into Java.
+fn with_zip<T>(
+    env: &mut JNIEnv<'_>,
+    codec: &JObject<'_>,
+    action: impl FnOnce(&mut JNIEnv<'_>) -> Result<T>,
+) -> Result<T> {
+    let result = catch_unwind(AssertUnwindSafe(|| action(env)));
+    let pending = env.exception_occurred()?;
+    if !pending.is_null() {
+        env.exception_clear()?;
+    }
+    let ended = env.call_method(codec, "end", "()V", &[]);
+    // An exception from finally replaces an earlier exception.
+    if env.exception_check()? {
+        return Err(Error::JavaException);
+    }
+    if !pending.is_null() {
+        env.throw(pending)?;
+        return Err(Error::JavaException);
+    }
+    ended?;
+    match result {
+        Ok(result) => result,
+        Err(panic) => resume_unwind(panic),
+    }
+}
+
+fn deflate(env: &mut JNIEnv<'_>, raw: &JByteArray<'_>, record: &JByteArray<'_>) -> Result<jint> {
+    let compressor = env.new_object("java/util/zip/Deflater", "(I)V", &[JValue::Int(1)])?; // BEST_SPEED
+    with_zip(env, &compressor, |env| {
+        env.call_method(&compressor, "setInput", "([B)V", &[JValue::Object(raw)])?;
+        env.call_method(&compressor, "finish", "()V", &[])?;
+        let capacity = env.get_array_length(record)? - 4;
+        let count = env.call_method(&compressor, "deflate", "([BII)I", &[
+            JValue::Object(record), JValue::Int(4), JValue::Int(capacity),
+        ])?.i()?;
+        Ok(if env.call_method(&compressor, "finished", "()Z", &[])?.z()? { count } else { -1 })
+    })
+}
+
+fn inflate(env: &mut JNIEnv<'_>, record: &JByteArray<'_>, raw: &JByteArray<'_>) -> Result<bool> {
+    let decompressor = env.new_object("java/util/zip/Inflater", "()V", &[])?;
+    with_zip(env, &decompressor, |env| {
+        let result = (|| {
+            let count = env.get_array_length(record)? - 4;
+            env.call_method(&decompressor, "setInput", "([BII)V", &[
+                JValue::Object(record), JValue::Int(4), JValue::Int(count),
+            ])?;
+            let written = env.call_method(&decompressor, "inflate", "([B)I", &[
+                JValue::Object(raw),
+            ])?.i()?;
+            Ok(written == env.get_array_length(raw)?
+                && env.call_method(&decompressor, "finished", "()Z", &[])?.z()?
+                && env.call_method(&decompressor, "getRemaining", "()I", &[])?.i()? == 0)
+        })();
+        if !matches!(result, Err(Error::JavaException)) {
+            return result;
+        }
+        let thrown = env.exception_occurred()?;
+        env.exception_clear()?;
+        if env.is_instance_of(&thrown, "java/util/zip/DataFormatException")? {
+            return Ok(false);
+        }
+        env.throw(thrown)?;
+        Err(Error::JavaException)
+    })
+}
+
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024LayoutWire_exportRecord(
     mut env: JNIEnv<'_>, wire: JObject<'_>, binding: JByteArray<'_>, font_scale: jfloat,
@@ -206,9 +275,7 @@ pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024LayoutWire_
         let capacity = RECORD_LIMIT.min(len + 128);
         let raw = env.byte_array_from_slice(&raw)?;
         let packed = env.new_byte_array(capacity as i32)?;
-        let n = env.call_static_method(
-            WIRE, "deflate", "([B[B)I", &[JValue::Object(&raw), JValue::Object(&packed)],
-        )?.i()?;
+        let n = deflate(env, &raw, &packed)?;
         if n < 0 || n as usize > capacity - 4 {
             return Ok(null_mut());
         }
@@ -273,7 +340,7 @@ fn valid_tree(env: &mut JNIEnv<'_>, tree: &JByteArray<'_>, canvas: jint) -> Resu
 
 #[unsafe(no_mangle)]
 pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024LayoutWire_importRecordNative(
-    mut env: JNIEnv<'_>, class: JClass<'_>, record: JByteArray<'_>, binding: JByteArray<'_>,
+    mut env: JNIEnv<'_>, _: JClass<'_>, record: JByteArray<'_>, binding: JByteArray<'_>,
     width: jint, height: jint, density: jfloat, font_scale: jfloat, dark: jboolean,
 ) -> jobject {
     entry(&mut env, null_mut(), |env| {
@@ -292,9 +359,7 @@ pub extern "system" fn Java_org_smallthingz_blitz_EmailHtmlView_00024LayoutWire_
             return Ok(null_mut());
         }
         let raw = env.new_byte_array(len as i32)?;
-        if !env.call_static_method(
-            &class, "inflate", "([B[B)Z", &[JValue::Object(&record), JValue::Object(&raw)],
-        )?.z()? {
+        if !inflate(env, &record, &raw)? {
             return Ok(null_mut());
         }
         let raw = env.convert_byte_array(&raw)?;

@@ -24,6 +24,10 @@ storage-accounting = []
 imap-folder-name = []
 mailbox = []
 account-setup = []
+download-plan = []
+server-form = []
+imap-plan = []
+smtp-status = []
 
 [dependencies]
 jni-sys = "=0.3.1"

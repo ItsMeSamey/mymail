@@ -148,7 +148,7 @@ publication do not establish completion or release readiness.
   reviewed commits, preserve other consumers, and update Email's exact source pin.
 - Keep changes focused and reviewable. Delete obsolete modules only after removing
   callers, dependency edges and build includes.
-- Do not run `scripts/rename-fork.py --apply` while other authors or builds are active.
+- Do not run `cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- rename --apply` while other authors or builds are active.
   The parent coordinates the final rename after reviewing its dry-run mapping,
   collisions and compatibility exceptions.
 - Preserve unrelated user changes. Do not reset work or remove device/account data.

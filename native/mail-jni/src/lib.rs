@@ -34,3 +34,12 @@ mod folder_name;
 mod mailbox;
 #[cfg(feature = "account-setup")]
 mod account_setup;
+
+#[cfg(feature = "download-plan")]
+mod download_plan;
+#[cfg(feature = "server-form")]
+mod server_form;
+#[cfg(feature = "imap-plan")]
+mod imap;
+#[cfg(feature = "smtp-status")]
+mod smtp;

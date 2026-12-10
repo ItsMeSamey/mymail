@@ -2,7 +2,7 @@
 
 Generate a monthly report of pull requests merged into the `main`, `beta`, and `release` branches of `email/email-android`.
 
-The script `scripts/merged-pr-report.sh` produces:
+The Rust `merged-pr-report` command produces:
 
 - A Markdown report for review
 - A CSV report for spreadsheet import or further processing
@@ -70,15 +70,15 @@ To improve performance, version lookups are cached per merge commit SHA.
 ## Usage
 
 ```bash
-./scripts/merged-pr-report.sh YEAR MONTH [TARGET_DIR] [--skip-excluded]
+cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- merged-pr-report YEAR MONTH [TARGET_DIR] [--skip-excluded]
 ```
 
 Example:
 
 ```bash
-./scripts/merged-pr-report.sh 2026 02
-./scripts/merged-pr-report.sh 2026 02 ./reports
-./scripts/merged-pr-report.sh 2026 02 . --skip-excluded
+cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- merged-pr-report 2026 02
+cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- merged-pr-report 2026 02 ./reports
+cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- merged-pr-report 2026 02 . --skip-excluded
 ```
 
 Arguments:
@@ -92,8 +92,7 @@ Arguments:
 
 - `git`
 - `gh` (GitHub CLI)
-- `jq`
-- macOS / BSD `date` (uses `date -j`)
+- Rust and Cargo
 
 Authenticate GitHub CLI:
 

@@ -26,21 +26,29 @@ pub enum Effect {
 }
 #[derive(Clone, Debug)]
 pub enum Event {
-    Select(MessageKey), Loaded(Request, Envelope), Failed(Request, String),
+    Select(MessageKey), Loaded(Request, Envelope),
+    #[cfg(any(feature = "mime-structure", test))]
+    Extracted(Request, Envelope, crate::reader_extract::Extraction), Failed(Request, String),
     Action(Action), Updated(Request, Envelope), OperationFailed(Request, String), Neighbors(Vec<MessageKey>), Navigate(isize), Retry, Close,
 }
 #[derive(Clone, Debug)]
 pub struct ReaderSession {
-    pub operation_error: Option<String>, pub request: Option<Request>, pub envelope: Option<Envelope>, pub phase: Phase,
+    #[cfg(any(feature = "mime-structure", test))]
+    pub extraction: Option<crate::reader_extract::Extraction>, pub operation_error: Option<String>, pub request: Option<Request>, pub envelope: Option<Envelope>, pub phase: Phase,
     neighbors: Vec<MessageKey>, generation: u64,
 }
 impl Default for ReaderSession {
-    fn default() -> Self { Self { operation_error: None, request: None, envelope: None, phase: Phase::Empty, neighbors: vec![], generation: 0 } }
+    fn default() -> Self { Self { #[cfg(any(feature = "mime-structure", test))] extraction: None, operation_error: None, request: None, envelope: None, phase: Phase::Empty, neighbors: vec![], generation: 0 } }
 }
 impl ReaderSession {
     pub fn reduce(&mut self, event: Event) -> Vec<Effect> {
         match event {
             Event::Select(key) => self.select(key),
+            #[cfg(any(feature = "mime-structure", test))]
+            Event::Extracted(request, envelope, extraction) if self.request.as_ref() == Some(&request) && self.phase == Phase::Loading => {
+                let effects = self.reduce(Event::Loaded(request, envelope));
+                self.extraction = Some(extraction); effects
+            }
             Event::Updated(request, envelope) if self.request.as_ref() == Some(&request) && self.phase == Phase::Ready => {
                 if self.envelope.as_ref().is_some_and(|old| envelope.revision >= old.revision) {
                     self.envelope = Some(envelope); self.operation_error = None;
@@ -81,7 +89,8 @@ impl ReaderSession {
             }
             Event::Close => {
                 let mut effects: Vec<_> = self.request.take().map(Effect::Cancel).into_iter().collect();
-                self.envelope = None; self.operation_error = None; self.phase = Phase::Closed; effects.push(Effect::Close); effects
+                #[cfg(any(feature = "mime-structure", test))]
+        { self.extraction = None; } self.envelope = None; self.operation_error = None; self.phase = Phase::Closed; effects.push(Effect::Close); effects
             }
             _ => vec![],
         }
@@ -94,7 +103,8 @@ impl ReaderSession {
         self.operation_error = None;
         let mut effects: Vec<_> = self.request.take().map(Effect::Cancel).into_iter().collect();
         let request = Request { generation, key };
-        self.request = Some(request.clone()); self.envelope = None; self.phase = Phase::Loading;
+        self.request = Some(request.clone()); #[cfg(any(feature = "mime-structure", test))]
+        { self.extraction = None; } self.envelope = None; self.phase = Phase::Loading;
         effects.push(Effect::Load(request)); effects
     }
 }

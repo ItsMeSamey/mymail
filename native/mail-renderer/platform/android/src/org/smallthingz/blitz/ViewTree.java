@@ -11,8 +11,29 @@ final class ViewTree {
     static final int PRESERVE = 1, BREAKS = 2, SPACES = 3;
 
     static final class Library {
-        static { System.loadLibrary("blitz_android_host"); }
+        static {
+            System.loadLibrary("blitz_android_host");
+            SchedulerGate.markLoaded();
+        }
         static void ensureLoaded() {}
+
+        // Reading this separately initialized class does not load the library
+        // or initialize the renderer/carriers during cold UI task admission.
+        static final class SchedulerGate {
+            private static volatile boolean ready;
+
+            static boolean ready() { return ready; }
+
+            private static void markLoaded() {
+                try {
+                    ready = schedulerAbiVersion() == 1;
+                } catch (UnsatisfiedLinkError olderRenderer) {
+                    ready = false;
+                }
+            }
+
+            private static native int schedulerAbiVersion();
+        }
     }
 
     static { Library.ensureLoaded(); }

@@ -7,6 +7,11 @@
 use alloc::string::String;
 
 pub mod headers;
+pub mod address;
+pub mod date;
+pub mod header_words;
+#[cfg(feature = "charset")]
+pub mod charset;
 pub mod text_parts;
 pub mod transfer;
 pub mod attachment_info;
@@ -91,4 +96,72 @@ impl Entity<'_> {
             default_mime_type: Some(&self.media_type),
         }, decode, extension)
     }
+}
+
+/// A first-header projection retains the exact field when syntax or text cannot
+/// be interpreted. Callers must not promote display output into address authority.
+pub enum IncomingHeader<'a, T> {
+    Missing,
+    Invalid(&'a HeaderField),
+    Parsed { field: &'a HeaderField, value: T },
+}
+
+impl Headers {
+    /// Incoming message semantics, distinct from strict compose admission.
+    pub fn incoming_addresses(&self, name: &str) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
+        #[cfg(feature = "charset")]
+        { self.incoming_addresses_with(name, |value| header_words::decode_for_message(value, self)) }
+        #[cfg(not(feature = "charset"))]
+        { self.incoming_addresses_with(name, header_words::decode) }
+    }
+
+    pub fn incoming_addresses_with(
+        &self,
+        name: &str,
+        decode_phrase: impl FnMut(&str) -> String,
+    ) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
+        let Some(field) = self.first(name) else { return IncomingHeader::Missing; };
+        let Some(value) = field.text() else { return IncomingHeader::Invalid(field); };
+        match address::parse_list(value, decode_phrase) {
+            Ok(value) => IncomingHeader::Parsed { field, value },
+            Err(_) => IncomingHeader::Invalid(field),
+        }
+    }
+
+    /// Only a missing/empty From permits Sender fallback. Invalid From never
+    /// promotes another mailbox to author. Repeated headers use the first field.
+    pub fn incoming_from(&self) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
+        #[cfg(feature = "charset")]
+        { self.incoming_from_with(|value| header_words::decode_for_message(value, self)) }
+        #[cfg(not(feature = "charset"))]
+        { self.incoming_from_with(header_words::decode) }
+    }
+
+    pub fn incoming_from_with(
+        &self,
+        decode_phrase: impl FnMut(&str) -> String,
+    ) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
+        let name = if self.first("From").is_none_or(|field| field.unfolded_value().is_empty()) {
+            "Sender"
+        } else { "From" };
+        self.incoming_addresses_with(name, decode_phrase)
+    }
+
+    /// Conservative portable decoding; malformed words retain their raw spelling.
+    pub fn incoming_subject(&self) -> IncomingHeader<'_, String> {
+        #[cfg(feature = "charset")]
+        { self.incoming_subject_with(|value| header_words::decode_for_message(value, self)) }
+        #[cfg(not(feature = "charset"))]
+        { self.incoming_subject_with(header_words::decode) }
+    }
+
+    pub fn incoming_subject_with(&self, decode: impl FnOnce(&str) -> String) -> IncomingHeader<'_, String> {
+        let Some(field) = self.first("Subject") else { return IncomingHeader::Missing; };
+        match field.text() {
+            Some(value) => IncomingHeader::Parsed { field, value: decode(value) },
+            None => IncomingHeader::Invalid(field),
+        }
+    }
+
+    pub fn sent_date(&self) -> date::MessageDate<'_> { date::message_date(self) }
 }

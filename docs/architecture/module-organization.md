@@ -32,4 +32,4 @@ Mail pins the native engine and component SDK. Gradle generates Android bindings
 
 Mail’s Gradle tasks generate feature flags from the authored catalog and compile the PII checks used by the Kotlin compiler.
 
-To change packaged Android locales, update `supported_languages` in [the resource array](../../app/src/main/res/values/arrays_general_settings_values.xml), keeping the system-default first entry empty. Run `python3 scripts/mail-locales.py --print-filters`, copy its `localeFilters` declaration into `app/build.gradle.kts`, then run `python3 scripts/mail-locales.py` to verify the filters.
+To change packaged Android locales, update `supported_languages` in [the resource array](../../app/src/main/res/values/arrays_general_settings_values.xml), keeping the system-default first entry empty. Run `cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- locales --print-filters`, copy its `localeFilters` declaration into `app/build.gradle.kts`, then run `cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- locales` to verify the filters.

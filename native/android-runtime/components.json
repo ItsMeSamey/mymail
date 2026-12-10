@@ -118,37 +118,26 @@
     ]
   },
   "folder-download-plan": {
-    "crates": ["mail-backend"],
-    "sources": [["mail", "native/mail-backend/android/download_plan_jni.c"]],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["download-plan"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_legacy_backend_api_FolderDownloadPlan_actions",
       "Java_app_smallthings_email_legacy_backend_api_FolderDownloadPlan_imapOrder"
     ]
   },
   "imap": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/imap_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["imap-plan"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_MailBackend_imapPlanV1"
     ]
   },
   "smtp": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/smtp_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["smtp-status"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_backend_SmtpStatusBackend_parse"
     ]
@@ -607,15 +596,9 @@
     ]
   },
   "server-validation": {
-    "crates": [
-      "mail-backend"
-    ],
-    "sources": [
-      [
-        "mail",
-        "native/mail-backend/android/server_form_jni.c"
-      ]
-    ],
+    "crates": ["mail-backend", "mail-jni"],
+    "features": {"mail-jni": ["server-form"]},
+    "sources": [],
     "exports": [
       "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_submitV1",
       "Java_app_smallthings_email_compat_feature_account_server_settings_domain_ServerFormNative_defaultPortsV1"

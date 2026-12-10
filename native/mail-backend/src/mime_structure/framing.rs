@@ -112,6 +112,23 @@ fn parameters<'a>(raw: &'a str, media: bool,
     hws(rest).is_empty().then_some(kind)
 }
 
+/// Reader format policy differs from Forward admission: unrelated parameters
+/// and unrecognized delsp values do not suppress a unique format=flowed.
+pub(crate) fn reader_plain_flowed(raw: &str) -> Option<bool> {
+    let (mut format, mut delsp) = (None, None);
+    let (mut duplicate_format, mut duplicate_delsp) = (false, false);
+    let kind = parameters(raw, true, |name, value| {
+        if name.eq_ignore_ascii_case("format") {
+            duplicate_format |= format.replace(value.eq_ignore_ascii_case("flowed")).is_some();
+        } else if name.eq_ignore_ascii_case("delsp") {
+            duplicate_delsp |= delsp.replace(value.eq_ignore_ascii_case("yes")).is_some();
+        }
+        Some(())
+    })?;
+    (kind.eq_ignore_ascii_case("text/plain") && !duplicate_format && format == Some(true))
+        .then_some(!duplicate_delsp && delsp == Some(true))
+}
+
 /// Strict original needed by an inline Forward. None for unknown parameters;
 /// the inner None denotes fixed text, Some(delsp) denotes format=flowed.
 pub fn forward_plain_format(raw: &str) -> Option<(Cow<'_, str>, Option<bool>)> {

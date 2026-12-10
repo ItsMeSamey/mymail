@@ -65,14 +65,12 @@ fn words(text: &[u16], bytes: &[u8], prefix: &str, base64: bool, column: &mut us
     *column += word_len;
 }
 
-#[no_mangle]
-pub unsafe extern "C" fn mail_mime_words_v1(
-    data: *const u16, length: usize, used: i32, ctx: *mut c_void,
-    finish: extern "C" fn(*mut c_void, *const u16, usize),
-) -> bool {
-    let text = unsafe { slice::from_raw_parts(data, length) };
-    if used >= 0 && used as usize + length <= 78 && text.iter().all(|&c| matches!(c, 9 | 10 | 13 | 32..=126)) {
-        return false;
+/// Encode one RFC 2047 header value. `None` means the original ASCII value
+/// already fits; callers retain it verbatim. This is the shared native owner
+/// used by both the historical ABI and the portable composer builder.
+pub(crate) fn encode_words(text: &[u16], used: i32) -> Option<String> {
+    if used >= 0 && used as usize + text.len() <= 78 && text.iter().all(|&c| matches!(c, 9 | 10 | 13 | 32..=126)) {
+        return None;
     }
     let utf8 = text.iter().any(|&c| c > 127);
     let mut bytes = Vec::with_capacity(text.len());
@@ -90,6 +88,16 @@ pub unsafe extern "C" fn mail_mime_words_v1(
     let mut output = String::new();
     let mut column = used.max(0) as usize;
     words(text, &bytes, prefix, base64, &mut column, used >= 0, &mut output);
+    Some(output)
+}
+
+#[no_mangle]
+pub unsafe extern "C" fn mail_mime_words_v1(
+    data: *const u16, length: usize, used: i32, ctx: *mut c_void,
+    finish: extern "C" fn(*mut c_void, *const u16, usize),
+) -> bool {
+    let text = unsafe { slice::from_raw_parts(data, length) };
+    let Some(output) = encode_words(text, used) else { return false; };
     let result: Vec<u16> = output.encode_utf16().collect();
     finish(ctx, result.as_ptr(), result.len());
     true

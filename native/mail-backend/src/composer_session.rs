@@ -132,6 +132,7 @@ impl ComposerSession {
     pub fn source(&self) -> &SourceSession { &self.source }
     pub fn revision(&self) -> &draft_revision::DraftRevision { &self.revision }
     pub fn phase(&self) -> Phase { self.lifecycle.phase() }
+    pub fn active_operation(&self) -> Option<Operation> { self.lifecycle.active_operation() }
     pub fn is_dirty(&self) -> bool { self.lifecycle.is_dirty() }
     pub fn editable(&self) -> bool { !self.lifecycle.is_busy() && self.phase() != Phase::Finished &&
         !self.source.closed() && !self.source.initializing_draft() }
@@ -433,7 +434,10 @@ pub struct SourceContent {
     pub to: Vec<RecipientEntry>, pub cc: Vec<RecipientEntry>, pub bcc: Vec<RecipientEntry>,
     /// Source Message-ID for replies/forwards; the draft's In-Reply-To header
     /// when action is EditDraft (never the draft message's own Message-ID).
-    pub message_id: Option<String>, pub references: Vec<String>,
+    pub message_id: Option<String>,
+    /// Original References field values (not tokenized IDs). Reply reproduces
+    /// TextUtils.join("", fields); EditDraft retains the first field value.
+    pub references: Vec<String>,
     pub quote: Option<QuoteState>, pub attachments: Vec<SourceAttachment>,
     pub draft_key: Option<draft_revision::DraftKey>, pub request_read_receipt: bool,
     pub draft_identity: Option<identity::DraftIdentityMetadata>,
