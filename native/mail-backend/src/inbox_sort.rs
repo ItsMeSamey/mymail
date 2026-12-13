@@ -246,3 +246,56 @@ pub fn android_sort_change(current: i32, ascending: bool, requested: i32, saved:
     index | (i32::from(next.android_ascending(sort.order())) << 3)
         | (i32::from(SortField::Date.android_ascending(sort.date_order())) << 4)
 }
+
+impl InboxSort {
+    /// Both stores order on positive matches (unread, starred, attachment).
+    /// Text defaults to A-Z, all other keys to newest/matching first.
+    pub fn primary_descending(self) -> bool {
+        matches!(self.field, SortField::Subject | SortField::Sender)
+            ^ (self.order() == DateOrder::LatestFirst)
+    }
+
+    pub fn secondary_descending(self) -> bool {
+        self.date == DateOrder::LatestFirst
+    }
+
+    /// Android queries raw columns, then merges mapped rows across accounts.
+    /// SQL and JVM collation intentionally differ; only the latter uses contact
+    /// display names and optimistic read/star overrides. Signed keys select
+    /// ascending (+) or descending (-) accessors, zero terminates the list.
+    pub fn android_order(
+        ordinal: i32, ascending: bool, date_ascending: bool,
+    ) -> Option<(alloc::string::String, [i32; 3])> {
+        use SortField::*;
+        let field = *SortField::ANDROID_FIELDS.get(ordinal as usize)?;
+        let sort = Self {
+            field,
+            date: Date.order_from_android_ascending(date_ascending),
+            ..Self::default()
+        }.with_order(field.order_from_android_ascending(ascending));
+        let descending = sort.primary_descending();
+        let sign = |desc| if desc { -1 } else { 1 };
+        // Keep the existing SQLite expressions, including their NULL behavior.
+        // The SQL flag expressions are inverted; the JVM exposes isRead
+        // (not isUnread), but isStarred and hasAttachments are positive.
+        let (column, key) = match field {
+            Date => ("date", 1),
+            Arrival => ("internal_date", 2),
+            Subject => ("subject COLLATE NOCASE", 3),
+            Sender => ("sender_list", 4),
+            Unread => ("read", -5),
+            Starred => ("(flagged != 1)", 6),
+            Attachment => ("(attachment_count < 1)", 7),
+        };
+        let reverse_sql = matches!(field, Unread | Starred | Attachment);
+        let direction = if descending ^ reverse_sql { "DESC" } else { "ASC" };
+        let primary = key * sign(descending);
+        let (tie, keys) = if matches!(field, Date | Arrival) {
+            ("", [primary, -8, 0])
+        } else {
+            let latest = sort.secondary_descending();
+            (if latest { "date DESC, " } else { "date ASC, " }, [primary, sign(latest), -8])
+        };
+        Some((alloc::format!("{column} {direction}, {tie}id DESC"), keys))
+    }
+}

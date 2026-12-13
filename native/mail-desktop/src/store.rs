@@ -942,8 +942,8 @@ impl Store {
         if matches!(order.field(), SortField::Subject | SortField::Sender) {
             let back = matches!(request, PageRequest::Newer(_));
             let dir = |descending: bool| if descending ^ back { ("DESC","<") } else { ("ASC",">") };
-            let (subjects,sc) = dir(order.order() == DateOrder::EarliestFirst);
-            let (dates,dc) = dir(order.date_order() == DateOrder::LatestFirst);
+            let (subjects,sc) = dir(order.primary_descending());
+            let (dates,dc) = dir(order.secondary_descending());
             let (ids,ic) = dir(true);
             let (subject,boundary) = if order.field() == SortField::Sender {
                 (sender_key!("m"),sender_key!("b"))
@@ -966,8 +966,8 @@ impl Store {
         if matches!(order.field(), SortField::Unread | SortField::Starred | SortField::Attachment) {
             let back = matches!(request, PageRequest::Newer(_));
             let direction = |descending| if descending ^ back { ("DESC", "<") } else { ("ASC", ">") };
-            let (flags, fc) = direction(order.order() == DateOrder::LatestFirst);
-            let (dates, dc) = direction(order.date_order() == DateOrder::LatestFirst);
+            let (flags, fc) = direction(order.primary_descending());
+            let (dates, dc) = direction(order.secondary_descending());
             let (ids, ic) = direction(true);
             let date = sort_column(order.field(), account_dates);
             let mut seek = String::new();

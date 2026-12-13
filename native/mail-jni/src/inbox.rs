@@ -16,6 +16,31 @@ pub extern "system" fn Java_app_smallthings_email_legacy_ui_messagelist_InboxSor
     mail_backend::inbox_sort::android_sort_change(current, ascending == JNI_TRUE, requested, saved)
 }
 
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_legacy_ui_messagelist_InboxSort_order(
+    env: *mut JNIEnv,
+    _owner: jobject,
+    field: jint,
+    ascending: jboolean,
+    date_ascending: jboolean,
+    keys: jintArray,
+) -> jni_sys::jstring {
+    let jni = unsafe { &**env };
+    if keys.is_null() || unsafe { jni.GetArrayLength.unwrap()(env, keys) } != 3 {
+        return null_mut();
+    }
+    let Some((sql, plan)) = mail_backend::inbox_sort::InboxSort::android_order(
+        field, ascending == JNI_TRUE, date_ascending == JNI_TRUE,
+    ) else { return null_mut() };
+    // Only the backend's fixed ASCII column expressions, never message data.
+    let Ok(sql) = std::ffi::CString::new(sql) else { return null_mut() };
+    unsafe {
+        jni.SetIntArrayRegion.unwrap()(env, keys, 0, 3, plan.as_ptr());
+        if jni.ExceptionCheck.unwrap()(env) == JNI_TRUE { return null_mut() }
+        jni.NewStringUTF.unwrap()(env, sql.as_ptr())
+    }
+}
+
 extern "C" {
     fn mail_inbox_selection_v1(
         change: i32,

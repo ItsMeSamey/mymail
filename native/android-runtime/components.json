@@ -115,6 +115,7 @@
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_reduce",
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSelection_toolbar",
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxSort_change",
+      "Java_app_smallthings_email_legacy_ui_messagelist_InboxSort_order",
       "Java_app_smallthings_email_legacy_ui_messagelist_InboxRowIndex_build"
     ]
   },
