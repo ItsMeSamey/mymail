@@ -158,6 +158,7 @@
 -keep,allowoptimization class app.smallthings.email.backend.MimeCatalogBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.backend.StorageBackend { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSelection { native <methods>; }
+-keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxSort { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.ui.messagelist.InboxRowIndex { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.filter.Base64 { native <methods>; }
 -keep,includedescriptorclasses,allowoptimization class app.smallthings.email.legacy.mail.internet.DecoderUtil { native <methods>; private static java.lang.String fixCharset(java.lang.String,app.smallthings.email.legacy.mail.Message); private static java.lang.String platformText(java.lang.String,byte[]); private static byte[] unusualQuotedWord(java.lang.String); }

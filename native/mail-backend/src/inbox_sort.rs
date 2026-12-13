@@ -222,3 +222,27 @@ impl InboxSort {
         }
     }
 }
+
+/// Adapt Android's field ordinals and saved directions to the same reducer the
+/// desktop uses. Repeated taps toggle the visible order, even before a pending
+/// account write lands. Switching fields restores the stored order for that field.
+/// Result: ordinal in bits 0..2, ascending in bit 3, secondary date in bit 4.
+pub fn android_sort_change(current: i32, ascending: bool, requested: i32, saved: i32) -> i32 {
+    let fields = SortField::ANDROID_FIELDS;
+    let Some(&active) = fields.get(current as usize) else { return -1 };
+    let index = if requested == -1 { (current + 1) % fields.len() as i32 } else { requested };
+    let Some(&next) = fields.get(index as usize) else { return -1 };
+    let mut restored = InboxSort { field: active, ..InboxSort::default() };
+    for (slot, field) in fields.into_iter().enumerate() {
+        let direction = if field == next && active == next {
+            ascending
+        } else {
+            saved & (1 << slot) != 0
+        };
+        restored = InboxSort { field, ..restored }
+            .with_order(field.order_from_android_ascending(direction));
+    }
+    let sort = InboxSort { field: active, ..restored }.choose(next);
+    index | (i32::from(next.android_ascending(sort.order())) << 3)
+        | (i32::from(SortField::Date.android_ascending(sort.date_order())) << 4)
+}

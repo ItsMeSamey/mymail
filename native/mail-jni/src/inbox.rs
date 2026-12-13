@@ -4,6 +4,18 @@ use jni_sys::{
     jboolean, jint, jintArray, jlong, jlongArray, jobject, jsize, JNIEnv, JNI_ABORT, JNI_TRUE,
 };
 
+#[no_mangle]
+pub extern "system" fn Java_app_smallthings_email_legacy_ui_messagelist_InboxSort_change(
+    _env: *mut JNIEnv,
+    _owner: jobject,
+    current: jint,
+    ascending: jboolean,
+    requested: jint,
+    saved: jint,
+) -> jint {
+    mail_backend::inbox_sort::android_sort_change(current, ascending == JNI_TRUE, requested, saved)
+}
+
 extern "C" {
     fn mail_inbox_selection_v1(
         change: i32,

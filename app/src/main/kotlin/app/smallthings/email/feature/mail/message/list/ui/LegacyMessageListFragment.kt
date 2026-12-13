@@ -1063,11 +1063,6 @@ open class LegacyMessageListFragment :
         fragmentListener.onCompose(composeAccountId)
     }
 
-    private fun changeSort(sortType: SortType) {
-        val sortAscending = if (this.sortType == sortType) !sortAscending else null
-        changeSort(sortType, sortAscending)
-    }
-
     private fun onRemoteSearchRequested() {
         val folderId = currentFolder!!.databaseId
         val queryString = localSearch.remoteSearchArguments
@@ -1090,27 +1085,15 @@ open class LegacyMessageListFragment :
         invalidateMenu()
     }
 
-    /**
-     * Change the sort type and sort order used for the message list.
-     *
-     * @param sortType Specifies which field to use for sorting the message list.
-     * @param sortAscending Specifies the sort order. If this argument is `null` the default search order for the
-     *   sort type is used.
-     */
-    // FIXME: Don't save the changes in the UI thread
-    private fun changeSort(sortType: SortType, sortAscending: Boolean?) {
-        this.sortType = sortType
+    private fun changeSort(requested: SortType?) {
         val account = this.account
+        val decision = InboxSort.choose(this.sortType, sortAscending, requested, account)
+        val sortType = decision.field
+        val resolvedAscending = decision.ascending
+        this.sortType = sortType
+        sortAscending = resolvedAscending
+        sortDateAscending = decision.dateAscending
         if (account != null) {
-            val resolvedAscending = sortAscending ?: (account.sortAscending[sortType] ?: sortType.isDefaultAscending)
-            this.sortAscending = resolvedAscending
-
-            val newSortAscendingMap = account.sortAscending.toMutableMap().apply {
-                this[sortType] = resolvedAscending
-            }
-
-            this.sortDateAscending = newSortAscendingMap[SortType.SORT_DATE] ?: SortType.SORT_DATE.isDefaultAscending
-
             lifecycleScope.launch(Dispatchers.IO) {
                 val updatedAccount = accountManager.updateSync(account.id) { latestAccount ->
                     latestAccount.copy(
@@ -1123,15 +1106,8 @@ open class LegacyMessageListFragment :
                 }
             }
         } else {
-            LegacyMail.sortType = this.sortType
-            if (sortAscending == null) {
-                this.sortAscending = LegacyMail.isSortAscending(this.sortType)
-            } else {
-                this.sortAscending = sortAscending
-            }
-            LegacyMail.setSortAscending(this.sortType, this.sortAscending)
-            sortDateAscending = LegacyMail.isSortAscending(SortType.SORT_DATE)
-
+            LegacyMail.sortType = sortType
+            LegacyMail.setSortAscending(sortType, resolvedAscending)
             LegacyMail.saveSettingsAsync()
         }
 
@@ -1153,11 +1129,7 @@ open class LegacyMessageListFragment :
     }
 
     fun onCycleSort() {
-        val sortTypes = SortType.entries
-        val currentIndex = sortTypes.indexOf(sortType)
-        val newIndex = if (currentIndex == sortTypes.lastIndex) 0 else currentIndex + 1
-        val nextSortType = sortTypes[newIndex]
-        changeSort(nextSortType)
+        changeSort(null)
     }
 
     private fun onDelete(items: List<MessageListItem>) {
