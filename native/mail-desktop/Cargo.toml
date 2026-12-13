@@ -31,7 +31,7 @@ mail-reader-document = { path = "../mail-renderer/reader-document" }
 encoding_rs = "=0.8.42"
 native-tls = { version = "=0.2.18", default-features = false }
 mail-backend = { path = "../mail-backend", default-features = false, features = ["compose-launch", "inbox-preview", "mime-structure", "charset"] }
-smallthingz-native-ui = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "7f128cff0527daadab57514147e91fda4ec718cf", default-features = false, features = ["mail", "mail-inbox-row", "mail-composer", "mail-reader-header", "mail-reader-actions", "mail-desktop-folders", "mail-desktop-appearance", "mail-desktop-details", "gtk-status-menu", "gtk-split-panes", "mail-desktop-pager", "mail-desktop-reader-body"] }
+smallthingz-native-ui = { git = "https://github.com/SmallThingz/native-ui-components.git", rev = "d30ef069952ff96d0d48e5505af59f1b946739ff", default-features = false, features = ["mail", "mail-inbox-row", "mail-composer", "mail-reader-header", "mail-reader-actions", "mail-desktop-folders", "mail-desktop-appearance", "mail-desktop-details", "gtk-status-menu", "gtk-split-panes", "mail-desktop-pager", "mail-desktop-reader-body"] }
 
 [build-dependencies]
 serde_json = "=1.0.145"
@@ -49,4 +49,4 @@ debug = 0
 incremental = false
 
 [patch.crates-io]
-jni-macros = { git = "https://github.com/SmallThingz/native-ui.git", rev = "5f7bd6a9b788deb4016e1186b284856f88653441" }
+jni-macros = { git = "https://github.com/SmallThingz/native-ui.git", rev = "c858f6b040e2ced7bf3fe0511a0ef673ffa171c3" }
