@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:id="@+id/message_unsigned_container"
+    >
+
+    <LinearLayout
+        android:id="@+id/message_unsigned_divider"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
+        >
+
+        <View
+            android:id="@+id/unsigned_divider_start"
+            android:layout_width="16dp"
+            android:layout_height="4dp"
+            android:layout_marginTop="1dp"
+            android:layout_gravity="center_vertical"
+            />
+
+        <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+            android:layout_height="wrap_content"
+            android:layout_width="wrap_content"
+            android:layout_marginLeft="8dp"
+            android:layout_marginRight="8dp"
+            android:textAppearance="?android:textAppearanceSmall"
+            android:text="@string/unsigned_text_divider_label"
+            android:textColor="?attr/colorError"
+            />
+
+        <View
+            android:id="@+id/unsigned_divider_end"
+            android:layout_width="wrap_content"
+            android:layout_height="4dp"
+            android:layout_marginTop="1dp"
+            android:layout_gravity="center_vertical"
+            />
+
+    </LinearLayout>
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:id="@+id/message_unsigned_text"
+        android:layout_height="wrap_content"
+        android:layout_width="fill_parent"
+        android:padding="8dp"
+        />
+
+</LinearLayout>

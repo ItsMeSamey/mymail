@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="settings_message_list_sample">Sample message</string>
+    <string name="settings_sample_sender">Garden club</string>
+    <string name="settings_sample_subject">Saturday planting plan</string>
+    <string name="settings_sample_excerpt">We will meet at the greenhouse after breakfast. Bring a pair of gloves and choose a spot for the new seedlings.</string>
+</resources>

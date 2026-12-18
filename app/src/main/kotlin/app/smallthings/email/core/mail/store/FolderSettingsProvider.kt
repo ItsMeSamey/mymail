@@ -1,0 +1,46 @@
+package app.smallthings.email.legacy.mailstore
+
+import app.smallthings.email.compat.legacy.mailstore.FolderSettings
+import app.smallthings.email.core.android.account.FixedAccountSettings
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.preference.storage.StorageProvider
+import app.smallthings.email.feature.account.AccountId
+
+/**
+ * Provides imported folder settings if available, otherwise default values.
+ */
+class FolderSettingsProvider(
+    val storageProvider: StorageProvider,
+    val accountManager: LegacyAccountManager,
+    val accountId: AccountId,
+) {
+    fun getFolderSettings(folderServerId: String): FolderSettings {
+        val storage = storageProvider.storage
+        val prefix = "$accountId.$folderServerId"
+        checkNotNull(accountManager.findById(accountId)) { "Account not found: $accountId" }
+
+        return FolderSettings(
+            visibleLimit = FixedAccountSettings.ALL_MESSAGES,
+            isVisible = storage.getBoolean("$prefix.visible", true),
+            isSyncEnabled = storage.getBoolean("$prefix.syncEnabled", false),
+            isNotificationsEnabled = storage.getBoolean("$prefix.notificationsEnabled", false),
+            isPushEnabled = storage.getBoolean("$prefix.pushEnabled", false),
+            inTopGroup = storage.getBoolean("$prefix.inTopGroup", false),
+        ).also {
+            removeImportedFolderSettings(prefix)
+        }
+    }
+
+    private fun removeImportedFolderSettings(prefix: String) {
+        val editor = storageProvider.createStorageEditor()
+
+        editor.remove("$prefix.visible")
+        editor.remove("$prefix.syncEnabled")
+        editor.remove("$prefix.notificationsEnabled")
+        editor.remove("$prefix.pushEnabled")
+        editor.remove("$prefix.inTopGroup")
+        editor.remove("$prefix.integrate")
+
+        editor.commit()
+    }
+}

@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout="@layout/preference_reverb"
+    android:icon="@drawable/ic_bug_report"
+    android:key="debug_preferences"
+    android:title="@string/debug_preferences"
+    app:settingsSearchIgnore="true"
+    >
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+        android:key="debug_logging"
+        android:summary="@string/debug_enable_debug_logging_summary"
+        android:title="@string/debug_enable_debug_logging_title"
+        />
+    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+        android:key="sync_debug_logging"
+        android:summary="@string/debug_enable_sync_debug_logging_summary"
+        android:title="@string/debug_enable_sync_debug_logging_title"
+        />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+        android:key="debug_secret_debug_screen"
+        android:title="@string/debug_open_secret_debug_screen" />
+
+</PreferenceScreen>

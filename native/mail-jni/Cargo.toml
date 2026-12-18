@@ -1,0 +1,35 @@
+[package]
+name = "mail-jni"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+
+[lib]
+crate-type = ["rlib"]
+
+[features]
+default = []
+inbox-selection = []
+compose-quote = ["mail-backend/html-conversion"]
+message-preview = ["mail-backend/html-conversion"]
+flowed-body = []
+reader-css = ["mail-backend/mime-structure", "mail-backend/html-conversion"]
+thread-headers = []
+reader-refile = []
+mime-catalog = ["mail-backend/mime-catalog"]
+mime-parameters = ["mail-backend/mime-structure"]
+folder-roles = []
+storage-accounting = []
+imap-folder-name = []
+mailbox = []
+account-setup = []
+download-plan = []
+server-form = []
+settings-search = []
+imap-plan = []
+smtp-status = []
+
+[dependencies]
+jni-sys = "=0.3.1"
+mail-backend = { path = "../mail-backend" }

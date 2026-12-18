@@ -1,0 +1,47 @@
+package app.smallthings.email.legacy.account
+
+import android.content.Context
+import app.smallthings.email.compat.feature.settings.import.SettingsImportExternalContract
+import app.smallthings.email.legacy.Core
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.feature.account.AccountId
+
+/**
+ * Activate account after server password(s) have been provided on settings import.
+ */
+class AccountActivator(
+    private val context: Context,
+    private val accountManager: LegacyAccountManager,
+    private val messagingController: MessagingController,
+) : SettingsImportExternalContract.AccountActivator {
+    override fun enableAccount(accountId: AccountId) {
+        // Start services if necessary
+        Core.setServicesEnabled(context)
+
+        // Get list of folders from remote server
+        messagingController.refreshFolderList(accountId)
+    }
+
+    override fun saveAccountPasswords(
+        accountId: AccountId,
+        incomingServerPassword: String?,
+        outgoingServerPassword: String?,
+    ) {
+        accountManager.updateSync(accountId) { account ->
+            var updatedAccount = account
+
+            if (incomingServerPassword != null) {
+                val newIncoming = updatedAccount.incomingServerSettings.newPassword(incomingServerPassword)
+                updatedAccount = updatedAccount.copy(incomingServerSettings = newIncoming)
+            }
+
+            if (outgoingServerPassword != null) {
+                val newOutgoing = updatedAccount.outgoingServerSettings.newPassword(outgoingServerPassword)
+                updatedAccount = updatedAccount.copy(outgoingServerSettings = newOutgoing)
+            }
+
+            updatedAccount
+        } ?: error("Imported account no longer exists")
+    }
+}

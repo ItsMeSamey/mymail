@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8"?>
+<menu
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    >
+    <item
+        android:id="@+id/reader_toggle_star"
+        android:icon="@drawable/ic_star"
+        android:title="@string/flag_action"
+        app:showAsAction="always" />
+
+    <group android:id="@id/native_menu_destructive">
+        <item
+            android:id="@+id/delete"
+            android:icon="@drawable/ic_delete"
+            android:title="@string/delete_action"
+            app:showAsAction="always"
+            />
+    </group>
+
+    <item
+        android:id="@+id/toggle_unread"
+        android:icon="@drawable/ic_mark_email_unread"
+        android:title="@string/mark_as_unread_action"
+        app:showAsAction="always"
+        />
+
+    <item
+        android:id="@+id/move_to_drafts"
+        android:icon="@drawable/ic_draft"
+        android:title="@string/move_to_drafts_action"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/refile"
+        android:icon="@drawable/ic_folder"
+        android:title="@string/refile_action"
+        app:showAsAction="never"
+        >
+        <menu>
+            <item
+                android:id="@+id/refile_archive"
+                android:icon="@drawable/ic_archive"
+                android:title="@string/archive_action"
+                />
+
+            <item
+                android:id="@+id/refile_spam"
+                android:icon="@drawable/ic_report"
+                android:title="@string/spam_action"
+                />
+
+            <item
+                android:id="@+id/refile_move"
+                android:icon="@drawable/ic_drive_file_move"
+                android:title="@string/move_action"
+                />
+
+            <item
+                android:id="@+id/refile_copy"
+                android:icon="@drawable/ic_content_copy"
+                android:title="@string/copy_action"
+                />
+        </menu>
+    </item>
+
+    <item
+        android:id="@+id/unsubscribe"
+        android:icon="@drawable/ic_block"
+        android:title="@string/unsubscribe_action"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/toggle_message_colors"
+        android:icon="@drawable/ic_message_color_mode"
+        android:title="@string/reader_show_original_colors"
+        app:showAsAction="never"
+        />
+    <item
+        android:id="@+id/show_headers"
+        android:icon="@drawable/ic_info"
+        android:title="@string/show_headers_action"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/export_eml"
+        android:icon="@drawable/ic_download"
+        android:title="@string/message_view_menu_action_export_eml"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/print"
+        android:icon="@drawable/ic_print"
+        android:title="@string/print_message_action"
+        app:showAsAction="never"
+        />
+
+    <item
+        android:id="@+id/set_format_html"
+        android:icon="@drawable/ic_code"
+        android:title="@string/set_format_html_action"
+        android:titleCondensed="@string/set_format_html_condensed_action"
+        app:showAsAction="never" />
+
+    <item
+        android:id="@+id/set_format_plain"
+        android:icon="@drawable/ic_description"
+        android:title="@string/set_format_plain_action"
+        android:titleCondensed="@string/set_format_plain_condensed_action"
+        app:showAsAction="never" />
+
+</menu>

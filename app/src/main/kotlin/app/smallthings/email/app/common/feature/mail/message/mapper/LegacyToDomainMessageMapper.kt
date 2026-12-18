@@ -1,0 +1,250 @@
+package app.smallthings.email.app.common.feature.mail.message.mapper
+
+import android.net.Uri
+import com.eygraber.uri.toKmpUri
+import app.smallthings.email.backend.ThreadHeaderBackend
+import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.legacy.mail.Part
+import app.smallthings.email.legacy.mail.internet.MessageExtractor
+import app.smallthings.email.legacy.mail.internet.resolveAttachmentName
+import app.smallthings.email.legacy.mail.internet.MimeUtility
+import app.smallthings.email.legacy.mailstore.LocalMessage
+import app.smallthings.email.legacy.mailstore.LocalMimeMessage
+import app.smallthings.email.legacy.mailstore.LocalPart
+import app.smallthings.email.legacy.message.html.HtmlConverter
+import java.util.Date
+import kotlin.time.Instant
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import kotlinx.datetime.LocalDateTime
+import kotlinx.datetime.TimeZone
+import kotlinx.datetime.toLocalDateTime
+import app.smallthings.email.app.common.feature.mail.message.domain.model.LegacyMessageSource
+import app.smallthings.email.app.common.feature.mail.message.mapper.DefaultMessageDataMapper.Companion.LOG_ID
+import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.LegacyFolderIdFactory
+import app.smallthings.email.feature.mail.message.LegacyMessageIdFactory
+import app.smallthings.email.feature.mail.message.LegacyThreadIdFactory
+import app.smallthings.email.feature.mail.message.Message
+import app.smallthings.email.feature.mail.message.MessageAddress
+import app.smallthings.email.feature.mail.message.MessageAttachment
+import app.smallthings.email.feature.mail.message.MessageAttachmentContentId
+import app.smallthings.email.feature.mail.message.MessageAttachmentDisplayName
+import app.smallthings.email.feature.mail.message.MessageBody
+import app.smallthings.email.feature.mail.message.MessageEnvelope
+import app.smallthings.email.feature.mail.message.MessageHeaderId
+import app.smallthings.email.feature.mail.message.MessageHeaders
+import app.smallthings.email.feature.mail.message.MessageServerId
+import app.smallthings.email.feature.mail.message.MimeType
+import app.smallthings.email.legacy.mail.Message as LegacyMessage
+
+private const val TAG = "LegacyToDomainMessageMapper"
+
+/**
+ * Maps legacy Email [messages][LegacyMessage] to the domain [Message] model.
+ *
+ * Mapping extracts the envelope, headers, body and attachments from the legacy MIME structure.
+ * Values only available for locally stored messages, such as database identifiers, are `null` when
+ * the message isn't backed by the local store.
+ *
+ * @param attachmentResolver Resolves attachment metadata and content.
+ * @param ioDispatcher The dispatcher used for the blocking MIME and file operations.
+ */
+internal class LegacyToDomainMessageMapper(
+    private val logger: Logger,
+    private val attachmentResolver: AttachmentResolver,
+    private val ioDispatcher: CoroutineDispatcher = Dispatchers.IO,
+) {
+    /**
+     * Maps [dto] to its domain [Message] representation.
+     *
+     * @throws IllegalArgumentException if the legacy message has no account UUID.
+     */
+    suspend fun map(dto: LegacyMessage): Message = withContext(ioDispatcher) {
+        logger.verbose(TAG) { "$LOG_ID parsing legacy message to domain message." }
+
+        val localMessage = dto.asLocalMessageOrNull()
+        val body: MessageBody? = dto.toComposedMessageBodyOrNull()
+        val accountId = requireNotNull(dto.accountId) {
+            "Can't map legacy message to domain message. The Account ID is required."
+        }
+        val attachments: List<MessageAttachment>? = dto.toComposedAttachmentsOrNull(accountId)
+
+        val flags = dto.flagMask
+        Message(
+            id = localMessage?.databaseId?.let(LegacyMessageIdFactory::of),
+            serverId = dto.uid?.let(::MessageServerId),
+            accountId = accountId,
+            folderId = localMessage?.folder?.databaseId?.let(LegacyFolderIdFactory::of),
+            threadRoot = localMessage?.threadId?.let(LegacyThreadIdFactory::of),
+            receivedAt = (dto.internalDate ?: Date()).toDomainLocalDateTime(),
+            envelope = dto.toMessageEnvelop(),
+            headers = dto.toMessageHeaders(),
+            body = body,
+            downloadState = DomainProjection.download(flags),
+            flags = DomainProjection.flags(flags),
+            attachments = attachments,
+            // LocalStore doesn't persist a message size column.
+            size = null,
+            source = LegacyMessageSource(dto),
+        )
+    }
+
+    /**
+     * Maps the subject, the participating addresses and the sent date to a [MessageEnvelope].
+     */
+    private fun LegacyMessage.toMessageEnvelop(): MessageEnvelope = MessageEnvelope(
+        subject = subject.orEmpty(),
+        from = from.map { it.toMessageAddress() },
+        sender = sender.firstOrNull()?.toMessageAddress(),
+        replyTo = replyTo.map { it.toMessageAddress() },
+        to = getRecipients(LegacyMessage.RecipientType.TO).map { it.toMessageAddress() },
+        cc = getRecipients(LegacyMessage.RecipientType.CC).map { it.toMessageAddress() },
+        bcc = getRecipients(LegacyMessage.RecipientType.BCC).map { it.toMessageAddress() },
+        sentAt = (sentDate ?: internalDate ?: Date()).toDomainLocalDateTime(),
+    )
+
+    /**
+     * Maps the threading-related headers, `Message-ID`, `References` and `In-Reply-To`, together
+     * with any header not already captured by another field on [Message] (e.g. `X-Original-To`).
+     */
+    private fun LegacyMessage.toMessageHeaders(): MessageHeaders {
+        val inReplyToHeader = getHeader(MessageHeaders.IN_REPLY_TO_HEADER_NAME)
+        return MessageHeaders(
+            messageId = MessageHeaderId(messageId.orEmpty()),
+            references = ThreadHeaderBackend.messageIds(references.firstOrNull()).map(::MessageHeaderId),
+            inReplyTo = ThreadHeaderBackend.messageIds(inReplyToHeader.firstOrNull()).map(::MessageHeaderId),
+            extra = buildMap {
+                for (header in headers) if (header.name.lowercase() !in DomainProjection.modeledHeaders) {
+                    put(header.name, header.value)
+                }
+            },
+        )
+    }
+
+    /**
+     * Extracts the viewable text parts into a [MessageBody], converting between HTML and plain text
+     * when only one of the representations is present.
+     *
+     * @return The composed body, or `null` when the message has no viewable text part.
+     */
+    private fun LegacyMessage.toComposedMessageBodyOrNull(): MessageBody? {
+        logger.verbose(TAG) { "$LOG_ID extracting legacy message body" }
+        val textParts = MessageExtractor.getTextParts(this)
+        logger.verbose(TAG) { "$LOG_ID extracted ${textParts.size} text parts" }
+        val htmlPart = textParts.firstOrNull { MimeUtility.isSameMimeType(it.mimeType, MimeType.TextHtml.value) }
+        val plainTextPart = textParts.firstOrNull { MimeUtility.isSameMimeType(it.mimeType, MimeType.TextPlain.value) }
+
+        val plainText = plainTextPart?.let(MessageExtractor::getTextFromPart)
+        logger.verbose(TAG) { "$LOG_ID plain text extracted" }
+        val html = htmlPart?.let(MessageExtractor::getTextFromPart)
+            ?: plainText?.let(HtmlConverter::textToHtml)
+            ?: return run {
+                logger.warn(TAG) {
+                    "$LOG_ID Couldn't find any plain text nor html part in the text parts of given message. " +
+                        "Message body is null."
+                }
+                null
+            }
+        logger.verbose(TAG) { "$LOG_ID html extracted" }
+        val resolvedPlain = plainText ?: HtmlConverter.htmlToText(html)
+        val preview = resolvedPlain.take(DomainProjection.previewUnits)
+        logger.verbose(TAG) { "$LOG_ID preview extracted" }
+
+        return MessageBody(
+            preview = preview,
+            html = html,
+            plainText = resolvedPlain,
+        )
+    }
+
+    /**
+     * Extracts the attachment parts of the message.
+     *
+     * @return The mapped attachments, or `null` when the message has no attachment part.
+     */
+    private fun LegacyMessage.toComposedAttachmentsOrNull(accountId: AccountId): List<MessageAttachment>? {
+        logger.verbose(TAG) { "$LOG_ID extracting legacy message attachments" }
+        val attachmentParts = ArrayList<Part>()
+        logger.verbose(TAG) { "$LOG_ID finding attachments within message" }
+        MessageExtractor.findViewablesAndAttachments(this, null, attachmentParts)
+        logger.verbose(TAG) { "$LOG_ID found ${attachmentParts.size} attachment parts" }
+        return attachmentParts.takeIf { it.isNotEmpty() }?.map { it.toComposedMessageAttachment(this, accountId) }
+    }
+
+    /**
+     * Maps an attachment [Part] to either an inline or a regular [MessageAttachment].
+     *
+     * Copies the attachment's bytes out of its (possibly transient, e.g. TempFileBody) Body into a
+     * file this class controls, so the resulting URI stays valid regardless of what backed the
+     * original part.
+     *
+     * When the part's content hasn't been downloaded yet (`body == null`) — e.g. after a partial
+     * sync that skipped attachments, or a message loaded without `FetchProfile.Item.BODY` — no
+     * bytes exist to copy. This mirrors `AttachmentInfoExtractor`'s `isContentAvailable` check: the
+     * resulting [MessageAttachment] gets a null [MessageAttachment.internalUri], and its size falls
+     * back to the size persisted for the part (via [LocalPart]) when available.
+     */
+    private fun Part.toComposedMessageAttachment(message: LegacyMessage, accountId: AccountId): MessageAttachment {
+        with(attachmentResolver) {
+            logger.verbose(TAG) { "$LOG_ID parsing an attachment part to message attachment" }
+            val resolvedName = resolveAttachmentName()
+
+            val copiedFile = resolveAttachmentFile(
+                messageId = (message as? LocalMessage)?.databaseId,
+                messageServerId = message.uid,
+                messageHeaderId = message.messageId,
+                accountId = accountId,
+            )
+            val uri = copiedFile?.let { Uri.fromFile(it).toKmpUri() }
+
+            val resolvedSize = resolveAttachmentSize(copiedFile)
+            logger.verbose(TAG) { "$LOG_ID attachment size = $resolvedSize" }
+
+            return if (isInline()) {
+                logger.verbose(TAG) { "$LOG_ID attachment mapped to inline attachment" }
+                MessageAttachment.Inline(
+                    mimeType = mimeType?.let(::MimeType),
+                    displayName = resolvedName?.let(::MessageAttachmentDisplayName),
+                    size = resolvedSize,
+                    internalUri = uri,
+                    contentId = contentId?.let(::MessageAttachmentContentId),
+                )
+            } else {
+                logger.verbose(TAG) { "$LOG_ID attachment mapped to regular attachment" }
+                MessageAttachment.Regular(
+                    mimeType = mimeType?.let(::MimeType),
+                    displayName = resolvedName?.let(::MessageAttachmentDisplayName),
+                    size = resolvedSize,
+                    internalUri = uri,
+                )
+            }
+        }
+    }
+
+    /**
+     * Returns the backing [LocalMessage] when the message is stored locally, `null` otherwise.
+     */
+    private fun LegacyMessage.asLocalMessageOrNull(): LocalMessage? = when (this) {
+        is LocalMimeMessage -> message
+        else -> this as? LocalMessage
+    }
+
+    /**
+     * Maps a legacy [Address] to a [MessageAddress], falling back to the address itself as label
+     * when no personal name is set.
+     */
+    private fun Address.toMessageAddress(): MessageAddress = MessageAddress(
+        value = address,
+        label = personal ?: address,
+    )
+
+    /**
+     * Converts a legacy [Date] to a [LocalDateTime] in the current system time zone.
+     */
+    private fun Date.toDomainLocalDateTime(): LocalDateTime =
+        Instant.fromEpochMilliseconds(time).toLocalDateTime(TimeZone.currentSystemDefault())
+
+}

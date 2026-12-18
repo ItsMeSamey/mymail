@@ -68,6 +68,11 @@ echo location of your Java installation. 1>&2
 "%COMSPEC%" /c exit 1
 
 :execute
+@rem Resolve the pinned Gradle Wrapper before passing the original arguments to Gradle.
+set "MAIL_WRAPPER_JAR="
+for /f "usebackq delims=" %%G in (`""%JAVA_EXE%" -Xmx64m "%APP_HOME%\gradle\wrapper\BootstrapWrapper.java" "%APP_HOME%\gradle\wrapper\gradle-wrapper.properties""`) do set "MAIL_WRAPPER_JAR=%%G"
+if not defined MAIL_WRAPPER_JAR exit /b 1
+
 @rem Setup the command line
 
 
@@ -75,7 +80,7 @@ echo location of your Java installation. 1>&2
 @rem Execute gradlew
 @rem endlocal doesn't take effect until after the line is parsed and variables are expanded
 @rem which allows us to clear the local environment before executing the java command
-endlocal & "%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -jar "%APP_HOME%\gradle\wrapper\gradle-wrapper.jar" %* & call :exitWithErrorLevel
+endlocal & "%JAVA_EXE%" %DEFAULT_JVM_OPTS% %JAVA_OPTS% %GRADLE_OPTS% "-Dorg.gradle.appname=%APP_BASE_NAME%" -jar "%MAIL_WRAPPER_JAR%" %* & call :exitWithErrorLevel
 
 :exitWithErrorLevel
 @rem Use "%COMSPEC%" /c exit to allow operators to work properly in scripts

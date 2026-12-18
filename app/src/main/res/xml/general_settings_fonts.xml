@@ -1,0 +1,135 @@
+<?xml version="1.0" encoding="utf-8"?>
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout="@layout/preference_reverb"
+    android:key="font_size"
+    android:title="@string/font_size_settings_title"
+    >
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:title="@string/font_size_message_list"
+        android:key="message_list_fonts"
+        >
+
+        <app.smallthings.email.legacy.ui.settings.general.MessageListPreviewPreference
+            android:key="message_list_sample"
+            android:selectable="false"
+            app:settingsSearchIgnore="true"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_list_subject_font"
+            android:title="@string/font_size_message_list_subject"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_list_subject"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_list_sender_font"
+            android:title="@string/font_size_message_list_sender"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_list_sender"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_list_date_font"
+            android:title="@string/font_size_message_list_date"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_list_date"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_list_preview_font"
+            android:title="@string/font_size_message_list_preview"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_list_preview"
+            />
+
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:title="@string/font_size_message_view"
+        android:key="message_view_fonts"
+        >
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_view_account_name_font"
+            android:title="@string/font_size_message_view_account"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_view_account"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_view_subject_font"
+            android:title="@string/font_size_message_view_subject"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_view_subject"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_view_sender_font"
+            android:title="@string/font_size_message_view_sender"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_view_sender"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_view_date_font"
+            android:title="@string/font_size_message_view_date"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_view_date"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_view_recipients_font"
+            android:title="@string/font_size_message_view_recipients"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_view_recipients"
+            />
+
+        <app.smallthings.email.legacy.ui.settings.general.ReverbSeekBarPreference
+            android:key="message_view_content_font_slider"
+            android:title="@string/font_size_message_view_content"
+            app:showSeekBarValue="true"
+            app:min="40"
+            android:max="250"
+            />
+
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory
+        android:title="@string/font_size_message_compose"
+        android:key="message_compose_fonts"
+        >
+
+        <app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+            android:key="message_compose_input_font"
+            android:title="@string/font_size_message_compose_input"
+            app:useSimpleSummaryProvider="true"
+            android:entries="@array/font_entries"
+            android:entryValues="@array/font_values"
+            android:dialogTitle="@string/font_size_message_compose_input"
+            />
+
+    </app.smallthings.email.legacy.ui.settings.general.ReverbPreferenceCategory>
+
+</PreferenceScreen>

@@ -1,0 +1,113 @@
+package app.smallthings.email.feature.account.settings.impl.domain
+
+import com.eygraber.uri.Uri
+import kotlinx.coroutines.flow.Flow
+import net.thunderbird.components.core.outcome.Outcome
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.validation.ValidationError
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.profile.AccountProfile
+
+internal interface AccountSettingsDomainContract {
+
+    interface UseCase {
+        fun interface GetAccountName {
+            operator fun invoke(accountId: AccountId): Flow<Outcome<String, AccountSettingError>>
+        }
+
+        fun interface GetAccountProfile {
+            operator fun invoke(accountId: AccountId): Flow<Outcome<AccountProfile, AccountSettingError>>
+        }
+
+        fun interface GetLegacyAccount {
+            suspend operator fun invoke(accountId: AccountId): Outcome<LegacyAccount, AccountSettingError>
+        }
+
+        fun interface UpdateGeneralSettings {
+            suspend operator fun invoke(
+                accountId: AccountId,
+                command: UpdateGeneralSettingCommand,
+            ): Outcome<Unit, AccountSettingError>
+        }
+
+        fun interface UpdateReadMailSettings {
+            suspend operator fun invoke(
+                accountId: AccountId,
+                command: UpdateReadMessageSettingsCommand,
+            ): Outcome<Unit, AccountSettingError>
+        }
+
+        fun interface UpdateSearchSettings {
+            suspend operator fun invoke(
+                accountId: AccountId,
+                command: UpdateSearchSettingsCommand,
+            ): Outcome<Unit, AccountSettingError>
+        }
+
+        fun interface UpdateFetchingMailSettings {
+            suspend operator fun invoke(
+                accountId: AccountId,
+                frequencyMinutes: Int,
+            ): Outcome<Unit, AccountSettingError>
+        }
+
+        interface PollingReconciliation {
+            fun observePendingFrequency(accountId: AccountId): Flow<Int?>
+            suspend fun retry(accountId: AccountId): Outcome<Int?, AccountSettingError>
+        }
+
+        fun interface UpdateAvatarImage {
+            suspend operator fun invoke(
+                accountId: AccountId,
+                imageUri: Uri,
+            ): Outcome<Avatar.Image, AccountSettingError>
+        }
+
+        fun interface ValidateAccountName {
+            operator fun invoke(name: String): Outcome<Unit, ValidateAccountNameError>
+        }
+
+        fun interface ValidateAvatarMonogram {
+            operator fun invoke(monogram: String): Outcome<Unit, ValidateMonogramError>
+        }
+    }
+
+    sealed interface UpdateGeneralSettingCommand {
+        data class UpdateName(val value: String) : UpdateGeneralSettingCommand
+        data class UpdateColor(val value: Int) : UpdateGeneralSettingCommand
+        data class UpdateAvatar(val value: Avatar) : UpdateGeneralSettingCommand
+    }
+
+    sealed interface UpdateReadMessageSettingsCommand {
+        data class UpdateShowPictures(val value: String) : UpdateReadMessageSettingsCommand
+    }
+
+    sealed interface UpdateSearchSettingsCommand {
+        data class UpdateServerSearchLimit(val value: Int) : UpdateSearchSettingsCommand
+    }
+
+    sealed interface AccountSettingError {
+        data class NotFound(
+            val message: String,
+        ) : AccountSettingError
+
+        data class StorageError(
+            val message: String,
+        ) : AccountSettingError
+
+        data class UnsupportedFormat(
+            val message: String,
+        ) : AccountSettingError
+    }
+
+    sealed interface ValidateAccountNameError : ValidationError {
+        data object EmptyName : ValidateAccountNameError
+        data object TooLongName : ValidateAccountNameError
+    }
+
+    sealed interface ValidateMonogramError : ValidationError {
+        data object EmptyMonogram : ValidateMonogramError
+        data object TooLongMonogram : ValidateMonogramError
+    }
+}

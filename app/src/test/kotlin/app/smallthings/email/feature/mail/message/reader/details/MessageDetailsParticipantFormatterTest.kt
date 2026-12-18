@@ -1,0 +1,202 @@
+package app.smallthings.email.legacy.ui.messagedetails
+
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import app.smallthings.email.legacy.UiFakeLegacyAccount
+import app.smallthings.email.legacy.helper.ContactNameProvider
+import app.smallthings.email.legacy.mail.Address
+import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
+import app.smallthings.email.core.android.account.Identity
+import app.smallthings.email.core.android.account.LegacyAccount
+import org.junit.Test
+
+private const val IDENTITY_NAME = "Alice"
+private const val IDENTITY_ADDRESS = "me@domain.example"
+private const val TO_ME_TEXT = "to me"
+private const val FROM_ME_TEXT = "from me"
+
+class MessageDetailsParticipantFormatterTest {
+    private val contactNameProvider = object : ContactNameProvider {
+        override fun getNameForAddress(address: String): String? {
+            return when (address) {
+                "user1@domain.example" -> "Contact One"
+                "spoof@domain.example" -> "contact@important.example"
+                else -> null
+            }
+        }
+    }
+
+    private val account = UiFakeLegacyAccount.create(
+        id = ACCOUNT_ID,
+        identities = listOf(Identity(name = IDENTITY_NAME, email = IDENTITY_ADDRESS)),
+    )
+
+    private val participantFormatter = createParticipantFormatter()
+
+    @Test
+    fun `identity address with single identity as recipient`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address(IDENTITY_ADDRESS, "irrelevant"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo(TO_ME_TEXT)
+    }
+
+    @Test
+    fun `identity address with single identity as sender`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address(IDENTITY_ADDRESS, "irrelevant"),
+            account = account,
+            isSender = true,
+        )
+
+        assertThat(displayName).isEqualTo(FROM_ME_TEXT)
+    }
+
+    @Test
+    fun `identity address with multiple identities`() {
+        val account = UiFakeLegacyAccount.create(
+            id = ACCOUNT_ID,
+            identities = listOf(
+                Identity(name = IDENTITY_NAME, email = IDENTITY_ADDRESS),
+                Identity(
+                    name = "Another identity",
+                    email = "irrelevant@domain.example",
+                ),
+            ),
+        )
+
+        val displayName = participantFormatter.getDisplayName(
+            address = Address(IDENTITY_ADDRESS, "irrelevant"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo(IDENTITY_NAME)
+    }
+
+    @Test
+    fun `identity without a display name`() {
+        val account = UiFakeLegacyAccount.create(
+            id = ACCOUNT_ID,
+            identities = listOf(Identity(name = null, email = IDENTITY_ADDRESS)),
+        )
+
+        val displayName = participantFormatter.getDisplayName(
+            address = Address(IDENTITY_ADDRESS, "Bob"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo(TO_ME_TEXT)
+    }
+
+    @Test
+    fun `identity and address without a display name`() {
+        val account = UiFakeLegacyAccount.create(
+            id = ACCOUNT_ID,
+            identities = listOf(
+                Identity(name = null, email = IDENTITY_ADDRESS),
+                Identity(
+                    name = "Another identity",
+                    email = "irrelevant@domain.example",
+                ),
+            ),
+        )
+
+        val displayName = participantFormatter.getDisplayName(
+            address = Address(IDENTITY_ADDRESS),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo(TO_ME_TEXT)
+    }
+
+    @Test
+    fun `email address without display name`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("alice@domain.example"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isNull()
+    }
+
+    @Test
+    fun `email address with display name`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("alice@domain.example", "Alice"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo("Alice")
+    }
+
+    @Test
+    fun `don't look up contact when showContactNames = false`() {
+        val participantFormatter = createParticipantFormatter(showContactNames = false)
+
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("user1@domain.example", "User 1"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo("User 1")
+    }
+
+    @Test
+    fun `contact lookup`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("user1@domain.example"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo("Contact One")
+    }
+
+    @Test
+    fun `contact lookup despite display name`() {
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("user1@domain.example", "User 1"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName).isEqualTo("Contact One")
+    }
+
+    @Test
+    fun `resolved contact uses themed text`() {
+        val participantFormatter = createParticipantFormatter()
+
+        val displayName = participantFormatter.getDisplayName(
+            address = Address("user1@domain.example"),
+            account = account,
+            isSender = false,
+        )
+
+        assertThat(displayName.toString()).isEqualTo("Contact One")
+        assertThat(displayName).isNotNull().isInstanceOf<String>()
+    }
+
+    private fun createParticipantFormatter(
+        showContactNames: Boolean = true,
+    ): MessageDetailsParticipantFormatter {
+        return RealMessageDetailsParticipantFormatter(
+            contactNameProvider = contactNameProvider,
+            showContactNames = showContactNames,
+            toMeText = TO_ME_TEXT,
+            fromMeText = FROM_ME_TEXT,
+        )
+    }
+}

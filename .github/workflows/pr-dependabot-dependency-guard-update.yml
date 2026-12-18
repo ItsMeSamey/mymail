@@ -13,6 +13,7 @@ on:
       - main
     paths:
       - '**/*.gradle'
+      - '**/*.gradle.kts'
       - 'gradle/**'
       - 'gradlew'
       - '**/libs.versions.toml'
@@ -49,7 +50,7 @@ jobs:
         uses: ./.github/actions/setup-gradle
 
       - name: Update dependency guard
-        run: ./gradlew dependencyGuardBaseline
+        run: ./gradlew :app:dependencyGuardBaseline
 
       - name: Commit and push changes if any
         env:

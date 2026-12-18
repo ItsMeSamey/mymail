@@ -1,0 +1,58 @@
+package app.smallthings.email.legacy.activity
+
+import app.smallthings.email.legacy.LegacyMail
+import app.smallthings.email.core.common.action.SwipeAction
+import app.smallthings.email.core.preference.AppTheme
+import app.smallthings.email.core.preference.GeneralSettingsManager
+
+data class MessageListActivityConfig(
+    val appTheme: AppTheme,
+    val isShowCorrespondentNames: Boolean,
+    val isMessageListSenderAboveSubject: Boolean,
+    val isShowContactName: Boolean,
+    val isShowContactPicture: Boolean,
+    val messageListPreviewLines: Int,
+    val fontSizeMessageListSubject: Int,
+    val fontSizeMessageListSender: Int,
+    val fontSizeMessageListDate: Int,
+    val fontSizeMessageListPreview: Int,
+    val fontSizeMessageViewSender: Int,
+    val fontSizeMessageViewRecipients: Int,
+    val fontSizeMessageViewSubject: Int,
+    val fontSizeMessageViewDate: Int,
+    val fontSizeMessageViewContentAsPercent: Int,
+    val swipeRightAction: SwipeAction,
+    val swipeLeftAction: SwipeAction,
+    val generalSettingsManager: GeneralSettingsManager,
+) {
+
+    companion object {
+        fun create(
+            generalSettingsManager: GeneralSettingsManager,
+        ): MessageListActivityConfig {
+            val settings = generalSettingsManager.getConfig()
+            val interactionSettings = generalSettingsManager.getConfig().interaction
+            val messageListPreferences = settings.display.visualSettings.messageListSettings
+            return MessageListActivityConfig(
+                appTheme = settings.display.coreSettings.appTheme,
+                isShowCorrespondentNames = messageListPreferences.isShowCorrespondentNames,
+                isMessageListSenderAboveSubject = settings.display.inboxSettings.isMessageListSenderAboveSubject,
+                isShowContactName = messageListPreferences.isShowContactName,
+                isShowContactPicture = messageListPreferences.isShowContactPicture,
+                messageListPreviewLines = messageListPreferences.previewLines,
+                fontSizeMessageListSubject = LegacyMail.fontSizes.messageListSubject,
+                fontSizeMessageListSender = LegacyMail.fontSizes.messageListSender,
+                fontSizeMessageListDate = LegacyMail.fontSizes.messageListDate,
+                fontSizeMessageListPreview = LegacyMail.fontSizes.messageListPreview,
+                fontSizeMessageViewSender = LegacyMail.fontSizes.messageViewSender,
+                fontSizeMessageViewRecipients = LegacyMail.fontSizes.messageViewRecipients,
+                fontSizeMessageViewSubject = LegacyMail.fontSizes.messageViewSubject,
+                fontSizeMessageViewDate = LegacyMail.fontSizes.messageViewDate,
+                fontSizeMessageViewContentAsPercent = LegacyMail.fontSizes.messageViewContentAsPercent,
+                swipeRightAction = interactionSettings.swipeActions.rightAction,
+                swipeLeftAction = interactionSettings.swipeActions.leftAction,
+                generalSettingsManager = generalSettingsManager,
+            )
+        }
+    }
+}

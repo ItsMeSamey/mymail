@@ -1,0 +1,201 @@
+package app.smallthings.email.feature.mcp.ui
+
+import android.content.Context
+import android.os.SystemClock
+import android.view.MotionEvent
+import android.view.ViewGroup
+import android.view.View
+import androidx.core.view.ViewCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.MailFormGroup
+import org.smallthingz.ui.SettingsActionRow
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.SettingsSwitchMark
+import org.smallthingz.ui.SettingsToggleRow
+import android.widget.TextView
+import app.smallthings.email.core.ui.nativeui.MailParagraph
+import app.smallthings.email.core.ui.nativeui.MailParagraphRole
+import app.smallthings.email.core.ui.nativeui.mailParagraphColors
+import org.smallthingz.ui.NativeSettingsLabel
+import kotlin.math.roundToInt
+import java.util.IdentityHashMap
+
+internal class McpAppearance(context: Context) {
+    val darkTheme = context.nativeThemeIsDark()
+    val density = context.resources.displayMetrics.density
+    val colors = context.nativeSemanticPalette(darkTheme)
+    val reader = context.nativeReaderPalette()
+}
+
+/** Retained controls for one actual window; rebinding changes palette, never ownership or drafts. */
+internal class McpNativeStyle(
+    val context: Context,
+    environment: McpAppearance,
+) : AutoCloseable {
+    var environment = environment
+        private set
+    private var paragraphColors = context.mailParagraphColors()
+    private val bindings = IdentityHashMap<android.view.View, (McpAppearance) -> Unit>()
+    private val controls = mutableListOf<AutoCloseable>()
+    private var closed = false
+
+    fun dp(value: Int) = (value * environment.density).roundToInt()
+
+    fun text(value: String, secondary: Boolean = false, heading: Boolean = false): TextView {
+        if (heading) {
+            return NativeSettingsLabel(context, NativeSettingsLabel.Role.SECTION_TITLE,
+                androidx.appcompat.R.attr.isLightTheme).also { title ->
+                title.setLabel(value)
+                ViewCompat.setAccessibilityHeading(title, true)
+                bindings[title] = { title.refreshAppearance() }
+            }
+        }
+        return body(value, secondary)
+    }
+
+    fun body(value: String, secondary: Boolean = false): MailParagraph {
+        fun ink() = if (secondary) paragraphColors.onSurfaceVariant else paragraphColors.onSurface
+        return MailParagraph(context, MailParagraphRole.BODY_MEDIUM, ink()).also { label ->
+            label.setPlainText(value)
+            bindings[label] = { label.animateTextColor(ink()) }
+        }
+    }
+
+    fun group() = MailFormGroup(context).also { group ->
+        group.bindPalette(environment.reader, environment.darkTheme)
+        bindings[group] = { group.bindPalette(it.reader, it.darkTheme) }
+    }
+
+    fun row(title: String, detail: String? = null) =
+        SettingsActionRow(context, androidx.appcompat.R.attr.isLightTheme).also { row ->
+            val value = NativeSettingsLabel(context, NativeSettingsLabel.Role.ACTION_DETAIL, androidx.appcompat.R.attr.isLightTheme)
+            value.visibility = View.GONE
+            row.setAccessory(value, android.widget.FrameLayout.LayoutParams(-2, -2))
+            row.tag = value
+            row.bind(title, detail, null)
+            bindings[row] = { row.refreshMaterial(); value.refreshAppearance() }
+        }
+
+    fun toggle(title: String, detail: String?, onChange: (Boolean) -> Unit): McpToggle {
+        val titleView = body(title)
+        val detailView = detail?.let { body(it, secondary = true) }
+        val switch = SettingsSwitchMark(context, darkTheme = environment.darkTheme)
+        lateinit var row: SettingsToggleRow
+        row = SettingsToggleRow(context, titleView, detailView, switch, onChanged = { checked ->
+            if (row.mcpInputAllowed()) onChange(checked)
+        })
+        row.filterTouchesWhenObscured = true
+        val toggle = McpToggle(row, titleView, detailView)
+        bindings[row] = { env ->
+            row.bindToggle(toggle.checked, toggle.enabled, env.darkTheme, env.density)
+        }
+        controls += row
+        return toggle
+    }
+
+    fun button(label: String, primary: Boolean, onClick: () -> Unit): McpButton {
+        val env = environment
+        lateinit var button: MaterialActionButton
+        button = MaterialActionButton(context,
+            if (primary) MaterialActionButton.Role.FILLED else MaterialActionButton.Role.NEUTRAL_TEXT,
+            { if (button.mcpInputAllowed()) onClick() })
+        button.filterTouchesWhenObscured = true
+        val control = McpButton(button, label)
+        bindings[button] = {
+            button.bind(control.label, control.enabled, it.darkTheme)
+        }
+        button.bind(label, true, env.darkTheme)
+        controls += button
+        return control
+    }
+
+    fun own(control: AutoCloseable) { controls += control }
+
+    fun bind(next: McpAppearance) {
+        if (closed || environment === next) return
+        environment = next
+        paragraphColors = context.mailParagraphColors()
+        bindings.values.toList().forEach { it(next) }
+    }
+
+    fun bind(toggle: McpToggle, checked: Boolean, enabled: Boolean) {
+        toggle.checked = checked
+        toggle.enabled = enabled
+        val env = environment
+        toggle.view.bindToggle(checked, enabled, env.darkTheme, env.density)
+    }
+
+    fun bind(button: McpButton, enabled: Boolean, label: String = button.label) {
+        button.enabled = enabled
+        button.label = label
+        button.view.bind(label, enabled, environment.darkTheme)
+    }
+
+    fun forget(view: android.view.View) {
+        if (view is ViewGroup) for (index in 0 until view.childCount) forget(view.getChildAt(index))
+        bindings.remove(view)
+        if (view is SettingsActionRow) view.bind("", null, null)
+        if (view is AutoCloseable && controls.remove(view)) view.close()
+    }
+
+    /** Retire presses without replacing retained controls or their edited values. */
+    fun cancelInput() {
+        if (closed) return
+        controls.forEach { control ->
+            if (control is MaterialActionButton) control.cancelInput()
+            if (control is android.view.View) {
+                control.cancelPendingInputEvents()
+                val now = SystemClock.uptimeMillis()
+                val cancel = MotionEvent.obtain(now, now, MotionEvent.ACTION_CANCEL, 0f, 0f, 0)
+                try { control.dispatchTouchEvent(cancel) } finally { cancel.recycle() }
+            }
+        }
+        bindings.keys.toList().forEach { it.cancelPendingInputEvents() }
+    }
+
+    override fun close() {
+        if (closed) return
+        cancelInput()
+        closed = true
+        bindings.clear()
+        var failure: Throwable? = null
+        controls.asReversed().forEach {
+            try { it.close() } catch (error: Throwable) {
+                if (failure == null) failure = error else if (failure !== error) failure!!.addSuppressed(error)
+            }
+        }
+        controls.clear()
+        failure?.let { throw it }
+    }
+}
+
+internal class McpToggle(
+    val view: SettingsToggleRow,
+    val title: MailParagraph,
+    val detail: MailParagraph?,
+    var checked: Boolean = false,
+    var enabled: Boolean = true,
+)
+
+internal class McpButton(
+    val view: MaterialActionButton,
+    var label: String,
+    var enabled: Boolean = true,
+)
+
+internal fun SettingsActionRow.bindMcpAction(title: String, detail: String?, value: String? = null, onClick: () -> Unit) {
+    val accessory = tag as NativeSettingsLabel
+    accessory.setLabel(value.orEmpty())
+    accessory.visibility = if (value.isNullOrEmpty()) View.GONE else View.VISIBLE
+    bind(title, detail, null) {
+        if (mcpInputAllowed()) onClick()
+    }
+    contentDescription = listOfNotNull(title, detail, value).filter(String::isNotBlank).joinToString(", ")
+}
+
+private fun View.mcpInputAllowed(): Boolean = isAttachedToWindow && isShown && isEnabled && hasWindowFocus() &&
+    findViewTreeLifecycleOwner()?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) == true

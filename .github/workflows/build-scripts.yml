@@ -28,10 +28,13 @@ jobs:
         with:
           fetch-depth: 1
 
-      - name: Setup Python
-        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # @v7.1.0
-        with:
-          python-version: '3.14'
+      - name: Test Rust repository tools
+        run: cargo test --locked --manifest-path scripts/mail-tools/Cargo.toml
 
-      - name: Run Python script tests
-        run: bash scripts/test_python_scripts.sh
+      - name: Test Rust native producers
+        run: |
+          cargo test --locked --manifest-path native/android-runtime/producer/Cargo.toml
+          scratch=$(mktemp -d)
+          trap 'rm -r "$scratch"' EXIT
+          rustc --edition=2024 --test native/mail-renderer/producer/main.rs -o "$scratch/renderer-tests"
+          "$scratch/renderer-tests"

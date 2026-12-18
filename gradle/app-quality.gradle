@@ -1,0 +1,89 @@
+def repository = isolated.rootProject.projectDirectory
+def ktlintSettings = [
+    ktlint_code_style: 'intellij_idea',
+    ktlint_ignore_back_ticked_identifier: 'true',
+    'ktlint_standard_class-signature': 'disabled',
+    ktlint_function_naming_ignore_when_annotated_with: 'Composable',
+    'ktlint_standard_function-expression-body': 'disabled',
+    'ktlint_standard_function-signature': 'disabled',
+    'ktlint_standard_parameter-list-spacing': 'disabled',
+    'ktlint_standard_property-naming': 'disabled',
+]
+spotless {
+    kotlin {
+        target 'src/**/*.kt'
+        ktlint().setEditorConfigPath(repository.file('.editorconfig').asFile.absolutePath).editorConfigOverride(ktlintSettings)
+    }
+    kotlinGradle {
+        target project.fileTree(repository.asFile) {
+            include '*.gradle.kts', 'app/*.gradle.kts'
+        }
+        ktlint().setEditorConfigPath(repository.file('.editorconfig').asFile.absolutePath).editorConfigOverride([
+            ktlint_code_style: 'intellij_idea',
+            'ktlint_standard_function-expression-body': 'disabled',
+            'ktlint_standard_function-signature': 'disabled',
+        ])
+    }
+    flexmark {
+        target project.fileTree(repository.asFile) {
+            include '*.md', 'docs/**/*.md', 'app/*.md'
+        }
+        flexmark()
+    }
+    format('misc') {
+        target repository.file('.gitignore').asFile
+        trimTrailingWhitespace()
+    }
+}
+
+detekt {
+    config.setFrom(repository.file('config/detekt/detekt.yml').asFile)
+    ignoredBuildTypes.set(['release'])
+}
+tasks.matching { it.name.startsWith('detekt') && it.hasProperty('jvmTarget') }.configureEach {
+    jvmTarget.set('17')
+    exclude '**/build/**'
+    if (it.hasProperty('reports')) {
+        reports {
+            checkstyle.required.set(false)
+            html.required.set(false)
+            sarif.required.set(true)
+            markdown.required.set(true)
+        }
+    }
+}
+tasks.register('detektAll') {
+    group = 'verification'
+    dependsOn 'detekt'
+}
+
+def coverageDisabled = providers.environmentVariable('CODE_COVERAGE_DISABLED')
+    .orElse(providers.gradleProperty('codeCoverageDisabled')).map { it.toBoolean() }.getOrElse(true)
+if (!coverageDisabled) {
+    pluginManager.apply('org.jetbrains.kotlinx.kover')
+    kover {
+        useJacoco('0.8.14')
+        reports {
+            total {
+                filters {
+                    excludes {
+                        classes('*R$*', '*BuildConfig', '*Manifest*')
+                        annotatedBy('*Generated*', '**Generated**', '*Generated')
+                    }
+                }
+            }
+            verify {
+                rule('lineCoveragePercentage') { minBound(31) }
+                rule('branchCoveragePercentage') {
+                    bound {
+                        minValue.set(26)
+                        coverageUnits.set(Enum.valueOf(coverageUnits.get().declaringClass, 'BRANCH'))
+                    }
+                }
+            }
+        }
+    }
+    tasks.withType(Test).configureEach {
+        jvmArgs '-XX:ReservedCodeCacheSize=256m', '-XX:InitialCodeCacheSize=128m'
+    }
+}

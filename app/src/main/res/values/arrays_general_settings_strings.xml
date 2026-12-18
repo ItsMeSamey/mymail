@@ -1,0 +1,51 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+
+    <string-array name="preview_lines_entries">
+        <item>0</item>
+        <item>1</item>
+        <item>2</item>
+        <item>3</item>
+        <item>4</item>
+        <item>5</item>
+        <item>6</item>
+    </string-array>
+
+    <string-array name="confirm_action_entries">
+        <item>@string/global_settings_confirm_action_delete</item>
+        <item>@string/global_settings_confirm_action_delete_starred</item>
+        <item>@string/global_settings_confirm_action_delete_notif</item>
+        <item>@string/global_settings_confirm_action_spam</item>
+        <item>@string/global_settings_confirm_menu_discard</item>
+        <item>@string/global_settings_confirm_menu_mark_all_read</item>
+    </string-array>
+
+    <string-array name="swipe_action_names">
+        <item>@string/general_settings_swipe_action_none</item>
+        <item>@string/general_settings_swipe_action_toggle_selection</item>
+        <item>@string/general_settings_swipe_action_toggle_read</item>
+        <item>@string/general_settings_swipe_action_toggle_star</item>
+        <item>@string/general_settings_swipe_action_archive</item>
+        <item>@string/general_settings_swipe_action_delete</item>
+        <item>@string/general_settings_swipe_action_spam</item>
+        <item>@string/general_settings_swipe_action_move</item>
+    </string-array>
+
+    <string-array name="message_list_date_time_format_entries">
+        <item>@string/general_settings_message_list_date_time_format_contextual</item>
+        <item>@string/general_settings_message_list_date_time_format_full</item>
+        <item>@string/general_settings_message_list_date_time_format_iso</item>
+    </string-array>
+
+    <string-array name="post_remove_navigation_entries">
+        <item>@string/general_settings_post_remove_action_return_to_list</item>
+        <item>@string/general_settings_post_remove_action_show_previous_message</item>
+        <item>@string/general_settings_post_remove_action_show_next_message</item>
+    </string-array>
+
+    <string-array name="post_mark_as_unread_navigation_entries">
+        <item>@string/general_settings_post_mark_as_unread_action_stay</item>
+        <item>@string/general_settings_post_mark_as_unread_action_return_to_list</item>
+    </string-array>
+
+</resources>

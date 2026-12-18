@@ -1,0 +1,74 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--suppress AndroidElementNotAllowed -->
+<PreferenceScreen
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:key="folders"
+    android:title="@string/account_settings_manage_folders"
+    >
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbActionPreference
+        android:key="folder_list_status"
+        android:title="@string/special_folders_loading"
+        android:persistent="false"
+        android:selectable="false" />
+
+    <app.smallthings.email.legacy.ui.settings.general.ReverbCheckBoxPreference
+        android:key="subscribed_folders_only"
+        android:title="@string/account_setup_incoming_subscribed_folders_only_label" />
+
+    <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+        android:key="auto_select_folder"
+        android:persistent="false"
+        android:icon="@drawable/ic_folder_special"
+        android:title="@string/account_setup_auto_select_folder" />
+
+    <app.smallthings.email.legacy.ui.settings.account.FolderAssignmentsPreference
+        android:key="folder_assignments"
+        android:title="@string/show_folder_assignments"
+        android:icon="@drawable/ic_expand_more"
+        android:persistent="false"
+        android:selectable="true">
+
+        <app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
+            android:key="folder_role_selector"
+            android:title="@string/folder_assignment_role"
+            android:persistent="false"
+            app:isPreferenceVisible="false" />
+
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="archive_folder"
+            android:persistent="false"
+            android:icon="@drawable/ic_archive"
+            android:title="@string/unread_widget_folder_title"
+            app:isPreferenceVisible="false" />
+
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="drafts_folder"
+            android:persistent="false"
+            android:icon="@drawable/ic_draft"
+            android:title="@string/unread_widget_folder_title"
+            app:isPreferenceVisible="false" />
+
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="sent_folder"
+            android:persistent="false"
+            android:icon="@drawable/ic_send"
+            android:title="@string/unread_widget_folder_title"
+            app:isPreferenceVisible="false" />
+
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="spam_folder"
+            android:persistent="false"
+            android:icon="@drawable/ic_report"
+            android:title="@string/unread_widget_folder_title"
+            app:isPreferenceVisible="false" />
+
+        <app.smallthings.email.legacy.ui.settings.account.FolderListPreference
+            android:key="trash_folder"
+            android:persistent="false"
+            android:icon="@drawable/ic_delete"
+            android:title="@string/unread_widget_folder_title"
+            app:isPreferenceVisible="false" />
+    </app.smallthings.email.legacy.ui.settings.account.FolderAssignmentsPreference>
+</PreferenceScreen>

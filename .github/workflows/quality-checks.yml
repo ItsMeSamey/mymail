@@ -39,7 +39,7 @@ jobs:
         uses: ./.github/actions/setup-gradle
 
       - name: Quality - Spotless
-        run: ./gradlew spotlessCheck
+        run: ./gradlew :app:spotlessCheck
 
   quality-detekt:
     name: Detekt check
@@ -56,16 +56,7 @@ jobs:
         uses: ./.github/actions/setup-gradle
 
       - name: Quality - Detekt
-        run: ./gradlew detekt
-
-      - name: Running Detekt including KMP
-        # As we were not verifying detekt in KMP sources before,
-        # this step is likely to fail.
-        continue-on-error: true
-        run: |
-          ./gradlew detektMetadataCommonMain
-          ./gradlew detektMetadataMain
-          ./gradlew detektMetadataCommonJvmMain
+        run: ./gradlew :app:detekt
 
   quality-dependency-guard:
     name: Dependency guard check
@@ -82,21 +73,31 @@ jobs:
         uses: ./.github/actions/setup-gradle
 
       - name: Quality - Dependency guard
-        run: ./gradlew dependencyGuard
+        run: ./gradlew :app:dependencyGuard
 
-  quality-konsist:
-    name: Konsist check
+  quality-imports:
+    name: Check source imports and locales
     runs-on: ubuntu-latest
-    timeout-minutes: 30
-
     steps:
       - name: Checkout the repo
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 1
+          fetch-depth: 0
 
-      - name: Setup Gradle environment
-        uses: ./.github/actions/setup-gradle
+      - name: Check new source import violations
+        env:
+          BEFORE_SHA: ${{ github.event.pull_request.base.sha || github.event.before }}
+        run: |
+          if [[ -z "$BEFORE_SHA" || "$BEFORE_SHA" =~ ^0+$ ]]; then
+            if ! base=$(git rev-parse --verify HEAD^ 2>/dev/null); then
+              cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- imports
+              exit
+            fi
+          else
+            git cat-file -e "$BEFORE_SHA^{commit}" || git fetch --no-tags origin "$BEFORE_SHA"
+            base=$(git merge-base HEAD "$BEFORE_SHA") || base=$BEFORE_SHA
+          fi
+          cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- imports --since "$base"
 
-      - name: Quality - Konsist
-        run: ./gradlew :quality:konsist:test
+      - name: Check packaged locales
+        run: cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- locales

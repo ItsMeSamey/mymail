@@ -1,0 +1,736 @@
+package app.smallthings.email.legacy.ui.settings.account
+
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.clientProfileLabel
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.offeredClientProfiles
+import app.smallthings.email.core.common.mail.Protocols
+import android.animation.ValueAnimator
+import android.content.Intent
+import android.os.Build
+import android.os.Bundle
+import org.smallthingz.ui.FolderAssignments
+import android.view.Menu
+import android.view.MenuInflater
+import android.view.MenuItem
+import android.view.View
+import app.smallthings.email.core.ui.nativeui.NativeNotice
+import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
+import app.smallthings.email.core.ui.theme.api.nativePageBackground
+import androidx.core.app.NotificationManagerCompat
+import androidx.core.view.MenuProvider
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleOwner
+import androidx.lifecycle.lifecycleScope
+import androidx.lifecycle.repeatOnLifecycle
+import androidx.preference.ListPreference
+import androidx.preference.Preference
+import androidx.preference.TwoStatePreference
+import androidx.preference.PreferenceFragmentCompat
+import androidx.preference.PreferenceManager
+import androidx.preference.PreferenceScreen
+import androidx.recyclerview.widget.RecyclerView
+import androidx.recyclerview.widget.SimpleItemAnimator
+import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
+import app.smallthings.email.legacy.ui.settings.general.SettingsPanels
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherActivity
+import app.smallthings.email.compat.feature.launcher.FeatureLauncherTarget
+import app.smallthings.email.legacy.controller.MessagingController
+import app.smallthings.email.legacy.mail.store.imap.ClientIdPresets
+import app.smallthings.email.legacy.mail.store.imap.ImapStoreSettings.clientIdPresetKey
+import app.smallthings.email.legacy.crypto.OpenPgpApiHelper
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment
+import app.smallthings.email.legacy.fragment.ConfirmationDialogFragment.ConfirmationDialogFragmentListener
+import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.base.extensions.withArguments
+import app.smallthings.email.legacy.ui.endtoend.AutocryptKeyTransferActivity
+import app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment
+import app.smallthings.email.legacy.ui.settings.onClick
+import app.smallthings.email.legacy.ui.settings.remove
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.NO_OPENPGP_KEY
+import app.smallthings.email.core.android.account.AccountOverviewChoice
+import app.smallthings.email.core.android.account.AccountOverviewChoiceField
+import app.smallthings.email.core.android.account.AccountOverviewChoices
+import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.common.provider.AppNameProvider
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
+import app.smallthings.email.feature.account.settings.api.AccountAvatarEditor
+import app.smallthings.email.feature.account.settings.api.BackgroundAccountRemover
+import kotlinx.coroutines.launch
+import org.koin.android.ext.android.inject
+import app.smallthings.email.feature.account.settings.impl.ui.fetchingMail.AccountPollingViewModel
+import org.koin.androidx.viewmodel.ext.android.viewModel
+import org.koin.androidx.viewmodel.ext.android.activityViewModel
+import org.koin.core.parameter.parametersOf
+import org.openintents.openpgp.OpenPgpApiManager
+import org.openintents.openpgp.util.OpenPgpKeyPreference
+import org.openintents.openpgp.util.OpenPgpProviderUtil
+import app.smallthings.email.android.R as BaseR
+
+open class AccountSettingsFragment : PreferenceFragmentCompat(), ConfirmationDialogFragmentListener {
+    private val viewModel: AccountSettingsViewModel by activityViewModel()
+    private val polling: AccountPollingViewModel by viewModel { parametersOf(accountId) }
+    private val dataStoreFactory: AccountSettingsDataStoreFactory by inject()
+    private val openPgpApiManager: OpenPgpApiManager by inject { parametersOf(this) }
+    private val messagingController: MessagingController by inject()
+    private val accountRemover: BackgroundAccountRemover by inject()
+    private val appNameProvider: AppNameProvider by inject()
+
+    private val accountManager: LegacyAccountManager by inject()
+    private val avatarDataMapper: AvatarDataMapper by inject()
+    private val avatarEditor: AccountAvatarEditor by inject()
+
+    private lateinit var dataStore: AccountSettingsDataStore
+
+    private var dropdowns: ReverbDropdownOwner? = null
+    private var folderEditor: FolderAssignmentEditor? = null
+    private var showingFolderControls = true
+    private var folderChoicesStatus = FolderCatalogStatus.Loading
+    internal var folderListStatus = FolderCatalogStatus.Ready
+        set(value) {
+            field = value
+            bindFolderStatus()
+        }
+    private var pendingMissingProviderNotice = false
+    private var boundCryptoProvider: String? = null
+    private var observedKey: Pair<String?, Long>? = null
+    private val overviewChoices
+        get() = mapOf(
+            AccountOverviewChoiceField.SHOW_PICTURES to
+                findPreference<PortableChoicePreference>(PREFERENCE_SHOW_PICTURES),
+            AccountOverviewChoiceField.REMOTE_SEARCH_LIMIT to
+                findPreference<PortableChoicePreference>(PREFERENCE_REMOTE_SEARCH_LIMIT),
+        )
+
+    private val accountId: AccountId by lazy {
+        checkNotNull(
+            (arguments?.getString(ARG_ACCOUNT_UUID) ?: arguments?.getString(ManageFoldersFragment.EXTRA_ACCOUNT))?.let { AccountIdFactory.of(it) },
+        ) { "$ARG_ACCOUNT_UUID == null" }
+    }
+
+    private var title: CharSequence? = null
+
+    override fun onCreatePreferences(savedInstanceState: Bundle?, rootKey: String?) {
+        val account = getAccount()
+        dataStore = dataStoreFactory.create(account)
+
+        preferenceManager.preferenceDataStore = dataStore
+        preferenceManager.preferenceComparisonCallback = PreferenceManager.SimplePreferenceComparisonCallback()
+        val resource = when (rootKey) {
+            PREFERENCE_FOLDERS -> R.xml.account_settings_folders
+            else -> R.xml.account_settings
+        }
+        setPreferencesFromResource(resource, null)
+        title = preferenceScreen.title
+
+        when (preferenceScreen.key) {
+            PREFERENCE_FOLDERS -> initializeFolderSettings(account.id, savedInstanceState)
+            PREFERENCE_MAIN -> initializeMainPreferences(account)
+        }
+    }
+
+    override fun onCreateAdapter(preferenceScreen: PreferenceScreen): RecyclerView.Adapter<*> =
+        SettingsPanels(
+            preferenceScreen, dropdowns = { dropdowns },
+            accountOwner = { !isHidden && activity?.isFinishing == false && ownsSection() },
+        )
+
+    private fun ownsSection() = (activity as? AccountSettingsActivity)?.ownsSection(this) != false
+
+    override fun onDisplayPreferenceDialog(preference: Preference) {
+        if (!ownsSection()) return
+        val fragment = when (preference) {
+            is AutocryptPreferEncryptPreference -> AutocryptPreferEncryptDialogFragment()
+            is AccountNamePreference -> AccountNameDialogFragment()
+            else -> null
+        }
+        if (fragment != null) {
+            if (parentFragmentManager.findFragmentByTag(PREFERENCE_DIALOG_TAG) != null) return
+            fragment.arguments = Bundle().apply { putString("key", preference.key) }
+            fragment.setTargetFragment(this, 0)
+            fragment.show(parentFragmentManager, PREFERENCE_DIALOG_TAG)
+        } else if (preference !is ListPreference) {
+            super.onDisplayPreferenceDialog(preference)
+        }
+    }
+
+    override fun onPause() {
+        dropdowns?.dismiss()
+        super.onPause()
+    }
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        folderEditor?.saveState(outState)
+    }
+
+    override fun onDestroyView() {
+        folderEditor?.retireView()
+        findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = null
+        dropdowns?.close()
+        dropdowns = null
+        overviewChoices.values.filterNotNull().forEach { preference ->
+            preference.boundChoiceVersion = null
+            preference.onBoundChoice = null
+        }
+        super.onDestroyView()
+    }
+
+    override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
+        val owner = viewLifecycleOwner
+        dropdowns = ReverbDropdownOwner(view) { ownsSection() && owner.lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED) }
+        super.onViewCreated(view, savedInstanceState)
+        view.background = view.context.nativePageBackground()
+        setDivider(null)
+        showMissingProviderNotice(view)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !ValueAnimator.areAnimatorsEnabled()) {
+            listView.itemAnimator = null
+        } else {
+            (listView.itemAnimator as? SimpleItemAnimator)?.supportsChangeAnimations = false
+        }
+        if (preferenceScreen.key == PREFERENCE_MAIN) {
+            if (savedInstanceState == null) {
+                when (arguments?.getString(ARG_PREFERENCE_ROOT)) {
+                    PREFERENCE_OPENPGP -> scrollToPreference(PREFERENCE_OPENPGP_ENABLE)
+                    PREFERENCE_NOTIFICATION_STYLE -> scrollToPreference(PREFERENCE_NOTIFY_NEW_MAIL)
+                }
+            }
+            bindOverviewChoices(view, owner)
+            bindPolling(owner)
+            addAccountMenu()
+            findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.onEditAvatar = avatarEditor.attach(
+                anchor = view,
+                lifecycleOwner = viewLifecycleOwner,
+                viewModelStoreOwner = this,
+                accountId = accountId,
+            )
+            viewModel.getAccount(accountId).observe(viewLifecycleOwner) { account ->
+                if (account != null) bindOverview(dataStore.bindOverview(account))
+            }
+        }
+        if (preferenceScreen.key == PREFERENCE_FOLDERS) observeFolders()
+    }
+
+    private fun addAccountMenu() {
+        requireActivity().addMenuProvider(object : MenuProvider {
+            override fun onCreateMenu(menu: Menu, menuInflater: MenuInflater) {
+                if (ownsSection()) menuInflater.inflate(R.menu.account_settings_option, menu)
+            }
+
+            override fun onMenuItemSelected(menuItem: MenuItem): Boolean {
+                if (!ownsSection() || menuItem.itemId != R.id.delete_account) return false
+                onDeleteAccount()
+                return true
+            }
+        }, viewLifecycleOwner, Lifecycle.State.RESUMED)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        // FragmentManager can draw an arriving section before its enter animation allows RESUMED.
+        publishVisibleTitle()
+    }
+
+    private fun publishVisibleTitle() {
+        if (ownsSection() && !isHidden && parentFragmentManager.findFragmentById(R.id.accountSettingsContainer) === this) {
+            requireActivity().title = title
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        activateVisibleSettings()
+    }
+
+    internal fun activateVisibleSettings() {
+        if (!ownsSection()) return
+        // The retained overview is already STARTED when Back reveals it.
+        publishVisibleTitle()
+        // we might be returning from OpenPgpAppSelectDialog, make sure settings are up to date
+        if (preferenceScreen.key == PREFERENCE_MAIN) {
+            configureCryptoPreferences(getAccount())
+            updateNotificationWarning(getAccount().isNotifyNewMail)
+        }
+    }
+
+    private fun initializeMainPreferences(account: LegacyAccount) {
+        bindAccountAvatar(account)
+        findPreference<Preference>(PREFERENCE_FOLDERS)?.onClick {
+            (requireActivity() as AccountSettingsActivity).showSettingsScreen(this, PREFERENCE_FOLDERS)
+        }
+        findPreference<TwoStatePreference>(PREFERENCE_NOTIFY_NEW_MAIL)?.setOnPreferenceChangeListener { _, value ->
+            findPreference<Preference>(PREFERENCE_NOTIFY_SELF)?.isVisible = value == true
+            updateNotificationWarning(value == true)
+            true
+        }
+        val destinations = mapOf(
+            "composition_defaults" to FeatureLauncherTarget.AccountCompositionSettings(accountId.toString()),
+            "manage_identities" to FeatureLauncherTarget.AccountManageIdentities(accountId.toString()),
+            "incoming_server" to FeatureLauncherTarget.AccountEditIncomingSettings(accountId),
+            "outgoing_server" to FeatureLauncherTarget.AccountEditOutgoingSettings(accountId),
+        )
+        for ((key, target) in destinations) {
+            findPreference<Preference>(key)?.onClick { FeatureLauncherActivity.launch(requireActivity(), target) }
+        }
+    }
+
+    private fun updateNotificationWarning(notify: Boolean) {
+        findPreference<Preference>("system_notifications_disabled")?.isVisible =
+            notify && !NotificationManagerCompat.from(requireContext()).areNotificationsEnabled()
+    }
+
+    private fun bindPolling(owner: LifecycleOwner) {
+        val choice = requireNotNull(findPreference<ListPreference>("account_check_frequency"))
+        val retry = requireNotNull(findPreference<Preference>("retry_poll_scheduling"))
+        val captions = intArrayOf(
+            R.string.account_settings_options_mail_check_frequency_never,
+            R.string.account_settings_options_mail_check_frequency_15min,
+            R.string.account_settings_options_mail_check_frequency_30min,
+            R.string.account_settings_options_mail_check_frequency_1hour,
+            R.string.account_settings_options_mail_check_frequency_2hour,
+            R.string.account_settings_options_mail_check_frequency_3hour,
+            R.string.account_settings_options_mail_check_frequency_6hour,
+            R.string.account_settings_options_mail_check_frequency_12hour,
+            R.string.account_settings_options_mail_check_frequency_24hour,
+        )
+        val values = resources.getStringArray(R.array.check_frequency_values)
+        choice.entries = Array(captions.size) { getString(captions[it]) }
+        choice.entryValues = values
+        choice.summaryProvider = Preference.SummaryProvider<ListPreference> { field ->
+            field.entry ?: field.value?.toIntOrNull()?.let { minutes ->
+                if (minutes <= 0) getString(R.string.account_settings_options_mail_check_frequency_never)
+                else resources.getQuantityString(R.plurals.account_setup_options_email_check_frequency_minutes, minutes, minutes)
+            }
+        }
+        choice.setOnPreferenceChangeListener { _, selected ->
+            val index = if (selected is String) values.indexOf(selected) else -1
+            if (index >= 0) polling.select(values[index].toInt())
+            false
+        }
+        retry.onClick { polling.retry() }
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                polling.pendingPollFrequency.collect { pending ->
+                    val value = pending?.toString() ?: dataStore.getString("account_check_frequency", null)
+                    if (choice.value != value) choice.displayValue { this.value = value }
+                    retry.isVisible = pending != null
+                }
+            }
+        }
+    }
+
+    private fun bindOverview(account: LegacyAccount) {
+        bindAccountAvatar(account)
+        if (observedKey != (account.openPgpProvider to account.openPgpKey)) configureCryptoPreferences(account)
+        findPreference<AccountNamePreference>("account_description")?.let {
+            if (it.text != account.profile.name) it.displayValue { text = account.profile.name }
+        }
+        fun bindSwitch(key: String, checked: Boolean) {
+            findPreference<TwoStatePreference>(key)?.let {
+                if (it.isChecked != checked) it.displayValue { isChecked = checked }
+            }
+        }
+        val interval = polling.pendingPollFrequency.value ?: account.automaticCheckIntervalMinutes
+        findPreference<ListPreference>("account_check_frequency")?.let {
+            if (it.value != interval.toString()) it.displayValue { value = interval.toString() }
+        }
+        findPreference<ListPreference>("quote_style")?.let {
+            if (it.value != account.quoteStyle.name) it.displayValue { value = account.quoteStyle.name }
+        }
+        bindSwitch(PREFERENCE_NOTIFY_NEW_MAIL, account.isNotifyNewMail)
+        bindSwitch(PREFERENCE_NOTIFY_SELF, account.isNotifySelfNewMail)
+        findPreference<Preference>(PREFERENCE_NOTIFY_SELF)?.isVisible = account.isNotifyNewMail
+        updateNotificationWarning(account.isNotifyNewMail)
+        bindSwitch("send_client_info", account.isSendClientInfoEnabled && !account.isHideUserAgent)
+        bindSwitch("account_hide_mail_client", account.isHideUserAgent)
+        initializePrivacySettings(account)
+        bindSwitch("account_hide_timezone", account.isHideTimeZone)
+    }
+
+    private fun bindOverviewChoices(anchor: View, owner: LifecycleOwner) {
+        val preferences = overviewChoices.mapNotNull { (field, preference) ->
+            preference?.let { field to it }
+        }.toMap()
+        val pending = mutableSetOf<AccountOverviewChoiceField>()
+        var storedChoices: AccountOverviewChoices? = null
+        fun bind(field: AccountOverviewChoiceField, preference: PortableChoicePreference) {
+            val stored = storedChoices?.get(field)
+            if (stored != null && preference.value != stored.value) {
+                preference.displayValue { value = stored.value }
+            }
+            preference.boundChoiceVersion = stored?.takeUnless { field in pending }
+        }
+        fun canInteract() = ownsSection() && view === anchor && anchor.isAttachedToWindow && anchor.isShown &&
+            owner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        for ((field, preference) in preferences) {
+            var failureNotice: NativeNotice? = null
+            var latestAttempt: Any? = null
+            fun write(displayed: AccountOverviewChoice, value: String) {
+                if (!canInteract() || preference.boundChoiceVersion !== displayed || value == displayed.value ||
+                    !pending.add(field)
+                ) return
+                failureNotice?.dismiss()
+                failureNotice = null
+                val attempt = Any()
+                latestAttempt = attempt
+                bind(field, preference)
+                dataStore.saveOverviewChoiceInBackground(field, displayed, value) { result ->
+                    owner.lifecycleScope.launch {
+                        pending.remove(field)
+                        if (view !== anchor || latestAttempt !== attempt) return@launch
+                        bind(field, preference)
+                        if (!canInteract()) return@launch
+                        when (result) {
+                            OverviewChoiceSaveResult.SAVED, OverviewChoiceSaveResult.CANCELLED -> Unit
+                            OverviewChoiceSaveResult.STALE -> NativeNotice.make(
+                                anchor, R.string.account_overview_choice_stale, NativeNotice.LENGTH_LONG,
+                            ).show()
+                            OverviewChoiceSaveResult.FAILED -> if (preference.boundChoiceVersion === displayed) {
+                                failureNotice = NativeNotice.make(
+                                    anchor, R.string.account_overview_choice_failed, NativeNotice.LENGTH_LONG,
+                                ).setAction(R.string.account_overview_choice_retry) {
+                                    if (latestAttempt === attempt) write(displayed, value)
+                                }.also { it.show() }
+                            }
+                        }
+                    }
+                }
+            }
+            preference.onBoundChoice = { revision, value ->
+                (revision as? AccountOverviewChoice)?.let { write(it, value) }
+            }
+            bind(field, preference)
+        }
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                accountManager.observeOverviewChoices(accountId).collect { choices ->
+                    storedChoices = choices
+                    for ((field, preference) in preferences) bind(field, preference)
+                }
+            }
+        }
+    }
+
+    // AndroidX preference setters also persist. An observed account is a display update.
+    private inline fun <T : Preference> T.displayValue(bind: T.() -> Unit) {
+        val persistent = isPersistent
+        isPersistent = false
+        try {
+            bind()
+        } finally {
+            isPersistent = persistent
+        }
+    }
+
+    private fun bindAccountAvatar(account: LegacyAccount) {
+        findPreference<AccountAvatarPreference>(PREFERENCE_GENERAL)?.bindAvatar(
+            avatar = avatarDataMapper.toDomain(account.profile.avatar),
+            color = account.profile.color,
+        )
+    }
+
+    private fun initializePrivacySettings(account: LegacyAccount) {
+        val imap = account.incomingServerSettings.type == Protocols.IMAP
+        findPreference<TwoStatePreference>("send_client_info")?.apply {
+            isVisible = imap
+            isEnabled = !account.isHideUserAgent
+            summary = if (account.isHideUserAgent) getString(R.string.account_identity_hidden) else null
+        }
+        val settings = account.incomingServerSettings
+        val current = when (val key = settings.clientIdPresetKey) {
+            null, "", ClientIdPresets.DEFAULT_KEY -> ClientIdPresets.EMAIL_MOBILE.key
+            else -> key
+        }
+        val enabled = !imap || account.isSendClientInfoEnabled && !account.isHideUserAgent
+        val target = FeatureLauncherTarget.AccountClientIdentity(accountId)
+        findPreference<PortableChoicePreference>("account_client_identity")?.apply {
+            isVisible = enabled
+            val options = offeredClientProfiles(settings.host)
+            entries = options.map { clientProfileLabel(requireContext(), it) }.toTypedArray()
+            entryValues = options.toTypedArray()
+            summary = if (current in options) null else clientProfileLabel(requireContext(), current)
+            value = current
+            setOnPreferenceChangeListener { _, selected ->
+                if (selected is String && selected in options) {
+                    FeatureLauncherActivity.reviewClientProfile(requireActivity(), target, selected)
+                }
+                false
+            }
+        }
+        findPreference<Preference>("edit_custom_client")?.apply {
+            isVisible = enabled && current == ClientIdPresets.CUSTOM_KEY
+            onClick { FeatureLauncherActivity.launch(requireActivity(), target) }
+        }
+    }
+
+    private fun configureCryptoPreferences(account: LegacyAccount) {
+        observedKey = account.openPgpProvider to account.openPgpKey
+        var pgpProviderName: String? = null
+        var pgpProvider = account.openPgpProvider
+        pendingMissingProviderNotice = false
+        if (pgpProvider != null) {
+            pgpProviderName = getOpenPgpProviderName(pgpProvider)
+            if (pgpProviderName == null) {
+                pendingMissingProviderNotice = true
+                view?.let(::showMissingProviderNotice)
+
+                pgpProvider = null
+            }
+        }
+
+        configureEnablePgpSupport(account, pgpProvider != null, pgpProviderName)
+        listOf(
+            "autocrypt_prefer_encrypt", "openpgp_hide_sign_only",
+            "openpgp_encrypt_subject", "openpgp_encrypt_all_drafts", PREFERENCE_AUTOCRYPT_TRANSFER,
+        ).forEach { findPreference<Preference>(it)?.isVisible = pgpProvider != null && account.openPgpKey != NO_OPENPGP_KEY }
+        findPreference<Preference>(PREFERENCE_OPENPGP_KEY)?.isVisible = pgpProvider != null
+        if (pgpProvider != null || boundCryptoProvider != null) {
+            configurePgpKey(account, pgpProvider)
+        }
+        boundCryptoProvider = pgpProvider
+        configureAutocryptTransfer(account.id)
+    }
+
+    private fun showMissingProviderNotice(anchor: View) {
+        if (!pendingMissingProviderNotice) return
+        anchor.post {
+            if (ownsSection() && anchor.isAttachedToWindow && pendingMissingProviderNotice) {
+                pendingMissingProviderNotice = false
+                NativeNotice.make(anchor, R.string.account_settings_openpgp_missing, NativeNotice.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    private fun getOpenPgpProviderName(pgpProvider: String?): String? {
+        val packageManager = requireActivity().packageManager
+        return OpenPgpProviderUtil.getOpenPgpProviderName(packageManager, pgpProvider)
+    }
+
+    private fun configureEnablePgpSupport(
+        account: LegacyAccount,
+        isPgpConfigured: Boolean,
+        pgpProviderName: String?,
+    ) {
+        val toggle = requireNotNull(findPreference<TwoStatePreference>(PREFERENCE_OPENPGP_ENABLE))
+        toggle.displayValue { isChecked = isPgpConfigured }
+        toggle.summary = pgpProviderName
+        toggle.setOnPreferenceChangeListener { _, enabled ->
+            if (enabled == true) {
+                val packages = OpenPgpAppSelectDialog.eligibleProviderPackages(requireContext().applicationContext)
+                if (packages.size == 1) {
+                    setOpenPgpProvider(account.id, packages.single())
+                } else {
+                    OpenPgpAppSelectDialog.startOpenPgpChooserActivity(requireActivity(), account)
+                }
+            } else {
+                removeOpenPgpProvider(account.id)
+            }
+            accountManager.findById(account.id)?.let(::configureCryptoPreferences)
+            false
+        }
+    }
+
+    private fun configurePgpKey(account: LegacyAccount, pgpProvider: String?) {
+        (findPreference<Preference>(PREFERENCE_OPENPGP_KEY) as OpenPgpKeyPreference).apply {
+            if (value != account.openPgpKey) displayValue { value = account.openPgpKey }
+            setOpenPgpProvider(openPgpApiManager, pgpProvider)
+            setIntentSenderFragment(this@AccountSettingsFragment)
+            setDefaultUserId(OpenPgpApiHelper.buildUserId(account.getIdentity(0)))
+            setShowAutocryptHint(true)
+        }
+    }
+
+    private fun configureAutocryptTransfer(accountId: AccountId) {
+        findPreference<Preference>(PREFERENCE_AUTOCRYPT_TRANSFER)!!.onClick {
+            val intent = AutocryptKeyTransferActivity.createIntent(requireContext(), accountId.toString())
+            startActivity(intent)
+        }
+    }
+
+    private fun initializeFolderSettings(accountId: AccountId, saved: Bundle?) {
+        if (!messagingController.supportsFolderSubscriptions(accountId)) {
+            findPreference<Preference>(PREFERENCE_SUBSCRIBED_FOLDERS_ONLY).remove()
+        }
+        folderEditor = FolderAssignmentEditor(
+            preferenceScreen, accountId, messagingController.isMoveCapable(accountId), dataStore, saved,
+            canInteract = { ownsSection() && viewLifecycleOwnerLiveData.value?.lifecycle?.currentState == Lifecycle.State.RESUMED },
+            returnFocus = ::restoreFolderDisclosureFocus,
+            assignmentsChanged = ::onFolderAssignmentsChanged,
+        )
+        findPreference<Preference>(PREFERENCE_FOLDER_STATUS)?.onClick {
+            if (!ownsSection()) return@onClick
+            val status = folderEditor?.status ?: return@onClick
+            if (status.retryChoices()) viewModel.retryFolders(accountId)
+            if (status.retryList()) {
+                folderListStatus = FolderCatalogStatus.Loading
+                retryFolderList()
+            }
+        }
+    }
+
+    internal open fun retryFolderList() = Unit
+
+    internal open fun onFolderAssignmentsChanged(account: LegacyAccount) = Unit
+
+    private fun restoreFolderDisclosureFocus() {
+        val root = requireView()
+        val list = listView
+        if (list.isInTouchMode || !list.hasFocus()) return
+        val bindingAdapter = (list.adapter as? androidx.recyclerview.widget.ConcatAdapter)?.adapters?.firstOrNull() ?: list.adapter
+        val positions = bindingAdapter as? androidx.preference.PreferenceGroup.PreferencePositionCallback ?: return
+        list.post {
+            if (!ownsSection() || view !== root || !showingFolderControls) return@post
+            val position = positions.getPreferenceAdapterPosition("folder_assignments")
+            if (position != RecyclerView.NO_POSITION) {
+                val header = list.findViewHolderForAdapterPosition(position)?.itemView
+                    ?.findViewById<android.view.ViewGroup>(R.id.reverb_preference_content)
+                header?.requestFocus()
+            }
+        }
+    }
+
+    private fun observeFolders() {
+        val owner = viewLifecycleOwner
+        val editor = requireNotNull(folderEditor)
+        var refreshTime = getAccount().lastFolderListRefreshTime
+        editor.bindCatalog(RemoteFolderLoadState.Loading)
+        val state = viewModel.openFolders(accountId)
+        viewModel.getAccount(accountId).observe(owner) { account ->
+            if (account == null || account.id != accountId) return@observe
+            if (account.lastFolderListRefreshTime != refreshTime) {
+                refreshTime = account.lastFolderListRefreshTime
+                editor.bindCatalog(RemoteFolderLoadState.Loading)
+                viewModel.openFolders(accountId)
+            }
+            editor.bindAccount(dataStore.bindOverview(account))
+        }
+        owner.lifecycleScope.launch {
+            owner.repeatOnLifecycle(Lifecycle.State.STARTED) {
+                state.collect { loadState ->
+                    folderChoicesStatus = when (loadState) {
+                        RemoteFolderLoadState.Loading -> FolderCatalogStatus.Loading
+                        RemoteFolderLoadState.Failed -> FolderCatalogStatus.Failed
+                        is RemoteFolderLoadState.Loaded -> FolderCatalogStatus.Ready
+                    }
+                    bindFolderStatus()
+                    editor.bindCatalog(loadState)
+                }
+            }
+        }
+    }
+
+    internal fun showFolderRoles(visible: Boolean) {
+        showingFolderControls = visible
+        folderEditor?.show(visible)
+        bindFolderStatus()
+    }
+
+    private fun bindFolderStatus() {
+        val editor = folderEditor ?: return
+        editor.updateStatus(folderChoicesStatus, folderListStatus)
+        val status = findPreference<Preference>(PREFERENCE_FOLDER_STATUS) ?: return
+        val message = editor.status
+        val failed = message.retryChoices() || message.retryList()
+        val title = when (message) {
+            FolderAssignments.Status.BothFailed -> R.string.special_folders_unavailable
+            FolderAssignments.Status.ChoicesFailed -> R.string.folder_choices_unavailable
+            FolderAssignments.Status.ListFailed -> R.string.folder_list_unavailable
+            FolderAssignments.Status.Loading -> R.string.special_folders_loading
+            FolderAssignments.Status.Empty -> R.string.folder_list_empty
+            FolderAssignments.Status.NoMatches -> R.string.folder_list_no_matches
+            FolderAssignments.Status.Hidden -> null
+        }
+        status.isSelectable = failed
+        status.summary = if (failed) getString(R.string.message_list_retry) else null
+        if (failed && status.icon == null) status.setIcon(R.drawable.ic_sync)
+        if (!failed) status.icon = null
+        if (title != null) status.setTitle(title)
+        status.isVisible = title != null
+    }
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        val openPgpKeyPreference = findPreference(PREFERENCE_OPENPGP_KEY) as? OpenPgpKeyPreference
+        if (openPgpKeyPreference?.handleOnActivityResult(requestCode, resultCode, data) == true) {
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
+    }
+
+    private fun getAccount(): LegacyAccount {
+        return viewModel.getAccountBlocking(accountId)
+    }
+
+    private fun onDeleteAccount() {
+        if (parentFragmentManager.findFragmentByTag(TAG_DELETE_ACCOUNT_CONFIRMATION) != null) return
+        val dialogFragment = ConfirmationDialogFragment.newDestructiveInstance(
+            DIALOG_DELETE_ACCOUNT,
+            getString(R.string.account_delete_dlg_title),
+            getString(R.string.account_delete_dlg_instructions_fmt, getAccount().profile.name, appNameProvider.appName),
+            getString(BaseR.string.okay_action),
+            getString(BaseR.string.cancel_action),
+        )
+        dialogFragment.setTargetFragment(this, REQUEST_DELETE_ACCOUNT)
+        dialogFragment.show(parentFragmentManager, TAG_DELETE_ACCOUNT_CONFIRMATION)
+    }
+
+    override fun doPositiveClick(dialogId: Int) {
+        if (dialogId != DIALOG_DELETE_ACCOUNT) return
+        closeAccountSettings()
+        accountRemover.removeAccountAsync(accountId)
+    }
+
+    override fun doNegativeClick(dialogId: Int) = Unit
+
+    override fun dialogCancelled(dialogId: Int) = Unit
+
+    private fun closeAccountSettings() {
+        requireActivity().finish()
+    }
+
+    private fun setOpenPgpProvider(accountId: AccountId, openPgpProviderPackage: String) {
+        accountManager.updateSync(accountId) { account -> account.copy(openPgpProvider = openPgpProviderPackage) }
+    }
+
+    private fun removeOpenPgpProvider(accountId: AccountId) {
+        accountManager.updateSync(accountId) { account ->
+            account.copy(
+                openPgpProvider = null,
+                openPgpKey = NO_OPENPGP_KEY,
+            )
+        }
+    }
+
+    companion object {
+        internal const val PREFERENCE_OPENPGP = "openpgp"
+        private const val ARG_ACCOUNT_UUID = "accountUuid"
+        internal const val PREFERENCE_MAIN = "main"
+        private const val PREFERENCE_GENERAL = "general"
+        private const val PREFERENCE_SHOW_PICTURES = "show_pictures_enum"
+        private const val PREFERENCE_REMOTE_SEARCH_LIMIT = "account_remote_search_num_results"
+
+        private const val PREFERENCE_NOTIFY_NEW_MAIL = "account_notify"
+        private const val PREFERENCE_NOTIFY_SELF = "account_notify_self"
+        private const val PREFERENCE_OPENPGP_ENABLE = "openpgp_provider"
+        private const val PREFERENCE_OPENPGP_KEY = "openpgp_key"
+        private const val PREFERENCE_AUTOCRYPT_TRANSFER = "autocrypt_transfer"
+        private const val PREFERENCE_FOLDER_STATUS = "folder_list_status"
+        private const val PREFERENCE_SUBSCRIBED_FOLDERS_ONLY = "subscribed_folders_only"
+        private const val DIALOG_DELETE_ACCOUNT = 1
+        private const val REQUEST_DELETE_ACCOUNT = 1
+        private const val TAG_DELETE_ACCOUNT_CONFIRMATION = "delete_account_confirmation"
+        private const val PREFERENCE_DIALOG_TAG = "account_preference_dialog"
+
+        // Public destinations retained for native notification and folder settings routes.
+        const val PREFERENCE_NOTIFICATION_STYLE = "notifications"
+        const val PREFERENCE_FOLDERS = "folders"
+
+        fun create(accountUuid: String, rootKey: String?) = AccountSettingsFragment().withArguments {
+            putString(ARG_ACCOUNT_UUID, accountUuid)
+            putString(ARG_PREFERENCE_ROOT, rootKey)
+        }
+    }
+}
+
+internal typealias FolderCatalogStatus = FolderAssignments.Load

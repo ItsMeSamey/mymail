@@ -1,0 +1,30 @@
+package app.smallthings.email.compat.feature.widget.unread
+
+import org.koin.dsl.module
+
+val unreadWidgetModule = module {
+    single {
+        UnreadWidgetRepository(
+            context = get(),
+            dataRetriever = get(),
+        )
+    }
+    single {
+        UnreadWidgetDataProvider(
+            context = get(),
+            accountManager = get(),
+            messageCountsProvider = get(),
+            defaultFolderProvider = get(),
+            folderQueryRepository = get(),
+            folderNameFormatter = get(),
+            coreResourceProvider = get(),
+            logger = get(),
+        )
+    }
+    single {
+        UnreadWidgetUpdateListener(
+            unreadWidgetUpdater = get(),
+            logger = get(),
+        )
+    }
+}

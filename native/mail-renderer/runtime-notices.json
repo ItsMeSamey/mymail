@@ -1,0 +1,106 @@
+{
+  "rustToolchain": "nightly-2026-11-25",
+  "standardLibraryRegistryPackages": {
+    "cfg-if": "1.0.4",
+    "libc": "0.2.191",
+    "rustc-demangle": "0.1.28",
+    "rustc-literal-escaper": "0.0.8"
+  },
+  "projects": {
+    "Rust standard library": {
+      "source": "https://raw.githubusercontent.com/rust-lang/rust/739adecd444342128b4ef32cbbd8352856cb1651/",
+      "files": {
+        "COPYRIGHT": {
+          "sha256": "172020dbfd5b53a226dfde77616190a48dcff519b0bc0e6deb91a8450782c4af"
+        },
+        "LICENSE-APACHE": {
+          "sha256": "62c7a1e35f56406896d7aa7ca52d0cc0d272ac022b5d2796e7d6905db8a3636a"
+        },
+        "LICENSE-MIT": {
+          "sha256": "b71bd43a069ca0641a9ecfe585ca7b3c53b5cc1608f8b68321168698e28b5ea1"
+        },
+        "LICENSES/Unicode-3.0.txt": {
+          "sha256": "f5062c9a188d81dfe66b56db4182dcf9e4b17c0d9b0d311a8e20b3a1b075c443"
+        },
+        "library/compiler-builtins/LICENSE.txt": {
+          "sha256": "ab6eec6caf0fa5775e411c7a8bc6a45c4ef2956b0980b157ab74fc5cd62a928b"
+        },
+        "library/compiler-builtins/libm/LICENSE.txt": {
+          "sha256": "3823dda7cf046602f4b4e77ec8e227863dc4736037cc85bb33d9f19febe16bb7"
+        },
+        "library/stdarch/LICENSE-APACHE": {
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        },
+        "library/stdarch/LICENSE-MIT": {
+          "sha256": "29662666b44dff84977b46e05642cdef910bc3a93a17b5fd86e632bafa59cf21"
+        },
+        "library/std/src/sync/mpmc/mod.rs": {
+          "sha256": "385b59186b261b6dbf9d6a20463dfb350f9b2de403f5d334b8177ba529f916a5",
+          "extract": "rustCopyright"
+        },
+        "library/Cargo.lock": {
+          "sha256": "1af2c112430842a64180a6313e69be557d0f02444394068eaa478e966143038c",
+          "extract": "stdLock"
+        }
+      }
+    },
+    "Rust backtrace": {
+      "source": "https://raw.githubusercontent.com/rust-lang/backtrace-rs/d902726a1dcdc1e1c66f73d1162181b5423c645b/",
+      "files": {
+        "LICENSE-MIT": {
+          "sha256": "378f5840b258e2779c39418f3f2d7b2ba96f1c7917dd6be0713f88305dbda397"
+        },
+        "LICENSE-APACHE": {
+          "sha256": "a60eea817514531668d7e00765731449fe14d059d3249e0bc93b36de45f759f2"
+        }
+      }
+    },
+    "NDK r27d LLVM runtime": {
+      "source": "https://raw.githubusercontent.com/llvm/llvm-project/d8003a456d14a3deb8054cdaa529ffbf02d9b262/",
+      "files": {
+        "compiler-rt/LICENSE.TXT": {
+          "sha256": "1a8f1058753f1ba890de984e48f0242a3a5c29a6a8f2ed9fd813f36985387e8d"
+        },
+        "compiler-rt/CREDITS.TXT": {
+          "sha256": "a9901f47a089da41e4690682d00ce4cedaa2baf41fedbe79beee366d43ac2461"
+        },
+        "libunwind/LICENSE.TXT": {
+          "sha256": "b5efebcaca80879234098e52d1725e6d9eb8fb96a19fce625d39184b705f7b6d"
+        }
+      }
+    },
+    "NDK r27d Bionic shared-library startup": {
+      "source": "https://raw.githubusercontent.com/aosp-mirror/platform_bionic/a8b8cd7be9ddb06a90cc30dadfc9f6100e614201/",
+      "files": {
+        "libc/arch-common/bionic/crtbegin_so.c": {
+          "sha256": "7339e128550f8f90a254fef776c8a23b96a13190e93981cb20a588a2e6342bf3",
+          "extract": "cCopyright"
+        },
+        "libc/arch-common/bionic/crtend_so.S": {
+          "sha256": "9063be0da8c746bdd5e98c967c52cc658e96d7434ba2829ea01cbbc6639c1a04",
+          "extract": "cCopyright"
+        },
+        "libc/arch-common/bionic/crtbrand.S": {
+          "sha256": "c4d083478b33ee6c44113fb8dbecd5a156226ab98eed780a2aa7f11e534c8bcb",
+          "extract": "cCopyright"
+        },
+        "libc/arch-common/bionic/crt_pad_segment.S": {
+          "sha256": "36fb2df67ee9e1704e719afcfeb2bb97fc4a819c5a23888805e12c95a54cf47f",
+          "extract": "cCopyright"
+        },
+        "libc/arch-common/bionic/pthread_atfork.h": {
+          "sha256": "bdc11ac701a0847a51a7e93760bb0fe12389b8d25b36080f1e0d1fb7ba07e2b1",
+          "extract": "cCopyright"
+        },
+        "libc/private/bionic_asm_arm64.h": {
+          "sha256": "c1c141e1463072e8181fd13936a99edb1599486904a3876bf981aa322a6f3ccc",
+          "extract": "cCopyright"
+        },
+        "libc/private/bionic_asm_note.h": {
+          "sha256": "57e505697ec2ab18ceda59187db33b7a9c829a9180a8721fea3afa24958b8cf1",
+          "extract": "cCopyright"
+        }
+      }
+    }
+  }
+}

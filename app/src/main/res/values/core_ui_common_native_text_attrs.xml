@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <declare-styleable name="core_ui_common_NativeXmlTextView">
+        <attr name="android:textAppearance" />
+        <attr name="android:singleLine" />
+        <attr name="android:bufferType" />
+        <attr name="android:lineHeight" />
+        <attr name="android:layoutDirection" />
+        <attr name="android:textDirection" />
+        <attr name="android:textAlignment" />
+    </declare-styleable>
+    <declare-styleable name="core_ui_common_NativeXmlTextColors">
+        <attr name="android:textAppearance" />
+        <attr name="android:textColor" />
+        <attr name="android:textColorHint" />
+        <attr name="android:textColorLink" />
+        <attr name="android:textColorHighlight" />
+    </declare-styleable>
+</resources>

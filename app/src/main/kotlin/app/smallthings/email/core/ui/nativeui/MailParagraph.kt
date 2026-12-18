@@ -1,0 +1,219 @@
+package app.smallthings.email.core.ui.nativeui
+
+import android.content.Context
+import android.content.res.Configuration
+import android.graphics.Paint
+import android.graphics.Typeface
+import android.os.Build
+import android.text.Layout
+import android.text.SpannableString
+import android.text.Spanned
+import android.text.style.LineHeightSpan
+import android.widget.TextView.BufferType
+import android.util.TypedValue
+import androidx.emoji2.text.EmojiCompat
+import app.smallthings.email.android.R
+import org.smallthingz.ui.NativeRichTextView
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import kotlin.math.ceil
+
+/** Mail's authored paragraph styles, using the shared native-ui SP curves on every API level. */
+internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400, val trackingSp: Float = 0f) {
+    TITLE_LARGE(R.style.TextAppearance_Email_TitleLarge),
+    SUBJECT(R.style.TextAppearance_Email_TitleLarge, 700),
+    TITLE_MEDIUM(R.style.TextAppearance_Email_TitleMedium, 500),
+    TITLE_SMALL(R.style.TextAppearance_Email_TitleSmall, 500, 0.1f),
+    LABEL_LARGE(R.style.TextAppearance_Email_LabelLarge, 600, 0.1f),
+    BODY_SMALL(R.style.TextAppearance_Email_BodySmall),
+    BODY_MEDIUM(R.style.TextAppearance_Email_BodyMedium),
+    BANNER_BODY(R.style.TextAppearance_Email_BodyMedium, trackingSp = 0.25f),
+    BODY_LARGE(R.style.TextAppearance_Email_BodyLarge),
+}
+
+internal fun MailParagraphRole.metrics(context: Context, customSp: Int = 0): NativeSurfaceMaterial.TextMetrics {
+    val attrs = context.obtainStyledAttributes(appearance,
+        intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
+    val sizeSp: Float
+    val heightSp: Float
+    try {
+        sizeSp = TypedValue.complexToFloat(attrs.peekValue(0).data)
+        heightSp = TypedValue.complexToFloat(attrs.peekValue(1).data)
+    } finally {
+        attrs.recycle()
+    }
+    val size = if (customSp > 0) customSp.toFloat() else sizeSp
+    val height = if (customSp > 0) heightSp * size / sizeSp else heightSp
+    return NativeSurfaceMaterial.textMetrics(context, size, height)
+}
+
+internal fun Context.mailParagraphColors(): NativeSemanticPalette =
+    nativeSemanticPalette()
+
+internal open class MailParagraph(
+    context: Context,
+    private val role: MailParagraphRole,
+    ink: Int,
+) : NativeRichTextView(context) {
+    private var paragraphLeading: ParagraphLeading? = null
+    private var pendingEmoji: EmojiCompat? = null
+    private val refreshEmoji = object : EmojiCompat.InitCallback() {
+        override fun onInitialized() {
+            stopObservingEmoji()
+            if (isAttachedToWindow) refreshLoadedEmoji()
+        }
+        override fun onFailed(error: Throwable?) = stopObservingEmoji()
+    }
+
+    private class ParagraphLeading(
+        val height: Int,
+        private val primaryAscent: Int,
+        private val primaryDescent: Int,
+        private val centered: Boolean,
+    ) : LineHeightSpan {
+        private var firstAscent = 0
+        private var firstDescent = 0
+
+        private fun bottomLeading(ascent: Int, descent: Int): Int {
+            val naturalHeight = descent - ascent
+            if (naturalHeight <= 0) return 0
+            val extra = height - naturalHeight
+            val ascentFraction = -ascent.toFloat() / naturalHeight
+            return ceil(extra * if (extra > 0) 1f - ascentFraction else ascentFraction).toInt()
+        }
+
+        override fun chooseHeight(value: CharSequence, start: Int, end: Int, spanStart: Int,
+                current: Int, fm: Paint.FontMetricsInt) {
+            if (start == 0) {
+                firstAscent = fm.ascent
+                firstDescent = fm.descent
+            }
+            val trailingBreak = end == value.length && start < end && value[end - 1] == '\n'
+            if (centered) {
+                val top = Math.floorDiv(height - (firstDescent - firstAscent), 2)
+                fm.ascent = firstAscent - top
+                fm.descent = fm.ascent + height
+                if (trailingBreak) {
+                    fm.descent += Math.floorDiv(height - (primaryDescent - primaryAscent), 2)
+                }
+                return
+            }
+            // A fallback font can grow a run without changing the authored baseline distance.
+            fm.ascent = firstAscent
+            val finalLine = end == value.length && (start == end || value.lastOrNull() != '\n')
+            // StaticLayout leaves the final empty line in the primary font. Carry the
+            // difference in proportional leading on its preceding (painted) line.
+            val fallbackLeading = if (trailingBreak) {
+                firstDescent - firstAscent - (primaryDescent - primaryAscent) +
+                    bottomLeading(firstAscent, firstDescent) - bottomLeading(primaryAscent, primaryDescent)
+            } else 0
+            fm.descent = if (finalLine) firstDescent else firstAscent + height + fallbackLeading
+        }
+    }
+
+    private var lastPlainText: String? = null
+
+    fun setPlainText(value: String) {
+        if (value == lastPlainText) return
+        text = value
+        lastPlainText = value
+    }
+
+    override fun setText(value: CharSequence?, type: BufferType?) {
+        lastPlainText = null
+        val line = paragraphLeading
+        if (line == null || value.isNullOrEmpty()) {
+            super.setText(value, type)
+        } else {
+            val emoji = if (EmojiCompat.isConfigured()) EmojiCompat.get() else null
+            val displayed = if (emoji?.loadState == EmojiCompat.LOAD_STATE_SUCCEEDED) emoji.process(value) ?: value else value
+            val styled = SpannableString(displayed)
+            styled.getSpans(0, styled.length, ParagraphLeading::class.java).forEach(styled::removeSpan)
+            styled.setSpan(line, 0, styled.length, Spanned.SPAN_INCLUSIVE_INCLUSIVE)
+            super.setText(styled, type)
+        }
+    }
+
+    init {
+        importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_YES
+        isFocusable = false
+        paint.isSubpixelText = false
+        paint.isLinearText = false
+        paint.hinting = Paint.HINTING_ON
+        includeFontPadding = false
+        isFallbackLineSpacing = true
+        breakStrategy = Layout.BREAK_STRATEGY_SIMPLE
+        hyphenationFrequency = Layout.HYPHENATION_FREQUENCY_NONE
+        textAlignment = TEXT_ALIGNMENT_VIEW_START
+        applyRole()
+        setTextColor(ink)
+    }
+
+    private fun applyRole() {
+        val adjustment = if (Build.VERSION.SDK_INT >= 31) resources.configuration.fontWeightAdjustment
+            .takeUnless { it == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED } ?: 0 else 0
+        typeface = Typeface.create(Typeface.DEFAULT, (role.weight + adjustment).coerceIn(1, 1000), false)
+        val metrics = role.metrics(context)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+        letterSpacing = if (role.trackingSp == 0f) 0f else
+            NativeSurfaceMaterial.textMetrics(context, role.trackingSp, role.trackingSp).sizePx / metrics.sizePx
+        val font = paint.fontMetricsInt
+        paragraphLeading = ParagraphLeading(ceil(metrics.lineHeightPxF).toInt(),
+            font.ascent, font.descent, role == MailParagraphRole.TITLE_SMALL)
+        if (!text.isNullOrEmpty()) setTextKeepState(text)
+    }
+
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+        super.onMeasure(widthMeasureSpec, heightMeasureSpec)
+        if (role != MailParagraphRole.TITLE_SMALL || text.lastOrNull() != '\n') return
+        val lines = layout ?: return
+        val last = lines.lineCount - 1
+        if (last <= 0 || lines.getLineStart(last) != lines.getLineEnd(last)) return
+        val fullLine = paragraphLeading?.height ?: return
+        val font = paint.fontMetricsInt
+        val leading = fullLine - (font.descent - font.ascent)
+        val after = leading - Math.floorDiv(leading, 2)
+        setMeasuredDimension(measuredWidthAndState, resolveSizeAndState(measuredHeight + after, heightMeasureSpec, 0))
+    }
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        if (!EmojiCompat.isConfigured()) return
+        val emoji = EmojiCompat.get()
+        when (emoji.loadState) {
+            EmojiCompat.LOAD_STATE_SUCCEEDED -> refreshLoadedEmoji()
+            EmojiCompat.LOAD_STATE_DEFAULT, EmojiCompat.LOAD_STATE_LOADING -> {
+                pendingEmoji = emoji
+                emoji.registerInitCallback(refreshEmoji)
+            }
+        }
+    }
+
+    private fun refreshLoadedEmoji() {
+        val current = text
+        val processed = EmojiCompat.get().process(current) ?: return
+        if (processed !== current) setTextKeepState(processed)
+    }
+
+    private fun stopObservingEmoji() {
+        pendingEmoji?.unregisterInitCallback(refreshEmoji)
+        pendingEmoji = null
+    }
+
+    override fun onDetachedFromWindow() {
+        stopObservingEmoji()
+        super.onDetachedFromWindow()
+    }
+
+    override fun onRtlPropertiesChanged(layoutDirection: Int) {
+        super.onRtlPropertiesChanged(layoutDirection)
+        val baseDirection = if (layoutDirection == LAYOUT_DIRECTION_RTL) TEXT_DIRECTION_RTL else TEXT_DIRECTION_LTR
+        if (textDirection != baseDirection) textDirection = baseDirection
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        applyRole()
+    }
+}

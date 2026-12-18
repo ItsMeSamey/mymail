@@ -7,17 +7,7 @@ MCP controls using the actual SmallThingz native library. No Jetpack Compose.
 
 ## Source of truth
 
-The library is pinned by `third_party/native-ui/source.json` to
-`8e61fca8434598620ab77cf04e91ee0e4a5733f3`. Its checked-out source is currently
-`build/termux/gradle-home/caches/rc-kotlin-ui/<commit>/`.
-
-Read these library files before adding a local control replica:
-
-- `docs/appearance-controls.md`: retained settings, fields, selectors and permission rows.
-- `README.md`: construction, binding, input, accessibility and lifecycle contracts.
-- `SOURCE-appearance-controls.md`: Reverb source provenance at
-  `88446459ac2ce5e43ad224eb27af18fa80208e98`.
-- `src/main/kotlin/smallthingz/ui/components/NativeUiAppearance.kt`: actual appearance APIs.
+Mail pins the engine in [engine.json](../native/android-runtime/engine.json) and the component SDK in [source.json](../native/android-runtime/source.json). Mail records binding, notice, producer input and binary checksums in [artifacts.json](../native/android-runtime/artifacts.json). The normal Gradle generators resolve these inputs. [Portable runtime](../native/android-runtime/README.md)
 
 Local reference sources inspected read-only:
 
@@ -34,17 +24,13 @@ skill was present in the inspected CM skill catalog.
 
 ## Shared visual contract
 
-Use one immutable `NativeUiAppearance.Default` for a window's content. Resolve
-the scheme from the app's effective light/dark theme, not an independent message
-or composer preference. Use the actual window's `Density(context)` and font
-resolver. Typography roles, shapes, spacing, button recipes and system motion
-come from the library rather than scattered numeric approximations.
+Use the app window’s effective light or dark theme, density and font scale. Use the registered SDK’s palette, typography, backdrop, button and motion contracts. Preserve the home and list geometry.
 
-Use `colors.pageControls` for general content, `colors.settingsControls` for
-grouped settings, `colors.switchPalette` for toggles, and
-`colors.buttonPalette` for actions. Use the appearance's backdrop and toolbar
-recipes where the surface is being reskinned. Do not change home/list geometry
-merely to make it match Reverb's unrelated home screen.
+Toolbar search retains the original flat inline query layout, readable text,
+and integrated search and clear controls. Expansion must notify the owning
+screen so search results, keyboard focus and Back follow the same state.
+Action menus use consistent semantic icons and ordinary ink for non-destructive
+commands; destructive ink is reserved for deletion, emptying and expunging.
 
 Retain views for the logical owner's lifetime. Rebind current values, callbacks,
 enabled state and palette on the same controls. Palette-only changes must not
@@ -55,28 +41,29 @@ when their logical owner retires.
 
 ## Settings and forms
 
-Use `appearance.groupSurfaces.settingsGroup.create(context)` for related rows
-and `recipe.bind(group, colors)` for palette changes. Use actual
-`NativeSettingsRow` and `NativeToggleRow`; their choice of surface, accessory,
-wrapping and accessibility must remain consistent across settings screens.
+Account settings starts with a centered avatar, a color action on the left,
+a bare edit action on the right and avatar-type choices underneath. Editors
+keep a draft until Save; cancellation must preserve the existing image/profile.
+Use the same outer gutter for custom settings content and grouped rows.
+Native sheets already own their content insets; do not double those insets.
+Keep Sending mail with the mail controls and Encryption inside Privacy.
+Account removal belongs in the root toolbar with its confirmation retained.
 
-For a short set of peer choices use
-`appearance.settingsSelectors.createSegmentedControl`, stable typed IDs and
-authoritative selection rebinding. For longer choices use the native dropdown
-and owned popup with typed options. Localized labels are never persistence keys.
+Use grouped settings rows, labeled editors and toggles from the shared SDK. Keep wrapping, surfaces, accessories and accessibility consistent across settings screens.
+
+Use stable typed identifiers for choices and rebind the committed value. Longer option lists use a same-window anchored dropdown. Scrolling and keyboard browsing stage a choice. Tapping the option, tapping
+outside, pressing Back or using accessibility dismissal commits the staged
+choice. Escape and lifecycle dismissal discard it. Closing an untouched
+field preserves its value. Revalidate that
+selection in its current owner and rebind the authoritative value. Retained
+values that are no longer among the choices remain visible until the user
+explicitly chooses a valid replacement. Localized labels are never persistence
+keys. Keep multi-choice drafts and compound editors in their staged sheets.
 Use the actual theme selector already integrated into Display.
 
-Use `NativeLabeledTextField` for a retained Android editor with its supplied
-floating label, supporting text and error semantics. Prefer
-`appearance.joinedFields.createField/createGroup` for vertically related
-fields. The owner keeps editor input type, text, selection, IME actions,
-validation and drafts. `setError(null)` clears validation; palette changes do
-not reconstruct the editor. `appearance.pairedFields` supports paired fields.
+Use the SDK’s MailFormEditor and MailFormGroup for labeled editors, supporting text, validation and vertically grouped fields. The app owns the input type, selection, IME actions, validation and draft. Palette changes preserve the current editor.
 
-The separate `appearance.outlinedField` recipe is a no-label outline for a
-custom editor. This does not mean that all Reverb fields lack floating labels.
-Do not apply the staged old-Material floating-label/cutout replica: use the
-library's actual labeled field and remove old-source-only geometry overrides.
+The composer retains its Subject editor, recipient popup and typed sender choices. App owners handle contacts, account selection, draft persistence and message sending.
 
 Preserve behavioral corrections independently of this reskin: inline password
 authentication warnings, validation precedence, required-field meaning,

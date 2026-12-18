@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item type="string" name="account_setup_native_retry">@string/account_server_validation_retry</item>
+    <item type="string" name="account_setup_native_email_address">@string/edit_identity_email_label</item>
+    <item type="string" name="account_setup_native_password">@string/account_server_settings_password_input_label</item>
+    <item type="string" name="account_setup_native_show_password">@string/account_server_settings_password_show_action</item>
+    <item type="string" name="account_setup_native_hide_password">@string/account_server_settings_password_hide_action</item>
+    <string name="account_server_settings_validation_error_username_line_break">Username cannot contain line breaks.</string>
+</resources>

@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<app.smallthings.email.legacy.view.DraggableFrameLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:stateListAnimator="@animator/draggable_state_list_anim">
+
+    <ImageView
+        android:id="@+id/drag_handle"
+        android:layout_width="48dp"
+        android:layout_height="48dp"
+        android:scaleType="center"
+        android:contentDescription="@null"
+        app:srcCompat="@drawable/ic_drag_handle" />
+
+</app.smallthings.email.legacy.view.DraggableFrameLayout>

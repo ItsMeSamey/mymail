@@ -8,9 +8,6 @@ local.properties
 # Python
 __pycache__/
 
-# mdBook
-book/
-
 # Generated folders
 bin/
 build/
@@ -27,6 +24,7 @@ out/
 # Keystore files
 *.jks
 *.keystore
+!app/src/test/resources/keystore.jks
 
 # Signing files
 .signing/
@@ -34,12 +32,7 @@ out/
 
 # IDEA/Android Studio ignores
 *iml
-.idea/*
-
-# IDEA/Android Studio includes
-!.idea/icon.png
-!.idea/codeStyles/
-!.idea/fileTemplates/
+.idea/
 
 # Android Studio captures folder
 captures/
@@ -55,6 +48,3 @@ eml-files/
 # Merged PRs report
 merged-prs-*.md
 merged-prs-*.csv
-
-# Weblate cache
-cli/weblate-cli/weblate-components-cache.json

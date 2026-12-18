@@ -1,0 +1,73 @@
+package app.smallthings.email.compat.feature.account.setup.ui.autodiscovery
+
+import android.content.res.Resources
+import app.smallthings.email.compat.feature.account.server.settings.domain.ValidatePasswordError
+import app.smallthings.email.android.R
+import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity
+import app.smallthings.email.compat.feature.account.setup.domain.usecase.ValidateConfigurationApproval
+import app.smallthings.email.core.common.mail.AccountMailboxError
+import app.smallthings.email.core.validation.ValidationError
+import app.smallthings.email.android.R as ServerSettingsR
+
+internal fun ConnectionSecurity.toAutoDiscoveryConnectionSecurityString(resources: Resources): String {
+    return when (this) {
+        ConnectionSecurity.StartTLS -> resources.getString(
+            R.string.account_setup_auto_discovery_connection_security_start_tls,
+        )
+
+        ConnectionSecurity.TLS -> resources.getString(
+            R.string.account_setup_auto_discovery_connection_security_ssl,
+        )
+    }
+}
+
+internal fun AccountAutoDiscoveryContract.Error.toAutoDiscoveryErrorString(resources: Resources): String {
+    return when (this) {
+        AccountAutoDiscoveryContract.Error.NetworkError -> resources.getString(R.string.account_setup_error_network)
+        AccountAutoDiscoveryContract.Error.UnknownError -> resources.getString(R.string.account_setup_error_unknown)
+    }
+}
+
+internal fun ValidationError.toAutoDiscoveryValidationErrorString(resources: Resources): String {
+    return when (this) {
+        is AccountMailboxError -> toEmailAddressErrorString(resources)
+
+        is ValidatePasswordError -> toPasswordErrorString(resources)
+
+        is ValidateConfigurationApproval.ValidateConfigurationApprovalError -> toConfigurationApprovalErrorString(
+            resources,
+        )
+
+        else -> throw IllegalArgumentException("Unknown error: $this")
+    }
+}
+
+private fun AccountMailboxError.toEmailAddressErrorString(resources: Resources): String = resources.getString(
+    when (this) {
+        AccountMailboxError.Blank -> R.string.account_setup_auto_discovery_validation_error_email_address_required
+        AccountMailboxError.NotAllowed -> R.string.account_setup_auto_discovery_validation_error_email_address_not_allowed
+        AccountMailboxError.InvalidOrUnsupported -> R.string.account_setup_auto_discovery_validation_error_email_address_not_supported
+        AccountMailboxError.Invalid -> R.string.account_setup_auto_discovery_validation_error_email_address_invalid
+    },
+)
+
+private fun ValidatePasswordError.toPasswordErrorString(resources: Resources): String {
+    return when (this) {
+        ValidatePasswordError.EmptyPassword -> resources.getString(
+            R.string.account_setup_auto_discovery_validation_error_password_required,
+        )
+        ValidatePasswordError.ContainsLineBreak -> resources.getString(
+            ServerSettingsR.string.account_server_settings_validation_error_password_line_break,
+        )
+    }
+}
+
+private fun ValidateConfigurationApproval.ValidateConfigurationApprovalError.toConfigurationApprovalErrorString(
+    resources: Resources,
+): String {
+    return when (this) {
+        ValidateConfigurationApproval.ValidateConfigurationApprovalError.ApprovalRequired -> resources.getString(
+            R.string.account_setup_auto_discovery_result_approval_error_approval_required,
+        )
+    }
+}

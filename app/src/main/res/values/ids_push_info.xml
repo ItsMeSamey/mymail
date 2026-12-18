@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <item name="notificationText" type="id" />
+    <item name="configureNotificationButton" type="id" />
+    <item name="disablePushText" type="id" />
+    <item name="disablePushButton" type="id" />
+</resources>

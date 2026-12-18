@@ -1,0 +1,29 @@
+[package]
+name = "mail-backend"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+build = "src/catalog_build.rs"
+
+[features]
+default = ["mime-catalog"]
+mime-catalog = []
+compose-launch = ["mime-structure", "html-conversion", "charset", "mime-catalog"]
+inbox-preview = []
+mime-structure = []
+html-conversion = ["dep:html5ever", "dep:markup5ever_rcdom", "dep:ammonia", "dep:regex", "dep:url"]
+charset = ["mime-structure", "dep:encoding_rs"]
+reader-extract = ["mime-structure", "html-conversion", "charset"]
+
+[dependencies]
+mail-pii = { path = "../mail-pii", default-features = false }
+html5ever = { version = "=0.40.1", optional = true }
+markup5ever_rcdom = { version = "=0.40.1", optional = true }
+ammonia = { version = "=4.2.6", optional = true }
+regex = { version = "1", optional = true }
+url = { version = "=2.5.9", optional = true }
+encoding_rs = { version = "=0.8.42", optional = true }
+
+[lib]
+crate-type = ["rlib"]

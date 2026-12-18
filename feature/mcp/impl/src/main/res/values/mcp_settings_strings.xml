@@ -1,7 +1,0 @@
-<resources>
-    <string name="mcp_allow_connections">Allow connections</string>
-    <string name="mcp_connected_apps">Connected apps</string>
-    <string name="mcp_connect_via">Connect via %1$s</string>
-    <string name="mcp_reload">Reload</string>
-    <string name="mcp_connection_changed">Connection changed. Reload to continue.</string>
-</resources>

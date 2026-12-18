@@ -1,0 +1,29 @@
+package app.smallthings.email.legacy.ui.messagedetails
+
+import org.koin.core.module.dsl.viewModel
+import org.koin.dsl.module
+
+val messageDetailsUiModule = module {
+    viewModel {
+        MessageDetailsViewModel(
+            resources = get(),
+            messageRepository = get(),
+            folderQueryRepository = get(),
+            messageListPreferencesManager = get(),
+            contactRepository = get(),
+            clipboardManager = get(),
+            accountManager = get(),
+            participantFormatter = get(),
+            folderNameFormatter = get(),
+        )
+    }
+    factory { AddToContactsLauncher() }
+    factory { ShowContactLauncher() }
+    factory {
+        createMessageDetailsParticipantFormatter(
+            contactNameProvider = get(),
+            resources = get(),
+            messageListPreferencesManager = get(),
+        )
+    }
+}

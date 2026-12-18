@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<app.smallthings.email.legacy.view.MessageHeader
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/header_container"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    >
+
+    <app.smallthings.email.core.ui.nativeui.NativeXmlTextView
+        android:id="@+id/subject"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="16dp"
+        android:layout_marginEnd="16dp"
+        android:minWidth="48dp"
+        android:minHeight="48dp"
+        android:gravity="center_vertical"
+        android:paddingTop="8dp"
+        android:paddingBottom="8dp"
+        android:ellipsize="end"
+        android:maxLines="3"
+        android:textAppearance="?attr/textAppearanceTitleLarge"
+        tools:text="Message subject"
+        />
+
+    <LinearLayout
+        android:id="@+id/reader_metadata"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <include layout="@layout/message_view_participants" />
+    </LinearLayout>
+
+    <app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions
+        android:id="@+id/reader_header_actions"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp">
+        <ViewStub
+            android:id="@+id/reader_account_badge_stub"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout="@layout/reader_account_badge" />
+    </app.smallthings.email.legacy.ui.messageview.ReaderHeaderActions>
+
+    <LinearLayout
+        android:id="@+id/reader_header_footer"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+        <ViewStub
+            android:id="@+id/reader_attachment_summary_stub"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout="@layout/reader_attachment_summary" />
+    </LinearLayout>
+
+</app.smallthings.email.legacy.view.MessageHeader>

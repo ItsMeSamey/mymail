@@ -1,0 +1,40 @@
+{
+  "scope": "CameraX and Checker Framework notices from the former account QR transfer runtime.",
+  "resolved_runtime": "fossDeliveryRuntimeClasspath",
+  "inventory_sha256": "cd92637ac770d62f5fdc572e83a18d69c9a2bd1217579ea2632850ac2424a85c",
+  "records": [
+    {
+      "original_record": {
+        "component": "org.checkerframework:checker-qual:3.43.0",
+        "artifact_sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
+        "archive_entry": "META-INF/LICENSE.txt",
+        "text_sha256": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5",
+        "asset": "legal/dependencies/org.checkerframework/checker-qual/3.43.0/LICENSE.txt",
+        "evidence": [
+          "actual fossDebugRuntimeClasspath artifact inventory",
+          "exact selected binary archive legal entry",
+          "inherited root META-INF exclusion"
+        ]
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/org.checkerframework/checker-qual/3.43.0/LICENSE.txt",
+      "text_sha256": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5"
+    },
+    {
+      "original_record": {
+        "component": "androidx.camera:camera-core:1.7.0",
+        "artifact_sha256": "049523079931c0e65438f8ce91fa29de0c2736ef80e76f624afbcba50738b159",
+        "text_sha256": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f",
+        "asset": "legal/dependencies/androidx.camera/camera-core/1.6.1/libyuv-LICENSE.txt",
+        "evidence": [
+          "Google Maven camera-core 1.7.0 AAR SHA-256",
+          "publisher source notice absent from selected binary artifact"
+        ],
+        "source_license_url": "https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE?format=TEXT",
+        "source_relationship": "https://raw.githubusercontent.com/androidx/androidx/androidx-main/external/libyuv/README.md",
+        "extraction": "exact base64-decoded Gitiles file bytes; camera POM declares BSD-3-Clause and AAR contains image processing native libraries"
+      },
+      "archived_text": "docs/verification/retired-dependency-notices/texts/androidx.camera/camera-core/1.6.1/libyuv-LICENSE.txt",
+      "text_sha256": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f"
+    }
+  ]
+}

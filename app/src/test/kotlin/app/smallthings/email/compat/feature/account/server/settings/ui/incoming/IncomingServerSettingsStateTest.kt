@@ -1,0 +1,36 @@
+package app.smallthings.email.compat.feature.account.server.settings.ui.incoming
+
+import app.smallthings.email.compat.feature.account.server.settings.domain.ServerProtocol
+import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.compat.feature.account.common.domain.entity.IncomingProtocolType
+import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.IncomingServerSettingsContract.State
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import app.smallthings.email.core.validation.input.NumberInputField
+import app.smallthings.email.core.validation.input.StringInputField
+import org.junit.Test
+
+class IncomingServerSettingsStateTest {
+
+    @Test
+    fun `should set default values`() {
+        val state = State()
+
+        assertThat(state).isEqualTo(
+            State(
+                protocolType = IncomingProtocolType.IMAP,
+                server = StringInputField(),
+                security = ConnectionSecurity.SSL_TLS_REQUIRED,
+                port = NumberInputField(value = ServerProtocol.Imap.defaultPort(ConnectionSecurity.SSL_TLS_REQUIRED)),
+                authenticationType = AuthType.PLAIN,
+                username = StringInputField(),
+                password = StringInputField(),
+                clientCertificateAlias = null,
+                imapAutodetectNamespaceEnabled = true,
+                imapUseCompression = true,
+                imapSendClientInfo = true,
+            ),
+        )
+    }
+}

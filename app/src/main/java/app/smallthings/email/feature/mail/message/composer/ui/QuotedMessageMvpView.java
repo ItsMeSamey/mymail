@@ -1,0 +1,101 @@
+package app.smallthings.email.legacy.ui.compose;
+
+
+import android.text.TextWatcher;
+import org.smallthingz.ui.MailComposerForm;
+import android.view.View;
+import android.view.inputmethod.EditorInfo;
+import android.widget.EditText;
+import android.os.Build;
+
+import app.smallthings.email.compat.legacy.di.DI;
+import app.smallthings.email.legacy.FontSizes;
+import app.smallthings.email.legacy.activity.MessageCompose;
+import app.smallthings.email.legacy.helper.CrLfConverter;
+import app.smallthings.email.legacy.mailstore.AttachmentResolver;
+import org.smallthingz.ui.MailComposerForm.QuoteMode;
+import app.smallthings.email.legacy.message.SimpleMessageFormat;
+import app.smallthings.email.core.android.webkit.WebViewConfig;
+import app.smallthings.email.core.common.mail.html.HtmlSettings;
+import app.smallthings.email.legacy.message.html.DisplayHtmlFactory;
+import app.smallthings.email.android.R;
+import app.smallthings.email.legacy.view.NativeMessageBodyView;
+import app.smallthings.email.legacy.view.WebViewConfigProvider;
+import app.smallthings.email.core.preference.GeneralSettingsManager;
+
+
+public class QuotedMessageMvpView {
+    private final DisplayHtmlFactory displayHtmlFactory = DI.get(DisplayHtmlFactory.class);
+    private final WebViewConfigProvider webViewConfigProvider = DI.get(WebViewConfigProvider.class);
+    private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
+
+    private final View mQuotedTextShow;
+    private final View mQuotedTextBar;
+    private final View mQuotedTextEdit;
+    private final EditText mQuotedText;
+    private final NativeMessageBodyView mQuotedHTML;
+    private final EditText mMessageContentView;
+    private final View mQuotedTextDelete;
+
+
+    public QuotedMessageMvpView(MessageCompose messageCompose) {
+        mQuotedTextShow = messageCompose.findViewById(R.id.quoted_text_show);
+        mQuotedTextBar = messageCompose.findViewById(R.id.quoted_text_bar);
+        mQuotedTextEdit = messageCompose.findViewById(R.id.quoted_text_edit);
+        mQuotedTextDelete = messageCompose.findViewById(R.id.quoted_text_delete);
+        mQuotedText = messageCompose.findViewById(R.id.quoted_text);
+        mQuotedText.getInputExtras(true).putBoolean("allowEmoji", true);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && generalSettingsManager.getConfig().getPrivacy().isIncognitoKeyboardEnabled()) {
+            mQuotedText.setImeOptions(mQuotedText.getImeOptions() | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
+        }
+
+        mQuotedHTML = messageCompose.findViewById(R.id.quoted_html);
+        mMessageContentView = messageCompose.findViewById(R.id.message_content);
+    }
+
+    public void setOnClickPresenter(QuotedMessagePresenter presenter) {
+        mQuotedTextShow.setOnClickListener(v -> presenter.onClickShowQuotedText());
+        mQuotedTextEdit.setOnClickListener(v -> presenter.onClickEditQuotedText());
+        mQuotedTextDelete.setOnClickListener(v -> presenter.onClickDeleteQuotedText());
+    }
+
+    public void addTextChangedListener(TextWatcher draftNeedsChangingTextWatcher) {
+        mQuotedText.addTextChangedListener(draftNeedsChangingTextWatcher);
+    }
+
+    public void showOrHideQuotedText(QuoteMode mode, SimpleMessageFormat quotedTextFormat) {
+        MailComposerForm.bindQuote(mode,
+                quotedTextFormat == SimpleMessageFormat.HTML,
+                mQuotedTextShow, mQuotedTextBar, mQuotedText, mQuotedHTML, mQuotedTextEdit);
+    }
+
+    public void setFontSizes(FontSizes mFontSizes, int fontSize) {
+        mFontSizes.setViewTextSize(mQuotedText, fontSize);
+    }
+
+    public void setQuotedHtml(String quotedContent, AttachmentResolver attachmentResolver) {
+        WebViewConfig appearance = webViewConfigProvider.current();
+        mQuotedHTML.configure(appearance);
+        mQuotedHTML.displayQuote(
+                displayHtmlFactory.create(new HtmlSettings(appearance.getUseDarkMode())).wrapMessageContent(quotedContent),
+                attachmentResolver);
+    }
+
+    public void setQuotedText(String quotedText) {
+        mQuotedText.setText(CrLfConverter.toLf(quotedText));
+    }
+
+    // TODO we shouldn't have to retrieve the state from the view here
+    public String getQuotedText() {
+        return CrLfConverter.toCrLf(mQuotedText.getText());
+    }
+
+    public void setMessageContentCharacters(String text) {
+        mMessageContentView.setText(CrLfConverter.toLf(text));
+    }
+
+    public void setMessageContentCursorPosition(int messageContentCursorPosition) {
+        mMessageContentView.setSelection(messageContentCursorPosition);
+    }
+}

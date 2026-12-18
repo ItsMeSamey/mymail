@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="account_settings_manage_folders">إدارة المجلدات</string>
+    <string name="account_setup_auto_select_folder">تحديد المجلد تلقائيًا</string>
+    <string name="show_folder_assignments">إظهار تعيينات المجلدات</string>
+    <string name="hide_folder_assignments">إخفاء تعيينات المجلدات</string>
+    <string name="folder_assignment_role">الدور</string>
+    <string name="navigation_drawer_dropdown_unified_archive_title">@string/archive_action</string>
+    <string name="navigation_drawer_dropdown_unified_spam_title">@string/spam_action</string>
+</resources>

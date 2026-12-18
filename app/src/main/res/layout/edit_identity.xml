@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8"?>
+<RelativeLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/coordinator_layout"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    tools:context="app.smallthings.email.legacy.activity.EditIdentity"
+    >
+
+    <app.smallthings.email.legacy.ui.base.NativeMailAppBar
+        android:id="@+id/app_bar_layout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        >
+
+        <include layout="@layout/toolbar" />
+
+    </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
+
+    <ScrollView
+        android:id="@+id/content_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:scrollbarStyle="insideOverlay"
+        android:layout_below="@id/app_bar_layout"
+        >
+
+        <app.smallthings.email.legacy.activity.NativeIdentityEditor
+            android:id="@+id/identity_editor"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            />
+    </ScrollView>
+</RelativeLayout>

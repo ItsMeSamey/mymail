@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="load_more_messages_fmt">மேலும் %d வரை ஏற்றவும்</string>
+    <string name="notification_authentication_error_text">%s க்கு ஏற்பு தோல்வியடைந்தது. உங்கள் சேவையக அமைப்புகளைப் புதுப்பிக்கவும்.</string>
+    <string name="message_view_no_viewer">%s க்கான பார்வையாளரைக் கண்டுபிடிக்க முடியவில்லை.</string>
+    <string name="about_title">%s</string>
+    <plurals name="dialog_confirm_delete_messages">
+        <item quantity="one">இந்த செய்தியை நீக்க விரும்புகிறீர்களா?</item>
+        <item quantity="other">%1$d செய்திகளை நீக்க விரும்புகிறீர்களா?</item>
+    </plurals>
+    <plurals name="dialog_confirm_spam_message">
+        <item quantity="one">இந்த செய்தியை ச்பேம் கோப்புறையில் நகர்த்த விரும்புகிறீர்களா?</item>
+        <item quantity="other">நீங்கள் உண்மையில் %1$d ச்பேம் கோப்புறையில் செய்திகளை நகர்த்த விரும்புகிறீர்களா?</item>
+    </plurals>
+    <string name="account_settings_manage_folders">கோப்புறைகளை நிர்வகிக்கவும்</string>
+</resources>

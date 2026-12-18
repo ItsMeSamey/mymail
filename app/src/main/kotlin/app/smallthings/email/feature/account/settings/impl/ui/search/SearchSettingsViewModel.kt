@@ -1,0 +1,93 @@
+package app.smallthings.email.feature.account.settings.impl.ui.search
+
+import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.launchIn
+import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
+import net.thunderbird.components.core.logging.Logger
+import net.thunderbird.components.core.outcome.handle
+import app.smallthings.email.core.android.account.AccountDefaultsProvider.Companion.DEFAULT_REMOTE_SEARCH_NUM_RESULTS
+import app.smallthings.email.core.common.resources.StringsResourceManager
+import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.settings.impl.ui.AccountPageOptions
+import app.smallthings.email.feature.account.settings.impl.ui.accountPageError
+import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract
+import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.AccountSettingError
+import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.UseCase
+
+private const val TAG = "SearchSettingsViewModel"
+
+internal class SearchSettingsViewModel(
+    private val accountId: AccountId,
+    private val getAccountName: UseCase.GetAccountName,
+    private val updateSearchSettings: UseCase.UpdateSearchSettings,
+    private val getLegacyAccount: UseCase.GetLegacyAccount,
+    private val logger: Logger,
+    private val resources: StringsResourceManager,
+    private val dispatcher: CoroutineDispatcher = Dispatchers.Main,
+    initialState: SearchSettingsContract.State = SearchSettingsContract.State(
+        serverSearchLimit = AccountPageOptions.search.option(DEFAULT_REMOTE_SEARCH_NUM_RESULTS.toString(), resources),
+    ),
+) : BaseViewModel<SearchSettingsContract.State, SearchSettingsContract.Event, SearchSettingsContract.Effect>(
+    initialState, durableEffects = true),
+    SearchSettingsContract.ViewModel {
+    override fun event(event: SearchSettingsContract.Event) {
+        when (event) {
+            is SearchSettingsContract.Event.OnBackPressed -> emitEffect(SearchSettingsContract.Effect.NavigateBack)
+
+            is SearchSettingsContract.Event.OnServerSearchLimitChange -> {
+                viewModelScope.launch(dispatcher) {
+                    updateSearchSettings(
+                        accountId = accountId,
+                        command = AccountSettingsDomainContract.UpdateSearchSettingsCommand.UpdateServerSearchLimit(
+                            event.serverSearchLimit,
+                        ),
+                    ).handle(
+                        onSuccess = {
+                            val selectOption = selectOptionForServerSearchLimit(event.serverSearchLimit)
+                            updateState { state -> state.copy(serverSearchLimit = selectOption) }
+                        },
+                        onFailure = { handleError(it) },
+                    )
+                }
+            }
+        }
+    }
+
+    init {
+        observeAccountName()
+        observeSearchSettings()
+    }
+
+    private fun observeAccountName() {
+        getAccountName(accountId)
+            .onEach { outcome ->
+                outcome.handle(
+                    onSuccess = { updateState { state -> state.copy(subtitle = it) } },
+                    onFailure = { handleError(it) },
+                )
+            }.launchIn(viewModelScope)
+    }
+
+    private fun observeSearchSettings() {
+        viewModelScope.launch(dispatcher) {
+            getLegacyAccount(accountId).handle(
+                onSuccess = {
+                    val selectOption = selectOptionForServerSearchLimit(it.remoteSearchNumResults)
+                    updateState { state -> state.copy(serverSearchLimit = selectOption) }
+                },
+                onFailure = {
+                    handleError(it)
+                },
+            )
+        }
+    }
+
+    private fun selectOptionForServerSearchLimit(limit: Int) =
+        AccountPageOptions.search.option(limit.toString(), resources)
+
+    private fun handleError(error: AccountSettingError) = logger.accountPageError(TAG, error)
+}

@@ -1,0 +1,424 @@
+# Native methods, font-measurement signal and result constructor cross JNI by name.
+-keep class org.smallthingz.blitz.EmailHtmlView {
+    private static native float[] nativeIntrinsicTable(int, int, byte[], float[], float, float, float, boolean);
+    private static native byte[] nativeRender(byte[], float, float, float, boolean);
+    private static native void nativeShowPictures(org.smallthingz.blitz.EmailHtmlView, org.smallthingz.blitz.EmailHtmlView$AndroidLayout, org.smallthingz.blitz.MailImageBatch$Picture[]);
+    private static native org.smallthingz.blitz.EmailHtmlView$Document prepareNative(android.content.Context, java.lang.String, int, int, boolean, boolean);
+    public static org.smallthingz.blitz.EmailHtmlView$Document prepare(android.content.Context, java.lang.String, int, int, boolean);
+    private native void nativeClearDocument();
+    native void displayDocument(org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MailImageBatch$Picture[], org.smallthingz.blitz.TablePlan, org.smallthingz.blitz.TableViewport$Listener);
+    void displayDocument(org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MailImageBatch$Picture[]);
+    native void updatePictures(org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MailImageBatch$Picture[]);
+    native void finishPictures(org.smallthingz.blitz.EmailHtmlView$Document);
+    private native void nativeFinishStandalonePictures(org.smallthingz.blitz.EmailHtmlView$AndroidLayout, org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MailImageBatch$Picture[]);
+    private native org.smallthingz.blitz.EmailHtmlView$StandalonePictures nativeCapturePictureSources(org.smallthingz.blitz.EmailHtmlView$Document, java.util.Map);
+    private static native org.smallthingz.blitz.MailImageBatch$Picture[] nativeDecodePictureSources(org.smallthingz.blitz.EmailHtmlView$Document, byte[][], float, boolean);
+    org.smallthingz.blitz.EmailHtmlView$AndroidLayout activeLayout;
+    org.smallthingz.blitz.EmailHtmlView$ContentTarget contentTarget;
+    org.smallthingz.blitz.EmailHtmlView$ContentTargetListener contentTargetListener;
+    org.smallthingz.blitz.EmailHtmlView$LinkListener linkListener;
+    boolean autoFitWidth;
+    long measurePass;
+    boolean measuringBody;
+    # Downlevel renderer binaries still bind this compatibility callback.
+    private static float[] measureFont(java.lang.String, int, boolean, float);
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$LayoutWire {
+    private static final java.lang.ThreadLocal measuredFont;
+    <init>(byte[], java.lang.String, int, int, int, float, boolean, boolean);
+    private static native org.smallthingz.blitz.EmailHtmlView$LayoutWire prepareNative(java.lang.String, int, int, float, boolean);
+    public static org.smallthingz.blitz.EmailHtmlView$LayoutWire prepare(java.lang.String, int, int, float, boolean);
+    private static native org.smallthingz.blitz.EmailHtmlView$LayoutWire importRecordNative(byte[], byte[], int, int, float, float, boolean);
+    native byte[] exportRecord(byte[], float);
+    native long retainedBytes();
+    native boolean matches(int, int, float, boolean);
+    native org.smallthingz.blitz.EmailHtmlView$Document decode();
+    boolean portable;
+    byte[] tree;
+    java.lang.String paragraphFlow;
+    int canvas;
+    int width;
+    int height;
+    float density;
+    boolean dark;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$StandalonePictures {
+    <init>(org.smallthingz.blitz.EmailHtmlView$AndroidLayout, byte[][]);
+}
+-keep class org.smallthingz.blitz.UnsupportedDocumentException {
+    public static org.smallthingz.blitz.UnsupportedDocumentException tableRowSpan();
+    static org.smallthingz.blitz.UnsupportedDocumentException tableBudgetExceeded();
+    <init>(java.lang.String);
+    public boolean isInteractiveTableBudget();
+}
+
+# Native renderer entry points and package-private Android DTO contracts.
+-keep class org.smallthingz.blitz.ViewTree {
+    static native org.smallthingz.blitz.ViewTree read(byte[], int);
+    <init>(org.smallthingz.blitz.ViewTree$Element, int, org.smallthingz.blitz.ViewTree$Spans, float[], java.lang.String[], int);
+}
+-keep class org.smallthingz.blitz.ViewTree$Element {
+    <init>(byte, byte, byte, byte, byte, byte, byte, boolean, boolean, float, char, java.lang.String, java.lang.String, java.lang.String, org.smallthingz.blitz.ViewTree$Style, int, java.lang.Object[]);
+    byte tag;
+    byte kind;
+    byte colspan;
+    byte blockImageAlign;
+    byte cellImageVertical;
+    byte inlineTrackSpacing;
+    byte tableBoxAlign;
+    boolean autoArtworkColumn;
+    boolean hasPositionedBlocks;
+    float inlineLinkRadius;
+    char image;
+    java.lang.String lang;
+    java.lang.String alt;
+    java.lang.String href;
+    int textColor;
+    org.smallthingz.blitz.ViewTree$Style style;
+    java.lang.Object[] children;
+    byte horizontalBoxAlign();
+}
+-keep class org.smallthingz.blitz.ViewTree$Style {
+    <init>(java.lang.String, short, int, int, int, float, float, float, float, float, float, float, float, float, float, float, float, float, float);
+    java.lang.String font;
+    short format;
+    int color;
+    int background;
+    int borderColor;
+    float size;
+    float weight;
+    float lineHeight;
+    float marginLeft;
+    float marginTop;
+    float marginRight;
+    float marginBottom;
+    float padLeft;
+    float padTop;
+    float padRight;
+    float padBottom;
+    float width;
+    float height;
+    float border;
+}
+-keep class org.smallthingz.blitz.ViewTree$Spans {
+    <init>(int, int, byte[], float, float, org.smallthingz.blitz.ViewTree$Element[]);
+    int rows;
+    int columns;
+    byte[] places;
+    float gapX;
+    float gapY;
+    org.smallthingz.blitz.ViewTree$Element[] cells;
+}
+-keep class org.smallthingz.blitz.MailImageBatch {
+    <init>(org.smallthingz.blitz.EmailHtmlView$Document, float, boolean);
+    private static native int[] initNative(org.smallthingz.blitz.EmailHtmlView$Document, float, boolean);
+    native boolean canDecode(int);
+    boolean decode(int, byte[]);
+    boolean decode(int, byte[], int);
+    private native boolean decodeNative(int, byte[], int);
+    long remaining;
+    int[] targetWidths;
+    org.smallthingz.blitz.MailImageBatch$Picture[] pictures;
+}
+-keep class org.smallthingz.blitz.MailImageBatch$Picture {
+    <init>(android.graphics.Bitmap, int, int);
+    android.graphics.Bitmap bitmap;
+    int naturalWidth;
+    int naturalHeight;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$AndroidLayout {
+    <init>(org.smallthingz.blitz.EmailHtmlView, org.smallthingz.blitz.EmailHtmlView$Document);
+    native android.view.View block(org.smallthingz.blitz.ViewTree$Element, java.lang.String, java.lang.String);
+    private native android.widget.FrameLayout$LayoutParams rootParams(org.smallthingz.blitz.ViewTree$Style);
+    private native long layoutWidth(int, float, float, boolean);
+    org.smallthingz.blitz.EmailHtmlView owner;
+    float density;
+    float fontScale;
+    int widthPx;
+    java.lang.Object documentId;
+    java.lang.String[] sources;
+    org.smallthingz.blitz.ViewTree$Spans spans;
+    java.util.List pendingSlots;
+    org.smallthingz.blitz.TablePlan windowedTable;
+    org.smallthingz.blitz.TableViewport$Listener windowListener;
+    org.smallthingz.blitz.SpanTable newSpanTable(org.smallthingz.blitz.ViewTree$Style);
+    android.widget.TableLayout newTable(org.smallthingz.blitz.TablePlan, boolean);
+    org.smallthingz.blitz.TableViewport newViewport(org.smallthingz.blitz.TableViewport$Reference, org.smallthingz.blitz.TablePlan);
+    android.widget.TableRow newRow(boolean);
+    android.widget.LinearLayout newColumn(org.smallthingz.blitz.ViewTree$Element, int);
+    android.widget.LinearLayout$LayoutParams newPositionedParams(int, int, int);
+    android.widget.TextView newMessageTextView();
+    org.smallthingz.blitz.EmailHtmlView$MessageLinkSpan newMessageLinkSpan(java.lang.String);
+    void bindStandaloneClick(android.widget.TextView, org.smallthingz.blitz.EmailHtmlView$MessageLinkSpan);
+    void addImageSlot(org.smallthingz.blitz.ViewTree$Element, int, int, android.widget.TextView);
+    void showPictures(org.smallthingz.blitz.MailImageBatch$Picture[]);
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$MessageTextView {
+    private native void beforeTouch(android.view.MotionEvent);
+    private native boolean openContextTarget(org.smallthingz.blitz.EmailHtmlView);
+    float pressX;
+    float pressY;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$MessageLinkSpan {
+    private native void routeClick(org.smallthingz.blitz.EmailHtmlView);
+    java.lang.String url;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$ContentTarget {
+    <init>(java.lang.String, java.lang.String, java.lang.String);
+}
+-keep interface org.smallthingz.blitz.EmailHtmlView$ContentTargetListener {
+    boolean onTarget(org.smallthingz.blitz.EmailHtmlView$ContentTarget);
+}
+-keep interface org.smallthingz.blitz.EmailHtmlView$LinkListener {
+    void onLinkClicked(java.lang.String);
+}
+-keep class org.smallthingz.blitz.SpanTable {
+    native void measureNative(int, int);
+    native void layoutNative();
+    native void addCell(android.view.ViewGroup);
+    native void accessibilityNative(android.view.accessibility.AccessibilityNodeInfo);
+    org.smallthingz.blitz.ViewTree$Spans spans;
+    float density;
+    boolean rtl;
+    float[] boxes;
+    boolean failed;
+    boolean notified;
+    void postUnsupported();
+    void postReady();
+    void attachCellAccessibility(android.view.View, int, int, int);
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$AndroidLayout$ImageSlot {
+    org.smallthingz.blitz.ViewTree$Element node;
+    int start;
+    int end;
+    android.widget.TextView view;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$MessageImageSpan {
+    <init>(android.graphics.drawable.BitmapDrawable, java.lang.String);
+    java.lang.String source;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$FullWidthTable {
+    private native void beforeMeasure(int);
+    boolean measuringExactWidth;
+    boolean singleColumnRows;
+    float[] artworkWidths;
+    android.widget.TextView[] inlineArtwork;
+    int inlineSpacing;
+    boolean inlineMetricsDirty;
+    float[] inlineMinWidths;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$NestedTableRow {
+    private native void beforeMeasure();
+    boolean measuringRow;
+    boolean hasDeferredChild;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$PositionedBlockColumn {
+    private native void beforeLayout(int, int);
+    boolean hasPositionedBlocks;
+    int startGravity;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$PositionedBlockParams {
+    int authoredGravity;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$NestedTableCell {
+    private native int beforeMeasure(org.smallthingz.blitz.EmailHtmlView, int, int);
+    private native void afterMeasure(int);
+    void setProbeSize(int, int);
+    int[] measurements;
+    long pass;
+    int count;
+    int next;
+    boolean deferred;
+}
+-keep class org.smallthingz.blitz.EmailHtmlView$Document {
+    <init>(org.smallthingz.blitz.ViewTree, int, java.lang.String);
+    int widthPx;
+    float fixedWidthCss;
+    java.lang.String[] images;
+    org.smallthingz.blitz.ViewTree$Element body;
+    org.smallthingz.blitz.ViewTree$Spans spans;
+    java.lang.Object identity;
+    java.lang.String paragraphFlow;
+    int interactiveTableParts;
+    native boolean exceedsInteractiveTableBudget();
+    native org.smallthingz.blitz.TablePlan windowedTablePlan();
+    native void requireInteractiveTableBudget();
+}
+-keep class org.smallthingz.blitz.TablePlan {
+    static native org.smallthingz.blitz.TablePlan find(org.smallthingz.blitz.ViewTree$Element, int);
+    native boolean classify(org.smallthingz.blitz.TableWitnessClasses);
+    <init>(org.smallthingz.blitz.ViewTree$Element, java.util.List);
+    org.smallthingz.blitz.ViewTree$Element table;
+    java.util.List rows;
+    java.util.List representatives;
+    int[] classes;
+}
+-keep class org.smallthingz.blitz.TableWitnessClasses {
+    native int[] classify(java.util.List);
+    android.graphics.Paint paint;
+    android.os.LocaleList locales;
+    float density;
+    float fontScale;
+}
+-keep class org.smallthingz.blitz.PlainLayoutTransfer {
+    void offer(java.lang.String, org.smallthingz.blitz.PlainLayoutTransfer$Viewport, java.lang.Object, boolean);
+    private native void offerNative(java.lang.String, org.smallthingz.blitz.PlainLayoutTransfer$Viewport, java.lang.Object, boolean);
+    private native java.lang.Object takeNative(java.lang.String, org.smallthingz.blitz.PlainLayoutTransfer$Viewport);
+    java.lang.Object layout;
+    java.lang.String projected;
+    org.smallthingz.blitz.PlainLayoutTransfer$Viewport viewport;
+    boolean spent;
+}
+-keep class org.smallthingz.blitz.PlainLayoutTransfer$Viewport {
+    java.lang.Object window;
+    int width;
+    int height;
+    float density;
+    boolean dark;
+    boolean fit;
+    android.content.res.Configuration configuration;
+}
+-keep class org.smallthingz.blitz.ReaderTextContrast {
+    native <methods>;
+}
+-keep class org.smallthingz.blitz.TableViewport {
+    private native void nativeMeasure(int, int);
+    private native void nativeLayout(int, int);
+    private native int nativeDispatchKeyEvent(android.view.KeyEvent);
+    private native void nativeFocusSearch(android.view.View, int);
+    private native void nativePreDraw();
+    void postReady();
+    void postUnsupported();
+    org.smallthingz.blitz.TableViewport$Reference reference;
+    org.smallthingz.blitz.TableViewport$Rows rows;
+    android.graphics.Rect clip;
+    android.util.SparseArray live;
+    int[] tops;
+    int[] widths;
+    int rowLeft;
+    int rowWidth;
+    boolean failed;
+    boolean notified;
+}
+-keep class org.smallthingz.blitz.TableViewport$Reference {
+    private static native int[] nativeCounts(int[], int);
+    private native void nativeMeasure(int, int);
+    int[] classes;
+    int[] counts;
+}
+-keep interface org.smallthingz.blitz.TableViewport$Rows {
+    android.widget.TableRow create(int);
+}
+-keep interface org.smallthingz.blitz.TableViewport$Listener
+-keep class org.smallthingz.blitz.MessageBodyView {
+    protected native org.smallthingz.blitz.EmailHtmlView$LayoutWire committingLayoutWire(java.lang.String);
+    private native void cancelRequestState();
+    private native boolean grantPictureConsent();
+    private native java.lang.Runnable takeDeferredPictures();
+    private native void initializeRequest(org.smallthingz.blitz.MessageBodyView$Request, boolean, org.smallthingz.blitz.PlainLayoutTransfer, boolean);
+    private native void finish(org.smallthingz.blitz.MessageBodyView$Request, java.lang.Throwable);
+    private native int loadMode(org.smallthingz.blitz.MessageBodyView$Request, org.smallthingz.blitz.PlainLayoutTransfer$Viewport, boolean);
+    private native boolean needsTableWindow(org.smallthingz.blitz.MessageBodyView$Request, org.smallthingz.blitz.EmailHtmlView$Document);
+    private native int renderMode(org.smallthingz.blitz.MessageBodyView$Request, org.smallthingz.blitz.EmailHtmlView$Document, boolean, boolean, boolean);
+    private native boolean needsTransferViewport(org.smallthingz.blitz.MessageBodyView$Request, boolean);
+    private native int captureRenderFlags(org.smallthingz.blitz.MessageBodyView$Request, boolean, boolean);
+    private native org.smallthingz.blitz.MessageBodyView$LayoutHandoff beginLayoutHandoff(org.smallthingz.blitz.MessageBodyView$Request, boolean);
+    private native org.smallthingz.blitz.EmailHtmlView$LayoutWire selectLayoutWire(org.smallthingz.blitz.MessageBodyView$Request, java.lang.String, int, int, float, boolean, boolean);
+    private native void stageRetainedWire(org.smallthingz.blitz.EmailHtmlView$Document, boolean, org.smallthingz.blitz.EmailHtmlView$LayoutWire, org.smallthingz.blitz.MessageBodyView$LayoutHandoff);
+    private native boolean isCurrent(long);
+    private native void firstFrameReady(org.smallthingz.blitz.MessageBodyView$FirstFrame);
+    private native void firstFrameUnsupported(org.smallthingz.blitz.MessageBodyView$FirstFrame);
+    private native void drawFirstFrame(org.smallthingz.blitz.MessageBodyView$FirstFrame);
+    private native boolean admitTablePlan(org.smallthingz.blitz.MessageBodyView$FirstFrame, org.smallthingz.blitz.TablePlan);
+    private static native org.smallthingz.blitz.MessageBodyView$PrintContent prepareForPrintNative(android.content.Context, java.lang.String, int, int, org.smallthingz.blitz.MessageBodyView$ImageProvider, org.smallthingz.blitz.MessageBodyView$ImageProvider);
+    private native void commitPictures(long, org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MessageBodyView$FirstFrame, org.smallthingz.blitz.MessageBodyView$Images);
+    private native void commitDeferred(long, org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MessageBodyView$Images, boolean);
+    java.lang.Runnable deferredPictureTask(long, org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MessageBodyView$Images);
+    void startDeferredIfAllowed();
+    void onRemotePicturesBlocked();
+    void onWindowedTableLost(org.smallthingz.blitz.UnsupportedDocumentException);
+    private native boolean shouldNotifyWindowLost(org.smallthingz.blitz.MessageBodyView$Request, java.lang.Throwable);
+    protected boolean useWindowedTables();
+    protected boolean hasExtendedTableFallback();
+    org.smallthingz.blitz.MessageBodyView$Request message;
+    boolean picturesAllowed;
+    java.lang.Runnable deferredPictures;
+    long generation;
+}
+-keep class org.smallthingz.blitz.MessageBodyView$Request {
+    <init>(java.lang.String, org.smallthingz.blitz.MessageBodyView$ImageProvider, org.smallthingz.blitz.MessageBodyView$ImageProvider, org.smallthingz.blitz.MessageBodyView$RenderListener, org.smallthingz.blitz.MessageBodyView$SourceProjection);
+    native org.smallthingz.blitz.EmailHtmlView$LayoutWire takeWire();
+    native java.lang.String source(boolean);
+    java.lang.String html;
+    org.smallthingz.blitz.MessageBodyView$ImageProvider inline;
+    org.smallthingz.blitz.MessageBodyView$ImageProvider remote;
+    org.smallthingz.blitz.MessageBodyView$RenderListener listener;
+    org.smallthingz.blitz.PlainLayoutTransfer transfer;
+    boolean preview;
+    boolean committedSpan;
+    org.smallthingz.blitz.EmailHtmlView$LayoutWire committingWire;
+    org.smallthingz.blitz.MessageBodyView$LayoutHandoff handoff;
+    org.smallthingz.blitz.MessageBodyView$SourceProjection projection;
+}
+-keep class org.smallthingz.blitz.MessageBodyView$FirstFrame {
+    long token;
+    org.smallthingz.blitz.MessageBodyView$Request request;
+    org.smallthingz.blitz.EmailHtmlView$Document document;
+    boolean committed;
+    org.smallthingz.blitz.TablePlan plan;
+    org.smallthingz.blitz.MailImageBatch$Picture[] readyImages;
+    boolean includedImages;
+    org.smallthingz.blitz.PlainLayoutTransfer$Viewport viewport;
+    java.lang.String projected;
+}
+-keep class org.smallthingz.blitz.MessageBodyView$Images {
+    <init>(org.smallthingz.blitz.MessageBodyView$Request, org.smallthingz.blitz.EmailHtmlView$Document, float, boolean);
+    native void loadAll(boolean, boolean);
+    native boolean loadDeferred();
+    native void publishReady(org.smallthingz.blitz.MessageBodyView$FirstFrame);
+    org.smallthingz.blitz.MessageBodyView$Request request;
+    org.smallthingz.blitz.EmailHtmlView$Document document;
+    org.smallthingz.blitz.MailImageBatch decoded;
+    int loadedCount;
+    int deferredCount;
+    char[] deferred;
+    byte[] buffer;
+    int remaining;
+}
+-keep class org.smallthingz.blitz.MessageBodyView$PrintContent {
+    <init>(org.smallthingz.blitz.EmailHtmlView$Document, org.smallthingz.blitz.MailImageBatch$Picture[]);
+    public native void applyTo(org.smallthingz.blitz.EmailHtmlView);
+    org.smallthingz.blitz.EmailHtmlView$Document document;
+    org.smallthingz.blitz.MailImageBatch$Picture[] images;
+}
+-keep interface org.smallthingz.blitz.MessageBodyView$ImageProvider {
+    java.io.InputStream open(java.lang.String);
+}
+-keep interface org.smallthingz.blitz.MessageBodyView$RenderListener {
+    void onFinished(java.lang.Throwable);
+}
+-keep interface org.smallthingz.blitz.MessageBodyView$SourceProjection {
+    java.lang.String layoutSource();
+    java.lang.String selectedSource();
+}
+-keep interface org.smallthingz.blitz.MessageBodyView$LayoutProjection {
+    org.smallthingz.blitz.MessageBodyView$LayoutHandoff beginHandoff();
+    org.smallthingz.blitz.EmailHtmlView$LayoutWire previousWire(int, int, float, boolean);
+}
+-keep interface org.smallthingz.blitz.MessageBodyView$LayoutHandoff {
+    void stage(org.smallthingz.blitz.EmailHtmlView$LayoutWire);
+    org.smallthingz.blitz.EmailHtmlView$LayoutWire take();
+}
+-keep class org.smallthingz.blitz.MailRenderWork {
+    native void submitNative(java.lang.Runnable);
+    native void cancelNative();
+    native void retryNative(java.lang.Runnable);
+    static android.os.Handler MAIN;
+    java.util.concurrent.ThreadPoolExecutor workers;
+    java.util.concurrent.Future pending;
+    java.lang.Runnable retry;
+    java.lang.Runnable retryCallback(java.lang.Runnable);
+}
+-keep class org.smallthingz.blitz.ViewTree$Library$SchedulerGate {
+    private static native int schedulerAbiVersion();
+}

@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
+    <uses-permission android:name="android.permission.INTERNET" tools:node="remove" />
+    <uses-permission android:name="android.permission.READ_CONTACTS" tools:node="remove" />
+    <uses-permission android:name="android.permission.CAMERA" tools:node="remove" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" tools:node="remove" />
+    <application android:label="Email native QA" tools:replace="android:label">
+        <activity android:name="net.openid.appauth.RedirectUriReceiverActivity" tools:node="remove" />
+        <activity android:name="net.openid.appauth.AuthorizationManagementActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.account.oauth.data.loopback.LoopbackOAuthReturnActivity" tools:node="remove" />
+        <activity android:name="app.smallthings.email.compat.feature.settings.import.ui.OAuthFlowActivity" tools:node="remove" />
+        <service android:name="app.smallthings.email.feature.mcp.android.McpProviderService" tools:node="remove" />
+    </application>
+</manifest>

@@ -1,0 +1,80 @@
+package app.smallthings.email.core.featureflag.provider
+
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import net.thunderbird.components.core.logging.Logger
+import app.smallthings.email.core.featureflag.FeatureFlagKey
+import app.smallthings.email.core.featureflag.data.configstore.FeatureFlagConfigData
+import app.smallthings.email.core.featureflag.data.configstore.FeatureFlagConfigStore
+import app.smallthings.email.core.featureflag.data.configstore.safeUpdate
+import app.smallthings.email.core.featureflag.model.FlagOverrides
+import app.smallthings.email.core.featureflag.provider.context.FeatureFlagContext
+
+private const val TAG = "RuntimeDebugOverrideFeatureFlagProvider"
+
+/**
+ * Runtime feature-flag provider that owns the debug overrides.
+ */
+class RuntimeDebugOverrideFeatureFlagProvider(
+    private val configStore: FeatureFlagConfigStore,
+    private val logger: Logger,
+    // The dispatcher is inlined here on purpose: as a separate parameter its default would be
+    // evaluated even when a scope is supplied, which throws wherever Dispatchers.Main is absent.
+    scope: CoroutineScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate),
+) : BaseCatalogFeatureFlagProvider(
+    providerName = "runtime_catalog",
+) {
+    override val resolvedFlags: StateFlow<FlagOverrides> = configStore.config
+        .map { data ->
+            logger.verbose(TAG) { "$logPrefix runtime overrides updated" }
+            data.overrides
+        }
+        .stateIn(scope, SharingStarted.Eagerly, emptyMap())
+
+    /** Debug settings observes the same snapshot used for synchronous flag lookups. */
+    val overrides: Flow<FlagOverrides> get() = resolvedFlags
+
+    override suspend fun initialize(initialContext: FeatureFlagContext) {
+        updateState { CatalogFeatureFlagProvider.State.Resolved }
+    }
+
+    /** Sets the override for [key] to [enabled] and persists it. */
+    suspend fun setOverride(key: FeatureFlagKey, enabled: Boolean) {
+        val key = key.key
+        logger.verbose(TAG) { "$logPrefix overriding '$key' with '$enabled' value" }
+        configStore.safeUpdate { current: FeatureFlagConfigData ->
+            current.copy(overrides = current.overrides + (key to enabled))
+        }
+    }
+
+    /** Removes the override for [key] and persists the change. */
+    suspend fun clearOverride(key: FeatureFlagKey) {
+        val key = key.key
+        logger.verbose(TAG) { "$logPrefix clearing '$key' override" }
+        configStore.safeUpdate { current: FeatureFlagConfigData ->
+            current.copy(overrides = current.overrides - key)
+        }
+    }
+
+    /** Removes all overrides and persists the change. */
+    suspend fun clearAllOverrides() {
+        logger.verbose(TAG) { "$logPrefix clearing all flag overrides" }
+        // Preserve the rest of the stored configuration when clearing only the overrides.
+        configStore.safeUpdate { current: FeatureFlagConfigData ->
+            current.copy(overrides = emptyMap())
+        }
+    }
+
+    override fun toString(): String {
+        return """
+            |feature-flag provider '${metadata.name}':
+            |   resolvedFlags = ${resolvedFlags()},
+        """.trimMargin()
+    }
+}

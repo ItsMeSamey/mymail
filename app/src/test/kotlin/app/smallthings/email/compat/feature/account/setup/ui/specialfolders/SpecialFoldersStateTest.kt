@@ -1,0 +1,39 @@
+package app.smallthings.email.compat.feature.account.setup.ui.specialfolders
+
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOption
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
+import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.FormState
+import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersContract.State
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import org.junit.Test
+
+class SpecialFoldersStateTest {
+
+    @Test
+    fun `should set default values`() {
+        val state = State()
+
+        assertThat(state).isEqualTo(
+            State(
+                formState = FormState(),
+                isManualSetup = false,
+                isSuccess = false,
+                error = null,
+                isLoading = true,
+            ),
+        )
+    }
+
+    @Test
+    fun `should set default form values`() {
+        val formState = FormState()
+
+        assertThat(formState).isEqualTo(
+            FormState(
+                options = SpecialFolderOptions(false, emptyList(), emptyList(), emptyList(), emptyList(), emptyList()),
+                selections = List(5) { SpecialFolderOption.None(true) },
+            ),
+        )
+    }
+}

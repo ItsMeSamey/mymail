@@ -28,4 +28,4 @@ jobs:
           DRY_RUN: ${{ !inputs.dryRun && '--no-dry-run' || '' }}
           DEBUG: ${{ inputs.debug && '--debug' || '' }}
         run: |
-          bash scripts/ci/validate-github-actions-pinned.sh $DRY_RUN $DEBUG
+          cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- validate-actions $DRY_RUN $DEBUG

@@ -1,0 +1,16 @@
+package app.smallthings.email.app.common.feature
+
+import app.smallthings.email.compat.feature.launcher.di.featureLauncherModule
+import app.smallthings.email.app.common.feature.account.appCommonFeatureAccountModule
+import app.smallthings.email.app.common.feature.mail.appCommonFeatureMailModule
+import app.smallthings.email.feature.account.avatar.di.featureAccountAvatarModule
+import app.smallthings.email.feature.mail.message.composer.internal.featureMessageComposerModule
+import org.koin.dsl.module
+
+internal val appCommonFeatureModule = module {
+    includes(appCommonFeatureMailModule)
+    includes(appCommonFeatureAccountModule)
+    includes(featureAccountAvatarModule)
+    includes(featureLauncherModule)
+    includes(featureMessageComposerModule)
+}

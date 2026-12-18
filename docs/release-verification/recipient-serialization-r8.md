@@ -1,49 +1,150 @@
-# Recipient serialization: release verification
+# Recipient serialization and optimized-build verification
 
-Status: narrow correction applied after successful retry8, at the inactive checkpoint confirmed by the build owner. The guarded original hash matched, ownership was preserved, and scoped diffcheck passed. No minified crash reproduced; optimized DEX and serialization roundtrip verification remain outstanding.
+## Latest artifact-specific proofs
 
-## Source evidence
+The signed optimized release from `bf2c77b`,
+`aa4d1fa9431bf122c248db0a123c0b1e9846f90646a7ffec017a9a669b6eeb31`,
+passed eight unchanged old-producer Java recipient cases and the real nested
+Bundle/Parcel boundary, spanning all four crypto states. It checks eight saved-
+state and two tokenizer fields, actual CREATORs and consumer class loaders.
+Its explicit R8 mapping branch needs zero identity-field fallbacks; validation
+was not omitted. The final summary is
+`build/release-serialization-compatibility-stage/bf2c77-release-proof-1/final-summary.json`,
+SHA-256 `fdcb02174d047ec51644c9159410f87b7f9916731aa91770a054ea25e63b4682`.
+Its report hashes
+`8088471f27155a16e4f4dcc67be95ee6a23082d079bf404d95abd50aca731192`.
 
-- legacy/ui/legacy/src/main/java/app/smallthings/email/legacy/view/RecipientSelectView.java:659 declares Recipient implements java.io.Serializable.
-- photoThumbnailUri at line 673 is transient. The private writeObject(ObjectOutputStream) at line 770 and readObject(ObjectInputStream) at line 782 serialize and restore that URI in addition to default object fields.
-- library/token-auto-complete/src/main/java/com/tokenautocomplete/TokenCompleteTextView.java:1429 and :1471 deserialize and serialize the recipient list as saved state.
-- Current app-email/proguard-rules.pro, the actual AGP 9.5.1 bundled proguard-common.txt, and selected external artifacts' packaged consumer rules have no matching Java serialization hook protection. Kotlinx @Serializable rules address a different mechanism.
-- AGP resource inspected: build/termux/gradle-home/caches/modules-2/files-2.1/com.android.tools.build/gradle/9.5.1/f16ab1ccf991364f9dfcf8020c41140120204570/gradle-9.5.1.jar!com/android/build/gradle/proguard-common.txt.
-- R8's serialization access-relaxation regression test explicitly keeps these private hooks: https://r8.googlesource.com/r8/+/71b05a44376c5d97dff021f96a45b0f29d160471/src/test/java/com/android/tools/r8/accessrelaxation/NoRelaxationForSerializableTest.java
+The signed optimized debug from `b174a3c`,
+`f142f59c9723cc814fc161957c73c2379adf3745935195d1f9311acb2db83796`,
+passed the same bounded proof and verified two identity-field layouts.
+Its summary is
+`build/release-serialization-compatibility-stage/b174-debug-proof-1/final-summary.json`,
+SHA-256 `05f084304949e056535df8c210bb74ab5792efe57a4eb5f84f3e744ebdd63720`.
 
-## Applied exact correction
+Both used the original `f50bf815...` producer and unchanged reviewed v2 verifier.
+These runs do not exercise Application/Activity/View recreation, live provider
+authentication or personal data. No installation or physical UI capture occurred.
+The separate qualification is 193 distinct passed cases across equivalent
+production snapshots; that result is not inferred from these ART proofs.
+Earlier release/debug evidence below remains bound to `27633fb`.
 
-Only two members are retained; existing class names, fields, and all other application rules remain unchanged.
+## Earlier release/debug evidence
 
-    # Java serialization invokes these private hooks to preserve the recipient photo URI.
-    -keepclassmembers class app.smallthings.email.legacy.view.RecipientSelectView$Recipient {
-        private void writeObject(java.io.ObjectOutputStream);
-        private void readObject(java.io.ObjectInputStream);
-    }
+Source snapshot: `27633fbef3f1f47dcbf0d1248ae1f1e84d494fbc`.
+The compatibility rules and explicit historical Recipient serialization ID are
+applied. Both signed optimized release and debug passed the unchanged
+old-producer Java and real nested Bundle/Parcel compatibility probe with the
+reviewed verifier. Actual Activity/View lifecycle remains unverified.
 
-Review artifacts under build/reports/release-verification:
+## Explicit ID and held candidates
 
-- recipient-serialization-keep.patch
-- recipient-serialization-keep.expected-sha256
-- apply-recipient-serialization-keep.py
+Commit `27633fbe` adds `private static final long serialVersionUID =
+292286503460938408L` to Recipient. The value is the existing producer/control
+ART stream identity. It adds no instance fields, changes no payload descriptors
+or photo hooks, and leaves every noncomment keep directive unchanged.
 
-Pre-application reviewed rules SHA-256: 814a39ff34e8e8daad9f52d6d71858f6daa19f8c935907f84f5fa156d61d0042
+The prior optimized-debug helper exited -9 without a Java report. That does not
+identify the cause, establish OOM, or demonstrate a captured UID-mismatch
+exception. The explicit ID removes dependence on a computed default UID; source
+review alone does not establish restored optimized compatibility. The prior
+optimized debug and `82e6236` release remain held.
 
-The applicator requires --checkpoint-confirmed and UID 10533, refuses changed input, preserves file ownership/mode, and checks whitespace. Coordinate the inactive checkpoint with the build owner before applying.
+The `27633fb` unsigned release has built and passed bounded package/legal/
+dependency checks (SHA-256
+`75ead73545fa077ac8704b941a763d93a470802b5c6261d29b8f4606eddd849d`).
+The corresponding signed release consumer
+`63bc2f65ef9e9e8293731ecbabc471232d8c626987ec98564c222706730d81ef`
+passed all eight unchanged Java cases and real nested Parcel/Bundle restoration.
+The report is
+`build/release-serialization-compatibility-stage/corrected-release-276-art-1/run/report.json`,
+SHA-256 `ccda42d5eee351ac5ea023554c7649465abdb34cbe4516492b7ec1b72289f76e`.
+It checks four photo/four null-photo cases, all four crypto states, eight
+saved-state fields and two tokenizer fields. It does not exercise Activity/View
+recreation or a personal account.
 
-## Required optimized-release proof
+Signed debug consumer
+`ce046c7d61ebea6c4439feaff72f003faf51b0a8122c634b26bb7b6a2dbbcbdc`
+passed the same eight Java cases and real nested Bundle/Parcel restoration
+with the reviewed strict target-layout verifier. The debug mapping omits
+unchanged identity-field entries; the verifier checked two complete declared
+layouts against the actual target. Release required zero identity-layout
+fallbacks and passed the same verifier's control run.
 
-1. Build with minification enabled (explicit -Pminify=true); debug builds disable minification and cannot establish this result.
-2. Inspect actual minified DEX/mapping. The Recipient implementation must retain private writeObject(Ljava/io/ObjectOutputStream;)V and readObject(Ljava/io/ObjectInputStream;)V with those exact names and descriptors.
-3. Exercise Java serialization roundtrips against the optimized implementation with a synthetic recipient: verify recipient fields and non-null photo URI survive, and null photo URI also survives.
-4. Recreate the composer with recipient saved state and verify restoration. A source-only or unminified JVM test does not prove R8 safety.
+The verifier bytes remained
+`6baf46f101173fb458ea380267dd630c71605f59085482bf4c0969e1c60ca931`,
+mode 0444. The release v2 report hashes
+`36d6141effdfb50736f960ad783b9a69118ab087ef94ce0234cead1d49f47066`;
+debug hashes
+`4aff843e143a19b6a765df394140e3c3585f2da592bfa1955b9a87cb3ea87167`.
+Their paths, APK/mapping identities and limits are recorded in
+`build/release-serialization-compatibility-stage/corrected-276-v2-compatibility-summary.json`,
+SHA-256 `d8c71109b0e349e32fd332521c351c91343738ca9a8238fb9e8b059316314510`.
 
-## Other release audit findings
+The earlier debug Bundle process -9 and all original helper reports remain
+preserved. Its unknown cause is not relabeled as a new product bug. No payload
+repair, replacement model or weakened layout check was used. These executions
+did not install an app, access personal data or exercise UI.
 
-- Pending command persistence uses fixed command strings and class literals. Existing MessagingControllerCommands$*, LegacyPending*, Flag, and XOAuth2Response rules match renamed source. Verify optimized fixture roundtrips including flags, UID maps, and legacy pending command migration.
-- ServerSettingsDtoSerializer writes explicit stable JSON keys. FlagRegistryOverrideSerializer preserves historical k9/thunderbird keys intentionally.
-- AGP's Parcelable CREATOR member rule covers inspected Attachment, MessageTopView.SavedState, TokenCompleteTextView.SavedState and CharacterTokenizer declarations. No extra broad Parcelable keep is indicated.
-- Selected WorkManager 2.12.0 consumer rules preserve ListenableWorker class names/constructors. The custom factory's renamed allowlist and explicit Koin bindings match MailSyncWorker, SyncDebugWorker and AccountRemoverWorker.
-- Current fossDebug merged manifest contains 45 app component names, all matched by production source declarations. No release AAPT keep output existed at audit time; inspect the actual optimized artifact and release generated rules.
-- NativeSettingSegments, NativeSettingTopBar and SentFolderNotFoundConfirmationDialog use dynamic theme attribute lookup. Verify optimized resource-shrunk theme colors; no additional resource keep is justified by source evidence alone.
-- AGP defaults include AndroidX warning suppression. Successful release compilation alone therefore does not prove absence of missing AndroidX types; inspect actual graph/DEX and exercise affected navigation and lifecycle paths.
+Applied source and independent review:
+`build/release-serialization-compatibility-stage/explicit-recipient-uid/applied-receipt.json`
+and `independent-data-review.json` in the same directory.
+
+## Current retention rules
+
+`app/proguard-rules.pro` retains the compatibility surface used by saved
+recipient state:
+
+- The private `Recipient` serialization hooks and the complete serialized
+  `Recipient` class shape, including its descriptor classes.
+- The `Address` class name and its serialized `serialVersionUID`, `address` and
+  `personal` fields. Unrelated methods can still be optimized.
+- The `RecipientCryptoStatus` enum and its members.
+- The class names of `TokenCompleteTextView.SavedState` and `CharacterTokenizer`,
+  alongside the existing Parcelable creator rules.
+
+The earlier two-hook-only patch is historical evidence. It does not describe
+the current retention rules or establish optimized-build compatibility by itself.
+
+## Existing bounded evidence
+
+The diagnostic report at
+`build/release-serialization-compatibility-stage/diagnostic-unminified/run3/report.json`
+has SHA-256 `9f325fa859b9517d21c488978367423f593bc4679f266b825eb834a9e1be18b1`.
+It records a successful old-producer to unminified-consumer ART round trip:
+
+- Producer APK: `f50bf815f3ab21d1cf1d7c351004c3dc738300601e6ff72650b0b859d8b89be7`.
+- Unminified consumer APK: `897fe137089cdef55f702b296bf5c2112319f922785a2183d57dda223e1aada5`.
+- Eight recipient cases cover photo/null-photo values and all four crypto states.
+- The nested Bundle/Parcel lane checks saved-state and tokenizer fields.
+
+This verifies those serialized payloads for that exact pair. It does not verify
+R8 output, activity recreation, the actual composer view lifecycle or the new
+integrated source build.
+
+## Remaining lifecycle coverage
+
+The existing optimized debug was built on RD with the supported task-local JDK 21
+and the workflow in `AGENTS.md`:
+
+```sh
+./gradlew -PunsignedDebug=true -PoptimizeDebug=true :app-email:assembleFossDebug
+```
+
+`optimizeDebug=true` enables debug shrinking and minification. `-Pminify=true`
+alone is not the optimized-debug switch. The visual harness is unminified and
+cannot substitute for the optimized consumer.
+
+The preserved signed release and debug APKs now have bounded Java and nested
+Parcel/Bundle proofs against their exact mappings. Repeat those checks if the
+shipping APK changes; test-support-only commits do not change these artifact
+identities. Separately exercise the actual composer saved-state Activity/View
+lifecycle with synthetic data on the physical device. That UI/lifecycle work
+remains outstanding.
+
+Keep signing keys on CM. Hash-verify the transferred unsigned APK, sign with the
+existing key and complete artifact/update compatibility checks before updating
+the personal app. Preserve its data. Report the exact artifact hashes and
+individual checks; the unminified pass is not an optimized pass.
+
+See [current fork status](https://github.com/ItsMeSamey/email/blob/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/verification/current-fork-status.md) for the broader
+source snapshot and remaining validation limits.

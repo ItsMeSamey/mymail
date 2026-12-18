@@ -1,0 +1,53 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/coordinator_layout"
+    android:layout_width="fill_parent"
+    android:layout_height="fill_parent"
+    android:orientation="vertical"
+    tools:context=".settings.account.AccountSettingsActivity"
+    >
+
+    <app.smallthings.email.legacy.ui.base.NativeMailAppBar
+        android:id="@+id/app_bar_layout"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        >
+
+        <app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar
+            android:id="@+id/toolbar"
+            style="?attr/toolbarStyle"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:minHeight="?attr/actionBarSize"
+            tools:navigationIcon="@drawable/ic_arrow_back"
+            >
+
+            <app.smallthings.email.legacy.ui.settings.account.AccountSelectionSpinner
+                android:id="@+id/accountSpinner"
+                android:tag="native-toolbar-heading"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                />
+
+        </app.smallthings.email.legacy.ui.base.toolbar.NativeMailToolbar>
+
+    </app.smallthings.email.legacy.ui.base.NativeMailAppBar>
+
+    <FrameLayout
+        android:id="@+id/content_container"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        >
+
+        <androidx.fragment.app.FragmentContainerView
+            android:id="@+id/accountSettingsContainer"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            />
+
+    </FrameLayout>
+
+</LinearLayout>

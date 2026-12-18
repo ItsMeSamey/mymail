@@ -1,0 +1,193 @@
+package app.smallthings.email.legacy.controller
+
+import app.cash.turbine.test
+import app.smallthings.email.compat.legacy.mailstore.ListenableMessageStore
+import app.smallthings.email.compat.legacy.mailstore.MessageStoreManager
+import app.smallthings.email.compat.legacy.message.controller.MessageCounts
+import app.smallthings.email.compat.legacy.message.controller.MessagingControllerRegistry
+import app.smallthings.email.compat.legacy.message.controller.MessagingListener
+import app.smallthings.email.compat.legacy.message.controller.SimpleMessagingListener
+import assertk.assertThat
+import assertk.assertions.isEqualTo
+import app.smallthings.email.legacy.FakeLegacyAccount
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.test.UnconfinedTestDispatcher
+import kotlinx.coroutines.test.runTest
+import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
+import net.thunderbird.components.core.logging.testing.TestLogger
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.account.AccountIdFactory
+import app.smallthings.email.feature.mail.folder.FolderRole
+import app.smallthings.email.feature.search.legacy.LocalMessageSearch
+import app.smallthings.email.legacy.core.mailstore.folder.FakeOutboxFolderManager
+import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.anyOrNull
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doReturn
+import org.mockito.kotlin.mock
+
+private const val UNREAD_COUNT = 2
+private const val STARRED_COUNT = 3
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class DefaultMessageCountsProviderTest {
+
+    private val account = FakeLegacyAccount.create(id = ACCOUNT_ID)
+    private val accountManager = mock<LegacyAccountManager> {
+        on { findById(ACCOUNT_ID) } doReturn account
+        on { findAll() } doReturn listOf(account)
+    }
+    private val messageStore = mock<ListenableMessageStore> {
+        on { getMessageCounts(anyOrNull(), anyOrNull(), anyOrNull()) } doReturn MessageCounts(UNREAD_COUNT, STARRED_COUNT)
+    }
+    private val messageStoreManager = mock<MessageStoreManager> {
+        on { getMessageStore(ACCOUNT_ID) } doReturn messageStore
+    }
+
+    private val messagingControllerRegistry = mock<MessagingControllerRegistry> {}
+
+    private val messageCountsProvider = DefaultMessageCountsProvider(
+        accountManager = accountManager,
+        messageStoreManager = messageStoreManager,
+        messagingControllerRegistry = messagingControllerRegistry,
+        outboxFolderManager = FakeOutboxFolderManager(),
+        logger = TestLogger(),
+    )
+
+    @Test
+    fun `getMessageCounts() should return zero counts for a removed account`() {
+        // Arrange
+        val messageCountsProvider = DefaultMessageCountsProvider(
+            accountManager = FakeLegacyAccountManager(),
+            messageStoreManager = messageStoreManager,
+            messagingControllerRegistry = messagingControllerRegistry,
+            outboxFolderManager = FakeOutboxFolderManager(),
+            logger = TestLogger(),
+        )
+
+        // Act
+        val messageCounts = messageCountsProvider.getMessageCounts(ACCOUNT_ID)
+
+        // Assert
+        assertThat(messageCounts).isEqualTo(MessageCounts(unread = 0, starred = 0))
+    }
+
+    @Test
+    fun `getMessageCounts() for a unified search should count each account's own folder`() {
+        // Arrange
+        val firstAccount = FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(inboxFolderId = 10)
+        val secondAccount = FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(inboxFolderId = 20)
+        val accountWithoutInbox = FakeLegacyAccount.create(id = AccountIdFactory.create()).copy(inboxFolderId = null)
+        val recordedFolders = mutableMapOf<AccountId, Long>()
+        val messageStoreManager = mock<MessageStoreManager> {
+            on { getMessageStore(any<AccountId>()) } doAnswer { invocation ->
+                val accountId = invocation.getArgument<AccountId>(0)
+                mock<ListenableMessageStore> {
+                    on { getMessageCounts(anyOrNull(), anyOrNull(), anyOrNull()) } doAnswer {
+                        recordedFolders[accountId] = it.getArgument<Long>(2)
+                        MessageCounts(1, 0)
+                    }
+                }
+            }
+        }
+        val messageCountsProvider = DefaultMessageCountsProvider(
+            accountManager = FakeLegacyAccountManager(listOf(firstAccount, secondAccount, accountWithoutInbox)),
+            messageStoreManager = messageStoreManager,
+            messagingControllerRegistry = messagingControllerRegistry,
+            outboxFolderManager = FakeOutboxFolderManager(),
+            logger = TestLogger(),
+        )
+
+        // Act
+        val result = messageCountsProvider.getMessageCounts(LocalMessageSearch.createUnifiedSearch(FolderRole.INBOX))
+
+        // Assert
+        assertThat(result.unread).isEqualTo(2)
+        assertThat(recordedFolders).isEqualTo(
+            mapOf(
+                firstAccount.id to 10L,
+                secondAccount.id to 20L,
+            ),
+        )
+    }
+
+    @Test
+    fun `getMessageCounts() without any special folders`() {
+        val accountWithoutSpecialFolders = account.copy(
+            inboxFolderId = null,
+            trashFolderId = null,
+            draftsFolderId = null,
+            spamFolderId = null,
+            sentFolderId = null,
+        )
+        val accountManager = mock<LegacyAccountManager> {
+            on { findById(ACCOUNT_ID) } doReturn accountWithoutSpecialFolders
+            on { findAll() } doReturn listOf(accountWithoutSpecialFolders)
+        }
+        val messageCountsProvider = DefaultMessageCountsProvider(
+            accountManager = accountManager,
+            messageStoreManager = messageStoreManager,
+            messagingControllerRegistry = messagingControllerRegistry,
+            outboxFolderManager = FakeOutboxFolderManager(),
+            logger = TestLogger(),
+        )
+
+        val messageCounts = messageCountsProvider.getMessageCounts(ACCOUNT_ID)
+
+        assertThat(messageCounts.unread).isEqualTo(UNREAD_COUNT)
+        assertThat(messageCounts.starred).isEqualTo(STARRED_COUNT)
+    }
+
+    @Test
+    fun `getMessageCountsFlow should emit for every change`() = runTest {
+        var currentCount = 0
+        var currentListener: SimpleMessagingListener? = null
+        val registry = object : MessagingControllerRegistry {
+            override fun addListener(listener: MessagingListener) {
+                // A store change immediately before registration cannot reach this listener.
+                currentCount = 3
+                currentListener = listener as SimpleMessagingListener
+            }
+
+            override fun removeListener(listener: MessagingListener) {
+                currentListener = null
+            }
+        }
+        val messageStore = mock<ListenableMessageStore> {
+            on { getMessageCounts(anyOrNull(), anyOrNull(), anyOrNull()) } doAnswer { MessageCounts(currentCount, currentCount) }
+        }
+        val messageStoreManager = mock<MessageStoreManager> {
+            on { getMessageStore(ACCOUNT_ID) } doReturn messageStore
+        }
+        val testSubject = DefaultMessageCountsProvider(
+            accountManager = accountManager,
+            messageStoreManager = messageStoreManager,
+            messagingControllerRegistry = registry,
+            outboxFolderManager = FakeOutboxFolderManager(),
+            logger = TestLogger(),
+            coroutineContext = UnconfinedTestDispatcher(testScheduler),
+        )
+        val search = LocalMessageSearch().apply {
+            addAccountId(ACCOUNT_ID)
+        }
+
+        testSubject.getMessageCountsFlow(search).test {
+            assertThat(awaitItem()).isEqualTo(MessageCounts(3, 3))
+            currentCount = 1
+            currentListener?.folderStatusChanged(ACCOUNT_ID, 0)
+            testScheduler.advanceUntilIdle()
+            assertThat(awaitItem()).isEqualTo(MessageCounts(1, 1))
+            currentCount = 2
+            currentListener?.folderStatusChanged(ACCOUNT_ID, 0)
+            testScheduler.advanceUntilIdle()
+            assertThat(awaitItem()).isEqualTo(MessageCounts(2, 2))
+            cancelAndIgnoreRemainingEvents()
+        }
+        testScheduler.advanceUntilIdle()
+        assertThat(currentListener).isEqualTo(null)
+    }
+
+}

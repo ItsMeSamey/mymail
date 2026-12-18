@@ -1,5 +1,5 @@
 {
-  "scope": "Exact notices for dependencies verified in the resolved fossDebug runtime graph. Includes selected archive texts and publisher-source notices absent from binaries. Final APK packaging verification remains pending.",
+  "scope": "Manual license records for the selected Mail runtime. JZlib and jutf7 are maintained with the protocol tests.",
   "packaging_gap": "Inherited root META-INF LICENSE/NOTICE exclusions and binaries without bundled license text require these explicit legal assets. Existing root LICENSE, NOTICE, and native UI license bytes are unchanged.",
   "records": [
     {
@@ -86,48 +86,14 @@
       "source_license_url": "https://www.jcraft.com/jzlib/LICENSE.txt",
       "pom_license_url": "http://www.jcraft.com/jzlib/LICENSE.txt",
       "text_sha256": "c1bb73988bcf95175284f9927a13d9016f0f8463005d1de2f02976be91451b0f",
-      "asset": "legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
+      "test_asset": "app/src/test/resources/legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
+      "historical_asset": "legal/dependencies/com.jcraft/jzlib/1.0.7/LICENSE.txt",
       "evidence": [
-        "mail/protocols/imap/build.gradle.kts production implementation",
+        ":app testImplementation for the IMAP, SMTP and POP3 mock servers",
+        "The f0e14a7 runtime inventory captured the former mail/protocols/imap production dependency",
         "gradle/libs.versions.toml pinned version",
         "cached jzlib-1.0.7.pom declares BSD and this canonical license URL",
         "exact downloaded publisher license bytes; binary JAR contains no license file"
-      ]
-    },
-    {
-      "component": "org.apache.commons:commons-lang3:3.7",
-      "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
-      "archive_entry": "META-INF/LICENSE.txt",
-      "text_sha256": "3ddf9be5c28fe27dad143a5dc76eea25222ad1dd68934a047064e56ed2fa40c5",
-      "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
-      "component": "org.apache.commons:commons-lang3:3.7",
-      "artifact_sha256": "6e8dc31e046508d9953c96534edf0c2e0bfe6f468966b5b842b3f87e43b6a847",
-      "archive_entry": "META-INF/NOTICE.txt",
-      "text_sha256": "87957e8bf911f2c0d5531020828cb6da296d9b93c4ce6b4fc9906c3f41e486e4",
-      "asset": "legal/dependencies/org.apache.commons/commons-lang3/3.7/NOTICE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
-      "component": "org.apache.commons:commons-text:1.3",
-      "artifact_sha256": "8185b3a5311092d83ed1f184c2d093b3105d726bbd76867c32b3511542bb99a8",
-      "archive_entry": "META-INF/NOTICE.txt",
-      "text_sha256": "c0cab441e4fd16472a238bda841e058ca3bac608aec298c16f87f80a3053a2d0",
-      "asset": "legal/dependencies/org.apache.commons/commons-text/1.3/NOTICE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
       ]
     },
     {
@@ -167,29 +133,6 @@
       ]
     },
     {
-      "component": "org.checkerframework:checker-qual:3.43.0",
-      "artifact_sha256": "3fbc2e98f05854c3df16df9abaa955b91b15b3ecac33623208ed6424640ef0f6",
-      "archive_entry": "META-INF/LICENSE.txt",
-      "text_sha256": "e90eaa08dea089df10f2bf7f9dba63a5f6237c01562c4741e2e86773e78582d5",
-      "asset": "legal/dependencies/org.checkerframework/checker-qual/3.43.0/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "exact selected binary archive legal entry",
-        "inherited root META-INF exclusion"
-      ]
-    },
-    {
-      "component": "com.fleeksoft.ksoup:ksoup-android:0.2.6",
-      "artifact_sha256": "5acbcde6c83e9e2d08434c8b738f1316a82f4c121d7b6a8ffabcca7b53f3f063",
-      "text_sha256": "65b41631022bc7d4bdc4f2542400a7b5c7c159c8bcb250d7f0513664452fbc60",
-      "asset": "legal/dependencies/com.fleeksoft.ksoup/ksoup-android/0.2.6/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://raw.githubusercontent.com/fleeksoft/ksoup/0.2.6/LICENSE"
-    },
-    {
       "component": "io.github.vinceglb:filekit-core-android:0.17.0",
       "artifact_sha256": "c568a3a56422b7018891e6622f7a75bbf43f91bc7bd1156e6061c6b944cee49a",
       "text_sha256": "5ceb0f372844932c328a4d34bfb6b1903b157d4b3467c5de484bfec8e5aea7ca",
@@ -212,59 +155,48 @@
       "source_license_url": "https://raw.githubusercontent.com/qos-ch/slf4j/v_1.7.36/LICENSE.txt"
     },
     {
-      "component": "com.github.ByteHamster:SearchPreference:2.7.3",
-      "artifact_sha256": "d1391b2f42287f69d1a678e86a5a854b1cd4e8b28023c7293aedc56d1e7e9099",
-      "text_sha256": "c2795f089308fc52757dd6b9b2b6477c1a43cb9a1c4abfc30e50bf0c9fd7e2b3",
-      "asset": "legal/dependencies/com.github.ByteHamster/SearchPreference/2.7.3/LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://raw.githubusercontent.com/ByteHamster/SearchPreference/2.7.3/LICENSE"
-    },
-    {
-      "component": "com.github.bumptech.glide:glide:4.16.0",
-      "artifact_sha256": "89811c63dd266a4851fd1b79c6fc0c982996ece435f5ff483fb830ca6cb53cd4",
+      "component": "com.github.bumptech.glide:glide:5.0.10",
+      "artifact_sha256": "70dfb5d66978267e8eca1fc501814108419cae89bfb6274eafe7c2ed9d5ec1c8",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:annotations:4.16.0",
-      "artifact_sha256": "c59e39b1b31b4d5592277cd90012149d740b569d4338f56443cac82c3fbda3d1",
+      "component": "com.github.bumptech.glide:annotations:5.0.10",
+      "artifact_sha256": "dfea200e7481a7a1c4e77a8f6286a6b5a6acbc7b86ae4d3d4ab48f4c5f259893",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:disklrucache:4.16.0",
-      "artifact_sha256": "a227f6559c104aa5a5c88b0a70e9c7e3db6859e30b4774f3829121df9e627374",
+      "component": "com.github.bumptech.glide:disklrucache:5.0.10",
+      "artifact_sha256": "636940cc285a4548dc35c3f349f7b669677ea07f4c8f8f1d8a631ee687c88f92",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
-      "component": "com.github.bumptech.glide:gifdecoder:4.16.0",
-      "artifact_sha256": "955f872af4d2a321fea2a346fc472225a2b99524acc46781491712e39b6a214f",
+      "component": "com.github.bumptech.glide:gifdecoder:5.0.10",
+      "artifact_sha256": "04b8d8df82d429c18f35854ab42f3d00b93435d3d933813f68ea06b74f8891a8",
       "text_sha256": "52973598be02761fb153f9c237f6c6706841d666611bc1c5fd18edfdcb3d47fa",
       "asset": "legal/dependencies/com.github.bumptech.glide/4.16.0/LICENSE.txt",
       "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
+        "publisher 5.0.10 runtime artifact SHA-256; packaged license bytes identical to 4.16.0 source",
         "publisher source notice absent from selected binary artifact"
       ],
-      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v4.16.0/LICENSE"
+      "source_license_url": "https://raw.githubusercontent.com/bumptech/glide/v5.0.10/LICENSE"
     },
     {
       "component": "com.beetstra.jutf7:jutf7:1.0.0",
@@ -318,27 +250,52 @@
       "source_license_url": "https://raw.githubusercontent.com/thunderbird/thunderbird-mobile-components/main/LICENSE",
       "source_archive_url": "https://repo.maven.apache.org/maven2/net/thunderbird/components/core/outcome-android/0.1.0/outcome-android-0.1.0-sources.jar",
       "source_archive_sha256": "e1d6f1fc2913d9be9c70e342fb87b7b4adfd4b30b69966a6df722631c353b040"
-    },
-    {
-      "component": "androidx.camera:camera-core:1.6.1",
-      "artifact_sha256": "a36f1c323851b51215ba476640e1eb4153882b0c368c0376e9fb905e689df84a",
-      "text_sha256": "2b2cc1180c7e6988328ad2033b04b80117419db9c4c584918bbb3cfec7e9364f",
-      "asset": "legal/dependencies/androidx.camera/camera-core/1.6.1/libyuv-LICENSE.txt",
-      "evidence": [
-        "actual fossDebugRuntimeClasspath artifact inventory",
-        "publisher source notice absent from selected binary artifact"
-      ],
-      "source_license_url": "https://chromium.googlesource.com/libyuv/libyuv/+/refs/heads/main/LICENSE?format=TEXT",
-      "source_relationship": "https://raw.githubusercontent.com/androidx/androidx/androidx-main/external/libyuv/README.md",
-      "extraction": "exact base64-decoded Gitiles file bytes; camera POM declares BSD-3-Clause and AAR contains image processing native libraries"
     }
   ],
-  "resolved_inventory": "app-email/build/reports/legal/fossDebug-runtime-artifacts.json",
+  "resolved_inventory": "app/dependencies/fossReleaseRuntimeClasspath.txt",
   "supporting_assets": [
     {
       "asset": "legal/dependencies/net.thunderbird.components/0.1.0/SOURCES.txt",
       "sha256": "9005a6dc2773522629ea9b38f7e21fedea4f8ce0af9a1e8d9dfda5d1dc25d041",
       "purpose": "Versioned published Source Code Form locations for unmodified MPL-2.0 components; this availability notice is generated, and does not replace the exact license text."
     }
-  ]
+  ],
+  "runtime_inventory": {
+    "configuration": "fossDeliveryRuntimeClasspath",
+    "artifact_count": 135,
+    "sha256": "cd92637ac770d62f5fdc572e83a18d69c9a2bd1217579ea2632850ac2424a85c"
+  },
+  "publisher_license_evidence": [
+    {
+      "component": "androidx.viewpager2:viewpager2:1.1.0-beta02",
+      "artifact_sha256": "bafac3ca991ed68a2c7ca6ff352966d200b12e66a342d10f497cb8168f59054a",
+      "pom_sha256": "1c2485aab537e5e9cc6fbeb289f0422c0ba89b44a78d5ebcf2cdc27c51f0f503",
+      "declared_license": "The Apache Software License, Version 2.0",
+      "license_url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "shared_license_asset": "legal/LICENSE",
+      "shared_license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "embedded_legal_texts": 0,
+      "source_archive_cached": false,
+      "limit": "No additional notice text was observed in the selected binary; publisher POM and existing exact Apache license provide the recorded evidence."
+    },
+    {
+      "component": "com.google.guava:listenablefuture:1.0",
+      "artifact_sha256": "e4ad7607e5c0477c6f890ef26a49cb8d1bb4dffb650bab4502afee64644e3069",
+      "pom_sha256": "53873caf26bc1ed8a567ea6c939ab2aaa3f47a5e32d5cade95ddf5080d23238a",
+      "parent_pom": "com.google.guava:guava-parent:26.0-android",
+      "parent_pom_sha256": "f8698ab46ca996ce889c1afc8ca4f25eb8ac6b034dc898d4583742360016cc04",
+      "declared_license": "The Apache Software License, Version 2.0",
+      "license_url": "http://www.apache.org/licenses/LICENSE-2.0.txt",
+      "shared_license_asset": "legal/LICENSE",
+      "shared_license_sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30",
+      "embedded_legal_texts": 0
+    }
+  ],
+  "historical_runtime_inventory": {
+    "source_commit": "f0e14a7d6ddda7e8f80e8a0a47a7b9bfa9649d94",
+    "sha256": "7b76677370d25afac9bf04461a80c845bd035cbc5987e54b96283924f9c2b72b",
+    "bytes": 92316,
+    "rd_path": "/mnt/downloads/dev/ai/email/.tmp/rd-build-f0e14a7/fossDebug-runtime-artifacts.json",
+    "cm_snapshot": "build/rd-build-handoff/f0e14a7-fossDebug-runtime-artifacts.json"
+  }
 }

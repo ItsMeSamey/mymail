@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="mcp_uncertain_results">Uncertain results</string>
+    <string name="mcp_uncertain_result">Uncertain result</string>
+    <string name="mcp_recovery_connection">Connection: %1$s</string>
+    <string name="mcp_recovery_action">Action: %1$s</string>
+    <string name="mcp_recovery_created">Requested: %1$s</string>
+    <string name="mcp_recovery_operation">Operation: %1$s</string>
+    <string name="mcp_recovery_datetime">%1$s · %2$s</string>
+    <string name="mcp_recovery_warning">This may already have completed. Check the result before trying again.</string>
+    <string name="mcp_allow_new_attempt">Allow new attempt</string>
+</resources>

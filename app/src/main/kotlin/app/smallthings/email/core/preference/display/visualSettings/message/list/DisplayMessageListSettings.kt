@@ -1,0 +1,16 @@
+package app.smallthings.email.core.preference.display.visualSettings.message.list
+
+const val MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CORRESPONDENT_NAMES = true
+const val MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CONTACT_NAME = false
+const val MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CONTACT_PICTURE = true
+const val MESSAGE_LIST_SETTINGS_DEFAULT_IS_CHANGE_CONTACT_NAME_COLOR = true
+const val MESSAGE_LIST_SETTINGS_DEFAULT_PREVIEW_LINES = 2
+val MESSAGE_LIST_SETTINGS_DEFAULT_DATE_TIME_FORMAT = MessageListDateTimeFormat.Contextual
+
+data class DisplayMessageListSettings(
+    val isShowCorrespondentNames: Boolean = MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CORRESPONDENT_NAMES,
+    val isShowContactName: Boolean = MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CONTACT_NAME,
+    val isShowContactPicture: Boolean = MESSAGE_LIST_SETTINGS_DEFAULT_IS_SHOW_CONTACT_PICTURE,
+    val previewLines: Int = MESSAGE_LIST_SETTINGS_DEFAULT_PREVIEW_LINES,
+    val dateTimeFormat: MessageListDateTimeFormat = MESSAGE_LIST_SETTINGS_DEFAULT_DATE_TIME_FORMAT,
+)

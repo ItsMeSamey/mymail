@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<navigation
+    xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:id="@+id/navigation_onboarding"
+    app:startDestination="@id/manageFoldersScreen"
+    >
+
+    <fragment
+        android:id="@+id/manageFoldersScreen"
+        android:name="app.smallthings.email.legacy.ui.managefolders.ManageFoldersFragment"
+        android:label="@string/account_settings_manage_folders"
+        tools:layout="@layout/fragment_manage_folders"
+        >
+
+        <action
+            android:id="@+id/action_manageFoldersScreen_to_folderSettingsScreen"
+            app:destination="@id/folderSettingsScreen"
+            app:enterAnim="@animator/email_route_forward"
+            app:exitAnim="@animator/email_route_forward_exit"
+            app:popEnterAnim="@animator/email_route_back"
+            app:popExitAnim="@animator/email_route_back_exit"
+            />
+
+    </fragment>
+
+    <fragment
+        android:id="@+id/folderSettingsScreen"
+        android:name="app.smallthings.email.legacy.ui.managefolders.FolderSettingsFragment"
+        android:label="@string/folder_settings_title"
+        />
+
+</navigation>
