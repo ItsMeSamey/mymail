@@ -63,14 +63,14 @@ class MessageListPreviewScreenTest : LegacyUiRobolectricTest() {
         lateinit var accepted: String
         open(app, "display_preferences") { screen ->
             val choice = requireNotNull(screen.findPreference<PortableChoicePreference>(key))
-            val field = screen.item(key).descendants.filterIsInstance<org.smallthingz.ui.NativeChoiceField>().single()
+            val field = screen.item(key).descendants.filterIsInstance<smallthingz.ui.components.NativeDropdown<*>>().single()
             val original = choice.value
             val openingIndex = choice.findIndexOfValue(original)
             check(openingIndex >= 0)
             val next = if (openingIndex == 0) 1 else openingIndex - 1
             val action = if (next > openingIndex) android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
                 else android.view.accessibility.AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            assertThat(field.getChildAt(0).performClick()).isTrue()
+            assertThat(field.performClick()).isTrue()
             await { choice.isExpanded }
             val root = screen.requireActivity().window.decorView as ViewGroup
             val pane = root.descendants.filterIsInstance<ViewGroup>().single { it.accessibilityPaneTitle == choice.title }

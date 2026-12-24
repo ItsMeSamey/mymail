@@ -32,7 +32,7 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.NativeToolbarBackAction
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import org.smallthingz.ui.NativeRichTextView
-import org.smallthingz.ui.NativeSurfaceMaterial
+import app.smallthings.email.core.ui.nativeui.mailTextMetrics
 import org.smallthingz.ui.ToolbarIconAction
 import org.smallthingz.ui.MaterialActionButton
 import kotlin.math.max
@@ -231,9 +231,9 @@ class NativeMailToolbar @JvmOverloads constructor(
         try {
             val size = TypedValue.complexToFloat(requireNotNull(values.peekValue(0)).data)
             val height = TypedValue.complexToFloat(requireNotNull(values.peekValue(1)).data)
-            val metrics = NativeSurfaceMaterial.textMetrics(context, size, height)
-            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-            label.setLineHeight(metrics.lineHeightPx)
+            val metrics = mailTextMetrics(context, size, height)
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
+            label.setLineHeight(metrics.lineHeightPx.roundToInt())
         } finally {
             values.recycle()
         }

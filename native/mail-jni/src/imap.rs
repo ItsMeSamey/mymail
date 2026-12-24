@@ -454,3 +454,58 @@ pub unsafe extern "system" fn Java_app_smallthings_email_backend_MailBackend_ima
         0
     }
 }
+
+// The streams stay local to this synchronous invocation on the account worker.
+// Propagate pending Java IOExceptions without calling further JNI operations.
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_backend_MailBackend_discoverImapV1(
+    env: *mut JNIEnv, _owner: jobject, input: jobject, output: jobject, detailed: jni_sys::jboolean,
+) -> jni_sys::jobjectArray {
+    use jni_sys::jvalue;
+    use crate::buffers::exception_pending;
+    unsafe {
+        let j = env_table(env);
+        let input_type = j.GetObjectClass.unwrap()(env, input);
+        if input_type.is_null() { return null_mut(); }
+        let output_type = j.GetObjectClass.unwrap()(env, output);
+        if output_type.is_null() { return null_mut(); }
+        let read = j.GetMethodID.unwrap()(env, input_type, c"read".as_ptr(), c"([B)I".as_ptr());
+        if read.is_null() { return null_mut(); }
+        let write = j.GetMethodID.unwrap()(env, output_type, c"write".as_ptr(), c"([B)V".as_ptr());
+        if write.is_null() { return null_mut(); }
+        let flush = j.GetMethodID.unwrap()(env, output_type, c"flush".as_ptr(), c"()V".as_ptr());
+        if flush.is_null() { return null_mut(); }
+        let buffer = j.NewByteArray.unwrap()(env, 8192);
+        if buffer.is_null() { return null_mut(); }
+        let rows = mail_backend::pimalaya::discover(detailed != 0, |dest| {
+            let n = j.CallIntMethodA.unwrap()(env, input, read, [jvalue { l: buffer }].as_ptr());
+            if exception_pending(env) || n <= 0 || n as usize > dest.len() { return None; }
+            j.GetByteArrayRegion.unwrap()(env, buffer, 0, n, dest.as_mut_ptr().cast());
+            (!exception_pending(env)).then_some(n as usize)
+        }, |command| {
+            let n = i32::try_from(command.len()).ok()?;
+            let bytes = j.NewByteArray.unwrap()(env, n);
+            if bytes.is_null() { return None; }
+            j.SetByteArrayRegion.unwrap()(env, bytes, 0, n, command.as_ptr().cast());
+            if exception_pending(env) { return None; }
+            j.CallVoidMethodA.unwrap()(env, output, write, [jvalue { l: bytes }].as_ptr());
+            if exception_pending(env) { return None; }
+            j.CallVoidMethodA.unwrap()(env, output, flush, core::ptr::null());
+            (!exception_pending(env)).then_some(())
+        });
+        let Some(rows) = rows else { return null_mut() };
+        let class = j.FindClass.unwrap()(env,c"java/lang/String".as_ptr());
+        if class.is_null() { return null_mut(); }
+        let result = j.NewObjectArray.unwrap()(env,rows.len() as i32,class,null_mut());
+        if result.is_null() { return null_mut(); }
+        for (index,text) in rows.iter().enumerate() {
+            let units:Vec<_> = text.encode_utf16().collect();
+            let value = j.NewString.unwrap()(env,units.as_ptr(),units.len() as i32);
+            if value.is_null() { return null_mut(); }
+            j.SetObjectArrayElement.unwrap()(env,result,index as i32,value);
+            j.DeleteLocalRef.unwrap()(env,value);
+            if exception_pending(env) { return null_mut(); }
+        }
+        result
+    }
+}

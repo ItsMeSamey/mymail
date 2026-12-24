@@ -57,7 +57,7 @@ import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.SQLiteMode
 import org.robolectric.shadows.ShadowChoreographer
 import org.smallthingz.ui.SettingsSwitchMark
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 import org.smallthingz.ui.SettingsActionRow
 import app.smallthings.email.core.ui.setting.dialog.SettingsSegments
 import org.smallthingz.ui.SettingsToggleRow
@@ -106,6 +106,11 @@ class NativeSettingsPreferencesTest {
         val preference = checkNotNull(PreferenceManager(context)
             .inflateFromResource(context, R.xml.general_settings_storage, null)
             .findPreference<StorageUsagePreference>("storage_usage"))
+        val presentation = StorageOverviewPresentation()
+        preference.presentation = presentation
+        preference.refreshPresentation = {
+            presentation.update(preference.usage, calculating = false, refreshFailed = false) { null }
+        }
         preference.usage = syntheticOverview(50, 25, 25)
         val holder = bind(preference)
         val views = descendants(holder.itemView).toList()
@@ -319,7 +324,7 @@ class NativeSettingsPreferencesTest {
 
         val content = descendants(bind(preference).itemView).toList()
 
-        assertEquals(1, content.filterIsInstance<NativeChoiceField>().size)
+        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
         assertTrue(content.none { it is SettingsActionRow })
         assertEquals("LANDSCAPE", preference.value)
     }
@@ -336,7 +341,7 @@ class NativeSettingsPreferencesTest {
 
         val content = descendants(bind(preference).itemView).toList()
 
-        assertEquals(1, content.filterIsInstance<NativeChoiceField>().size)
+        assertEquals(1, content.filterIsInstance<NativeDropdown<*>>().size)
         // Single-choice rows open from their native field, not an attached Fragment dialog.
         GeneralSettingsFragment().onDisplayPreferenceDialog(preference)
         assertEquals("PREVIOUS", preference.value)
@@ -353,7 +358,7 @@ class NativeSettingsPreferencesTest {
             onPreferenceChangeListener = Preference.OnPreferenceChangeListener { _, _ -> changes++; true }
         }
 
-        val dropdown = descendants(bind(preference).itemView).filterIsInstance<NativeChoiceField>().single()
+        val dropdown = descendants(bind(preference).itemView).filterIsInstance<NativeDropdown<*>>().single()
 
         assertTrue(dropdown.isShown)
         assertEquals("MISSING", preference.value)
@@ -370,14 +375,14 @@ class NativeSettingsPreferencesTest {
             isEnabled = true
         }
         val holder = bind(preference)
-        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeChoiceField>().count())
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
 
         preference.isEnabled = false
         preference.onBindViewHolder(holder)
         val row = descendants(holder.itemView).filterIsInstance<SettingsActionRow>().single()
         assertEquals("Deleted Items", row.detailView.text.toString())
         assertFalse(row.isEnabled)
-        assertTrue(descendants(holder.itemView).none { it is NativeChoiceField })
+        assertTrue(descendants(holder.itemView).none { it is NativeDropdown<*> })
         assertEquals("MANUAL|42", preference.value)
 
         // A newer account revision may change the ID before the next catalog arrives.
@@ -385,7 +390,7 @@ class NativeSettingsPreferencesTest {
         assertEquals(null, preference.summary)
         preference.setFolders(emptyList())
         preference.onBindViewHolder(holder)
-        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeChoiceField>().count())
+        assertEquals(1, descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().count())
         assertEquals("MANUAL|84", preference.value)
     }
 
@@ -538,7 +543,7 @@ class NativeSettingsPreferencesTest {
                 row.layoutParams = row.layoutParams.apply { width = (dp * row.resources.displayMetrics.density).toInt() }
                 await("row resized to ${dp}dp") { row.width == row.layoutParams.width && !row.isLayoutRequested }
             }
-            fun trigger() = descendants(row).filterIsInstance<NativeChoiceField>().single { it.isShown }.inputTarget
+            fun trigger() = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
             fun bounds(view: View) = Rect(0, 0, view.width, view.height).also {
                 row.offsetDescendantRectToMyCoords(view, it)
             }
@@ -729,7 +734,7 @@ class NativeSettingsPreferencesTest {
         val holder = bind(pref)
         val row = holder.itemView
         resizePreferenceRow(row, 224)
-        val trigger = descendants(row).filterIsInstance<NativeChoiceField>().single { it.isShown }.inputTarget
+        val trigger = descendants(row).filterIsInstance<NativeDropdown<*>>().single { it.isShown }
         beforeOpen(trigger)
         assertTrue(trigger.isEnabled && trigger.performClick())
         val overlayHost = controller.get().findViewById<FrameLayout>(android.R.id.content)
@@ -758,7 +763,7 @@ class NativeSettingsPreferencesTest {
         val holder = bind(preference)
         fun assertReadOnly() {
             val views = descendants(holder.itemView).toList()
-            assertTrue(views.none { it is NativeChoiceField })
+            assertTrue(views.none { it is NativeDropdown<*> })
             val row = views.filterIsInstance<SettingsActionRow>().single()
             assertFalse(row.isClickable)
             assertFalse(row.isFocusable)
@@ -1023,7 +1028,7 @@ class NativeSettingsPreferencesTest {
     }
 
     private fun dropdownOf(holder: PreferenceViewHolder) =
-        descendants(holder.itemView).filterIsInstance<NativeChoiceField>().single().inputTarget
+        descendants(holder.itemView).filterIsInstance<NativeDropdown<*>>().single()
 
     private fun awaitDropdown(ready: () -> Boolean) {
         repeat(90) {

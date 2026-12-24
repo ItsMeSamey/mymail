@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.messagelist.item
 
 import android.content.Context
-import org.smallthingz.ui.NativeInboxRow as Row
+import app.smallthings.email.legacy.ui.messagelist.item.InboxRow as Row
 import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import android.text.Spanned
@@ -18,7 +18,6 @@ import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 
 internal fun inboxRowProjection(): Row {
-    check(Row.isAvailable()) { "Packaged Inbox row component is missing" }
     return Row()
 }
 

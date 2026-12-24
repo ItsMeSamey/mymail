@@ -17,7 +17,7 @@ import app.smallthings.email.feature.search.legacy.SearchAccount
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.smallthingz.ui.NativeSemanticPalette
-import org.smallthingz.ui.NativeInboxRow as Row
+import app.smallthings.email.legacy.ui.messagelist.item.InboxRow as Row
 import app.smallthings.email.legacy.ui.messagelist.item.hasRowRole
 import app.smallthings.email.legacy.ui.messagelist.item.inboxRowProjection
 
@@ -88,7 +88,7 @@ internal class MessageListRemoteViewFactory(
     override fun hasStableIds(): Boolean = true
 }
 
-// Each launcher bind thread owns its SDK projector's one-row cache.
+// Each launcher bind thread owns its row state.
 private val widgetRows = ThreadLocal.withInitial(::inboxRowProjection)
 
 internal fun widgetRowPlan(senderAboveSubject: Boolean, isRead: Boolean, hasAttachments: Boolean,

@@ -37,6 +37,15 @@ public class Pop3Folder {
     private static native int rowsV1(String packet, int mode, int[] rows);
     private static native int byteRowsV2(byte[] packet, int size, int mode, int first, int last, int[] rows);
     private static native int[] downloadPlanV1();
+    private static native String numberedCommandV1(int operation, int number, int lines);
+    private static final int REQUEST_UIDL = 1, REQUEST_LIST = 2, REQUEST_RETR = 3, REQUEST_TOP = 4, REQUEST_DELE = 5;
+
+    private static String numbered(int operation, Integer number, int lines) throws IOException {
+        if (number == null) throw new IOException("Missing POP3 message number");
+        String command = numberedCommandV1(operation, number, lines);
+        if (command == null) throw new IOException("Invalid POP3 command arguments");
+        return command;
+    }
 
     private static final class Download {
         // Lazily initialize only the read-only folder path. Settings checks,
@@ -211,7 +220,7 @@ public class Pop3Folder {
                 int msgNum = index + 1;
                 Pop3Message message = msgNumToMsgMap.get(msgNum);
                 if (message == null) {
-                    String response = connection.executeSimpleCommand(UIDL_COMMAND + " " + msgNum);
+                    String response = connection.executeSimpleCommand(numbered(REQUEST_UIDL, msgNum, 0));
                     int[] row = single(response, UID);
                     if (row[0] != msgNum) throw new IOException("Mismatched POP3 message number");
                     indexMessage(msgNum, new Pop3Message(response.substring(row[1], row[2])));
@@ -325,7 +334,7 @@ public class Pop3Folder {
             for (Pop3Message message : messages) {
                 Integer number = uidToMsgNumMap.get(message.getUid());
                 if (number == null) throw new IOException("Missing POP3 message number");
-                int[] row = single(connection.executeSimpleCommand(LIST_COMMAND + " " + number), SIZE);
+                int[] row = single(connection.executeSimpleCommand(numbered(REQUEST_LIST, number, 0)), SIZE);
                 if (row[0] != number) throw new IOException("Mismatched POP3 message number");
                 message.setSize(row[1]);
                 if (listener != null) {
@@ -359,6 +368,7 @@ public class Pop3Folder {
     private void fetchBody(Pop3Message message, int lines)
     throws IOException, MessagingException {
         String response = null;
+        Integer number = uidToMsgNumMap.get(message.getUid());
 
         // Try hard to use the TOP command if we're not asked to download the whole message.
         if (lines != -1 && Download.top(connection)) {
@@ -368,9 +378,7 @@ public class Pop3Folder {
                           "Checking to see if the TOP command is supported nevertheless.");
                 }
 
-                response = connection.executeSimpleCommand(
-                        String.format(Locale.US, TOP_COMMAND + " %d %d",
-                                uidToMsgNumMap.get(message.getUid()), lines));
+                response = connection.executeSimpleCommand(numbered(REQUEST_TOP, number, lines));
                 // TOP command is supported. Remember this for the next time.
                 connection.setSupportsTop(true);
             } catch (Pop3ErrorResponse e) {
@@ -391,8 +399,7 @@ public class Pop3Folder {
 
         boolean retrievedWholeMessage = response == null;
         if (retrievedWholeMessage) {
-            connection.executeSimpleCommand(String.format(Locale.US, RETR_COMMAND + " %d",
-                                 uidToMsgNumMap.get(message.getUid())));
+            connection.executeSimpleCommand(numbered(REQUEST_RETR, number, 0));
         }
 
         int receipt = Download.receipt(retrievedWholeMessage);
@@ -425,7 +432,7 @@ public class Pop3Folder {
             for (String uid : requestedUids) {
                 Integer number = numbers.get(uid);
                 if (number != null) {
-                    requirePositiveReply(connection.executeSimpleCommand(DELE_COMMAND + " " + number));
+                    requirePositiveReply(connection.executeSimpleCommand(numbered(REQUEST_DELE, number, 0)));
                 }
             }
             // DELE only marks messages. QUIT's positive reply confirms the update.

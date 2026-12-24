@@ -105,35 +105,6 @@
     public <init>(android.content.Context, androidx.work.WorkerParameters);
 }
 
--keep,allowoptimization class org.smallthingz.ui.NativeInboxRow { native <methods>; }
--keep,allowoptimization class app.smallthings.email.feature.mail.message.list.ui.component.organism.MessageRowHeader { native <methods>; }
--keep,allowoptimization class app.smallthings.email.feature.mail.message.list.ui.component.organism.InboxRebind { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeMailChoice { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeDateChoice { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeChoiceWindow { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.MailServerFormPresentation { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeSurfaceMaterial { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeComposer { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.MailComposerForm { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeMailNotification { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeReaderHeader { native <methods>; int measureLabel(boolean,int); }
--keep,allowoptimization class org.smallthingz.ui.NativeUi { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.MailMessageDetails { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.MailAdaptivePanes { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.SettingsHome { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.FolderAssignments { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeAccountMenu { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeStorageOverview { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeStorageCategory { native <methods>; }
-
--keep class org.smallthingz.ui.SettingsToggleRow { native <methods>; long measureChildSlot(int,int,int); }
-
--keep,allowoptimization class org.smallthingz.ui.NativeInspection { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.InspectionFooterGeometry { native <methods>; long measureAction(int,int,int); }
--keep,allowoptimization class app.smallthings.email.core.ui.dialog.InspectionActionSurface { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.NativeBoundedDialog { native <methods>; long measureSlot(int,int,int); }
-
--keep,allowoptimization class org.smallthingz.ui.NativeSettingsLabel { native <methods>; }
 # Static grammar tables bind XML role and occurrence kind by their exact names.
 -keep enum app.smallthings.email.legacy.preferences.XmlTag { *; }
 -keep enum app.smallthings.email.legacy.preferences.BackupWire$Action { *; }
@@ -153,14 +124,6 @@
 -keep,allowoptimization class app.smallthings.email.legacy.ui.settings.general.SettingsSearchNative { native <methods>; }
 -keep enum app.smallthings.email.core.android.account.MessageFormat { *; }
 -keep enum app.smallthings.email.core.android.account.ShowPictures { *; }
-
--keep,allowoptimization class org.smallthingz.ui.SettingsActionRow { native <methods>; long measureSlot(int,int,int); }
-
--keep,allowoptimization class org.smallthingz.ui.NativeSemanticPalette { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.ToolbarIconAction { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.CircularProgressView { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.MaterialButtonNative { native <methods>; }
--keep,allowoptimization class org.smallthingz.ui.SettingsIntegerSlider { native <methods>; }
 
 -keep,allowoptimization class app.smallthings.email.legacy.autocrypt.AutocryptGrammar { native <methods>; }
 -keep,includedescriptorclasses,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder {

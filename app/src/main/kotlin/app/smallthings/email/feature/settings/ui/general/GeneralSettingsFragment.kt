@@ -20,7 +20,6 @@ import androidx.core.view.MenuProvider
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.LifecycleOwner
-import org.smallthingz.ui.NativeStorageOverview
 import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.preference.ListPreference
@@ -371,11 +370,10 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                     DateFormat.getTimeFormat(appContext).format(date),
                 )
             }
-            val notes = presentation.frame?.let { presentation.scene.summary[1] }
             val status = when {
-                notes == null -> getString(R.string.email_storage_unavailable)
-                notes and NativeStorageOverview.REFRESH_CALCULATING != 0 -> getString(R.string.email_storage_calculating)
-                notes and NativeStorageOverview.REFRESH_ERROR != 0 -> getString(R.string.email_storage_refresh_failed)
+                presentation.frame == null -> getString(R.string.email_storage_unavailable)
+                presentation.calculating -> getString(R.string.email_storage_calculating)
+                presentation.refreshFailed -> getString(R.string.email_storage_refresh_failed)
                 else -> null
             }
             refresh.summary = listOfNotNull(status, updated).joinToString("\n")
@@ -398,27 +396,26 @@ class GeneralSettingsFragment : PreferenceFragmentCompat() {
                 updateRefreshSummary()
                 return
             }
-            val scene = presentation.scene
+            val frame = requireNotNull(presentation.frame)
+            val reading = presentation.reading
             val percent = NumberFormat.getPercentInstance(resources.configuration.locales[0])
-            fun share(bytes: Long) = percent.format(bytes.toDouble() / scene.totals[0])
+            fun share(bytes: Long) = percent.format(bytes.toDouble() / requireNotNull(reading?.totalBytes))
             rows.entries.forEachIndexed { slot, (category, row) ->
-                val flags = scene.rows[slot * 2]
-                val bytes = presentation.rowBytes(slot)
-                row.isVisible = flags and NativeStorageOverview.VISIBLE != 0
-                row.isSelectable = flags and NativeStorageOverview.ACTIONABLE != 0
-                row.setNativeMarker(scene.rows[slot * 2 + 1], scene.spacing[2])
+                val bytes = reading?.categories?.get(category)?.takeIf { it >= 0 }
+                val marker = frame.marker(slot)
+                row.isVisible = true
+                row.isSelectable = true
+                row.setNativeMarker(marker, presentation.markerDiameter)
                 row.summary = listOfNotNull(
-                    if (flags and NativeStorageOverview.SIZE != 0) appContext.storageSize(bytes) else null,
-                    if (flags and NativeStorageOverview.SHARE != 0 && bytes != null) share(bytes) else null,
-                    if (flags and NativeStorageOverview.POLICY != 0)
-                        appContext.storagePolicy(category, presentation.limits[slot], bytes) else null,
+                    if (bytes != null || !presentation.calculating) appContext.storageSize(bytes) else null,
+                    if (marker != 0 && bytes != null) share(bytes) else null,
+                    presentation.limit(category)?.let { appContext.storagePolicy(category, it, bytes) },
                 ).joinToString(" · ")
             }
-            val residual = presentation.rowBytes(7)
-            unassigned.isVisible = scene.rows[14] and NativeStorageOverview.VISIBLE != 0
-            unassigned.setNativeMarker(scene.rows[15], scene.spacing[2])
-            unassigned.summary = if (unassigned.isVisible && residual != null)
-                "${appContext.storageSize(residual)} · ${share(residual)}" else null
+            val residual = frame.slices.getOrNull(visibleStorageCategories.size)
+            unassigned.isVisible = residual != null
+            unassigned.setNativeMarker(frame.marker(visibleStorageCategories.size), presentation.markerDiameter)
+            unassigned.summary = residual?.let { "${appContext.storageSize(it)} · ${share(it)}" }
         }
         preference.refreshPresentation = ::updateRows
         storageUsageRefresh.setHidden(isHidden)

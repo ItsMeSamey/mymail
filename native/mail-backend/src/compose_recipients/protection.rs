@@ -111,37 +111,9 @@ impl Inputs {
     }
 }
 
-/// Opening a prompt only projects labels. The high bit requests a typed
-/// activity callback on a later explicit positive choice, never on dismissal.
-pub fn prompt(kind: i32, variant: bool) -> i32 {
-    // Positions in the platform resource table; zero is an absent button.
-    const DISABLE: i32 = 1 << 8;
-    let (positive, negative, action) = match (kind, variant) {
-        (0, got_it) => (1, if got_it { 3 } else { 2 }, DISABLE),
-        (1, _) | (3, true) => (4, 0, 0), // Explanation and first sign-only both use OK.
-        (2, true) => (5, 0, 0),
-        (2, false) => (6, 7, DISABLE),
-        (3, false) => (8, 9, DISABLE),
-        _ => return -1,
-    };
-    positive | (negative << 4) | action
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn prompt_actions_keep_explanations_and_first_use_non_mutating() {
-        for (kind, normal, alternate) in [
-            (0, 0x121, 0x131), (1, 4, 4), (2, 0x176, 5), (3, 0x198, 4),
-        ] {
-            assert_eq!(prompt(kind, false), normal);
-            assert_eq!(prompt(kind, true), alternate);
-        }
-        assert_eq!(prompt(-1, true), -1);
-        assert_eq!(prompt(4, false), -1);
-    }
 
     #[test]
     fn payloads_share_the_display_decision_but_drafts_never_sign_or_use_recipient_ids() {

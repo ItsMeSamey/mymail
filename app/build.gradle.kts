@@ -438,6 +438,7 @@ apply(from = isolated.rootProject.projectDirectory.file("native/mail-renderer/pa
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-distribution-inputs.gradle").asFile)
 
 dependencies {
+    implementation(project(":kotlin-ui"))
     implementation("androidx.lifecycle:lifecycle-viewmodel-savedstate:2.10.0")
     implementation(libs.androidx.activity)
     implementation(libs.androidx.annotation)

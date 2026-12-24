@@ -23,7 +23,10 @@ import android.os.SystemClock
 import android.util.TypedValue
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.ui.ContactAvatarClip
-import org.smallthingz.ui.NativeRichTextView
+import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextRole
+import smallthingz.ui.components.NativeTextStyle
+import smallthingz.ui.controls.ControlPalette
 import org.smallthingz.ui.NativeWindowBackdrop
 import kotlin.math.ceil
 import android.view.KeyEvent
@@ -40,19 +43,16 @@ import com.bumptech.glide.request.target.DrawableImageViewTarget
 import com.bumptech.glide.request.target.Target
 import com.bumptech.glide.load.engine.DiskCacheStrategy
 import app.smallthings.email.android.R
-import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import org.smallthingz.ui.NativeSemanticPalette
 import app.smallthings.email.feature.mail.message.list.preferences.MessageListPreferences
 import androidx.annotation.ColorInt
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
-import org.smallthingz.ui.NativeInboxRow as Row
+import app.smallthings.email.legacy.ui.messagelist.item.InboxRow as Row
 import kotlin.math.roundToInt
 
 private object InboxRebind {
-    private external fun plansV1(): ByteArray
-    private val plans by lazy { MailNativeLibrary.load(); plansV1().also { check(it.size == 264) } }
     const val REPAINT = 1
     const val STATUS = 2
     const val TITLE = 4
@@ -61,13 +61,23 @@ private object InboxRebind {
     const val SUFFIX = 32
     const val STAR = 64
     private fun bit(on: Boolean, bit: Int) = if (on) bit else 0
-    fun changed(delta: Int, fresh: Boolean, palette: Boolean) = plans[
-        bit(fresh, 1) or bit(palette, 2) or bit(delta and 7 != 0, 4) or bit(delta and 24 != 0, 8) or
-            bit(delta and Row.FILLED_STAR != 0, 16) or bit(delta and Row.BOLD != 0, 32) or
-            bit(delta and Row.SENDER_TITLE != 0, 64) or bit(delta and Row.APPEND_EXCERPT != 0, 128)
-    ].toInt()
+    fun changed(delta: Int, fresh: Boolean, palette: Boolean): Int {
+        val emphasis = delta and Row.BOLD != 0
+        return bit(palette || delta and 7 != 0, REPAINT) or
+            bit(palette || delta and 24 != 0, STATUS) or
+            bit(fresh || emphasis || delta and Row.SENDER_TITLE != 0, TITLE) or
+            bit(fresh, COUNT) or bit(fresh || emphasis, DATE) or
+            bit(delta and Row.APPEND_EXCERPT != 0, SUFFIX) or
+            bit(palette || delta and Row.FILLED_STAR != 0, STAR)
+    }
+
     fun avatar(selected: Boolean, shown: Boolean, photo: Boolean) =
-        plans[256 + bit(selected, 1) + bit(shown, 2) + bit(photo, 4)].toInt()
+        bit(shown && !selected, 1) or when {
+            selected -> 2
+            photo -> 4
+            else -> 8
+        }
+
 }
 
 /** Native controls retaining the classic two-line compact mail-row contract. */
@@ -129,7 +139,7 @@ class NativeMessageItemView internal constructor(
     private var hasBoundContent = true
     private var boundAccountColor = accountColor
 
-    private val header = MessageRowHeader(context).apply { bindProjection(initialPlan) }
+    private val header = MessageRowHeader(context)
     // Structural children stay attached to this row for its entire lifetime.
     // The artwork inside avatarFrame can be replaced; never retain it here.
     private val avatarFrame: MessageAvatarFrame
@@ -266,7 +276,6 @@ class NativeMessageItemView internal constructor(
         boundAccountColor = accountColor
         hasBoundContent = true
         plan = projected
-        header.bindProjection(projected)
         colors = resolvedColors
         foregroundColor = ink(false)
         previewColor = ink(true)
@@ -424,7 +433,6 @@ class NativeMessageItemView internal constructor(
         cancelPendingInputEvents()
         cancelLongPress()
         clearPressed(this)
-        header.forgetStackDecision()
     }
 
     private fun clearPressed(view: View) {
@@ -489,7 +497,7 @@ class NativeMessageItemView internal constructor(
     }
 
     private fun label(value: CharSequence, sizeSp: Float?, large: Boolean = false, ink: Int = foregroundColor): MessageRowText =
-        MessageRowText(context, ink, sizeSp, large).apply {
+        MessageRowText(context, colors, ink, sizeSp, large).apply {
             text = value
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -510,7 +518,7 @@ class NativeMessageItemView internal constructor(
         val prefixSize = if (senderFirst) preferences.typography.subjectSizeSp else preferences.typography.senderSizeSp
         return SpannableStringBuilder(boldWhenUnread(beforePreview)).apply {
             if (prefixSize != null) {
-                val pixels = inboxRowTextMetrics(context, prefixSize, prefixSize).sizePx
+                val pixels = inboxRowTextMetrics(context, prefixSize, prefixSize).fontSizePx
                 setSpan(AbsoluteSizeSpan(pixels.roundToInt()), 0, length, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
             }
             val prefixLength = length
@@ -583,14 +591,25 @@ class NativeMessageItemView internal constructor(
  */
 private class MessageRowText(
     context: Context,
+    colors: NativeSemanticPalette,
     private var ink: Int,
     private var configuredSizeSp: Float?,
     private val large: Boolean,
-) : NativeRichTextView(context) {
+) : NativeText(
+    context,
+    ControlPalette(
+        colors.surfaceVariant, colors.surfaceContainerHigh, colors.onSurface, colors.onSurfaceVariant,
+        colors.primaryContainer, colors.onPrimaryContainer, colors.secondaryContainer, colors.onSurfaceVariant,
+    ),
+    NativeTextStyle(
+        sizeSp = if (large) 16f else 14f,
+        includeFontPadding = true,
+        letterSpacing = if (large) 0.03125f else 0.01785714f,
+    ),
+    NativeTextRole.CONTENT,
+    initializeOwnInk = false,
+) {
     init {
-        includeFontPadding = true
-        typeface = Typeface.create("sans-serif", Typeface.NORMAL)
-        letterSpacing = if (large) 0.03125f else 0.01785714f
         setTextColor(ink)
         applyConfiguredSize()
     }
@@ -618,13 +637,13 @@ private class MessageRowText(
 
     private fun applyConfiguredSize() {
         val base = inboxRowTextMetrics(context, if (large) 16f else 14f, if (large) 24f else 20f)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, base.sizePx)
-        val extra = ceil(base.lineHeightPxF).toInt() - paint.getFontMetricsInt(null)
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, base.fontSizePx)
+        val extra = ceil(base.lineHeightPx).toInt() - paint.getFontMetricsInt(null)
         val size = configuredSizeSp
         if (size == null) {
             setLineSpacing(extra.toFloat(), 1f)
         } else {
-            setTextSize(TypedValue.COMPLEX_UNIT_PX, inboxRowTextMetrics(context, size, size).sizePx)
+            setTextSize(TypedValue.COMPLEX_UNIT_PX, inboxRowTextMetrics(context, size, size).fontSizePx)
             setLineSpacing(extra.coerceAtLeast(0).toFloat(), 1f)
         }
     }
@@ -637,12 +656,8 @@ private class MessageRowText(
 private class MessageRowHeader(context: Context) : ViewGroup(context) {
     private companion object {
         val HEADER_PARTS = intArrayOf(0, 1, 3, 4)
-        val LAYOUT_ORDER = intArrayOf(0, 1, 2, 3, 5, 4)
-        private val nativeMeasure = ThreadLocal.withInitial { IntArray(30) }
     }
 
-    // The fixed order is also the native metrics ABI. Use the existing child
-    // slots rather than storing a second set of references or searching the row.
     val indicator: View get() = getChildAt(0)
     val status get() = getChildAt(1) as ImageView
     val firstLine get() = getChildAt(2) as MessageRowText
@@ -650,41 +665,20 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
     val attachment get() = getChildAt(4) as ImageView
     val receivedAt get() = getChildAt(5) as MessageRowText
 
-    // Android shapes and measures the six controls; Rust returns logical offsets and physical Y.
-    private val frames = IntArray(12)
-    private external fun layoutNative(metrics: IntArray, available: Int, start: Int, top: Int,
-                                      end: Int, bottom: Int, stacked: Boolean): Long
-
-    var narrowDp = 320
-        private set
-    private var minimumTitleEm = 8
-    private var measuredTextSize = 0f
-    private var desiredTitleWidth = 0f
-    private var measuredRoom = -1
-    private var nativeStack = false
-
-    fun bindProjection(plan: Long) {
-        narrowDp = plan.toInt() ushr 23
-        minimumTitleEm = (plan.toInt() ushr 19) and 15
-    }
-
-    fun forgetStackDecision() { measuredRoom = -1 }
+    val narrowDp = 320
+    private val minimumTitleEm = 8
 
     private fun stackTitle(title: MessageRowText, room: Int): Boolean {
         if (!narrowRow || room >= title.textSize * minimumTitleEm || title.text.isEmpty()) return false
-        val width = Layout.getDesiredWidth(title.text, title.paint) + title.compoundPaddingLeft + title.compoundPaddingRight
-        // Always reshape on Android, including on same-message rebinds. Only
-        // reuse the pure Rust predicate for the exact same numeric inputs.
-        if (measuredRoom != room || measuredTextSize != title.textSize || desiredTitleWidth != width) {
-            nativeStack = Row.stacksNative(room, title.textSize, width)
-            measuredTextSize = title.textSize
-            desiredTitleWidth = width
-            measuredRoom = room
-        }
-        return nativeStack
+        return Layout.getDesiredWidth(title.text, title.paint) +
+            title.compoundPaddingLeft + title.compoundPaddingRight > room
     }
 
     var narrowRow = false
+    private var stacked = false
+    private var metadataTop = 0
+    private var metadataBaseline = 0
+    private var textBaseline = 0
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val available = (MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd).coerceAtLeast(0)
@@ -697,41 +691,56 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
         measurePart(getChildAt(5), remaining, heightMeasureSpec)
         remaining = (remaining - outerWidth(getChildAt(5))).coerceAtLeast(0)
 
-        val title = firstLine
-        val date = receivedAt
+        val title = getChildAt(2) as MessageRowText
+        val date = getChildAt(5) as MessageRowText
         val titleRoom = (remaining - (title.layoutParams as MarginLayoutParams).marginEnd).coerceAtLeast(0)
-        val stacked = stackTitle(title, titleRoom)
+        stacked = stackTitle(title, titleRoom)
         val dateLines = if (stacked) Int.MAX_VALUE else 1
         val dateLinesChanged = date.maxLines != dateLines
         if (dateLinesChanged) date.maxLines = dateLines
         if (stacked) {
             measurePart(title, available - outerWidth(getChildAt(0)) - outerWidth(getChildAt(1)), heightMeasureSpec)
             measurePart(date, available - outerWidth(getChildAt(3)) - outerWidth(getChildAt(4)), heightMeasureSpec)
-        } else {
-            // A recycled header may move from a narrow window back to its original single line.
-            if (dateLinesChanged) {
-                measurePart(date, available - outerWidth(getChildAt(0)) - outerWidth(getChildAt(1)) -
-                    outerWidth(getChildAt(3)) - outerWidth(getChildAt(4)), heightMeasureSpec)
-            }
-            measurePart(title, remaining, heightMeasureSpec)
+            val firstHeight = measureLine(0..2, paddingTop)
+            metadataTop = paddingTop + firstHeight
+            val metadataHeight = measureLine(3..5, metadataTop)
+            setMeasuredDimension(
+                resolveSize(available + paddingStart + paddingEnd, widthMeasureSpec),
+                resolveSize(metadataTop + metadataHeight + paddingBottom, heightMeasureSpec),
+            )
+            return
+        }
+        // A recycled header may move from a narrow window back to its original single line.
+        if (dateLinesChanged) {
+            measurePart(date, available - outerWidth(getChildAt(0)) - outerWidth(getChildAt(1)) -
+                outerWidth(getChildAt(3)) - outerWidth(getChildAt(4)), heightMeasureSpec)
         }
 
-        val metrics = checkNotNull(nativeMeasure.get())
-        for (index in 0 until childCount) {
+        measurePart(title, remaining, heightMeasureSpec)
+        val contentHeight = measureLine(0 until childCount, paddingTop)
+        var desiredWidth = paddingStart + paddingEnd
+        for (index in 0 until childCount) desiredWidth += outerWidth(getChildAt(index))
+        setMeasuredDimension(
+            resolveSize(desiredWidth, widthMeasureSpec),
+            resolveSize(contentHeight + paddingTop + paddingBottom, heightMeasureSpec),
+        )
+    }
+
+    private fun measureLine(indices: IntRange, top: Int): Int {
+        var ascent = 0
+        var descent = 0
+        var tallest = 0
+        for (index in indices) {
             val child = getChildAt(index)
-            val at = index * 5
-            val present = child.visibility != GONE
-            val params = child.layoutParams as MarginLayoutParams
-            metrics[at] = if (present) child.measuredWidth else 0
-            metrics[at + 1] = if (present) child.measuredHeight else 0
-            metrics[at + 2] = if (present) child.baseline else -1
-            metrics[at + 3] = if (present) params.marginStart else 0
-            metrics[at + 4] = if (present) params.marginEnd else 0
+            if (child.visibility == GONE) continue
+            tallest = maxOf(tallest, child.measuredHeight)
+            if (child.baseline >= 0) {
+                ascent = maxOf(ascent, child.baseline)
+                descent = maxOf(descent, child.measuredHeight - child.baseline)
+            }
         }
-        val size = layoutNative(metrics, available, paddingStart, paddingTop, paddingEnd, paddingBottom, stacked)
-        System.arraycopy(metrics, 0, frames, 0, frames.size)
-        setMeasuredDimension(resolveSize(size.toInt(), widthMeasureSpec),
-            resolveSize((size ushr 32).toInt(), heightMeasureSpec))
+        if (indices.first == 0) textBaseline = top + ascent else metadataBaseline = top + ascent
+        return maxOf(tallest, ascent + descent)
     }
 
     private fun measurePart(child: View, available: Int, heightMeasureSpec: Int) {
@@ -755,16 +764,34 @@ private class MessageRowHeader(context: Context) : ViewGroup(context) {
     }
 
     override fun onLayout(changed: Boolean, left: Int, top: Int, right: Int, bottom: Int) {
-        val rtl = layoutDirection == LAYOUT_DIRECTION_RTL
-        for (index in LAYOUT_ORDER) {
+        var leading = paddingStart
+        for (index in 0..(if (stacked) 2 else 3)) {
             val child = getChildAt(index)
-            if (child.visibility == GONE) continue
-            val offset = frames[index * 2]
-            val start = if (index >= 4) width - offset else offset
-            val x = if (rtl) width - start - child.measuredWidth else start
-            val y = frames[index * 2 + 1]
-            child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
+            place(child, leading)
+            leading += outerWidth(child)
         }
+        if (stacked) place(getChildAt(3), paddingStart, metadataBaseline, metadataTop)
+        var trailing = width - paddingEnd
+        for (index in 5 downTo 4) {
+            val child = getChildAt(index)
+            trailing -= outerWidth(child)
+            if (stacked) place(child, trailing, metadataBaseline, metadataTop) else place(child, trailing)
+        }
+    }
+
+    private fun place(child: View, logicalStart: Int, baseline: Int = textBaseline, lineTop: Int = paddingTop) {
+        if (child.visibility == GONE) return
+        val params = child.layoutParams as MarginLayoutParams
+        val start = logicalStart + params.marginStart
+        val x = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - start - child.measuredWidth else start
+        val title = getChildAt(2)
+        val titleTop = textBaseline - title.baseline
+        val y = when {
+            child.baseline >= 0 -> baseline - child.baseline
+            child.id == R.id.message_list_attachment -> lineTop
+            else -> titleTop + (title.measuredHeight - child.measuredHeight) / 2
+        }
+        child.layout(x, y, x + child.measuredWidth, y + child.measuredHeight)
     }
 }
 

@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Email</string>
-    <string name="brand_name" translatable="false">Email</string>
+    <string name="app_name" translatable="false">MyMail</string>
+    <string name="brand_name" translatable="false">MyMail</string>
     <string name="message_header_mua" translatable="false">Email</string>
 </resources>

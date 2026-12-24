@@ -1,7 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.notificationactions
 
 import app.smallthings.email.legacy.notification.NotificationAction
-import app.smallthings.email.legacy.notification.PortableNotificationPresentation
+import app.smallthings.email.legacy.notification.NotificationActionPlan
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isTrue
@@ -18,16 +18,21 @@ class NotificationActionsReorderControllerTest {
     )
 
     @Test
-    fun `Settings fills missing actions without changing the persisted native selection`() {
+    fun `Settings fills missing actions without changing the persisted phone selection`() {
         val tokens = listOf("spam", "obsolete", "star", "spam")
         val rows = NotificationAction.settingsOrder(tokens)
         assertThat(rows.map { it.token }).isEqualTo(listOf("spam", "star", "reply", "mark_as_read", "delete", "archive"))
         assertThat(rows.map { it.nativeId }).isEqualTo(listOf(6, 4, 1, 2, 3, 5))
-        assertThat(PortableNotificationPresentation.preferenceOrder(tokens)).isEqualTo(0x46)
-        val selected = buildList {
-            PortableNotificationPresentation.forEachPhone(0x46) { add(NotificationAction.fromNative(it)) }
-        }
-        assertThat(selected).isEqualTo(rows.take(2))
+        val plan = NotificationActionPlan.single(
+            order = tokens,
+            cutoff = 2,
+            hasArchive = false,
+            hasSpam = true,
+            phoneDelete = false,
+            confirmDelete = true,
+            confirmSpam = false,
+        )
+        assertThat(plan.phone).isEqualTo(rows.take(2))
     }
 
     @Test

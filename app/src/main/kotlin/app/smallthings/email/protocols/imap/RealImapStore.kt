@@ -90,8 +90,9 @@ internal open class RealImapStore(
         val connection = getConnection()
 
         return try {
-            val folders = listFolders(connection, null)
-            if (config.isSubscribedFoldersOnly()) listFolders(connection, folders) else folders
+            val subscriptions = config.isSubscribedFoldersOnly()
+            val folders = listFolders(connection, null, subscriptions)
+            if (subscriptions) listFolders(connection, folders, subscriptions) else folders
         } catch (e: AuthenticationFailedException) {
             connection.close()
             throw e
@@ -107,15 +108,26 @@ internal open class RealImapStore(
     }
 
     @Throws(IOException::class, MessagingException::class)
-    private fun listFolders(connection: ImapConnection, listed: List<FolderListItem>?): List<FolderListItem> {
+    private fun listFolders(connection: ImapConnection, listed: List<FolderListItem>?, subscriptions: Boolean): List<FolderListItem> {
         val subscribedOnly = listed != null
-        val special = !subscribedOnly && connection.supportsListExtended
         connection.open()
+        val special = !subscribedOnly && connection.supportsListExtended
         val wirePrefix = FolderNameCodec.encode(combinedPrefix.orEmpty(), connection.isUtf8AcceptCapable)
-        val command = MailBackend.listing(wirePrefix, subscribedOnly, special)
-        val responses = connection.executeSimpleCommand(command)
-        // A malformed LIST row is not proof that its offline mailbox disappeared.
-        val listResponses = ListResponse.parse(responses, subscribedOnly, strict = true)
+        // The discovery driver owns the stream through tagged completion.
+        // Never pool it afterwards, since it may have read ahead. Extended
+        // LIST, prefixed namespaces and LSUB retain their negotiated syntax.
+        val listResponses = if (connection is RealImapConnection && !special && !subscribedOnly &&
+            !subscriptions && wirePrefix.isEmpty() && !connection.isUtf8AcceptCapable
+        ) {
+            try {
+                ListResponse.fromPimalaya(connection.discoverMailboxes(detailed = true))
+            } finally {
+                connection.close()
+            }
+        } else {
+            val command = MailBackend.listing(wirePrefix, subscribedOnly, special)
+            ListResponse.parse(connection.executeSimpleCommand(command), subscribedOnly, strict = true)
+        }
         val plan = FolderRoleBackend.discover(host, subscribedOnly, listResponses,
             { it.name }, { it.attributes }, { it.hierarchyDelimiter }, listed)
         val n = listResponses.size
@@ -148,17 +160,14 @@ internal open class RealImapStore(
         }
     }
 
-    @Suppress("TooGenericExceptionCaught")
     @Throws(MessagingException::class, IOException::class)
     override fun checkSettings() {
+        val connection = createImapConnection()
         try {
-            val connection = createImapConnection()
-
             connection.open()
+            if (connection is RealImapConnection) connection.discoverMailboxes(detailed = false)
+        } finally {
             connection.close()
-        } catch (e: Exception) {
-            Log.e(TAG, e, "Error while checking server settings")
-            throw e
         }
     }
 

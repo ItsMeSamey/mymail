@@ -124,7 +124,7 @@ import app.smallthings.email.legacy.message.IdentityField;
 import app.smallthings.email.legacy.message.IdentityHeaderParser;
 import app.smallthings.email.legacy.message.MessageBuilder;
 import app.smallthings.email.legacy.message.PgpMessageBuilder;
-import org.smallthingz.ui.MailComposerForm.QuoteMode;
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageBuilder;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.android.R;
@@ -151,8 +151,8 @@ import app.smallthings.email.feature.notification.api.content.NotificationFactor
 import app.smallthings.email.feature.notification.api.content.SentFolderNotFoundNotification;
 import app.smallthings.email.feature.notification.api.dismisser.NotificationDismisser;
 import app.smallthings.email.feature.notification.api.dismisser.compat.NotificationDismisserCompat;
-import org.smallthingz.ui.NativeComposer;
-import org.smallthingz.ui.NativeComposer.Mode;
+import app.smallthings.email.legacy.ui.compose.ComposerControls;
+import app.smallthings.email.legacy.ui.compose.ComposerControls.Mode;
 
 import app.smallthings.email.feature.notification.api.sender.NotificationSender;
 import app.smallthings.email.feature.notification.api.sender.compat.NotificationSenderCompat;
@@ -278,7 +278,7 @@ public class MessageCompose extends BaseActivity implements
     private void focusInitialEditor(RecipientMvpView recipientMvpView) {
         boolean toAdded = !recipientMvpView.getToRecipients().isEmpty();
         boolean hasSubject = subjectView.length() != 0;
-        switch (NativeComposer.editorFocus(toAdded, hasSubject)) {
+        switch (ComposerControls.editorFocus(toAdded, hasSubject)) {
             case TO: recipientMvpView.requestFocusOnToField(); break;
             case SUBJECT: subjectView.requestFocus(); break;
             case BODY: messageContentView.requestFocus(); break;
@@ -1080,7 +1080,7 @@ public class MessageCompose extends BaseActivity implements
 
     @androidx.annotation.StringRes
     static int titleResource(Mode mode) {
-        return switch (NativeComposer.isAvailable() ? NativeComposer.title(mode) : mode) {
+        return switch (mode) {
             case COMPOSE, EDIT_DRAFT -> R.string.compose_title_compose;
             case REPLY -> R.string.compose_title_reply;
             case REPLY_ALL -> R.string.compose_title_reply_all;
@@ -1608,9 +1608,7 @@ public class MessageCompose extends BaseActivity implements
         }
         super.onPrepareOptionsMenu(menu);
 
-        if (!recipientPresenter.bindNativeMenu(menu, editorAccess() != ComposerNavigation.EDITABLE)) {
-            return false;
-        }
+        recipientPresenter.bindComposerMenu(menu, editorAccess() != ComposerNavigation.EDITABLE);
         bindNativeComposerMenu(menu);
         return true;
     }
@@ -2140,7 +2138,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void showQueueProgress() {
-        if (NativeComposer.isAvailable()) invalidateOptionsMenu();
+        invalidateOptionsMenu();
         FragmentManager manager = getSupportFragmentManager();
         if (manager.isStateSaved() || manager.findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE) != null) return;
         ComposeCryptoStatus cryptoStatus = recipientPresenter.getCurrentCachedCryptoStatus();
@@ -2154,7 +2152,7 @@ public class MessageCompose extends BaseActivity implements
     }
 
     private void dismissQueueProgress() {
-        if (NativeComposer.isAvailable()) invalidateOptionsMenu();
+        invalidateOptionsMenu();
         Fragment progress = getSupportFragmentManager().findFragmentByTag(FRAGMENT_QUEUEING_MESSAGE);
         if (progress instanceof ProgressDialogFragment) {
             ((ProgressDialogFragment) progress).dismissAllowingStateLoss();
@@ -2535,7 +2533,7 @@ public class MessageCompose extends BaseActivity implements
             boolean metadata = attachment.getState() != Attachment.LoadingState.URI_ONLY;
             boolean complete = attachment.getState() == Attachment.LoadingState.COMPLETE;
             boolean image = complete && attachment.isSupportedImage();
-            NativeComposer.AttachmentRow row = NativeComposer.attachment(metadata, complete, image);
+            ComposerControls.AttachmentRow row = new ComposerControls.AttachmentRow(metadata, complete, image);
             if (row.named) {
                 nameView.setText(attachment.getName());
             } else {

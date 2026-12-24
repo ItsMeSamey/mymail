@@ -858,7 +858,7 @@ impl App {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "qt"))]
     fn select_message(&mut self, id: i64) {
         let Some(request) = self.begin_reader(id) else { return };
         if let Some(store) = &self.store {
@@ -1066,3 +1066,6 @@ mod cli_tests {
         assert_eq!(parse(&["--maildir", "./fixture"]).unwrap(), (None, Action::ConfigureMaildir("./fixture".into())));
     }
 }
+
+#[cfg(feature = "qt")]
+pub mod qt;

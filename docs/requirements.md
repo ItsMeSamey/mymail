@@ -1,4 +1,15 @@
-# Mail requirements and evidence
+# MyMail requirements and evidence
+
+## December 25, 2026 · Product and UI direction
+
+MyMail supersedes the Email display name. Retain OAuth registrations, protocol identity and the installed package. Kotlin Views with Kotlin UI on Android and C++ Qt 6 Widgets on desktop supersede the Rust presentation target. Keep the Rust mail core, prefer existing maintained libraries and preserve the latest interaction fixes. Aim for under 10 MB compressed on Android, with roughly 25 MB acceptable. Prior verification applies only to the recorded revisions.
+
+The engine migration uses Pimalaya io-email and io-imap for mailbox access,
+with MailCraft MIME and charset handling. Existing stores, registration IDs,
+callbacks and backups remain compatibility boundaries. The GitHub repository
+is now `ItsMeSamey/MyMail`. Historical source links retain their original names.
+
+## Historical baseline
 
 The December 5 port and December 4 release evidence map to the requirement IDs below. The December 3 baseline and its open questions follow. See the [installation record and its verification scope](verification/latest-increment.md).
 

@@ -25,7 +25,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class)
@@ -67,7 +67,7 @@ class NativeComposerSenderTest {
             ShadowChoreographer.setPaused(true)
             ShadowChoreographer.setFrameDelay(frame)
             control.bind(account, first)
-            val anchor = host.descendants.filterIsInstance<NativeChoiceField>().single().inputTarget
+            val anchor = host.descendants.filterIsInstance<NativeDropdown<*>>().single()
             awaitFrame { anchor.isShown && anchor.width > 0 && !anchor.isLayoutRequested }
             assertThat(value.text.toString()).isEqualTo(email)
             val window = activity.findViewById<FrameLayout>(android.R.id.content)

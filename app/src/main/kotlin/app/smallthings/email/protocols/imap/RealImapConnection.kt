@@ -59,6 +59,12 @@ internal class RealImapConnection(
     private var open = false
     private var retryOAuthWithNewToken = true
 
+    @Synchronized
+    fun discoverMailboxes(detailed: Boolean): Array<String> {
+        check(open)
+        return MailBackend.discoverImap(checkNotNull(inputStream), outputStream, detailed)
+    }
+
     @get:Synchronized
     override val outputStream: OutputStream
         get() = checkNotNull(imapOutputStream)

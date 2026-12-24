@@ -3,7 +3,6 @@
 use alloc::{string::String, vec::Vec};
 use core::{char::decode_utf16, ffi::c_void, slice};
 
-const BASE64: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 use crate::mime_encode::HEX;
 
 fn q_literal(b: u8) -> bool {
@@ -12,15 +11,7 @@ fn q_literal(b: u8) -> bool {
 
 fn emit_word(bytes: &[u8], base64: bool, out: &mut String) {
     if base64 {
-        for chunk in bytes.chunks(3) {
-            let a = chunk[0];
-            let b = chunk.get(1).copied().unwrap_or(0);
-            let c = chunk.get(2).copied().unwrap_or(0);
-            out.push(BASE64[(a >> 2) as usize] as char);
-            out.push(BASE64[((a << 4 | b >> 4) & 63) as usize] as char);
-            out.push(if chunk.len() > 1 { BASE64[((b << 2 | c >> 6) & 63) as usize] as char } else { '=' });
-            out.push(if chunk.len() > 2 { BASE64[(c & 63) as usize] as char } else { '=' });
-        }
+        out.push_str(&mailcraft_charset::base64::STANDARD.encode(bytes));
     } else {
         for &b in bytes {
             if b == b' ' { out.push('_'); }

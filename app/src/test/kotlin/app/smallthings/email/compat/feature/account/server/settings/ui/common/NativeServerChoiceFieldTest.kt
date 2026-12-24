@@ -22,7 +22,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
 import org.robolectric.shadows.ShadowChoreographer
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = android.app.Application::class)
@@ -283,7 +283,7 @@ class NativeServerChoiceFieldTest {
         }
     }
 
-    private fun View.trigger(): View = descendants().filterIsInstance<NativeChoiceField>().single().inputTarget
+    private fun View.trigger(): View = descendants().filterIsInstance<NativeDropdown<*>>().single()
 
     private fun View.descendants(): Sequence<View> = sequence {
         yield(this@descendants)

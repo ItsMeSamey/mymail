@@ -27,7 +27,7 @@ import org.robolectric.Robolectric
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, qualifiers = "ar-rEG-w320dp-h640dp")
@@ -139,10 +139,10 @@ class CommonChoiceFlowTest {
             activity.setContentView(field)
             fun idle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(350))
             idle()
-            val choice = (0 until field.childCount).map(field::getChildAt).filterIsInstance<NativeChoiceField>().single()
-            val trigger = choice.inputTarget
+            val choice = (0 until field.childCount).map(field::getChildAt).filterIsInstance<NativeDropdown<*>>().single()
+            val trigger = choice
             assertTrue(trigger.height > 0)
-            assertTrue(trigger.contentDescription.toString().contains("المصادقة"))
+            assertTrue(trigger.descendants.filterIsInstance<smallthingz.ui.text.view.ParagraphView>().any { it.getText() == "المصادقة" })
             fun open(): ViewGroup {
                 assertTrue(trigger.performClick())
                 assertTrue(owner.isExpanded)

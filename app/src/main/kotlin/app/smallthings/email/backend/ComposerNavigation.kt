@@ -163,7 +163,6 @@ internal object ComposerFields {
     @JvmStatic external fun tokenRangeV1(bounds: LongArray, cursor: Int, replacementEnd: Int): Long
     @JvmStatic external fun tokenOrderV1(starts: LongArray): Int
     @JvmStatic external fun retainedField(field: Int, cc: Boolean, bcc: Boolean): Int
-    @JvmStatic external fun promptV1(prompt: Int, variant: Boolean): Int
     @JvmStatic external fun buildReceiptV1(
         attached: Boolean, cancelled: Boolean, message: Boolean, error: Boolean, prompt: Boolean,
     ): Int

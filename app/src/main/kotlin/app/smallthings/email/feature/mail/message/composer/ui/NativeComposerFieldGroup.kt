@@ -23,8 +23,8 @@ import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.view.RecipientSelectView
 import kotlin.math.roundToInt
-import org.smallthingz.ui.MailComposerForm
-import org.smallthingz.ui.MailComposerForm.Slot
+import app.smallthings.email.legacy.ui.compose.MailComposerForm
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.Slot
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.NativeSemanticPalette

@@ -17,6 +17,7 @@ internal object SmtpStatusBackend {
     fun reply(code: Int) = SmtpReply(replies[code.coerceIn(0, replies.lastIndex)].toInt())
 
     external fun ehloV1(line: String): IntArray?
+    external fun envelopeV1(address: String, sender: Boolean, utf8: Boolean, eightBit: Boolean): String?
 
     // Wire results from mail_backend::smtp::wire::AuthPlanV1.
     const val NO_AUTH = 0

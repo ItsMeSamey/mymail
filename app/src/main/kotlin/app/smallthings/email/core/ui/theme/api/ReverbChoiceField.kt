@@ -2,9 +2,9 @@ package app.smallthings.email.core.ui.theme.api
 
 import android.content.Context
 import android.view.View
-import androidx.appcompat.R as AppCompatR
-import org.smallthingz.ui.NativeChoiceField
-import org.smallthingz.ui.NativeMailChoice
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownField
+import smallthingz.ui.common.DropdownGroup
 
 internal data class ReverbChoiceContent<T>(
     val caption: String,
@@ -15,29 +15,33 @@ internal data class ReverbChoiceContent<T>(
 
 internal class ReverbChoiceField<T>(
     context: Context,
+    group: DropdownGroup,
     content: ReverbChoiceContent<T>,
-    allowsInput: () -> Boolean,
-    beforeOpen: () -> Unit,
-    private val onSelected: (T) -> Unit,
+    private val inputRoot: (() -> View?)?,
+    private val priorFocus: () -> View?,
+    onSelected: (T) -> Unit,
     private val release: (ReverbChoiceField<T>) -> Unit,
 ) : AutoCloseable {
-    private var priorFocus: java.lang.ref.WeakReference<View>? = null
-    val beforeOpenFocus: View? get() = priorFocus?.get()
-    val view: NativeChoiceField = NativeChoiceField(context, { count, selected ->
-        priorFocus = trigger.rootView.findFocus()?.let { java.lang.ref.WeakReference(it) }
-        beforeOpen()
-        NativeMailChoice.open(count, selected)
-    }, AppCompatR.attr.isLightTheme)
+    private var model = content.copy(options = content.options.toList())
     private var closed = false
-    val trigger: View get() = view.inputTarget
     private var inputSuspended = false
-    private var model = content
     var enabled = true
         set(value) {
-            if (field == value && (value || !trigger.isEnabled)) return
+            if (field == value) return
             field = value
-            bind(model)
+            refreshAppearance()
         }
+
+    private val dropdown: DropdownField<T> = group.field(context, model.asDropdown(), inputRoot) { value ->
+        val target = inputRoot?.invoke()
+        if (!closed && enabled && !inputSuspended && value != model.selected && value in model.options &&
+            (target == null || target.isAttachedToWindow && target.isShown && target.hasWindowFocus())
+        ) onSelected(value)
+    }
+
+    val view: View get() = dropdown.view
+    val trigger: View get() = view
+    val beforeOpenFocus: View? get() = priorFocus()
 
     fun suspendInput() {
         inputSuspended = true
@@ -45,46 +49,26 @@ internal class ReverbChoiceField<T>(
         trigger.isClickable = false
     }
 
-    private var values = emptyList<T>()
-    private var selected = content.selected
-    private var snapshot = Any()
-
-    init {
-        view.useParentSpacing()
-        view.ownerAllowsInput = { enabled && !closed && !inputSuspended && allowsInput() }
-        bind(content)
-    }
-
     fun bind(content: ReverbChoiceContent<T>) {
         if (closed) return
         model = content.copy(options = content.options.toList())
-        val options = model.options
-        if (options != values || selected != content.selected) snapshot = Any()
-        selected = content.selected
-        values = options
-        val editable = options.any { it != selected }
-        val identity = snapshot
-        view.bind(identity, content.caption, content.optionLabel(selected), options.map(content.optionLabel),
-            options.indexOf(selected), editable && enabled) { index ->
-            if (!closed && identity === snapshot && index in values.indices && values[index] != selected) {
-                onSelected(values[index])
-            }
-        }
-        view.visibility = if (editable) View.VISIBLE else View.GONE
+        refreshAppearance()
+    }
+
+    private fun ReverbChoiceContent<T>.asDropdown() =
+        DropdownContent(caption, selected, if (enabled) options else emptyList(), optionLabel)
+
+    fun refreshAppearance() {
+        if (closed) return
+        // Removing choices retires an open session while keeping the disabled value readable.
+        dropdown.bind(model.asDropdown())
+        if (!enabled && model.options.any { it != model.selected }) view.visibility = View.VISIBLE
     }
 
     override fun close() {
         if (closed) return
-        // Closing the popup may restore focus to this trigger before a compact row replaces it.
-        inputSuspended = false
-        view.close()
-        priorFocus = null
         closed = true
-        view.ownerAllowsInput = { false }
-        view.bind(Unit, "", "", emptyList(), -1, false) {}
-        trigger.setOnClickListener(null)
-        trigger.isClickable = false
-        trigger.isFocusable = false
+        dropdown.close()
         release(this)
     }
 }

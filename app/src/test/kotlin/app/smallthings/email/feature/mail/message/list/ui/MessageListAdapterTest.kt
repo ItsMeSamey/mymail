@@ -53,7 +53,7 @@ import app.smallthings.email.feature.mail.message.list.preferences.MessageListTy
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import app.smallthings.email.feature.mail.message.list.ui.state.Avatar
 import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
-import org.smallthingz.ui.NativeInboxRow
+import app.smallthings.email.legacy.ui.messagelist.item.InboxRow
 import android.content.res.Configuration
 import android.graphics.Rect
 import android.text.Spanned
@@ -2101,7 +2101,7 @@ class MessageListAdapterTest : RobolectricTest() {
             assertTrue(image.isAttachedToWindow)
             val target = DrawableImageViewTarget(image)
             val original = requireNotNull(target.request)
-            bind(first, extra = NativeInboxRow.STARRED)
+            bind(first, extra = InboxRow.STARRED)
             assertSame(original, target.request)
             assertFalse(original.isCleared)
             val next = first.copy(avatar = Avatar.ImageRequest(nextBitmap))
@@ -2115,7 +2115,7 @@ class MessageListAdapterTest : RobolectricTest() {
             val retry = requireNotNull(target.request)
             assertNotSame(replacement, retry)
             assertFalse(retry.isCleared)
-            bind(next, extra = NativeInboxRow.SELECTED)
+            bind(next, extra = InboxRow.SELECTED)
             assertTrue(retry.isCleared)
             assertNull(target.request)
             bind(next)
@@ -2481,7 +2481,6 @@ class MessageListAdapterTest : RobolectricTest() {
 
     @Test
     fun retainedRowResizingMatchesFreshLayoutInBothDirections() {
-        assertThat(NativeInboxRow.isAvailable()).isTrue()
         val local = ContextThemeWrapper(activity, R.style.Theme_Legacy_Test).apply {
             applyOverrideConfiguration(Configuration(context.resources.configuration))
         }

@@ -51,12 +51,8 @@ internal class SettingsPanels(
 
     override fun onBindViewHolder(holder: PreferenceViewHolder, position: Int) {
         val before = getItem(position)
-        if (before is PortableChoicePreference) {
-            if (accountOwner != null) before.ownsRoute = accountOwner
-            holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
-        } else {
-            bindReverbDropdownOwner(holder, dropdowns(), bindings)
-        }
+        if (before is PortableChoicePreference && accountOwner != null) before.ownsRoute = accountOwner
+        bindReverbDropdownOwner(holder, dropdowns(), bindings)
         super.onBindViewHolder(holder, position)
         // Account binds the captured preference. General re-reads after
         // binding because a Preference can synchronously update its group.

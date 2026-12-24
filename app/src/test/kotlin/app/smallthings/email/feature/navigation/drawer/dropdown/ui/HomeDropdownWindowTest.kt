@@ -94,9 +94,6 @@ class HomeDropdownWindowTest {
                 fun overlay() = host.getChildAt(1) as ViewGroup
                 fun open() {
                     menu.show()
-                    System.getProperty("smallthingz.requireNativeMenu")?.let {
-                        assertThat(menu.usesPortableMenu).isEqualTo(it.toBooleanStrict())
-                    }
                     await { menu.isShowing && overlay().choiceFooterCommand().let { it.isFocusable && it.width > 0 } }
                     val wheel = overlay().getChildAt(1) as ViewGroup
                     assertThat((0 until wheel.childCount).count { wheel.getChildAt(it) is ViewGroup }).isEqualTo(2)
@@ -199,9 +196,6 @@ class HomeDropdownWindowTest {
             fun open() {
                 assertThat(anchor.performClick()).isTrue()
                 assertThat(menu.isShowing, "The actual shared choice overlay must mount").isTrue()
-                if (System.getProperty("smallthingz.requireNativeMenu") == "true") {
-                    assertThat(menu.usesPortableMenu, "This qualification requires the native opening").isTrue()
-                }
                 await("The command row must finish opening") { menu.isShowing && footer().isFocusable && footer().width > 0 }
             }
             fun browse() {
@@ -345,20 +339,18 @@ class HomeDropdownWindowTest {
 
                 // The live avatar changes after the chooser admitted the tap but before bind().
                 open()
-                val wasNative = menu.usesPortableMenu
                 val count = events.size
                 val invalid = first.copy(avatar = Avatar.Monogram(first.id, "X" + Char.MIN_HIGH_SURROGATE))
                 state = state.copy(accounts = persistentListOf(second, invalid))
                 footer().performClick()
-                assertThat(events.size).isEqualTo(if (wasNative) count else count + 1)
+                assertThat(events.size).isEqualTo(count)
                 await("The invalidated opening must be retired") { !menu.isShowing }
 
                 val raw = first.copy(name = "X" + Char.MIN_HIGH_SURROGATE)
                 state = state.copy(accounts = persistentListOf(raw, second), selectedAccountId = second.id)
                 menu.show(state)
                 assertThat(menu.isShowing).isTrue()
-                assertThat(menu.usesPortableMenu).isFalse()
-                await("The lossless Kotlin fallback must expose the original name") {
+                await("The account menu must expose the original name") {
                     val wheel = overlay().getChildAt(1) as ViewGroup
                     (0 until wheel.childCount).map(wheel::getChildAt).any { it.createAccessibilityNodeInfo().contentDescription == raw.name }
                 }
@@ -381,23 +373,33 @@ class HomeDropdownWindowTest {
     }
     @Test
     @Config(sdk = [28], qualifiers = "ar-ldrtl-w360dp-h700dp-mdpi")
-    fun localizedPortableRowsResolveAndroidResourcesAndRestoreRawTextOnRefusal() {
-        org.junit.Assume.assumeTrue(System.getProperty("smallthingz.requireNativeMenu") == "true")
+    fun localizedRowsResolveAndroidResourcesAndRetireOnIdentityChanges() {
         val context = androidx.test.core.app.ApplicationProvider.getApplicationContext<android.content.Context>()
         val a = MailDisplayAccount(AccountIdFactory.create(), "بريد 📩", "א@example.invalid", 0,
             hasAutoExpandFolder = false, unreadMessageCount = 1001, starredMessageCount = 2, hasError = false)
         val b = a.copy(id = AccountIdFactory.create(), email = "ب@example.invalid")
         val unified = UnifiedDisplayAccount(0, 0, false)
         val state = DrawerContract.State(accounts = persistentListOf(unified, a, b), selectedAccountId = b.id)
-        assertThat(org.smallthingz.ui.NativeUi.hasComponent(org.smallthingz.ui.NativeUi.HOME)).isTrue()
-        PortableAccountOpening().use { opening ->
-            assertThat(opening.project(state)).isEqualTo(org.smallthingz.ui.NativeAccountMenu.REFRESH)
+        AccountOpening().use { opening ->
+            assertThat(opening.project(state)).isEqualTo(MenuChange.REFRESH)
             assertThat(opening.ids).isEqualTo(listOf(b.id, unified.id, a.id))
             assertThat(opening.label(context, a.id)).isEqualTo(context.getString(R.string.home_manage_account_label, a.name, a.email))
             assertThat(opening.label(context, unified.id)).isEqualTo(context.getString(R.string.integrated_inbox_title))
+            val refreshed = state.copy(accounts = persistentListOf(unified, a.copy(unreadMessageCount = 2), b))
+            assertThat(opening.project(refreshed)).isEqualTo(MenuChange.REFRESH)
+            assertThat(opening.project(refreshed)).isEqualTo(MenuChange.UNCHANGED)
             val bad = a.copy(name = "X" + Char.MIN_HIGH_SURROGATE)
-            assertThat(opening.project(state.copy(accounts = persistentListOf(bad)))).isEqualTo(org.smallthingz.ui.NativeAccountMenu.BAD_TEXT)
+            assertThat(opening.project(state.copy(accounts = persistentListOf(bad)))).isEqualTo(MenuChange.RETIRE)
+            assertThat(opening.add()).isFalse()
             assertThat(context.accountLabel(bad, listOf(bad))).isEqualTo(bad.name)
+        }
+        AccountOpening().use { opening ->
+            assertThat(opening.project(state.copy(accounts = persistentListOf(a, a)))).isEqualTo(MenuChange.RETIRE)
+        }
+        AccountOpening().use { opening ->
+            assertThat(opening.project(state)).isEqualTo(MenuChange.REFRESH)
+            assertThat(opening.select(b.id, present = false)).isFalse()
+            assertThat(opening.add()).isFalse()
         }
     }
 

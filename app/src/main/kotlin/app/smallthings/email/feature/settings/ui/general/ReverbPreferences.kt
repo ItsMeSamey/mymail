@@ -15,6 +15,7 @@ import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceField
 import org.smallthingz.ui.NativeRichTextView
 import android.widget.ImageView
+import app.smallthings.email.core.ui.nativeui.mailTextMetrics
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.SettingsSwitchMark
 import org.smallthingz.ui.SettingsToggleRow
@@ -40,7 +41,7 @@ open class ReverbDropdownPreference @JvmOverloads constructor(
 ) : ReverbListPreference(context, attrs, defStyleAttr, defStyleRes) {
     internal var boundChoiceVersion: Any? = null
         set(version) {
-            if (field == version) return
+            if (field === version || (this !is PortableChoicePreference && field == version)) return
             field = version
             notifyChanged()
         }
@@ -108,9 +109,8 @@ internal fun bindNative(holder: PreferenceViewHolder, preference: Preference, fo
 }
 
 /** Adapter-owned. Hold just the current row context until its adapter and view are retired. */
-internal class PreferenceRowBindings {
+internal class PreferenceRowBindings(val holderOwned: Boolean = false) {
     var dropdowns: ReverbDropdownOwner? = null
-
 }
 
 private fun PreferenceViewHolder.rowBindings(): PreferenceRowBindings? =
@@ -127,6 +127,7 @@ fun bindReverbDropdownOwner(holder: PreferenceViewHolder, owner: ReverbDropdownO
 internal fun bindReverbDropdownOwner(
     holder: PreferenceViewHolder, owner: ReverbDropdownOwner?, bindings: PreferenceRowBindings = PreferenceRowBindings(),
 ) {
+    holder.rowBindings()?.takeIf { it.holderOwned && it.dropdowns !== owner }?.dropdowns?.close()
     bindings.dropdowns = owner
     holder.itemView.setTag(R.id.reverb_preference_dropdown_owner, bindings)
 }
@@ -140,7 +141,8 @@ internal fun PreferenceViewHolder.prepareCachedDropdownDetach() {
 internal fun PreferenceViewHolder.releaseCachedPreferenceDropdown() {
     val container = findViewById(R.id.reverb_preference_content) as? FrameLayout
     (container?.getChildAt(0) as? ReverbPreferenceContent)?.unbind()
-    // The adapter shares the binding record with other rows. Drop only this holder's reference.
+    // Screen owners are shared. Only a standalone holder owns its group's attach listener.
+    rowBindings()?.takeIf { it.holderOwned }?.dropdowns?.close()
     itemView.setTag(R.id.reverb_preference_dropdown_owner, null)
     itemView.setOnClickListener(null)
     itemView.isClickable = false
@@ -199,6 +201,8 @@ internal class ReverbPreferenceContent(
         actionOnly = forceAction
         dropdownOwner = nextOwner
         val choice = (next as? ListPreference)?.takeUnless { forceAction }
+        val revisionChanged = next is PortableChoicePreference &&
+            dropdownContent?.selected?.version !== next.boundChoiceVersion
         dropdownContent = choice?.takeIf {
             nextOwner != null && it.isEnabled && it.isSelectable
         }?.dropdownContent()
@@ -210,7 +214,7 @@ internal class ReverbPreferenceContent(
             else -> "action"
         }
         val mounted = group != null || action != null
-        val rebuild = changedOwner || currentKind != kind || !mounted
+        val rebuild = changedOwner || revisionChanged || currentKind != kind || !mounted
         val changedAppearance = forceAppearance || lastDark != dark || lastConfiguration != resources.configuration
         if (changedAppearance) {
             lastDark = dark
@@ -224,6 +228,18 @@ internal class ReverbPreferenceContent(
         }
         // A newly created dropdown is bound by the field constructor.
         paint(appearanceChanged = rebuild || changedAppearance, rebindDropdown = !rebuild)
+    }
+
+    fun allowsPortableInput(): Boolean {
+        val selected = preference as? PortableChoicePreference ?: return false
+        return selected.isShown && selected.isEnabled && selected.isSelectable && selected.ownsRoute() &&
+            selected.boundChoiceVersion === dropdownContent?.selected?.version
+    }
+
+    val isDropdownExpanded: Boolean get() = dropdown != null && dropdownOwner?.isExpanded == true
+
+    fun openDropdown() {
+        dropdown?.trigger?.performClick()
     }
 
     fun isBoundTo(field: Preference) = preference === field
@@ -285,9 +301,9 @@ internal class ReverbPreferenceContent(
     }
 
     private fun NativeRichTextView.bindToggleMetrics(sizeSp: Float, lineSp: Float) {
-        val metrics = NativeSurfaceMaterial.textMetrics(context, sizeSp, lineSp)
-        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-        setLineSpacing(metrics.lineHeightPxF - paint.getFontMetricsInt(null), 1f)
+        val metrics = mailTextMetrics(context, sizeSp, lineSp)
+        setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
+        setLineSpacing(metrics.lineHeightPx - paint.getFontMetricsInt(null), 1f)
     }
 
     private fun bindSwitch(selected: TwoStatePreference) {
@@ -359,11 +375,20 @@ internal class ReverbPreferenceContent(
         val selected = preference as? ListPreference ?: return
         val id = choice.id ?: return
         if (!choiceInputAllowed || !isAttachedToWindow || !isShown || !selected.isEnabled || !selected.isSelectable ||
-            selected.entryValues.none { it.toString() == id }
+            selected.entryValues.orEmpty().none { it.toString() == id }
         ) return
         val onBoundChoice = (selected as? ReverbDropdownPreference)?.onBoundChoice
         val openingVersion = choice.version
-        if (openingVersion != null) {
+        if (selected is PortableChoicePreference) {
+            val opening = dropdownContent ?: return
+            fun stillCurrent() = preference === selected && dropdownContent === opening &&
+                isAttachedToWindow && isShown && allowsPortableInput() && selected.boundChoiceVersion === openingVersion &&
+                selected.onBoundChoice === onBoundChoice && selected.dropdownContent() == opening
+            if (id != opening.selected.id && stillCurrent() && selected.callChangeListener(id) && stillCurrent()) {
+                if (openingVersion != null) onBoundChoice?.invoke(openingVersion, id)
+                else if (onBoundChoice == null) selected.value = id
+            }
+        } else if (openingVersion != null) {
             // A versioned option cannot become an ordinary preference write after its owner is retired.
             if (onBoundChoice != null && selected.callChangeListener(id)) onBoundChoice(openingVersion, id)
         } else if (onBoundChoice == null && id != selected.value &&
@@ -381,6 +406,12 @@ internal class ReverbPreferenceContent(
         val preference = this as? ReverbDropdownPreference
         val version = preference?.boundChoiceVersion
         if (preference?.onBoundChoice != null && version == null) return null
+        if (this is PortableChoicePreference) {
+            val ids = entryValues.orEmpty()
+            if (!isShown || ids.size !in 2..65535 || ids.size != entries.orEmpty().size ||
+                ids.distinctBy(CharSequence::toString).size != ids.size
+            ) return null
+        }
         val options = entryValues.zip(entries) { id, label -> PreferenceChoice(id.toString(), label.toString(), version) }
             .distinctBy(PreferenceChoice::id)
         if (options.isEmpty()) return null

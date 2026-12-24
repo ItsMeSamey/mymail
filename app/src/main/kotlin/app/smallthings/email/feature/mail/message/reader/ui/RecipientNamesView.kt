@@ -8,7 +8,6 @@ import android.view.ViewGroup
 import androidx.core.view.isGone
 import app.smallthings.email.android.R
 import android.widget.TextView
-import org.smallthingz.ui.NativeReaderHeader
 
 private const val MAX_NUMBER_OF_RECIPIENT_NAMES = 5
 
@@ -125,9 +124,9 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
             if (count != null) {
                 if (recipientCountTextView.text != count) recipientCountTextView.text = count
                 recipientCountTextView.measure(MeasureSpec.makeMeasureSpec(availableWidth, MeasureSpec.AT_MOST), childHeightSpec)
-                val slot = NativeReaderHeader.nameSlot(availableWidth, recipientCountTextView.measuredWidth, additionRecipientSpacing)
-                nameWidth = (slot ushr 32).toInt()
-                measuredRecipientGap = slot.toInt()
+                val slot = ReaderHeaderLayout.nameSlot(availableWidth, recipientCountTextView.measuredWidth, additionRecipientSpacing)
+                nameWidth = slot.width
+                measuredRecipientGap = slot.gap
             }
         }
         // Fallback glyphs can be taller than the empty label. Measure the final localized
@@ -142,11 +141,11 @@ class RecipientNamesView(context: Context, attrs: AttributeSet?) : ViewGroup(con
         if (numberOfRecipients == 0) return
         val nameWidth = recipientNameTextView.measuredWidth
         val countWidth = if (recipientCountTextView.isGone) 0 else recipientCountTextView.measuredWidth
-        val positions = NativeReaderHeader.positions(width, nameWidth, countWidth, measuredRecipientGap, layoutDirection == LAYOUT_DIRECTION_RTL)
-        val nameLeft = (positions ushr 32).toInt()
+        val positions = ReaderHeaderLayout.positions(width, nameWidth, countWidth, measuredRecipientGap, layoutDirection == LAYOUT_DIRECTION_RTL)
+        val nameLeft = positions.nameLeft
         recipientNameTextView.layout(nameLeft, 0, nameLeft + nameWidth, recipientNameTextView.measuredHeight)
         if (recipientCountTextView.isGone) return
-        val countLeft = positions.toInt()
+        val countLeft = positions.countLeft
         recipientCountTextView.layout(countLeft, 0, countLeft + countWidth, recipientCountTextView.measuredHeight)
     }
 

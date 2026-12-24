@@ -44,6 +44,27 @@ class RecipientLayoutCreatorTest : RobolectricTest() {
         return recipientLayoutCreator.createRecipientLayout(totalNumberOfRecipients, availableWidth)
     }
 
+    @Test
+    fun `only measure a count when its names fit and stop at the first fitting combination`() {
+        val calls = mutableListOf<String>()
+        val measure = object : TextMeasure {
+            override fun measureRecipientNames(text: CharSequence): Int {
+                calls += text.toString()
+                return text.length
+            }
+
+            override fun measureRecipientCount(text: CharSequence): Int {
+                calls += text.toString()
+                return text.length
+            }
+        }
+        val creator = RecipientLayoutCreator(measure, 5, "%s", 1, "+")
+        creator.bindNames(listOf("A", "B", "C", "D", "E"))
+        val result = creator.createRecipientLayout(15, 11)
+        assertThat(result.additionalRecipients).isEqualTo("+12")
+        assertThat(calls.toList()).isEqualTo(listOf("A, B, C, D, E", "A, B, C, D", "+11", "A, B, C", "+12"))
+    }
+
     @Test(expected = IllegalArgumentException::class)
     fun `empty recipient list should throw`() {
         layout(

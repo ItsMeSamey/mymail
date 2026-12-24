@@ -1,8 +1,7 @@
 package app.smallthings.email.legacy.ui.settings.account
 
 import android.os.Bundle
-import org.smallthingz.ui.FolderAssignments
-import org.smallthingz.ui.FolderAssignments.Role
+import app.smallthings.email.legacy.ui.settings.account.FolderAssignments.Role
 import androidx.preference.PreferenceScreen
 import androidx.preference.TwoStatePreference
 import app.smallthings.email.android.R
@@ -59,8 +58,8 @@ internal class FolderAssignmentEditor(
     private val saved = state?.takeIf { it.getString(STATE_ACCOUNT)?.let { owner -> owner == ownerId.toString() } != false }
     private val presentation = FolderAssignments(canAssign, saved?.getBoolean(STATE_EXPANDED) == true,
         rolesByKey[saved?.getString(STATE_ROLE)] ?: Role.Archive)
-    private val selectedRole get() = presentation.role()
-    val status get() = presentation.status()
+    private val selectedRole get() = presentation.role
+    val status get() = presentation.status
 
     fun updateStatus(choices: FolderCatalogStatus, list: FolderCatalogStatus) {
         presentation.load(choices, list)
@@ -74,7 +73,7 @@ internal class FolderAssignmentEditor(
     private val boundCatalogs = mutableMapOf<FolderListPreference, Long>()
 
     init {
-        val orderedRoles = presentation.roles().map(assignmentFields::getValue)
+        val orderedRoles = Role.entries.map(assignmentFields::getValue)
         selector.entries = orderedRoles.map { screen.context.getString(it.label) }.toTypedArray()
         selector.entryValues = orderedRoles.map { it.key }.toTypedArray()
         selector.value = fields.getValue(selectedRole).key
@@ -88,10 +87,10 @@ internal class FolderAssignmentEditor(
             }
         }
         disclosure.onClick {
-            if (presentation.disclosureVisible() && canInteract()) {
+            if (presentation.disclosureVisible && canInteract()) {
                 presentation.toggle()
                 bind()
-                if (!presentation.expanded()) returnFocus()
+                if (!presentation.expanded) returnFocus()
             }
         }
         configure(initial, role = null)
@@ -110,8 +109,8 @@ internal class FolderAssignmentEditor(
     }
 
     fun show(visible: Boolean) {
-        if (presentation.shown() == visible) return
-        presentation.show(visible)
+        if (presentation.shown == visible) return
+        presentation.shown = visible
         bind()
     }
 
@@ -143,19 +142,19 @@ internal class FolderAssignmentEditor(
     }
 
     private fun bind() {
-        subscribed?.isVisible = presentation.shown()
-        disclosure.isVisible = presentation.disclosureVisible()
-        val disclosureTitle = if (presentation.expanded()) R.string.hide_folder_assignments else R.string.show_folder_assignments
+        subscribed?.isVisible = presentation.shown
+        disclosure.isVisible = presentation.disclosureVisible
+        val disclosureTitle = if (presentation.expanded) R.string.hide_folder_assignments else R.string.show_folder_assignments
         if (disclosure.title != disclosure.context.getString(disclosureTitle)) {
             disclosure.setTitle(disclosureTitle)
-            disclosure.setIcon(if (presentation.expanded()) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
+            disclosure.setIcon(if (presentation.expanded) R.drawable.ic_expand_less else R.drawable.ic_expand_more)
         }
-        val editing = presentation.editing()
+        val editing = presentation.editing
         selector.isVisible = editing
         if (selector.value != fields.getValue(selectedRole).key) selector.value = fields.getValue(selectedRole).key
         if (!editing) selector.boundChoiceVersion = null
         else if (selector.boundChoiceVersion == null) selector.boundChoiceVersion = Any()
-        bindField(initial, role = null, visible = presentation.shown())
+        bindField(initial, role = null, visible = presentation.shown)
         for ((role, field) in fields) bindField(field, assignmentFields.getValue(role).type, editing && selectedRole == role)
         disclosure.present(selector, fields.getValue(selectedRole).takeIf { editing })
     }
@@ -201,7 +200,7 @@ internal class FolderAssignmentEditor(
 
     fun saveState(out: Bundle) {
         out.putString(STATE_ACCOUNT, ownerId.toString())
-        out.putBoolean(STATE_EXPANDED, presentation.expanded())
+        out.putBoolean(STATE_EXPANDED, presentation.expanded)
         out.putString(STATE_ROLE, fields.getValue(selectedRole).key)
     }
 

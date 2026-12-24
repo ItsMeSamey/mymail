@@ -30,6 +30,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import app.smallthings.email.android.R
 import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.core.ui.nativeui.mailTextMetrics
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.ToolbarIconAction
 import kotlin.math.min
@@ -317,12 +318,12 @@ class NativeSearchView @JvmOverloads constructor(context: Context, attrs: Attrib
 
     fun rebindEnvironment() {
         palette = resolvePalette()
-        val metrics = NativeSurfaceMaterial.textMetrics(context, 16f, 24f)
-        editor.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-        editor.setLineHeight(metrics.lineHeightPx)
+        val metrics = mailTextMetrics(context, 16f, 24f)
+        editor.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
+        editor.setLineHeight(metrics.lineHeightPx.roundToInt())
         editor.letterSpacing = .03125f
         editor.typeface = Typeface.DEFAULT
-        editor.minimumHeight = maxOf(dp(48f), metrics.lineHeightPx + dp(16f))
+        editor.minimumHeight = maxOf(dp(48f), metrics.lineHeightPx.roundToInt() + dp(16f))
         editor.setTextColor(enabledInk(palette.onSurface))
         editor.setHintTextColor(enabledInk(palette.onSurfaceVariant))
         editor.highlightColor = palette.primaryContainer

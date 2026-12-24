@@ -53,9 +53,9 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
         if (old != null) retire(old)
         val button = addAction(R.id.show_pictures, if (showing) R.drawable.ic_reader_hide_images else R.drawable.ic_image,
             if (showing) R.string.message_view_hide_remote_images_action else R.string.message_view_show_remote_images_action,
-            enabled, context.nativeSemanticPalette().primary, activate)
+            show && enabled, context.nativeSemanticPalette().primary, activate)
         button.visibility = if (show) VISIBLE else GONE
-        if (enabled && wasFocused) button.requestFocus()
+        if (show && enabled && wasFocused) button.requestFocus()
         if (show && enabled && restoreAccessibilityFocus) {
             button.performAccessibilityAction(AccessibilityNodeInfo.ACTION_ACCESSIBILITY_FOCUS, null)
         }
@@ -107,6 +107,7 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
 
     private fun arrange(width: Int, layout: Boolean): Int {
         val available = width - paddingStart - paddingEnd
+        val target = (48 * resources.displayMetrics.density).roundToInt()
         var used = 0
         var top = paddingTop
         var rowHeight = 0
@@ -123,12 +124,12 @@ class ReaderHeaderActions(context: Context, attrs: AttributeSet?) : ViewGroup(co
                 val left = if (layoutDirection == LAYOUT_DIRECTION_RTL) width - paddingStart - used - childWidth
                     else paddingStart + used
                 val childTop = if (child.id == R.id.account_name)
-                    top + ((48 * resources.displayMetrics.density - child.measuredHeight) / 2).toInt().coerceAtLeast(0)
+                    top + (target - child.measuredHeight).coerceAtLeast(0) / 2
                     else top
                 child.layout(left, childTop, left + childWidth, childTop + child.measuredHeight)
             }
             used += childWidth
-            rowHeight = maxOf(rowHeight, child.measuredHeight, (48 * resources.displayMetrics.density).toInt())
+            rowHeight = maxOf(rowHeight, child.measuredHeight, target)
         }
         return top + rowHeight + paddingBottom
     }

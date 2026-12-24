@@ -19,11 +19,6 @@ import app.smallthings.email.legacy.mailstore.MessageDate
 import app.smallthings.email.legacy.ui.NativeContactAvatarView
 import app.smallthings.email.legacy.ui.resolveColorAttribute
 import java.text.DateFormat
-import org.smallthingz.ui.MailMessageDetails
-import org.smallthingz.ui.MailMessageDetails.Crypto
-import org.smallthingz.ui.MailMessageDetails.Group
-import org.smallthingz.ui.MailMessageDetails.Kind
-import org.smallthingz.ui.MailMessageDetails.Row
 
 internal class MessageDetailsAdapter(
     private val pictures: ContactPictureLoader,
@@ -32,17 +27,8 @@ internal class MessageDetailsAdapter(
     private val contactAction: (Participant) -> Unit,
     private val overflowAction: (View, Int, Participant) -> Unit,
 ) : RecyclerView.Adapter<MessageDetailsAdapter.Holder>() {
-    private class Publication(val details: MessageDetailsUi, showContactPicture: Boolean) : MailMessageDetails.Addresses {
-        override fun size(group: Group) = details.members(group).size
-        override fun participant(group: Group, index: Int): Long {
-            val person = details.members(group)[index]
-            return MailMessageDetails.participant(person.emailAddress, person.isInContacts, person.displayName != null)
-        }
-        val rows = MailMessageDetails(this, when (details.cryptoDetails?.isClickable) {
-            null -> Crypto.Absent
-            true -> Crypto.Action
-            false -> Crypto.Status
-        }, details.folder != null, showContactPicture)
+    private class Publication(val details: MessageDetailsUi, val showContactPicture: Boolean) {
+        val rows = details.rows()
     }
 
     private var publication: Publication? = null
@@ -57,22 +43,18 @@ internal class MessageDetailsAdapter(
         notifyDataSetChanged()
     }
 
-    fun participantAt(position: Int): Participant? {
-        val page = publication ?: return null
-        if (position !in 0 until page.rows.size() || page.rows.kind(position) != Kind.Participant) return null
-        val row = page.rows.row(position)
-        return page.details.members(row.group())[row.index()]
-    }
+    fun participantAt(position: Int): Participant? =
+        (publication?.rows?.getOrNull(position) as? MessageDetailsRow.Person)?.participant
 
-    override fun getItemCount() = publication?.rows?.size() ?: 0
-    override fun getItemId(position: Int) = checkNotNull(publication).rows.id(position)
-    override fun getItemViewType(position: Int) = when (checkNotNull(publication).rows.kind(position)) {
-        Kind.Date -> R.layout.message_details_date_item
-        Kind.Crypto -> R.layout.message_details_crypto_status_item
-        Kind.Header -> R.layout.message_details_section_header_item
-        Kind.Participant -> R.layout.message_details_participant_item
-        Kind.Divider -> R.layout.message_details_divider_item
-        Kind.Folder -> R.layout.message_details_folder_name_item
+    override fun getItemCount() = publication?.rows?.size ?: 0
+    override fun getItemId(position: Int) = checkNotNull(publication).rows[position].id
+    override fun getItemViewType(position: Int) = when (checkNotNull(publication).rows[position]) {
+        MessageDetailsRow.Date -> R.layout.message_details_date_item
+        MessageDetailsRow.Crypto -> R.layout.message_details_crypto_status_item
+        is MessageDetailsRow.Header -> R.layout.message_details_section_header_item
+        is MessageDetailsRow.Person -> R.layout.message_details_participant_item
+        MessageDetailsRow.Divider -> R.layout.message_details_divider_item
+        MessageDetailsRow.Folder -> R.layout.message_details_folder_name_item
     }
 
     internal class Holder(view: View) : RecyclerView.ViewHolder(view) {
@@ -108,21 +90,21 @@ internal class MessageDetailsAdapter(
 
     override fun onBindViewHolder(holder: Holder, position: Int) {
         val page = checkNotNull(publication)
-        val row = page.rows.row(position)
+        val row = page.rows[position]
         val view = holder.itemView
         fun onAction(action: () -> Unit) = View.OnClickListener {
             if (publication === page && holder.bindingAdapterPosition == position && view.isShown && acceptsAction()) action()
         }
-        when (row.kind()) {
-            Kind.Date -> (view as TextView).text = page.details.date.label(view.resources)
-            Kind.Header -> {
-                view.findViewById<TextView>(R.id.title).setText(row.group().title)
+        when (row) {
+            MessageDetailsRow.Date -> (view as TextView).text = page.details.date.label(view.resources)
+            is MessageDetailsRow.Header -> {
+                view.findViewById<TextView>(R.id.title).setText(row.group.title)
                 view.findViewById<TextView>(R.id.extra).apply {
-                    isVisible = row.index() > 1
-                    text = if (isVisible) row.index().toString() else null
+                    isVisible = row.count > 1
+                    text = if (isVisible) row.count.toString() else null
                 }
             }
-            Kind.Crypto -> {
+            MessageDetailsRow.Crypto -> {
                 val crypto = checkNotNull(page.details.cryptoDetails)
                 holder.bindOwner(crypto)
                 val status = crypto.cryptoStatus
@@ -131,25 +113,25 @@ internal class MessageDetailsAdapter(
                 icon.imageTintList = ColorStateList.valueOf(view.context.theme.resolveColorAttribute(status.colorAttr))
                 view.findViewById<TextView>(R.id.crypto_status_title).text = status.titleTextRes?.let(view.resources::getString)
                 view.findViewById<TextView>(R.id.crypto_status_description).text = status.descriptionTextRes?.let(view.resources::getString)
-                holder.bindPrimary(row, onAction(cryptoAction))
+                holder.bindPrimary(crypto.isClickable, onAction(cryptoAction))
             }
-            Kind.Participant -> {
-                val person = page.details.members(row.group())[row.index()]
+            is MessageDetailsRow.Person -> {
+                val person = row.participant
                 holder.bindOwner(person)
                 view.findViewById<TextView>(R.id.name).apply {
                     text = person.displayName
-                    isVisible = row.named()
+                    isVisible = person.displayName != null
                 }
                 view.findViewById<TextView>(R.id.email).text = person.emailAddress
                 val avatar = view.findViewById<NativeContactAvatarView>(R.id.contact_picture)
-                if (row.picture()) pictures.setContactPicture(avatar, person.address)
+                if (page.showContactPicture) pictures.setContactPicture(avatar, person.address)
                 else if (avatar.isVisible && avatar.imageView.drawable != null) avatar.setImageDrawable(null)
-                avatar.isVisible = row.picture()
+                avatar.isVisible = page.showContactPicture
                 val contact = onAction { contactAction(person) }
-                holder.bindPrimary(row, contact)
+                holder.bindPrimary(person.isInContacts, contact)
                 view.findViewById<ImageView>(R.id.menu_add_contact).apply {
-                    setImageResource(if (row.known()) R.drawable.ic_person else R.drawable.ic_person_add)
-                    contentDescription = context.getString(if (row.known()) R.string.action_view_contact else R.string.action_add_to_contacts)
+                    setImageResource(if (person.isInContacts) R.drawable.ic_person else R.drawable.ic_person_add)
+                    contentDescription = context.getString(if (person.isInContacts) R.string.action_view_contact else R.string.action_add_to_contacts)
                     TooltipCompat.setTooltipText(this, contentDescription)
                     setOnClickListener(contact)
                 }
@@ -158,20 +140,20 @@ internal class MessageDetailsAdapter(
                     setOnClickListener(onAction { overflowAction(this, position, person) })
                 }
             }
-            Kind.Folder -> {
+            MessageDetailsRow.Folder -> {
                 val folder = checkNotNull(page.details.folder)
                 view.findViewById<TextView>(R.id.folder_name).text = folder.displayName
                 view.findViewById<ImageView>(R.id.folder_icon).setImageResource(folder.type.drawableResource())
             }
-            Kind.Divider -> Unit
+            MessageDetailsRow.Divider -> Unit
         }
     }
 
-    private fun Holder.bindPrimary(row: Row, listener: View.OnClickListener) {
-        itemView.setOnClickListener(if (row.clickable()) listener else null)
-        itemView.isClickable = row.clickable()
-        itemView.isFocusable = row.clickable()
-        itemView.background = if (row.clickable()) originalBackground else null
+    private fun Holder.bindPrimary(clickable: Boolean, listener: View.OnClickListener) {
+        itemView.setOnClickListener(if (clickable) listener else null)
+        itemView.isClickable = clickable
+        itemView.isFocusable = clickable
+        itemView.background = if (clickable) originalBackground else null
     }
 
     override fun onViewRecycled(holder: Holder) {
@@ -184,22 +166,13 @@ internal class MessageDetailsAdapter(
     }
 }
 
-private fun MessageDetailsUi.members(group: Group) = when (group) {
-    Group.From -> from
-    Group.Sender -> sender
-    Group.ReplyTo -> replyTo
-    Group.To -> to
-    Group.Cc -> cc
-    Group.Bcc -> bcc
-}
-
-private val Group.title: Int get() = when (this) {
-    Group.From -> R.string.message_details_from_section_title
-    Group.Sender -> R.string.message_details_sender_section_title
-    Group.ReplyTo -> R.string.message_details_replyto_section_title
-    Group.To -> R.string.message_details_to_section_title
-    Group.Cc -> R.string.message_details_cc_section_title
-    Group.Bcc -> R.string.message_details_bcc_section_title
+private val AddressGroup.title: Int get() = when (this) {
+    AddressGroup.From -> R.string.message_details_from_section_title
+    AddressGroup.Sender -> R.string.message_details_sender_section_title
+    AddressGroup.ReplyTo -> R.string.message_details_replyto_section_title
+    AddressGroup.To -> R.string.message_details_to_section_title
+    AddressGroup.Cc -> R.string.message_details_cc_section_title
+    AddressGroup.Bcc -> R.string.message_details_bcc_section_title
 }
 
 internal fun MessageDate.label(resources: Resources): String = when (this) {

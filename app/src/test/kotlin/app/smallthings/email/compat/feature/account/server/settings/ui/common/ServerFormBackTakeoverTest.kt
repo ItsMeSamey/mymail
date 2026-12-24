@@ -21,7 +21,7 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28, 35], application = android.app.Application::class)
@@ -39,7 +39,7 @@ class ServerFormBackTakeoverTest {
                 { selections.lastOrNull() ?: options.first() }) { selections.add(it) }
             form.collect {}
             activity.setContentView(form)
-            val anchor = field.descendants.filterIsInstance<NativeChoiceField>().single().inputTarget
+            val anchor = field.descendants.filterIsInstance<NativeDropdown<*>>().single()
             val content = activity.findViewById<ViewGroup>(android.R.id.content)
             val dispatcher = activity.onBackPressedDispatcher
             val frame = Duration.ofMillis(16)

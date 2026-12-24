@@ -145,3 +145,15 @@ pub unsafe extern "system" fn Java_app_smallthings_email_legacy_mail_store_pop3_
         result
     }
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Folder_numberedCommandV1(
+    env: *mut JNIEnv, _class: jclass, operation: jint, number: jint, lines: jint,
+) -> jni_sys::jstring {
+    let Some(mut command) = mail_backend::pop3::numbered_command(operation, number, lines) else {
+        return core::ptr::null_mut();
+    };
+    // Only ASCII command verbs, decimal numbers and spaces.
+    command.push(0);
+    unsafe { env_table(env).NewStringUTF.unwrap()(env, command.as_ptr().cast()) }
+}

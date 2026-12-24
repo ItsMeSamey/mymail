@@ -5286,9 +5286,10 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         if (width >= 320) assertEquals(1, area.map { it.top }.distinct().size)
         if (width == 168) assertTrue(area.map { it.top }.distinct().size > 1)
         recordCompactHeader(header, "actions", mode)
-        row.bindImages(false, false) { }
+        row.bindImages(show = false, enabled = true) { error("Hidden image action activated") }
         layout()
         assertEquals(View.GONE, row.findViewById<View>(R.id.show_pictures).visibility)
+        assertFalse(row.findViewById<View>(R.id.show_pictures).isEnabled)
         val stable = controls.dropLast(1)
         for ((index, control) in stable.withIndex()) {
             assertSame(control, row.findViewById(control.id))

@@ -1,106 +1,90 @@
 package app.smallthings.email.legacy.ui.settings.general
 
-import androidx.core.graphics.ColorUtils
 import android.content.Context
+import androidx.core.graphics.ColorUtils
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
-import org.smallthingz.ui.NativeSurfaceMaterial
-import org.smallthingz.ui.NativeStorageOverview
+import smallthingz.ui.components.NativeUiAppearance
+import kotlin.math.roundToInt
 
-/** Shared by this fragment view's accessible rows and chart. */
+/** The chart and accessible legend share one classification and palette for this fragment view. */
 internal class StorageOverviewPresentation : AutoCloseable {
-    private val available = NativeStorageOverview.isAvailable()
-    val scene = NativeStorageOverview()
-    private val amounts = LongArray(14) { -1L }
-    val limits = IntArray(7)
-    private var knownLimits = 0
-    private var flags = NativeStorageOverview.CALCULATING
-    private var value: StorageOverview? = null
-    private var dirty = true
-    private var closed = false
-    private var lastBackground = 0
-    private var lastOutline = 0
-    private var lastGrain = -1
-    private var density = 0f
-    private var left = 0
-    private var top = 0
-    private var width = 0
-    private var height = 0
+    var reading: StorageOverview? = null
+        private set
+    var calculating = true
+        private set
+    var refreshFailed = false
+        private set
     var frame: StorageChartView.Frame? = null
+        private set
+    private var limits = emptyMap<StorageCategory, Int?>()
+    private var closed = false
+    private var revision = 0L
+    private var geometry = StorageChartView.Geometry()
+    var side = 0
+        private set
+    var gap = 0
+        private set
+    var markerDiameter = 0
         private set
 
     fun update(reading: StorageOverview?, calculating: Boolean, refreshFailed: Boolean, limitFor: (StorageCategory) -> Int?) {
-        var presentLimits = 0
-        visibleStorageCategories.forEachIndexed { i, category ->
-            val limit = limitFor(category)
-            if (limit != null) presentLimits = presentLimits or (1 shl i)
-            if (limits[i] != (limit ?: 0)) dirty = true
-            limits[i] = limit ?: 0
-        }
-        val state = (if (reading != null) NativeStorageOverview.HAS_OVERVIEW else 0) or
-            (if (reading?.estimated == true) NativeStorageOverview.ESTIMATED else 0) or
-            (if (reading?.breakdownMatchesTotal == true) NativeStorageOverview.MATCHES else 0) or
-            (if (calculating) NativeStorageOverview.CALCULATING else 0) or
-            (if (refreshFailed) NativeStorageOverview.REFRESH_FAILED else 0)
-        if (flags != state || knownLimits != presentLimits || reading != value) {
-            dirty = true
-            flags = state
-            knownLimits = presentLimits
-            value = reading
-            visibleStorageCategories.forEachIndexed { i, category -> amounts[i] = reading?.categories?.get(category) ?: -1 }
-            amounts[7] = reading?.unattributedBytes ?: -1
-            amounts[8] = reading?.totalBytes ?: -1
-            amounts[9] = reading?.nonCacheDataBytes ?: -1
-            amounts[10] = reading?.cacheBytes?.takeIf { amounts[9] >= 0 } ?: -1
-            amounts[11] = reading?.otherVolumesBytes ?: -1
-            amounts[13] = reading?.installVolumeTotalBytes ?: -1
-            amounts[12] = reading?.installVolume?.code?.takeIf { amounts[13] >= 0 } ?: -1
-        }
+        this.reading = reading
+        this.calculating = calculating
+        this.refreshFailed = refreshFailed
+        limits = visibleStorageCategories.associateWith(limitFor)
+    }
+
+    fun limit(category: StorageCategory) = limits[category]?.takeIf {
+        it != 0 || category == StorageCategory.REMOTE_IMAGES || category == StorageCategory.RENDERED_MESSAGES
     }
 
     fun geometry(chart: StorageChartView) {
-        val x = chart.paddingLeft
-        val y = chart.paddingTop
-        val w = (chart.width - x - chart.paddingRight).coerceAtLeast(0)
-        val h = (chart.height - y - chart.paddingBottom).coerceAtLeast(0)
-        if (x != left || y != top || w != width || h != height) {
-            left = x; top = y; width = w; height = h
-            dirty = true
-        }
+        geometry = chart.geometry()
     }
 
     fun sync(context: Context): Boolean {
-        if (closed || !available) return false
-        val dark = context.nativeThemeIsDark()
-        val palette = context.nativeSemanticPalette(dark)
-        val scale = context.resources.displayMetrics.density
-        val grainAlpha = NativeSurfaceMaterial.foregroundGrainAlpha(dark)
-        if (!dirty && lastBackground == palette.background && lastOutline == palette.outline &&
-            lastGrain == grainAlpha && density == scale) return true
-        val count = scene.bind(1, amounts, flags, limits, knownLimits, left, top, width, height, scale,
-            ColorUtils.calculateLuminance(palette.background) > 0.5, palette.outline, grainAlpha, 16f, 8f)
-        if (count !in 0..scene.words.size / StorageChartView.Frame.WORDS_PER_COMMAND) {
-            close()
-            return false
+        if (closed) return false
+        val density = context.resources.displayMetrics.density
+        side = (16 * density).toInt()
+        gap = (8 * density).roundToInt()
+        markerDiameter = (14 * density).roundToInt()
+        val scheme = NativeUiAppearance.Default.resolveColorScheme(context, context.nativeThemeIsDark())
+        val palette = if (ColorUtils.calculateLuminance(scheme.background) > 0.5) light else dark
+        val slices = reading?.categorySlices().orEmpty()
+        val old = frame
+        val changed = old == null || old.geometry != geometry || old.slices != slices
+        if (changed) revision++
+        if (changed || old?.scheme != scheme) {
+            frame = StorageChartView.Frame(revision, geometry, slices, scheme, palette.take(slices.size))
         }
-        frame = StorageChartView.Frame(scene, count)
-        dirty = false
-        density = scale
-        lastBackground = palette.background
-        lastOutline = palette.outline
-        lastGrain = grainAlpha
         return true
     }
 
-    fun rowBytes(slot: Int): Long? = amounts[slot].takeIf { it >= 0 }
-    fun select(slot: Int): StorageCategory? {
-        if (closed || frame == null) return null
-        return visibleStorageCategories.getOrNull(scene.event(NativeStorageOverview.LEGEND, slot.toLong(), 0f, 0f))
-    }
+    fun select(slot: Int): StorageCategory? = frame?.let { visibleStorageCategories.getOrNull(slot) }
 
     override fun close() {
         closed = true
         frame = null
-        scene.close()
     }
+
+    private companion object {
+        val light = listOf(0xff285bb1, 0xffb15d00, 0xff008374, 0xffac426b, 0xff8845a0, 0xff617600, 0xff9b372c, 0xff657480)
+            .map(Long::toInt)
+        val dark = listOf(0xff72acff, 0xfff6ad55, 0xff48ceb4, 0xffff91b9, 0xffb69dfc, 0xffc2d96d, 0xfff3836d, 0xff99a7b4)
+            .map(Long::toInt)
+    }
+}
+
+/** Subtract each share so an overflowing sum cannot pass as a complete reading. */
+internal fun StorageOverview.categorySlices(): List<Long>? {
+    if (!breakdownMatchesTotal || totalBytes == null || totalBytes <= 0) return null
+    var remaining: Long = totalBytes
+    val slices = visibleStorageCategories.map { category ->
+        val bytes = categories[category] ?: return null
+        if (bytes < 0 || bytes > remaining) return null
+        remaining -= bytes
+        bytes
+    }
+    if (remaining != (unattributedBytes ?: 0L)) return null
+    return if (remaining > 0) slices + remaining else slices
 }

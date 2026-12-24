@@ -14,12 +14,15 @@ import android.util.TypedValue
 import androidx.emoji2.text.EmojiCompat
 import app.smallthings.email.android.R
 import org.smallthingz.ui.NativeRichTextView
+import smallthingz.ui.text.NativeEditorTextMetrics
+import smallthingz.ui.text.NativeTypographyMetrics
+import smallthingz.ui.text.resolveEditorMetrics
+import smallthingz.ui.unit.Density
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import org.smallthingz.ui.NativeSemanticPalette
-import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.ceil
 
-/** Mail's authored paragraph styles, using the shared native-ui SP curves on every API level. */
+/** Mail's authored paragraph styles, using the Kotlin UI font scaling on every API level. */
 internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400, val trackingSp: Float = 0f) {
     TITLE_LARGE(R.style.TextAppearance_Email_TitleLarge),
     SUBJECT(R.style.TextAppearance_Email_TitleLarge, 700),
@@ -32,7 +35,16 @@ internal enum class MailParagraphRole(val appearance: Int, val weight: Int = 400
     BODY_LARGE(R.style.TextAppearance_Email_BodyLarge),
 }
 
-internal fun MailParagraphRole.metrics(context: Context, customSp: Int = 0): NativeSurfaceMaterial.TextMetrics {
+internal fun mailTextMetrics(
+    context: Context,
+    sizeSp: Float,
+    lineSp: Float,
+    weight: Int = 400,
+    trackingSp: Float = 0f,
+): NativeEditorTextMetrics =
+    NativeTypographyMetrics(sizeSp, lineSp, weight, trackingSp).resolveEditorMetrics(Density(context))
+
+internal fun MailParagraphRole.metrics(context: Context, customSp: Int = 0): NativeEditorTextMetrics {
     val attrs = context.obtainStyledAttributes(appearance,
         intArrayOf(android.R.attr.textSize, android.R.attr.lineHeight))
     val sizeSp: Float
@@ -45,7 +57,7 @@ internal fun MailParagraphRole.metrics(context: Context, customSp: Int = 0): Nat
     }
     val size = if (customSp > 0) customSp.toFloat() else sizeSp
     val height = if (customSp > 0) heightSp * size / sizeSp else heightSp
-    return NativeSurfaceMaterial.textMetrics(context, size, height)
+    return mailTextMetrics(context, size, height, weight, trackingSp)
 }
 
 internal fun Context.mailParagraphColors(): NativeSemanticPalette =
@@ -155,11 +167,10 @@ internal open class MailParagraph(
             .takeUnless { it == Configuration.FONT_WEIGHT_ADJUSTMENT_UNDEFINED } ?: 0 else 0
         typeface = Typeface.create(Typeface.DEFAULT, (role.weight + adjustment).coerceIn(1, 1000), false)
         val metrics = role.metrics(context)
-        setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-        letterSpacing = if (role.trackingSp == 0f) 0f else
-            NativeSurfaceMaterial.textMetrics(context, role.trackingSp, role.trackingSp).sizePx / metrics.sizePx
+        setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
+        letterSpacing = metrics.letterSpacingEm
         val font = paint.fontMetricsInt
-        paragraphLeading = ParagraphLeading(ceil(metrics.lineHeightPxF).toInt(),
+        paragraphLeading = ParagraphLeading(ceil(metrics.lineHeightPx).toInt(),
             font.ascent, font.descent, role == MailParagraphRole.TITLE_SMALL)
         if (!text.isNullOrEmpty()) setTextKeepState(text)
     }

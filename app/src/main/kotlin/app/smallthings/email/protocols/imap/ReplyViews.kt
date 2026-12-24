@@ -153,6 +153,15 @@ internal class ListResponse private constructor(
     val attributes: List<String>, val hierarchyDelimiter: String?, val name: String,
 ) {
     companion object {
+        fun fromPimalaya(fields: Array<String>): List<ListResponse> {
+            require(fields.size % 3 == 0)
+            return List(fields.size / 3) { index ->
+                val start = index * 3
+                val attributes = fields[start + 2].split(' ').filter(String::isNotEmpty)
+                ListResponse(attributes, fields[start + 1].ifEmpty { null }, fields[start])
+            }
+        }
+
         @JvmStatic fun parseList(rows: List<ImapResponse>) = parse(rows, false, false)
         @JvmStatic fun parseLsub(rows: List<ImapResponse>) = parse(rows, true, false)
 

@@ -167,12 +167,6 @@ class NativeMailToolbarTest {
         }
         try {
             val drawer = DropDownDrawer(activity, {}, { _, _ -> }, {}, {}, {}, toolbar)
-            fun verifyProjection(field: String) {
-                val expected = System.getProperty("smallthingz.requireNativeMenu")?.toBooleanStrict() ?: return
-                val menu = drawer.javaClass.getDeclaredField(field).apply { isAccessible = true }.get(drawer)
-                val getter = menu.javaClass.declaredMethods.singleOrNull { it.name.startsWith("getUsesPortableMenu") }
-                assertEquals("Expected backend for the retail toolbar's $field", expected, getter?.invoke(menu) == true)
-            }
             val bar = checkNotNull(activity.supportActionBar)
             bar.setDisplayHomeAsUpEnabled(true)
             bar.setHomeAsUpIndicator(android.R.drawable.ic_menu_revert)
@@ -274,14 +268,12 @@ class NativeMailToolbarTest {
                 tabTo(account)
                 key(decor, KeyEvent.KEYCODE_ENTER)
                 val accounts = popup(R.string.navigation_drawer_dropdown_avount_view_selection_title)
-                verifyProjection("accountMenu")
                 if (semantics) { checkMenu(account, true); checkMenu(folder, false) }
                 dismiss(accounts, account, R.string.add_account_action)
                 if (semantics) checkMenu(account, false)
                 tabTo(folder)
                 key(decor, KeyEvent.KEYCODE_ENTER)
                 val folders = popup(R.string.choose_folder_title)
-                verifyProjection("folderMenu")
                 if (semantics) { checkMenu(folder, true); checkMenu(account, false) }
                 dismiss(folders, folder, R.string.navigation_drawer_dropdown_action_manage_folders)
                 key(decor, KeyEvent.KEYCODE_ENTER)

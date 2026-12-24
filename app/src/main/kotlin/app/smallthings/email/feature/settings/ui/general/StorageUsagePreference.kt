@@ -17,7 +17,6 @@ import androidx.preference.Preference
 import androidx.preference.PreferenceViewHolder
 import app.smallthings.email.android.R
 import org.smallthingz.ui.NativeSettingsLabel
-import org.smallthingz.ui.NativeStorageOverview
 import org.smallthingz.ui.SettingsActionRow
 
 class StorageUsagePreference(context: Context, attrs: AttributeSet) : Preference(context, attrs) {
@@ -81,39 +80,42 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
     }
 
     private var owner: StorageUsagePreference? = null
-    private var nativePress: StorageOverviewPresentation? = null
-    private var nativeRevision = 0L
+    private data class Press(
+        val model: StorageOverviewPresentation,
+        val revision: Long,
+        val pointer: Int,
+        val category: StorageCategory,
+    )
+    private var press: Press? = null
     private class FailedScene(val owner: StorageUsagePreference, val model: StorageOverviewPresentation)
     private var unavailable: FailedScene? = null
-    private fun cancelNative() {
-        nativePress?.scene?.event(NativeStorageOverview.CANCEL, 0L, 0f, 0f, nativeRevision)
-        nativePress = null
+    private fun cancelPress() {
+        press = null
     }
     private val taps = GestureDetector(context, object : GestureDetector.SimpleOnGestureListener() {
         override fun onDown(e: MotionEvent): Boolean {
-            cancelNative()
+            cancelPress()
             val model = owner?.presentation ?: return false
-            // The adapter may have rebound a newer scene before Android paints it.
             val drawn = chart.drawnFrame ?: return false
-            if (drawn !== model.frame) return false
-            nativeRevision = drawn.revision
-            val accepted = model.scene.event(NativeStorageOverview.DOWN, e.getPointerId(0).toLong(),
-                e.x, e.y, nativeRevision) >= 0
-            if (accepted) nativePress = model
-            return accepted
-        }
-        override fun onSingleTapUp(e: MotionEvent): Boolean {
-            val model = nativePress ?: return false
-            nativePress = null
-            if (model !== owner?.presentation) return false
-            val slot = model.scene.event(NativeStorageOverview.UP, e.getPointerId(0).toLong(), e.x, e.y, nativeRevision)
-            val category = visibleStorageCategories.getOrNull(slot) ?: return false
-            owner?.openCategory?.invoke(category)
+            if (drawn !== model.frame || drawn.geometry != chart.geometry()) return false
+            val category = drawn.hit(e.x, e.y) ?: return false
+            press = Press(model, drawn.revision, e.getPointerId(0), category)
             return true
         }
-        override fun onLongPress(e: MotionEvent) = cancelNative()
+        override fun onSingleTapUp(e: MotionEvent): Boolean {
+            val down = press ?: return false
+            cancelPress()
+            val frame = down.model.frame ?: return false
+            if (down.model !== owner?.presentation || down.pointer != e.getPointerId(0) ||
+                down.revision != frame.revision || frame.geometry != chart.geometry() ||
+                frame.hit(e.x, e.y) != down.category
+            ) return false
+            owner?.openCategory?.invoke(down.category)
+            return true
+        }
+        override fun onLongPress(e: MotionEvent) = cancelPress()
         override fun onScroll(e1: MotionEvent?, e2: MotionEvent, distanceX: Float, distanceY: Float): Boolean {
-            cancelNative()
+            cancelPress()
             return false
         }
     }).apply {
@@ -129,12 +131,12 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         chart.filterTouchesWhenObscured = true
         chart.setOnTouchListener { _, event ->
             if (event.actionMasked == MotionEvent.ACTION_CANCEL || event.actionMasked == MotionEvent.ACTION_POINTER_DOWN)
-                cancelNative()
+                cancelPress()
             taps.onTouchEvent(event)
         }
         chart.addOnLayoutChangeListener { _, _, _, _, _, _, _, _, _ ->
             val preference = owner ?: return@addOnLayoutChangeListener
-            preference.presentation?.let { if (!paintNative(it)) showUnavailable(preference, it) }
+            preference.presentation?.let { if (!paintChart(it)) showUnavailable(preference, it) }
         }
         addView(chart, LayoutParams(-1, -2))
     }
@@ -145,29 +147,29 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
     }
 
     override fun onDetachedFromWindow() {
-        cancelNative()
+        cancelPress()
         super.onDetachedFromWindow()
     }
 
     override fun onVisibilityChanged(changedView: View, visibility: Int) {
         super.onVisibilityChanged(changedView, visibility)
-        if (visibility != View.VISIBLE) cancelNative()
+        if (visibility != View.VISIBLE) cancelPress()
     }
 
     override fun onWindowFocusChanged(hasWindowFocus: Boolean) {
         super.onWindowFocusChanged(hasWindowFocus)
-        if (!hasWindowFocus) cancelNative()
+        if (!hasWindowFocus) cancelPress()
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {
-        cancelNative()
+        cancelPress()
         statusMeasure.dispatchConfigurationChanged(newConfig)
         super.onConfigurationChanged(newConfig)
         owner?.refreshPresentation?.invoke()
         owner?.let(::bind)
     }
 
-    private fun paintNative(model: StorageOverviewPresentation): Boolean {
+    private fun paintChart(model: StorageOverviewPresentation): Boolean {
         model.geometry(chart)
         if (!model.sync(context)) return false
         val frame = model.frame ?: return false
@@ -175,29 +177,30 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         return true
     }
 
-    private fun bindNativeSummary(scene: NativeStorageOverview) {
-        val bytes = scene.totals
-        val title = when (scene.summary[0]) {
-            NativeStorageOverview.TITLE_LOADING -> resources.getString(R.string.email_storage_calculating)
-            NativeStorageOverview.TITLE_MEASURED -> resources.getString(R.string.storage_measured_files, context.storageSize(bytes[0]))
-            NativeStorageOverview.TITLE_DATA -> resources.getString(R.string.storage_data_and_cache, context.storageSize(bytes[0]))
-            else -> context.storageSize(null)
+    private fun bindSummary(reading: StorageOverview?) {
+        val title = when {
+            reading == null -> resources.getString(R.string.email_storage_calculating)
+            reading.totalBytes == null -> context.storageSize(null)
+            reading.estimated -> resources.getString(R.string.storage_measured_files, context.storageSize(reading.totalBytes))
+            else -> resources.getString(R.string.storage_data_and_cache, context.storageSize(reading.totalBytes))
         }
         val parts = listOfNotNull(
-            bytes[1].takeIf { it >= 0 }?.let { resources.getString(R.string.storage_android_data_breakdown,
-                context.storageSize(it), context.storageSize(bytes[2])) },
-            bytes[3].takeIf { it >= 0 }?.let { resources.getString(R.string.storage_android_package_total,
-                context.storageSize(it), context.storageSize(bytes[4])) },
-            bytes[5].takeIf { it >= 0 }?.let { resources.getString(R.string.storage_other_volumes_size, context.storageSize(it)) },
+            reading?.nonCacheDataBytes?.let { resources.getString(R.string.storage_android_data_breakdown,
+                context.storageSize(it), context.storageSize(reading.cacheBytes)) },
+            reading?.installVolumeTotalBytes?.let { resources.getString(R.string.storage_android_package_total,
+                context.storageSize(it), context.storageSize(reading.installVolume?.code)) },
+            reading?.otherVolumesBytes?.takeIf { it > 0 }?.let {
+                resources.getString(R.string.storage_other_volumes_size, context.storageSize(it))
+            },
         )
-        val flags = scene.summary[1]
         val partial = resources.getString(R.string.storage_partial_breakdown)
         val note = when {
-            flags and NativeStorageOverview.UNAVAILABLE != 0 -> resources.getString(R.string.storage_android_unavailable)
-            flags and NativeStorageOverview.PARTIAL != 0 -> partial
+            reading == null -> null
+            reading.estimated -> resources.getString(R.string.storage_android_unavailable)
+            !reading.breakdownMatchesTotal -> partial
             else -> null
         }
-        detailWithStatus = if (flags and NativeStorageOverview.RESERVE_PARTIAL != 0)
+        detailWithStatus = if (reading?.estimated == false && parts.isNotEmpty())
             (parts + partial).joinToString("\n") else ""
         total.bind(title, (parts + listOfNotNull(note)).joinToString("\n"), null)
     }
@@ -212,7 +215,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         }
         val failure = FailedScene(preference, model)
         unavailable = failure
-        cancelNative()
+        cancelPress()
         chart.bindFrame(null)
         chart.visibility = View.GONE
         detailWithStatus = ""
@@ -227,7 +230,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
 
     fun bind(preference: StorageUsagePreference) {
         if (owner !== preference) {
-            cancelNative()
+            cancelPress()
             unavailable = null
         }
         owner = preference
@@ -235,7 +238,7 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
         if (model == null) {
             // The Preference holder may bind before the fragment installs its scene.
             unavailable = null
-            cancelNative()
+            cancelPress()
             chart.bindFrame(null)
             chart.visibility = View.INVISIBLE
             detailWithStatus = ""
@@ -243,13 +246,12 @@ private class StorageUsageContent(context: Context) : LinearLayout(context) {
             return
         }
         if (model.sync(context)) {
-            val space = model.scene.spacing
-            setPaddingRelative(space[0], space[1], space[0], space[1])
-            chart.setPadding(0, space[1], 0, space[1])
-            if (paintNative(model)) {
+            setPaddingRelative(model.side, model.gap, model.side, model.gap)
+            chart.setPadding(0, model.gap, 0, model.gap)
+            if (paintChart(model)) {
                 unavailable = null
                 chart.visibility = View.VISIBLE
-                bindNativeSummary(model.scene)
+                bindSummary(model.reading)
                 return
             }
         }

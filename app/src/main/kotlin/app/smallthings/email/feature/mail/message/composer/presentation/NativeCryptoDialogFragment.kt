@@ -4,7 +4,7 @@ import android.app.Dialog
 import android.content.DialogInterface
 import android.os.Bundle
 import app.smallthings.email.android.R
-import app.smallthings.email.backend.ComposerFields
+import androidx.annotation.IdRes
 import app.smallthings.email.legacy.ui.compose.ComposerCryptoSheet
 import app.smallthings.email.legacy.ui.compose.NativeCryptoPrompt
 import app.smallthings.email.legacy.view.HighlightDialogFragment
@@ -22,24 +22,31 @@ abstract class NativeCryptoDialogFragment(private val prompt: NativeCryptoPrompt
         @JvmStatic fun errorArguments(view: Int, gotIt: Boolean) =
             highlightArguments(view).apply { putBoolean(GOT_IT, gotIt) }
 
-        private val labels = intArrayOf(
-            0, R.string.openpgp_enabled_error_disable, R.string.openpgp_enabled_error_back,
-            R.string.openpgp_enabled_error_gotit, R.string.openpgp_sign_only_ok, R.string.openpgp_inline_ok,
-            R.string.openpgp_inline_disable, R.string.openpgp_inline_keep_enabled,
-            R.string.openpgp_sign_only_disable, R.string.openpgp_sign_only_keep_enabled,
-        )
+    }
+
+    private data class Actions(val positive: Int, val negative: Int = 0, val disable: Boolean = false)
+
+    private fun actions(): Actions {
+        val first = requireArguments().getInt(FIRST) != 0
+        return when (prompt) {
+            NativeCryptoPrompt.ENABLED_ERROR -> Actions(
+                R.string.openpgp_enabled_error_disable,
+                if (requireArguments().getBoolean(GOT_IT)) R.string.openpgp_enabled_error_gotit
+                else R.string.openpgp_enabled_error_back,
+                disable = true,
+            )
+            NativeCryptoPrompt.ENCRYPTION_DESCRIPTION -> Actions(R.string.openpgp_sign_only_ok)
+            NativeCryptoPrompt.INLINE -> if (first) Actions(R.string.openpgp_inline_ok)
+                else Actions(R.string.openpgp_inline_disable, R.string.openpgp_inline_keep_enabled, disable = true)
+            NativeCryptoPrompt.SIGN_ONLY -> if (first) Actions(R.string.openpgp_sign_only_ok)
+                else Actions(R.string.openpgp_sign_only_disable, R.string.openpgp_sign_only_keep_enabled, disable = true)
+        }
     }
 
     final override fun onCreateDialog(savedInstanceState: Bundle?): Dialog {
-        val variant = when (prompt) {
-            NativeCryptoPrompt.ENABLED_ERROR -> requireArguments().getBoolean(GOT_IT)
-            NativeCryptoPrompt.ENCRYPTION_DESCRIPTION -> false
-            else -> requireArguments().getInt(FIRST) != 0
-        }
-        val plan = ComposerFields.promptV1(prompt.ordinal, variant)
-        check(plan > 0)
+        val actions = actions()
         val positive = DialogInterface.OnClickListener { dialog, _ ->
-            if (plan and 256 != 0) {
+            if (actions.disable) {
                 val host = activity ?: return@OnClickListener
                 when (prompt) {
                     NativeCryptoPrompt.ENABLED_ERROR -> (host as PgpEnabledErrorDialog.OnOpenPgpDisableListener).onOpenPgpClickDisable()
@@ -51,8 +58,8 @@ abstract class NativeCryptoDialogFragment(private val prompt: NativeCryptoPrompt
             dialog.dismiss()
         }
         val owner = ComposerCryptoSheet.crypto(
-            requireActivity().window.decorView, prompt, labels[plan and 15], positive,
-            labels[(plan ushr 4) and 15], DialogInterface.OnClickListener { dialog, _ -> dialog.dismiss() },
+            requireActivity().window.decorView, prompt, actions.positive, positive,
+            actions.negative, DialogInterface.OnClickListener { dialog, _ -> dialog.dismiss() },
             canCancel = { isCancelable },
             onCancel = { dialog ->
                 onCancel(dialog)
@@ -87,5 +94,47 @@ abstract class NativeCryptoDialogFragment(private val prompt: NativeCryptoPrompt
         nativePrompt?.close()
         nativePrompt = null
         super.onDestroyView()
+    }
+}
+
+class PgpEnabledErrorDialog : NativeCryptoDialogFragment(NativeCryptoPrompt.ENABLED_ERROR) {
+    fun interface OnOpenPgpDisableListener {
+        fun onOpenPgpClickDisable()
+    }
+
+    companion object {
+        @JvmStatic fun newInstance(isGotItDialog: Boolean, @IdRes showcaseView: Int) =
+            PgpEnabledErrorDialog().apply { arguments = NativeCryptoDialogFragment.errorArguments(showcaseView, isGotItDialog) }
+    }
+}
+
+class PgpEncryptDescriptionDialog : NativeCryptoDialogFragment(NativeCryptoPrompt.ENCRYPTION_DESCRIPTION) {
+    companion object {
+        @JvmStatic fun newInstance(@IdRes showcaseView: Int) =
+            PgpEncryptDescriptionDialog().apply { arguments = NativeCryptoDialogFragment.highlightArguments(showcaseView) }
+    }
+}
+
+class PgpInlineDialog : NativeCryptoDialogFragment(NativeCryptoPrompt.INLINE) {
+    fun interface OnOpenPgpInlineChangeListener {
+        fun onOpenPgpInlineChange(enabled: Boolean)
+    }
+
+    companion object {
+        const val ARG_FIRST_TIME = "first_time"
+        @JvmStatic fun newInstance(firstTime: Boolean, @IdRes showcaseView: Int) =
+            PgpInlineDialog().apply { arguments = NativeCryptoDialogFragment.specialArguments(showcaseView, firstTime) }
+    }
+}
+
+class PgpSignOnlyDialog : NativeCryptoDialogFragment(NativeCryptoPrompt.SIGN_ONLY) {
+    fun interface OnOpenPgpSignOnlyChangeListener {
+        fun onOpenPgpSignOnlyChange(enabled: Boolean)
+    }
+
+    companion object {
+        const val ARG_FIRST_TIME = "first_time"
+        @JvmStatic fun newInstance(firstTime: Boolean, @IdRes showcaseView: Int) =
+            PgpSignOnlyDialog().apply { arguments = NativeCryptoDialogFragment.specialArguments(showcaseView, firstTime) }
     }
 }

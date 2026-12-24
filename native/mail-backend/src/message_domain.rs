@@ -116,10 +116,7 @@ pub enum IncomingHeader<'a, T> {
 impl Headers {
     /// Incoming message semantics, distinct from strict compose admission.
     pub fn incoming_addresses(&self, name: &str) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
-        #[cfg(feature = "charset")]
-        { self.incoming_addresses_with(name, |value| header_words::decode_for_message(value, self)) }
-        #[cfg(not(feature = "charset"))]
-        { self.incoming_addresses_with(name, header_words::decode) }
+        self.incoming_addresses_with(name, header_words::decode)
     }
 
     pub fn incoming_addresses_with(
@@ -138,10 +135,7 @@ impl Headers {
     /// Only a missing/empty From permits Sender fallback. Invalid From never
     /// promotes another mailbox to author. Repeated headers use the first field.
     pub fn incoming_from(&self) -> IncomingHeader<'_, alloc::vec::Vec<address::HeaderMailbox>> {
-        #[cfg(feature = "charset")]
-        { self.incoming_from_with(|value| header_words::decode_for_message(value, self)) }
-        #[cfg(not(feature = "charset"))]
-        { self.incoming_from_with(header_words::decode) }
+        self.incoming_from_with(header_words::decode)
     }
 
     pub fn incoming_from_with(
@@ -154,12 +148,9 @@ impl Headers {
         self.incoming_addresses_with(name, decode_phrase)
     }
 
-    /// Conservative portable decoding; malformed words retain their raw spelling.
+    /// Use the shared display decoder after locating the first subject field.
     pub fn incoming_subject(&self) -> IncomingHeader<'_, String> {
-        #[cfg(feature = "charset")]
-        { self.incoming_subject_with(|value| header_words::decode_for_message(value, self)) }
-        #[cfg(not(feature = "charset"))]
-        { self.incoming_subject_with(header_words::decode) }
+        self.incoming_subject_with(header_words::decode)
     }
 
     pub fn incoming_subject_with(&self, decode: impl FnOnce(&str) -> String) -> IncomingHeader<'_, String> {

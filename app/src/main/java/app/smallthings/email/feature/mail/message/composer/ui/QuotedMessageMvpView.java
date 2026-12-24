@@ -2,7 +2,7 @@ package app.smallthings.email.legacy.ui.compose;
 
 
 import android.text.TextWatcher;
-import org.smallthingz.ui.MailComposerForm;
+import app.smallthings.email.legacy.ui.compose.MailComposerForm;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.EditText;
@@ -13,7 +13,7 @@ import app.smallthings.email.legacy.FontSizes;
 import app.smallthings.email.legacy.activity.MessageCompose;
 import app.smallthings.email.legacy.helper.CrLfConverter;
 import app.smallthings.email.legacy.mailstore.AttachmentResolver;
-import org.smallthingz.ui.MailComposerForm.QuoteMode;
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.core.android.webkit.WebViewConfig;
 import app.smallthings.email.core.common.mail.html.HtmlSettings;

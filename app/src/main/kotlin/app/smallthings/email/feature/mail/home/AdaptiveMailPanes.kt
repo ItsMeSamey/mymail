@@ -20,7 +20,6 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import kotlin.math.abs
 import kotlin.math.roundToInt
-import org.smallthingz.ui.MailAdaptivePanes
 
 internal class AdaptiveMailPanes @JvmOverloads constructor(context: Context, attrs: AttributeSet? = null) :
     ViewGroup(context, attrs) {
@@ -282,7 +281,6 @@ internal class AdaptiveMailPanes @JvmOverloads constructor(context: Context, att
         finishDrag()
         removeCallbacks(reportMode)
         released = true
-        panes.close()
     }
 
     companion object {

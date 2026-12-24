@@ -31,7 +31,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.android.controller.ActivityController
 import org.robolectric.annotation.Config
 import org.robolectric.annotation.LooperMode
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28], application = Application::class, qualifiers = "w360dp-h640dp")
@@ -41,7 +41,7 @@ class PortableChoicePreferenceTest {
     private lateinit var controller: ActivityController<AppCompatActivity>
     private val page = Page()
     private val preference get() = page.choice
-    private val field get() = page.listView.descendants.filterIsInstance<NativeChoiceField>().single()
+    private val field get() = page.listView.descendants.filterIsInstance<NativeDropdown<*>>().single()
 
     class Page : PreferenceFragmentCompat() {
         lateinit var choice: PortableChoicePreference
@@ -87,7 +87,7 @@ class PortableChoicePreferenceTest {
         await { controller.get().window.decorView.isAttachedToWindow }
         controller.windowFocusChanged(true)
         controller.get().supportFragmentManager.beginTransaction().replace(android.R.id.content, page).commitNow()
-        await { page.listView.descendants.filterIsInstance<NativeChoiceField>().any { it.isShown && it.width > 0 } }
+        await { page.listView.descendants.filterIsInstance<NativeDropdown<*>>().any { it.isShown && it.width > 0 } }
         assertThat(preference.value).isEqualTo("keep")
         page.writes.clear()
     }
@@ -104,7 +104,7 @@ class PortableChoicePreferenceTest {
 
     private fun openPicker(): ViewGroup {
         await {
-            val anchor = page.listView.descendants.filterIsInstance<NativeChoiceField>().singleOrNull()?.getChildAt(0)
+            val anchor = page.listView.descendants.filterIsInstance<NativeDropdown<*>>().singleOrNull()
             if (!preference.isExpanded && anchor?.isShown == true && anchor.width > 0) anchor.performClick()
             preference.isExpanded
         }

@@ -6,7 +6,7 @@ import android.text.TextUtils
 import android.util.TypedValue
 import app.smallthings.email.legacy.ui.base.toolbar.MailToolbarBackdrop
 import org.smallthingz.ui.NativeRichTextView
-import org.smallthingz.ui.NativeSurfaceMaterial
+import app.smallthings.email.core.ui.nativeui.mailTextMetrics
 import org.smallthingz.ui.ToolbarIconAction
 import android.content.Context
 import android.content.res.Configuration
@@ -115,9 +115,9 @@ class NativeComposerToolbar @JvmOverloads constructor(
         try {
             val size = TypedValue.complexToFloat(requireNotNull(values.peekValue(0)).data)
             val height = TypedValue.complexToFloat(requireNotNull(values.peekValue(1)).data)
-            val metrics = NativeSurfaceMaterial.textMetrics(context, size, height)
-            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
-            label.setLineHeight(metrics.lineHeightPx)
+            val metrics = mailTextMetrics(context, size, height)
+            label.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
+            label.setLineHeight(metrics.lineHeightPx.roundToInt())
         } finally {
             values.recycle()
         }

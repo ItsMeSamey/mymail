@@ -2,12 +2,10 @@ package app.smallthings.email.legacy.notification
 
 import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
-import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.preference.NotificationQuickDelete
 import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
 import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.feature.account.AccountId
-import org.smallthingz.ui.NativeMailNotification
 
 internal class SingleMessageNotificationDataCreator(
     private val interactionPreferences: InteractionSettingsPreferenceManager,
@@ -29,7 +27,7 @@ internal class SingleMessageNotificationDataCreator(
         val account = accountManager.findById(accountId)
             ?: throw IllegalArgumentException("Account not found")
 
-        val plan = nativePlan(account)
+        val plan = actionPlan(account)
         return SingleNotificationData(
             notificationId = notificationId,
             isSilent = true,
@@ -45,7 +43,7 @@ internal class SingleMessageNotificationDataCreator(
         timestamp: Long,
         silent: Boolean,
     ): SummarySingleNotificationData {
-        val plan = nativePlan(data.account)
+        val plan = actionPlan(data.account)
         return SummarySingleNotificationData(
             SingleNotificationData(
                 notificationId = getNotificationId(data.account.id),
@@ -58,19 +56,18 @@ internal class SingleMessageNotificationDataCreator(
         )
     }
 
-    private fun nativePlan(account: LegacyAccount): Long {
-        MailNativeLibrary.load()
+    private fun actionPlan(account: LegacyAccount): NotificationActionPlan {
         val notification = notificationSettings
         val interaction = interactionSettings
-        return NativeMailNotification.single(
-            PortableNotificationPresentation.preferenceOrder(notification.messageActionsOrder),
-            notification.messageActionsCutoff,
-            account.hasArchiveFolder(),
-            account.hasSpamFolder(),
-            notification.notificationQuickDeleteBehaviour != NotificationQuickDelete.NEVER,
-            interaction.isConfirmDeleteFromNotification,
-            interaction.isConfirmSpam,
-        ).toLong()
+        return NotificationActionPlan.single(
+            order = notification.messageActionsOrder,
+            cutoff = notification.messageActionsCutoff,
+            hasArchive = account.hasArchiveFolder(),
+            hasSpam = account.hasSpamFolder(),
+            phoneDelete = notification.notificationQuickDeleteBehaviour != NotificationQuickDelete.NEVER,
+            confirmDelete = interaction.isConfirmDeleteFromNotification,
+            confirmSpam = interaction.isConfirmSpam,
+        )
     }
 
     private fun getNotificationId(accountId: AccountId) = notificationIdRegistry

@@ -52,6 +52,15 @@ internal object ImapFetchExchange {
 }
 
 internal object MailBackend {
+    private external fun discoverImapV1(
+        input: java.io.InputStream, output: java.io.OutputStream, detailed: Boolean,
+    ): Array<String>?
+
+    fun discoverImap(input: java.io.InputStream, output: java.io.OutputStream, detailed: Boolean): Array<String> {
+        MailNativeLibrary.load()
+        return discoverImapV1(input, output, detailed) ?: throw java.io.IOException("IMAP mailbox discovery failed")
+    }
+
     private external fun imapPlanV1(ids: LongArray, tokenByteBudget: Long): String?
 
     private external fun imapSearchV1(query: String?, mode: Int, required: Int, forbidden: Int): String?

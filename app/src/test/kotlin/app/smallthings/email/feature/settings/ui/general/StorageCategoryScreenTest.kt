@@ -58,7 +58,7 @@ import org.robolectric.shadows.ShadowDialog
 import org.robolectric.shadows.ShadowViewRootImpl
 import org.robolectric.util.ReflectionHelpers
 import android.app.Dialog
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 import android.widget.Button
 import org.smallthingz.ui.SettingsActionRow
 import org.smallthingz.ui.SettingsToggleRow
@@ -709,12 +709,12 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             val colors = activity.nativeSemanticPalette()
             val palette = StorageOverviewPresentation().use { model ->
                 check(model.sync(activity))
-                check(model.scene.summary[0] == org.smallthingz.ui.NativeStorageOverview.TITLE_LOADING)
-                check(model.scene.summary[1] and org.smallthingz.ui.NativeStorageOverview.REFRESH_CALCULATING != 0)
+                check(model.reading == null)
+                check(model.calculating)
                 model.update(settingsStorageOverview(platform, visibleStorageCategories.associateWith { mb }),
                     calculating = false, refreshFailed = false) { null }
                 check(model.sync(activity))
-                List(8) { slot -> model.scene.rows[slot * 2 + 1] }
+                requireNotNull(model.frame).colors
             }
             val backdrops = listOf(colors.background, colors.surfaceContainerHigh).map { ColorUtils.setAlphaComponent(it, 255) }
             assertThat(palette.distinct().size).isEqualTo(8)
@@ -739,10 +739,10 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
 
             await { overview.usage == first }
             val model = requireNotNull(overview.presentation)
-            await { model.frame != null && model.scene.totals[0] == 800 * mb }
-            check(model.scene.summary[0] == org.smallthingz.ui.NativeStorageOverview.TITLE_DATA)
-            check(model.scene.rows[14] == 0)
-            check(model.scene.totals[1] == 650 * mb && model.scene.totals[3] == 820 * mb)
+            await { model.frame != null && model.reading?.totalBytes == 800 * mb }
+            check(model.reading?.estimated == false)
+            check(model.frame?.slices?.isEmpty() == true)
+            check(model.reading?.nonCacheDataBytes == 650 * mb && model.reading?.installVolumeTotalBytes == 820 * mb)
             verifyHeadline()
             val firstChart = chart()
             assertThat(firstChart.visibility).isEqualTo(View.VISIBLE)
@@ -785,7 +785,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
             assertThat(home.pref("storage_unassigned").isSelectable).isFalse()
             capture("800-mib-classified-overview$suffix", activity.window.decorView)
 
-            check(model.scene.rows[15] == palette[7] && model.scene.rows[5] == 0)
+            check(model.frame?.marker(7) == palette[7] && model.frame?.marker(2) == 0)
             check(model.select(2) == StorageCategory.OFFLINE_MESSAGES && model.select(7) == null)
             check(model.frame != null)
             val renderedChart = chart()
@@ -896,7 +896,7 @@ class StorageCategoryScreenTest : LegacyUiRobolectricTest() {
         val position = (list.adapter as PreferencePositionCallback).getPreferenceAdapterPosition(policy.key)
         (list.layoutManager as LinearLayoutManager).scrollToPositionWithOffset(position, list.height / 4)
         fun field() = (list.findViewHolderForAdapterPosition(position)?.itemView as? ViewGroup)?.descendants
-            ?.filterIsInstance<NativeChoiceField>()?.singleOrNull { it.isShown }?.getChildAt(0)
+            ?.filterIsInstance<NativeDropdown<*>>()?.singleOrNull { it.isShown }
         await {
             val anchor = field()
             val visible = Rect()

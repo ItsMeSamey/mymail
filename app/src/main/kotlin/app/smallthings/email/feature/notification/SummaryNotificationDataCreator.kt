@@ -1,8 +1,6 @@
 package app.smallthings.email.legacy.notification
 
-import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.preference.GeneralSettingsManager
-import org.smallthingz.ui.NativeMailNotification
 
 internal class SummaryNotificationDataCreator(
     private val singleMessageNotificationDataCreator: SingleMessageNotificationDataCreator,
@@ -24,10 +22,7 @@ internal class SummaryNotificationDataCreator(
         timestamp: Long,
         silent: Boolean,
     ): SummaryNotificationData {
-        MailNativeLibrary.load()
-        val plan = NativeMailNotification.summary(
-            data.activeNotifications.size,
-            data.newMessagesCount,
+        val plan = NotificationActionPlan.summary(
             data.account.hasArchiveFolder(),
             interactionSettings.isConfirmDeleteFromNotification,
         )
@@ -35,10 +30,12 @@ internal class SummaryNotificationDataCreator(
             notificationId = NotificationIds.getNewMailSummaryNotificationId(data.account.accountNumber),
             isSilent = silent,
             timestamp = timestamp,
-            content = List(NativeMailNotification.lineCount(plan)) { index -> data.activeNotifications[index].content.summary },
-            additionalMessagesCount = NativeMailNotification.additionalCount(plan),
+            content = data.activeNotifications.take(MAX_LINES).map { it.content.summary },
+            additionalMessagesCount = (data.newMessagesCount - MAX_LINES).coerceAtLeast(0),
             messageReferences = data.activeMessageReferences,
             actionPlan = plan,
         )
     }
 }
+
+private const val MAX_LINES = 5

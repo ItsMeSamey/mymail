@@ -19,9 +19,8 @@ import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.legacy.ui.settings.general.ApplicationThemeView
 import app.smallthings.email.legacy.ui.settings.general.ReverbSectionTitle
 import app.smallthings.email.legacy.view.DraggableFrameLayout
-import org.smallthingz.ui.SettingsHome
-import org.smallthingz.ui.SettingsHome.Action
-import org.smallthingz.ui.SettingsHome.Row
+import app.smallthings.email.legacy.ui.settings.SettingsHome.Action
+import app.smallthings.email.legacy.ui.settings.SettingsHome.Row
 
 internal class SettingsHomeAdapter(
     private val list: RecyclerView,
@@ -42,16 +41,8 @@ internal class SettingsHomeAdapter(
 
     init { setHasStableIds(true) }
 
-    private fun project(accounts: List<SettingsAccount>, previous: SettingsHome? = null): SettingsHome {
-        val pairs = LongArray(accounts.size * 2)
-        accounts.forEachIndexed { i, account ->
-            account.id.value.toLongs { hi, lo ->
-                pairs[2 * i] = hi
-                pairs[2 * i + 1] = lo
-            }
-        }
-        return SettingsHome(BuildConfig.FEATURE_DEBUG, pairs, previous)
-    }
+    private fun project(accounts: List<SettingsAccount>, previous: SettingsHome? = null) =
+        SettingsHome(BuildConfig.FEATURE_DEBUG, accounts.map { it.id }, previous)
 
     fun publish(next: List<SettingsAccount>) {
         val snapshot = next.toList()
@@ -62,13 +53,13 @@ internal class SettingsHomeAdapter(
         notifyDataSetChanged()
     }
 
-    val toolbarAction: Action get() = model.toolbarAction()
-    override fun getItemCount() = model.size()
-    override fun getItemId(position: Int) = model.id(position)
+    val toolbarAction: Action get() = model.toolbarAction
+    override fun getItemCount() = model.size
+    override fun getItemId(position: Int) = row(position).id
     fun row(position: Int): Row = model.row(position)
     private fun current(row: Row, at: Int) = list.adapter === this && model.current(row, at)
 
-    override fun getItemViewType(position: Int): Int = when (model.action(position)) {
+    override fun getItemViewType(position: Int): Int = when (row(position).action) {
         Action.Account -> R.layout.account_list_item
         Action.Accounts, Action.Backup -> R.layout.text_divider_list_item
         Action.Theme -> R.layout.preference_application_theme

@@ -172,6 +172,22 @@ pub unsafe extern "system" fn Java_app_smallthings_email_legacy_mail_internet_De
         if chars.is_null() {
             return null_mut();
         }
+        // Preserve platform-specific Japanese carrier mappings and unmatched JVM
+        // surrogates. Standard RFC 2047 display text uses the same codec as Qt.
+        let raw = core::slice::from_raw_parts(chars, length as usize);
+        if let Ok(header) = String::from_utf16(raw) {
+            let carrier = header.split("=?").skip(1).any(|word| {
+                let label = word.split('?').next().unwrap_or_default().to_ascii_lowercase();
+                label.contains("jis") || label.contains("2022-jp") || label.starts_with("x-")
+            });
+            if !carrier {
+                (jni.ReleaseStringChars.unwrap())(env, body, chars);
+                let decoded = mail_backend::message_domain::header_words::decode(&header);
+                let units: Vec<u16> = decoded.encode_utf16().collect();
+                if !fits(env, units.len()) { return null_mut(); }
+                return (jni.NewString.unwrap())(env, units.as_ptr(), units.len() as jsize);
+            }
+        }
         let mut decoder = Decoder {
             env,
             owner,

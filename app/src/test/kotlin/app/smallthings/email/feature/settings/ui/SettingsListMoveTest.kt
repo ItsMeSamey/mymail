@@ -5,7 +5,7 @@ import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
 import app.smallthings.email.feature.account.AccountIdFactory
 import org.mockito.kotlin.mock
-import org.smallthingz.ui.SettingsHome.Action
+import app.smallthings.email.legacy.ui.settings.SettingsHome.Action
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test

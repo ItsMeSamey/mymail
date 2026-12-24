@@ -1,4 +1,4 @@
-# Agent guide for Email
+# Agent guide for MyMail
 
 This repository is a complete Android mail-client fork in active migration.
 User instructions take precedence over inherited upstream conventions.
@@ -7,28 +7,24 @@ Carry forward the open requests, superseded instructions and evidence boundaries
 
 ## Active source migration phase
 
-Port all application and UI implementation to Rust; retain required declarative
-assets, configuration, licenses and documentation. Do not delete functioning
-features merely to remove a language. The current human instruction defers all
-builds, tests and runtime verification until the non-Rust implementation cutover
-is complete. Source review is permitted. Afterwards, qualify platform behavior
-and interaction/visual parity before performance work. Partial ports and source
-publication do not establish completion or release readiness.
+Keep shared mail logic in Rust. Prefer Pimalaya for protocol and mailbox operations and the pinned MailCraft crates for MIME. Replace superseded engine code as consumers move. Android presentation belongs in Kotlin Views
+using SmallThingz/kotlin-ui and existing controls. Follow MyVow for Android and
+Qt 6 Widgets with C++ for desktop. Replace superseded UI implementations as
+their behavior moves. Preserve current accessibility, interaction and layout fixes.
+Prefer maintained libraries. Target a compressed Android APK under 10 MB if
+possible, with about 25 MB acceptable. Preserve the existing OAuth client IDs.
+The current human instruction defers builds, tests and runtime verification
+until the implementation cutover is complete. Source review is permitted.
 
 ## Product and architecture
 
-- Temporary product name: Email. Application ID: `app.smallthings.email`.
+- Product name is MyMail. Application ID: `app.smallthings.email`.
 - Pin every app variant to visible version `0.1.0` and internal version code `4`.
   Change neither without explicit user instruction. Do not add automatic bumps,
   branch/date/CI version overrides, or beta/daily/debug version-name suffixes.
 - The app module is `app`; the coordinated namespace rename is applied.
-- The latest architecture request covers all UI and non-UI logic in portable
-  native code, with thin OS adapters. It supersedes the earlier Kotlin-only
-  destination. Build new UI from `SmallThingz/native-ui` and
-  `SmallThingz/native-ui-components`. Keep `SmallThingz/kotlin-ui` out of the app dependency
-  graph. Use historical snapshots for migration comparisons and leave that
-  repository untouched. Verify behavior, accessibility,
-  visual parity and measured performance before switching a route. Keep Compose out.
+- Keep Compose out. Pin Kotlin UI as a source dependency. Preserve unrelated
+  shared library consumers and leave the upstream checkout untouched.
 - Preserve the mail engine, offline data, account settings, backup and compatible
   import/export. Keep authentication, synchronization and message rendering functional.
 - Modernize and reskin the UI using Reverb guidance and the native SmallThingz
@@ -37,22 +33,19 @@ publication do not establish completion or release readiness.
   preserve familiar navigation, accessibility and working mail flows.
 - Keep product copy short. Do not add explanation banners, affiliation claims or
   promotional disclaimers.
-- Apply the shared SmallThingz native theme to every app-owned screen, dialog,
+- Apply the shared SmallThingz theme to every app-owned screen, dialog,
   popup, sheet, picker, confirmation, error and loading state. Audit every call
   site and theme its complete content: padding, typography, surfaces, state
   colors, actions and scrolling. Record Android- and provider-owned surfaces
   separately in the verification ledger.
-- Use the library's retained Email dropdown for single-value choices. Open it
+- Use the Kotlin library's Email dropdown for single-value choices. Open it
   directly from its field instead of wrapping a dropdown in a dialog. Browsing
   stages the choice. Commit it through the existing owner on activation or a
   completed outside-tap/Back dismissal, matching Reverb; Escape and lifecycle
   retirement discard it. Rebind authoritative state after committing. Keep editors, multi-choice
   drafts, confirmations and progress in their appropriate sheets.
-- Put reusable presentation in the private SmallThingz native-ui-components
-  library, with Common primitives and separate Mail and Reverb sections.
-  The existing `smallthingz.ui.email` implementation is the Mail reference.
-  Email owns content, stable identities, validation, persistence and account/message
-  operations. Use shared components for their paint, layout and motion.
+- Reuse Kotlin UI primitives and Mail-specific components. MyMail owns content,
+  stable identities, validation, persistence and account/message operations.
 - Main settings expose former General submenus directly. Backup, import/export
   and account-specific settings remain. Get Help, Support and About are absent.
 - Do not add telemetry, analytics, donation prompts or upstream promotional links.
@@ -118,7 +111,7 @@ publication do not establish completion or release readiness.
 - Never log credentials, tokens, email content or personally identifying data.
 - Keep upstream issue snapshots, reference APK evidence and council review source
   records accurate. Do not rewrite their historical identities to describe the fork.
-- Keep Mail in the single `:app` Gradle project. Use its existing packages to separate engine, storage and presentation responsibilities.
+- Keep MyMail application code in `:app` with `:kotlin-ui` as a library. Use its existing packages to separate engine, storage and presentation responsibilities.
 
 ## Working on the shared checkout
 

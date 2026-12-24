@@ -169,7 +169,7 @@ fn decode_bytes<const STRICT: bool>(label: &[u16], bytes: &[u8], out: &mut Vec<u
 }
 
 pub(crate) fn decode_header_value(value: &str) -> Option<String> {
-    header_words::<false>(value)
+    Some(mail_backend::message_domain::header_words::decode(value))
 }
 
 /// The import path has already validated the encoded words' transfer syntax.

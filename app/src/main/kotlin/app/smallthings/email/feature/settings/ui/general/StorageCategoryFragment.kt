@@ -34,7 +34,6 @@ import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import org.koin.android.ext.android.inject
-import org.smallthingz.ui.NativeStorageCategory
 
 class StorageCategoryFragment : PreferenceFragmentCompat() {
     private val manager: LocalStorageManager by inject()
@@ -165,10 +164,10 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         status = screen.row("storage_detail_status", "")
         paging = screen.row("storage_detail_page", getString(R.string.storage_more)) {
             when (listRows(model.state.value).page) {
-                NativeStorageCategory.Page.More, NativeStorageCategory.Page.RetryMore ->
+                StorageDetailRows.Page.More, StorageDetailRows.Page.RetryMore ->
                     model.readPage(manager, category, more = true, groupId = groupId)
-                NativeStorageCategory.Page.RetryFirst -> model.readPage(manager, category, more = false, groupId = groupId)
-                NativeStorageCategory.Page.Hidden -> Unit
+                StorageDetailRows.Page.RetryFirst -> model.readPage(manager, category, more = false, groupId = groupId)
+                StorageDetailRows.Page.Hidden -> Unit
             }
         }
         itemRows.clear()
@@ -250,15 +249,15 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         val bytes = if (group) state.group?.bytes else state.usage?.categories?.get(category)
         val eligible = state.usage?.eligibleBytes?.get(category)
         val raw = if (group) null else settings.getString(category.policyKey, null)
-        val frame = NativeStorageCategory.usage(
+        val frame = StorageDetailRows.usage(
             group = group, hasReading = state.usage != null || state.group != null, measuring = state.measuring,
             failed = state.usageFailed, bytes = bytes, hasEligible = eligible != null, warning = category.warningOnly,
             target = category.targetsCopies, limitMiB = raw?.toIntOrNull(),
         )
         val used = when (frame.size) {
-            NativeStorageCategory.Size.Calculating -> getString(R.string.email_storage_calculating)
-            NativeStorageCategory.Size.Unknown -> getString(R.string.email_storage_unavailable)
-            NativeStorageCategory.Size.Known -> requireContext().storageSize(bytes)
+            StorageDetailRows.Size.Calculating -> getString(R.string.email_storage_calculating)
+            StorageDetailRows.Size.Unknown -> getString(R.string.email_storage_unavailable)
+            StorageDetailRows.Size.Known -> requireContext().storageSize(bytes)
         }
         usage.summary = listOfNotNull(
             used,
@@ -278,7 +277,7 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         policyNote.isVisible = policyNote.title != null
     }
 
-    private fun listRows(state: StorageCategoryState) = NativeStorageCategory.rows(
+    private fun listRows(state: StorageCategoryState) = StorageDetailRows.rows(
         group = groupId != null, warning = category.warningOnly, hasItems = state.items.isNotEmpty(),
         hasRemovable = state.items.any { it.removable }, selecting = state.selecting,
         hasSelection = state.selected.isNotEmpty(), removing = state.removing, loading = state.loading,
@@ -378,18 +377,18 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
         lastSelection = state.selected
         lastRemoving = state.removing
         val info = when (rows.status) {
-            NativeStorageCategory.Status.Listed -> null
-            NativeStorageCategory.Status.Removing -> R.string.storage_removing
-            NativeStorageCategory.Status.Loading -> R.string.email_storage_calculating
-            NativeStorageCategory.Status.Failed -> R.string.storage_list_error
-            NativeStorageCategory.Status.Aggregate -> R.string.storage_aggregate_only
-            NativeStorageCategory.Status.Empty -> R.string.storage_empty
+            StorageDetailRows.Status.Listed -> null
+            StorageDetailRows.Status.Removing -> R.string.storage_removing
+            StorageDetailRows.Status.Loading -> R.string.email_storage_calculating
+            StorageDetailRows.Status.Failed -> R.string.storage_list_error
+            StorageDetailRows.Status.Aggregate -> R.string.storage_aggregate_only
+            StorageDetailRows.Status.Empty -> R.string.storage_empty
         }
         status.isVisible = info != null
         if (info != null) status.title = getString(info)
-        paging.isVisible = rows.page != NativeStorageCategory.Page.Hidden
+        paging.isVisible = rows.page != StorageDetailRows.Page.Hidden
         paging.title = getString(when (rows.page) {
-            NativeStorageCategory.Page.RetryFirst, NativeStorageCategory.Page.RetryMore -> R.string.storage_retry
+            StorageDetailRows.Page.RetryFirst, StorageDetailRows.Page.RetryMore -> R.string.storage_retry
             else -> R.string.storage_more
         })
         state.result?.takeIf { it !== lastRemoval }?.let { result ->
@@ -401,17 +400,17 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
     }
 
     private fun itemAction(item: StorageItem, selecting: Boolean, removing: Boolean) =
-        NativeStorageCategory.item(groupId != null, selecting, removing, item.removable, item.browsable)
+        StorageDetailRows.item(groupId != null, selecting, removing, item.removable, item.browsable)
 
-    private fun activate(id: String, offered: NativeStorageCategory.Item) {
+    private fun activate(id: String, offered: StorageDetailRows.Item) {
         val state = model.state.value
         val item = state.items.firstOrNull { it.id == id } ?: return
         if (itemAction(item, state.selecting, state.removing) != offered) return
         when (offered) {
-            NativeStorageCategory.Item.Disabled -> Unit
-            NativeStorageCategory.Item.Inspect -> inspect(item)
-            NativeStorageCategory.Item.Browse -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, item)
-            NativeStorageCategory.Item.Select -> model.select(item.id)
+            StorageDetailRows.Item.Disabled -> Unit
+            StorageDetailRows.Item.Inspect -> inspect(item)
+            StorageDetailRows.Item.Browse -> (activity as? GeneralSettingsActivity)?.openStorageCategory(category, item)
+            StorageDetailRows.Item.Select -> model.select(item.id)
         }
     }
 
@@ -480,15 +479,15 @@ class StorageCategoryFragment : PreferenceFragmentCompat() {
 }
 
 /** The RecyclerView creates only the visible native action/checkbox controls. */
-private class StorageItemPreference(context: Context, val activated: (String, NativeStorageCategory.Item) -> Unit) :
+private class StorageItemPreference(context: Context, val activated: (String, StorageDetailRows.Item) -> Unit) :
     CheckBoxPreference(context) {
     private var item: StorageItem? = null
-    private var action = NativeStorageCategory.Item.Disabled
+    private var action = StorageDetailRows.Item.Disabled
     init {
         layoutResource = R.layout.preference_reverb
         isPersistent = false
     }
-    fun bindItem(value: StorageItem, position: Int, mode: NativeStorageCategory.Item) {
+    fun bindItem(value: StorageItem, position: Int, mode: StorageDetailRows.Item) {
         order = position
         if (item == value && action == mode) return
         action = mode
@@ -496,8 +495,8 @@ private class StorageItemPreference(context: Context, val activated: (String, Na
         title = value.label
         summary = listOfNotNull(context.storageSize(value.bytes), value.detail,
             context.getString(when {
-                mode == NativeStorageCategory.Item.Browse && (value.removable || value.id == ProtectedStorageFiles.CACHE) -> R.string.storage_cache_group_browse
-                mode == NativeStorageCategory.Item.Browse -> R.string.storage_group_browse
+                mode == StorageDetailRows.Item.Browse && (value.removable || value.id == ProtectedStorageFiles.CACHE) -> R.string.storage_cache_group_browse
+                mode == StorageDetailRows.Item.Browse -> R.string.storage_group_browse
                 value.removable -> R.string.storage_item_removable
                 else -> R.string.storage_item_protected
             })).joinToString(" · ")
@@ -506,6 +505,6 @@ private class StorageItemPreference(context: Context, val activated: (String, Na
     override fun onClick() { item?.let { activated(it.id, action) } }
     override fun onBindViewHolder(holder: PreferenceViewHolder) {
         super.onBindViewHolder(holder)
-        bindNative(holder, this, forceAction = action != NativeStorageCategory.Item.Select)
+        bindNative(holder, this, forceAction = action != StorageDetailRows.Item.Select)
     }
 }

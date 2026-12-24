@@ -19,7 +19,7 @@ import app.smallthings.email.feature.mail.message.list.ui.state.MessageItemUi
 import app.smallthings.email.feature.mail.message.list.ui.component.organism.NativeMessageItemView
 import org.junit.Test
 import org.junit.runner.RunWith
-import org.smallthingz.ui.NativeInboxRow
+import app.smallthings.email.legacy.ui.messagelist.item.InboxRow
 import kotlin.math.roundToInt
 
 @RunWith(AndroidJUnit4::class)
@@ -51,7 +51,7 @@ class NarrowMessageRowLayoutTest {
                 val projection = inboxRowProjection()
                 fun plan(options: MessageListPreferences): Long {
                     val flags = options.inboxRowFlags(false, message.subject, message.excerpt) or
-                        NativeInboxRow.ATTACHMENTS or NativeInboxRow.STARRED or NativeInboxRow.SELECTED
+                        InboxRow.ATTACHMENTS or InboxRow.STARRED or InboxRow.SELECTED
                     return projection.project(flags, message.threadCount, options.excerptLines)
                 }
                 val row = NativeMessageItemView(

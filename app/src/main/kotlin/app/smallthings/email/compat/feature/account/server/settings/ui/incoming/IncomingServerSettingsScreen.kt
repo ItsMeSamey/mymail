@@ -18,7 +18,7 @@ import app.smallthings.email.compat.feature.account.server.settings.ui.incoming.
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import org.smallthingz.ui.MailServerFormPresentation
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerFormLayout
 
 fun IncomingServerSettingsScreen(
     context: Context,
@@ -75,7 +75,7 @@ fun IncomingServerSettingsScreen(
         launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.state.collect { state -> form.bind {
                 form.showLoadState(state.loadState) { viewModel.event(Event.RetryLoadAccountState) }
-                val rows = MailServerFormPresentation.incoming(
+                val rows = ServerFormLayout.incoming(
                     connection = bindConnection != null,
                     creating = viewModel.mode == InteractionMode.Create,
                     imap = state.protocolType == IncomingProtocolType.IMAP,
@@ -113,7 +113,7 @@ fun IncomingServerSettingsScreen(
 private fun NativeServerForm.connectionFields(
     context: Context,
     viewModel: IncomingServerSettingsContract.ViewModel,
-): (IncomingServerSettingsContract.State, MailServerFormPresentation.Rows) -> Unit {
+): (IncomingServerSettingsContract.State, ServerFormLayout.Rows) -> Unit {
     val resources = context.resources
     val protocol = selector(R.string.account_server_settings_protocol_type_label,
         { IncomingProtocolType.all() }, { it.toString() }, { viewModel.state.value.protocolType }, { viewModel.event(Event.ProtocolTypeChanged(it)) })

@@ -1,5 +1,6 @@
 package app.smallthings.email.legacy.ui.messagedetails
 
+import kotlin.math.roundToInt
 import android.app.Activity
 import android.content.res.ColorStateList
 import android.graphics.Typeface
@@ -21,6 +22,7 @@ import app.smallthings.email.core.ui.dialog.SheetContentSlots
 import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import app.smallthings.email.legacy.view.readerActionBackground
+import app.smallthings.email.core.ui.nativeui.mailTextMetrics
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.settingsGroupBackground
@@ -81,15 +83,15 @@ internal class MessageDetailsSheet(
                     else -> 14f
                 }
                 val height = when (size) { 16f -> 24f; 14f -> 20f; else -> 16f }
-                val metrics = NativeSurfaceMaterial.textMetrics(activity, size, height)
-                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+                val metrics = mailTextMetrics(activity, size, height)
+                view.setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
                 view.typeface = if (Build.VERSION.SDK_INT >= 28) {
                     Typeface.create(view.typeface, if (heading) 500 else 400, false)
                 } else {
                     Typeface.create(view.typeface, Typeface.NORMAL)
                 }
                 view.letterSpacing = if (heading) 0.5f / size else 0f
-                TextViewCompat.setLineHeight(view, metrics.lineHeightPx)
+                TextViewCompat.setLineHeight(view, metrics.lineHeightPx.roundToInt())
                 val muted = when (view.id) {
                     R.id.email, R.id.date, R.id.extra, R.id.crypto_status_description -> true
                     else -> false

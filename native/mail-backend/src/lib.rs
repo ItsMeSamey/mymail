@@ -3,6 +3,8 @@
 #![deny(unsafe_op_in_unsafe_fn)]
 
 extern crate alloc;
+#[cfg(feature = "live-mail")]
+extern crate std;
 
 pub mod account_setup;
 pub mod account_state;
@@ -43,6 +45,7 @@ mod flowed;
 mod folder_name;
 pub mod folder_roles;
 pub mod imap;
+pub mod pimalaya;
 pub mod autocrypt;
 pub mod inbox_index;
 mod inbox_selection;
@@ -59,6 +62,7 @@ pub mod mail_iso2022;
 #[path = "message_domain/charset_policy.rs"]
 pub mod mail_charset_policy;
 pub mod message_capability;
+pub mod mail_file;
 #[cfg(feature = "mime-catalog")]
 mod mime_catalog;
 #[cfg(feature = "mime-catalog")]

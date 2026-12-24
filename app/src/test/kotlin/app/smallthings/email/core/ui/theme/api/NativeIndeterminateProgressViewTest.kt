@@ -246,16 +246,16 @@ class NativeIndeterminateProgressViewTest {
         // Deliver the setting change. Draining an admitted infinite animation would never finish.
         repeat(12) { if (!posted(child)) shadowOf(Looper.getMainLooper()).runOneTask() }
         assertTrue(posted(child))
-        val first = ReflectionHelpers.getField<Long>(child, "handle")
+        assertTrue(child.isAttachedToWindow)
         root.removeView(native)
         assertFalse(posted(child))
         assertFalse(observing(child))
-        assertEquals(0L, ReflectionHelpers.getField<Long>(child, "handle").toLong())
+        assertFalse(child.isAttachedToWindow)
         root.addView(native, FrameLayout.LayoutParams(40, 40))
         layout()
         assertSame(child, native.getChildAt(0))
         assertTrue(posted(child))
-        assertTrue(first != ReflectionHelpers.getField<Long>(child, "handle"))
+        assertTrue(child.isAttachedToWindow)
         owner.registry.currentState = Lifecycle.State.CREATED
         assertFalse(posted(child))
         assertFalse(observing(child))

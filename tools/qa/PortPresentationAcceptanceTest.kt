@@ -51,7 +51,7 @@ import org.smallthingz.ui.ChoiceAction
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.MaterialActionButton
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 import org.smallthingz.ui.SettingsToggleRow
 
 @RunWith(AndroidJUnit4::class)
@@ -313,10 +313,10 @@ class PortPresentationAcceptanceTest {
         val port = form.editor(R.string.account_server_settings_port_label)
         val username = form.editor(R.string.account_server_settings_username_label)
         val password = form.editor(R.string.account_server_settings_password_input_label)
-        fun choice(label: Int): NativeChoiceField {
+        fun choice(label: Int): NativeDropdown<*> {
             val caption = form.context.getString(label)
-            return form.descendants.filterIsInstance<NativeChoiceField>().single {
-                it.isShown && it.inputTarget.contentDescription.toString().startsWith("$caption, ")
+            return form.descendants.filterIsInstance<NativeDropdown<*>>().single {
+                it.isShown && it.descendants.filterIsInstance<smallthingz.ui.text.view.ParagraphView>().any { text -> text.getText() == caption }
             }
         }
         val security = choice(R.string.account_server_settings_security_label)

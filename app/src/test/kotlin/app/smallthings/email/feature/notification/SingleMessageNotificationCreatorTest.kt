@@ -107,9 +107,17 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
     }
 
     @Test
-    fun `phone order and Wear mask bind fresh intents for the exact single message`() {
-        // Phone spam, star, archive. Wear all bits, including the unsupported star bit.
-        val data = createSingleNotificationData().copy(actionPlan = 0x7e546L)
+    fun `phone and Wear actions bind fresh intents for the exact single message`() {
+        val plan = NotificationActionPlan.single(
+            order = listOf("spam", "star", "archive"),
+            cutoff = 3,
+            hasArchive = true,
+            hasSpam = true,
+            phoneDelete = true,
+            confirmDelete = false,
+            confirmSpam = false,
+        )
+        val data = createSingleNotificationData().copy(actionPlan = plan)
         val message = data.content.messageReference
         val phoneSpam = mock<PendingIntent>()
         val phoneStar = mock<PendingIntent>()
@@ -157,7 +165,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
             content = List(5) { "Summary" },
             additionalMessagesCount = 1,
             messageReferences = messages,
-            actionPlan = 0x1_0057_e032L, // Overflow, 5 lines, extra Wear bits, phone read and delete.
+            actionPlan = NotificationActionPlan.summary(hasArchive = true, confirmDelete = false),
         )
         val read = mock<PendingIntent>()
         val delete = mock<PendingIntent>()
@@ -189,7 +197,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
 
     @Test(expected = IllegalStateException::class)
     fun `group rejects a phone archive before any publication`() {
-        PortableNotificationPresentation.validatePhone(0x52L, summary = true)
+        NotificationActionPlan(listOf(NotificationAction.MarkAsRead, NotificationAction.Archive), emptyList()).validateSummary()
     }
 
     private fun createNotificationHelper(): NotificationHelper {
@@ -235,7 +243,7 @@ class SingleMessageNotificationCreatorTest : RobolectricTest() {
                 preview = "Preview",
                 summary = "Summary",
             ),
-            actionPlan = 0L,
+            actionPlan = NotificationActionPlan(emptyList(), emptyList()),
             addLockScreenNotification = false,
         )
     }

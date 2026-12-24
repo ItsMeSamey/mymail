@@ -391,12 +391,5 @@ class SummaryNotificationDataCreatorTest {
     }
 }
 
-private val SummaryInboxNotificationData.actions: List<NotificationAction>
-    get() = buildList {
-        PortableNotificationPresentation.forEachPhone(actionPlan) { add(NotificationAction.fromNative(it)) }
-    }
-
-private val SummaryInboxNotificationData.wearActions: List<NotificationAction>
-    get() = buildList {
-        PortableNotificationPresentation.forEachWear(actionPlan, summary = true) { add(NotificationAction.fromNative(it)) }
-    }
+private val SummaryInboxNotificationData.actions get() = actionPlan.phone
+private val SummaryInboxNotificationData.wearActions get() = actionPlan.wear

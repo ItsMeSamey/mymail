@@ -439,10 +439,17 @@ fn arg_path(path: &Path) -> Result<String> {
     path.to_str().map(str::to_owned).ok_or_else(|| format!("Non-UTF-8 argument path: {}", path.display()).into())
 }
 
-fn generate_libraries(ui: &Path, engine: &Path, mail: &Path, out: &Path, release: &Value, args: &Args) -> Result<()> {
-    crate::packaged::require_producer_inputs(object(release, "inputs")?.iter().map(|(name, hash)| (name.as_str(), hash.as_str().unwrap_or_default())))?;
-    for (source, checksum) in object(release, "inputs")? {
-        verified(&mail.join(source), entry_text(checksum)?)?;
+fn generate_libraries(mail: &Path, out: &Path, release: &Value, args: &Args) -> Result<()> {
+    // Development artifacts are always built locally from the locked source graph.
+    // A prebuilt library must go through the full registered release checks.
+    let development = args.target.as_deref() == Some("debug-jni");
+    if development {
+        if args.distribution.is_some() { return Err("Debug source builds cannot reuse a distribution".into()); }
+    } else {
+        crate::packaged::require_producer_inputs(object(release, "inputs")?.iter().map(|(name, hash)| (name.as_str(), hash.as_str().unwrap_or_default())))?;
+        for (source, checksum) in object(release, "inputs")? {
+            verified(&mail.join(source), entry_text(checksum)?)?;
+        }
     }
     let rules = fs::read_to_string(mail.join("app/proguard-rules.pro"))?;
     let lines: HashSet<_> = rules.lines().collect();
@@ -467,7 +474,7 @@ fn generate_libraries(ui: &Path, engine: &Path, mail: &Path, out: &Path, release
         }
         let mut command = Vec::new();
         if args.offline { command.push("--offline".into()); }
-        for (option, path) in [("--engine-source", engine), ("--ui-source", ui), ("--mail-source", mail),
+        for (option, path) in [("--mail-source", mail),
             ("--toolchain", &toolchain), ("--out", scratch.path())] {
             command.extend([option.into(), arg_path(path)?]);
         }
@@ -481,6 +488,15 @@ fn generate_libraries(ui: &Path, engine: &Path, mail: &Path, out: &Path, release
         }
         scratch.path()
     };
+    if development {
+        // build::run already checked JNI exports, dynamic linkage, architecture
+        // and page alignment. Verify each staged copy against its source bytes.
+        for abi in android.keys() {
+            let source = libraries.join(abi).join(LIBRARY);
+            copy_verified(&source, &out.join(abi).join(LIBRARY), &crate::packaged::digest(&source)?)?;
+        }
+        return Ok(());
+    }
     // Fail before publication if even one registered ABI is missing or altered.
     for (abi, checksum) in android {
         verified(&libraries.join(abi).join(LIBRARY), entry_text(checksum)?)?;
@@ -492,7 +508,7 @@ fn generate_libraries(ui: &Path, engine: &Path, mail: &Path, out: &Path, release
 }
 
 pub fn run(argv: &[String]) -> Result<()> {
-    const USAGE: &str = "Usage: generate {bindings|jni} --out OUT [--ui-source PATH] [--engine-source PATH] [--offline] [--distribution PATH] [--toolchain PATH] [--sdk PATH]";
+    const USAGE: &str = "Usage: generate {bindings|jni|debug-jni} --out OUT [--ui-source PATH] [--engine-source PATH] [--offline] [--distribution PATH] [--toolchain PATH] [--sdk PATH]";
     let mut argv = argv.iter().map(String::as_str);
     let mut args = Args::default();
     while let Some(raw) = argv.next() {
@@ -514,7 +530,7 @@ pub fn run(argv: &[String]) -> Result<()> {
                 };
                 *slot = Some(PathBuf::from(if value.is_empty() { "." } else { value }));
             }
-            "bindings" | "jni" if inline.is_none() && args.target.is_none() => args.target = Some(name.into()),
+            "bindings" | "jni" | "debug-jni" if inline.is_none() && args.target.is_none() => args.target = Some(name.into()),
             _ => return Err(format!("Unexpected generate argument: {raw}\n{USAGE}").into()),
         }
     }
@@ -522,11 +538,14 @@ pub fn run(argv: &[String]) -> Result<()> {
     let out = args.out.as_deref().ok_or(USAGE)?;
     let script = runtime_dir();
     let release = serde_json::from_slice(&fs::read(script.join("artifacts.json"))?)?;
-    let ui = source::resolve(args.ui_source.as_deref(), args.offline, "source.json")?;
-    let engine = source::resolve(args.engine_source.as_deref(), args.offline, "engine.json")?;
     let mail = script.parent().and_then(Path::parent).ok_or("Cannot locate Mail repository")?;
-    if target == "bindings" { generate_bindings(&ui, &engine, mail, out, &release) }
-    else { generate_libraries(&ui, &engine, mail, out, &release, &args) }
+    if target == "bindings" {
+        let ui = source::resolve(args.ui_source.as_deref(), args.offline, "source.json")?;
+        let engine = source::resolve(args.engine_source.as_deref(), args.offline, "engine.json")?;
+        generate_bindings(&ui, &engine, mail, out, &release)
+    } else {
+        generate_libraries(mail, out, &release, &args)
+    }
 }
 
 #[cfg(test)]

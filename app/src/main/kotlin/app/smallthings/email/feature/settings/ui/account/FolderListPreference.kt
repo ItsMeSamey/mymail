@@ -12,8 +12,8 @@ import app.smallthings.email.legacy.ui.settings.general.ReverbDropdownPreference
 import app.smallthings.email.compat.legacy.ui.folder.FolderNameFormatter
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
-import org.smallthingz.ui.FolderAssignments.Options
-import org.smallthingz.ui.FolderAssignments.Summary
+import app.smallthings.email.legacy.ui.settings.account.FolderAssignments.Options
+import app.smallthings.email.legacy.ui.settings.account.FolderAssignments.Summary
 import org.koin.core.component.KoinComponent
 import org.koin.core.component.inject
 import org.koin.core.parameter.parametersOf
@@ -75,7 +75,7 @@ constructor(
         loaded = true
         plan = null
         val options = options()
-        val labels = Array<CharSequence>(options.size()) { row ->
+        val labels = Array<CharSequence>(options.size) { row ->
             when (val source = options.source(row)) {
                 Options.AUTOMATIC -> context.getString(R.string.account_settings_automatic_special_folder,
                     automatic?.let { folderNameFormatter.displayName(it) } ?: noFolderSelectedName).italicize()
@@ -83,7 +83,7 @@ constructor(
                 else -> names[source]
             }
         }
-        val values = Array(options.size()) { row ->
+        val values = Array(options.size) { row ->
             when (val source = options.source(row)) {
                 Options.AUTOMATIC -> AUTOMATIC_PREFIX + (automatic?.id?.toString() ?: NO_FOLDER_VALUE)
                 Options.NONE -> NO_FOLDER_SELECTED_VALUE
@@ -105,20 +105,20 @@ constructor(
     }
 
     override fun findIndexOfValue(value: String?): Int =
-        if (loaded && value == this.value) options().selected() else super.findIndexOfValue(value)
+        if (loaded && value == this.value) options().selected else super.findIndexOfValue(value)
 
     override fun getSummary(): CharSequence? {
         if (value == null) return null
         if (!loaded) entry?.let { return it }
         val options = options()
-        return when (options.summary()) {
+        return when (options.summary) {
             Summary.Hidden -> null
             Summary.Pending -> context.getString(R.string.imported_auto_select_folder_pending)
             Summary.None -> noFolderSelectedName
-            Summary.Entry -> entries.getOrNull(options.selected())
+            Summary.Entry -> entries.getOrNull(options.selected)
             Summary.Automatic -> context.getString(R.string.folder_selection_automatic)
             Summary.AutomaticFolder -> context.getString(R.string.account_settings_automatic_special_folder,
-                names[options.summaryFolder()])
+                names[options.summaryFolder])
             Summary.Unavailable -> context.getString(R.string.folder_selection_unavailable)
         }
     }

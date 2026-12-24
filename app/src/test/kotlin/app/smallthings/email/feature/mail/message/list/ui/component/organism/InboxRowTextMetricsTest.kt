@@ -10,7 +10,9 @@ import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.annotation.Config
-import org.smallthingz.ui.NativeSurfaceMaterial
+import smallthingz.ui.text.NativeTypographyMetrics
+import smallthingz.ui.text.resolveEditorMetrics
+import smallthingz.ui.unit.Density
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [28])
@@ -30,7 +32,7 @@ class InboxRowTextMetricsTest {
         val otherDensity = changed { densityDpi += 80 }
         for (changed in listOf(largeFont, otherDensity)) {
             val adjusted = cache.resolve(changed, 14f, 20f)
-            assertEquals(NativeSurfaceMaterial.textMetrics(changed, 14f, 20f), adjusted)
+            assertEquals(NativeTypographyMetrics(14f, 20f, 400).resolveEditorMetrics(Density(changed)), adjusted)
             assertNotSame(first, adjusted)
             assertSame(adjusted, cache.resolve(changed, 14f, 20f))
         }

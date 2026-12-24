@@ -7,10 +7,10 @@ import android.widget.TextView
 import androidx.constraintlayout.widget.ConstraintLayout
 import androidx.constraintlayout.widget.ConstraintSet
 import app.smallthings.email.android.R
+import app.smallthings.email.legacy.ui.messageview.ReaderHeaderLayout
 import app.smallthings.email.legacy.ui.messageview.RecipientNamesView
 import kotlin.math.ceil
 import kotlin.math.roundToInt
-import org.smallthingz.ui.NativeReaderHeader
 
 /** Place fullscreen recipient and date metadata on separate rows when the labels need more space. */
 class NativeReaderParticipantsLayout @JvmOverloads constructor(
@@ -99,7 +99,7 @@ class NativeReaderParticipantsLayout @JvmOverloads constructor(
             val contentWidth = MeasureSpec.getSize(widthMeasureSpec) - paddingStart - paddingEnd
             val dateWidth = if (date.visibility == GONE) -1 else ceil(date.paint.measureText(date.text, 0, date.length())).toInt()
             val cryptoWidth = if (crypto.visibility == GONE) -1 else crypto.layoutParams.width
-            bindFullscreenMetadata(NativeReaderHeader.inlineDate(
+            bindFullscreenMetadata(ReaderHeaderLayout.inlineDate(
                 contentWidth, dateWidth, cryptoWidth, recipients.recipientTextSize, resources.displayMetrics.density,
             ))
             val recipientHeight = maxOf(inlineRecipientMinimumHeight, sender.lineHeight)

@@ -123,3 +123,31 @@ mod tests {
         assert!(Response::default().decode(&mut b".\rX".to_vec()).is_none());
     }
 }
+
+/// Android supplies message numbers from its current UIDL snapshot. Never
+/// reinterpret a missing or invalid number as a request for an entire listing.
+pub fn numbered_command(operation: i32, number: i32, lines: i32) -> Option<alloc::vec::Vec<u8>> {
+    use pop3_codec::types::Command;
+    let msg = u32::try_from(number).ok().filter(|n| *n != 0)?;
+    let command = match (operation, lines) {
+        (1, 0) => Command::Uidl { msg },
+        (2, 0) => Command::List { msg },
+        (3, 0) => Command::Retr { msg },
+        (4, _) => Command::Top { msg, n: u32::try_from(lines).ok()? },
+        (5, 0) => Command::Dele { msg },
+        _ => return None,
+    };
+    let mut bytes = command.serialize();
+    // The socket writer appends its own CRLF.
+    bytes.truncate(bytes.strip_suffix(b"\r\n")?.len());
+    Some(bytes)
+}
+
+#[test]
+fn numbered_operations_never_widen_an_invalid_request() {
+    assert_eq!(numbered_command(4, 9, 0).as_deref(), Some(&b"TOP 9 0"[..]));
+    assert_eq!(numbered_command(3, 9, 0).as_deref(), Some(&b"RETR 9"[..]));
+    assert!(numbered_command(4, 9, -1).is_none());
+    assert!(numbered_command(1, 0, 0).is_none());
+    assert!(numbered_command(5, -1, 0).is_none());
+}

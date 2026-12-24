@@ -1,0 +1,207 @@
+//! One Qt window owns one child process. Mail data travels only over its private pipes.
+mod live;
+mod submission;
+use super::{
+    default_profile,
+    draft::{DraftKey, DraftSession, Field, QueueState, SaveKind},
+    App,
+};
+use serde_json::{json, Value};
+use std::io::{self, BufRead, Write};
+
+fn snapshot(app: &mut App) -> Value {
+    app.prepare_folder_counts();
+    let folders: Vec<_> = app
+        .folders
+        .iter()
+        .map(|f| {
+            json!({
+                "id": f.id, "name": f.name, "unread": f.unread_count, "stars": f.starred_count
+            })
+        })
+        .collect();
+    let rows: Vec<_> = app
+        .messages
+        .iter()
+        .map(|r| {
+            json!({
+                "id": r.0, "subject": r.1, "sender": r.2.sender, "date": r.2.timestamp_ms,
+                "star": r.2.starred, "read": r.2.read, "preview": r.2.preview
+            })
+        })
+        .collect();
+    json!({"folders": folders, "folder": app.folder_id, "rows": rows,
+           "reply": app.drawn_reply().is_some(), "selected": app.message_id, "body": app.body_text(), "status": app.status.text(&[]),
+           "older": app.has_older(), "newer": app.has_newer()})
+}
+
+#[derive(Default)]
+struct Editor {
+    choices: Vec<DraftKey>,
+    current: Option<DraftSession>,
+}
+
+impl Editor {
+    fn begin(&mut self, session: DraftSession) -> Value {
+        self.current = Some(session);
+        let fields = self.current.as_ref().unwrap().fields();
+        json!({"editor":{"to":fields.to,"cc":fields.cc,"bcc":fields.bcc,
+            "replyTo":fields.reply_to,"subject":fields.subject,"body":fields.body,
+            "receipt":fields.request_read_receipt}})
+    }
+
+    fn save(&mut self, app: &App, request: &Value) -> Result<Value, &'static str> {
+        let draft = self.current.as_mut().ok_or("Reopen the draft")?;
+        for (key, field) in [
+            ("to", Field::To),
+            ("cc", Field::Cc),
+            ("bcc", Field::Bcc),
+            ("replyTo", Field::ReplyTo),
+            ("subject", Field::Subject),
+            ("body", Field::Body),
+        ] {
+            if let Some(value) = request[key].as_str() {
+                draft.set(field, value.into());
+            }
+        }
+        if let Some(value) = request["receipt"].as_bool() {
+            draft.set_request_read_receipt(value);
+        }
+        if draft.fields().is_empty() {
+            return Err("Empty draft");
+        }
+        let store = app
+            .draft_target()
+            .open()
+            .map_err(|_| "Draft store unavailable")?;
+        store
+            .persist(draft, SaveKind::Explicit)
+            .map_err(|_| "Could not save draft. Check the account and draft revision.")?;
+        self.current = None;
+        Ok(json!({"saved":true}))
+    }
+}
+
+fn dispatch(
+    state: &mut Option<App>,
+    online: &mut Option<mail_backend::pimalaya::live::Account>,
+    editor: &mut Editor,
+    request: Value,
+) -> Result<Value, &'static str> {
+    let action = request["action"].as_str().ok_or("Missing action")?;
+    let id = || request["id"].as_i64().ok_or("Missing ID");
+    if matches!(action, "connect" | "maildir") {
+        let account = if action == "connect" {
+            live::connect(&request["id"])?
+        } else {
+            live::open(request["path"].as_str().ok_or("Choose a Maildir")?)?
+        };
+        *online = Some(account);
+        *state = None;
+        *editor = Editor::default();
+    }
+    if action != "open" {
+        if let Some(account) = online.as_mut() {
+            return live::route(account, action, &request);
+        }
+    }
+    if action == "open" {
+        let path = match request["path"].as_str() {
+            Some(path) if !path.is_empty() => path.into(),
+            _ => default_profile().map_err(|_| "Choose an account database")?,
+        };
+        let app = App::open(&path);
+        if app.store.is_none() {
+            return Ok(json!({"error": app.status.text(&[])}));
+        }
+        *editor = Editor::default();
+        *online = None;
+        *state = Some(app);
+    }
+    let app = state.as_mut().ok_or("Choose an account database")?;
+    match action {
+        "open" => (),
+        "refresh" => {
+            *editor = Editor::default();
+            app.reload();
+        }
+        "compose" => return Ok(editor.begin(DraftSession::new())),
+        "reply" => {
+            let session = app
+                .drawn_reply()
+                .and_then(|offer| app.reply_draft_with(offer, |_, _| None))
+                .ok_or("Reply unavailable. Refresh the mailbox.")?;
+            return Ok(editor.begin(session));
+        }
+        "drafts" => {
+            let drafts = app
+                .draft_target()
+                .open()
+                .and_then(|store| store.list())
+                .map_err(|_| "Draft store unavailable")?;
+            editor.choices.clear();
+            let mut titles = Vec::new();
+            for draft in drafts {
+                if matches!(
+                    draft.queue,
+                    QueueState::Held | QueueState::Locked | QueueState::Detached
+                ) {
+                    continue;
+                }
+                titles.push(draft.picker_title(96, "(No subject)"));
+                editor.choices.push(draft.key);
+            }
+            return Ok(json!({"drafts":titles}));
+        }
+        "resume" => {
+            let key = *editor
+                .choices
+                .get(id()? as usize)
+                .ok_or("Draft unavailable")?;
+            let session = app
+                .draft_target()
+                .open()
+                .and_then(|store| store.resume_selection(key))
+                .map_err(|_| "Draft changed. Reopen the draft list.")?;
+            return Ok(editor.begin(session));
+        }
+        "save" => return editor.save(app, &request["changes"]),
+        "cancel" => {
+            editor.current = None;
+            return Ok(json!({"closed":true}));
+        }
+        "folder" => {
+            app.select_folder(id()?);
+        }
+        "older" => app.turn_page(true),
+        "newer" => app.turn_page(false),
+        "read" => {
+            let message = id()?;
+            if request["folder"].as_i64() != app.folder_id
+                || !app.messages.iter().any(|r| r.0 == message)
+            {
+                return Err("Message unavailable");
+            }
+            app.select_message(message);
+        }
+        _ => return Err("Unknown action"),
+    }
+    Ok(snapshot(app))
+}
+
+pub fn serve() -> io::Result<()> {
+    let mut state = None;
+    let mut online = None;
+    let mut editor = Editor::default();
+    let mut out = io::stdout().lock();
+    for line in io::stdin().lock().lines() {
+        let response = serde_json::from_str(&line?)
+            .map_err(|_| "Invalid request")
+            .and_then(|request| dispatch(&mut state, &mut online, &mut editor, request))
+            .unwrap_or_else(|error| json!({"error": error}));
+        serde_json::to_writer(&mut out, &response)?;
+        out.write_all(b"\n")?;
+        out.flush()?;
+    }
+    Ok(())
+}

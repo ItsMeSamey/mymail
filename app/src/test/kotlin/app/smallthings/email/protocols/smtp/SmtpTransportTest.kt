@@ -740,6 +740,18 @@ class SmtpTransportTest {
     }
 
     @Test
+    fun `missing sender is a permanent failure before connecting`() {
+        val message = TestMessageBuilder().to("user2@localhost").build()
+        val server = createServerAndSetupForPlainAuthentication()
+        val transport = startServerAndCreateSmtpTransport(server)
+
+        val failure = assertThrows(DefiniteSubmissionFailureException::class.java) { transport.sendMessage(message) }
+
+        assertTrue(failure.isPermanentFailure)
+        server.verifyConnectionNeverCreated()
+    }
+
+    @Test
     fun `DATA must receive 354 before message bytes are written`() {
         val server = createServerAndSetupForPlainAuthentication().apply {
             expect("MAIL FROM:<user@localhost>")

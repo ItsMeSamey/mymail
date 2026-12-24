@@ -1,4 +1,4 @@
-//! Build a release DSO from selected portable UI and Mail domains.
+//! Build a release DSO from selected MyMail backend domains.
 
 use crate::{packaged::{copy_verified, digest, verified, LIBRARY}, runtime_dir, source, Result};
 use regex::Regex;
@@ -7,7 +7,6 @@ use serde_json::json;
 use std::{collections::{BTreeMap, BTreeSet}, env, ffi::{OsStr, OsString}, fs,
     os::unix::fs::{symlink, PermissionsExt}, path::{Path, PathBuf}, process::{Command, Stdio}};
 
-const CAPABILITIES: &str = "Java_org_smallthingz_ui_NativeUi_capabilitiesNative";
 const TARGETS: [(&str, &str, &str, &str); 4] = [
     ("arm64-v8a", "aarch64-linux-android", "aarch64-linux-android", "AArch64"),
     ("armeabi-v7a", "armv7-linux-androideabi", "armv7a-linux-androideabi", "ARM"),
@@ -62,7 +61,7 @@ fn parse(args: &[String], registry: &BTreeMap<String, Component>, script: &Path)
         let (option, inline) = argument.split_once('=').map_or((argument, None), |(k, v)| (k, Some(v)));
         match option {
             "-h" | "--help" if inline.is_none() => {
-                println!("Build one release Android DSO from selected portable UI and Mail domains.\n\
+                println!("Build one release Android DSO from selected MyMail backend domains.\n\
                     Usage: build --abi <arm64-v8a|armeabi-v7a|x86|x86_64|host> --component <name> ... --out <jniLibs root>\n\
                     Options: --ui-source <path> --engine-source <path> --mail-source <path>\n\
                              --toolchain <NDK LLVM prebuilt host> --sysroot <path>\n\
@@ -172,17 +171,15 @@ fn check_library(path: &Path, expected: &BTreeSet<&str>, machine: Option<&str>, 
 
 struct Inputs<'a> {
     mask: i64,
-    sources: Vec<PathBuf>,
     crates: BTreeSet<&'a str>,
     exports: BTreeSet<&'a str>,
 }
 
-fn selected_inputs<'a>(selected: &[(&str, &'a Component)], origins: &BTreeMap<&str, PathBuf>) -> Result<Inputs<'a>> {
+fn selected_inputs<'a>(selected: &[(&str, &'a Component)]) -> Result<Inputs<'a>> {
     let mut inputs = Inputs {
         mask: 0,
-        sources: Vec::new(),
         crates: BTreeSet::new(),
-        exports: BTreeSet::from([CAPABILITIES]),
+        exports: BTreeSet::new(),
     };
     let jni_name = Regex::new(r"\AJava_[A-Za-z0-9_]+\z")?;
     for &(name, component) in selected {
@@ -192,17 +189,7 @@ fn selected_inputs<'a>(selected: &[(&str, &'a Component)], origins: &BTreeMap<&s
         }
         inputs.mask |= bit;
         inputs.crates.extend(component.crates.iter().map(String::as_str));
-        for (origin, relative) in &component.sources {
-            let origin = origins.get(origin.as_str()).ok_or_else(|| format!("Unknown source origin {origin}"))?;
-            let path = origin.join(relative);
-            if path.extension() != Some(OsStr::new("rs")) {
-                return Err(format!("Expected a Rust JNI adapter: {}", path.display()).into());
-            }
-            if !path.is_file() || !fs::canonicalize(&path)?.starts_with(origin) {
-                return Err(format!("Missing registered source {}", path.display()).into());
-            }
-            inputs.sources.push(path);
-        }
+        if !component.sources.is_empty() { return Err(format!("Unexpected UI bridge for {name}").into()); }
         for symbol in &component.exports {
             if !jni_name.is_match(symbol) || !inputs.exports.insert(symbol) {
                 return Err(format!("Invalid or repeated JNI name {symbol}").into());
@@ -229,51 +216,26 @@ trim-paths = "all"
 
 [workspace]
 resolver = "2"
-exclude = ["engine", "mail-pii", "mail-pii/derive"]
+exclude = ["mailcraft", "mail-pii", "mail-pii/derive"]
 
 [dependencies]
-jni-sys = "=0.3.1"
-"#;
-
-const PATCHES: &str = r#"
-[patch."https://github.com/SmallThingz/native-ui.git"]
-native-ui = { path = "engine/crates/native-ui" }
-skia-rs-core = { path = "engine/crates/skia-rs-core" }
-
-[patch.crates-io]
-jni-macros = { path = "engine/third_party/jni-macros" }
 "#;
 
 fn build_archive(
     work: &Path, inputs: &Inputs<'_>, origins: &BTreeMap<&str, PathBuf>, args: &Args,
     target: &str, linker: &OsStr, selected: &[(&str, &Component)],
 ) -> Result<PathBuf> {
-    let Inputs { crates, sources, mask, .. } = inputs;
+    let crates = &inputs.crates;
     let package = work.join("rust");
     fs::create_dir(&package)?;
     let domains = BTreeMap::from([
         ("mail-backend", origins["mail"].join("native/mail-backend")),
         ("mail-jni", origins["mail"].join("native/mail-jni")),
-        ("smallthingz-native-ui", origins["ui"].clone()),
     ]);
     let unknown = crates.iter().filter(|&&name| !domains.contains_key(name)).collect::<Vec<_>>();
     if !unknown.is_empty() { return Err(format!("Unknown Rust domains: {unknown:?}").into()); }
     let mut manifest = MANIFEST.to_owned();
-    let mut declarations = vec![format!(r#"#[no_mangle]
-pub extern "system" fn {CAPABILITIES}(_: *mut jni_sys::JNIEnv, _: jni_sys::jclass) -> jni_sys::jint {{ {mask} }}"#)];
-    // Compile only the requested UI adapters. They use the same pinned
-    // component crate as the runtime, without a second SDK graph or C++ shim.
-    // selected_inputs already verified every registered source against its origin.
-    for (index, path) in sources.iter().enumerate() {
-        if index == 0 {
-            let arrays = origins["mail"].join("native/android-runtime/producer/src/ui/arrays.rs");
-            if !fs::canonicalize(&arrays)?.starts_with(&origins["mail"]) { return Err("Invalid JNI helper path".into()); }
-            symlink(arrays, package.join("arrays.rs"))?;
-            declarations.push("mod arrays;".to_owned());
-        }
-        symlink(path, package.join(format!("bridge_{index}.rs")))?;
-        declarations.push(format!("mod bridge_{index};"));
-    }
+    let mut declarations = Vec::new();
     // Keep the locked graph for every selection. The temporary workspace makes
     // workspace-relative Cargo symbol hashes independent of the checkout path.
     for (name, path) in domains {
@@ -298,10 +260,10 @@ pub extern "system" fn {CAPABILITIES}(_: *mut jni_sys::JNIEnv, _: jni_sys::jclas
         let features = features.iter().map(serde_json::to_string).collect::<serde_json::Result<Vec<_>>>()?.join(", ");
         manifest.push_str(&format!("{name} = {{ path = {name:?}, features = [{features}]{optional} }}\n"));
     }
-    // Resolve the SDK Git dependency and JNI macro patch against the pinned engine.
     // Backend portable formatting is a relative path dependency in the same
     // generated source layout; keep its derive crate beside the backend.
     symlink(origins["mail"].join("native/mail-pii"), package.join("mail-pii"))?;
+    symlink(origins["mail"].join("native/mailcraft"), package.join("mailcraft"))?;
     if selected.iter().any(|(name, _)| *name == "reader-css") {
         let directory = package.join("mail-renderer/src");
         fs::create_dir_all(&directory)?;
@@ -313,8 +275,6 @@ pub extern "system" fn {CAPABILITIES}(_: *mut jni_sys::JNIEnv, _: jni_sys::jclas
             symlink(path, directory.join(file))?;
         }
     }
-    symlink(&origins["engine"], package.join("engine"))?;
-    manifest.push_str(PATCHES);
     fs::write(package.join("Cargo.toml"), manifest)?;
     fs::copy(runtime_dir().join("Cargo.lock"), package.join("Cargo.lock"))?;
     fs::write(package.join("lib.rs"), declarations.join("\n") + "\n")?;
@@ -391,12 +351,10 @@ pub fn run(arguments: &[String]) -> Result<()> {
         return Ok(());
     }
     let origins = BTreeMap::from([
-        ("ui", fs::canonicalize(source::resolve(args.ui_source.as_deref(), args.offline, "source.json")?)?),
         ("mail", resolved(&args.mail_source)?),
-        ("engine", fs::canonicalize(source::resolve(args.engine_source.as_deref(), args.offline, "engine.json")?)?),
     ]);
     let selected = names.iter().map(|&name| (name, &registry[name])).collect::<Vec<_>>();
-    let inputs = selected_inputs(&selected, &origins)?;
+    let inputs = selected_inputs(&selected)?;
     let (target, machine, target_linker, link_flags) = if host {
         if env::consts::OS != "linux" {
             return Err("The host JNI qualification currently supports Linux".into());

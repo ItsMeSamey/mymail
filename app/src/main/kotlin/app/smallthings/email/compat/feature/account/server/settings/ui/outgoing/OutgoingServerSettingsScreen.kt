@@ -15,7 +15,7 @@ import app.smallthings.email.legacy.mail.ConnectionSecurity
 import kotlinx.coroutines.flow.collect
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.launch
-import org.smallthingz.ui.MailServerFormPresentation
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerFormLayout
 
 fun OutgoingServerSettingsScreen(
     context: Context,
@@ -55,7 +55,7 @@ fun OutgoingServerSettingsScreen(
         launch(start = CoroutineStart.UNDISPATCHED) {
             viewModel.state.collect { state -> form.bind {
                 form.showLoadState(state.loadState) { viewModel.event(Event.RetryLoadAccountState) }
-                val rows = MailServerFormPresentation.outgoing(
+                val rows = ServerFormLayout.outgoing(
                     usernameRequired = state.authenticationType.isUsernameRequired,
                     passwordRequired = state.authenticationType.isPasswordRequired,
                     secure = state.security != ConnectionSecurity.NONE,

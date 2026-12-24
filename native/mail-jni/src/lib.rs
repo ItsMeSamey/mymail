@@ -4,7 +4,7 @@ extern crate mail_backend;
 
 mod buffers;
 #[cfg(any(feature = "reader-css", feature = "compose-quote", feature = "reader-refile",
-    feature = "settings-search", feature = "message-preview"))]
+    feature = "settings-search", feature = "message-preview", feature = "smtp-status"))]
 mod jvm_text;
 #[cfg(feature = "settings-search")]
 mod settings_search;

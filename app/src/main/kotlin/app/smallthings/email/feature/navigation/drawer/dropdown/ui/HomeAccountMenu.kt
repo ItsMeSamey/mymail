@@ -5,8 +5,6 @@ import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.View
-import org.smallthingz.ui.NativeAccountMenu
-import org.smallthingz.ui.NativeUi
 import app.smallthings.email.android.R
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.avatar.ui.NativeAvatarView
@@ -27,50 +25,22 @@ internal class HomeAccountMenu(
     private val chooser: MailChoiceDropdown = MailChoiceDropdown(anchor),
     private val send: (DrawerContract.Event) -> Unit,
 ) {
-    private class Opening(val native: PortableAccountOpening?, var state: DrawerContract.State) {
-        fun change(next: DrawerContract.State): Int {
-            if (state.accounts === next.accounts && state.selectedAccountId == next.selectedAccountId) {
-                return NativeAccountMenu.UNCHANGED
-            }
-            return native?.project(next) ?: when {
-                !sameAccountChoices(state, next) -> NativeAccountMenu.RETIRE
-                state.accounts != next.accounts -> NativeAccountMenu.REFRESH
-                else -> NativeAccountMenu.UNCHANGED
-            }
-        }
-    }
-    private var opening: Opening? = null
+    private var opening: AccountOpening? = null
     private val main = Handler(Looper.getMainLooper())
-    private var linkUnavailable = false
-    internal val usesPortableMenu get() = opening?.native != null
     val isShowing: Boolean get() = chooser.isShowing
 
     fun show(state: DrawerContract.State) {
         close()
         val context = anchor.context
-        val candidate = if (!linkUnavailable && NativeUi.hasComponent(NativeUi.HOME)) PortableAccountOpening() else null
-        val result = candidate?.projectIfLinked(state)
-        if (candidate != null && result == null) linkUnavailable = true
-        val native = when (result) {
-            NativeAccountMenu.REFRESH -> candidate
-            NativeAccountMenu.BAD_TEXT, null -> null // Keep lossless Android labels for an unprojectable opening.
-            else -> return
-        }
-        val labels = if (native == null) state.accounts.associate { it.id to context.menuAccountLabel(it, state.accounts) } else emptyMap()
-        if (native == null && (labels.size != state.accounts.size || state.accounts.any {
-            it is MailDisplayAccount && it.id == app.smallthings.email.feature.account.UnifiedAccountId
-        })) return
-        val current = Opening(native, state)
+        val current = AccountOpening()
+        if (current.project(state) != MenuChange.REFRESH) return
         opening = current
         try {
             val avatarPalette = context.choiceAvatarPalette()
             chooser.show(MailChoiceValues<AccountId?>(context.getString(R.string.navigation_drawer_dropdown_avount_view_selection_title),
-                if (native == null) state.selectedAccountId else native.selectedId, native?.ids ?: state.accounts.map { it.id }) { id ->
-                    native?.label(context, id) ?: labels[id].orEmpty()
-                },
+                current.selectedId, current.ids) { id -> current.label(context, id) },
                 MailChoiceRows(minimumWidthDp = 280, wrapAccountLabels = true, optionContent = { id, previous ->
-                    if (native != null) native.option(context, id, previous, avatarPalette)
-                    else current.state.accounts.find { it.id == id }?.let { context.accountOptionContent(it, previous, avatarPalette) }
+                    current.account(id)?.let { context.accountOptionContent(it, previous, avatarPalette) }
                 }, footer = ChoiceAction(context.getString(R.string.add_account_action),
                     { context.homeOptionIcon(R.drawable.ic_person_add) }) { addAccount(current) }),
                 showSelectionMark = false,
@@ -84,34 +54,33 @@ internal class HomeAccountMenu(
         }
     }
 
-    private fun admits(current: Opening, state: DrawerContract.State): Boolean {
+    private fun admits(current: AccountOpening, state: DrawerContract.State): Boolean {
         if (opening !== current || !chooser.admitsInput()) return false
-        return when (current.change(state)) {
-            NativeAccountMenu.UNCHANGED, NativeAccountMenu.REFRESH -> true
+        return when (current.project(state)) {
+            MenuChange.UNCHANGED, MenuChange.REFRESH -> true
             else -> false
         }
     }
 
-    private fun selectAccount(current: Opening, id: AccountId) {
+    private fun selectAccount(current: AccountOpening, id: AccountId) {
         val state = currentState()
         if (!admits(current, state)) return
         val chosen = state.accounts.singleOrNull { it.id == id }
-        val admitted = current.native?.select(id, chosen != null) ?: (chosen != null)
+        val admitted = current.select(id, chosen != null)
         if (admitted && chosen != null) send(DrawerContract.Event.OnAccountClick(chosen))
     }
 
-    private fun addAccount(current: Opening) {
-        if (admits(current, currentState()) && current.native?.add() != false) send(DrawerContract.Event.OnAddAccountClick)
+    private fun addAccount(current: AccountOpening) {
+        if (admits(current, currentState()) && current.add()) send(DrawerContract.Event.OnAddAccountClick)
     }
 
     fun bind(state: DrawerContract.State) {
         val current = opening ?: return
         if (!isShowing) { close(); return }
-        val change = current.change(state)
-        current.state = state
+        val change = current.project(state)
         when (change) {
-            NativeAccountMenu.UNCHANGED -> Unit
-            NativeAccountMenu.REFRESH -> chooser.refresh()
+            MenuChange.UNCHANGED -> Unit
+            MenuChange.REFRESH -> chooser.refresh()
             else -> close()
         }
     }
@@ -121,9 +90,9 @@ internal class HomeAccountMenu(
         chooser.close()
     }
 
-    private fun retire(current: Opening) {
+    private fun retire(current: AccountOpening) {
         if (opening === current) opening = null
-        current.native?.close()
+        current.close()
     }
 }
 
@@ -152,7 +121,7 @@ internal fun Context.accountLabel(account: MailDisplayAccount, accounts: List<Di
 internal fun Context.selectedAccountLabel(state: DrawerContract.State): String? =
     state.accounts.find { it.id == state.selectedAccountId }?.let { menuAccountLabel(it, state.accounts) }
 
-private fun Context.menuAccountLabel(account: DisplayAccount, accounts: List<DisplayAccount>): String = when (account) {
+internal fun Context.menuAccountLabel(account: DisplayAccount, accounts: List<DisplayAccount>): String = when (account) {
     is UnifiedDisplayAccount -> getString(R.string.integrated_inbox_title)
     is MailDisplayAccount -> accountLabel(account, accounts)
 }

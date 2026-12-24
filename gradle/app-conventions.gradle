@@ -62,6 +62,9 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
     })
     inputs.property('offline', gradle.startParameter.offline)
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
+    inputs.files(fileTree(repositoryDirectory.dir('native/mailcraft')) {
+        include 'Cargo.toml', 'crates/*/Cargo.toml', 'crates/*/src/**'
+    })
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-jni')) { include 'Cargo.toml', 'src/**' })
     inputs.files(fileTree(repositoryDirectory.dir('native/mail-renderer/src')) {
         include 'android_reader_contrast.rs', 'android_canvas.rs'

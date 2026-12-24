@@ -35,8 +35,8 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
-import org.smallthingz.ui.MailComposerForm.QuoteMode
-import org.smallthingz.ui.NativeComposer.Mode
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.QuoteMode
+import app.smallthings.email.legacy.ui.compose.ComposerControls.Mode
 import org.koin.core.context.loadKoinModules
 import org.koin.dsl.module
 import org.mockito.Answers

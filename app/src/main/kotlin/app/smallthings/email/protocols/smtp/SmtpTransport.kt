@@ -1,7 +1,6 @@
 package app.smallthings.email.legacy.mail.transport.smtp
 
 import app.smallthings.email.backend.SmtpStatusBackend
-import app.smallthings.email.legacy.mail.Address
 import app.smallthings.email.legacy.mail.Authentication
 import app.smallthings.email.legacy.mail.AuthenticationFailedException
 import app.smallthings.email.legacy.mail.CertificateValidationException
@@ -291,6 +290,10 @@ class SmtpTransport(
             throw DefiniteSubmissionFailureException("Message has no recipients", isPermanentFailure = true)
         }
 
+        val from = message.from.firstOrNull()?.address
+            ?: throw DefiniteSubmissionFailureException("Message has no sender", isPermanentFailure = true)
+        // Include blind recipients in the envelope decision before stripping the Bcc header.
+        val needsUtf8 = message.usesAnyUnicodeAddresses()
         var terminatorAttempted = false
         try {
             message.removeHeader("Bcc")
@@ -305,29 +308,21 @@ class SmtpTransport(
                 throw DefiniteSubmissionFailureException("Message too large for server", isPermanentFailure = true)
             }
 
-            val mailFrom =
-                constructSmtpMailFromCommand(
-                    message.from,
-                    is8bitEncodingAllowed,
-                    message.usesAnyUnicodeAddresses(),
-                )
+            val utf8 = areUnicodeAddressesAllowed && needsUtf8
+            fun envelope(address: String, sender: Boolean): String =
+                SmtpStatusBackend.envelopeV1(address, sender, utf8, is8bitEncodingAllowed)
+                    ?: throw DefiniteSubmissionFailureException("Invalid SMTP envelope", isPermanentFailure = true)
+
+            val commands = buildList {
+                add(envelope(from, sender = true))
+                for (address in addresses) add(envelope(address, sender = false))
+            }
             if (isPipeliningSupported) {
-                val pipelinedCommands = buildList {
-                    add(mailFrom)
-
-                    for (address in addresses) {
-                        add(String.format("RCPT TO:<%s>", address))
-                    }
-                }
-
-                executePipelinedCommands(pipelinedCommands)
-                readPipelinedResponse(pipelinedCommands)
+                executePipelinedCommands(commands)
+                readPipelinedResponse(commands)
             } else {
-                executeCommand(mailFrom)
-
-                for (address in addresses) {
-                    executeCommand("RCPT TO:<%s>", address)
-                }
+                // Never interpret a percent sign in a mailbox as a format directive.
+                for (command in commands) executeCommand("%s", command)
             }
 
             val dataResponse = executeCommand("DATA")
@@ -367,17 +362,6 @@ class SmtpTransport(
         } finally {
             close()
         }
-    }
-
-    private fun constructSmtpMailFromCommand(
-        from: Array<Address>,
-        is8bitEncodingAllowed: Boolean,
-        canUseSmtputf8: Boolean,
-    ): String {
-        val fromAddress = from.first().address
-        val smtputf8 = if (areUnicodeAddressesAllowed && canUseSmtputf8) " SMTPUTF8" else ""
-        val eightbit = if (is8bitEncodingAllowed) " BODY=8BITMIME" else ""
-        return String.format(Locale.US, "MAIL FROM:<%s>%s%s", fromAddress, smtputf8, eightbit)
     }
 
     private fun ensureClosed() {

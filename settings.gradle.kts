@@ -1,5 +1,5 @@
-// Email for Android
-rootProject.name = "email"
+// MyMail for Android
+rootProject.name = "MyMail"
 
 pluginManagement {
     repositories {
@@ -52,10 +52,12 @@ dependencyResolutionManagement {
 }
 
 include(":app")
+include(":kotlin-ui")
+project(":kotlin-ui").projectDir = file("third_party/kotlin-ui")
 
 check(JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
     """
-        Java 21+ is required to build Email for Android.
+        Java 21+ is required to build MyMail for Android.
         But it found an incompatible Java version ${{ JavaVersion.current() }}.
 
         Java Home: [${System.getProperty("java.home")}]

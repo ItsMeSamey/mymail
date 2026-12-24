@@ -5,11 +5,9 @@ import android.content.res.Configuration
 import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
-import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.core.ui.theme.api.ReverbDropdownOwner
 import app.smallthings.email.core.ui.theme.api.ReverbChoiceContent
-import org.smallthingz.ui.MailServerFormPresentation
-import org.smallthingz.ui.MailServerFormPresentation.Choice
+import app.smallthings.email.compat.feature.account.server.settings.ui.common.ServerFormLayout.Choice
 import org.smallthingz.ui.SettingsActionRow
 import androidx.appcompat.R as AppCompatR
 
@@ -24,7 +22,6 @@ internal class NativeServerChoiceField<T>(
     private val onChanged: (T) -> Unit,
 ) : FrameLayout(context), AutoCloseable {
     private var closed = false
-    private var choiceBindingAvailable = true
     private var groupFirst = true
     private var groupLast = true
     private var requestedEnabled = true
@@ -64,7 +61,6 @@ internal class NativeServerChoiceField<T>(
         if (first == groupFirst && last == groupLast) return
         groupFirst = first
         groupLast = last
-        dropdown.view.setEdges(first, last)
         readOnly.setEdges(first, last)
     }
 
@@ -92,15 +88,6 @@ internal class NativeServerChoiceField<T>(
     }
 
     private fun choiceMode(visible: Boolean, enabled: Boolean, count: Int, currentIsSole: Boolean): Choice {
-        if (choiceBindingAvailable) {
-            try {
-                MailNativeLibrary.load()
-                return MailServerFormPresentation.choice(visible, enabled, count, currentIsSole)
-            } catch (_: UnsatisfiedLinkError) {
-                choiceBindingAvailable = false
-            }
-        }
-        // Older UI aggregates include settings rows and dropdowns without the server-form binding.
         return when {
             !visible || count == 0 -> Choice.Hidden
             !enabled || (count == 1 && currentIsSole) -> Choice.ReadOnly

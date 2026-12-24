@@ -15,17 +15,15 @@ import androidx.core.widget.TextViewCompat
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.metrics
 import app.smallthings.email.legacy.FontSizes
-import org.smallthingz.ui.NativeSurfaceMaterial
 import kotlin.math.roundToInt
 
 internal fun TextView.bindHeaderTypography(role: MailParagraphRole, customSp: Int = FontSizes.FONT_DEFAULT) {
     val metrics = role.metrics(context, customSp)
-    setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.sizePx)
+    setTextSize(TypedValue.COMPLEX_UNIT_PX, metrics.fontSizePx)
     typeface = if (Build.VERSION.SDK_INT >= 28) Typeface.create(typeface, role.weight, false)
         else Typeface.create(typeface, if (role.weight >= 600) Typeface.BOLD else Typeface.NORMAL)
-    letterSpacing = if (role.trackingSp == 0f) 0f else
-        NativeSurfaceMaterial.textMetrics(context, role.trackingSp, role.trackingSp).sizePx / metrics.sizePx
-    TextViewCompat.setLineHeight(this, metrics.lineHeightPxF.roundToInt())
+    letterSpacing = metrics.letterSpacingEm
+    TextViewCompat.setLineHeight(this, metrics.lineHeightPx.roundToInt())
 }
 
 internal fun Context.readerActionBackground(accent: Int, radiusDp: Int = 12): RippleDrawable {

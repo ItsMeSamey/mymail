@@ -51,13 +51,6 @@ pub extern "system" fn Java_app_smallthings_email_backend_ComposerFields_retaine
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_smallthings_email_backend_ComposerFields_promptV1(
-    _: *mut JNIEnv, _: jclass, prompt: jint, variant: jboolean,
-) -> jint {
-    mail_backend::compose_recipients::protection::prompt(prompt, variant == JNI_TRUE)
-}
-
-#[no_mangle]
 pub extern "system" fn Java_app_smallthings_email_backend_ComposerFields_buildReceiptV1(
     _: *mut JNIEnv, _: jclass, attached: jboolean, cancelled: jboolean,
     message: jboolean, error: jboolean, prompt: jboolean,

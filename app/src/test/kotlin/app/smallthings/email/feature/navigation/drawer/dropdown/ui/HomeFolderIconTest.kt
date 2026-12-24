@@ -10,8 +10,6 @@ import app.smallthings.email.feature.navigation.drawer.dropdown.domain.entity.Un
 import app.smallthings.email.android.R
 import app.smallthings.email.compat.legacy.ui.folder.drawableResource
 import app.smallthings.email.compat.legacy.ui.folder.folderDrawable
-import org.smallthingz.ui.NativeAccountMenu
-import org.junit.Assume.assumeTrue
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -45,8 +43,7 @@ class HomeFolderIconTest {
     }
 
     @Test
-    fun portableOpeningReturnsTheSelectedPhysicalIdOrUnifiedRoleWithoutReencodingIt() {
-        assumeTrue(System.getProperty("smallthingz.requireNativeMenu") == "true")
+    fun openingReturnsTheSelectedPhysicalIdOrUnifiedRoleWithoutReencodingIt() {
         val owner = AccountIdFactory.of("00000000-0000-4000-8000-000000000001")
         val physical = FolderType.entries.mapIndexed { index, type ->
             MailDisplayFolder(owner, Folder((1L shl 53) + index, type.name, type, false), 2, 1)
@@ -54,12 +51,14 @@ class HomeFolderIconTest {
         val unified = FolderRole.entries.map { UnifiedDisplayFolder(it, 2, 1) }
         for (rows in listOf(physical, unified)) {
             val choices = rows.associateBy { it.folderId }
-            for (selected in rows) PortableFolderOpening().use { menu ->
-                assertEquals(NativeAccountMenu.REFRESH,
+            for (selected in rows) FolderOpening().use { menu ->
+                assertEquals(MenuChange.REFRESH,
                     menu.project(selected.accountId, selected.folderId, choices, false) { it.folderId })
                 assertEquals(choices.keys, menu.ids.toSet())
                 assertEquals(selected.folderId, menu.selectedId)
+                assertEquals(selected.folderId, menu.ids.first())
                 assertEquals(true, menu.select(selected))
+                assertEquals(false, menu.select(selected))
             }
         }
     }

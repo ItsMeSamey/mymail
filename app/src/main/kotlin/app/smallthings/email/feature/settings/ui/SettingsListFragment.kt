@@ -26,7 +26,7 @@ import app.smallthings.email.legacy.ui.settings.general.GeneralSettingsDataStore
 import app.smallthings.email.legacy.ui.settings.general.preferenceValue
 import org.koin.android.ext.android.inject
 import org.koin.androidx.viewmodel.ext.android.viewModel
-import org.smallthingz.ui.SettingsHome.Action
+import app.smallthings.email.legacy.ui.settings.SettingsHome.Action
 
 class SettingsListFragment : Fragment(R.layout.fragment_settings_list) {
     private val viewModel: SettingsViewModel by viewModel()

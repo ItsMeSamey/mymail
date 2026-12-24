@@ -132,7 +132,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 import app.smallthings.email.legacy.ui.settings.general.PortableChoicePreference
 import org.smallthingz.ui.MailFormGroup
 import org.smallthingz.ui.SettingsActionRow
@@ -395,7 +395,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }) { preference.isVisible && preference.isEnabled && index() >= 0 && !list.hasPendingAdapterUpdates() }
         fun holder() = list.findViewHolderForAdapterPosition(index()) as? PreferenceViewHolder
         fun trigger() = holder()?.let { fieldRoot(it, preference) }?.descendants
-            ?.mapNotNull { (it as? NativeChoiceField)?.inputTarget }?.singleOrNull()
+            ?.mapNotNull { (it as? NativeDropdown<*>) }?.singleOrNull()
         val window = activity.window.decorView as ViewGroup
         requireNotNull(controller).windowFocusChanged(true)
         layout.scrollToPositionWithOffset(index(), list.height / 3)
@@ -625,7 +625,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         }
         fun holder() = list.findViewHolderForAdapterPosition(position) as PreferenceViewHolder
         fun trigger(holder: PreferenceViewHolder) = (holder.itemView as ViewGroup).descendants
-            .filterIsInstance<NativeChoiceField>().single().getChildAt(0)
+            .filterIsInstance<NativeDropdown<*>>().single()
 
         list.setItemViewCacheSize(adapter.itemCount)
         moveTo(position)
@@ -1933,7 +1933,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
                     heights += occupied
                     if (phase == "open" || phase == "reopen" || phase == "reverse") {
                         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)
-                        val hiddenField = body.descendants.filterIsInstance<NativeChoiceField>().map { it.inputTarget }.last()
+                        val hiddenField = body.descendants.filterIsInstance<NativeDropdown<*>>().last()
                         hiddenField.performAccessibilityAction(AccessibilityNodeInfo.ACTION_CLICK, null)
                         assertFalse(hiddenField.performClick())
                         assertFalse(hiddenField.requestFocus())
@@ -1958,7 +1958,7 @@ class AccountSettingsNavigationTest : LegacyUiRobolectricTest() {
         val body = requireNotNull(reveal.content)
         assertEquals(body.height, reveal.height)
         assertEquals(1f, body.alpha, 0f)
-        val controls = (body as ViewGroup).descendants.filterIsInstance<NativeChoiceField>().map { it.inputTarget }.toList()
+        val controls = (body as ViewGroup).descendants.filterIsInstance<NativeDropdown<*>>().toList()
         assertEquals(2, controls.size)
         pressFolderDisclosureEnter(action)
         assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, body.importantForAccessibility)

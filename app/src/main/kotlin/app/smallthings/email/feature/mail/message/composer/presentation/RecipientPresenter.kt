@@ -38,26 +38,26 @@ import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.contact.ContactIntentHelper
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.logging.Log
-import org.smallthingz.ui.NativeComposer
+import app.smallthings.email.legacy.ui.compose.ComposerControls
 import org.openintents.openpgp.OpenPgpApiManager
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpApiManagerCallback
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpProviderError
 import org.openintents.openpgp.OpenPgpApiManager.OpenPgpProviderState
 import org.openintents.openpgp.util.OpenPgpApi
 
-private val nativeMenuItems = arrayOf(
-    NativeComposer.Action.ATTACH to R.id.add_attachment,
-    NativeComposer.Action.SEND to R.id.send,
-    NativeComposer.Action.CONTACTS to R.id.add_from_contacts,
-    NativeComposer.Action.SAVE to R.id.save,
-    NativeComposer.Action.DISCARD to R.id.discard,
-    NativeComposer.Action.RECEIPT to R.id.read_receipt,
-    NativeComposer.Action.ENABLE_ENCRYPTION to R.id.openpgp_encrypt_enable,
-    NativeComposer.Action.DISABLE_ENCRYPTION to R.id.openpgp_encrypt_disable,
-    NativeComposer.Action.ENABLE_SIGN_ONLY to R.id.openpgp_sign_only,
-    NativeComposer.Action.DISABLE_SIGN_ONLY to R.id.openpgp_sign_only_disable,
-    NativeComposer.Action.ENABLE_INLINE to R.id.openpgp_inline_enable,
-    NativeComposer.Action.DISABLE_INLINE to R.id.openpgp_inline_disable,
+private val composerMenuItems = arrayOf(
+    ComposerControls.Action.ATTACH to R.id.add_attachment,
+    ComposerControls.Action.SEND to R.id.send,
+    ComposerControls.Action.CONTACTS to R.id.add_from_contacts,
+    ComposerControls.Action.SAVE to R.id.save,
+    ComposerControls.Action.DISCARD to R.id.discard,
+    ComposerControls.Action.RECEIPT to R.id.read_receipt,
+    ComposerControls.Action.ENABLE_ENCRYPTION to R.id.openpgp_encrypt_enable,
+    ComposerControls.Action.DISABLE_ENCRYPTION to R.id.openpgp_encrypt_disable,
+    ComposerControls.Action.ENABLE_SIGN_ONLY to R.id.openpgp_sign_only,
+    ComposerControls.Action.DISABLE_SIGN_ONLY to R.id.openpgp_sign_only_disable,
+    ComposerControls.Action.ENABLE_INLINE to R.id.openpgp_inline_enable,
+    ComposerControls.Action.DISABLE_INLINE to R.id.openpgp_inline_disable,
 )
 
 private const val TAG = "RecipientPresenter"
@@ -404,20 +404,18 @@ class RecipientPresenter @JvmOverloads constructor(
         cancelRecipientMetadataLookup()
     }
 
-    fun bindNativeMenu(menu: Menu, busy: Boolean): Boolean {
-        if (!NativeComposer.isAvailable()) return false
+    fun bindComposerMenu(menu: Menu, busy: Boolean) {
         val status = currentCachedCryptoStatus
-        val plan = NativeComposer.menu(
+        val plan = ComposerControls.MenuPlan(
             account.hasDraftsFolder(), busy, hasContactPermission() && hasContactPicker(),
             status?.isProviderStateOk() == true, status?.isEncryptionEnabled == true, status?.isSignOnly == true,
             status?.isPgpInlineModeEnabled == true, account.isOpenPgpHideSignOnly,
         )
-        for ((action, id) in nativeMenuItems) {
+        for ((action, id) in composerMenuItems) {
             val item = menu.findItem(id) ?: continue
             item.isVisible = plan.visible(action)
             item.isEnabled = plan.enabled(action)
         }
-        return true
     }
 
     fun onSwitchAccount(account: LegacyAccount) = changeCryptoInputs {
@@ -466,11 +464,10 @@ class RecipientPresenter @JvmOverloads constructor(
     fun expandRecipientFields() = bindRecipientFields(expand = true)
 
     private fun bindRecipientFields(expand: Boolean) {
-        check(NativeComposer.isAvailable()) { "Packaged composer component is missing" }
         val ccContent = !expand && (recipientMvpView.ccAddresses.isNotEmpty() || !recipientMvpView.isCcTextEmpty)
         val bccContent = !expand && (recipientMvpView.bccAddresses.isNotEmpty() || !recipientMvpView.isBccTextEmpty)
-        val event = if (expand) NativeComposer.RecipientEvent.EXPAND else NativeComposer.RecipientEvent.LEAVE
-        val fields = NativeComposer.fields(event, recipientMvpView.isCcVisible, recipientMvpView.isBccVisible, ccContent, bccContent)
+        val event = if (expand) ComposerControls.RecipientEvent.EXPAND else ComposerControls.RecipientEvent.LEAVE
+        val fields = ComposerControls.fields(event, recipientMvpView.isCcVisible, recipientMvpView.isBccVisible, ccContent, bccContent)
         if (expand || !ccContent) recipientMvpView.setCcVisibility(fields.cc)
         if (expand || !bccContent) recipientMvpView.setBccVisibility(fields.bcc)
         recipientMvpView.setRecipientExpanderVisibility(fields.expander)

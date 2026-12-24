@@ -3,7 +3,6 @@ package app.smallthings.email.legacy.ui.messageview
 import android.text.SpannableStringBuilder
 import android.text.TextUtils
 import androidx.core.text.toSpanned
-import org.smallthingz.ui.NativeReaderHeader
 
 private const val LIST_SEPARATOR = ", "
 private const val MAX_CACHED_LABEL_LENGTH = 4096
@@ -26,7 +25,7 @@ internal class RecipientLayoutCreator(
     recipientsFormat: String,
     private val additionalRecipientSpacing: Int,
     private val additionalRecipientsPrefix: String,
-) : NativeReaderHeader() {
+) {
     private var names: List<CharSequence> = emptyList()
     private val formatted = arrayOfNulls<CharSequence>(maxNumberOfRecipientNames.coerceAtLeast(1))
     private val recipientsPrefix: String
@@ -46,10 +45,6 @@ internal class RecipientLayoutCreator(
         return true
     }
 
-    override fun measureLabel(additionalCount: Boolean, count: Int): Int =
-        if (additionalCount) textMeasure.measureRecipientCount("$additionalRecipientsPrefix$count")
-        else textMeasure.measureRecipientNames(formattedNames(count))
-
     // Keep at most five localized, spanned candidates across width changes. Always remeasure
     // with the live TextViews so font, fallback glyph and configuration changes take effect.
     private fun formattedNames(count: Int): CharSequence =
@@ -59,16 +54,23 @@ internal class RecipientLayoutCreator(
 
     fun createRecipientLayout(totalNumberOfRecipients: Int, availableWidth: Int): RecipientLayoutData {
         require(names.isNotEmpty())
-        val selection = selectRecipients(
-            names.size, maxNumberOfRecipientNames, totalNumberOfRecipients, availableWidth, additionalRecipientSpacing,
-        )
-        val visible = (selection ushr 32).toInt()
-        val additional = selection.toInt()
-        return RecipientLayoutData(
-            recipientList = formattedNames(visible),
-            additionalRecipients = if (additional == 0) null else "$additionalRecipientsPrefix$additional",
-        )
+        if (names.size == 1) return RecipientLayoutData(formattedNames(1), null)
+        val total = totalNumberOfRecipients.coerceAtLeast(0)
+        for (visible in minOf(names.size, maxNumberOfRecipientNames) downTo 2) {
+            val label = formattedNames(visible)
+            val width = textMeasure.measureRecipientNames(label)
+            if (width > availableWidth) continue
+            val badge = additionalLabel(total - visible)
+            if (badge == null ||
+                width.toLong() + additionalRecipientSpacing + textMeasure.measureRecipientCount(badge) <= availableWidth
+            ) {
+                return RecipientLayoutData(label, badge)
+            }
+        }
+        return RecipientLayoutData(formattedNames(1), additionalLabel(total - 1))
     }
+
+    private fun additionalLabel(count: Int): String? = if (count > 0) "$additionalRecipientsPrefix$count" else null
 
     private fun createRecipientList(recipientNames: List<CharSequence>): CharSequence {
         return recipientNames.joinTo(

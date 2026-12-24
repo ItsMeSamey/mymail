@@ -4,8 +4,6 @@ import app.smallthings.email.core.ui.theme.api.MailChoiceDropdown
 import android.annotation.SuppressLint
 import android.os.Handler
 import android.os.Looper
-import org.smallthingz.ui.NativeAccountMenu
-import org.smallthingz.ui.NativeUi
 import android.view.Menu
 import android.view.View
 import androidx.appcompat.view.menu.MenuBuilder
@@ -49,14 +47,9 @@ internal class HomeFolderMenu(
     private var commands: NativeMailMenu? = null
     private var snapshot: DrawerContract.State? = null
     private val names = HomeFolderNames(anchor.context)
-    private class Opening(
-        val native: PortableFolderOpening?,
-        var state: DrawerContract.State,
-        var choices: Map<String, DisplayFolder>,
-    )
+    private class Opening(val menu: FolderOpening, var state: DrawerContract.State)
     private var opening: Opening? = null
     private val main = Handler(Looper.getMainLooper())
-    internal val usesPortableMenu get() = opening?.native != null
     val isShowing: Boolean get() = chooser.isShowing || commands?.isShowing == true
 
     fun bind(state: DrawerContract.State) {
@@ -70,10 +63,9 @@ internal class HomeFolderMenu(
             val next = state.folderChoices()
             if (next == null) { close(); return }
             val change = current.project(state, next)
-            current.choices = next
             when (change) {
-                NativeAccountMenu.UNCHANGED -> Unit
-                NativeAccountMenu.REFRESH -> chooser.refresh()
+                MenuChange.UNCHANGED -> Unit
+                MenuChange.REFRESH -> chooser.refresh()
                 else -> { close(); return }
             }
         }
@@ -81,22 +73,9 @@ internal class HomeFolderMenu(
         snapshot = state
     }
 
-    private fun Opening.project(next: DrawerContract.State, rows: Map<String, DisplayFolder>): Int {
-        native?.let {
-            return it.project(checkNotNull(next.selectedAccountId), next.selectedFolderId, rows,
-                next.manageableAccounts().isNotEmpty(), names::label)
-        }
-        return when {
-            choices == rows -> NativeAccountMenu.UNCHANGED
-            samePresentation(choices, rows) -> NativeAccountMenu.REFRESH
-            else -> NativeAccountMenu.RETIRE
-        }
-    }
-
-    private fun samePresentation(before: Map<String, DisplayFolder>, after: Map<String, DisplayFolder>): Boolean =
-        before.size == after.size && before.all { (id, folder) ->
-            after[id]?.let { next -> names.label(folder) == names.label(next) && folderIcon(folder) == folderIcon(next) } == true
-        }
+    private fun Opening.project(next: DrawerContract.State, rows: Map<String, DisplayFolder>): MenuChange =
+        menu.project(checkNotNull(next.selectedAccountId), next.selectedFolderId, rows,
+            next.manageableAccounts().isNotEmpty(), names::label)
 
     fun show() {
         close()
@@ -105,33 +84,23 @@ internal class HomeFolderMenu(
         val context = anchor.context
         val choices = state.folderChoices() ?: return
         val canManage = state.manageableAccounts().isNotEmpty()
-        val candidate = if (NativeUi.hasComponent(NativeUi.HOME)) PortableFolderOpening() else null
-        val change = try {
-            candidate?.project(source, state.selectedFolderId, choices, canManage, names::label)
-        } catch (_: UnsatisfiedLinkError) {
-            null
-        }
-        val native = when (change) {
-            NativeAccountMenu.REFRESH -> candidate
-            NativeAccountMenu.BAD_TEXT, null -> null // Keep lossless Android labels for an unprojectable opening.
-            else -> return
-        }
-        val current = Opening(native, state, choices)
+        val current = Opening(FolderOpening(), state)
+        if (current.project(state, choices) != MenuChange.REFRESH) return
         opening = current
         snapshot = state
         val footer = if (canManage) ChoiceAction(
             context.getString(R.string.navigation_drawer_dropdown_action_manage_folders),
             { context.homeOptionIcon(R.drawable.ic_folder) },
         ) {
-            if (admits(current) && current.native?.manage() != false) openManageFolders(source, current.native != null)
+            if (admits(current) && current.menu.manage()) openManageFolders(source)
         } else null
 
         try {
             chooser.show(MailChoiceValues<String?>(context.getString(R.string.choose_folder_title),
-                if (native != null) native.selectedId else state.selectedFolderId, native?.ids ?: choices.keys.toList()
+                current.menu.selectedId, current.menu.ids
             ) { id -> choices[id]?.let(names::label).orEmpty() },
                 MailChoiceRows(minimumWidthDp = 280, optionContent = { id, previous ->
-                    if (native != null) native.option(context, id, previous) else optionContent(current.choices[id], previous)
+                    optionContent(current.menu.choices[id], previous)
                 }, footer = footer),
                 onTerminal = {
                     if (opening === current) {
@@ -143,7 +112,7 @@ internal class HomeFolderMenu(
             ) { id ->
                 if (admits(current)) {
                     val selected = viewModel.state.value.folderChoices()?.get(id)
-                    if (selected != null && current.native?.select(selected) != false) {
+                    if (selected != null && current.menu.select(selected)) {
                         viewModel.event(DrawerContract.Event.OnFolderClick(selected))
                     }
                 }
@@ -162,7 +131,7 @@ internal class HomeFolderMenu(
         if (old.folders === live.folders) return true
         val rows = live.folderChoices() ?: return false
         return when (current.project(live, rows)) {
-            NativeAccountMenu.UNCHANGED, NativeAccountMenu.REFRESH -> true
+            MenuChange.UNCHANGED, MenuChange.REFRESH -> true
             else -> false
         }
     }
@@ -175,7 +144,7 @@ internal class HomeFolderMenu(
     }
 
     @SuppressLint("RestrictedApi") // Existing anchored command menu for choosing which account to manage.
-    private fun openManageFolders(source: AccountId, portable: Boolean) {
+    private fun openManageFolders(source: AccountId) {
         val current = viewModel.state.value
         if (!chooser.admitsInput() || current.selectedAccountId != source) return
         val targets = current.manageableAccounts()
@@ -184,19 +153,11 @@ internal class HomeFolderMenu(
             return
         }
         val context = anchor.context
-        // Only Unified has multiple targets. Resolve captions by full account ID, not native row order.
-        val labels = if (portable) PortableAccountOpening().use { opening ->
-            when (opening.projectIfLinked(current)) {
-                NativeAccountMenu.REFRESH -> targets.map { opening.label(context, it.id) }
-                NativeAccountMenu.BAD_TEXT, null -> null // Keep raw Android text if it cannot be projected.
-                else -> return // In particular, duplicate identities are not a missing native component.
-            }
-        } else null
-        if (labels == null && targets.distinctBy { it.id }.size != targets.size) return
+        if (targets.distinctBy { it.id }.size != targets.size || targets.any { it.id == UnifiedAccountId }) return
         val menu = MenuBuilder(context)
         lateinit var command: NativeMailMenu
         targets.forEachIndexed { index, account ->
-            menu.add(Menu.NONE, index + 1, Menu.NONE, labels?.get(index) ?: context.accountLabel(account, targets))
+            menu.add(Menu.NONE, index + 1, Menu.NONE, context.accountLabel(account, targets))
                 .setOnMenuItemClickListener {
                     val live = viewModel.state.value
                     if (commands === command) {
@@ -217,7 +178,7 @@ internal class HomeFolderMenu(
 
     private fun retire(current: Opening) {
         if (opening === current) opening = null
-        current.native?.close()
+        current.menu.close()
     }
 
     override fun close() {

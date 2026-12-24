@@ -3,15 +3,17 @@ package app.smallthings.email.core.ui.theme.api
 import android.content.Context
 import android.content.res.Configuration
 import android.view.View
+import android.widget.FrameLayout
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
-import androidx.appcompat.R as AppCompatR
 import androidx.lifecycle.findViewTreeLifecycleOwner
 import java.lang.ref.WeakReference
 import java.util.Collections
 import java.util.WeakHashMap
-import org.smallthingz.ui.NativeSurfaceMaterial
+import smallthingz.ui.common.ControlTheme
+import smallthingz.ui.common.DropdownDismissPolicy
+import smallthingz.ui.email.EmailDropdownGroup
 
 /** One group shared by the fields of an attached route or preference screen. */
 class ReverbDropdownOwner(
@@ -26,11 +28,31 @@ class ReverbDropdownOwner(
             else -> Unit
         }
     }
-    private var darkTheme = isDark()
+    private var darkTheme = root.context.nativeThemeIsDark()
     private var configuration = Configuration(root.resources.configuration)
     private val fields = Collections.newSetFromMap(WeakHashMap<ReverbChoiceField<*>, Boolean>())
     private var closed = false
     internal var beforeChoiceOpens: () -> Unit = {}
+
+    private var priorFocus: WeakReference<View>? = null
+    private val group = EmailDropdownGroup(
+        ControlTheme.resolve(root.context, darkTheme),
+        overlayHost = {
+            val window = root.rootView
+            val host = window.findViewById<View>(android.R.id.content) as? FrameLayout
+                ?: window as? FrameLayout
+            if (host != null) {
+                priorFocus = window.findFocus()?.let { WeakReference(it) }
+                beforeChoiceOpens()
+            }
+            host
+        },
+        dismissPolicy = DropdownDismissPolicy.COMMIT,
+        inputAllowed = {
+            !closed && root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
+                lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false && inputAllowed()
+        },
+    )
 
     init {
         root.addOnAttachStateChangeListener(this)
@@ -44,29 +66,24 @@ class ReverbDropdownOwner(
         onSelected: (T) -> Unit,
     ): ReverbChoiceField<T> {
         check(!closed)
-        val owner = WeakReference(this)
-        return ReverbChoiceField(context, content, {
-            val target = inputRoot?.invoke() ?: root
-            !closed && root.isAttachedToWindow && root.isShown && root.hasWindowFocus() &&
-                target.isAttachedToWindow && target.isShown && target.hasWindowFocus() &&
-                lifecycleOwner?.lifecycle?.currentState?.isAtLeast(Lifecycle.State.RESUMED) != false && inputAllowed()
-        }, { owner.get()?.beforeChoiceOpens?.invoke() }, onSelected, { fields.remove(it) }).also { fields.add(it) }
+        return ReverbChoiceField(context, group, content, inputRoot, { priorFocus?.get() }, onSelected) {
+            fields.remove(it)
+        }.also { fields.add(it) }
     }
-
-    private fun isDark() = NativeSurfaceMaterial.isDark(root.context, AppCompatR.attr.isLightTheme)
 
     fun bindTheme() {
         val next = root.resources.configuration
-        val dark = isDark()
+        val dark = root.context.nativeThemeIsDark()
         if (configuration == next && darkTheme == dark) return
         configuration = Configuration(next)
         darkTheme = dark
-        fields.toList().forEach { it.view.refreshAppearance() }
+        group.bindTheme(ControlTheme.resolve(root.context, dark))
+        fields.toList().forEach { it.refreshAppearance() }
     }
 
-    val isExpanded: Boolean get() = fields.any { it.view.isExpanded }
+    val isExpanded: Boolean get() = group.isExpanded
 
-    fun dismiss() = fields.toList().forEach { it.view.close() }
+    fun dismiss() = group.dismiss()
 
     override fun onViewAttachedToWindow(view: View) {
         lifecycleOwner = view.findViewTreeLifecycleOwner()
@@ -84,6 +101,8 @@ class ReverbDropdownOwner(
         lifecycleOwner = null
         root.removeOnAttachStateChangeListener(this)
         closed = true
+        group.close()
+        priorFocus = null
         fields.toList().forEach { it.close() }
     }
 }

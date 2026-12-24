@@ -343,12 +343,5 @@ class SingleMessageNotificationDataCreatorTest {
     }
 }
 
-private val SingleNotificationData.actions: List<NotificationAction>
-    get() = buildList {
-        PortableNotificationPresentation.forEachPhone(actionPlan) { add(NotificationAction.fromNative(it)) }
-    }
-
-private val SingleNotificationData.wearActions: List<NotificationAction>
-    get() = buildList {
-        PortableNotificationPresentation.forEachWear(actionPlan, summary = false) { add(NotificationAction.fromNative(it)) }
-    }
+private val SingleNotificationData.actions get() = actionPlan.phone
+private val SingleNotificationData.wearActions get() = actionPlan.wear

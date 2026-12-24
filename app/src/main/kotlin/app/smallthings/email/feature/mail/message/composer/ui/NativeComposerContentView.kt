@@ -12,8 +12,8 @@ import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.api.nativePageBackground
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
-import org.smallthingz.ui.MailComposerForm
-import org.smallthingz.ui.MailComposerForm.Slot
+import app.smallthings.email.legacy.ui.compose.MailComposerForm
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.Slot
 
 /**
  * Retained composer ScrollView: only app-owned underlay and plain-editor paint are rebound.

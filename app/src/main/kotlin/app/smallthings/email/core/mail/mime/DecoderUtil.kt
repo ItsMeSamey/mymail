@@ -5,7 +5,7 @@ import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mail.Message
 import java.io.IOException
 
-/** Incoming RFC 2047 words, based on Apache James mime4j DecoderUtil. */
+/** MailCraft decodes RFC 2047 text. Carrier-specific mappings retain Android message context. */
 internal object DecoderUtil {
     @JvmStatic
     fun decodeEncodedWords(body: String, message: Message?): String {

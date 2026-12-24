@@ -1,19 +1,4 @@
 {
-  "adaptive-panes": {
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail"]},
-    "sources": [["mail", "native/android-runtime/producer/src/ui/adaptive_layout.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_MailAdaptivePanes_createNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_closeNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_splitNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_layoutNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_hitNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_gestureNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_restoreNative",
-      "Java_org_smallthingz_ui_MailAdaptivePanes_savedNative"
-    ]
-  },
   "account-setup": {
     "crates": [
       "mail-backend",
@@ -38,29 +23,6 @@
       "Java_app_smallthings_email_compat_feature_account_setup_ui_autodiscovery_AutoDiscoveryPolicy_loadV1",
       "Java_app_smallthings_email_compat_autodiscovery_autoconfig_RealAutoconfigParser_parseV1"
     ]
-  },
-  "storage": {
-    "bit": 1,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/storage_overview.rs"],
-      ["mail", "native/android-runtime/producer/src/ui/storage_category.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeStorageOverview_bindNative",
-      "Java_org_smallthingz_ui_NativeStorageOverview_eventNative",
-      "Java_org_smallthingz_ui_NativeStorageOverview_closeNative",
-      "Java_org_smallthingz_ui_NativeStorageCategory_usageNative",
-      "Java_org_smallthingz_ui_NativeStorageCategory_listNative",
-      "Java_org_smallthingz_ui_NativeStorageCategory_itemNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail"
-      ]
-    }
   },
   "reader-refile": {
     "crates": ["mail-backend", "mail-jni"],
@@ -95,50 +57,6 @@
       "Java_app_smallthings_email_feature_mail_message_reader_ui_NativeMessageCapability_readerActionPlansV1",
       "Java_app_smallthings_email_feature_mail_message_reader_ui_NativeMessageCapability_checkpoint"
     ]
-  },
-  "message-details": {
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail"]},
-    "sources": [["mail", "native/android-runtime/producer/src/ui/message_details.rs"]],
-    "exports": ["Java_org_smallthingz_ui_MailMessageDetails_project"]
-  },
-  "settings-home": {
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail"]},
-    "sources": [["mail", "native/android-runtime/producer/src/ui/settings_home.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_SettingsHome_projectNative",
-      "Java_org_smallthingz_ui_SettingsHome_moveNative",
-      "Java_org_smallthingz_ui_SettingsHome_destinationNative"
-    ]
-  },
-  "folder-assignments": {
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail"]},
-    "sources": [["mail", "native/android-runtime/producer/src/ui/folder_assignments.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_FolderAssignments_projectNative",
-      "Java_org_smallthingz_ui_FolderAssignments_optionsNative"
-    ]
-  },
-  "home": {
-    "bit": 2,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/account_menu.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeAccountMenu_project",
-      "Java_org_smallthingz_ui_NativeAccountMenu_finish",
-      "Java_org_smallthingz_ui_NativeAccountMenu_close"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail"
-      ]
-    }
   },
   "inbox-selection": {
     "crates": ["mail-backend", "mail-jni"],
@@ -222,6 +140,7 @@
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Capabilities_capaV1",
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Wire_decodeV1",
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Wire_listingFrameV1",
+      "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Folder_numberedCommandV1",
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Folder_rowsV1",
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Folder_byteRowsV2",
       "Java_app_smallthings_email_legacy_mail_store_pop3_Pop3Folder_downloadPlanV1",
@@ -240,6 +159,7 @@
     "features": {"mail-jni": ["imap-plan"]},
     "sources": [],
     "exports": [
+      "Java_app_smallthings_email_backend_MailBackend_discoverImapV1",
       "Java_app_smallthings_email_backend_MailBackend_imapPlanV1",
       "Java_app_smallthings_email_backend_MailBackend_imapSearchV1",
       "Java_app_smallthings_email_backend_MailBackend_imapResultsV1",
@@ -270,6 +190,7 @@
       "Java_app_smallthings_email_backend_SmtpStatusBackend_journalWriteV1",
       "Java_app_smallthings_email_backend_SmtpStatusBackend_bodyV2",
       "Java_app_smallthings_email_backend_SmtpStatusBackend_ehloV1",
+      "Java_app_smallthings_email_backend_SmtpStatusBackend_envelopeV1",
       "Java_app_smallthings_email_backend_SmtpStatusBackend_authPlanV1",
       "Java_app_smallthings_email_backend_SmtpStatusBackend_responseV1",
       "Java_app_smallthings_email_backend_SmtpStatusBackend_repliesV1"
@@ -339,310 +260,6 @@
       "Java_app_smallthings_email_backend_StorageBackend_addFileSizes",
       "Java_app_smallthings_email_backend_StorageBackend_accumulateParts"
     ]
-  },
-  "reader-header": {
-    "sources": [["mail", "native/android-runtime/producer/src/ui/reader_header.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeReaderHeader_selectRecipients",
-      "Java_org_smallthingz_ui_NativeReaderHeader_nameSlot",
-      "Java_org_smallthingz_ui_NativeReaderHeader_positions",
-      "Java_org_smallthingz_ui_NativeReaderHeader_inlineDate"
-    ],
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail-reader-header"]}
-  },
-  "reader-actions": {
-    "bit": 32,
-    "sources": [["mail", "native/android-runtime/producer/src/ui/reader_actions.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeReaderActions_bindNative",
-      "Java_org_smallthingz_ui_NativeReaderActions_commandsNative",
-      "Java_org_smallthingz_ui_NativeReaderActions_arrangeNative"
-    ],
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail-reader-actions"]}
-  },
-  "composer": {
-    "bit": 8,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/composer.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeComposer_projectNative",
-      "Java_org_smallthingz_ui_MailComposerForm_rowsNative",
-      "Java_org_smallthingz_ui_MailComposerForm_quoteNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail-composer"
-      ]
-    }
-  },
-  "notifications": {
-    "bit": 16,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/notification.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeMailNotification_singleNative",
-      "Java_org_smallthingz_ui_NativeMailNotification_summaryNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail-notifications"
-      ]
-    }
-  },
-  "inbox-row": {
-    "bit": 4,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/inbox_row.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeInboxRow_projectNative",
-      "Java_org_smallthingz_ui_NativeInboxRow_stacksNative",
-      "Java_app_smallthings_email_feature_mail_message_list_ui_component_organism_InboxRebind_plansV1",
-      "Java_app_smallthings_email_feature_mail_message_list_ui_component_organism_MessageRowHeader_layoutNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail-inbox-row"
-      ]
-    }
-  },
-  "date-choice": {
-    "bit": 64,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/date_choice.rs"],
-      ["mail", "native/android-runtime/producer/src/ui/choice_window.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeDateChoice_openNative",
-      "Java_org_smallthingz_ui_NativeMailChoice_openNative",
-      "Java_org_smallthingz_ui_NativeDateChoice_eventNative",
-      "Java_org_smallthingz_ui_NativeDateChoice_viewportNative",
-      "Java_org_smallthingz_ui_NativeChoiceWindow_orderNative",
-      "Java_org_smallthingz_ui_NativeChoiceWindow_layoutNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail-date-choice"
-      ]
-    }
-  },
-  "surface-material": {
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/surface_material.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeSurfaceMaterial_colorNative",
-      "Java_org_smallthingz_ui_NativeSurfaceMaterial_grainNative",
-      "Java_org_smallthingz_ui_NativeSurfaceMaterial_pageInk",
-      "Java_org_smallthingz_ui_NativeSurfaceMaterial_textMetricsNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "text-metrics"
-      ]
-    }
-  },
-  "settings-toggle": {
-    "bit": 128,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/settings_toggle.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_SettingsToggleRow_layoutNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "settings-toggle"
-      ]
-    }
-  },
-  "outbox-dialog": {
-    "bit": 256,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/inspection.rs"],
-      ["mail", "native/android-runtime/producer/src/ui/bounded_dialog.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeInspection_openNative",
-      "Java_org_smallthingz_ui_NativeInspection_bindNative",
-      "Java_org_smallthingz_ui_NativeInspection_eventNative",
-      "Java_org_smallthingz_ui_NativeInspection_frameNative",
-      "Java_org_smallthingz_ui_NativeInspection_textNative",
-      "Java_org_smallthingz_ui_NativeInspection_releaseNative",
-      "Java_org_smallthingz_ui_NativeInspection_selectCatalogNative",
-      "Java_org_smallthingz_ui_NativeInspection_closeNative",
-      "Java_org_smallthingz_ui_NativeInspection_validateNative",
-      "Java_org_smallthingz_ui_InspectionFooterGeometry_nativeLayout",
-      "Java_org_smallthingz_ui_NativeBoundedDialog_measureNative",
-      "Java_app_smallthings_email_core_ui_dialog_InspectionActionSurface_containsNative",
-      "Java_org_smallthingz_ui_NativeBoundedDialog_dragDismissNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "bounded-dialog",
-        "inspection-action-surface"
-      ]
-    }
-  },
-  "server-form": {
-    "sources": [["mail", "native/android-runtime/producer/src/ui/server_form.rs"]],
-    "exports": [
-      "Java_org_smallthingz_ui_MailServerFormPresentation_incomingNative",
-      "Java_org_smallthingz_ui_MailServerFormPresentation_outgoingNative",
-      "Java_org_smallthingz_ui_MailServerFormPresentation_choiceNative",
-      "Java_org_smallthingz_ui_MailServerFormPresentation_groupRows",
-      "Java_org_smallthingz_ui_MailServerFormPresentation_keyboardOrder"
-    ],
-    "crates": ["smallthingz-native-ui"],
-    "features": {"smallthingz-native-ui": ["mail-server-form"]}
-  },
-  "settings-label": {
-    "bit": 1024,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/settings_label.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeSettingsLabel_styleNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "mail-settings-label"
-      ]
-    }
-  },
-  "settings-action": {
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/settings_action.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_SettingsActionRow_layoutNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "settings-action"
-      ]
-    }
-  },
-  "window-palette": {
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/window_palette.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_NativeSemanticPalette_resolveNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "window-palette"
-      ]
-    }
-  },
-  "toolbar-icon": {
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/toolbar_icon.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_ToolbarIconAction_frameNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "toolbar-icon"
-      ]
-    }
-  },
-  "circular-progress": {
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/circular_progress.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_CircularProgressView_openNative",
-      "Java_org_smallthingz_ui_CircularProgressView_closeNative",
-      "Java_org_smallthingz_ui_CircularProgressView_frameNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "circular-progress"
-      ]
-    }
-  },
-  "material-button": {
-    "bit": 512,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/material_button.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_MaterialButtonNative_layout",
-      "Java_org_smallthingz_ui_MaterialButtonNative_event",
-      "Java_org_smallthingz_ui_MaterialButtonNative_close",
-      "Java_org_smallthingz_ui_MaterialButtonNative_colors"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "material-button"
-      ]
-    }
-  },
-  "settings-slider": {
-    "bit": 2048,
-    "sources": [
-      ["mail", "native/android-runtime/producer/src/ui/settings_slider.rs"]
-    ],
-    "exports": [
-      "Java_org_smallthingz_ui_SettingsIntegerSlider_openNative",
-      "Java_org_smallthingz_ui_SettingsIntegerSlider_closeNative",
-      "Java_org_smallthingz_ui_SettingsIntegerSlider_placeNative",
-      "Java_org_smallthingz_ui_SettingsIntegerSlider_eventNative"
-    ],
-    "crates": [
-      "smallthingz-native-ui"
-    ],
-    "features": {
-      "smallthingz-native-ui": [
-        "settings-slider"
-      ]
-    }
   },
   "imap-folder-name": {
     "crates": [
@@ -871,7 +488,6 @@
       "Java_app_smallthings_email_backend_ComposerFields_tokenRangeV1",
       "Java_app_smallthings_email_backend_ComposerFields_tokenOrderV1",
       "Java_app_smallthings_email_backend_ComposerFields_retainedField",
-      "Java_app_smallthings_email_backend_ComposerFields_promptV1",
       "Java_app_smallthings_email_backend_ComposerFields_buildReceiptV1",
       "Java_app_smallthings_email_backend_ComposerFields_pickedRow",
       "Java_app_smallthings_email_backend_ComposerFields_protectionV2",

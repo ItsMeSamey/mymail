@@ -2,6 +2,7 @@
 use core::slice;
 
 pub mod body;
+pub mod envelope;
 pub mod wire;
 
 /// Classify the numeric reply, never the optional enhanced prefix or server text.

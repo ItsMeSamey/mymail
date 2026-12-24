@@ -78,3 +78,15 @@ pub unsafe extern "system" fn Java_app_smallthings_email_backend_SmtpStatusBacke
         step as i32
     }
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_backend_SmtpStatusBackend_envelopeV1(
+    env: *mut JNIEnv, _owner: jobject, address: jni_sys::jstring,
+    sender: jni_sys::jboolean, utf8: jni_sys::jboolean, eight_bit: jni_sys::jboolean,
+) -> jni_sys::jstring {
+    unsafe {
+        crate::jvm_text::with_units(env, address, |units| {
+            mail_backend::smtp::envelope::command(units, sender != 0, utf8 != 0, eight_bit != 0)
+        }).and_then(|command| crate::jvm_text::write(env, command)).unwrap_or(core::ptr::null_mut())
+    }
+}

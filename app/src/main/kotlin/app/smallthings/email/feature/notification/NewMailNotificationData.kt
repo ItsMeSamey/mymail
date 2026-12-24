@@ -6,7 +6,6 @@ import app.smallthings.email.android.R
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
 import app.smallthings.email.core.common.notification.NotificationActionTokens as Tokens
 import app.smallthings.email.feature.account.AccountId
-import org.smallthingz.ui.NativeMailNotification as Native
 
 internal data class NewMailNotificationData(
     val cancelNotificationIds: List<Int>,
@@ -45,11 +44,9 @@ internal data class SingleNotificationData(
     val isSilent: Boolean,
     val timestamp: Long,
     val content: NotificationContent,
-    val actionPlan: Long,
+    val actionPlan: NotificationActionPlan,
     val addLockScreenNotification: Boolean,
-) {
-    init { PortableNotificationPresentation.validatePhone(actionPlan, summary = false) }
-}
+)
 
 internal sealed interface SummaryNotificationData
 
@@ -64,24 +61,24 @@ internal data class SummaryInboxNotificationData(
     val content: List<CharSequence>,
     val additionalMessagesCount: Int,
     val messageReferences: List<MessageReference>,
-    val actionPlan: Long,
+    val actionPlan: NotificationActionPlan,
 ) : SummaryNotificationData {
-    init { PortableNotificationPresentation.validatePhone(actionPlan, summary = true) }
+    init { actionPlan.validateSummary() }
 }
 
-/** The same persisted action is edited in Settings and selected by the Rust notification plan. */
+/** The settings reorder controller uses stable numeric IDs. Preferences store tokens. */
 internal enum class NotificationAction(
     val token: String,
     val nativeId: Int,
     @StringRes val labelRes: Int,
     @DrawableRes val iconRes: Int,
 ) {
-    Reply(Tokens.REPLY, Native.REPLY, R.string.notification_action_reply, R.drawable.ic_reply),
-    MarkAsRead(Tokens.MARK_AS_READ, Native.READ, R.string.notification_action_mark_as_read, R.drawable.ic_mark_email_read),
-    Delete(Tokens.DELETE, Native.DELETE, R.string.notification_action_delete, R.drawable.ic_delete),
-    Archive(Tokens.ARCHIVE, Native.ARCHIVE, R.string.notification_action_archive, R.drawable.ic_archive),
-    Spam(Tokens.SPAM, Native.SPAM, R.string.notification_action_spam, R.drawable.ic_report),
-    Star(Tokens.STAR, Native.STAR, R.string.notification_action_star, R.drawable.ic_star);
+    Reply(Tokens.REPLY, 1, R.string.notification_action_reply, R.drawable.ic_reply),
+    MarkAsRead(Tokens.MARK_AS_READ, 2, R.string.notification_action_mark_as_read, R.drawable.ic_mark_email_read),
+    Delete(Tokens.DELETE, 3, R.string.notification_action_delete, R.drawable.ic_delete),
+    Archive(Tokens.ARCHIVE, 5, R.string.notification_action_archive, R.drawable.ic_archive),
+    Spam(Tokens.SPAM, 6, R.string.notification_action_spam, R.drawable.ic_report),
+    Star(Tokens.STAR, 4, R.string.notification_action_star, R.drawable.ic_star);
 
     companion object {
         fun fromToken(token: String) = entries.firstOrNull { it.token == token }

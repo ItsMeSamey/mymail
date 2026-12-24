@@ -35,6 +35,21 @@ class MessageDetailsRowsTest : LegacyUiRobolectricTest() {
     @get:Rule val visible = RobolectricVisibleWindowRule()
     @get:Rule val frames = RobolectricFrameRule()
 
+    @Test fun duplicateAddressesKeepDistinctIdsAcrossContactAndHeaderChanges() {
+        val first = Participant(null, "a@example.invalid", null)
+        val other = Participant(null, "b@example.invalid", null)
+        val details = MessageDetailsUi(
+            MessageDate.MissingDate, null, emptyList(), emptyList(), emptyList(),
+            listOf(first, other, first), emptyList(), emptyList(), null,
+        )
+        val oldIds = details.rows().filterIsInstance<MessageDetailsRow.Person>().map { it.id }
+        val named = first.copy(displayName = "A", contactLookupUri = Uri.parse("content://fixture/contacts/1"))
+        val rows = details.copy(from = listOf(first), to = listOf(other, named, first)).rows()
+        assertEquals(rows.size, rows.map { it.id }.distinct().size)
+        val newIds = rows.filterIsInstance<MessageDetailsRow.Person>().drop(1).map { it.id }
+        assertEquals(listOf(oldIds[1], oldIds[0], oldIds[2]), newIds)
+    }
+
     @Test fun actualSheetKeepsRecipientIdentityAndWrapsNamedContactsInRtl() {
         val person = Participant("صاحب الحساب ".repeat(10), "account@example.invalid", Uri.parse("content://fixture/contacts/1"))
         val other = Participant(null, "another@example.invalid", null)

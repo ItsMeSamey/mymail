@@ -20,22 +20,13 @@ internal fun Context.homeOptionContent(
     unread: Int,
     starred: Int,
     previous: ChoiceDecoration?,
-): ChoiceDecoration = homeOptionContent(leading, unread, starred, previous, null, null)
-
-internal fun Context.homeOptionContent(
-    leading: View,
-    unread: Int,
-    starred: Int,
-    previous: ChoiceDecoration?,
-    unreadForm: Int?,
-    starredForm: Int?,
 ): ChoiceDecoration {
     val badge = if (unread > 0 || starred > 0) {
         (previous?.trailing as? ChoiceCounts ?: ChoiceCounts(this, nativeThemeIsDark(),
             ContextCompat.getDrawable(this, R.drawable.ic_unread_dot),
             ContextCompat.getDrawable(this, R.drawable.ic_star_filled))).apply {
-            bind(unread.takeIf { it > 0 }?.let { context.countLabel(it, unreadForm) },
-                starred.takeIf { it > 0 }?.let { context.countLabel(it, starredForm) })
+            bind(unread.takeIf { it > 0 }?.let { context.countLabel(it) },
+                starred.takeIf { it > 0 }?.let { context.countLabel(it) })
         }
     } else null
     val description = listOfNotNull(
@@ -45,15 +36,10 @@ internal fun Context.homeOptionContent(
     return ChoiceDecoration(leading, badge, description)
 }
 
-private fun Context.countLabel(count: Int, projected: Int?): String {
-    val form = projected ?: when {
-        count > 1000 -> 3
-        count > 99 -> 2
-        else -> 1
-    }
-    return when (form) {
-        3 -> getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_1_000)
-        2 -> getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_99)
+private fun Context.countLabel(count: Int): String {
+    return when {
+        count > 1000 -> getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_1_000)
+        count > 99 -> getString(R.string.navigation_drawer_dropdown_folder_item_badge_count_greater_than_99)
         else -> NumberFormat.getIntegerInstance(resources.configuration.locales[0]).format(count)
     }
 }

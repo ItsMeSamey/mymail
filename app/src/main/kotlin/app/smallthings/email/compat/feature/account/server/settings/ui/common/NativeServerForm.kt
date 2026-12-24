@@ -47,7 +47,6 @@ import kotlinx.coroutines.launch
 import net.thunderbird.components.core.outcome.Outcome
 import org.smallthingz.ui.MailFormEditor
 import org.smallthingz.ui.MailFormGroup
-import org.smallthingz.ui.MailServerFormPresentation
 import org.smallthingz.ui.MaterialActionButton
 import org.smallthingz.ui.NativeReaderPalette
 import org.smallthingz.ui.NativeRichTextView
@@ -457,7 +456,7 @@ internal class NativeServerForm(
             val lostFocus = if (focused != null && (focused.container.visibility != VISIBLE || !focused.editor.isEnabled)) {
                 fields.indexOf(focused)
             } else -1
-            val replacement = MailServerFormPresentation.keyboardOrder(keyboard, lostFocus)
+            val replacement = ServerFormLayout.keyboardOrder(keyboard, lostFocus)
             keyboard.forEachIndexed { index, next ->
                 if (next >= -1) {
                     val editor = fields[index].editor
@@ -527,12 +526,12 @@ internal class NativeServerForm(
         body.removeAllViews()
         val groupIds = IntArray(children.size) { index ->
             when (children[index]) {
-                is MailFormEditor -> MailServerFormPresentation.EDITOR
-                is NativeServerChoiceField<*>, is Toggle -> MailServerFormPresentation.OPTION
-                else -> MailServerFormPresentation.STANDALONE
+                is MailFormEditor -> ServerFormLayout.EDITOR
+                is NativeServerChoiceField<*>, is Toggle -> ServerFormLayout.OPTION
+                else -> ServerFormLayout.STANDALONE
             }
         }
-        MailServerFormPresentation.groupRows(groupIds, identityOnly)
+        ServerFormLayout.groupRows(groupIds, identityOnly)
         var group: MailFormGroup? = null
         children.forEachIndexed { index, row ->
             val id = groupIds[index]

@@ -7,6 +7,7 @@ publish = false
 build = "src/catalog_build.rs"
 
 [features]
+live-mail = ["io-email/maildir", "io-email/client"]
 default = ["mime-catalog"]
 mime-catalog = []
 compose-launch = ["mime-structure", "html-conversion", "charset", "mime-catalog"]
@@ -17,6 +18,14 @@ charset = ["mime-structure", "dep:encoding_rs"]
 reader-extract = ["mime-structure", "html-conversion", "charset"]
 
 [dependencies]
+# Protocol traces can include authentication and message data, even in debug builds.
+log = { version = "0.4", features = ["max_level_off"] }
+io-email = { version = "=0.1.0", default-features = false, features = ["imap"] }
+io-imap = { version = "=0.1.0", default-features = false }
+io-smtp = { version = "=0.1.0", default-features = false }
+pop3-codec = { version = "=0.3.0", default-features = false }
+mailcraft-mime = { path = "../mailcraft/crates/mime" }
+mailcraft-charset = { path = "../mailcraft/crates/charset" }
 mail-pii = { path = "../mail-pii", default-features = false }
 html5ever = { version = "=0.40.1", optional = true }
 markup5ever_rcdom = { version = "=0.40.1", optional = true }

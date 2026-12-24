@@ -8,6 +8,12 @@ default-run = "email"
 
 [features]
 desktop-fixtures = []
+qt = ["dep:lettre", "dep:serde_json", "mail-backend/live-mail"]
+
+[[bin]]
+name = "mymail-core"
+path = "src/qt_main.rs"
+required-features = ["qt"]
 
 [[bin]]
 name = "email"
@@ -27,6 +33,8 @@ path = "tests/portal_linux.rs"
 required-features = ["desktop-fixtures"]
 
 [dependencies]
+lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "native-tls"], optional = true }
+serde_json = { version = "=1.0.157", optional = true }
 mail-reader-document = { path = "../mail-renderer/reader-document" }
 encoding_rs = "=0.8.42"
 native-tls = { version = "=0.2.18", default-features = false }

@@ -125,9 +125,9 @@ import org.robolectric.annotation.ConscryptMode
 import org.robolectric.annotation.GraphicsMode
 import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
-import org.smallthingz.ui.NativeChoiceField
+import smallthingz.ui.components.NativeDropdown
 import org.smallthingz.ui.MailFormEditor
-import org.smallthingz.ui.MailComposerForm.QuoteMode
+import app.smallthings.email.legacy.ui.compose.MailComposerForm.QuoteMode
 
 /** Exercise notification startup before each Activity fixture replaces the account owner. */
 class ComposerDraftTestApp : LegacyUiTestApp() {
@@ -326,9 +326,6 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
                 session.local(complete())
                 session.decoded(viewInfo(fullText))
                 shadowOf(Looper.getMainLooper()).idleFor(java.time.Duration.ofMillis(32))
-                System.getProperty("mail.qa.expectComposerNative")?.let { expected ->
-                    assertEquals(expected.toBooleanStrict(), org.smallthingz.ui.NativeUi.hasComponent(8))
-                }
                 assertEquals(2f, activity.resources.configuration.fontScale, 0f)
                 val toolbar = activity.findViewById<androidx.appcompat.widget.Toolbar>(R.id.toolbar)
                 assertEquals(activity.getString(R.string.compose_title_compose), toolbar.title.toString())
@@ -970,8 +967,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
             assertTrue(replyTo.isShown)
             assertEquals(draftReplyTo, replyTo.addresses.map { it.address })
             val from = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
-            val field = from.descendants.filterIsInstance<NativeChoiceField>().single()
-            val selectedIndex = ReflectionHelpers.getField<Int>(field, "selected")
+            val field = from.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val content = ReflectionHelpers.getField<smallthingz.ui.common.DropdownContent<Any?>>(field, "content")
+            val selectedIndex = content.options.indexOf(content.selected)
             assertEquals(1, selectedIndex)
         } finally {
             reopened.pause().stop().destroy()
@@ -990,8 +988,9 @@ class MessageComposeIncompleteDraftTest : LegacyUiRobolectricTest() {
 
         fun selectedIndex(activity: MessageCompose): Int {
             val host = activity.findViewById<ViewGroup>(R.id.identity_dropdown)
-            val field = host.descendants.filterIsInstance<NativeChoiceField>().single()
-            val selectedIndex = ReflectionHelpers.getField<Int>(field, "selected")
+            val field = host.descendants.filterIsInstance<NativeDropdown<*>>().single()
+            val content = ReflectionHelpers.getField<smallthingz.ui.common.DropdownContent<Any?>>(field, "content")
+            val selectedIndex = content.options.indexOf(content.selected)
             return selectedIndex
         }
 
