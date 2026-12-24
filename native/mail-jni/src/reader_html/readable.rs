@@ -5,6 +5,14 @@ use mail_backend::html_conversion::readable;
 use std::ptr::null_mut;
 
 #[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_ReadableMessage_previewV1(
+    env: *mut JNIEnv, _: jobject, html: jstring,
+) -> jstring {
+    let result = read(env, html).and_then(|source| write(env, readable::preview(&source)));
+    super::finish(env, result)
+}
+
+#[no_mangle]
 pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_ReadableMessage_render(
     env: *mut JNIEnv, owner: jobject, html: jstring,
 ) {

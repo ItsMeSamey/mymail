@@ -7,7 +7,6 @@ import app.smallthings.email.core.android.testing.RobolectricVisibleWindowRule
 import app.smallthings.email.core.android.testing.RobolectricTest
 import assertk.assertThat
 import assertk.assertions.*
-import java.lang.reflect.InvocationTargetException
 import org.junit.Rule
 import org.junit.Test
 import org.robolectric.Robolectric
@@ -16,8 +15,8 @@ import org.robolectric.util.ReflectionHelpers
 
 class ExtendedEditorPreviewTest : RobolectricTest() {
     @get:Rule val visibleWindow = RobolectricVisibleWindowRule()
-    @Test fun hiddenQuoteDefersIncompatibleLayoutThenShowsTheCompleteLocalOnlyQuote() = exercise(false)
-    @Test fun hiddenSignatureDefersIncompatibleLayoutAndKeepsTheSignatureImagePolicy() = exercise(true)
+    @Test fun hiddenQuoteDefersLayoutThenShowsTheCompleteLocalOnlyQuote() = exercise(false)
+    @Test fun hiddenSignatureDefersLayoutAndKeepsTheSignatureImagePolicy() = exercise(true)
 
     private fun exercise(signature: Boolean) {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
@@ -32,14 +31,7 @@ class ExtendedEditorPreviewTest : RobolectricTest() {
             assertThat(body.windowVisibility).isEqualTo(View.VISIBLE)
             assertThat(body.isShown).isFalse()
             val html = "<table><tr><td rowspan='2'>Tuesday</td><td>09:30</td></tr><tr><td>Lunch</td></tr></table>"
-            val parse = Class.forName("org.smallthingz.blitz.MailDom").getDeclaredMethod("parse", String::class.java)
-            parse.isAccessible = true
-            val failure = try {
-                parse.invoke(null, html)
-                error("Expected the real compact table layout to reject a multi-row cell")
-            } catch (expected: InvocationTargetException) { expected.targetException }
             if (signature) body.displaySignature(html) else body.displayQuote(html, null)
-            checkNotNull(body.submission()).finish(failure)
             assertThat(body.childCount).isEqualTo(0)
             body.visibility = View.VISIBLE
             assertThat(body.isShown).isTrue()

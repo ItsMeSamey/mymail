@@ -129,6 +129,7 @@ impl FolderRow {
         match self.name_label { FolderLabel::Stored => &self.name, FolderLabel::Inbox => names.inbox, FolderLabel::Outbox => names.outbox }
     }
 
+    #[cfg(feature = "legacy-ui")]
     pub(crate) fn item(&self, selected_id: Option<i64>, names: &crate::catalog::FolderNames) -> smallthingz_native_ui::mail::folder_rail::FolderItem<'_> {
         use smallthingz_native_ui::mail::{folder_glyph::MailFolderGlyph as Glyph, folder_rail::FolderItem};
         let selected = Some(self.id) == selected_id;

@@ -192,8 +192,13 @@ pub(crate) fn sender_copy_label(copy: crate::reader_envelope::SenderCopy, ids: &
 /// A static catalog entry; both sync's readability check and native projection
 /// use the same string (including its byte length at the renderer's output cap).
 pub(crate) fn reader_image_label() -> &'static str {
-    static LABEL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-    LABEL.get_or_init(crate::host::reader_image_label)
+    #[cfg(not(feature = "legacy-ui"))]
+    { "Image" }
+    #[cfg(feature = "legacy-ui")]
+    {
+        static LABEL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+        LABEL.get_or_init(crate::host::reader_image_label)
+    }
 }
 
 pub(crate) fn append_preference(ids: &mut Vec<String>, locale: &str) {
@@ -325,6 +330,7 @@ mod tests {
         assert_eq!(ReadReceipt.label(&["ar"]), "اشعار قراءة");
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn compose_and_reply_editor_titles_are_not_the_menu_commands() {
         use super::StockLabel::{ComposeTitle, ReplyTitle};
@@ -568,6 +574,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn regional_catalog_inherits_missing_captions_before_the_next_language() {
         use smallthingz_native_ui::mail::draft_labels::DraftLabel;
@@ -582,6 +589,7 @@ mod tests {
         assert_eq!(DraftLabel::Compose.label(&ids), "எழுது");
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn neutral_chinese_keeps_the_system_language_on_inbox_and_compose() {
         use smallthingz_native_ui::mail::{draft_labels::DraftLabel, pane_labels::PaneLabel};

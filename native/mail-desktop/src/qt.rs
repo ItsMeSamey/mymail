@@ -1,5 +1,6 @@
 //! One Qt window owns one child process. Mail data travels only over its private pipes.
 mod live;
+mod reader;
 mod submission;
 use super::{
     default_profile,
@@ -31,7 +32,7 @@ fn snapshot(app: &mut App) -> Value {
         })
         .collect();
     json!({"folders": folders, "folder": app.folder_id, "rows": rows,
-           "reply": app.drawn_reply().is_some(), "selected": app.message_id, "body": app.body_text(), "status": app.status.text(&[]),
+           "reply": app.drawn_reply().is_some(), "selected": app.message_id, "body": app.body_text(), "rich": reader::offline_body(&app.reader), "status": app.status.text(&[]),
            "older": app.has_older(), "newer": app.has_newer()})
 }
 
@@ -84,6 +85,7 @@ impl Editor {
 
 fn dispatch(
     state: &mut Option<App>,
+    files: &mut live::Files,
     online: &mut Option<mail_backend::pimalaya::live::Account>,
     editor: &mut Editor,
     request: Value,
@@ -102,7 +104,7 @@ fn dispatch(
     }
     if action != "open" {
         if let Some(account) = online.as_mut() {
-            return live::route(account, action, &request);
+            return live::route(files, account, action, &request);
         }
     }
     if action == "open" {
@@ -115,6 +117,7 @@ fn dispatch(
             return Ok(json!({"error": app.status.text(&[])}));
         }
         *editor = Editor::default();
+        files.clear();
         *online = None;
         *state = Some(app);
     }
@@ -191,13 +194,14 @@ fn dispatch(
 
 pub fn serve() -> io::Result<()> {
     let mut state = None;
+    let mut files = live::Files::default();
     let mut online = None;
     let mut editor = Editor::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let response = serde_json::from_str(&line?)
             .map_err(|_| "Invalid request")
-            .and_then(|request| dispatch(&mut state, &mut online, &mut editor, request))
+            .and_then(|request| dispatch(&mut state, &mut files, &mut online, &mut editor, request))
             .unwrap_or_else(|error| json!({"error": error}));
         serde_json::to_writer(&mut out, &response)?;
         out.write_all(b"\n")?;

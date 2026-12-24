@@ -3,7 +3,7 @@ package app.smallthings.email.legacy.view
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import android.content.Context
-import android.net.Uri
+import android.widget.FrameLayout
 import android.view.MotionEvent
 import androidx.core.view.OneShotPreDrawListener
 import app.smallthings.email.core.android.common.view.ReaderOpenQaTrace
@@ -17,19 +17,10 @@ import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
 import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.ensureActive
-import org.smallthingz.blitz.PlainLayoutTransfer
-import org.smallthingz.blitz.EmailHtmlView.LayoutWire
-import org.smallthingz.blitz.MessageBodyView
-import org.smallthingz.blitz.UnsupportedDocumentException
 
-class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : MessageBodyView(context, attrs) {
-    override fun hasExtendedTableFallback() = true
-    internal var onWindowedNativeTableLost: ((UnsupportedDocumentException) -> Unit)? = null
-    internal var nativeTableSelected: (() -> Boolean)? = null
-    override fun useWindowedTables() = onWindowedNativeTableLost != null && nativeTableSelected?.invoke() == true
-    override fun onWindowedTableLost(error: UnsupportedDocumentException) {
-        onWindowedNativeTableLost?.invoke(error)
-    }
+class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : FrameLayout(context, attrs) {
+    fun interface RenderListener { fun onFinished(error: Throwable?) }
+    fun interface LinkListener { fun onLinkClicked(url: String) }
 
     private var imageResolver: ReaderImageResolver? = null
     private var extendedJob: Job? = null
@@ -43,31 +34,11 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     private var readerProjection: NativeReaderProjection? = null
     internal var selectedProjectionOwner: ReaderHtmlCache.ProjectionOwner? = null
 
-    // Native render rechecks this viewport from its own work request before using a restored wire.
-    private data class PortableViewport(val width: Int, val height: Int, val density: Float, val scale: Float)
-    @Volatile private var portableViewport: PortableViewport? = null
-    private fun capturePortableViewport(w: Int) {
-        val metrics = resources.displayMetrics
-        portableViewport = if (w <= 0) null else PortableViewport(w,metrics.heightPixels,metrics.density,resources.configuration.fontScale)
-    }
-
-    override fun onSizeChanged(w: Int,h: Int,oldw: Int,oldh: Int) {
-        capturePortableViewport(w)
-        super.onSizeChanged(w,h,oldw,oldh)
-    }
-
-    private var selectedWireEpoch = -1L
-
     internal fun rememberSelectedProjection() {
-        val owner = selectedProjectionOwner ?: return
-        val projection = readerProjection ?: return
-        projection.rememberSelected(owner, committingLayoutWire(projection.source), selectedWireEpoch, resources.configuration.fontScale)
+        selectedProjectionOwner?.let { readerProjection?.rememberSelected(it) }
     }
-
-    internal fun discardPendingWire() = discardLayoutHandoff()
 
     internal fun forgetSelectedProjection() {
-        discardPendingWire()
         selectedProjectionOwner?.let { ReaderHtmlCache.shared.forgetSelectedProjection(it) }
         selectedProjectionOwner = null
     }
@@ -91,32 +62,23 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         }
     }
 
-    private class PressedLayout(val projection: NativeReaderProjection, val config: WebViewConfig) {
-        val transfer = PlainLayoutTransfer<Document>()
-    }
-    private var pressedLayout: PressedLayout? = null
-
     internal fun seedPressedProjection(projection: NativeReaderProjection) { readerProjection = projection }
-
-    internal fun discardPressedLayout() { pressedLayout = null }
 
     internal fun retireForSelected() {
         val projection = readerProjection
-        val pressed = pressedLayout
         retire()
         readerProjection = projection
-        pressedLayout = pressed
     }
+
     internal var extendedTarget: ((String?, String?, String?) -> Boolean)? = null
 
-    override fun setLinkListener(listener: LinkListener?) {
+    fun setLinkListener(listener: LinkListener?) {
         links = listener
-        super.setLinkListener(listener)
     }
 
-    override fun showPictures() {
+    fun showPictures() {
         extendedImagesAllowed = true
-        extendedView?.showRemotePictures() ?: super.showPictures()
+        extendedView?.showRemotePictures()
     }
 
     internal fun displayExtended(
@@ -169,7 +131,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 view.loadDocument()
             } catch (cancelled: kotlinx.coroutines.CancellationException) {
                 throw cancelled
-            } catch (failure: RuntimeException) {
+            } catch (failure: Exception) {
                 if (ticket == previewTicket && imageResolver === resolver) onComplete.onFinished(failure)
             }
         }
@@ -180,20 +142,27 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         config: WebViewConfig,
         mayMount: () -> Boolean,
         onDeferred: () -> Unit,
+        onFailure: (Throwable) -> Unit = {},
         onReady: () -> Unit,
     ) {
         cancelExtended()
         val ticket = previewTicket
         extendedJob = CoroutineScope(Dispatchers.Main.immediate).launch {
+            val passive = hasPreview
+            val preview = if (passive) readerProjection?.takeIf { it.source === html } else null
             val content = try {
                 withContext(Dispatchers.Default) {
-                    ReadableMessage.prepare(html, { ensureActive() }) { url ->
+                    if (passive) preview?.passiveText ?: ReadableMessage.preview(html) else ReadableMessage.prepare(html, { ensureActive() }) { url ->
                         if (previewTicket == ticket && mayMount()) links?.onLinkClicked(url)
                     }
                 }
-            } catch (_: java.io.UncheckedIOException) {
-                // The HTML reader reports this if its input can't be consumed.
-                ""
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (failure: Exception) {
+                if (ticket == previewTicket) {
+                    if (mayMount()) onFailure(failure) else onDeferred()
+                }
+                return@launch
             }
             if (ticket != previewTicket) return@launch
             if (!mayMount()) {
@@ -207,12 +176,13 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 setTextColor(colors.onSurface)
                 setLinkTextColor(colors.primary)
                 textSize = 16f * config.textZoom / 100f
-                setTextIsSelectable(true)
-                if (content is android.text.Spanned &&
+                setTextIsSelectable(!passive)
+                if (passive) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+                if (!hasPreview && content is android.text.Spanned &&
                     content.getSpans(0, content.length, android.text.style.ClickableSpan::class.java).isNotEmpty()
                 ) movementMethod = android.text.method.LinkMovementMethod.getInstance()
                 setText(content.ifBlank { context.getString(app.smallthings.email.android.R.string.reader_no_readable_text) },
-                    android.widget.TextView.BufferType.SPANNABLE)
+                    if (passive) android.widget.TextView.BufferType.NORMAL else android.widget.TextView.BufferType.SPANNABLE)
             }
             readableView = label
             addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
@@ -232,7 +202,7 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     }
 
     var picturesBlocked: (() -> Unit)? = null
-    override fun onRemotePicturesBlocked() { picturesBlocked?.invoke() }
+
 
     private var previewTicket = 0L
     internal var hasPreview = false
@@ -245,14 +215,12 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     fun configure(config: WebViewConfig, originalColors: Boolean) {
         configured = config
         this.originalColors = originalColors
-        setAutoFitWidth(config.autoFitWidth)
-        configure(config.useDarkMode, config.textZoom)
     }
 
-    fun displayPreview(html: String, pressedPlain: Boolean = false, ready: () -> Unit) =
-        displayPreparedPreview(html, null, pressedPlain, ready)
+    fun displayPreview(html: String, ready: () -> Unit) =
+        displayPreparedPreview(html, null, ready)
 
-    internal fun displayPreparedPreview(html: String, prepared: NativeReaderProjection?, pressedPlain: Boolean = false,
+    internal fun displayPreparedPreview(html: String, prepared: NativeReaderProjection?,
         ready: () -> Unit,
     ) {
         val ticket = previewTicket + 1
@@ -265,15 +233,19 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         if (projection === prepared) ReaderOpenQaTrace.markContext("swipe-projection-hit")
         // A synchronous observer may have returned this renderer to another owner.
         if (ticket != previewTicket) return
-        val config = configured
-        val pressed = if (pressedPlain && config != null && html.length <= 16384) PressedLayout(projection, config) else null
-        pressedLayout = pressed
-        displayPlainTransfer(html, true, null, null, { error ->
-            if (ticket == previewTicket && error == null) {
+        // Only a selected message may create a WebView or resolve pictures.
+        renderPreview(html) {
+            if (ticket == previewTicket && hasPreview) {
                 committedPreview = ticket
                 ready()
             }
-        }, projection::compactSource, pressed?.transfer, true)
+        }
+    }
+
+    private fun renderPreview(html: String, ready: () -> Unit) {
+        val ticket = previewTicket
+        val config = configured ?: WebViewConfig(context.nativeThemeIsDark(), true, 100)
+        displayReadable(html, config, { ticket == previewTicket && hasPreview }, {}, onReady = ready)
     }
 
     fun afterPreviewLayout(action: () -> Unit) {
@@ -291,20 +263,25 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
     fun displaySignature(html: String) = displayEditor(html, null, allowRemote = true)
 
     private fun displayEditor(html: String, attachments: AttachmentResolver?, allowRemote: Boolean) {
-        displayWithImages(html, attachments, { null }, allowRemote, null) { error ->
-            if (error is UnsupportedDocumentException) {
-                clearMessage()
-                editorRequest = {
-                    editorActive = true
-                    val config = configured ?: WebViewConfig(context.nativeThemeIsDark(), true, 100)
-                    displayExtended(html, config, attachments, { null }, allowRemote, ::editorVisible, {
-                        editorActive = false
-                        cancelExtended()
-                    }) {}
+        retire()
+        editorRequest = {
+            editorActive = true
+            val config = configured ?: WebViewConfig(context.nativeThemeIsDark(), true, 100)
+            val ticket = previewTicket
+            fun defer() {
+                editorActive = false
+                cancelExtended()
+            }
+            fun readable() {
+                if (ticket == previewTicket && editorVisible()) {
+                    displayReadable(html, config, ::editorVisible, ::defer) {}
                 }
-                reconcileEditor()
+            }
+            displayExtended(html, config, attachments, { null }, allowRemote, ::editorVisible, ::defer, ::readable) {
+                if (it != null) readable()
             }
         }
+        reconcileEditor()
     }
 
     private fun editorVisible() = isAttachedToWindow && isShown && windowVisibility == VISIBLE
@@ -332,84 +309,8 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         super.onDetachedFromWindow()
     }
 
-    internal fun display(
-        html: String,
-        attachments: AttachmentResolver?,
-        cacheKey: () -> String?,
-        allowRemoteImages: Boolean,
-        onComplete: RenderListener,
-    ) = displayWithImages(html, attachments, cacheKey, allowRemoteImages, projectionFor(html), onComplete)
-
-    private fun displayWithImages(
-        html: String,
-        attachments: AttachmentResolver?,
-        cacheKey: () -> String?,
-        allowRemoteImages: Boolean,
-        projection: NativeReaderProjection?,
-        onComplete: RenderListener,
-    ) {
-        if (projection == null) onWindowedNativeTableLost = null
-        editorRequest = null
-        editorActive = false
-        cancelExtended()
-        extendedImagesAllowed = allowRemoteImages
-        val resolver = ReaderImageResolver(context, cacheKey).also { it.activate() }
-        imageResolver = resolver
-        val pressed = pressedLayout?.takeIf { !allowRemoteImages && it.projection === projection && it.config == configured }
-        pressedLayout = null
-        val owner = selectedProjectionOwner
-        val layoutSource: SourceProjection? = if (projection != null && owner != null && !allowRemoteImages) {
-            val epoch = ReaderHtmlCache.shared.currentWireEpoch()
-            selectedWireEpoch = epoch
-            capturePortableViewport(width)
-            object : LayoutProjection {
-                @Volatile private var confirmed: ((Int,Int,Float,Boolean,String)->LayoutWire?)? = null
-                override fun previousWire(w: Int, h: Int, d: Float, dark: Boolean): LayoutWire? {
-                    val accept = confirmed
-                    confirmed = null
-                    return previousWire() ?: accept?.invoke(w,h,d,dark,projection.layoutSource())
-                }
-                override fun layoutSource() = projection.compactSource()
-                override fun selectedSource() = projection.layoutSource()
-                override fun previousWire() = projection.previousWire(epoch, owner) ?: portableViewport?.let {
-                    projection.portableWire(epoch,owner,it.width,it.height,it.density,it.scale)
-                }
-                override fun beginHandoff(): LayoutHandoff? {
-                    if (projection.selectedOwner != owner) return null
-                    val cache = ReaderHtmlCache.shared
-                    val token = cache.beginWire(epoch, owner, html) ?: return null
-                    confirmed = ConfirmedForegroundWire.bind(this@NativeMessageBodyView,projection,owner)
-                    return object : LayoutHandoff {
-                        override fun stage(wire: LayoutWire) = cache.stageWire(token, wire)
-                        override fun take() = cache.takeWire(token)
-                    }
-                }
-            }
-        } else {
-            projection?.let {
-                object : SourceProjection {
-                    override fun layoutSource() = it.compactSource()
-                    override fun selectedSource() = it.layoutSource()
-                }
-            }
-        }
-        displayPlainTransfer(
-            html, !allowRemoteImages,
-            { source ->
-                Uri.parse(source).schemeSpecificPart?.let { attachments?.getAttachmentUriForContentId(it) }
-                    ?.let { context.contentResolver.openInputStream(it) }
-            },
-            resolver::openNativePicture,
-            onComplete, layoutSource, pressed?.transfer, false,
-        )
-    }
-
     fun retire() {
-        onWindowedNativeTableLost = null
-        nativeTableSelected = null
         nextSelectedProjectionTrace = null
-        selectedWireEpoch = -1L
-        pressedLayout = null
         readerProjection = null
         selectedProjectionOwner = null
         editorRequest = null
@@ -421,6 +322,5 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         committedPreview = null
         setOnTouchListener(null)
         picturesBlocked = null
-        clearMessage()
     }
 }

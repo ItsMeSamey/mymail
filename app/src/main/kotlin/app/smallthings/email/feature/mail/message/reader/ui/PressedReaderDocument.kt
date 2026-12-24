@@ -89,7 +89,7 @@ internal class PressedReaderDocument(
             view.visibility = View.INVISIBLE
             view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
             host.addView(view, FrameLayout.LayoutParams(width, height))
-            view.displayPreview(html, pressedPlain = true) {}
+            view.displayPreview(html) {}
         } catch (_: RuntimeException) {
             close()
         }
@@ -164,12 +164,6 @@ internal class PressedReaderDocument(
             close()
             return body
         }
-        if (source == null || message.databaseId != source.databaseId || message.messagePartId != source.messagePartId ||
-            !message.isMimeType("text/plain") || !message.isSet(Flag.X_DOWNLOADED_FULL) || message.isSet(Flag.DELETED) ||
-            message.hasAttachments() || info.hasExternalImages || ReaderHtmlCache.shared.currentGeneration() != generation) {
-            renderer?.discardPressedLayout()
-        }
-
         val body = earlyBody
         val earlyView = renderer
         if (body != null && body === finalParent && earlyView != null && earlyView.parent === body && body.context === context) {

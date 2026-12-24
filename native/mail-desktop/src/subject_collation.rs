@@ -9,7 +9,7 @@ struct CaseMapping {
     upper: CaseMap,
     lower: CaseMap,
     #[cfg(target_os = "windows")]
-    _library: crate::windows::quote_date::IcuLibrary,
+    _library: crate::windows_icu::IcuLibrary,
 }
 
 #[cfg(all(target_os = "linux", mail_linux_subject_icu))]
@@ -35,7 +35,7 @@ impl CaseMapping {
 
     #[cfg(target_os = "windows")]
     fn new() -> Option<Self> {
-        let (library, upper, lower) = crate::windows::quote_date::IcuLibrary::case_mapping()?;
+        let (library, upper, lower) = crate::windows_icu::IcuLibrary::case_mapping()?;
         Some(Self { upper, lower, _library: library })
     }
 

@@ -145,7 +145,7 @@ impl Palette {
 #[no_mangle]
 pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_AuthoredNewsletterTheme_render(
     env: *mut JNIEnv, _: jclass, html: jstring, dark: jboolean, surface: jint, ink: jint,
-    muted: jint, link: jint, original: jboolean, rows: jni_sys::jbooleanArray,
+    muted: jint, link: jint, original: jboolean,
 ) -> jstring {
     let jni = super::env_table(env);
     if html.is_null() || jni.GetStringLength.unwrap()(env, html) > 2 * 1024 * 1024 { return html; }
@@ -153,16 +153,12 @@ pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_AuthoredNew
         surface: surface as u32, ink: ink as u32, muted: muted as u32, link: link as u32,
     };
     let Some(source) = super::read(env, html) else { return super::finish(env, None); };
-    let (output, extended) = authored(&source, &palette, dark == JNI_TRUE, original == JNI_TRUE);
+    let output = authored(&source, &palette, dark == JNI_TRUE, original == JNI_TRUE);
     drop(source);
-    if !rows.is_null() && jni.GetArrayLength.unwrap()(env, rows) == 1 {
-        jni.SetBooleanArrayRegion.unwrap()(env, rows, 0, 1, [u8::from(extended)].as_ptr());
-        if crate::buffers::exception_pending(env) { return std::ptr::null_mut(); }
-    }
     output.map_or(html, |s| super::finish(env, super::write(env, s)))
 }
 
-fn authored(source: &str, palette: &Palette, dark: bool, original: bool) -> (Option<String>, bool) {
+fn authored(source: &str, palette: &Palette, dark: bool, original: bool) -> Option<String> {
     use crate::android_reader_contrast::foreground;
     use crate::reader_paint::Node;
     use mail_backend::html_conversion::authored::{project, Facts, Theme};
@@ -197,17 +193,15 @@ fn authored(source: &str, palette: &Palette, dark: bool, original: bool) -> (Opt
 
 #[cfg(test)]
 #[test]
-fn authored_scene_preserves_targets_and_requires_real_row_admission() {
+fn authored_scene_preserves_targets_and_preserves_table_spans() {
     let palette = Palette { surface: 0xff202020, ink: !0, muted: 0xffcccccc, link: 0xffccddff };
     let html = "<html><head><style>.preview{opacity:0}</style></head><body><table><tr><td rowspan='2' bgcolor='white'>Order <a href='#first'>Open</a></td></tr></table><p class='preview'>Brief</p></body></html>";
-    let (markup, extended) = authored(html, &palette, true, false);
+    let markup = authored(html, &palette, true, false);
     let markup = markup.unwrap();
-    assert!(extended && markup.contains("data-email-reader-invisible-layout"));
+    assert!(markup.contains(r#"rowspan="2""#) && markup.contains("data-email-reader-invisible-layout"));
     assert!(markup.contains("background-color:#202020ff !important"));
     assert!(markup.contains("href=\"#first\"") && markup.contains("aria-hidden=\"true\""));
-    assert!(!authored(html, &palette, true, true).1);
-    assert!(!authored(&html.replace("rowspan='2'", "rowspan='+01'"), &palette, true, false).1);
-    assert_eq!(authored("<p>Plain</p>", &palette, true, false), (None, false));
+    assert_eq!(authored("<p>Plain</p>", &palette, true, false), None);
 }
 
 #[cfg(test)]

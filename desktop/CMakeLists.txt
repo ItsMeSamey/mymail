@@ -7,7 +7,7 @@ target_link_libraries(MyMail PRIVATE Qt6::Widgets)
 target_compile_features(MyMail PRIVATE cxx_std_17)
 set(core "${CMAKE_CURRENT_BINARY_DIR}/cargo/release/mymail-core${CMAKE_EXECUTABLE_SUFFIX}")
 add_custom_target(mail_core ALL
-    COMMAND "${CARGO}" build --locked --release --features qt --bin mymail-core
+    COMMAND "${CARGO}" build --locked --release --no-default-features --features qt --bin mymail-core
             --target-dir "${CMAKE_CURRENT_BINARY_DIR}/cargo"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../native/mail-desktop"
     BYPRODUCTS "${core}"

@@ -14,7 +14,6 @@ internal object ProjectionRecord {
     init { MailNativeLibrary.load() }
     private external fun schemaV1(): IntArray
     private external fun frameV1(first: Int, second: Int, wire: Boolean, prefix: Long): IntArray?
-    private external fun wireV1(prefix: Long): Int
     private external fun selectV1(prefix: Long, afterWire: Boolean, canonical: Boolean): Long
     private external fun headerV1(signature: ByteArray, span: Boolean, bytes: Int): ByteArray?
     private external fun inspectV1(header: ByteArray, signature: ByteArray): Int
@@ -23,7 +22,6 @@ internal object ProjectionRecord {
     private val FORMAT = schema[0]
     private val MAX_UNITS = schema[1]
     private val HEADER = schema[2]
-    val MAX_WIRE = schema[3]
     val MAX_FILE = schema[4]
 
     class Address(val fileName: String, val signature: ByteArray)
@@ -46,19 +44,10 @@ internal object ProjectionRecord {
         return Address(name, ReaderKeys.canonical(name, revision, root, policy, sourceDigest))
     }
 
-    fun combine(projected: ByteArray, canonical: ByteArray): ByteArray =
-        checkNotNull(frame(projected, canonical, false, 0L))
-
-    fun wrapWire(base: ByteArray, wire: ByteArray, replace: Boolean = false): ByteArray? {
-        if (replace && base.size < Long.SIZE_BYTES) return null
-        return frame(wire, base, true, if (replace) ByteBuffer.wrap(base).long else 0L)
-    }
-
-    private fun frame(first: ByteArray, second: ByteArray, wire: Boolean, prefix: Long): ByteArray? {
-        val (tag, offset, size) = frameV1(first.size, second.size, wire, prefix) ?: return null
-        if (offset > 0 && offset == 8 + first.size && ByteBuffer.wrap(second, 8, first.size) == ByteBuffer.wrap(first)) return null
-        return ByteBuffer.allocate(size).putInt(tag).putInt(first.size).put(first)
-            .put(second, offset, second.size - offset).array()
+    fun combine(projected: ByteArray, canonical: ByteArray): ByteArray {
+        val (tag, offset, size) = checkNotNull(frameV1(projected.size, canonical.size, false, 0L))
+        return ByteBuffer.allocate(size).putInt(tag).putInt(projected.size).put(projected)
+            .put(canonical, offset, canonical.size - offset).array()
     }
 
     fun encode(address: Address, result: ReaderHtmlCache.ProjectionResult): ByteArray? {
@@ -73,9 +62,6 @@ internal object ProjectionRecord {
         return packed.toByteArray().takeIf { it.size <= MAX_FILE }
     }
 
-    fun wireLength(input: DataInputStream): Int =
-        wireV1(input.readLong()).takeIf { it >= 0 } ?: throw IOException("Invalid stored layout length")
-
     fun decode(input: InputStream, address: Address, canonical: Boolean = false): ReaderHtmlCache.ProjectionResult? {
         val buffered = input.buffered()
         val stream = DataInputStream(buffered)
@@ -84,7 +70,7 @@ internal object ProjectionRecord {
             return selectV1(stream.readLong(), afterWire, canonical)
         }
         return try {
-            // A negative step consumes the optional wire. Positive lanes
+            // A negative step skips a legacy layout. Positive lanes
             // specify bytes to skip (high) or isolate before inflation (low).
             var step = prefix(false)
             if (step == Long.MIN_VALUE) return null

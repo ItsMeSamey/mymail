@@ -98,37 +98,6 @@ class MessageReaderPagerTest {
     }
 
     @Test
-    fun confirmedLayoutReadSurvivesRowRefreshAndCancelsOnlyTheRetiredSource() = runTest {
-        val row = MessageListItem(
-            account = mock(), subject = null, threadCount = 1, messageDate = 0, internalDate = 0,
-            displayName = "", displayAddress = null, previewText = "",
-            isMessageEncrypted = false, isRead = false, isStarred = false, isAnswered = false, isForwarded = false,
-            hasAttachments = false, uniqueId = 7, folderId = 12, messageUid = "17", databaseId = 73, threadRoot = 0,
-            contactColor = 0, uidValidity = 3,
-        )
-        val refreshed = row.copy(isRead = true)
-        val resume = CompletableDeferred<Unit>()
-        var decoded = 0
-        fun start() = launch { resume.await(); decoded++ }
-        val selected = start()
-        val retained = ConfirmedLayoutRead(row, 1, start())
-        assertSame(retained, retained.retainFor(refreshed, 1))
-        for ((replacement, generation) in listOf(
-            null to 1L, refreshed to 2L, row.copy(databaseId = 74) to 1L, row.copy(uidValidity = 4) to 1L,
-            row.copy(account = mock()) to 1L, row.copy(hasAttachments = true) to 1L,
-        )) {
-            val obsolete = ConfirmedLayoutRead(row, 1, start())
-            runCurrent()
-            assertNull(obsolete.retainFor(replacement, generation))
-            assertTrue(obsolete.job.isCancelled)
-        }
-        resume.complete(Unit)
-        runCurrent()
-        assertTrue(selected.isCompleted && retained.job.isCompleted)
-        assertEquals(2, decoded)
-    }
-
-    @Test
     fun selectedWhileNeighborLookupIsSuspendedDoesNotAcquireOrBindPassiveDocument() = runTest {
         val gate = CompletableDeferred<Unit>()
         val request = SwipeDocumentRequest(mock<MessageListItem>(), generation = 1)

@@ -36,7 +36,6 @@ internal object RenderedMessageCache {
     @Volatile internal var observeForQa: ((String) -> Unit)? = null
     private val revisionEpoch = AtomicLong()
     private val writing = AtomicBoolean()
-    private val writingWire = AtomicBoolean()
     @Volatile private var backend: Backend? = null
     @Volatile private var opening: CompletableDeferred<Backend?>? = null
 
@@ -133,33 +132,6 @@ internal object RenderedMessageCache {
         val store = backend ?: return null
         if (!current(ticket)) return null
         return store.files.read(ticket.epoch, ticket.address)?.takeIf { current(ticket) }
-    }
-
-    internal fun hasWire(ticket: Ticket): Boolean =
-        current(ticket) && backend?.files?.hasWire(ticket.epoch, ticket.address) == true
-
-    internal fun readWire(ticket: Ticket, width: Int, height: Int, density: Float, scale: Float,
-                          dark: Boolean): org.smallthingz.blitz.EmailHtmlView.LayoutWire? {
-        val store = backend ?: return null
-        if (!current(ticket)) return null
-        val bytes = store.files.readWire(ticket.epoch, ticket.address) ?: return null
-        val wire = org.smallthingz.blitz.EmailHtmlView.LayoutWire.importRecord(bytes, ticket.address.signature,
-            width, height, density, scale, dark) ?: return null
-        return wire.takeIf { current(ticket) }
-    }
-
-    internal fun offerWire(ticket: Ticket, wire: org.smallthingz.blitz.EmailHtmlView.LayoutWire, scale: Float) {
-        val store = backend ?: return
-        if (!current(ticket) || !writingWire.compareAndSet(false, true)) return
-        scope.launch {
-            try {
-                if (!current(ticket)) return@launch
-                val packed = wire.exportRecord(ticket.address.signature, scale) ?: return@launch
-                store.files.attachWire(ticket.epoch, ticket.address, packed) {
-                    current(ticket) && store.limit() == store.files.limitBytes
-                }
-            } finally { writingWire.set(false) }
-        }
     }
 
     /** A folder worker awaits its bounded store before continuing to the next row. */

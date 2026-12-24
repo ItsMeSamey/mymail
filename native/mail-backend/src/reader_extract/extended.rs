@@ -1,4 +1,4 @@
-//! Projection of an already sanitized, oversized reader document. The parser
+//! Projection of an already sanitized reader document. The parser
 //! supplies decoded attribute values, never output markup. Preserve the original
 //! spelling, whitespace, comments and inert text between disjoint source edits.
 use alloc::{collections::BTreeMap, format, string::String, vec::Vec};
@@ -260,11 +260,38 @@ impl TokenSink for Scanner<'_> {
     }
 }
 
+// Ordinary text and simple HTML have no picture handles, table canvas or
+// local ink edits. Only skip tokenization for exact app-owned head shapes.
+// Ambiguous markup always goes through the full scanner.
+fn simple_head(html: &str) -> Option<usize> {
+    if html.len() > LIMIT { return None; }
+    let root = html.trim_start_matches(|c: char| c.is_ascii_whitespace());
+    let after = ["<html>", "<html dir=\"auto\">", "<html data-email-reader>",
+        "<html data-email-reader dir=\"auto\">"].iter().find_map(|prefix| root.strip_prefix(*prefix))?;
+    let body = after.trim_start_matches(|c: char| c.is_ascii_whitespace()).strip_prefix("<head>")?;
+    if body.split('<').any(|part| starts(part, "img") || starts(part, "table")) ||
+        body.as_bytes().windows(b"data-email-reader-canvas-ink".len()).any(|s|
+            s.eq_ignore_ascii_case(b"data-email-reader-canvas-ink")) {
+        return None;
+    }
+    Some(html.len() - body.len())
+}
+
 /// The host supplies trusted reader CSS and a fresh per-binding UUID. Callbacks
 /// poll cancellation (None,-1), authorize decoded sources (Some,index), and
 /// alias approved blocked handles (None,index). No fetches happen here.
 pub fn project(html: &str, css: &str, id: &str, blocked: bool, mut visit: impl FnMut(Option<&str>, i32) -> Option<bool>) -> Option<String> {
     if id.is_empty() || !id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') { return None; }
+    if let Some(head) = simple_head(html) {
+        if !visit(None, -1)? { return None; }
+        let mut result = String::with_capacity(html.len() + HEADER.len() + css.len() + 8);
+        result.push_str(&html[..head]);
+        result.push_str(HEADER);
+        result.push_str(css);
+        result.push_str("</style>");
+        result.push_str(&html[head..]);
+        return visit(None, -1)?.then_some(result);
+    }
     let plan = Plan { can_mark: blocked && html.encode_utf16().take(LIMIT + 1).count() <= LIMIT, ..Plan::default() };
     let mut plan = {
         let parser = Tokenizer::new(Scanner {
@@ -340,6 +367,18 @@ pub fn project(html: &str, css: &str, id: &str, blocked: bool, mut visit: impl F
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn simple_documents_keep_the_policy_and_never_skip_picture_or_canvas_edits() {
+        let source = "<html data-email-reader dir=\"auto\">\n<head></head><body><pre>  a &amp; b</pre></body></html>";
+        let head = simple_head(source).unwrap();
+        let output = project(source, "p{}", "abc", false, |value, _| Some(value.is_none())).unwrap();
+        assert_eq!(output, format!("{}{HEADER}p{{}}</style>{}", &source[..head], &source[head..]));
+        for tag in ["<iMg src='cid:abc'>", "<TABLE>", "<p DATA-EMAIL-READER-CANVAS-INK='#ffffffff'>"] {
+            assert_eq!(simple_head(&source.replace("<pre>", tag)), None);
+        }
+        assert!(project(source, "", "abc", false, |_, _| None).is_none());
+    }
 
     #[test]
     fn untouched_shadow_and_malformed_ranges_cannot_register_images() {

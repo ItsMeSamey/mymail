@@ -130,47 +130,4 @@ class ProjectionPurgeTest {
             backendField.set(cache, previousBackend)
         }
     }
-
-    @Test fun optionalExportDoesNotSuppressAnotherMessagesProjection() {
-        val cache = RenderedMessageCache
-        val files = ProjectionFiles(temp.newFolder(), budget, 4096) {}
-        val field = cache.javaClass.getDeclaredField("backend").apply { isAccessible = true }
-        val previous = field.get(cache)
-        val constructor = field.type.declaredConstructors.single().apply { isAccessible = true }
-        val exporting = CountDownLatch(1)
-        val resume = CountDownLatch(1)
-        val stored = CountDownLatch(1)
-        val observer = cache.observeForQa
-        try {
-            field.set(cache, constructor.newInstance(files, 9L, { budget }))
-            val owner = ReaderHtmlCache.ProjectionOwner(
-                ReaderHtmlCache.shared.currentProjectionEpoch(), "A", 2, 3, "uid", 4, 100, true,
-            )
-            val first = checkNotNull(cache.ticket(owner, style, "first"))
-            val second = checkNotNull(cache.ticket(owner.copy(id = 5), style, "second"))
-            check(cache.storeAhead(first, result, null, "") { true })
-            val wire = mock<org.smallthingz.blitz.EmailHtmlView.LayoutWire>()
-            whenever(wire.exportRecord(first.address.signature, 1f)).thenAnswer {
-                exporting.countDown()
-                check(resume.await(15, TimeUnit.SECONDS))
-                byteArrayOf(1)
-            }
-            cache.observeForQa = { if (it == "disk-store") stored.countDown() }
-            cache.offerWire(first, wire, 1f)
-            check(exporting.await(15, TimeUnit.SECONDS))
-            cache.offer(second, result)
-            check(stored.await(15, TimeUnit.SECONDS))
-            assertThat(cache.read(second)).isEqualTo(result)
-            resume.countDown()
-            val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(15)
-            while (files.readWire(first.epoch, first.address) == null) {
-                check(System.nanoTime() < deadline)
-                Thread.sleep(5)
-            }
-        } finally {
-            resume.countDown()
-            cache.observeForQa = observer
-            field.set(cache, previous)
-        }
-    }
 }

@@ -5,7 +5,8 @@ The Android application ID stays `app.smallthings.email` for update compatibilit
 The shared Rust backend uses [Pimalaya](https://github.com/pimalaya/io-email)
 for mailbox access and [MailCraft](https://github.com/UCSLabs/mailcraft) for MIME.
 The migration is in progress. Android uses Pimalaya during IMAP setup and for
-plain, unprefixed folder discovery. Rust builds SMTP envelopes with io-smtp and
+plain, unprefixed folder discovery. The io-imap codec handles unread and starred
+searches, UID probes and sync windows. Rust builds SMTP envelopes with io-smtp and
 numbered POP3 commands with pop3-codec. Extended LIST, subscriptions, message
 sync, Android transport sessions and offline storage still use legacy code.
 The [previous desktop client](native/mail-desktop/README.md) retains account setup and sync flows during the transition.
@@ -20,6 +21,12 @@ The application module is `:app`. Run this command to build an unsigned debug AP
 
 ```sh
 ./gradlew -PunsignedDebug=true :app:assembleFossDebug
+```
+
+For an optimized unsigned debug APK on an arm64 phone, build just that ABI.
+
+```sh
+./gradlew --max-workers=1 -PunsignedDebug=true -PoptimizeDebug=true -PdebugArm64=true :app:assembleFossDebug
 ```
 
 Kotlin UI provides the Android dropdowns, typography, palette, storage chart and
@@ -41,14 +48,21 @@ Build `:app` and run focused tests for changed behavior. Keep account
 data and settings formats compatible. Test fixtures must use an isolated application
 ID; do not clear or replace personal account data.
 
-## Native message reader
+## Message rendering
 
-The message reader uses the native Android mail renderer on Android 9 and newer.
-Embedded CSS is resolved by Stylo. Android views handle layout, fonts and raster images.
-Mail opens messages that exceed native document limits or need multi-row table cells in a restricted Android WebView. That view uses the same image consent as the native reader.
-Tap **Show pictures** to allow remote images for the selected message.
-The renderer source and Android rebuild instructions are in
-[the mail renderer directory](native/mail-renderer/README.md).
+Android uses the system WebView for sanitized message HTML, quoted replies,
+signatures and printing. The reader disables JavaScript, file and content
+access and browser networking. It resolves eligible images through the app
+under the current message’s consent policy. MailCraft prepares bounded text for passive swipe previews.
+A failed HTML view falls back to a selectable, proportional text view.
+
+Qt uses MailCraft display blocks for live IMAP and Maildir. Its restricted
+text browser renders formatted text without fetching resources. Links show
+their destination for copying.
+
+The previous Blitz/Stylo Android AAR is no longer a build dependency.
+The retained renderer sources include contrast logic used by the Rust backend
+and the desktop reader document crate.
 
 ## Development references
 

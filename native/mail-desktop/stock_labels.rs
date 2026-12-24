@@ -46,15 +46,27 @@ fn catalog_directory() -> PathBuf {
         String::from_utf8_lossy(&result.stderr));
     let graph: Value = serde_json::from_slice(&result.stdout).expect("Cargo metadata JSON");
     let root = graph["resolve"]["root"].as_str().expect("Mail package ID");
-    let node = graph["resolve"]["nodes"].as_array().unwrap().iter()
-        .find(|node| node["id"] == root).expect("Mail package dependencies");
-    let dep = node["deps"].as_array().unwrap().iter().find(|dep| dep["name"] == "smallthingz_native_ui")
-        .expect("Mail's direct native-ui-components dependency");
-    let sdk = graph["packages"].as_array().unwrap().iter().find(|pkg| pkg["id"] == dep["pkg"])
-        .expect("Resolved native-ui-components manifest");
+    let nodes = graph["resolve"]["nodes"].as_array().unwrap();
+    let dependency = |id: &str, name: &str| {
+        let node = nodes.iter().find(|node| node["id"] == id).expect("Resolved Mail crate");
+        node["deps"].as_array().unwrap().iter().find(|dep| dep["name"] == name)
+            .and_then(|dep| dep["pkg"].as_str()).expect("Mail catalog dependency")
+    };
+    // The passive reader's text package is part of the same pinned source tree.
+    // Qt does not select the legacy widget crate, even for catalog discovery.
+    let reader = dependency(root, "mail_reader_document");
+    let text = dependency(reader, "smallthingz_mail_text");
+    let sdk = graph["packages"].as_array().unwrap().iter().find(|pkg| pkg["id"] == text)
+        .expect("Resolved reader text manifest");
     let workspace = Path::new(graph["workspace_root"].as_str().unwrap());
     println!("cargo:rerun-if-changed={}", workspace.join("Cargo.lock").display());
-    Path::new(sdk["manifest_path"].as_str().unwrap()).parent().unwrap().join("app/mail/translations")
+    let package = Path::new(sdk["manifest_path"].as_str().unwrap()).parent().unwrap();
+    let catalogs = package.join("../../translations");
+    if catalogs.is_dir() { return catalogs; }
+    // A vendored text crate may omit its siblings. Cargo vendor retains the
+    // full component package beside it for builds with the legacy feature.
+    let vendor = package.parent().expect("Vendored package root");
+    vendor.join("smallthingz-native-ui/app/mail/translations")
 }
 
 // Plain Android labels: the shared generator's escaped apostrophes and the Hebrew

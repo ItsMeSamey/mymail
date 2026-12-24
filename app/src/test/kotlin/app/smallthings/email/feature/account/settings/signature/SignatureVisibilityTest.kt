@@ -2,7 +2,9 @@ package app.smallthings.email.legacy.activity.setup.signature
 
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.NativeMessageBodyView
-import app.smallthings.email.legacy.view.submission
+import android.webkit.WebView
+import org.robolectric.util.ReflectionHelpers
+import kotlin.math.roundToInt
 import android.app.Activity
 import android.os.Looper
 import android.os.SystemClock
@@ -286,6 +288,26 @@ class SignatureVisibilityTest : RobolectricTest() {
         assertTrue(events.isEmpty())
     }
 
+    private fun assertRetired(body: NativeMessageBodyView) {
+        assertNull(ReflectionHelpers.getField<Any?>(body, "imageResolver"))
+        assertEquals(0, body.childCount)
+    }
+
+    private fun loadedPreview(body: NativeMessageBodyView, html: String): WebView {
+        // The debounce must already have elapsed. Drain only current tasks while the
+        // document is prepared off-thread, without advancing the next deadline.
+        assertNotNull(ReflectionHelpers.getField<Any?>(body, "imageResolver"))
+        val deadline = System.nanoTime() + 8_000_000_000L
+        while (body.childCount == 0 && System.nanoTime() < deadline) {
+            shadowOf(Looper.getMainLooper()).idle()
+            Thread.sleep(4)
+        }
+        val browser = checkNotNull(body.getChildAt(0) as? WebView)
+        assertTrue(browser.isAttachedToWindow)
+        assertTrue(html in shadowOf(browser).lastLoadDataWithBaseURL.data)
+        return browser
+    }
+
     @Test fun equalBindsKeepThePreviewDeadlineAndHiddenHtmlCannotReturnOnReopen() {
         val content = SignatureContent(controller.get()) {}
         closables += content
@@ -299,27 +321,27 @@ class SignatureVisibilityTest : RobolectricTest() {
         advance(200)
         content.bind(state)
         advance(120) // after the first deadline, before a restarted one
-        val first = requireNotNull(body.submission())
-        assertEquals("<p>one</p>", first.html)
+        val first = loadedPreview(body, "<p>one</p>")
         content.bind(state.copy(webViewConfig = config.copy(textZoom = 150)))
         advance(320)
-        val reconfigured = requireNotNull(body.submission())
-        assertNotEquals(first, reconfigured)
-        assertEquals(first.html, reconfigured.html)
+        val reconfigured = loadedPreview(body, "<p>one</p>")
+        assertNotSame(first, reconfigured)
+        assertFalse(first.isAttachedToWindow)
+        assertEquals((150 * body.resources.configuration.fontScale).roundToInt(), reconfigured.settings.textZoom)
         val next = state.copy(signature = "two", signaturePreviewHtmlText = "<p>two</p>")
         content.bind(next)
         content.bind(next.copy(saveSignatureAsHtml = false))
-        assertNull(body.submission())
+        assertRetired(body)
         advance(320)
-        assertNull(body.submission())
+        assertRetired(body)
         content.bind(next)
         assertSame(body, descendants(content).filterIsInstance<NativeMessageBodyView>().single())
         advance(320)
-        assertEquals("<p>two</p>", body.submission()?.html)
+        loadedPreview(body, "<p>two</p>")
         content.bind(state)
         content.close()
         advance(320)
-        assertNull(body.submission())
+        assertRetired(body)
     }
 
     @Test fun masterToggleAndMissingConfigRetireBeforeReschedulingExactlyOnce() {
@@ -335,16 +357,16 @@ class SignatureVisibilityTest : RobolectricTest() {
         advance(200)
         content.bind(state.copy(useSignature = false))
         advance(120)
-        assertNull(body.submission())
+        assertRetired(body)
         content.bind(state.copy(webViewConfig = null))
         advance(320)
-        assertNull(body.submission())
+        assertRetired(body)
         content.bind(state)
         advance(200)
         content.bind(state)
-        assertNull(body.submission())
+        assertRetired(body)
         advance(120)
-        assertEquals("<p>fixture</p>", body.submission()?.html)
+        loadedPreview(body, "<p>fixture</p>")
     }
 
     private fun descendants(view: View): List<View> =

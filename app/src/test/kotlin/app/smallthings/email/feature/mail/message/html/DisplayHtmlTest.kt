@@ -63,6 +63,22 @@ class DisplayHtmlTest {
         assertThat(html).bodyText().isEqualTo(content)
     }
 
+    @Test
+    fun preservesPreformattedPipesAndLineEndings() {
+        val fragment = "<pre>table\r\n  | left | right |\n| row | value |</pre>"
+
+        val html = displayHtml.wrapPlainTextForReader(fragment)
+
+        assertThat(html.substringAfter("<pre>").substringBefore("</pre>"))
+            .isEqualTo(fragment.removeSurrounding("<pre>", "</pre>"))
+    }
+
+    @Test
+    fun statusIsLiteralText() {
+        val status = "Empty & <img src='example'>"
+        assertThat(displayHtml.wrapStatusMessage(status)).bodyText().isEqualTo(status)
+    }
+
     private fun Assert<String>.containsHtmlElement(cssQuery: String) = given { actual ->
         assertThat(actual).htmlElements(cssQuery).hasSize(1)
     }

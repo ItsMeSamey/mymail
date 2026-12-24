@@ -38,8 +38,7 @@ import org.robolectric.annotation.LooperMode
 import org.robolectric.annotation.SQLiteMode
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi",
-    instrumentedPackages = ["org.smallthingz.blitz"])
+@Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)

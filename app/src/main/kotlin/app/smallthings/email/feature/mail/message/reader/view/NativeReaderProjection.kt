@@ -4,11 +4,9 @@ import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import android.content.Context
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
-import org.smallthingz.blitz.EmailHtmlView.LayoutWire
-import org.smallthingz.blitz.UnsupportedDocumentException
 import org.smallthingz.ui.NativeReaderPalette
 
-/** One immutable source and window palette, resolved on the compact renderer's existing worker. */
+/** One immutable source and window palette, resolved on a reader worker. */
 internal class NativeReaderProjection(
     val source: String,
     val colors: NativeReaderPalette,
@@ -23,7 +21,10 @@ internal class NativeReaderProjection(
         }
     }
 
-    private var requiresExtendedTable = false
+    // Independent of full layout. A press and a subsequent swipe can share
+    // this bounded text without waiting for the selected HTML projection.
+    internal val passiveText: String by lazy { ReadableMessage.preview(source) }
+
     private var resolved: String? = null
     private var aheadOwner: ReaderHtmlCache.ProjectionOwner? = null
     private var aheadEligible: (() -> Boolean)? = null
@@ -40,58 +41,13 @@ internal class NativeReaderProjection(
     internal var selectedOwner: ReaderHtmlCache.ProjectionOwner? = null
     // Volatile publication lets an attached, owned UI pane remember without waiting on a worker.
     private class Completed(val owner: ReaderHtmlCache.ProjectionOwner, val key: ReaderHtmlCache.ProjectionStyle,
-        val result: ReaderHtmlCache.ProjectionResult, val ticket: RenderedMessageCache.Ticket?)
+        val result: ReaderHtmlCache.ProjectionResult)
     @Volatile private var completed: Completed? = null
-    @Volatile private var restoredWire: java.lang.ref.WeakReference<LayoutWire>? = null
 
-    internal fun previousWire(epoch: Long, binding: ReaderHtmlCache.ProjectionOwner): LayoutWire? {
-        val value = completed ?: return null
-        if (value.owner != binding) return null
-        return ReaderHtmlCache.shared.selectedWire(epoch, binding, value.key, source, value.result)
-    }
-
-    internal fun hasStoredWire() = completed?.ticket?.let(RenderedMessageCache::hasWire) == true
-
-    internal fun portableWire(epoch: Long, owner: ReaderHtmlCache.ProjectionOwner, width: Int, height: Int,
-                              density: Float, scale: Float): LayoutWire? {
-        val value = completed ?: return null
-        val cache = ReaderHtmlCache.shared
-        val ticket = value.ticket ?: run {
-            if (!cache.hadCommittedWire(epoch, owner, value.key, source, value.result)) return null
-            RenderedMessageCache.ticket(owner, value.key, source) ?: return null
-        }
-        if (value.owner != owner || epoch != cache.currentWireEpoch() || !cache.ownsSelectedSource(owner,source)) return null
-        return RenderedMessageCache.readWire(ticket,width,height,density,scale,dark)?.takeIf {
-            epoch == cache.currentWireEpoch() && cache.ownsSelectedSource(owner,source)
-        }?.also {
-            restoredWire = java.lang.ref.WeakReference(it)
-        }
-    }
-
-    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner, wire: LayoutWire? = null, epoch: Long = -1L, scale: Float = 1f) {
+    internal fun rememberSelected(owner: ReaderHtmlCache.ProjectionOwner) {
         val value = completed ?: return
         if (value.owner != owner) return
         ReaderHtmlCache.shared.rememberSelectedResult(owner, value.key, source, value.result)
-        if (wire != null) {
-            ReaderHtmlCache.shared.rememberSelectedWire(epoch, owner, value.key, source, value.result, wire)
-            if (restoredWire?.get() !== wire && epoch == ReaderHtmlCache.shared.currentWireEpoch() && ReaderHtmlCache.shared.ownsSelectedSource(owner,source)) {
-                value.ticket?.let { RenderedMessageCache.offerWire(it,wire,scale) }
-            }
-        }
-    }
-
-    private var readOnly = false
-    @Synchronized internal fun confirmedReadOnly(owner: ReaderHtmlCache.ProjectionOwner): String {
-        readOnly = true
-        selectedOwner = owner
-        // A confirmed worker can prepare the V3 wire. Only the selected view may commit its measured grid.
-        return layoutSource()
-    }
-
-    @Synchronized fun compactSource(): String {
-        val html = layoutSource()
-        if (requiresExtendedTable) throw UnsupportedDocumentException.tableRowSpan()
-        return html
     }
 
     @Synchronized fun layoutSource(): String {
@@ -109,7 +65,7 @@ internal class NativeReaderProjection(
         var diskTicket: RenderedMessageCache.Ticket? = null
         if (owner != null && style != null) {
             val memory = selectedOwner?.let { ReaderHtmlCache.shared.selectedResult(it, style, source) }
-            if ((memory == null || readOnly) && (aheadOwner != null || ReaderHtmlCache.shared.ownsSelectedSource(owner, source))) {
+            if (memory == null && (aheadOwner != null || ReaderHtmlCache.shared.ownsSelectedSource(owner, source))) {
                 diskTicket = RenderedMessageCache.ticket(owner, style, source)
             }
             val cached = memory ?: diskTicket?.let(RenderedMessageCache::read)
@@ -120,28 +76,25 @@ internal class NativeReaderProjection(
                     else -> "disk-hit"
                 })
                 aheadStored = true
-                requiresExtendedTable = cached.tableRowSpan
                 resolved = cached.html
-                completed = Completed(owner, style, cached, diskTicket)
+                completed = Completed(owner, style, cached)
                 return cached.html
             }
         }
         val authored = if (generated) source else {
-            val rowSpan = BooleanArray(1)
             AuthoredNewsletterTheme.project(
-                source, dark, colors.background, colors.onSurface, colors.onSurfaceVariant, colors.primary, originalColors, rowSpan,
-            ).also { requiresExtendedTable = rowSpan[0] }
+                source, dark, colors.background, colors.onSurface, colors.onSurfaceVariant, colors.primary, originalColors,
+            )
         }
         return MessageHtmlThemeSlot.projectReader(authored, canvas) {
             if (originalColors) NativeMessageHtmlTheme.originalGeneratedCss else NativeMessageHtmlTheme.css(colors, quoteVariable, dark)
         }.also { html ->
             resolved = html
             if (owner != null && style != null && html.length <= ReaderHtmlCache.SELECTED_PROJECTION_OUTPUT_MAX) {
-                val result = ReaderHtmlCache.ProjectionResult(html, requiresExtendedTable)
-                completed = Completed(owner, style, result, diskTicket)
+                val result = ReaderHtmlCache.ProjectionResult(html, false /* reserved legacy table flag */)
+                completed = Completed(owner, style, result)
                 diskTicket?.let { ticket ->
                     val eligible = aheadEligible
-                    if (readOnly) return@let
                     if (eligible == null) RenderedMessageCache.offer(ticket, result)
                     else aheadStored = RenderedMessageCache.storeAhead(ticket, result, canonicalAddress, source, eligible)
                 }

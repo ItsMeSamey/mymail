@@ -54,6 +54,45 @@ fn white(c: char) -> bool {
     c.is_whitespace() && c != '\u{85}' || matches!(c, '\u{1c}'..='\u{1f}')
 }
 
+/// Passive swipe and press previews need no link targets or Android spans.
+/// MailCraft keeps hidden text out of the displayed blocks and never fetches images.
+pub fn preview(source: &str) -> String {
+    use mailcraft_html::{Block, BlockKind};
+    fn passive(blocks: &mut [Block]) {
+        for block in blocks {
+            for span in &mut block.spans {
+                span.link = None;
+            }
+            if let BlockKind::Table(table) = &mut block.kind {
+                for cell in table.rows.iter_mut().flat_map(|row| &mut row.cells) {
+                    passive(&mut cell.blocks);
+                }
+            }
+        }
+    }
+    let mut blocks = mailcraft_html::parse_text(source);
+    passive(&mut blocks);
+    let mut text = mailcraft_html::blocks_to_text(&blocks);
+    // Bound platform line layout to the first screenfuls. The selected
+    // document always receives the full source independently.
+    if let Some((end, _)) = text.char_indices().nth(8192) {
+        text.truncate(end);
+        text.push('…');
+    }
+    text
+}
+
+#[cfg(test)]
+#[test]
+fn passive_preview_keeps_unicode_without_exposing_hidden_content_or_link_destinations() {
+    let text = preview("<p hidden>hidden</p><p>☕ <a href='https://example.org/secret'>receipt</a></p>");
+    assert!(text.contains("☕") && text.contains("receipt"));
+    assert!(!text.contains("hidden") && !text.contains("secret"));
+    let long = preview(&"🌿".repeat(9000));
+    assert_eq!(long.chars().count(), 8193);
+    assert!(long.ends_with('…'));
+}
+
 pub fn prepare(source: &str, mut poll: impl FnMut() -> bool) -> Option<Readable> {
     let mut options = html5ever::ParseOpts::default();
     options.tree_builder.scripting_enabled = false;

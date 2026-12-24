@@ -1,5 +1,13 @@
 use super::*;
 
+#[test]
+fn single_abi_is_limited_to_debug_libraries() {
+    for target in ["bindings", "jni"] {
+        let args = [target, "--arm64-only", "--out", "unused"].map(String::from);
+        assert_eq!(run(&args).unwrap_err().to_string(), "--arm64-only requires debug-jni");
+    }
+}
+
 fn write_xml(path: &Path, entries: &str) -> Result<()> {
     fs::create_dir_all(path.parent().expect("catalog directory"))?;
     fs::write(path, format!("<resources>{entries}</resources>"))?;

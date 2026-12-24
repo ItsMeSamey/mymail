@@ -8,6 +8,7 @@ import java.io.FilterInputStream
 import java.io.IOException
 import java.io.InputStream
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -102,7 +103,7 @@ internal class ReaderImageResolver(
                         }
                     }
                 }
-                val result = guardedStream(stream)
+                val result = guardedStream(stream, mime)
                 handedOff = true
                 return result
             } finally {
@@ -120,7 +121,7 @@ internal class ReaderImageResolver(
         val image = store().read(key, url) ?: return null
         val input = BufferedInputStream(image.stream)
         return try {
-            if (active && ReaderRaster.matches(input, image.mimeType) && active) guardedStream(input)
+            if (active && ReaderRaster.matches(input, image.mimeType) && active) guardedStream(input, image.mimeType)
             else { input.close(); null }
         } catch (_: IOException) {
             input.close()
@@ -128,23 +129,47 @@ internal class ReaderImageResolver(
         }
     }
 
-    private fun guardedStream(input: InputStream): InputStream? {
-        val guarded = object : FilterInputStream(input) {
-            override fun read(): Int = if (active) super.read() else throw IOException("Reader retired")
-            override fun read(b: ByteArray, off: Int, len: Int): Int =
-                if (active) super.read(b, off, len) else throw IOException("Reader retired")
-            override fun close() {
-                synchronized(this@ReaderImageResolver) { openStreams.remove(this) }
-                super.close()
-            }
+    // Carry the verified type to WebView. Re-probing would pull an entire second
+    // buffer through the cache writer before the consumer reads its first byte.
+    internal inner class VerifiedPicture(input: InputStream, val mime: String) : FilterInputStream(input) {
+        private val closed = AtomicBoolean()
+
+        private fun checkReadable() {
+            if (!active || closed.get()) throw IOException("Reader retired")
         }
+
+        override fun read(): Int {
+            checkReadable()
+            return super.read().also { checkReadable() }
+        }
+
+        override fun read(b: ByteArray, off: Int, len: Int): Int {
+            checkReadable()
+            return super.read(b, off, len).also { checkReadable() }
+        }
+
+        override fun skip(n: Long): Long {
+            checkReadable()
+            return super.skip(n).also { checkReadable() }
+        }
+
+        override fun close() {
+            if (!closed.compareAndSet(false, true)) return
+            synchronized(this@ReaderImageResolver) { openStreams.remove(this) }
+            super.close()
+        }
+    }
+
+    private fun guardedStream(input: InputStream, mime: String): InputStream? {
+        val guarded = VerifiedPicture(input, mime)
         synchronized(this) {
-            if (active) openStreams.add(guarded) else {
-                guarded.close()
-                return null
+            if (active) {
+                openStreams.add(guarded)
+                return guarded
             }
         }
-        return guarded
+        guarded.close()
+        return null
     }
 
     companion object {
@@ -191,6 +216,7 @@ internal object ReaderRaster {
         while (used < prefix.size) {
             val count = input.read(prefix, used, prefix.size - used)
             if (count < 0) break
+            if (count == 0) throw IOException("Image stream made no progress")
             used += count
         }
         input.reset()

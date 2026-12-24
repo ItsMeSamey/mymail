@@ -45,7 +45,7 @@ open class ContactBadge @JvmOverloads constructor(
     }
 
     /** The caller binds the photo separately from the QuickContact target. */
-    fun assignContactUri(contactUri: Uri?) {
+    open fun assignContactUri(contactUri: Uri?) {
         pending = null
         this.contactUri = contactUri
         contactEmail = null
@@ -54,7 +54,7 @@ open class ContactBadge @JvmOverloads constructor(
     }
 
     /** Look up the contact now or on activation, passing extras to the contact editor on a miss. */
-    fun assignContactFromEmail(emailAddress: String?, lazyLookup: Boolean, extras: Bundle?) {
+    open fun assignContactFromEmail(emailAddress: String?, lazyLookup: Boolean, extras: Bundle?) {
         pending = null
         contactUri = null
         contactEmail = emailAddress
@@ -63,7 +63,7 @@ open class ContactBadge @JvmOverloads constructor(
         if (!lazyLookup && emailAddress != null) lookup(emailAddress, trigger = false)
     }
 
-    fun setContact(address: Address) {
+    open fun setContact(address: Address) {
         val info = Bundle().apply { putString(Intents.Insert.NAME, address.personal) }
         assignContactFromEmail(address.address, lazyLookup = true, extras = info)
     }

@@ -180,12 +180,12 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
         container.displayMessageViewContainer(message, false, { false }, false, callback, model)
         assertEquals(html, body.submission()?.html)
-        assertFalse(ReflectionHelpers.getField<Boolean>(body, "autoFitWidth"))
+        assertFalse(ReflectionHelpers.getField<WebViewConfig>(body, "configured").autoFitWidth)
 
         fit = true
         container.dispatchConfigurationChanged(Configuration(activity.resources.configuration))
         assertEquals(html, body.submission()?.html)
-        assertTrue(ReflectionHelpers.getField<Boolean>(body, "autoFitWidth"))
+        assertTrue(ReflectionHelpers.getField<WebViewConfig>(body, "configured").autoFitWidth)
     }
 
     @Test
@@ -254,9 +254,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 doAnswer {
                     assertDisclosure()
                     null
-                }.whenever(renderer).display(eq("Body"), anyOrNull(), any(), any(), any())
+                }.whenever(renderer).displayExtended(eq("Body"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
                 page.displayMessageViewContainer(info, false, { false }, hideDivider, callback, model)
-                verify(renderer).display(eq("Body"), anyOrNull(), any(), any(), any())
+                verify(renderer).displayExtended(eq("Body"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
                 val section = page.findViewById<View>(R.id.message_unsigned_container)
                 themed.setTheme(ThemeR.style.Theme2_Main_Dark)
                 assertTrue(page.context.nativeThemeIsDark())
@@ -273,7 +273,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
                 page.dispatchConfigurationChanged(night)
                 assertSame(section, page.findViewById<View>(R.id.message_unsigned_container))
                 assertDisclosure()
-                verify(renderer, times(2)).display(eq("Body"), anyOrNull(), any(), any(), any())
+                verify(renderer, times(2)).displayExtended(eq("Body"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
             } finally {
                 ReflectionHelpers.setField(page, "nativeBody", originalWeb)
                 page.release()
@@ -290,7 +290,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             null, null, null, emptyList(), null)
         container.displayMessageViewContainer(info, false, { false }, false, callback, model)
         container.showPictures()
-        verify(renderer).display(eq("Checked body"), anyOrNull(), any(), eq(false), any())
+        verify(renderer).displayExtended(eq("Checked body"), any(), anyOrNull(), any(), eq(false), any(), any(), anyOrNull(), any(), any())
         verify(renderer).showPictures()
     }
 
@@ -413,8 +413,8 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         }
 
         fun fence() {
-            val done = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
-            verify(renderer, org.mockito.kotlin.atLeastOnce()).display(any(), anyOrNull(), any(), any(), done.capture())
+            val done = argumentCaptor<NativeMessageBodyView.RenderListener>()
+            verify(renderer, org.mockito.kotlin.atLeastOnce()).displayExtended(any(), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), done.capture())
             done.lastValue.onFinished(null)
         }
 
@@ -581,7 +581,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             val frame = FrameFixture(true)
             frame.bind(null, emptyList())
             val html = argumentCaptor<String>()
-            verify(frame.renderer).display(html.capture(), anyOrNull(), any(), any(), any())
+            verify(frame.renderer).displayExtended(html.capture(), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
             assertTrue(html.firstValue.contains(activity.getString(R.string.webview_empty_message)))
             var notifications = 0
             container.onBodyDrawn = { notifications++ }
@@ -869,9 +869,9 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
         container.onDocumentReadyForDraw = { ready++ }
         val info = MessageViewInfo(mock(), false, null, null, false, "Current selected text", null, emptyList(),
             null, null, null, emptyList(), null)
-        val completion = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
+        val completion = argumentCaptor<NativeMessageBodyView.RenderListener>()
         container.displayMessageViewContainer(info, false, { false }, false, callback, model)
-        verify(renderer).display(eq("Current selected text"), anyOrNull(), any(), eq(false), completion.capture())
+        verify(renderer).displayExtended(eq("Current selected text"), any(), anyOrNull(), any(), eq(false), any(), any(), anyOrNull(), any(), completion.capture())
         container.release()
         completion.firstValue.onFinished(null)
         assertEquals(0, ready)
@@ -889,7 +889,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
             val web = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
             val document = argumentCaptor<String>()
-            verify(web).display(document.capture(), anyOrNull(), any(), any(), any())
+            verify(web).displayExtended(document.capture(), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
             val projected = MessageHtmlThemeSlot.projectReader(document.firstValue, "canvas") { "generated-text-style" }
             assertTrue(projected.contains("<style>generated-text-style</style>"))
             assertTrue(projected.contains(formatted))
@@ -911,7 +911,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
             val web = ReflectionHelpers.getField<NativeMessageBodyView>(container, "nativeBody")
             val expected = readerDisplayHtml.wrapStatusMessage(activity.getString(R.string.webview_empty_message))
-            verify(web).display(eq(expected), anyOrNull(), any(), any(), any())
+            verify(web).displayExtended(eq(expected), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
         } finally {
             stopKoin()
         }
@@ -941,7 +941,7 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
 
         top.showMessage(account, info)
         assertSame(info, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
-        verify(web).display(eq("body"), same(resolver), any(), any(), any())
+        verify(web).displayExtended(eq("body"), any(), same(resolver), any(), any(), any(), any(), anyOrNull(), any(), any())
         verify(account, never()).showPictures
         assertSame(frame, container.parent)
         assertEquals(2, animator.displayedChild)
@@ -977,8 +977,8 @@ class NativeAttachmentRefreshTest : RobolectricTest() {
             assertSame(nextInfo, ReflectionHelpers.getField<MessageViewInfo>(top, "attachmentSummaryInfo"))
             assertSame(frame, next.parent)
             assertEquals(2, animator.displayedChild)
-            verify(nextWeb).display(eq("next body"), same(nextResolver), any(), any(), any())
-            verify(web).display(eq("body"), same(resolver), any(), any(), any())
+            verify(nextWeb).displayExtended(eq("next body"), any(), same(nextResolver), any(), any(), any(), any(), anyOrNull(), any(), any())
+            verify(web).displayExtended(eq("body"), any(), same(resolver), any(), any(), any(), any(), anyOrNull(), any(), any())
         } finally {
             top.releaseMessageContent()
         }

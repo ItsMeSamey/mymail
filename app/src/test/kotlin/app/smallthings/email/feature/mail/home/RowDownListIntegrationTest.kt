@@ -91,7 +91,8 @@ import org.robolectric.shadows.ShadowChoreographer
 import org.robolectric.shadows.ShadowSystemClock
 import org.robolectric.util.ReflectionHelpers
 
-@Config(application = ReaderTestApp::class, sdk = [28])
+@Config(application = ReaderTestApp::class, sdk = [28], instrumentedPackages = ["app.smallthings.email.legacy.view"],
+    shadows = [app.smallthings.email.legacy.view.ManualBodyWorker::class])
 @GraphicsMode(GraphicsMode.Mode.LEGACY)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -398,7 +399,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     val token = checkNotNull(window.window.decorView.windowToken)
                     val projected = checkNotNull(direct.take(info, row.account, token))
                     assertSame(info.text, projected.source)
-                    assertTrue(projected.compactSource().contains(marker))
+                    assertTrue(projected.layoutSource().contains(marker))
                     assertNull(direct.take(info, row.account.copy(showPictures = ShowPictures.ALWAYS), token))
                     assertNull(direct.take(info, row.account, android.os.Binder()))
                     changeStoredBody()
@@ -516,7 +517,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                                     selectedLease = selected
                                     selected.retireForSelected()
                                     selected.configure(WebViewConfig(false, false, 100))
-                                    selected.display(checkNotNull(info.text), null, { null }, false) {}
+                                    selected.displayExtended(checkNotNull(info.text), WebViewConfig(false, false, 100), null, { null }, false, { false }, {}) {}
                                     assertSame(projected, ReflectionHelpers.getField<Any?>(selected, "readerProjection"))
                                     assertSame(paintedSource, projected.layoutSource())
                                     assertFalse(selected.allowsPictures)
@@ -570,7 +571,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                     assertEquals(View.INVISIBLE, renderer.visibility)
                     assertEquals(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS, renderer.importantForAccessibility)
                     assertFalse(renderer.allowsPictures)
-                    assertNull(load.remote)
+                    assertNull(ReflectionHelpers.getField<Any?>(renderer, "imageResolver"))
                     load.finish()
                     assertNotNull(renderer.committedPreview)
                     if (gesture == Gesture.RETIRE_IN_LAYOUT) {
@@ -627,7 +628,7 @@ class RowDownListIntegrationTest : LegacyUiRobolectricTest() {
                             val next = checkNotNull(renderer.submission())
                             assertTrue(next.html.contains("Different local row body 7542"))
                             assertFalse(next.html.contains(marker))
-                            assertNull(next.remote)
+                            assertNull(ReflectionHelpers.getField<Any?>(renderer, "imageResolver"))
                             if (gesture == Gesture.SECOND_ROW_UP_BEFORE_RESET) {
                                 route.opened = { reference ->
                                     selections++

@@ -5,8 +5,6 @@ import app.smallthings.email.core.ui.nativeui.NativeNoticeHost
 import app.smallthings.email.core.common.mail.Flag
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import org.smallthingz.ui.MaterialActionButton
-import app.smallthings.email.readerdiagnostic.DigestCssLibrary
-import app.smallthings.email.readerdiagnostic.DigestCssHost
 import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.mailstore.MessageListCache
 import app.smallthings.email.legacy.mailstore.LocalMessage
@@ -37,7 +35,8 @@ import android.view.InputEvent
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
-import android.widget.TextView
+import android.webkit.WebView
+import app.smallthings.email.compat.html.cleaner.RenderedMessageCache
 import androidx.core.view.descendants
 import androidx.recyclerview.widget.RecyclerView
 import androidx.test.core.app.ApplicationProvider
@@ -106,9 +105,7 @@ class WireReopenApplication : FeatureFlagApplication() {
 }
 
 @RunWith(RobolectricTestRunner::class)
-@Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi",
-    instrumentedPackages = ["org.smallthingz.blitz"],
-    shadows = [DigestCssHost::class, DigestCssLibrary::class])
+@Config(application = WireReopenApplication::class, sdk = [35], qualifiers = "w411dp-h820dp-mdpi")
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 @SQLiteMode(SQLiteMode.Mode.NATIVE)
 @ConscryptMode(ConscryptMode.Mode.OFF)
@@ -120,8 +117,8 @@ class SelectedWireHomeTest {
     private val otherUid = "43"
     private val neighborMarker = "Independent neighboring receipt"
 
-    @Test fun ordinaryHomeReopenUsesThePreviousWire() = journey(background = false)
-    @Test fun ordinaryHomeStopExpiresWireBeforeTheNextOpen() = journey(background = true)
+    @Test fun ordinaryHomeReopenReusesProjectionInANewWebView() = journey(background = false)
+    @Test fun backgroundMemoryTrimExpiresTheSelectedProjectionBeforeReopen() = journey(background = true)
 
     @Test
     @Config(qualifiers = "w1000dp-h1280dp-port-mdpi")
@@ -211,7 +208,7 @@ class SelectedWireHomeTest {
             if (test()) return
             Thread.sleep(4)
         }
-        error("Missing $stage. Owner=$ownerState. Phases=$phases. Native events=" + DigestCssHost.parts.toList())
+        error("Missing $stage. Owner=$ownerState. Phases=$phases")
     }
 
     private fun tap(root: View, target: View, visible: android.graphics.Rect? = null) {
@@ -366,7 +363,6 @@ class SelectedWireHomeTest {
     ) {
         val cache = ReaderHtmlCache.shared
         cache.clear()
-        DigestCssHost.parts.clear()
         val app = ApplicationProvider.getApplicationContext<WireReopenApplication>()
         val koin = GlobalContext.get()
         val manager = koin.get<LegacyAccountManager>()
@@ -380,8 +376,18 @@ class SelectedWireHomeTest {
             val id = store.createFolders(listOf(CreateFolderInfo("INBOX", "Inbox", FolderType.INBOX,
                 FolderSettings(25, true, false, false, false, false)))).single()
             val local = koin.get<BackendStorageFactory>().createBackendStorage(initial.id).getFolder("INBOX")
-            val digest = checkNotNull(javaClass.getResourceAsStream("/reader/wire-250.eml.gz"))
-                .let { java.util.zip.GZIPInputStream(it) }.use { MimeMessage.parseMimeMessage(it, false) }.apply { uid = digestUid }
+            // Keep this authored root inside the selected projection cache's size window.
+            val newsletter = buildString {
+                append("From: Updates <updates@example.invalid>\r\nTo: fixture@example.invalid\r\nSubject: Digest\r\n")
+                append("Date: Tue, 1 Jan 2030 12:00:00 +0000\r\nMessage-ID: <digest@example.invalid>\r\n")
+                append("MIME-Version: 1.0\r\nContent-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: 8bit\r\n\r\n")
+                append("<html><body><h2>Preview deployment</h2><table>")
+                repeat(250) { index ->
+                    append("<tr><td>Release $index</td><td>Review deployment details for the preview environment.</td></tr>\r\n")
+                }
+                append("</table></body></html>")
+            }
+            val digest = MimeMessage.parseMimeMessage(newsletter.byteInputStream(), false).apply { uid = digestUid }
             local.saveMessage(digest, MessageDownloadState.FULL)
             val hour = 11
             val neighbor = "From: Sender <sender@example.invalid>\r\nTo: fixture@example.invalid\r\nSubject: Neighbor\r\n" +
@@ -404,6 +410,7 @@ class SelectedWireHomeTest {
                 fun list() = home.findViewById<RecyclerView>(R.id.message_list)
                 fun row(uid: String) = visibleRow(home, uid)
                 fun container() = home.supportFragmentManager.findFragmentById(R.id.message_view_container) as? MessageViewContainerFragment
+                val committed = mutableSetOf<String>()
                 fun selectedBody(uid: String): NativeMessageBodyView? {
                     val pane = container()
                     val page = pane?.readerForMcpFormat()
@@ -411,6 +418,18 @@ class SelectedWireHomeTest {
                     val ownsPage = page != null && pane?.ownsReaderAction(page) == true
                     val body = page?.view?.findViewById<NativeMessageBodyView>(R.id.message_content)
                     val parent = body?.parent as? app.smallthings.email.legacy.ui.messageview.MessageContainerView
+                    // Robolectric records the navigation but does not run Chromium. Deliver
+                    // only the selected, attached browser's own main-document callback.
+                    if (body != null && ownsPane && ownsPage && page?.messageReference?.uid == uid) {
+                        val browser = body.descendants.filterIsInstance<WebView>().singleOrNull()
+                        if (browser != null && browser.isAttachedToWindow && browser.windowToken === root.windowToken) {
+                            val loaded = shadowOf(browser).lastLoadDataWithBaseURL
+                            if (loaded != null && committed.add(loaded.baseUrl)) {
+                                check((if (uid == digestUid) "Preview deployment" else neighborMarker) in loaded.data)
+                                browser.webViewClient.onPageCommitVisible(browser, loaded.baseUrl)
+                            }
+                        }
+                    }
                     val generation = parent?.nativeDocumentGeneration
                     val expected = parent?.documentGeneration
                     val displayed = (page?.view as? ViewGroup)?.let { view ->
@@ -426,34 +445,6 @@ class SelectedWireHomeTest {
                     return body?.takeIf { it.isShown && it.isAttachedToWindow && it.windowToken === root.windowToken }
                 }
 
-                // Use the already measured, registered window; never advance the selected receiver by force-measuring it.
-                fun paintedWords(body: NativeMessageBodyView, words: String): Int {
-                    val label = body.descendants.filterIsInstance<TextView>().firstOrNull {
-                        it.text.toString().contains(words) && it.isShown && it.alpha == 1f && it.getLocalVisibleRect(android.graphics.Rect())
-                    } ?: error("No current fully attached words '$words': $ownerState")
-                    val crop = android.graphics.Rect()
-                    check(label.getLocalVisibleRect(crop))
-                    root.offsetDescendantRectToMyCoords(label, crop)
-                    check(crop.intersect(0, 0, root.width, root.height) && crop.width() > 0 && crop.height() > 0)
-                    fun capture(): IntArray {
-                        val bitmap = android.graphics.Bitmap.createBitmap(crop.width(), crop.height(), android.graphics.Bitmap.Config.ARGB_8888)
-                        try {
-                            val canvas = android.graphics.Canvas(bitmap)
-                            canvas.translate(-crop.left.toFloat(), -crop.top.toFloat())
-                            root.draw(canvas)
-                            return IntArray(crop.width() * crop.height()).also {
-                                bitmap.getPixels(it, 0, crop.width(), 0, 0, crop.width(), crop.height())
-                            }
-                        } finally { bitmap.recycle() }
-                    }
-                    val original = capture()
-                    val absent = try { label.alpha = 0f; capture() } finally { label.alpha = 1f }
-                    val restored = capture()
-                    val changed = original.indices.count { original[it] != absent[it] && original[it] == restored[it] }
-                    check(changed >= 16 && changed < original.size * 9 / 10) { "Unqualified '$words' pixels $changed/${original.size} at $crop; $ownerState" }
-                    println("Selected attached-window raster '$words' pixels=$changed roi=$crop $ownerState")
-                    return changed
-                }
                 await("visible first and second Inbox holders") { row(digestUid) != null && row(otherUid) != null }
                 if (resize) {
                     val host = home.findViewById<View>(R.id.container)
@@ -542,6 +533,7 @@ class SelectedWireHomeTest {
                     withNormalBackFrames {
                         tap(root, checkNotNull(row(otherUid)))
                         await("current actionable reader for the original neighbor row") {
+                            selectedBody(otherUid) ?: return@await false
                             val pane = container() ?: return@await false
                             val page = pane.readerForMcpFormat() ?: return@await false
                             val bound = ReflectionHelpers.getField<LocalMessage?>(page, "message") ?: return@await false
@@ -647,49 +639,43 @@ class SelectedWireHomeTest {
                     }
                     return@use
                 }
-                fun retainedWire(): Any? {
-                    val selected = ReflectionHelpers.getField<Any?>(cache, "selectedProjection") ?: return null
-                    return ReflectionHelpers.getField(selected, "wire")
-                }
-                fun fullNativeCalls() = DigestCssHost.parts.count { it.second > 600 }
-                fun open(): Any {
+                fun open(): WebView {
                     tap(root, checkNotNull(row(digestUid)))
-                    var leaf: NativeMessageBodyView? = null
-                    await("current registered digest with actual visible first heading") {
-                        selectedBody(digestUid)?.let { body ->
-                            leaf = body.takeIf {
-                                it.descendants.any { view -> view.javaClass.simpleName == "TableViewport" } &&
-                                    it.descendants.filterIsInstance<TextView>().any { view ->
-                                        "Preview deployment" in view.text && view.getGlobalVisibleRect(android.graphics.Rect())
-                                    }
-                            }
-                        }
-                        leaf != null
+                    var browser: WebView? = null
+                    await("selected digest committed in the registered window") {
+                        browser = selectedBody(digestUid)?.descendants?.filterIsInstance<WebView>()?.singleOrNull()
+                        browser?.let { it.isShown && it.isAttachedToWindow && it.windowToken === root.windowToken } == true
                     }
-                    val body = requireNotNull(leaf)
-                    check(paintedWords(body, "Preview deployment") >= 16)
-                    val layout = ReflectionHelpers.getField<Any>(body, "activeLayout")
-                    return ReflectionHelpers.getField(layout, "documentId")
+                    val current = checkNotNull(browser)
+                    val loaded = shadowOf(current).lastLoadDataWithBaseURL
+                    check(loaded.baseUrl in committed && "Preview deployment" in loaded.data && "Release 249" in loaded.data)
+                    check(!current.settings.javaScriptEnabled && current.settings.blockNetworkLoads)
+                    check(!current.settings.allowFileAccess && !current.settings.allowContentAccess)
+                    return current
                 }
                 withNormalBackFrames {
                     val first = open()
-                    val cold = fullNativeCalls()
-                    check(cold > 0)
+                    await("first selected projection retained") { cache.selectedProjectionBytes > 0 }
+                    val origin = shadowOf(first).lastLoadDataWithBaseURL.baseUrl
                     home.onBackPressedDispatcher.onBackPressed()
-                    await("Back to same authenticated row") { row(digestUid) != null && selectedBody(digestUid) == null }
-                    val stored = checkNotNull(retainedWire()) { "No wire after the first actual Home commit: $ownerState" }
+                    await("Back to same authenticated row") { row(digestUid) != null && container() == null && !first.isAttachedToWindow }
                     if (background) {
                         owner.pause().stop()
-                        check(retainedWire() == null) { "Real Home.onStop kept the output" }
+                        app.onTrimMemory(android.content.ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN)
+                        check(cache.selectedProjectionBytes == 0L)
                         owner.restart().start().resume().visible().windowFocusChanged(true)
                         await("focused returned Inbox") { root.hasWindowFocus() && row(digestUid) != null }
-                    } else check(retainedWire() === stored)
-                    val second = open()
-                    check(first !== second)
-                    val total = fullNativeCalls()
-                    println("REAL_HOME_WIRE background=$background calls=$cold..$total $ownerState")
-                    if (background) check(total > cold) { "Real Home retained the stopped wire" }
-                    else check(total == cold) { "Actual MessageTopView reopen recomputed the wire: $cold -> $total; $ownerState" }
+                    } else check(cache.selectedProjectionBytes > 0)
+                    val events = CopyOnWriteArrayList<String>()
+                    val previous = RenderedMessageCache.observeForQa
+                    RenderedMessageCache.observeForQa = { events.add(it) }
+                    try {
+                        val second = open()
+                        check(first !== second && origin != shadowOf(second).lastLoadDataWithBaseURL.baseUrl)
+                        check(("memory-hit" in events) == !background) { "Unexpected projection reuse $events" }
+                    } finally {
+                        RenderedMessageCache.observeForQa = previous
+                    }
                 }
             }
         } finally {

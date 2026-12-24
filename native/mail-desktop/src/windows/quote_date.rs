@@ -1,6 +1,12 @@
 //! Windows 10 1903+ supplies unversioned ICU C entry points in system icu.dll.
 //! Older hosts use native numeric date + short time for the feed and undated quote captions.
-use super::api::{CoInitializeEx, CoUninitialize, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
+// Subject collation also needs system ICU in the windowless Qt helper.
+const LOAD_LIBRARY_SEARCH_SYSTEM32: u32 = 0x0800;
+#[link(name = "ole32")]
+unsafe extern "system" {
+    fn CoInitializeEx(reserved: *mut std::ffi::c_void, flags: u32) -> i32;
+    fn CoUninitialize();
+}
 use crate::quote_date::{Api, FullDate, HourCycle, PatternApi};
 use std::{ffi::{c_char, CStr}, mem};
 
@@ -8,6 +14,7 @@ type FarProc = unsafe extern "system" fn() -> isize;
 
 #[link(name = "kernel32")]
 unsafe extern "system" {
+    fn LoadLibraryExW(name: *const u16, file: isize, flags: u32) -> isize;
     fn GetSystemDirectoryW(buffer: *mut u16, size: u32) -> u32;
     fn GetProcAddress(module: isize, name: *const c_char) -> Option<FarProc>;
     fn FreeLibrary(module: isize) -> i32;

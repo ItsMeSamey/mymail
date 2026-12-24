@@ -98,6 +98,7 @@ import org.smallthingz.ui.NativeWindowBackdrop
 import org.smallthingz.ui.NativeSurfaceMaterial
 import app.smallthings.email.legacy.view.allowsPictures
 import app.smallthings.email.legacy.view.submission
+import app.smallthings.email.legacy.view.ManualBodyWorker
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.ToolableViewAnimator
@@ -178,7 +179,8 @@ import org.robolectric.util.ReflectionHelpers
 
 @Config(
     application = ReaderTestApp::class,
-    shadows = [ReaderDelayedLoadingTest.ManualBodyWorker::class],
+    instrumentedPackages = ["app.smallthings.email.legacy.view"],
+    shadows = [ManualBodyWorker::class],
     sdk = [35],
     qualifiers = "en-rUS-w320dp-h480dp-notnight-mdpi",
 )
@@ -910,13 +912,6 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Test
     fun inputBeforeNeighborLayoutCancelsFirstPageOffer() = exercise { checkHeldRow(HeldRowCase.LAYOUT_INPUT) }
 
-    // These ownership tests deliver the worker's completion explicitly, including stale results.
-    @org.robolectric.annotation.Implements(org.smallthingz.blitz.MessageBodyView::class, isInAndroidSdk = false)
-    open class ManualBodyWorker : org.robolectric.shadows.ShadowViewGroup() {
-        @org.robolectric.annotation.Implementation(methodName = "render")
-        protected fun waitForTestCompletion() = Unit
-    }
-
     @org.robolectric.annotation.Implements(NativeMessageBodyView::class, isInAndroidSdk = false)
     class DelayedViewportFence : ManualBodyWorker() {
         val callbacks = ArrayDeque<() -> Unit>()
@@ -1202,18 +1197,21 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi", instrumentedPackages = ["org.smallthingz.blitz"],
-        shadows = [org.smallthingz.blitz.PressedMessageLayout::class, org.smallthingz.blitz.PressedMessageLayout.OrdinaryWorker::class])
+    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi",
+        shadows = [LivePreviewWorker::class])
     fun releasedHiddenListLeaseRendersActualLocalNoticeAndReturnsToOrigin() = exerciseSoftwareReaderWindow {
         checkUnusedInboxStage(false)
     }
 
     @Test
-    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi", instrumentedPackages = ["org.smallthingz.blitz"],
-        shadows = [org.smallthingz.blitz.PressedMessageLayout::class, org.smallthingz.blitz.PressedMessageLayout.OrdinaryWorker::class])
+    @Config(sdk = [35], qualifiers = "en-rUS-w411dp-h891dp-notnight-420dpi",
+        shadows = [LivePreviewWorker::class])
     fun changedIndexedRowCannotRetireAListStageThroughAnotherSource() = exerciseSoftwareReaderWindow {
         checkUnusedInboxStage(true)
     }
+
+    @org.robolectric.annotation.Implements(NativeMessageBodyView::class, isInAndroidSdk = false)
+    class LivePreviewWorker : org.robolectric.shadows.ShadowViewGroup()
 
     class PressedMessageHost : Host(), ReaderBodyPool.Owner {
         override val readerBodyPool by lazy { ReaderBodyPool(this) }
@@ -1343,6 +1341,12 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             while (System.nanoTime() < end) {
                 advance(32)
                 val body = root.findViewById<NativeMessageBodyView>(R.id.message_content)
+                // Exercise the real selectable text fallback. Robolectric cannot select
+                // Chromium text via Android's TextView accessibility actions.
+                body?.descendants?.filterIsInstance<android.webkit.WebView>()?.singleOrNull()?.let { web ->
+                    check("The first paragraph" in checkNotNull(shadowOf(web).lastLoadDataWithBaseURL.data))
+                    check(web.webViewClient.onRenderProcessGone(web, mock()))
+                }
                 if (body != null && body.isShown && body.descendants.filterIsInstance<TextView>().any {
                         "The first paragraph" in it.text.toString() && it.width > 0 && it.getGlobalVisibleRect(Rect())
                     }) return body
@@ -3733,7 +3737,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertFalse(header.findViewById<View>(R.id.participants_container).isClickable)
         assertFalse(header.findViewById<View>(R.id.attachment_summary_text).isShown)
         assertSame(renderer, currentBodyRenderer())
-        verify(renderer).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), any())
+        verify(renderer).displayExtended(eq("<p>Body</p>"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
     }
 
 
@@ -3927,7 +3931,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
             entries[key] = MessageViewContainerFragment.ReadyNeighbor(account, policy, projection)
             val selected = bind()
             verify(selected).seedPressedProjection(same(projection))
-            verify(selected).display(eq(html), anyOrNull(), any(), eq(false), any())
+            verify(selected).displayExtended(eq(html), any(), anyOrNull(), any(), eq(false), any(), any(), anyOrNull(), any(), any())
             verify(selected, never()).showPictures()
         } finally {
             ReflectionHelpers.setField(reader, "mParentFragment", previous)
@@ -4175,7 +4179,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertTrue(header.isShown && originalSubject.isNotBlank())
         assertTrue(cover.isShown)
         assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
-        original.finish(IllegalStateException("Synthetic render failure"))
+        failSelectedAndReadable(renderer, original)
         advance(16)
         val retry = checkNotNull(top.findViewById<NativeXmlButton>(R.id.reader_load_failure_retry))
         val error = top.findViewById<NativeXmlTextView>(R.id.reader_load_failure_message)
@@ -4211,7 +4215,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
     fun deferredTerminalErrorWaitsForReselectionWithoutACommit() = withRenderedReader {
         val renderer = top.findViewById<NativeMessageBodyView>(R.id.message_content)
-        checkNotNull(renderer.submission()).finish(IllegalStateException("Synthetic render failure"))
+        failSelectedAndReadable(renderer, checkNotNull(renderer.submission()))
         deselect()
         advance(16)
         assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
@@ -4224,7 +4228,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     @Config(sdk = [28, 35], shadows = [DelayedViewportFence::class])
     fun rebindingBeforeTerminalDeliveryKeepsTheReplacementDocument() = withRenderedReader {
         val renderer = top.findViewById<NativeMessageBodyView>(R.id.message_content)
-        checkNotNull(renderer.submission()).finish(IllegalStateException("Synthetic render failure"))
+        failSelectedAndReadable(renderer, checkNotNull(renderer.submission()))
         val replacement = decodedBody(html = "<p>New selection data</p>")
         callbacks.onMessageViewInfoLoadFinished(replacement)
         advance(16)
@@ -4249,6 +4253,23 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals(1, commits)
     }
 
+    private fun failSelectedAndReadable(
+        renderer: NativeMessageBodyView,
+        submission: app.smallthings.email.legacy.view.NativeBodySubmission,
+    ) {
+        val pane = renderer.parent as MessageContainerView
+        submission.finish(IllegalStateException("Synthetic WebView failure"))
+        assertTrue(pane.readableOnly)
+        // A browser error alone is recoverable. Fail the new readable lease before
+        // its worker publishes content to exercise the terminal retry path.
+        renderer.cancelExtended()
+        val binding = ReflectionHelpers.getField<Any>(pane, "binding")
+        ReflectionHelpers.callInstanceMethod<Unit>(binding, "finish",
+            ReflectionHelpers.ClassParameter.from(Long::class.javaPrimitiveType!!, pane.documentGeneration),
+            ReflectionHelpers.ClassParameter.from(Throwable::class.java, IllegalStateException("Synthetic text failure")),
+            ReflectionHelpers.ClassParameter.from(Boolean::class.javaPrimitiveType!!, false))
+    }
+
     private fun withRenderedReader(check: Session.() -> Unit) = exercise(focusWindow = true) {
         org.mockito.Mockito.mockStatic(androidx.webkit.WebViewFeature::class.java).use {
             val config = app.smallthings.email.core.android.webkit.WebViewConfig(false, false, 100)
@@ -4264,9 +4285,9 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
     }
 
     private fun captureCompletion(renderer: NativeMessageBodyView, html: String):
-        org.smallthingz.blitz.MessageBodyView.RenderListener {
-        val listener = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
-        verify(renderer).display(eq(html), anyOrNull(), any(), any(), listener.capture())
+        NativeMessageBodyView.RenderListener {
+        val listener = argumentCaptor<NativeMessageBodyView.RenderListener>()
+        verify(renderer).displayExtended(eq(html), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), listener.capture())
         return listener.lastValue
     }
 
@@ -4290,8 +4311,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertNotNull(item.icon)
         assertTrue(activate())
         assertTrue(top.originalColors)
-        val next = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
-        verify(currentBodyRenderer(), times(2)).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), next.capture())
+        val next = argumentCaptor<NativeMessageBodyView.RenderListener>()
+        verify(currentBodyRenderer(), times(2)).displayExtended(eq("<p>Body</p>"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), next.capture())
         next.lastValue.onFinished(null)
         prepare()
         assertTrue(item.isVisible)
@@ -4367,8 +4388,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
                     val pending = checkNotNull(menu.findItem(old.itemId))
                     assertFalse(old === pending)
                     assertFalse(pending.isVisible)
-                    val next = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
-                    verify(currentBodyRenderer(), times(2)).display(eq("<p>Body</p>"), anyOrNull(), any(), any(), next.capture())
+                    val next = argumentCaptor<NativeMessageBodyView.RenderListener>()
+                    verify(currentBodyRenderer(), times(2)).displayExtended(eq("<p>Body</p>"), any(), anyOrNull(), any(), any(), any(), any(), anyOrNull(), any(), next.capture())
                     next.lastValue.onFinished(null)
                     checkNotNull(top.onBodyDrawn).invoke()
                     val afterDraw = requests
@@ -5566,7 +5587,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
         assertEquals(2, animator.displayedChild)
         assertSame(content, (animator.currentView as FrameLayout).getChildAt(0))
-        verify(webView).display(eq("<p>Body</p>"), isNull(), any(), any(), any())
+        verify(webView).displayExtended(eq("<p>Body</p>"), any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
         assertFalse(indicator.isShown)
         assertEquals(0L, top.loadingFeedbackDeadline)
         verifySingleReaderStart()
@@ -5582,7 +5603,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertSame(content, (animator.currentView as FrameLayout).getChildAt(0))
         assertNull(top.findViewById<View>(R.id.reader_load_failure_retry))
         val noText = host.getString(R.string.webview_empty_message)
-        verify(webView).display(argThat { contains(noText) }, isNull(), any(), any(), any())
+        verify(webView).displayExtended(argThat { contains(noText) }, any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
     }
 
     @Test
@@ -5595,7 +5616,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val body = animator.currentView as FrameLayout
         assertEquals(2, animator.displayedChild)
         assertSame(content, body.getChildAt(0))
-        verify(webView).display(eq("<p>Body</p>"), isNull(), any(), any(), any())
+        verify(webView).displayExtended(eq("<p>Body</p>"), any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
 
         selectReaderMenuItem(R.id.set_format_plain)
         assertTrue(top.renderPlainFormat)
@@ -5631,10 +5652,10 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
         assertSame(decoded, currentDecodedMessage())
         assertTrue(top.renderPlainFormat)
-        verify(currentBodyRenderer()).display(argThat { contains(plain) }, isNull(), any(), any(), any())
+        verify(currentBodyRenderer()).displayExtended(argThat { contains(plain) }, any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
         selectReaderMenuItem(R.id.set_format_html)
         assertFalse(top.renderPlainFormat)
-        verify(currentBodyRenderer()).display(eq("<p>Body</p>"), isNull(), any(), any(), any())
+        verify(currentBodyRenderer()).displayExtended(eq("<p>Body</p>"), any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
         verifySingleReaderStart()
     }
 
@@ -5914,7 +5935,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
 
         callbacks.onMessageViewInfoLoadFinished(decodedBody(html = "<img src=\"https://example.invalid/second.png\">"))
         assertEquals(host.getString(R.string.message_view_hide_remote_images_action), top.findViewById<View>(R.id.show_pictures).contentDescription)
-        verify(currentBodyRenderer()).display(any(), anyOrNull(), any(), eq(true), any())
+        verify(currentBodyRenderer()).displayExtended(any(), any(), anyOrNull(), any(), eq(true), any(), any(), anyOrNull(), any(), any())
         assertFalse(pictures.isShown)
         assertNull(top.findViewById<View>(R.id.download_remainder))
     }
@@ -6063,7 +6084,7 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         assertEquals(2, animator.displayedChild)
         val plainContent = checkNotNull((animator.currentView as FrameLayout).getChildAt(0))
         assertSame(converted, currentDecodedMessage())
-        verify(currentBodyRenderer()).display(argThat { contains(plain) }, isNull(), any(), any(), any())
+        verify(currentBodyRenderer()).displayExtended(argThat { contains(plain) }, any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), any())
         assertFalse(download.isEnabled)
         assertNull(top.findViewById<View>(R.id.reader_load_failure_message))
         callbacks.onDownloadErrorNetworkError()
@@ -6104,8 +6125,8 @@ class ReaderDelayedLoadingTest : LegacyUiRobolectricTest() {
         val readable = decodedBody(incomplete = true)
         callbacks.onMessageViewInfoLoadFinished(readable)
         assertSamePartialBody(readable)
-        val commit = argumentCaptor<org.smallthingz.blitz.MessageBodyView.RenderListener>()
-        verify(webView).display(eq("<p>Body</p>"), isNull(), any(), any(), commit.capture())
+        val commit = argumentCaptor<NativeMessageBodyView.RenderListener>()
+        verify(webView).displayExtended(eq("<p>Body</p>"), any(), isNull(), any(), any(), any(), any(), anyOrNull(), any(), commit.capture())
         assertNotNull(commit.singleValue)
         return readable
     }

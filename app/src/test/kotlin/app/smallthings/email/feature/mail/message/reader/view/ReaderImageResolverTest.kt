@@ -90,8 +90,10 @@ class ReaderImageResolverTest {
         ReaderImageCache(temp.newFolder(), 1024).use { cache ->
             val resolver = ReaderImageResolver({ cache }, { "a" }) { client }.apply { activate() }
             val stream = checkNotNull(resolver.openNativePicture(url))
+            assertEquals("image/png", (stream as ReaderImageResolver.VerifiedPicture).mime)
             assertEquals(137, stream.read())
             resolver.retire()
+            try { stream.skip(1); fail("retired skip") } catch (_: IOException) { }
             try { stream.read(); fail("retired stream") } catch (_: IOException) { }
             stream.close()
             assertFalse(cache.contains("a", url))

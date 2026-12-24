@@ -23,26 +23,16 @@ import android.content.pm.ActivityInfo;
 import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.AsyncTask;
-import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Parcelable;
 import android.text.TextUtils;
 import android.text.TextWatcher;
-import android.view.ContextThemeWrapper;
-import android.view.LayoutInflater;
 import android.view.Menu;
-import android.view.MenuInflater;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.View.OnClickListener;
-import android.view.View.OnFocusChangeListener;
-import android.view.ViewStub;
-import android.view.inputmethod.EditorInfo;
-import android.widget.EditText;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
-import android.widget.PopupMenu;
 import android.widget.Toast;
 import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
@@ -50,7 +40,6 @@ import androidx.annotation.Nullable;
 import app.smallthings.email.legacy.activity.compose.ComposeRecoveryDialog;
 import app.smallthings.email.legacy.mailstore.ComposeAction;
 import java.util.UUID;
-import androidx.appcompat.app.ActionBar;
 import androidx.core.content.IntentCompat;
 import androidx.core.os.BundleCompat;
 import androidx.fragment.app.Fragment;
@@ -58,20 +47,14 @@ import androidx.fragment.app.FragmentManager;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import app.smallthings.email.legacy.activity.compose.MessageComposeInAppNotificationFragment;
-import app.smallthings.email.legacy.activity.listener.RecipientExpanderListener;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsActivity;
 import app.smallthings.email.legacy.ui.settings.account.AccountSettingsFragment;
-import app.smallthings.email.legacy.activity.account.identity.LegacyIdentitySignatureWebViewConfigurator;
 import app.smallthings.email.core.android.account.AccountDefaultsProvider;
 import app.smallthings.email.core.android.account.LegacyAccount;
 import app.smallthings.email.core.android.account.LegacyAccountManager;
 import app.smallthings.email.legacy.CoreResourceProvider;
 import app.smallthings.email.feature.account.AccountIdFactory;
-import app.smallthings.email.legacy.ui.base.toolbar.NativeMailMenu;
 import app.smallthings.email.legacy.ui.compose.NativeComposerIdentityDropdown;
-import app.smallthings.email.legacy.ui.compose.NativeComposerToolbar;
-import app.smallthings.email.legacy.view.NativeMessageBodyView;
-import app.smallthings.email.core.android.webkit.WebViewConfig;
 import kotlin.Unit;
 import app.smallthings.email.feature.account.AccountId;
 import app.smallthings.email.feature.account.usecase.GetDefaultAccountId;
@@ -128,7 +111,6 @@ import app.smallthings.email.legacy.ui.compose.MailComposerForm.QuoteMode;
 import app.smallthings.email.legacy.message.SimpleMessageBuilder;
 import app.smallthings.email.legacy.message.SimpleMessageFormat;
 import app.smallthings.email.android.R;
-import app.smallthings.email.legacy.ui.base.BaseActivity;
 import app.smallthings.email.legacy.ui.compose.IntentData;
 import app.smallthings.email.legacy.ui.compose.IntentDataMapper;
 import app.smallthings.email.legacy.ui.compose.QuotedMessageMvpView;
@@ -170,8 +152,8 @@ import static app.smallthings.email.feature.notification.api.content.SentFolderN
 
 
 @SuppressWarnings("deprecation")
-public class MessageCompose extends BaseActivity implements
-    CancelListener, OnFocusChangeListener,
+public class MessageCompose extends ComposerScreen implements
+    CancelListener,
     OnOpenPgpInlineChangeListener, OnOpenPgpSignOnlyChangeListener, MessageBuilder.Callback, SaveMessageTask.Callback,
     AttachmentPresenter.AttachmentsChangedListener, OnOpenPgpDisableListener, ComposerDraftDialog.Listener {
 
@@ -229,9 +211,6 @@ public class MessageCompose extends BaseActivity implements
     private final LegacyAccountManager accountManager = DI.get(LegacyAccountManager.class);
     private final GetDefaultAccountId getDefaultAccountId = DI.get(GetDefaultAccountId.class);
     private final GeneralSettingsManager generalSettingsManager = DI.get(GeneralSettingsManager.class);
-    private final LegacyIdentitySignatureWebViewConfigurator signaturePreview =
-            DI.get(LegacyIdentitySignatureWebViewConfigurator.class);
-
     private final IntentDataMapper indentDataMapper = DI.get(IntentDataMapper.class);
 
     private final Contacts contacts = DI.get(Contacts.class);
@@ -350,14 +329,6 @@ public class MessageCompose extends BaseActivity implements
 
     private boolean requestReadReceipt = AccountDefaultsProvider.DEFAULT_MESSAGE_READ_RECEIPT;
 
-    private NativeComposerIdentityDropdown identityDropdown;
-    private EditText subjectView;
-    private EditText signatureView;
-    private NativeMessageBodyView signatureHtmlPreview;
-    private EditText messageContentView;
-    private View composeContent;
-    private LinearLayout attachmentsView;
-
     private String referencedMessageIds;
     private String repliedToMessageId;
 
@@ -394,7 +365,7 @@ public class MessageCompose extends BaseActivity implements
     private boolean isSending() {
         return buildingSend != null || pendingSend != null;
     }
-    private NativeMailMenu nativeAttachmentMenu;
+
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -406,20 +377,8 @@ public class MessageCompose extends BaseActivity implements
         }
         cameraCaptureHandler.restoreInstanceState(savedInstanceState);
 
-        setLayout(R.layout.message_compose);
-        ViewStub contentContainer = findViewById(R.id.message_compose_content);
-
+        inflateComposer();
         sizeFormatter = new SizeFormatter(getResources());
-
-        ContextThemeWrapper themeContext = new ContextThemeWrapper(this, getThemeManager().getAppThemeResourceId());
-
-        LayoutInflater themedLayoutInflater = LayoutInflater.from(themeContext);
-        contentContainer.setLayoutInflater(themedLayoutInflater);
-        composeContent = contentContainer.inflate();
-
-        initializeActionBar();
-
-        // on api level 15, setContentView() shows the progress bar for some reason...
         setProgressBarIndeterminateVisibility(false);
 
         final Intent intent = getIntent();
@@ -486,36 +445,14 @@ public class MessageCompose extends BaseActivity implements
         recipientPresenter.asyncUpdateCryptoStatus();
 
 
-        subjectView = findViewById(R.id.subject);
-        subjectView.getInputExtras(true).putBoolean("allowEmoji", true);
-        applyIncognitoKeyboardSetting(subjectView);
-
-        EditText upperSignature = findViewById(R.id.upper_signature);
-        EditText lowerSignature = findViewById(R.id.lower_signature);
-        applyIncognitoKeyboardSetting(upperSignature);
-        applyIncognitoKeyboardSetting(lowerSignature);
-        final NativeMessageBodyView upperSignaturePreview = findViewById(R.id.upper_signature_html_preview);
-        final NativeMessageBodyView lowerSignaturePreview = findViewById(R.id.lower_signature_html_preview);
-
-
         QuotedMessageMvpView quotedMessageMvpView = new QuotedMessageMvpView(this);
         quotedMessagePresenter = new QuotedMessagePresenter(this, quotedMessageMvpView, account);
         attachmentPresenter = new AttachmentPresenter(getApplicationContext(), attachmentMvpView,
                 getSupportLoaderManager(), this);
 
-        messageContentView = findViewById(R.id.message_content);
-        messageContentView.getInputExtras(true).putBoolean("allowEmoji", true);
-        applyIncognitoKeyboardSetting(messageContentView);
-
-        attachmentsView = findViewById(R.id.attachments);
-
-        TextWatcher draftNeedsChangingTextWatcher = new SimpleTextWatcher() {
-            @Override
-            public void onTextChanged(CharSequence s, int start, int before, int count) {
-                markEdited();
-            }
-        };
-
+        boolean incognito = generalSettingsManager.getConfig().getPrivacy().isIncognitoKeyboardEnabled();
+        TextWatcher draftNeedsChangingTextWatcher = bindEditors(incognito, this::markEdited,
+                recipientPresenter::isRecipientExpanderExpanded, this::triggerNonRecipientFieldFocused);
         TextWatcher signTextWatcher = new SimpleTextWatcher() {
             @Override
             public void onTextChanged(CharSequence s, int start, int before, int count) {
@@ -529,32 +466,7 @@ public class MessageCompose extends BaseActivity implements
         quotedMessageMvpView.addTextChangedListener(draftNeedsChangingTextWatcher);
         quotedMessageMvpView.addTextChangedListener(new WrapUriTextWatcher());
 
-        subjectView.addTextChangedListener(draftNeedsChangingTextWatcher);
-        subjectView.addTextChangedListener(
-            new RecipientExpanderListener(
-                recipientPresenter::isRecipientExpanderExpanded,
-                this::triggerNonRecipientFieldFocused
-            )
-        );
-
-        messageContentView.addTextChangedListener(draftNeedsChangingTextWatcher);
-        messageContentView.addTextChangedListener(new WrapUriTextWatcher());
-        messageContentView.addTextChangedListener(
-            new RecipientExpanderListener(
-                recipientPresenter::isRecipientExpanderExpanded,
-                this::triggerNonRecipientFieldFocused
-            )
-        );
-
-        /*
-         * We set this to invisible by default. Other methods will turn it back on if it's
-         * needed.
-         */
-
         quotedMessagePresenter.showOrHideQuotedText(QuoteMode.NONE);
-
-        subjectView.setOnFocusChangeListener(this);
-        messageContentView.setOnFocusChangeListener(this);
 
         IntentData intentData = indentDataMapper.initFromIntent(intent);
 
@@ -606,17 +518,7 @@ public class MessageCompose extends BaseActivity implements
             identity = account.getIdentity(0);
         }
 
-        if (account.isSignatureBeforeQuotedText()) {
-            signatureView = upperSignature;
-            signatureHtmlPreview = upperSignaturePreview;
-            lowerSignature.setVisibility(View.GONE);
-            lowerSignaturePreview.setVisibility(View.GONE);
-        } else {
-            signatureView = lowerSignature;
-            signatureHtmlPreview = lowerSignaturePreview;
-            upperSignature.setVisibility(View.GONE);
-            upperSignaturePreview.setVisibility(View.GONE);
-        }
+        selectSignature(account.isSignatureBeforeQuotedText(), incognito);
         updateSignature();
         signatureView.addTextChangedListener(signTextWatcher);
 
@@ -946,10 +848,6 @@ public class MessageCompose extends BaseActivity implements
                 messageLoaderHelper.onDestroy();
             }
         }
-        cancelComposerUiInput();
-        if (identityDropdown != null) identityDropdown.close();
-        NativeComposerToolbar toolbar = findViewById(app.smallthings.email.android.R.id.toolbar);
-        if (toolbar != null) toolbar.close();
         super.onDestroy();
     }
 
@@ -1415,31 +1313,6 @@ public class MessageCompose extends BaseActivity implements
         if ((plan & ComposerNavigation.REPLACE_DRAFT) != 0) checkToSaveDraftImplicitly();
     }
 
-    private void showPopupMenu(View view) {
-        PopupMenu popup = new PopupMenu(this, view);
-        MenuInflater inflater = popup.getMenuInflater();
-        inflater.inflate(R.menu.message_attachment_option, popup.getMenu());
-        popup.getMenu().findItem(R.id.open_camera).setVisible(cameraCaptureHandler.canLaunchCamera(this));
-        popup.setOnMenuItemClickListener(item -> {
-            int itemId = item.getItemId();
-            if (itemId == R.id.open_camera) {
-                if(!cameraCaptureHandler.hasCameraPermission(this)){
-                    cameraCaptureHandler.requestCameraPermission(this);
-                }else {
-                    cameraCaptureHandler.openCamera(this);
-                }
-                return true;
-            } else if (itemId == R.id.attach_file) {
-                attachmentPresenter.onClickAddAttachment(recipientPresenter);
-                return true;
-            }
-            return false;
-        });
-        if (nativeAttachmentMenu != null) nativeAttachmentMenu.close();
-        nativeAttachmentMenu = new NativeMailMenu(view, popup.getMenu());
-        nativeAttachmentMenu.show();
-    }
-
     private void switchToIdentity(Identity identity) {
         this.identity = identity;
         draftIdentitySnapshot = false;
@@ -1450,20 +1323,6 @@ public class MessageCompose extends BaseActivity implements
         updateMessageFormat();
         replyToPresenter.setIdentity(identity);
         recipientPresenter.onSwitchIdentity();
-    }
-
-    private void applyIncognitoKeyboardSetting(EditText editText) {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
-            return;
-        }
-
-        boolean incognitoKeyboardEnabled = generalSettingsManager.getConfig().getPrivacy().isIncognitoKeyboardEnabled();
-        int imeOptions = editText.getImeOptions();
-        if (incognitoKeyboardEnabled) {
-            editText.setImeOptions(imeOptions | EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        } else {
-            editText.setImeOptions(imeOptions & ~EditorInfo.IME_FLAG_NO_PERSONALIZED_LEARNING);
-        }
     }
 
     private void updateFrom() {
@@ -1477,35 +1336,12 @@ public class MessageCompose extends BaseActivity implements
 
     private void updateSignature(int plan) {
         boolean enabled = (plan & ComposerNavigation.USE_SIGNATURE) != 0;
-        boolean preview = (plan & ComposerNavigation.PREVIEW_SIGNATURE) != 0;
-        // The EditText holds the raw outgoing value even when the WebView is visible.
-        // Disabling signatures must not clear that value or fire an edit callback.
-        String signature = enabled ? CrLfConverter.toLf(identity.getSignature()) : null;
-        if (enabled) signatureView.setText(signature);
-        signatureView.setVisibility(enabled && !preview ? View.VISIBLE : View.GONE);
-        if (preview) {
-            WebViewConfig appearance = signaturePreview.buildWebConfig();
-            signatureHtmlPreview.configure(appearance);
-            signatureHtmlPreview.displaySignature(signaturePreview.buildSignatureHtmlPreviewText(signature, appearance));
-        }
-        signatureHtmlPreview.setVisibility(preview ? View.VISIBLE : View.GONE);
+        displaySignature(plan, enabled ? CrLfConverter.toLf(identity.getSignature()) : null);
     }
 
-    @Override
-    public void onFocusChange(View v, boolean hasFocus) {
-        int id = v.getId();
-        if (id == R.id.message_content || id == R.id.subject) {
-            if (hasFocus) {
-                triggerNonRecipientFieldFocused();
-            }
-        }
-    }
-
-    // return Unit to allow this::triggerNonRecipientFieldFocused usage with () -> Unit
-    private Unit triggerNonRecipientFieldFocused() {
+    private void triggerNonRecipientFieldFocused() {
         replyToPresenter.onNonRecipientFieldFocused();
         recipientPresenter.onNonRecipientFieldFocused();
-        return Unit.INSTANCE;
     }
 
     @Override
@@ -1576,8 +1412,7 @@ public class MessageCompose extends BaseActivity implements
         } else if (id == R.id.openpgp_sign_only_disable) {
             recipientPresenter.onMenuSetSignOnly(false);
         } else if (id == R.id.add_attachment) {
-            View attachmentMenuAnchor = findViewById(app.smallthings.email.android.R.id.toolbar).findViewById(R.id.add_attachment);
-            showPopupMenu(attachmentMenuAnchor);
+            showAttachments(cameraCaptureHandler, () -> attachmentPresenter.onClickAddAttachment(recipientPresenter));
         } else if (id == R.id.read_receipt) {
             onReadReceipt();
         } else {
@@ -1587,49 +1422,14 @@ public class MessageCompose extends BaseActivity implements
     }
 
     @Override
-    public boolean onCreateOptionsMenu(Menu menu) {
-        super.onCreateOptionsMenu(menu);
-
-        if (isFinishing() || isDestroyed() || recipientPresenter == null) {
-            return false;
-        }
-
-        getMenuInflater().inflate(R.menu.message_compose_option, menu);
-
-        return true;
+    protected boolean hasComposerMenu() {
+        return recipientPresenter != null;
     }
 
     @Override
-    public boolean onPrepareOptionsMenu(Menu menu) {
-        // A queued framework callback can prepare an empty menu after creation was
-        // declined while finishing. Do not update presenters or native UI on exit.
-        if (isFinishing() || isDestroyed() || recipientPresenter == null) {
-            return false;
-        }
-        super.onPrepareOptionsMenu(menu);
-
+    protected void prepareComposerMenu(Menu menu) {
         recipientPresenter.bindComposerMenu(menu, editorAccess() != ComposerNavigation.EDITABLE);
-        bindNativeComposerMenu(menu);
-        return true;
     }
-
-
-    private void bindNativeComposerMenu(Menu menu) {
-        NativeComposerToolbar toolbar = findViewById(app.smallthings.email.android.R.id.toolbar);
-        if (toolbar != null) toolbar.bindMenu(menu);
-        if (nativeAttachmentMenu != null) nativeAttachmentMenu.rebind();
-    }
-
-    private void cancelComposerUiInput() {
-        if (identityDropdown != null) identityDropdown.dismiss();
-        if (nativeAttachmentMenu != null) {
-            nativeAttachmentMenu.close();
-            nativeAttachmentMenu = null;
-        }
-        NativeComposerToolbar toolbar = findViewById(app.smallthings.email.android.R.id.toolbar);
-        if (toolbar != null) toolbar.cancelPendingNativeInput();
-    }
-
 
     private void prepareToFinish(boolean shouldNavigateUp) {
         if (!admitExitOrDiscard()) return;
@@ -2389,11 +2189,6 @@ public class MessageCompose extends BaseActivity implements
         public void onDownloadErrorNetworkError() {
             runOnUiThread(() -> sourceLoadFailed(R.string.status_network_error, true));
         }
-    }
-
-    private void initializeActionBar() {
-        ActionBar actionBar = getSupportActionBar();
-        actionBar.setDisplayHomeAsUpEnabled(true);
     }
 
     private void initializeInAppNotificationFragment() {

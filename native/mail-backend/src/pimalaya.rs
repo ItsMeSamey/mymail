@@ -82,7 +82,8 @@ pub mod live {
     use crate::mail_file::{Letter, MAX_BYTES};
     use alloc::{string::String, vec::Vec};
     use io_email::{
-        client::EmailClientStd, envelope::types::Envelope, imap::client::ImapClientStd,
+        client::EmailClientStd, envelope::types::Envelope,
+        flag::types::{Flag, FlagOp, IanaFlag}, imap::client::ImapClientStd,
         mailbox::types::Mailbox, maildir::client::MaildirClient,
     };
     use std::{
@@ -180,6 +181,11 @@ pub mod live {
 
         fn load(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
             let target = self.folders.get(folder).ok_or("Folder unavailable")?;
+            // Listing selects its target mailbox. If it fails after SELECT, the
+            // old page remains visible and must explicitly reselect its folder.
+            if let Some(imap) = &mut self.client.imap {
+                imap.auto_select = true;
+            }
             let mut rows = self
                 .client
                 .list_envelopes(&target.id, Some(page), Some(PAGE), false)
@@ -189,6 +195,11 @@ pub mod live {
             }
             if !self.local {
                 rows.sort_by_key(|row| core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
+            }
+            // The session belongs to this account. UID FETCH and STORE can
+            // now reuse the selection until the next folder/page request.
+            if let Some(imap) = &mut self.client.imap {
+                imap.auto_select = false;
             }
             self.rows = rows;
             self.page = page;
@@ -219,6 +230,41 @@ pub mod live {
             };
             self.load(self.folder, page)
         }
+        pub fn set_seen(&mut self, index: usize, seen: bool) -> Result<(), &'static str> {
+            self.set_flag(index, IanaFlag::Seen, seen)
+        }
+
+        pub fn set_starred(&mut self, index: usize, starred: bool) -> Result<(), &'static str> {
+            self.set_flag(index, IanaFlag::Flagged, starred)
+        }
+
+        fn set_flag(&mut self, index: usize, kind: IanaFlag, enabled: bool) -> Result<(), &'static str> {
+            let row = self.rows.get_mut(index).ok_or("Message unavailable")?;
+            if row.id.is_empty() {
+                return Err("Missing message ID");
+            }
+            let flag = Flag::from_iana(kind);
+            if row.flags.contains(&flag) == enabled {
+                return Ok(());
+            }
+            let folder = &mut self.folders[self.folder];
+            let op = if enabled { FlagOp::Add } else { FlagOp::Remove };
+            self.client
+                .store_flags(&folder.id, &[row.id.as_str()], core::slice::from_ref(&flag), op)
+                .map_err(|_| "Could not update message flags. Refresh to check.")?;
+            if enabled {
+                row.flags.insert(flag);
+            } else {
+                row.flags.remove(&flag);
+            }
+            if kind == IanaFlag::Seen {
+                folder.unread = folder.unread.map(|count| {
+                    if enabled { count.saturating_sub(1) } else { count.saturating_add(1) }
+                });
+            }
+            Ok(())
+        }
+
         pub fn read(&mut self, index: usize) -> Result<Letter, &'static str> {
             let row = self.rows.get(index).ok_or("Message unavailable")?;
             if row.size > MAX_BYTES as u64 {

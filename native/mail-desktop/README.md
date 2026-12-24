@@ -1,18 +1,20 @@
-# Email for desktop
+# MyMail legacy desktop client
+
+The [Qt desktop client](../../desktop/README.md) uses the Rust library with the `qt` feature. The GTK and Win32 client described here requires `legacy-ui`.
 
 Build from this directory with Rust and Cargo; the pinned private native UI dependency requires ordinary repository access. On Linux, install GTK 3, GLib/Pango, system SQLite, and the OpenSSL development package with pkg-config. On Windows use the Windows SDK with the MSVC toolchain, or MinGW-w64 (including windres) with the GNU toolchain. No Android SDK is needed. The desktop build reads the sender-copy, outgoing-list and folder captions from the shared Mail XML catalogs in the UI dependency resolved by Cargo, including when using a vendored dependency. It does not download a separate catalog.
 
 To include the original sent date in reply attributions on native Linux builds, install the system ICU development headers and make `icu-i18n` available to pkg-config. The resulting binary requires the matching system ICU runtime ABI. Linux cross-builds and builds without these development files use undated attributions. Windows uses ICU when the operating system provides it. Neither platform bundles a private ICU.
 
 ```sh
-cargo build --locked --release
-cargo test --locked
+cargo build --locked --features legacy-ui --release
+cargo test --locked --features legacy-ui
 ```
 
 On Linux, run the opt-in GTK tests with their local fixtures on a private Xvfb display.
 
 ```sh
-GDK_BACKEND=x11 xvfb-run -a cargo test --locked -- --ignored --test-threads=1 --skip simultaneous_locales_tailor_folder_order_independently
+GDK_BACKEND=x11 xvfb-run -a cargo test --locked --features legacy-ui -- --ignored --test-threads=1 --skip simultaneous_locales_tailor_folder_order_independently
 ```
 
 Launch `email` to open the default local Mail profile. If Mail cannot open an account at startup, **Open existing mail database** lets you choose a compatible offline account in the same window. Mail keeps the startup error visible and does not replace or repair the original file. Choosing a file opens it for reading; it does not import it, start sync or change the next launch’s default. An empty profile location also offers Maildir setup or **Set up read-only IMAP**. To open a particular profile directly, pass its file path:

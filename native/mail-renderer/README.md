@@ -6,7 +6,14 @@ The compact projection API preserves its strict compatibility signal, `HtmlRende
 
 Mail carries the Blitz mail fork at `5e402fab620d2d151d47bd22b4482f1163c18262`, derived in part from [Blitz 80a8437](https://github.com/DioxusLabs/blitz/tree/80a843780b83862be28751bfe5c0c062440bfe92). Three Blitz-derived Rust modules are reconstructed from four pinned upstream files and `upstream/blitz.patch`. The producer checks the source and resulting module hashes before selecting the tree under `third_party/blitz`. To upgrade, update the original revision, regenerate the diff from the reviewed fork, and update both sets of hashes. The MIT and Apache-2.0 licenses are in this directory. `vendor/stylo.patch` applies Mail's CSS profile to the published Stylo 0.24.0 crate. The source pin and MPL-2.0 license accompany the patch. The app ships its dependency notices in `assets/legal/mail-renderer-NOTICES.txt`.
 
-## Android
+## Historical Android renderer
+
+MyMail now uses the restricted Android system WebView. The app no longer
+applies this directory’s Gradle plugin or ships the Blitz/Stylo AAR. The
+following describes the earlier build. Its retired Android harness is kept
+in `tests/legacy-android` for reference. The shared contrast sources and
+`reader-document` remain in use.
+
 
 The normal Gradle app dependency runs `:app:generateMailRenderer`. With no prebuilt AAR, it builds the Java wrapper and all four Android native libraries. When supplied with a prebuilt AAR, it verifies and stages the qualified artifact for the matching source fingerprint. A source change or `-PmailRendererFromSource=true` selects compilation. The existing AAR qualification predates this Rust producer; it does not qualify the new output. The result lives under `app/build/generated/mail-renderer`. To supply the exact qualified artifact from a shared cache, use `-PmailRendererAar=/path/to/blitz-android-host.aar`.
 

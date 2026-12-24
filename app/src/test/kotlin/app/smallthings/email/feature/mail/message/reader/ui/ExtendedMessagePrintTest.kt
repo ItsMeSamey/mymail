@@ -19,13 +19,10 @@ import org.robolectric.util.ReflectionHelpers
 
 class ExtendedMessagePrintTest : RobolectricTest() {
     @Test
-    fun headerCanRequireExtendedPrintEvenWhenTheBodyFitsNativeAndCancelReleasesItsView() {
+    fun largeMessagePrintIncludesHeaderAndEntireBodyAndCancelReleasesItsView() {
         Robolectric.buildActivity(Activity::class.java).setup().use { controller ->
             val context = controller.get()
             val body = "<p>FIRST" + "x".repeat(1_048_440) + "LAST</p>"
-            val parse = Class.forName("org.smallthingz.blitz.MailDom").getDeclaredMethod("parse", String::class.java)
-            parse.isAccessible = true
-            assertThat((parse.invoke(null, body) as ByteArray).size).isGreaterThan(0)
             val html = MessagePrinter(context, "Email", "No subject").buildFullHtml(
                 "<p>Sunday afternoon calendar</p>", body, allowRemoteImages = false,
             )

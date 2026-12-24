@@ -2,6 +2,9 @@
 //! trusted reply target. Do not return active HTML or follow remote references.
 use alloc::string::String;
 
+#[cfg(feature = "live-mail")]
+pub use mailcraft_html::{escape, grid, Align, Block, BlockKind, Marker};
+
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
 pub struct Letter {
@@ -10,6 +13,10 @@ pub struct Letter {
     pub sender: String,
     pub subject: String,
     pub text: String,
+    /// Inert blocks only. Never pass source markup or picture references to a renderer.
+    #[cfg(feature = "live-mail")]
+    pub blocks: alloc::vec::Vec<Block>,
+    pub attachments: alloc::vec::Vec<mailcraft_mime::Attachment>,
 }
 
 fn line(value: &str) -> String {
@@ -50,7 +57,17 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
     .filter(|email| crate::mailbox::valid_identity(&email.encode_utf16().collect::<alloc::vec::Vec<_>>()));
     let subject = line(&message.subject);
     let text = message.body.text;
-    if text.len() > MAX_BYTES || (sender.is_empty() && subject.is_empty() && text.is_empty()) {
+    #[cfg(feature = "live-mail")]
+    let blocks = message.body.html.as_deref()
+        .filter(|source| source.len() <= mailcraft_html::MAX_INPUT)
+        .map(mailcraft_html::parse_text)
+        .filter(|blocks| mailcraft_html::has_text(blocks))
+        .unwrap_or_default();
+    #[cfg(feature = "live-mail")]
+    let empty = text.is_empty() && blocks.is_empty();
+    #[cfg(not(feature = "live-mail"))]
+    let empty = text.is_empty();
+    if text.len() > MAX_BYTES || (sender.is_empty() && subject.is_empty() && empty && message.attachments.is_empty()) {
         return None;
     }
     Some(Letter {
@@ -59,6 +76,9 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         sender,
         subject,
         text,
+        #[cfg(feature = "live-mail")]
+        blocks,
+        attachments: message.attachments,
     })
 }
 

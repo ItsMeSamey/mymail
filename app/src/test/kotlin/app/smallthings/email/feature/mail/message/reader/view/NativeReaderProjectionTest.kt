@@ -5,7 +5,6 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
-import org.smallthingz.blitz.UnsupportedDocumentException
 import assertk.assertThat
 import assertk.assertions.*
 import org.junit.Test
@@ -13,16 +12,9 @@ import org.robolectric.Robolectric
 import org.robolectric.util.ReflectionHelpers
 
 // Exercise the actual Rust projection, not a replacement Android renderer.
-@org.robolectric.annotation.Config(instrumentedPackages = ["org.smallthingz.blitz"])
 class NativeReaderProjectionTest : RobolectricTest() {
-    // Look at the actual worker input even on the preceding build, where it was the raw request field.
-    private fun workerSource(body: NativeMessageBodyView): String {
-        val request = ReflectionHelpers.getField<Any>(body, "message")
-        val worker = request.javaClass.declaredMethods.singleOrNull { it.name == "layoutSource" }
-        if (worker == null) return ReflectionHelpers.getField(request, "html")
-        worker.isAccessible = true
-        return worker.invoke(request) as String
-    }
+    private fun workerSource(body: NativeMessageBodyView): String =
+        ReflectionHelpers.getField<NativeReaderProjection>(body, "readerProjection").layoutSource()
 
     private fun shorthandDocument(
         paint: String, dark: Boolean, original: Boolean = false, sheet: String = "", parentStyle: String = "",
@@ -30,16 +22,12 @@ class NativeReaderProjectionTest : RobolectricTest() {
         val message = """<html><head><style>$sheet</style></head><body><table width="240" style="$parentStyle">
             <tr><td id="card" rowspan="2" dir="rtl" style="$paint">Card</td><td id="paper">One</td></tr>
             <tr><td>Two</td></tr></table></body></html>"""
-        val cleaned = app.smallthings.email.compat.html.cleaner.HtmlSanitizer().sanitize(message, identifyReaderProse = true)
-        cleaned.outputSettings().prettyPrint(false)
-        val source = cleaned.outerHtml()
+        val source = app.smallthings.email.compat.html.cleaner.HtmlSanitizer.display(
+            message, false, app.smallthings.email.compat.html.cleaner.HtmlDisplayPolicy("", null, emptyList()),
+        )
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val colors = org.smallthingz.ui.NativeReaderPalette.resolve(activity.get(), dark)
             val projection = NativeReaderProjection(source, colors, dark, "--quote", original)
-            if (!original) {
-                assertThat(runCatching { projection.compactSource() }.exceptionOrNull()).isNotNull()
-                    .isInstanceOf(UnsupportedDocumentException::class)
-            }
             return org.jsoup.Jsoup.parse(ExtendedMessageDocument.prepare(projection.layoutSource()).html)
         }
     }
@@ -177,13 +165,6 @@ class NativeReaderProjectionTest : RobolectricTest() {
         val original = shorthandDocument(source, dark = false, original = true).getElementById("card")!!
         assertThat(original.attr("style")).isEqualTo(source)
         assertThat(original.childrenSize()).isEqualTo(0)
-        for (rgb in listOf("rgb(0 0 0 / 100%)", "rgba(0%, 0%, 0%, 1)", "rgba(0,0,0)")) {
-            assertThat((ReaderBackgroundShorthand.parse(rgb) as? ReaderBackgroundShorthand.Solid)?.argb)
-                .isEqualTo(android.graphics.Color.BLACK)
-        }
-        for (invalid in listOf("rgb(0 0,0)", "rgb(0,0 / 0)", "rgb(0%, 0, 0)", "rgb(0 0 0 / .999)")) {
-            assertThat(ReaderBackgroundShorthand.parse(invalid)).isEqualTo(ReaderBackgroundShorthand.Unproven)
-        }
     }
 
     @Test fun transparentImageResetLeavesWhiteInkOnTheOpaqueNavyParent() {
@@ -203,21 +184,6 @@ class NativeReaderProjectionTest : RobolectricTest() {
                 assertThat(original.childrenSize()).isEqualTo(0)
             }
         }
-        for (reset in listOf("RePeAt-X", "scroll", "padding-box", "center", "0", "none no-repeat", "no-repeat none")) {
-            assertThat((ReaderBackgroundShorthand.parse(reset) as? ReaderBackgroundShorthand.Solid)?.argb).isEqualTo(0)
-        }
-        for (shape in listOf("linear-gradient", "radial-gradient", "conic-gradient",
-                "repeating-linear-gradient", "repeating-radial-gradient", "repeating-conic-gradient")) {
-            val value = "$shape(#111,#222)"
-            assertThat((ReaderBackgroundShorthand.parse(value) as? ReaderBackgroundShorthand.Image)?.source).isEqualTo(value)
-        }
-        for (url in listOf("url(cid:brand)", "url('cid:brand')", "url(https://example.invalid/art.png)")) {
-            assertThat((ReaderBackgroundShorthand.parse(url) as? ReaderBackgroundShorthand.Image)?.source).isEqualTo(url)
-        }
-        for (other in listOf("inherit", "revert", "revert-layer", "initial no-repeat", "none,none",
-                "linear-gradient(/**/ #111,#222)", "url(cid:one) url(cid:two)")) {
-            assertThat(ReaderBackgroundShorthand.parse(other)).isEqualTo(ReaderBackgroundShorthand.Unproven)
-        }
     }
 
     @Test fun unsetOnTheCustomPropertyCannotCertifyATransparentCell() {
@@ -234,10 +200,6 @@ class NativeReaderProjectionTest : RobolectricTest() {
             assertThat(original.attr("style")).isEqualTo(source)
             assertThat(original.closest("table")!!.attr("style")).isEqualTo(parent)
             assertThat(original.childrenSize()).isEqualTo(0)
-        }
-        val variable = ReaderBackgroundShorthand.parse("var(--paint)")
-        for (keyword in listOf("initial", "inherit", "UnSeT", "revert", "revert-layer")) {
-            assertThat(variable.resolved(mapOf("--paint" to keyword))).isEqualTo(ReaderBackgroundShorthand.Unproven)
         }
     }
 
@@ -275,7 +237,7 @@ class NativeReaderProjectionTest : RobolectricTest() {
         assertThat(lastLiteral(span.attr("style"), "background-color")).isEqualTo(android.graphics.Color.BLACK)
     }
 
-    @Test fun authoritativeAndPassiveRequestsResolveOneExactGeneratedPaletteWithBothGutters() {
+    @Test fun generatedProjectionReusesOnePaletteAndPreservesBothGutters() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val source = "<html><head>${MessageHtmlThemeSlot.HEAD_PREFIX_HTML}</head><body><pre>one\n\ntwo</pre></body></html>"
             val view = NativeMessageBodyView(activity.get())
@@ -287,14 +249,11 @@ class NativeReaderProjectionTest : RobolectricTest() {
             assertThat(dark).contains("<pre>one\n\ntwo</pre>")
             assertThat(workerSource(view) === dark).isTrue()
 
-            // Normal presentation handoff clears callbacks/leases but may retain exactly this source recipe.
-            val enter = view.javaClass.methods.singleOrNull { it.name.startsWith("retireForSelected") }
-            if (enter == null) view.retire() else enter.invoke(view)
-            view.display(source, null, { null }, false) {}
-            assertThat(workerSource(view) === dark).isTrue()
+            view.retireForSelected()
+            assertThat(workerSource(view)).isSameInstanceAs(dark)
 
             view.configure(WebViewConfig(false, true, 100))
-            view.display(source, null, { null }, false) {}
+            view.displayPreview(source) {}
             val light = workerSource(view)
             assertThat(light).contains("color-scheme: light;")
             assertThat(light).doesNotContain("color-scheme: dark;")
@@ -333,7 +292,7 @@ class NativeReaderProjectionTest : RobolectricTest() {
             val source = "<html><head><style>.stamp{color:navy}</style></head><body><table><tr>$panel</tr></table></body></html>"
             val view = NativeMessageBodyView(activity.get())
             view.configure(WebViewConfig(true, true, 100))
-            view.display(source, null, { null }, false) {}
+            view.displayPreview(source) {}
             val styled = workerSource(view)
             assertThat(styled).contains("<html data-email-reader>")
             assertThat(styled).contains(panel)
@@ -344,12 +303,12 @@ class NativeReaderProjectionTest : RobolectricTest() {
             assertThat(document.selectFirst("td")!!.attr("style")).isEqualTo("padding:24px;color:white")
             assertThat(styled).doesNotContain("font-family: sans-serif;")
             view.displayQuote(source, null)
-            assertThat(workerSource(view)).isEqualTo(source)
+            assertThat(ReflectionHelpers.getField<NativeReaderProjection>(view, "readerProjection")).isNull()
             view.retire()
         }
     }
 
-    @Test fun onlyRetainedMultirowCellsInAnInspectedSourceSkipCompactPreparation() {
+    @Test fun multirowTablesRetainContentAndReuseThemedHtml() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val colors = activity.get().nativeReaderPalette()
             fun body(content: String) = "<html><head></head><body bgcolor='#ffffff'>$content</body></html>"
@@ -361,29 +320,15 @@ class NativeReaderProjectionTest : RobolectricTest() {
                 for (span in listOf(0, 2)) {
                     val extended = projection(body(row(span)), dark = dark)
                     assertThat(extended.layoutSource()).contains("Route details")
-                    assertThat(runCatching { extended.compactSource() }.exceptionOrNull()).isNotNull()
-                        .isInstanceOf(UnsupportedDocumentException::class)
+                    assertThat(extended.layoutSource()).isSameInstanceAs(extended.layoutSource())
                 }
             }
             for (supported in listOf("", row(1), "<template>${row(2)}</template>")) {
                 val ordinary = projection(body(supported))
-                assertThat(ordinary.compactSource()).isSameInstanceAs(ordinary.layoutSource())
+                assertThat(ordinary.layoutSource()).isSameInstanceAs(ordinary.layoutSource())
             }
             val original = projection(body(row(2)), original = true)
-            assertThat(original.compactSource()).isSameInstanceAs(original.layoutSource())
+            assertThat(original.layoutSource()).isSameInstanceAs(original.layoutSource())
         }
-    }
-
-    @Test fun sixtyFourCssSheetsAreAcceptedAndOnlyActiveSheetsCountTowardTheNativeLimit() {
-        val parse = Class.forName("org.smallthingz.blitz.MailDom").getDeclaredMethod("parse", String::class.java)
-        parse.isAccessible = true
-        fun parseSheets(css: Int): Throwable? {
-            val html = "<html><head>" + "<style type='TEXT/CSS'>p{color:navy}</style>".repeat(css) +
-                "<style type='example/unused'>unused</style></head><body>End marker</body></html>"
-            return try { parse.invoke(null, html); null }
-            catch (error: java.lang.reflect.InvocationTargetException) { error.targetException }
-        }
-        assertThat(parseSheets(64)).isNull()
-        assertThat(parseSheets(65)?.javaClass?.simpleName).isEqualTo("UnsupportedDocumentException")
     }
 }

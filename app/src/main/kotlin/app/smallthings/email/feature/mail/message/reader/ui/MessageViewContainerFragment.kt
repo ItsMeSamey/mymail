@@ -824,7 +824,7 @@ class MessageViewContainerFragment : Fragment() {
     private enum class Pane { Show, Hide, Stop, OwnerLoss, Scroll, Select }
     private enum class Effect {
         Done, Activate, Interrupt, ClearSwipe, DropNeighbors, PauseChildren, Release,
-        RetireWire, RetirePredictions, Settle, InvalidateMenu, BlockDiff, ResumeDiff, Confirm,
+        ReservedLayout, RetirePredictions, Settle, InvalidateMenu, BlockDiff, ResumeDiff, Confirm,
     }
 
     // No list or child reference survives an effect. Retirement and settling
@@ -844,9 +844,9 @@ class MessageViewContainerFragment : Fragment() {
                 Effect.PauseChildren -> if (isAdded) childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
                     .forEach { it.retirePendingImagePolicy(); it.pauseSelectedFrame() }
                 Effect.Release -> retireSelectedPreparation()
-                Effect.RetireWire -> app.smallthings.email.legacy.view.ConfirmedForegroundWire.retire()
+                Effect.ReservedLayout -> Unit // Reserved pager effect for older layout preparation.
                 Effect.RetirePredictions -> if (isAdded) childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
-                    .forEach { it.retireConfirmedLayoutRead(); it.cancelClaimedIdlePreview() }
+                    .forEach { it.cancelClaimedIdlePreview() }
                 Effect.Settle -> setActiveMessage(if (event == Pane.Select) position else viewPager.currentItem, pagerIdle = true)
                 Effect.InvalidateMenu -> {
                     navigationActionEpoch++
@@ -854,15 +854,7 @@ class MessageViewContainerFragment : Fragment() {
                 }
                 Effect.BlockDiff -> pager?.setScrolling(true)
                 Effect.ResumeDiff -> pager?.setScrolling(false)
-                Effect.Confirm -> {
-                    prepareSwipeTarget(position)
-                    val target = adapter.mailbox.pages.getOrNull(position) ?: return
-                    if (isResumed && isSwipeTarget(target.reference) && target.reference != messageReference &&
-                        messageViewFragment?.bodyPresented == true && !opensAsPlainText(target.reference)) {
-                        val child = childFragmentManager.findFragmentByTag("f${target.itemId}") as? MessageViewFragment
-                        child?.prepareConfirmedLayout()
-                    }
-                }
+                Effect.Confirm -> prepareSwipeTarget(position)
                 Effect.Done -> return
             }
             effects = effects ushr 4
@@ -898,13 +890,11 @@ class MessageViewContainerFragment : Fragment() {
 
     private fun keepSwipeTarget(reference: MessageReference?) {
         if (swipeReference == reference) return
-        app.smallthings.email.legacy.view.ConfirmedForegroundWire.retire()
         val old = swipeReference
         swipeReference = reference
         old?.let(documentPreparation::retireSwipe)
         childFragmentManager.fragments.filterIsInstance<MessageViewFragment>()
             .firstOrNull { it.view != null && it.ownsSwipeReference(old) }?.let {
-                it.retireConfirmedLayoutRead()
                 it.retireSwipeDocument()
             }
     }

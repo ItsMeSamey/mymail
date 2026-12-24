@@ -19,6 +19,7 @@ import org.jsoup.Jsoup
 import org.junit.Test
 import org.mockito.kotlin.mock
 import org.mockito.kotlin.never
+import org.mockito.kotlin.times
 import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
@@ -26,6 +27,27 @@ import org.robolectric.Robolectric
 class ExtendedMessageDocumentTest : RobolectricTest() {
     private val remoteUrl = "https://image.example.invalid/logo.png"
     private val pngHeader = byteArrayOf(-119, 80, 78, 71, 13, 10, 26, 10, 1, 2, 3)
+
+    @Test
+    fun stalledNavigationReportsOnceAndRetiredOrCommittedPagesStaySilent() {
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val doc = ExtendedMessageDocument.prepare("<p>Receipt</p>")
+            val outcomes = mutableListOf<Throwable?>()
+            fun page() = ExtendedMessageView(activity.get(), doc, WebViewConfig(false, true, 100),
+                null, null, false, {}, {}) { outcomes += it }.also { it.loadDocument() }
+            val stalled = page()
+            page().retireDocument()
+            val committed = page()
+            committed.webViewClient.onPageCommitVisible(committed, doc.origin)
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idleFor(java.time.Duration.ofSeconds(11))
+            stalled.webViewClient.onPageCommitVisible(stalled, doc.origin)
+            assertThat(outcomes.size).isEqualTo(2)
+            assertThat(outcomes.first()).isNull()
+            assertThat(outcomes.last() is IOException).isTrue()
+            stalled.retireDocument()
+            committed.retireDocument()
+        }
+    }
 
     @Test
     fun originalShadowMarkupAndUnsupportedSourcesStayOutsideTheHandleMap() {
@@ -356,6 +378,27 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
     }
 
     @Test
+    fun consentReloadClosesThePreviousInlineStreamAndAllowsItsReplay() {
+        val encoded = Base64.encodeToString(pngHeader, Base64.NO_WRAP)
+        val doc = ExtendedMessageDocument.prepare("<img src='data:image/png;base64,$encoded'>")
+        val handle = Jsoup.parse(doc.html).selectFirst("img")!!.attr("src")
+        Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
+            val view = ExtendedMessageView(activity.get(), doc, WebViewConfig(false, true, 100),
+                null, null, false, {}, {}) {}
+            val request = mock<WebResourceRequest>()
+            whenever(request.url).thenReturn(Uri.parse(handle))
+            whenever(request.method).thenReturn("GET")
+            fun open() = checkNotNull(view.webViewClient.shouldInterceptRequest(view, request)?.data)
+            val first = open()
+            assertThat(first.read()).isEqualTo(137)
+            view.showRemotePictures()
+            assertThat(first.read()).isEqualTo(-1)
+            assertThat(open().use { it.readBytes() }.contentEquals(pngHeader)).isTrue()
+            view.retireDocument()
+        }
+    }
+
+    @Test
     fun readLimitAndMagicCheckApplyToApprovedStreams() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val remote = mock<ReaderImageResolver>()
@@ -388,7 +431,9 @@ class ExtendedMessageDocumentTest : RobolectricTest() {
             }
             assertThat(totalRead()).isEqualTo(8L * 1024 * 1024)
             assertThat(totalRead()).isEqualTo(8L * 1024 * 1024)
-            assertThat(totalRead()).isEqualTo(0L)
+            assertThat(view.webViewClient.shouldInterceptRequest(view, req)?.data).isNull()
+            // One rejected signature and two accepted responses. No new request once exhausted.
+            verify(remote, times(3)).openNativePicture(remoteUrl)
             view.retireDocument()
         }
     }

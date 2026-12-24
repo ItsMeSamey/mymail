@@ -1,5 +1,6 @@
 use super::{inbox, register, Fixture};
 use crate::{store::{PageRequest, Store}, sync::sqlite::Db};
+#[cfg(feature = "legacy-ui")]
 use smallthingz_native_ui::mail::inbox_row::ATTACHMENT;
 use std::fs;
 
@@ -10,6 +11,7 @@ fn check(store: &Store, expected: bool) -> i64 {
     assert_eq!(rows.len(), 1);
     let row = &rows[0];
     assert_eq!(row.2.has_attachments, expected);
+    #[cfg(feature = "legacy-ui")]
     assert_eq!(row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", true).plan & ATTACHMENT != 0, expected);
     row.0
 }

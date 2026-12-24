@@ -69,7 +69,7 @@ import org.smallthingz.ui.NativeWindowBackdrop
 // message data leaves the Android lifecycle owner.
 private enum class DocumentEvent {
     Start, StartReadable, Unsupported, Budget, Recover, Mount, Defer, Commit,
-    Fail, Report, Pause, Resume, Detach, Close,
+    Fail, Report, Pause, Resume, Detach, Close, StartHtml,
 }
 
 private enum class DocumentPhase { Idle, Compact, Extended, Bounded, Readable, Failed, Reported, Closed }
@@ -388,17 +388,11 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             section.findViewById<NativeXmlTextView>(R.id.message_unsigned_text).text = extraText
             bindUnsignedDividerPalette()
         }
-        // A premeasured returned body can otherwise submit while its animator still shows the loader.
-        if (canStartAfterShowing != null && !released && !extendedPaused && isAttachedToWindow &&
-            (nativeBody?.width ?: 0) > 0 && textToDisplay.length in ReaderHtmlCache.SELECTED_PROJECTION_MIN..ReaderHtmlCache.SELECTED_PROJECTION_MAX &&
-            canStartAfterShowing()
-        ) {
-            val owner = selectedProjectionOwner(messageViewInfo, textToDisplay, webViewConfigProvider.current())
-            if (owner != null && ReaderHtmlCache.shared.hasCommittedWire(owner, textToDisplay)) {
-                val expected = documentGeneration
-                return {
-                    if (!released && displayedMessage === messageViewInfo && documentGeneration == expected) refreshDisplayedContent()
-                }
+        // A selected pane must be shown before WebView can commit its first frame.
+        if (canStartAfterShowing?.invoke() == true) {
+            val expected = documentGeneration
+            return {
+                if (!released && displayedMessage === messageViewInfo && documentGeneration == expected) refreshDisplayedContent()
             }
         }
         refreshDisplayedContent()
@@ -431,7 +425,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     private var disarmFrame: (() -> Unit)? = null
 
     internal fun pauseFrame() {
-        nativeBody?.discardPendingWire()
         disarmFrame?.invoke()
         disarmFrame = null
     }
@@ -489,7 +482,7 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
     }
 
     private fun refreshDisplayedContent() {
-        if (!step(if (readableOnly) DocumentEvent.StartReadable else DocumentEvent.Start)) return
+        if (!step(if (readableOnly) DocumentEvent.StartReadable else DocumentEvent.StartHtml)) return
         val ticket = documentGeneration
         binding = null
         pauseFrame()
@@ -518,20 +511,15 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 if (binding === this && !allowSelectedRemoteImages && !hasHiddenExternalImages) applyPictures(Pictures.Hidden)
             }
             body.selectedProjectionOwner = selectedProjectionOwner(info, html, config)
-            if (phase == DocumentPhase.Readable) return fallback(ticket, false)
-            body.nativeTableSelected = { mayMountExtended() }
-            body.onWindowedNativeTableLost = { finish(ticket, it) }
             body.nextSelectedProjectionTrace = readerQaTrace
-            body.display(html, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
-                allowSelectedRemoteImages) { finish(ticket, it) }
+            if (phase == DocumentPhase.Readable) return fallback(ticket, false)
+            mountExtendedIfSelected()
         }
 
         private fun finish(ticket: Long, error: Throwable?, lost: Boolean = false) {
             val event = when {
-                lost || error is java.io.IOException || error is android.util.AndroidRuntimeException -> DocumentEvent.Recover
-                error == null -> DocumentEvent.Commit
-                error is org.smallthingz.blitz.UnsupportedDocumentException ->
-                    if (error.isInteractiveTableBudget) DocumentEvent.Budget else DocumentEvent.Unsupported
+                error == null && !lost -> DocumentEvent.Commit
+                phase == DocumentPhase.Extended || phase == DocumentPhase.Bounded -> DocumentEvent.Recover
                 else -> DocumentEvent.Fail
             }
             val wasReady = nativeDocumentGeneration != null
@@ -548,8 +536,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         }
 
         private fun fallback(ticket: Long, wasReady: Boolean) {
-            body.onWindowedNativeTableLost = null
-            body.nativeTableSelected = null
             if (phase == DocumentPhase.Readable) {
                 body.forgetSelectedProjection()
                 readableOnly = true
@@ -561,7 +547,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
                 if (ticket != documentGeneration) return
             }
             if (readableOnly) body.cancelExtended()
-            body.clearMessage()
             if (readableOnly) applyPictures(Pictures.Readable)
             if (ticket == documentGeneration) mountExtendedIfSelected()
         }
@@ -574,12 +559,13 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
             if (phase == DocumentPhase.Readable) {
                 val readable = info.textPlainFormatted?.takeIf { info.hasOriginalPlainText && it.isNotBlank() }
                     ?: info.text ?: html
-                body.displayReadable(readable, config, ::selected, ::defer) { finish(ticket, null) }
+                body.displayReadable(readable, config, ::selected, ::defer, { finish(ticket, it) }) { finish(ticket, null) }
             } else {
                 body.displayExtended(
                     html, config, currentAttachmentResolver, { ReaderImageDocument.cacheKey(info) },
                     allowSelectedRemoteImages, ::selected, ::defer, { finish(ticket, null, lost = true) },
-                    boundedTable = phase == DocumentPhase.Bounded,
+                    // Keep a viewport-sized browser surface for long newsletters.
+                    boundedTable = html.length >= 96 * 1024 || phase == DocumentPhase.Bounded,
                 ) { finish(ticket, it) }
             }
         }
@@ -826,7 +812,6 @@ class MessageContainerView(context: Context, attrs: AttributeSet?) :
         onEmptyWindowFrame = null
         nativeBody?.let { body ->
             body.setLinkListener(null)
-            body.setContentTargetListener(null)
             body.extendedTarget = null
             body.removeOnAttachStateChangeListener(frameAttachment)
             removeView(body)

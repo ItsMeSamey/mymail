@@ -174,11 +174,10 @@ class PressedStoredAlternativeTest : LegacyUiRobolectricTest() {
             ReaderOpenQaTrace.setSelectionForQa("synthetic")
             body.nextSelectedProjectionTrace = ReaderOpenQaTrace.takeSelection()
             body.configure(config.current())
-            body.display(checkNotNull(info.text), null, { null }, false) {}
+            body.displayExtended(checkNotNull(info.text), config.current(), null, { null }, false, { false }, {}) {}
             assertThat("selected-renderer-projection-${if (hit) "hit" else "miss"}" in marks, marks.toString()).isTrue()
-            val request = ReflectionHelpers.getField<Any>(body, "message")
-            val actual = ReflectionHelpers.callInstanceMethod<String>(request, "layoutSource")
-            if (hit) assertThat(actual, "Native request consumes the previously resolved projection").isSameInstanceAs(checkNotNull(projection).compactSource())
+            val actual = ReflectionHelpers.getField<NativeReaderProjection>(body, "readerProjection").layoutSource()
+            if (hit) assertThat(actual, "Native request consumes the previously resolved projection").isSameInstanceAs(checkNotNull(projection).layoutSource())
             assertThat(actual.contains("Authored target")).isTrue()
             assertThat(actual.contains("Plain sibling")).isFalse()
             assertThat(body.allowsPictures).isFalse()

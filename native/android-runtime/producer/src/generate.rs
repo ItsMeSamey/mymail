@@ -430,6 +430,7 @@ struct Args {
     ui_source: Option<PathBuf>,
     engine_source: Option<PathBuf>,
     offline: bool,
+    arm64_only: bool,
     distribution: Option<PathBuf>,
     toolchain: Option<PathBuf>,
     sdk: Option<PathBuf>,
@@ -458,6 +459,10 @@ fn generate_libraries(mail: &Path, out: &Path, release: &Value, args: &Args) -> 
     }
     let scratch = Builder::new().prefix("mail-android-runtime-").tempdir()?;
     let android = object(release, "android")?;
+    if args.arm64_only && !android.contains_key("arm64-v8a") {
+        return Err("Missing arm64-v8a runtime entry".into());
+    }
+    let selected_abis = || android.keys().filter(|abi| !args.arm64_only || abi.as_str() == "arm64-v8a");
     let libraries = if let Some(libraries) = args.distribution.as_deref() {
         libraries
     } else {
@@ -481,7 +486,7 @@ fn generate_libraries(mail: &Path, out: &Path, release: &Value, args: &Args) -> 
         for component in array(release, "components")? {
             command.extend(["--component".into(), entry_text(component)?.into()]);
         }
-        for abi in android.keys() {
+        for abi in selected_abis() {
             command.extend(["--abi".into(), abi.clone()]);
             build::run(&command)?;
             command.truncate(command.len() - 2);
@@ -491,7 +496,7 @@ fn generate_libraries(mail: &Path, out: &Path, release: &Value, args: &Args) -> 
     if development {
         // build::run already checked JNI exports, dynamic linkage, architecture
         // and page alignment. Verify each staged copy against its source bytes.
-        for abi in android.keys() {
+        for abi in selected_abis() {
             let source = libraries.join(abi).join(LIBRARY);
             copy_verified(&source, &out.join(abi).join(LIBRARY), &crate::packaged::digest(&source)?)?;
         }
@@ -508,13 +513,14 @@ fn generate_libraries(mail: &Path, out: &Path, release: &Value, args: &Args) -> 
 }
 
 pub fn run(argv: &[String]) -> Result<()> {
-    const USAGE: &str = "Usage: generate {bindings|jni|debug-jni} --out OUT [--ui-source PATH] [--engine-source PATH] [--offline] [--distribution PATH] [--toolchain PATH] [--sdk PATH]";
+    const USAGE: &str = "Usage: generate {bindings|jni|debug-jni} --out OUT [--ui-source PATH] [--engine-source PATH] [--offline] [--arm64-only] [--distribution PATH] [--toolchain PATH] [--sdk PATH]";
     let mut argv = argv.iter().map(String::as_str);
     let mut args = Args::default();
     while let Some(raw) = argv.next() {
         let (name, inline) = raw.split_once('=').map_or((raw, None), |(k, v)| (k, Some(v)));
         match name {
             "-h" | "--help" if inline.is_none() => { println!("{USAGE}"); return Ok(()); }
+            "--arm64-only" if inline.is_none() => args.arm64_only = true,
             "--offline" if inline.is_none() => args.offline = true,
             "--out" | "--ui-source" | "--engine-source" | "--distribution" | "--toolchain" | "--sdk" => {
                 let value = inline.or_else(|| argv.next().filter(|arg| !arg.starts_with('-')))
@@ -535,6 +541,9 @@ pub fn run(argv: &[String]) -> Result<()> {
         }
     }
     let target = args.target.as_deref().ok_or(USAGE)?;
+    if args.arm64_only && target != "debug-jni" {
+        return Err("--arm64-only requires debug-jni".into());
+    }
     let out = args.out.as_deref().ok_or(USAGE)?;
     let script = runtime_dir();
     let release = serde_json::from_slice(&fs::read(script.join("artifacts.json"))?)?;

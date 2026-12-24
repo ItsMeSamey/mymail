@@ -126,25 +126,9 @@
 -keep enum app.smallthings.email.core.android.account.ShowPictures { *; }
 
 -keep,allowoptimization class app.smallthings.email.legacy.autocrypt.AutocryptGrammar { native <methods>; }
--keep,includedescriptorclasses,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder {
-    native <methods>;
-    static boolean supportsCharset(java.lang.String);
-    static void fail(java.lang.String, int);
-    static *** partContentType(...);
-    static *** partMime(...);
-    static *** partExtension(...);
-    static *** partMatches(...);
-    static *** partHasCid(...);
-    static *** makeBasic(...);
-    static *** makeView(...);
-}
+-keep,includedescriptorclasses,allowoptimization class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { native <methods>; static boolean supportsCharset(java.lang.String); static void fail(java.lang.String, int); static *** partContentType(...); static *** partMime(...); static *** partExtension(...); static *** partMatches(...); static *** partHasCid(...); static *** makeBasic(...); static *** makeView(...); }
 -keepnames class app.smallthings.email.legacy.mail.internet.MimeValue
--keepclassmembers class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder {
-    static java.lang.String decodeRun(java.lang.String, byte[]);
-    static java.lang.String decodeWord(java.lang.String);
-    static java.lang.String lowercase(java.lang.String);
-    static app.smallthings.email.legacy.mail.internet.MimeValue project(java.lang.String, java.lang.String[], int, int);
-}
+-keepclassmembers class app.smallthings.email.legacy.mail.internet.MimeParameterDecoder { static java.lang.String decodeRun(java.lang.String, byte[]); static java.lang.String decodeWord(java.lang.String); static java.lang.String lowercase(java.lang.String); static app.smallthings.email.legacy.mail.internet.MimeValue project(java.lang.String, java.lang.String[], int, int); }
 -keep,allowoptimization class app.smallthings.email.legacy.mail.internet.FlowedMessageUtils { native <methods>; }
 -keep class app.smallthings.email.legacy.mail.internet.MimeMultipart {
     native <methods>;

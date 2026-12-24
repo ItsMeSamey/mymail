@@ -4,6 +4,7 @@ use RowStatus::{Answered, Both, Forwarded, None as NoStatus};
 
 fn check(row: &MessageRow, expected: RowStatus) {
     assert_eq!(row.2.status, expected, "row {}", row.0);
+    #[cfg(feature = "legacy-ui")]
     for selected in [false, true] {
         let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", selected);
         assert_eq!(RowStatus::from_plan(view.plan), expected);

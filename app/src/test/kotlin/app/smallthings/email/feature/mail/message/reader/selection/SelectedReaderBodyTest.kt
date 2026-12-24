@@ -130,7 +130,7 @@ class SelectedReaderBodyTest : LegacyUiRobolectricTest() {
                 assertThat(selection.authoredInfoForProjection()).isSameInstanceAs(result.firstValue)
                 val projection = checkNotNull(candidateTheme.take(result.firstValue, window))
                 assertThat(projection.source).isSameInstanceAs(result.firstValue.text)
-                assertThat(projection.compactSource().contains("Deployment is ready")).isTrue()
+                assertThat(projection.layoutSource().contains("Deployment is ready")).isTrue()
                 assertThat(candidateTheme.take(result.firstValue, window)).isNull()
                 assertThat(result.firstValue.message).isSameInstanceAs(message)
                 assertThat(result.firstValue.text.contains("Deployment is ready")).isTrue()

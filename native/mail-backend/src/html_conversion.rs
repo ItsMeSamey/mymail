@@ -8,9 +8,6 @@ use regex::Regex;
 #[cfg(feature = "mime-structure")]
 pub mod authored;
 mod cascade;
-#[cfg(feature = "mime-structure")]
-#[path = "../../mail-renderer/src/row_policy.rs"]
-mod row_policy;
 pub mod readable;
 mod signature;
 #[cfg(feature = "mime-structure")]

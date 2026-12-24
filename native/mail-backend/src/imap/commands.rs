@@ -2,19 +2,11 @@
 //! wire names (never display labels), localized date formatting and socket I/O.
 //! No process-wide state, no account handles, and no authentication data.
 use alloc::vec::Vec;
-use core::fmt::{self, Write};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Error { Invalid, Capacity }
 
 struct Line(Vec<u16>);
-impl Write for Line {
-    fn write_str(&mut self, s: &str) -> fmt::Result {
-        self.0.extend(s.encode_utf16());
-        Ok(())
-    }
-}
-
 impl Line {
     fn append(&mut self, ascii: &str) { self.0.extend(ascii.encode_utf16()); }
 
@@ -46,6 +38,7 @@ fn use_attribute(role: i32) -> Result<&'static str, Error> {
 /// empty result. Never pre-build an unbounded set of search windows.
 pub fn command(kind: i32, a: i32, b: i32, text: &[u16]) -> Result<Option<Vec<u16>>, Error> {
     match kind {
+        7..=11 => return search(kind, a, b, text),
         12 => return super::session::diagnostics().map(Some),
         13 => return super::session::prefix(text, a),
         14 => return super::session::controls(text, a).map(Some),
@@ -79,31 +72,58 @@ pub fn command(kind: i32, a: i32, b: i32, text: &[u16]) -> Result<Option<Vec<u16
                 _ => {}
             }
         }
-        7 => out.append("SEARCH 1:* UNSEEN NOT DELETED"),
-        8 => out.append("SEARCH 1:* FLAGGED NOT DELETED"),
-        9 => out.append("UID SEARCH *:*"),
-        10 | 11 => {
-            let (first, last) = if kind == 10 {
-                if a < 1 || b < a { return Err(Error::Invalid); }
-                out.append("UID ");
-                (a, b)
-            } else {
-                if b < 0 { return Err(Error::Invalid); }
-                let end = i64::from(a.wrapping_sub(1)) - 500 * i64::from(b);
-                if end <= 0 { return Ok(None); }
-                let end = end as i32;
-                ((end - 499).max(1), end)
-            };
-            write!(out, "SEARCH {first}:{last}").map_err(|_| Error::Capacity)?;
-            if !text.is_empty() {
-                out.append(" SINCE ");
-                out.0.extend_from_slice(text);
-            }
-            out.append(" NOT DELETED");
-        }
         _ => return Err(Error::Invalid),
     }
     Ok(Some(out.0))
+}
+
+// The selected connection owns tags, IDLE and the receive buffer. Only pass
+// typed, literal-free searches through the codec at this boundary.
+fn search(kind: i32, a: i32, b: i32, text: &[u16]) -> Result<Option<Vec<u16>>, Error> {
+    use alloc::{boxed::Box, string::String, vec};
+    use io_imap::{
+        codec::{encode::Encoder, CommandCodec},
+        types::{command::{Command, CommandBody}, search::SearchKey},
+    };
+
+    let range = match kind {
+        7 | 8 => "1:*".parse().map_err(|_| Error::Invalid)?,
+        9 => "*:*".parse().map_err(|_| Error::Invalid)?,
+        10 if a >= 1 && b >= a => (a as u32..=b as u32).try_into().map_err(|_| Error::Invalid)?,
+        11 if b >= 0 => {
+            let end = i64::from(a) - 1 - 500 * i64::from(b);
+            if end <= 0 { return Ok(None); }
+            let start = (end - 499).max(1);
+            (start as u32..=end as u32).try_into().map_err(|_| Error::Invalid)?
+        }
+        _ => return Err(Error::Invalid),
+    };
+    let mut keys = vec![SearchKey::SequenceSet(range)];
+    match kind {
+        7 => keys.push(SearchKey::Unseen),
+        8 => keys.push(SearchKey::Flagged),
+        10 | 11 if !text.is_empty() => {
+            if text.len() != 11 { return Err(Error::Invalid); }
+            let value = String::from_utf16(text).map_err(|_| Error::Invalid)?;
+            let date = chrono::NaiveDate::parse_from_str(&value, "%d-%b-%Y")
+                .map_err(|_| Error::Invalid)?;
+            keys.push(SearchKey::Since(date.try_into().map_err(|_| Error::Invalid)?));
+        }
+        _ => {}
+    }
+    if kind != 9 {
+        keys.push(SearchKey::Not(Box::new(SearchKey::Deleted)));
+    }
+    let body = CommandBody::Search {
+        charset: None,
+        criteria: keys.try_into().map_err(|_| Error::Invalid)?,
+        uid: matches!(kind, 9 | 10),
+    };
+    let command = Command::new("M", body).map_err(|_| Error::Invalid)?;
+    let wire = CommandCodec::new().encode(&command).dump();
+    let body = wire.strip_prefix(b"M ").and_then(|v| v.strip_suffix(b"\r\n"))
+        .ok_or(Error::Invalid)?;
+    Ok(Some(body.iter().copied().map(u16::from).collect()))
 }
 
 /// Transfer and expunge effects. Keep the omitted COPYUID case separate from
@@ -160,6 +180,18 @@ mod tests {
         assert_eq!(line(5, 0, 1, "A/").as_deref(), Some(r#"LIST "" "A/*" RETURN (SPECIAL-USE)"#));
         assert_eq!(line(6, 0, 1, "").as_deref(), Some(r#"LSUB "" "*""#));
         assert_eq!(command(0, 0, 0, &[0xd800, 34]).unwrap().unwrap(), [34, 0xd800, 92, 34, 34]);
+    }
+
+    #[test]
+    fn searches_validate_dates_and_keep_count_and_uid_semantics() {
+        assert_eq!(line(7, 0, 0, "").as_deref(), Some("SEARCH 1:* UNSEEN NOT DELETED"));
+        assert_eq!(line(8, 0, 0, "").as_deref(), Some("SEARCH 1:* FLAGGED NOT DELETED"));
+        assert_eq!(line(9, 0, 0, "").as_deref(), Some("UID SEARCH *:*"));
+        assert_eq!(line(11, i32::MIN, 0, ""), None);
+        for date in ["31-Feb-2016", "01-Jan-2025\r\nB LOGOUT"] {
+            let units = date.encode_utf16().collect::<Vec<_>>();
+            assert_eq!(command(10, 1, 2, &units), Err(Error::Invalid));
+        }
     }
 
     #[test]

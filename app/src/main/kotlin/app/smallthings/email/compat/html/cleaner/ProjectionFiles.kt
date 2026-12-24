@@ -47,40 +47,6 @@ internal class ProjectionFiles(
         } catch (_: IOException) { null }
     }
 
-    fun readWire(ownerEpoch: Long, address: ProjectionRecord.Address): ByteArray? =
-        withWire(ownerEpoch, address) { input, size -> ByteArray(size).also(input::readFully) }
-
-    fun hasWire(ownerEpoch: Long, address: ProjectionRecord.Address): Boolean =
-        withWire(ownerEpoch, address, 8) { _, _ -> true } == true
-
-    private fun <T> withWire(ownerEpoch: Long, address: ProjectionRecord.Address, buffer: Int = DEFAULT_BUFFER_SIZE,
-                             read: (java.io.DataInputStream, Int) -> T): T? {
-        if (!enabled || epoch != ownerEpoch) return null
-        val path = file(address.fileName).takeIf { it.isFile } ?: file(address.fileName + AHEAD)
-        return try {
-            if (!Files.isRegularFile(path.toPath(), LinkOption.NOFOLLOW_LINKS) || path.length() !in 1L..ProjectionRecord.MAX_FILE.toLong()) return null
-            path.inputStream().buffered(buffer).use { stream ->
-                val input = java.io.DataInputStream(stream)
-                val size = ProjectionRecord.wireLength(input)
-                if (size == 0) null else read(input, size).takeIf { enabled && epoch == ownerEpoch }
-            }
-        } catch (_: IOException) { null }
-    }
-
-    @Synchronized fun attachWire(ownerEpoch: Long, address: ProjectionRecord.Address, wire: ByteArray, current: () -> Boolean): Boolean {
-        if (ownerEpoch != epoch || !enabled || !current()) return false
-        // Only augment an already verified record. Preserve its admission class and canonical member.
-        val ahead = !file(address.fileName).isFile
-        val path = file(address.fileName + if (ahead) AHEAD else "")
-        return try {
-            if (!Files.isRegularFile(path.toPath(), LinkOption.NOFOLLOW_LINKS) || path.length() !in 1L..ProjectionRecord.MAX_FILE.toLong()) return false
-            val stored = path.readBytes()
-            if (ProjectionRecord.decode(stored.inputStream(), address) == null) return false
-            val updated = ProjectionRecord.wrapWire(stored, wire, replace = true) ?: return false
-            writeLocked(ownerEpoch, address, updated, ahead, preserveExisting = true, current = current)
-        } catch (_: IOException) { false }
-    }
-
     fun hasRecord(id: String): Boolean = enabled && (file(id).isFile || file(id + AHEAD).isFile)
 
     private fun add(item: Item) {
@@ -128,11 +94,7 @@ internal class ProjectionFiles(
         }
     }
 
-    @Synchronized fun write(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean = false, current: () -> Boolean): Boolean =
-        writeLocked(ownerEpoch, address, record, ahead, preserveExisting = false, current = current)
-
-    private fun writeLocked(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean,
-                            preserveExisting: Boolean, current: () -> Boolean): Boolean {
+    @Synchronized fun write(ownerEpoch: Long, address: ProjectionRecord.Address, record: ByteArray, ahead: Boolean = false, current: () -> Boolean): Boolean {
         fun valid() = ownerEpoch == epoch && enabled && current()
         if (!valid() || record.size > ProjectionRecord.MAX_FILE || charge(record.size.toLong()) > limit) return false
         val temp = file(STAGING)
@@ -141,10 +103,7 @@ internal class ProjectionFiles(
             if (!valid()) return false
             Files.createDirectories(directory.toPath())
             val name = if (ahead && address.fileName !in names) address.fileName + AHEAD else address.fileName
-            if (preserveExisting) {
-                val old = names[name] ?: return false
-                if (charged - charge(old.bytes) + charge(record.size.toLong()) > limit) return false
-            } else makeRoom(charge(record.size.toLong()), if (name in names) 0 else 1)
+            makeRoom(charge(record.size.toLong()), if (name in names) 0 else 1)
             if (!valid()) return false
             temp.writeBytes(record)
             if (!valid()) return false

@@ -98,12 +98,11 @@ class SelectedProjectionBackTest : LegacyMailRobolectricTest() {
             super.onDestroyView()
         }
     }
-    @Test fun backAndReopenUsesTheSameCompleteProjectionAndTypedFallback() {
+    @Test fun backAndReopenUsesTheSameCompleteProjectionInTheSelectedWebView() {
         val cache = ReaderHtmlCache.shared
         cache.clear()
         val account = AccountIdFactory.create()
         val reference = MessageReference(account, 12L, "synthetic-digest-250")
-        // The genuine row-span rejects compact layout before the Android-only native CSS call.
         val source = buildString {
             append("<html><head></head><body bgcolor='#ffffff'><h1>Deployment checks</h1><table>")
             append("<tr><td rowspan='2'>Build</td><td>First run</td></tr><tr><td>Second run</td></tr>")
@@ -194,9 +193,6 @@ class SelectedProjectionBackTest : LegacyMailRobolectricTest() {
                     val projection = ReflectionHelpers.getField<NativeReaderProjection>(body, "readerProjection")
                     val html = projection.layoutSource()
                     check(active.source.length > 16_384 && !active.pane.readableOnly)
-                    val rejection = runCatching { projection.compactSource() }.exceptionOrNull()
-                    assertThat(rejection is org.smallthingz.blitz.UnsupportedDocumentException).isTrue()
-                    assertThat(rejection?.message).isEqualTo("Table cell spans multiple rows")
                     return active to html
                 }
                 fun back() {

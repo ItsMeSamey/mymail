@@ -633,6 +633,8 @@ class MessageTopView(
         // Lay out the selected document while its resources are loading.
         showContent()
         startWhenShown?.invoke()
+        // A restored window may lack focus until after this pane becomes current.
+        if (ownsBody()) view.resumeFrame()
         attachmentSummaryInfo = messageViewInfo
         bindAttachmentSummaryPlacement()
         headerBody = HeaderBody(view, account)

@@ -4,7 +4,6 @@ import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.legacy.helper.MimeTypeUtil
 import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.ui.messagelist.MessageListItem
-import app.smallthings.email.legacy.ui.messagelist.sameActionIdentity
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
@@ -140,18 +139,6 @@ import org.openintents.openpgp.util.OpenPgpIntentStarter
 import app.smallthings.email.android.R as MessageReaderR
 
 private const val TAG = "MessageViewFragment"
-
-internal class ConfirmedLayoutRead(private val row: MessageListItem, private val generation: Long, val job: Job) {
-    fun retainFor(next: MessageListItem?, currentGeneration: Long): ConfirmedLayoutRead? {
-        if (!job.isActive) return null
-        if (generation == currentGeneration && next != null && row.account === next.account &&
-            row.sameActionIdentity(next, grouped = false) && !next.hasAttachments && !next.isMessageEncrypted &&
-            !next.isInOutbox && next.folderId != next.account.draftsFolderId
-        ) return this
-        job.cancel()
-        return null
-    }
-}
 
 @Suppress("LargeClass", "TooManyFunctions")
 class MessageViewFragment :
@@ -511,7 +498,7 @@ class MessageViewFragment :
                 waiting?.let { it.reference == messageReference && it.databaseId == row.databaseId &&
                     it.generation == ReaderHtmlCache.shared.currentGeneration() } == true)
         if (previous != null) retireSwipeDocument()
-        retirePendingEnvelope(nextRow = row)
+        retirePendingEnvelope()
         retirePendingImagePolicy()
         val subject = header.subject.takeUnless { it.isNullOrEmpty() } ?: getString(R.string.general_no_subject)
         val fullscreen = usesFullscreenReaderToolbar()
@@ -1010,45 +997,6 @@ class MessageViewFragment :
         lifecycle.addObserver(observer)
     }
 
-    private var confirmedLayoutRead: ConfirmedLayoutRead? = null
-
-    internal fun prepareConfirmedLayout() {
-        val row = pendingRow ?: return
-        val pane = view ?: return
-        val container = parentFragment as? MessageViewContainerFragment ?: return
-        val ref = messageReference
-        val cache = ReaderHtmlCache.shared
-        val generation = cache.currentGeneration()
-        confirmedLayoutRead = confirmedLayoutRead?.retainFor(row, generation)
-        if (!pane.hasWindowFocus() || readerLoadStarted || row.hasAttachments || row.isMessageEncrypted || row.isInOutbox ||
-            row.folderId == row.account.draftsFolderId || hasReadySnapFrame(row, generation) ||
-            confirmedLayoutRead != null || attachmentMetadataLoadFailed || messageTopView.renderPlainFormat) return
-        val job = viewLifecycleOwner.lifecycleScope.launch(start = CoroutineStart.LAZY) {
-            try {
-                val (html, root) = neighborFactory.confirmedLayoutSource(ref, row.databaseId, row.account, generation) ?: return@launch
-                val slot = pane.findViewById<View>(R.id.reader_body_slot) ?: return@launch
-                if (readerLoadStarted || pendingRow == null || confirmedLayoutRead?.job !== coroutineContext[Job] ||
-                    !container.isSwipeTarget(ref) || view !== pane ||
-                    !slot.isAttachedToWindow || !slot.isLaidOut || !pane.isLaidOut || pane.isLayoutRequested ||
-                    slot.isLayoutRequested || slot.width <= 0 || cache.currentGeneration() != generation) return@launch
-                val cfg = readerConfig.current()
-                val owner = ReaderHtmlCache.ProjectionOwner(cache.currentProjectionEpoch(), ref.accountId.toString(),
-                    ref.folderId, row.databaseId, ref.uid, root, cfg.textZoom, cfg.autoFitWidth)
-                app.smallthings.email.legacy.view.ConfirmedForegroundWire.capture(
-                    slot, owner, html, generation, cfg.useDarkMode, messageTopView.originalColors,
-                )
-            } catch (cancelled: kotlinx.coroutines.CancellationException) {
-                throw cancelled
-            } catch (_: Exception) {
-                // An unavailable optional source leaves the ordinary selected reader in control.
-            } finally {
-                if (confirmedLayoutRead?.job === coroutineContext[Job]) confirmedLayoutRead = null
-            }
-        }
-        confirmedLayoutRead = ConfirmedLayoutRead(row, generation, job)
-        job.start()
-    }
-
     internal fun prepareSwipeDocument(): Boolean {
         val container = parentFragment as? MessageViewContainerFragment ?: return false
         val root = view ?: return false
@@ -1188,11 +1136,6 @@ class MessageViewFragment :
         }
     }
 
-    internal fun retireConfirmedLayoutRead() {
-        confirmedLayoutRead?.job?.cancel()
-        confirmedLayoutRead = null
-    }
-
     internal fun retireSwipeDocument() {
         cancelIdleNextPreview()
         claimedIdleBody = null
@@ -1208,10 +1151,7 @@ class MessageViewFragment :
         if (view != null && passiveBody == null) messageTopView.restorePendingBodyCover()
     }
 
-    private fun retirePendingEnvelope() = retirePendingEnvelope(null)
-
-    private fun retirePendingEnvelope(nextRow: MessageListItem?) {
-        confirmedLayoutRead = confirmedLayoutRead?.retainFor(nextRow, ReaderHtmlCache.shared.currentGeneration())
+    private fun retirePendingEnvelope() {
         envelopeJob?.cancel()
         envelopeJob = null
         pendingRow = null
@@ -1579,7 +1519,6 @@ class MessageViewFragment :
         current: LegacyAccount, parent: MessageViewContainerFragment?, trace: ReaderOpenQaTrace.Trace?,
     ) {
         account = current
-        retireConfirmedLayoutRead()
         trace?.mark("selected-account-complete")
 
         readerQaTrace = trace

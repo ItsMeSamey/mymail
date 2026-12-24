@@ -137,11 +137,13 @@ val buildOptimizedDelivery = providers.gradleProperty("buildOptimizedDelivery")
     .orElse(false)
     .get()
 
+val debugArm64 = providers.gradleProperty("debugArm64").map(String::toBooleanStrict).orElse(false).get()
 val deliveryArm64 = providers.gradleProperty("deliveryArm64")
     .map(String::toBooleanStrict)
     .orElse(false)
     .get()
 
+require(!debugArm64 || !buildOptimizedDelivery) { "debugArm64 is only for debug builds" }
 require(!deliveryArm64 || buildOptimizedDelivery) {
     "deliveryArm64 requires buildOptimizedDelivery"
 }
@@ -284,6 +286,7 @@ android {
         }
 
         debug {
+            if (debugArm64) ndk.abiFilters.add("arm64-v8a")
             buildConfigField("boolean", "FEATURE_DEBUG", "true")
             applicationIdSuffix = ".debug"
             buildConfigField("String", "OAUTH_REDIRECT_SCHEME", "\"net.thunderbird.android.debug\"")
@@ -434,7 +437,6 @@ androidComponents {
     }
 }
 
-apply(from = isolated.rootProject.projectDirectory.file("native/mail-renderer/package.gradle").asFile)
 apply(from = isolated.rootProject.projectDirectory.file("gradle/app-distribution-inputs.gradle").asFile)
 
 dependencies {

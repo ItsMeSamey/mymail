@@ -61,12 +61,14 @@ impl Profile {
 #[test]
 fn complete_attachment_marker_follows_local_id_through_v4_upgrade_epoch_switch_and_rollback() {
     use crate::store::{PageRequest, Store};
+    #[cfg(feature = "legacy-ui")]
     use smallthingz_native_ui::mail::inbox_row::ATTACHMENT;
     let f = Profile::new();
     let raw = "Subject: Fixture\r\nContent-Type: multipart/mixed; boundary=b\r\n\r\n--b\r\nContent-Type: text/plain\r\n\r\nBody\r\n--b\r\nContent-Type: application/pdf\r\n\r\n%PDF\r\n--b--\r\n";
     f.page_raw(7, 2, 1, raw).unwrap();
     let store = Store::open(&f.file).unwrap();
     let flags = || store.message_page(1, PageRequest::Newest).unwrap().rows.into_iter().map(|row| {
+        #[cfg(feature = "legacy-ui")]
         assert_eq!(row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false).plan & ATTACHMENT != 0, row.2.has_attachments);
         (row.0, row.2.has_attachments)
     }).collect::<Vec<_>>();

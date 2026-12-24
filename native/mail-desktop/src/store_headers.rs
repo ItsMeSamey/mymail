@@ -492,8 +492,11 @@ Bcc: blind@example.invalid
             cc_list='cc@example.invalid', bcc_list='blind@example.invalid' WHERE id=10;");
         let store = Store::open(&f.path()).unwrap();
         let page = store.message_page(1, crate::store::PageRequest::Newest).unwrap();
-        let (name, mailbox) = page.rows[0].2.reader_sender("De");
-        assert_eq!((name.as_ref(), mailbox.as_ref()), ("Author", "author@example.invalid"));
+        #[cfg(feature = "legacy-ui")]
+        {
+            let (name, mailbox) = page.rows[0].2.reader_sender("De");
+            assert_eq!((name.as_ref(), mailbox.as_ref()), ("Author", "author@example.invalid"));
+        }
         let e = store.reader_envelope(1, 10).unwrap();
         assert!(!e.incomplete);
         assert!(e.groups[1].is_empty());
@@ -511,6 +514,7 @@ Bcc: blind@example.invalid
         assert!(store.reader_envelope(1, 10).is_err());
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn reader_sender_uses_the_admitted_mailbox_for_case_variant_names() {
         let f = Fixture::new();
@@ -541,8 +545,11 @@ Bcc: blind@example.invalid
         let store = Store::open(&f.path()).unwrap();
         let page = store.message_page(1, crate::store::PageRequest::Newest).unwrap();
         const DISPLAY: &str = "Support <fake@example.invalid>, Author <a@example.invalid>";
-        let (name, mailbox) = page.rows[0].2.reader_sender("De");
-        assert_eq!((name.as_ref(), mailbox.as_ref()), (DISPLAY, ""));
+        #[cfg(feature = "legacy-ui")]
+        {
+            let (name, mailbox) = page.rows[0].2.reader_sender("De");
+            assert_eq!((name.as_ref(), mailbox.as_ref()), (DISPLAY, ""));
+        }
         let e = store.reader_envelope(1, 10).unwrap();
         assert!(e.incomplete);
         assert_eq!(e.groups[0].len(), 1);

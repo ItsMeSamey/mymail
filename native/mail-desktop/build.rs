@@ -4,6 +4,7 @@ use std::process::Command;
 
 #[cfg(target_os = "linux")]
 mod linux_quote_icu;
+#[cfg(feature = "legacy-ui")]
 mod row_status_icons;
 mod stock_labels;
 
@@ -17,9 +18,10 @@ fn main() {
     if env::var("CARGO_CFG_TARGET_OS").as_deref() == Ok("linux") && env::var_os("HOST") == env::var_os("TARGET") {
         linux_quote_icu::configure(&out);
     }
+    #[cfg(feature = "legacy-ui")]
     row_status_icons::generate(&out);
     stock_labels::generate(&out);
-    if env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
+    if !cfg!(feature = "legacy-ui") || env::var("CARGO_CFG_TARGET_OS").as_deref() != Ok("windows") {
         return;
     }
     println!("cargo:rerun-if-changed=windows-resources/email.rc");

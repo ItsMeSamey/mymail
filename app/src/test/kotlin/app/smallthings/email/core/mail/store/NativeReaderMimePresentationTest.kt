@@ -27,7 +27,6 @@ import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
-import java.lang.reflect.InvocationTargetException
 import java.time.Duration
 import java.util.Base64
 import org.jsoup.Jsoup
@@ -39,7 +38,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import org.robolectric.util.ReflectionHelpers
 
-/** Follows the production MIME extractor and container through submission to the Android-only JNI renderer. */
+/** Follows the production MIME extractor and container through the selected WebView and readable fallback. */
 @Config(sdk = [28])
 class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
     private val display = DisplayHtml(HtmlSettings(useDarkMode = false), object : CssClassNameProvider {
@@ -78,6 +77,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             for (plain in listOf(false, true)) {
                 val (container, view) = page(activity.get(), info, plain)
+                activity.get().setContentView(container)
                 val doc = Jsoup.parse(checkNotNull(view.submission()).html)
                 val visible = doc.body().text().replace('\u00a0', ' ')
                 assertThat(visible.contains("Résumé café suite")).isTrue()
@@ -135,7 +135,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             val (pane, body) = page(owner.get(), message("text/html; charset=utf-8", raw), false)
             host.addView(pane, FrameLayout.LayoutParams(0, 0))
             fun open(original: Boolean): WebView {
-                body.submission()?.let { request -> request.finish(checkNotNull(nativeParserFailure(request.html))) }
                 awaitBody { body.descendants.any { it is WebView } }
                 val web = body.descendants.filterIsInstance<WebView>().single()
                 val load = checkNotNull(shadowOf(web).lastLoadDataWithBaseURL)
@@ -169,7 +168,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         }
     }
 
-    @Test fun selectedRowspanKeepsTheItineraryGridButOrdinaryColspanStaysNative() {
+    @Test fun selectedRowspanAndColspanKeepTheItineraryGrid() {
         val rows = "<tr><td rowspan='2'>Tuesday</td><td>Central</td><td>08:15</td></tr>" +
             "<tr><td>North</td><td>09:30</td></tr>"
         extended("<table>$rows</table>") { loaded ->
@@ -177,14 +176,8 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             assertThat(doc.selectFirst("td[rowspan=2]")?.text()).isEqualTo("Tuesday")
             assertThat(doc.select("tr").last()?.select("td")?.map { it.text() }).isEqualTo(listOf("North", "09:30"))
         }
-        val info = message("text/html; charset=utf-8", "<table><tr><td colspan='2'>Track 4</td></tr></table>")
-        Robolectric.buildActivity(Activity::class.java).setup().use { owner ->
-            val (pane, body) = page(owner.get(), info, false)
-            val native = checkNotNull(body.submission())
-            val docError = nativeParserFailure(native.html)
-            assertThat(docError).isNull()
-            assertThat(body.descendants.filterIsInstance<WebView>().count()).isEqualTo(0)
-            pane.release()
+        extended("<table><tr><td colspan='2'>Track 4</td></tr></table>") { loaded ->
+            assertThat(Jsoup.parse(loaded).selectFirst("td[colspan=2]")?.text()).isEqualTo("Track 4")
         }
     }
 
@@ -210,8 +203,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             var ready = 0
             pane.onDocumentLoadFailed = { failures++ }
             pane.onDocumentReadyForDraw = { ready++ }
-            val native = checkNotNull(body.submission())
-            native.finish(checkNotNull(nativeParserFailure(native.html)))
             awaitBody { body.descendants.any { it is WebView } }
             val web = body.descendants.filterIsInstance<WebView>().single()
             val client = web.webViewClient
@@ -259,8 +250,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             host.addView(pane, FrameLayout.LayoutParams(0, 0))
 
             fun browser(renderer: NativeMessageBodyView): WebView {
-                val request = checkNotNull(renderer.submission())
-                request.finish(checkNotNull(nativeParserFailure(request.html)))
                 awaitBody { renderer.descendants.any { it is WebView } }
                 return renderer.descendants.filterIsInstance<WebView>().single()
             }
@@ -329,8 +318,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             var failures = 0
             pane.onDocumentReadyForDraw = { ready++ }
             pane.onDocumentLoadFailed = { failures++ }
-            val native = checkNotNull(body.submission())
-            native.finish(checkNotNull(nativeParserFailure(native.html)))
             awaitBody { body.descendants.any { it is WebView } }
             val web = body.descendants.filterIsInstance<WebView>().single()
             val client = web.webViewClient
@@ -371,8 +358,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             pane.release()
             val (later, nextBody) = page(owner.get(), message("text/html; charset=utf-8", source), false)
             host.addView(later, FrameLayout.LayoutParams(0, 0))
-            val nextNative = checkNotNull(nextBody.submission())
-            nextNative.finish(checkNotNull(nativeParserFailure(nextNative.html)))
             awaitBody { nextBody.descendants.any { it is WebView } }
             val next = nextBody.descendants.filterIsInstance<WebView>().single()
             val nextClient = next.webViewClient
@@ -403,8 +388,6 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             var failures = 0
             pane.onDocumentReadyForDraw = { ready++ }
             pane.onDocumentLoadFailed = { failures++ }
-            val native = checkNotNull(body.submission())
-            native.finish(checkNotNull(nativeParserFailure(native.html)))
             awaitBody { body.descendants.any { it is WebView } }
             val web = body.descendants.filterIsInstance<WebView>().single()
             val client = web.webViewClient
@@ -533,16 +516,12 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             val host = FrameLayout(owner.get())
             owner.get().setContentView(host)
             val (pane, body) = page(owner.get(), info, false)
-            // Keep the real pane selected and attached. At zero width the AAR won't dispatch an Android-only JNI worker.
             host.addView(pane, FrameLayout.LayoutParams(0, 0))
             assertThat(pane.isAttachedToWindow && pane.selectedForPresentation()).isTrue()
             var retries = 0
             var ready = 0
             pane.onDocumentLoadFailed = { retries++ }
             pane.onDocumentReadyForDraw = { ready++ }
-            val native = checkNotNull(body.submission())
-            val rejection = checkNotNull(nativeParserFailure(native.html)) { "This message would lose content on the native path" }
-            native.finish(rejection)
             val deadline = System.nanoTime() + Duration.ofSeconds(12).toNanos()
             while (body.descendants.none { it is WebView } && retries == 0 && System.nanoTime() < deadline) {
                 shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(16))
@@ -551,7 +530,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             val fallback = body.descendants.filterIsInstance<WebView>().single()
             val load = checkNotNull(shadowOf(fallback).lastLoadDataWithBaseURL)
             verify(checkNotNull(load.data))
-            assertThat(body.submission()).isNull()
+            assertThat(body.descendants.filterIsInstance<WebView>().count()).isEqualTo(1)
             assertThat(retries).isEqualTo(0)
             val client = fallback.webViewClient
             client.onPageCommitVisible(fallback, load.baseUrl)
@@ -560,21 +539,13 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             client.onPageCommitVisible(fallback, load.baseUrl)
             assertThat(ready).isEqualTo(1)
             val (later, small) = page(owner.get(), message("text/plain; charset=utf-8", "A different message"), false)
-            assertThat(checkNotNull(small.submission()).html.contains("A different message")).isTrue()
-            assertThat(small.descendants.filterIsInstance<WebView>().count()).isEqualTo(0)
+            host.addView(later, FrameLayout.LayoutParams(0, 0))
+            awaitBody { small.descendants.any { it is WebView } }
+            val next = small.descendants.filterIsInstance<WebView>().single()
+            val nextHtml = checkNotNull(shadowOf(next).lastLoadDataWithBaseURL.data)
+            assertThat(nextHtml.contains("A different message")).isTrue()
+            assertThat(next === fallback).isFalse()
             later.release()
-        }
-    }
-
-    /** Execute the shipped producer's real DOM admission, surfacing its typed failure without invoking Android ELF on Linux. */
-    private fun nativeParserFailure(html: String): Throwable? {
-        val parser = Class.forName("org.smallthingz.blitz.MailDom").getDeclaredMethod("parse", String::class.java)
-        parser.isAccessible = true
-        return try {
-            parser.invoke(null, html)
-            null
-        } catch (error: InvocationTargetException) {
-            error.targetException
         }
     }
 
@@ -590,6 +561,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         val empty = message("text/plain; charset=utf-8", "  ")
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val (plainPage, plain) = page(activity.get(), htmlOnly, true)
+            activity.get().setContentView(plainPage)
             val fallback = Jsoup.parse(checkNotNull(plain.submission()).html)
             assertThat(fallback.body().text().contains("Platform 4")).isTrue()
             assertThat(fallback.body().text().contains("09:30")).isTrue()
@@ -598,6 +570,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             assertThat(plain.allowsPictures).isFalse()
             plainPage.release()
             val (emptyPage, emptyView) = page(activity.get(), empty, false)
+            activity.get().setContentView(emptyPage)
             val emptyBody = Jsoup.parse(checkNotNull(emptyView.submission()).html)
             assertThat(emptyBody.body().text().contains("Platform")).isFalse()
             assertThat(emptyBody.select("table,img").isEmpty()).isTrue()
@@ -620,6 +593,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
         """.trimIndent())
         Robolectric.buildActivity(Activity::class.java).setup().use { activity ->
             val (richPage, rich) = page(activity.get(), info, false)
+            activity.get().setContentView(richPage)
             val previous = checkNotNull(rich.submission())
             val doc = Jsoup.parse(previous.html)
             assertThat(doc.select("td").text().contains("Rich שלום 東京")).isTrue()
@@ -633,6 +607,7 @@ class NativeReaderMimePresentationTest : LegacyMailRobolectricTest() {
             previous.finish()
             assertThat(late).isEqualTo(0)
             val (plainPage, plain) = page(activity.get(), info, true)
+            activity.get().setContentView(plainPage)
             val plainDoc = Jsoup.parse(checkNotNull(plain.submission()).html)
             assertThat(plainDoc.body().text().contains("Plain עברית 日本語 A&B <a>")).isTrue()
             assertThat(plainDoc.select("img,td").isEmpty()).isTrue()

@@ -1,4 +1,7 @@
 #include "composer.hpp"
+#include "reader.hpp"
+#include <QSaveFile>
+#include <QStandardPaths>
 
 class MailSplitter final : public QSplitter {
     class Handle final : public QSplitterHandle {
@@ -54,6 +57,10 @@ int main(int argc, char **argv) {
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     auto compose = action("mail-message-new", QStyle::SP_FileIcon, QObject::tr("Compose"), QKeySequence::New);
     auto reply = action("mail-reply-sender", QStyle::SP_ArrowBack, QObject::tr("Reply"), QKeySequence("Ctrl+R"));
+    auto star = action("starred", QStyle::SP_DialogYesButton, QObject::tr("Star"), QKeySequence("Ctrl+Shift+S"));
+    star->setCheckable(true);
+    auto seen = action("mail-mark-unread", QStyle::SP_MessageBoxInformation, QObject::tr("Mark unread"), QKeySequence("Ctrl+U"));
+    auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
     auto drafts = action("mail-folder-drafts", QStyle::SP_DirIcon, QObject::tr("Drafts"), QKeySequence("Ctrl+D"));
     Composer editor(&window);
     QMenu choices(&window);
@@ -96,7 +103,7 @@ int main(int argc, char **argv) {
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list->setTextElideMode(Qt::ElideRight);
     list->setSpacing(0);
-    auto reader = new QPlainTextEdit;
+    auto reader = new MessageReader;
     reader->setReadOnly(true);
     reader->setAccessibleName(QObject::tr("Message"));
     reader->setFrameShape(QFrame::NoFrame);
@@ -169,6 +176,12 @@ int main(int argc, char **argv) {
     QJsonObject state;
     QString operation;
     bool busy = false;
+    auto activeRow = [&]() {
+        auto rows = state.value("rows").toArray();
+        auto index = state.value("selected").toInteger(-1);
+        return state.value("live").toBool() && index >= 0 && index < rows.size()
+            ? rows.at(index).toObject() : QJsonObject{};
+    };
     auto pending = [&](bool value) {
         busy = value;
         for (auto command : {connectAccount, directory, open}) command->setEnabled(!value);
@@ -179,6 +192,16 @@ int main(int argc, char **argv) {
         refresh->setEnabled(!value && !state.isEmpty());
         compose->setEnabled(!value && !state.isEmpty());
         drafts->setEnabled(!value && !state.isEmpty() && !state.value("live").toBool());
+        auto row = activeRow();
+        for (auto control : {star, seen}) {
+            control->setVisible(!row.isEmpty());
+            control->setEnabled(!value && !row.isEmpty());
+        }
+        files->setVisible(!state.value("files").toArray().isEmpty());
+        files->setEnabled(!value);
+        star->setText(row.value("star").toBool() ? QObject::tr("Remove star") : QObject::tr("Star"));
+        star->setChecked(row.value("star").toBool());
+        seen->setText(row.value("read").toBool() ? QObject::tr("Mark unread") : QObject::tr("Mark read"));
         reply->setEnabled(!value && state.value("reply").toBool());
         older->setEnabled(!value && state.value("older").toBool());
         newer->setEnabled(!value && state.value("newer").toBool());
@@ -189,12 +212,40 @@ int main(int argc, char **argv) {
         operation = command;
         pending(true);
         QJsonObject request{{"action", command}, {"id", id}, {"path", path}, {"folder", state.value("folder")}};
+        if (command == "star" || command == "seen") {
+            auto row = activeRow();
+            request["key"] = row.value("key");
+            request["enabled"] = !row.value(command == "star" ? "star" : "read").toBool();
+        }
         if (command == "save" || command == "submit") {
             request["changes"] = command == "submit" ? editor.message() : editor.changes();
             editor.beginSaving();
         }
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     };
+    QString savePath;
+    QJsonObject requestedFile;
+    QObject::connect(files, &QAction::triggered, [&] {
+        const auto parts = state.value("files").toArray();
+        QMenu menu(&window);
+        for (const auto &entry : parts) {
+            const auto part = entry.toObject();
+            const auto label = part.value("name").toString() + "    " + QLocale().formattedDataSize(part.value("size").toInteger());
+            menu.addAction(label);
+        }
+        auto choice = menu.exec(bar->mapToGlobal(bar->actionGeometry(files).bottomLeft()));
+        if (!choice) return;
+        const auto part = parts.at(menu.actions().indexOf(choice)).toObject();
+        const QDir downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+        const auto path = QFileDialog::getSaveFileName(&window, QObject::tr("Save attachment"),
+                                                       downloads.filePath(part.value("name").toString()));
+        if (path.isEmpty() || busy || core.state() != QProcess::Running) return;
+        savePath = path;
+        requestedFile = part;
+        send("attachment", part.value("id"));
+    });
+    QObject::connect(star, &QAction::triggered, [&] { send("star", state.value("selected")); });
+    QObject::connect(seen, &QAction::triggered, [&] { send("seen", state.value("selected")); });
     QObject::connect(compose, &QAction::triggered, [&] { send("compose"); });
     QObject::connect(reply, &QAction::triggered, [&] {
         if (state.value("live").toBool()) editor.edit(state.value("replyFields").toObject(), true);
@@ -271,6 +322,23 @@ int main(int argc, char **argv) {
             if (!result.contains("rows")) {
                 pending(false);
                 window.statusBar()->clearMessage();
+                if (operation == "attachment") {
+                    const auto bytes = QByteArray::fromBase64Encoding(result.value("data").toString().toLatin1(),
+                                                                     QByteArray::AbortOnBase64DecodingErrors);
+                    QSaveFile output(savePath);
+                    const bool valid = result.value("id") == requestedFile.value("id") &&
+                        result.value("data").isString() && bytes &&
+                        bytes.decoded.size() == requestedFile.value("size").toInteger(-1);
+                    savePath.clear();
+                    requestedFile = {};
+                    if (valid && output.open(QIODevice::WriteOnly) &&
+                        output.write(bytes.decoded) == bytes.decoded.size() && output.commit()) {
+                        window.statusBar()->showMessage(QObject::tr("Attachment saved"), 2500);
+                    } else {
+                        window.statusBar()->showMessage(result.value("error").toString(QObject::tr("Could not save attachment")));
+                    }
+                    continue;
+                }
                 if (result.contains("editor")) {
                     editor.edit(result["editor"].toObject(), state.value("live").toBool());
                     continue;
@@ -319,12 +387,17 @@ int main(int argc, char **argv) {
                 window.statusBar()->showMessage(result["error"].toString(QObject::tr("Invalid mailbox response")));
                 continue;
             }
+            const bool changedFlag = operation == "seen" || operation == "star";
+            if (changedFlag) {
+                for (auto key : {"body", "rich", "reply", "replyFields", "files"}) result[key] = state.value(key);
+            }
             const bool switched = operation == "open" || operation == "connect" || operation == "maildir";
             if (switched) filter->clear();
             const bool samePage = !switched && state.value("rows") == result.value("rows") &&
                                   state.value("folder") == result.value("folder");
             const bool sameMessage = !switched && state.value("folder") == result.value("folder") &&
-                state.value("selected") == result.value("selected") && state.value("body") == result.value("body");
+                state.value("selected") == result.value("selected") && state.value("body") == result.value("body") &&
+                state.value("rich") == result.value("rich");
             const bool rebuildFolders = switched || state.value("folders") != result.value("folders");
             state = result;
             pending(false);
@@ -375,11 +448,11 @@ int main(int argc, char **argv) {
                 }
                 if (row.value("id") == state.value("selected")) list->setCurrentItem(item);
             }
-            if (operation == "read" && !samePage) {
+            if ((operation == "read" || changedFlag) && !samePage) {
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 list->verticalScrollBar()->setValue(feedOffset);
             }
-            if (!sameMessage) reader->setPlainText(state["body"].toString());
+            if (!sameMessage) reader->display(state);
             if (!state.value("selected").isDouble()) reading = false;
             else if (operation == "read") reading = true;
             adjust();

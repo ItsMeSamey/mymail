@@ -38,13 +38,6 @@ pub unsafe extern "system" fn Java_app_smallthings_email_compat_html_cleaner_Pro
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_smallthings_email_compat_html_cleaner_ProjectionRecord_wireV1(
-    _: *mut JNIEnv, _: jobject, prefix: jlong,
-) -> jint {
-    record::wire(prefix).unwrap_or(-1)
-}
-
-#[no_mangle]
 pub extern "system" fn Java_app_smallthings_email_compat_html_cleaner_ProjectionRecord_selectV1(
     _: *mut JNIEnv, _: jobject, prefix: jlong, after_wire: jboolean, canonical: jboolean,
 ) -> jlong {

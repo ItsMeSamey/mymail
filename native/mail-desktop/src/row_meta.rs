@@ -2,6 +2,7 @@
 //! milliseconds; each host formats them in its own locale and time zone.
 use super::{list_title, MessageRow};
 use crate::reader_envelope::Participant;
+#[cfg(feature = "legacy-ui")]
 use smallthingz_native_ui::mail::{desktop_details::compact_sender, inbox_row as sdk};
 use std::borrow::Cow;
 
@@ -41,6 +42,7 @@ impl RowStatus {
         Self::from_pair(plan & (1 << 3) != 0, plan & (1 << 4) != 0)
     }
 
+    #[cfg(feature = "legacy-ui")]
     fn input_flags(self) -> u32 {
         match self {
             Self::None => 0, Self::Answered => sdk::ANSWERED, Self::Forwarded => sdk::FORWARDED,
@@ -88,6 +90,7 @@ pub(crate) struct InboxPresentation<'a> {
     pub(crate) lines: i32,
 }
 
+#[cfg(feature = "legacy-ui")]
 impl<'a> InboxPresentation<'a> {
     fn ordered_lines(&self) -> (&str, &str) {
         if self.plan & sdk::SENDER_TITLE != 0 {
@@ -108,6 +111,7 @@ impl<'a> InboxPresentation<'a> {
     }
 }
 
+#[cfg(feature = "legacy-ui")]
 fn inbox_name<'a>(name: &'a str, address: &'a str) -> Cow<'a, str> {
     if name.trim().is_empty() { compact_sender("", address) } else { compact_sender(name, "") }
 }
@@ -123,10 +127,15 @@ pub(super) fn checked_sender_key(data: &[u8], names: bool) -> Option<String> {
     let expected = if raw_name.is_empty() || spoof_name(raw_name) {
         raw_address
     } else { raw_name };
-    let named = inbox_name(&person.name, &person.address);
-    let plain = inbox_name("", &person.address);
-    if named != expected || plain != raw_address { return None; }
-    Some(if names { named } else { plain }.into_owned())
+    // A stored sort key must already be the exact trimmed display string.
+    // Directional controls would be escaped by the legacy renderer.
+    let display = |value: &str| value.trim().len() == value.len() && !value.contains(|c|
+        matches!(c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'));
+    let named = if person.name.trim().is_empty() { &person.address } else { &person.name };
+    if named.trim() != expected || person.address.trim() != raw_address || !display(expected) || !display(raw_address) {
+        return None;
+    }
+    Some(if names { expected } else { raw_address }.to_owned())
 }
 
 pub(super) fn single_line_subject(raw: &str) -> Cow<'_, str> {
@@ -154,12 +163,13 @@ impl MessageRow {
         if self.1.is_empty() { Cow::Borrowed(no_subject) } else { single_line_subject(&self.1) }
     }
 
-    #[cfg(test)]
+    #[cfg(all(test, feature = "legacy-ui"))]
     pub(crate) fn inbox_presentation<'a>(&'a self, no_subject: &'a str, to: &str, unknown: &'a str, selected: bool) -> InboxPresentation<'a> {
         self.inbox_presentation_with(no_subject, to, unknown, "", crate::catalog::StockLabel::EncryptedPreview.label(&[]),
             selected, InboxAppearance::default())
     }
 
+    #[cfg(feature = "legacy-ui")]
     pub(crate) fn inbox_presentation_with<'a>(
         &'a self, no_subject: &'a str, to: &str, unknown_recipient: &'a str, unknown_sender: &'a str,
         encrypted_preview: &'a str, selected: bool, appearance: InboxAppearance,
@@ -303,6 +313,7 @@ impl RowMeta {
 mod tests {
     use super::*;
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn inbox_summary_preserves_literal_spans_and_only_deduplicates_whole_spoken_fields() {
         for (sender, excerpt, spoken) in [
@@ -325,6 +336,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn sender_above_subject_changes_the_projected_text_roles_not_the_message() {
         for (from, to, subject, preview, title, lead, spoken) in [
@@ -360,6 +372,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn preview_line_choices_gate_only_the_excerpt_and_keep_the_full_spoken_secondary_lead() {
         assert_eq!(InboxAppearance::default(), InboxAppearance { show_correspondent_names: true, sender_first: false, preview_lines: PreviewLines(2),
@@ -392,6 +405,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn encrypted_placeholder_uses_only_the_mounted_locale_and_shared_excerpt_roles() {
         let row = MessageRow(7, "Encrypted subject".into(), RowMeta {
@@ -415,6 +429,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn inbox_correspondent_matches_reader_text_before_visual_and_spoken_composition() {
         for (name, address, title, preview, expected, spoken, borrowed) in [
@@ -435,6 +450,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn inbox_summary_handles_missing_and_whitespace_only_fields() {
         for (address, preview, expected) in [
@@ -452,6 +468,7 @@ mod tests {
         }
     }
 
+    #[cfg(feature = "legacy-ui")]
     #[test]
     fn stored_inbox_rows_join_only_nonempty_summary_fields() {
         use crate::{store::{PageRequest, Store}, tests::Fixture};

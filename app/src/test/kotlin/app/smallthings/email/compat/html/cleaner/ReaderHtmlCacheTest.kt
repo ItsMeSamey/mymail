@@ -279,6 +279,35 @@ class ReaderHtmlCacheTest {
         assertEquals("newer render", cache.render(replacement, "policy changed", newerPolicy, false) { "newer render" })
     }
 
+    @Test fun firstSelectionKeepsCompatibleNeighborPreparationWhenCapacityAllows() {
+        val cache = ReaderHtmlCache(maxEntries = 2)
+        val neighbor = checkNotNull(cache.message("A", 1, 1, "neighbor"))
+        val selected = checkNotNull(cache.message("A", 1, 2, "selected"))
+
+        val prepared = cache.prepare(neighbor, "body", policy, { true }) {
+            // Interleave the first authoritative render before the neighbor publishes.
+            assertEquals("selected", cache.render(selected, "body", policy, false) { "selected" })
+            "prepared"
+        }
+
+        assertTrue(prepared)
+        assertEquals("prepared", cache.render(neighbor, "body", policy, false) { error("lost neighbor") })
+    }
+
+    @Test fun firstSelectionTakesPriorityOverNeighborAtCapacity() {
+        val cache = ReaderHtmlCache(maxEntries = 1)
+        val neighbor = checkNotNull(cache.message("A", 1, 1, "neighbor"))
+        val selected = checkNotNull(cache.message("A", 1, 2, "selected"))
+
+        val prepared = cache.prepare(neighbor, "body", policy, { true }) {
+            cache.render(selected, "body", policy, false) { "selected" }
+            "neighbor"
+        }
+
+        assertFalse(prepared)
+        assertEquals("selected", cache.render(selected, "body", policy, false) { error("lost selection") })
+    }
+
     @Test fun selectedReaderCanShareColdPreparationAfterItsSpeculativeLeaseIsCanceled() {
         val cache = ReaderHtmlCache(maxEntries = 1)
         val owner = checkNotNull(cache.message("A", 1, 1, "m"))

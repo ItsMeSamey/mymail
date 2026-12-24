@@ -75,8 +75,11 @@ mod tests {
         // The encoded word supplies only a display name, not another mailbox.
         assert_eq!(row.2.address, "owner@example.invalid");
         assert!(row.2.sender.is_empty());
-        let (caption, mailbox) = row.2.reader_sender("De");
-        assert_eq!((caption.as_ref(), mailbox.as_ref()), ("De", "owner@example.invalid"));
+        #[cfg(feature = "legacy-ui")]
+        {
+            let (caption, mailbox) = row.2.reader_sender("De");
+            assert_eq!((caption.as_ref(), mailbox.as_ref()), ("De", "owner@example.invalid"));
+        }
         let e = store.reader_envelope(1, row.0).unwrap();
         assert!(!e.incomplete);
         assert_eq!(e.groups[0].iter().map(|p| (p.name.as_str(), p.address.as_str())).collect::<Vec<_>>(),

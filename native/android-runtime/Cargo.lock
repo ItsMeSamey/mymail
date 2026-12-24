@@ -713,6 +713,7 @@ name = "mail-backend"
 version = "0.1.0"
 dependencies = [
  "ammonia",
+ "chrono",
  "encoding_rs",
  "html5ever",
  "io-email",
@@ -721,6 +722,7 @@ dependencies = [
  "log",
  "mail-pii",
  "mailcraft-charset",
+ "mailcraft-html",
  "mailcraft-mime",
  "markup5ever_rcdom",
  "pop3-codec",

@@ -136,13 +136,13 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         return true
     }
 
-    fun createMessageForSubject(): String = resources.getString(R.string.copy_subject_to_clipboard)
+    open fun createMessageForSubject(): String = resources.getString(R.string.copy_subject_to_clipboard)
 
-    fun setActionGestureOwner(actionGestureOwner: Supplier<BooleanSupplier>?) {
+    open fun setActionGestureOwner(actionGestureOwner: Supplier<BooleanSupplier>?) {
         this.actionGestureOwner = actionGestureOwner
     }
 
-    fun setUserActionsAllowed(userActionsAllowed: BooleanSupplier) {
+    open fun setUserActionsAllowed(userActionsAllowed: BooleanSupplier) {
         this.userActionsAllowed = userActionsAllowed
     }
 
@@ -167,7 +167,7 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         return super.dispatchTouchEvent(event)
     }
 
-    fun bindAccountIndicator(account: LegacyAccount, showAccountIndicator: Boolean) {
+    open fun bindAccountIndicator(account: LegacyAccount, showAccountIndicator: Boolean) {
         if (!showAccountIndicator) {
             accountNameView?.visibility = GONE
             return
@@ -184,16 +184,33 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
     }
 
     /** Bind message data immediately. The reader owns scheduling and admitting the later contact lookup. */
-    @JvmName("populate")
-    @JvmOverloads
-    @Suppress("UNUSED_PARAMETER")
-    internal fun populate(
-        message: Message,
-        account: LegacyAccount,
+    @Suppress("EXPOSED_FUNCTION_RETURN_TYPE") // Preserve the Java API for the internal lookup result.
+    open fun populate(
+        message: Message?,
+        account: LegacyAccount?,
         showStar: Boolean,
         showAccountIndicator: Boolean,
-        selected: Boolean = true,
+    ): Supplier<ReaderHeaderNames>? = populate(message, account, showStar, showAccountIndicator, selected = true)
+
+    @Suppress("EXPOSED_FUNCTION_RETURN_TYPE", "UNUSED_PARAMETER")
+    open fun populate(
+        message: Message?,
+        account: LegacyAccount?,
+        showStar: Boolean,
+        showAccountIndicator: Boolean,
+        selected: Boolean,
     ): Supplier<ReaderHeaderNames>? {
+        if (message == null || account == null) {
+            replyActions = null
+            boundSender = null
+            showSenderAvatar = false
+            bindSenderAvatar()
+            bindSenderText("")
+            clearRecipientNames()
+            accountNameView?.visibility = GONE
+            dateView.visibility = GONE
+            return null
+        }
         senderPhotoSelected = selected
         bindAccountIndicator(account, showAccountIndicator)
         val settings = messageListPreferencesManager.getConfig()
@@ -224,12 +241,12 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         }
     }
 
-    fun allowsContactNames() = messageListPreferencesManager.getConfig().allowsContactNames()
+    open fun allowsContactNames(): Boolean = messageListPreferencesManager.getConfig().allowsContactNames()
 
     private fun DisplayMessageListSettings.allowsContactNames() = isShowContactName && isShowCorrespondentNames
 
-    @JvmName("bindNames")
-    internal fun bindNames(names: ReaderHeaderNames) {
+    @Suppress("EXPOSED_PARAMETER_TYPE") // Companion to the public populate overloads.
+    open fun bindNames(names: ReaderHeaderNames) {
         bindSenderText(names.sender)
         val recipients = names.recipients
         if (recipients != boundRecipientNames) {
@@ -238,13 +255,13 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         }
     }
 
-    fun clearRecipientNames() {
+    open fun clearRecipientNames() {
         if (boundRecipientNames == null) return
         boundRecipientNames = null
         recipientNamesView.setRecipients(emptyList(), 0)
     }
 
-    fun setSenderInToolbar(enabled: Boolean) {
+    open fun setSenderInToolbar(enabled: Boolean) {
         if (senderInToolbar == enabled) return
         senderInToolbar = enabled
         participants.setFullscreenMetadata(enabled)
@@ -255,7 +272,7 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         bindSenderAvatar()
     }
 
-    fun senderHeading(): View = senderHeading ?: ReaderSenderHeading(context) {
+    open fun senderHeading(): View = senderHeading ?: ReaderSenderHeading(context) {
         messageHeaderClickListener?.onParticipantsContainerClick()
     }.also {
         senderHeading = it
@@ -263,12 +280,12 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         bindSenderAvatar()
     }
 
-    fun readerReplyActions(): List<ReplyAction> {
+    open fun readerReplyActions(): List<ReplyAction> {
         val actions = replyActions ?: return emptyList()
         return listOfNotNull(actions.defaultAction) + actions.additionalActions
     }
 
-    fun bindIndexedSender(address: Address?, indexedName: CharSequence?, selected: Boolean, fullscreen: Boolean) {
+    open fun bindIndexedSender(address: Address?, indexedName: CharSequence?, selected: Boolean, fullscreen: Boolean) {
         boundSender = address
         showSenderAvatar = messageListPreferencesManager.getConfig().isShowContactPicture
         senderPhotoSelected = selected
@@ -287,7 +304,7 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         senderHeading?.bindSender(title, mailbox)
     }
 
-    fun setSenderPhotoSelected(selected: Boolean) {
+    open fun setSenderPhotoSelected(selected: Boolean) {
         if (senderPhotoSelected == selected) return
         senderPhotoSelected = selected
         bindSenderAvatar()
@@ -310,30 +327,30 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         if (senderPhotoSelected) loader.setReaderContactPicture(target, sender) else loader.setReaderMonogram(target, sender)
     }
 
-    fun setSubject(subject: String) {
+    open fun setSubject(subject: String) {
         if (!TextUtils.equals(subjectView.text, subject)) subjectView.text = subject
     }
 
-    fun hideCryptoStatus() {
+    open fun hideCryptoStatus() {
         cryptoStatusIcon.visibility = GONE
     }
 
-    fun setCryptoStatusLoading() = setCryptoStatus(MessageCryptoDisplayStatus.LOADING)
+    open fun setCryptoStatusLoading() = setCryptoStatus(MessageCryptoDisplayStatus.LOADING)
 
-    fun setCryptoStatusDisabled() = setCryptoStatus(MessageCryptoDisplayStatus.DISABLED)
+    open fun setCryptoStatusDisabled() = setCryptoStatus(MessageCryptoDisplayStatus.DISABLED)
 
-    fun setCryptoStatus(displayStatus: MessageCryptoDisplayStatus) {
+    open fun setCryptoStatus(displayStatus: MessageCryptoDisplayStatus) {
         cryptoStatusIcon.isEnabled = displayStatus.isEnabled
         cryptoStatusIcon.visibility = VISIBLE
         cryptoStatusIcon.setImageResource(displayStatus.statusIconRes)
         cryptoStatusIcon.setColorFilter(context.theme.resolveColorAttribute(displayStatus.colorAttr))
     }
 
-    fun setMessageHeaderClickListener(messageHeaderClickListener: MessageHeaderClickListener?) {
+    open fun setMessageHeaderClickListener(messageHeaderClickListener: MessageHeaderClickListener?) {
         this.messageHeaderClickListener = messageHeaderClickListener
     }
 
-    fun setAttachmentSummary(summaryText: String, viewButtonText: String) {
+    open fun setAttachmentSummary(summaryText: String, viewButtonText: String) {
         val container = attachmentSummaryContainer ?: (findViewById<ViewStub>(R.id.reader_attachment_summary_stub).inflate()
             as ViewGroup).also {
             attachmentSummaryContainer = it
@@ -348,7 +365,7 @@ open class MessageHeader(context: Context, attrs: AttributeSet?) :
         container.visibility = VISIBLE
     }
 
-    fun hideAttachmentSummary() {
+    open fun hideAttachmentSummary() {
         attachmentSummaryContainer?.visibility = GONE
     }
 

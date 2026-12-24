@@ -9,6 +9,7 @@ mod reader_navigation;
 mod reader_link_copy;
 mod reader_image_slots;
 mod reader_headers;
+#[cfg(feature = "legacy-ui")]
 mod row_status_icon;
 mod reply;
 mod reply_attribution;
@@ -16,6 +17,7 @@ mod quote_date;
 mod reader_envelope;
 mod catalog;
 #[cfg(target_os = "linux")]
+#[cfg(feature = "legacy-ui")]
 mod folder_counts;
 mod calendar;
 mod data_home;
@@ -23,17 +25,27 @@ mod draft;
 mod profile_path;
 mod startup_folder;
 #[cfg(any(target_os = "linux", target_os = "windows", test))]
+#[cfg(feature = "legacy-ui")]
 mod pane_drag;
 mod store;
+#[cfg(feature = "legacy-ui")]
 mod storage;
 mod sync;
 #[cfg(target_os = "linux")]
 #[path = "platform/linux/mod.rs"]
+#[cfg(feature = "legacy-ui")]
 mod linux_platform;
 #[cfg(target_os = "linux")]
+#[cfg(feature = "legacy-ui")]
 mod linux;
 #[cfg(target_os = "windows")]
+#[cfg(feature = "legacy-ui")]
 mod windows;
+#[cfg(all(windows, not(feature = "legacy-ui")))]
+#[path = "windows/quote_date.rs"]
+mod windows_icu;
+#[cfg(all(windows, feature = "legacy-ui"))]
+use windows::quote_date as windows_icu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -797,6 +809,7 @@ impl App {
     }
 
     #[cfg(any(windows, target_os = "linux"))]
+    #[cfg(feature = "legacy-ui")]
     pub(crate) fn accepts_inline_batch(&self, batch: &reader_load::CidResult) -> bool {
         self.accepts_inline_cids(batch.request) && self.check_reader_source(Some(&batch.source)).is_ok()
     }
@@ -928,8 +941,10 @@ fn arguments(mut args: impl Iterator<Item = OsString>) -> Result<(Option<PathBuf
 }
 
 #[cfg(target_os = "linux")]
+#[cfg(feature = "legacy-ui")]
 use linux as host;
 #[cfg(target_os = "windows")]
+#[cfg(feature = "legacy-ui")]
 use windows as host;
 
 /// Run the native Mail application or execute a Mail command.
@@ -940,6 +955,7 @@ use windows as host;
 ///
 /// On Windows, the host executable must link Mail's application resources
 /// (`windows-resources/email.rc`), as the Win32 host loads them from its module.
+#[cfg(feature = "legacy-ui")]
 pub fn launch(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
     let (profile, action) = arguments(args.into_iter())?;
     match action {

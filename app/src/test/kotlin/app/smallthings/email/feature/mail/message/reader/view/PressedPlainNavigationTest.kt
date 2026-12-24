@@ -24,6 +24,7 @@ import org.junit.Test
 import org.mockito.kotlin.mock
 import org.robolectric.Robolectric
 
+@org.robolectric.annotation.Config(sdk = [35], shadows = [ManualBodyWorker::class])
 class PressedPlainNavigationTest : RobolectricTest() {
     private val html = "<html><body><pre>First local message</pre></body></html>"
     private val config = WebViewConfig(false, false, 100)
@@ -66,7 +67,8 @@ class PressedPlainNavigationTest : RobolectricTest() {
                 assertFalse(hidden.allowsPictures)
                 assertFalse(pool.hasReady)
                 val old = checkNotNull(hidden.submission())
-                assertNull(old.remote)
+                assertNull(org.robolectric.util.ReflectionHelpers.getField<Any?>(hidden, "imageResolver"))
+                assertEquals(0, hidden.childCount)
                 if (trim) pool.trim() else press.close()
                 assertEquals(0, slot.childCount)
                 assertFalse(press.hasLease)
@@ -104,9 +106,7 @@ class PressedPlainNavigationTest : RobolectricTest() {
     }
 
     @Test
-    @org.robolectric.annotation.Config(sdk = [35], instrumentedPackages = ["org.smallthingz.blitz"],
-        shadows = [org.smallthingz.blitz.ShadowPressedDocument::class])
-    fun committedSmallPlainRowTransfersItsParsedDocumentToTheAuthoritativeRequest() = withPool { home, pool, slot ->
+    fun committedSmallPlainRowReusesItsProjectionOnlyForTheSameAuthoritativeSource() = withPool { home, pool, slot ->
         val id = AccountIdFactory.create()
         val cache = ReaderHtmlCache.shared
         cache.clear()
@@ -120,39 +120,38 @@ class PressedPlainNavigationTest : RobolectricTest() {
         val authoritative = processor.processForDisplay(String(html.toCharArray()), true, owner)
         assertSame(prepared, authoritative)
 
-        fun awaitDisplay(ready: () -> Boolean) {
-            val main = org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper())
-            val deadline = System.nanoTime() + java.util.concurrent.TimeUnit.SECONDS.toNanos(5)
-            while (System.nanoTime() < deadline) {
-                main.idle()
-                if (ready()) return
-                Thread.sleep(2)
-            }
-            throw AssertionError("Reader did not publish the expected document")
-        }
-        org.smallthingz.blitz.ShadowPressedDocument.prepares.set(0)
+        fun projection(view: NativeMessageBodyView): NativeReaderProjection =
+            org.robolectric.util.ReflectionHelpers.getField(view, "readerProjection")
         val staged = stagePlain(pool, slot, prepared, id)
         staged.press.use { press ->
             whenever(staged.message.isSet(app.smallthings.email.core.common.mail.Flag.X_DOWNLOADED_FULL)).thenReturn(true)
-            awaitDisplay { staged.renderer.committedPreview != null }
+            val preview = checkNotNull(staged.renderer.submission())
+            preview.finish()
             assertNotNull(staged.renderer.committedPreview)
-            val previewCalls = org.smallthingz.blitz.ShadowPressedDocument.prepares.get()
-            assertTrue(previewCalls > 0)
+            val preparedProjection = projection(staged.renderer)
+            assertEquals(0, staged.renderer.childCount)
             val body = checkNotNull(press.takeSelected(pool, home, selectedInfo(staged.message, authoritative), { true }))
+            assertSame(staged.renderer, body)
+            assertFalse(body.hasPreview)
             slot.addView(body, FrameLayout.LayoutParams(320, 480))
             layout(slot, 320)
-            body.configure(config)
             var renders = 0
-            body.display(authoritative, null, { null }, false) { error -> assertNull(error); renders++ }
-            awaitDisplay { renders == 1 }
+            fun display(source: String) {
+                body.configure(config)
+                body.displayExtended(source, config, null, { null }, false, { true }, { fail("Unexpected defer") }) {
+                    assertNull(it)
+                    renders++
+                }
+                checkNotNull(body.submission()).finish()
+            }
+            display(authoritative)
             assertEquals(1, renders)
-            assertEquals(previewCalls, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
+            assertSame(preparedProjection, projection(body))
+            assertTrue(body.getChildAt(0) is android.webkit.WebView)
             body.retireForSelected()
-            body.configure(config)
-            body.display(String(authoritative.toCharArray()), null, { null }, false) { error -> assertNull(error); renders++ }
-            awaitDisplay { renders == 2 }
+            display(String(authoritative.toCharArray()))
             assertEquals(2, renders)
-            assertEquals(previewCalls + 1, org.smallthingz.blitz.ShadowPressedDocument.prepares.get())
+            assertNotSame(preparedProjection, projection(body))
             slot.removeView(body)
             pool.release(body)
         }

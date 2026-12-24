@@ -97,22 +97,6 @@ class MessageLoaderHelperFactory(
         localStoreProvider.existingInstance(account)?.getFolder(folder)?.getFolderProjectionRevisions(ids).orEmpty()
 
     /** Called serially from a drawn, idle folder. The passive sanitizer only peeks at its RAM cache. */
-    internal suspend fun confirmedLayoutSource(reference: MessageReference, id: Long, account: LegacyAccount,
-                                               generation: Long): Pair<String, Long>? = withContext(readerPreparation) {
-        val job = currentCoroutineContext().job
-        fun current() = job.isActive && generation == ReaderHtmlCache.shared.currentGeneration() &&
-            accountManager.tryGetLoadedAccount(reference.accountId) === account &&
-            account.isFinishedSetup && !account.isOpenPgpProviderConfigured()
-        if (!current()) return@withContext null
-        val folder = localStoreProvider.existingInstance(reference.accountId)?.getFolder(reference.folderId) ?: return@withContext null
-        val part = folder.getFolderProjectionRoot(reference.uid, id) ?: return@withContext null
-        if (!current()) return@withContext null
-        val owner = ReaderHtmlCache.shared.messageAtGeneration(generation, reference.accountId.toString(), reference.folderId,
-            id, reference.uid)?.authorizeCanonicalRoot(part.messagePartId) ?: return@withContext null
-        val extractor = messageViewInfoExtractorFactory.create(htmlSettingsProvider.create())
-        extractor.prepareReaderDocumentHtml(part, owner, ::current)?.takeIf { current() }?.let { it to part.messagePartId }
-    }
-
     internal suspend fun prepareFolderProjection(
         reference: MessageReference, databaseId: Long, account: LegacyAccount, epoch: Long,
         colors: org.smallthingz.ui.NativeReaderPalette, config: app.smallthings.email.core.android.webkit.WebViewConfig,

@@ -83,6 +83,7 @@ def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
     outputs.dir(bindings)
     commandLine(producerCommand + ['bindings', '--out', bindings.get().asFile] + options)
 }
+def debugArm64 = providers.gradleProperty('debugArm64').map { it.toBoolean() }.orElse(false).get()
 def registerLibraries = { String name, destination, boolean development ->
     tasks.register(name, Exec) {
         common(delegate)
@@ -104,6 +105,8 @@ def registerLibraries = { String name, destination, boolean development ->
         inputs.file(new File(repository, 'app/proguard-rules.pro'))
         outputs.dir(destination)
         def command = producerCommand + [development ? 'debug-jni' : 'jni', '--out', destination.get().asFile] + options
+        inputs.property('arm64Only', development && debugArm64)
+        if (development && debugArm64) command.add('--arm64-only')
         if (!development && distribution.isPresent()) {
             def source = file(distribution.get())
             inputs.files(release.android.keySet().collect { new File(source, "${it}/libsmallthingz_ui_jni.so") })
@@ -117,7 +120,7 @@ def registerLibraries = { String name, destination, boolean development ->
     }
 }
 def generateLibraries = registerLibraries('generateMailNativeLibraries', libraries, false)
-def debugLibraries = generated.map { it.dir('debugJniLibs') }
+def debugLibraries = generated.map { it.dir(debugArm64 ? 'debugArm64JniLibs' : 'debugJniLibs') }
 def generateDebugLibraries = registerLibraries('generateDebugMailNativeLibraries', debugLibraries, true)
 androidComponents.onVariants(androidComponents.selector().all()) { variant ->
     // Delivery uses the installed debug package ID but must retain the release gate.

@@ -1,6 +1,7 @@
 use super::{MessageCursor, PageRequest, Store};
 use crate::tests::Fixture;
 
+#[cfg(feature = "legacy-ui")]
 #[test]
 fn inbox_attachment_plan_uses_only_visible_stored_android_counts() {
     use smallthingz_native_ui::mail::inbox_row::{ATTACHMENT, SELECT};
@@ -66,6 +67,7 @@ fn attachment_availability_tracks_the_current_table_not_an_open_time_view_or_bod
     check(&store, false);
 }
 
+#[cfg(feature = "legacy-ui")]
 #[test]
 fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identity() {
     let f = Fixture::new();
@@ -136,6 +138,7 @@ fn outgoing_rows_use_complete_packed_to_without_changing_from_or_message_identit
     assert_eq!(addresses.summary_lead(), "<Expéditeur inconnu>");
 }
 
+#[cfg(feature = "legacy-ui")]
 #[test]
 fn bounded_subject_preserves_presence_and_source_in_each_database_encoding() {
     use smallthingz_native_ui::mail::inbox_row::NO_SUBJECT;
@@ -218,6 +221,7 @@ fn maildir_pages_keep_order_authors_and_null_dates_in_both_directions() {
     assert!(store.message_page(2, before_dates).unwrap().rows.is_empty());
 }
 
+#[cfg(feature = "legacy-ui")]
 #[test]
 fn only_an_exact_stored_text_state_can_supply_an_inbox_excerpt() {
     let f = Fixture::new();
@@ -244,6 +248,7 @@ fn only_an_exact_stored_text_state_can_supply_an_inbox_excerpt() {
     }
 }
 
+#[cfg(feature = "legacy-ui")]
 #[test]
 fn stored_android_preview_reaches_the_last_character_in_the_row_and_its_spoken_summary() {
     let f = Fixture::new();

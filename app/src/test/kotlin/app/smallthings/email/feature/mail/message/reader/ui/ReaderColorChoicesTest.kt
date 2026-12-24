@@ -9,6 +9,8 @@ import app.smallthings.email.core.android.testing.RobolectricTest
 import app.smallthings.email.feature.account.AccountIdFactory
 import app.smallthings.email.legacy.view.NativeMessageBodyView
 import app.smallthings.email.legacy.view.NativeReaderProjection
+import app.smallthings.email.legacy.view.ManualBodyWorker
+import org.robolectric.annotation.Config
 import app.smallthings.email.core.android.webkit.WebViewConfig
 import app.smallthings.email.legacy.view.WebViewConfigProvider
 import app.smallthings.email.legacy.view.allowsPictures
@@ -24,6 +26,7 @@ import org.mockito.kotlin.whenever
 import org.robolectric.Robolectric
 import org.robolectric.util.ReflectionHelpers
 
+@Config(shadows = [ManualBodyWorker::class])
 class ReaderColorChoicesTest : RobolectricTest() {
     @Test fun savedChoiceFollowsTheSameAccountFolderAndUidThroughRecreationAndPassivePreparation() {
         val first = MessageReference(AccountIdFactory.create(), 9L, "shared-uid")
@@ -50,8 +53,9 @@ class ReaderColorChoicesTest : RobolectricTest() {
                 passive.bind("<p>Paper and ink</p>", config, 320) { true }
                 val recipe = ReflectionHelpers.getField<NativeReaderProjection>(renderer, "readerProjection")
                 assertThat(recipe.originalColors).isEqualTo(reference == first)
-                assertThat(renderer.submission()?.inline).isNull()
-                assertThat(renderer.submission()?.remote).isNull()
+                assertThat(checkNotNull(renderer.submission()).html).isEqualTo("<p>Paper and ink</p>")
+                assertThat(ReflectionHelpers.getField<Any?>(renderer, "imageResolver")).isNull()
+                assertThat(renderer.childCount).isEqualTo(0)
                 assertThat(renderer.allowsPictures).isFalse()
                 passive.release()
             }

@@ -17,7 +17,6 @@ import android.content.Context
 import android.content.ComponentCallbacks2
 import android.content.Intent
 import android.content.res.Configuration
-import app.smallthings.email.compat.html.cleaner.ReaderHtmlCache
 import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
 import app.smallthings.email.legacy.ui.messagelist.bindMessageListProgress
 import android.os.Bundle
@@ -938,7 +937,6 @@ open class MessageHomeActivity :
         deleteWindowGeneration++
         deleteNotice.detach()
         deleteUndo.hostStopped(isChangingConfigurations)
-        ReaderHtmlCache.shared.retireSelectedWire()
         super.onStop()
         // A retained reader has a one-shot swipe warmup. Keep its working set on an in-app return.
         // System memory pressure still trims every pane, and an old configuration cannot reuse it.

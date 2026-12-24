@@ -35,12 +35,8 @@ class ProjectionRecordInteropTest {
         }.toByteArray()
         check(checkNotNull(ProjectionRecord.encode(key, result)).contentEquals(first))
         check(ProjectionRecord.combine(first, second).contentEquals(old))
-        val wire = byteArrayOf(1, 2, 3)
-        val stored = checkNotNull(ProjectionRecord.wrapWire(old, wire))
-        check(stored.contentEquals(byteArrayOf(82, 67, 87, 49, 0, 0, 0, 3) + wire + old))
-        check(ProjectionRecord.wrapWire(stored, wire, replace = true) == null)
-        val replaced = checkNotNull(ProjectionRecord.wrapWire(stored, byteArrayOf(4), replace = true))
-        check(replaced.contentEquals(byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 4) + old))
+        // Legacy RCW1 records prefix both HTML members with an optional layout.
+        val replaced = byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 4) + old
         check(ProjectionRecord.decode(replaced.inputStream(), key) == result)
         check(ProjectionRecord.decode(replaced.inputStream(), key, true)?.html == "second")
         val truncated = replaced.copyOf(9 + 8 + first.size)
@@ -56,8 +52,8 @@ class ProjectionRecordInteropTest {
         check(decode(legacy(byteArrayOf(-1), 0)) == null)
         check(decode(legacy(ByteArray(320 * 1024 + 1) { 65 }, 0)) == null)
         val first = legacy(byteArrayOf(42), 0)
-        val stored = checkNotNull(ProjectionRecord.wrapWire(first, byteArrayOf(1)))
+        val stored = byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 1) + first
         for (n in 0..9) check(decode(stored.copyOf(n)) == null)
-        check(decode(checkNotNull(ProjectionRecord.wrapWire(stored, byteArrayOf(2)))) == null)
+        check(decode(byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 2) + stored) == null)
     }
 }

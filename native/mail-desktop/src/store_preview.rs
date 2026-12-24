@@ -221,8 +221,12 @@ mod tests {
         for (title, expected) in [("plain", "Actual reply."), ("rich", "Read this & that"),
             ("markup", "A & B"), ("asset", ""), ("opaque", "")] {
             let row = message(title);
-            let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false);
-            assert_eq!((view.excerpt, view.spoken_summary().1), (expected, expected), "{title}");
+            assert_eq!(row.2.preview, expected, "{title}");
+            #[cfg(feature = "legacy-ui")]
+            {
+                let view = row.inbox_presentation("No subject", "To:", "<Unknown Recipient>", false);
+                assert_eq!((view.excerpt, view.spoken_summary().1), (expected, expected), "{title}");
+            }
         }
         assert_eq!(message("huge").2.preview, format!("{}…", "x".repeat(511)));
         let old = message("plain").0;

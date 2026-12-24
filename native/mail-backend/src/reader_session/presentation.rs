@@ -40,6 +40,7 @@ pub fn transition(state: u64, event: i32, ticket: u64) -> u64 {
         }
         11 => state & !PAUSED,
         13 => next | CLOSED,
+        14 => next | paused | EXTENDED,
         _ => state,
     }
 }
@@ -71,6 +72,19 @@ pub fn surface(
 mod tests {
     use super::*;
     fn step(s: u64, event: i32) -> u64 { transition(s, event, s >> 8) }
+
+    #[test]
+    fn html_starts_in_provider_and_recovers_once() {
+        let selected = step(0, 14);
+        assert_eq!(selected & KIND, EXTENDED);
+        let mounted = step(selected, 5);
+        let readable = step(mounted, 4);
+        assert_eq!(readable & KIND, READABLE);
+        assert_eq!(transition(readable, 7, mounted >> 8), readable);
+        let paused = step(step(mounted, 10), 14);
+        assert_eq!(step(paused, 5), paused);
+        assert_eq!(step(step(paused, 11), 5) & ACTIVE, ACTIVE);
+    }
 
     #[test]
     fn paused_mount_rejects_old_completion_even_after_reattachment() {

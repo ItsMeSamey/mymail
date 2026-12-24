@@ -30,6 +30,13 @@ internal class ReadableMessage private constructor(
     }
 
     companion object {
+        @JvmStatic private external fun previewV1(source: String): String
+
+        fun preview(source: String): String {
+            MailNativeLibrary.load()
+            return previewV1(source)
+        }
+
         fun prepare(source: String, checkActive: () -> Unit, onLink: (String) -> Unit): CharSequence {
             checkActive()
             MailNativeLibrary.load()
