@@ -17,6 +17,7 @@ class MailSettings final : public QWidget {
     QStackedWidget *sectionPages = new QStackedWidget;
     std::array<QScrollArea *, 3> sectionScrolls{};
     int navigationWidth = 0;
+    bool navigationReady = false;
     int selectedSection = General;
 
     void showSection(int row) {
@@ -36,11 +37,37 @@ class MailSettings final : public QWidget {
         if (row == Storage && isVisible()) refreshStorage();
     }
 
+    void measureNavigation() {
+        const auto metrics = fontMetrics();
+        const int unit = metrics.height();
+        const int icon = qMax(unit, style()->pixelMetric(QStyle::PM_SmallIconSize, nullptr, this));
+        const int padding = qMax(2 * unit, 4 * style()->pixelMetric(QStyle::PM_FocusFrameHMargin, nullptr, this));
+        int width = 0;
+        for (int i = 0; i < navigation->count(); ++i)
+            width = qMax(width, metrics.horizontalAdvance(navigation->item(i)->text()) + icon + padding);
+        navigationWidth = qBound(11 * unit, width, 20 * unit);
+        navigation->setIconSize(QSize(icon, icon));
+        compactNavigation->setIconSize(QSize(icon, icon));
+    }
+
     void adaptNavigation() {
-        const bool compact = width() < navigationWidth + 29 * fontMetrics().height();
-        if (compact == navigation->isHidden()) return;
+        if (!navigationReady) return;
+        const auto metrics = fontMetrics();
+        // Native forms already wrap long labels. Reserve a readable form
+        // column, not 29 font *heights* (which prematurely hides the desktop
+        // rail at ordinary laptop widths with a larger system font).
+        const int formWidth = qMax(22 * metrics.height(), 42 * metrics.averageCharWidth());
+        const int chrome = layout() ? layout()->contentsMargins().left() + layout()->contentsMargins().right()
+                                          + qMax(0, layout()->spacing()) : 0;
+        const bool compact = width() < navigationWidth + formWidth + chrome;
+        if (compact == navigation->isHidden()) {
+            navigation->setFixedWidth(navigationWidth);
+            return;
+        }
         const bool transfer = compact ? navigation->hasFocus() : compactNavigation->hasFocus();
-        navigation->setVisible(!compact);
+        if (compact) navigation->hide();
+        navigation->setFixedWidth(navigationWidth);
+        if (!compact) navigation->show();
         compactNavigation->setVisible(compact);
         if (transfer) (compact ? static_cast<QWidget *>(compactNavigation)
                                 : static_cast<QWidget *>(navigation))->setFocus();
@@ -154,6 +181,11 @@ class MailSettings final : public QWidget {
 
     void changeEvent(QEvent *event) override {
         QWidget::changeEvent(event);
+        if (navigationReady && (event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange ||
+                                event->type() == QEvent::ApplicationFontChange)) {
+            measureNavigation();
+            adaptNavigation();
+        }
         if (!applying && event->type() == QEvent::ApplicationPaletteChange && !theme->currentIndex())
             desktop = QApplication::palette();
     }
@@ -206,7 +238,6 @@ public:
         navigation->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
         navigation->setTextElideMode(Qt::ElideRight);
         navigation->setUniformItemSizes(true);
-        navigation->setIconSize(QSize(unit, unit));
         compactNavigation->setObjectName("mailSettingsCompactNavigation");
         compactNavigation->setAccessibleName(navigation->accessibleName());
         compactNavigation->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
@@ -218,10 +249,8 @@ public:
             auto item = new QListWidgetItem(icon, sections[i], navigation);
             item->setToolTip(sections[i]);
             compactNavigation->addItem(icon, sections[i]);
-            navigationWidth = qMax(navigationWidth, fontMetrics().horizontalAdvance(sections[i]) + 4 * unit);
         }
-        navigationWidth = qBound(11 * unit, navigationWidth, 20 * unit);
-        navigation->setFixedWidth(navigationWidth);
+        measureNavigation();
         outer->addWidget(compactNavigation);
         compactNavigation->hide();
         auto body = new QHBoxLayout;
@@ -338,6 +367,8 @@ public:
             prefs.setValue("dateTimeFormat", value);
             if (onListChange) onListChange(true, false);
         });
+        navigationReady = true;
+        adaptNavigation();
         if (theme->currentIndex()) applyTheme();
     }
 
