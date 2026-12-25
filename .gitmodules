@@ -2,6 +2,6 @@
 	path = third_party/kotlin-ui
 	url = https://github.com/SmallThingz/kotlin-ui.git
 [submodule "native/mailcraft"]
-	path = native/mailcraft
+	path = crates/mailcraft
 	url = https://github.com/UCSLabs/mailcraft.git
 	shallow = true

@@ -165,7 +165,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let root = repo_root();
     let legal_name = Regex::new("(?i)license|licence|notice|copying|copyright")?;
     let mut source = TextPaths::new();
-    source_texts(&root, &root.join("app/src/main/assets/legal"), &mut source)?;
+    source_texts(&root, &root.join("android/app/src/main/assets/legal"), &mut source)?;
     let mut packaged = TextPaths::new();
     let mut apk_record = Value::Null;
     if let Some(path) = &apk_path {

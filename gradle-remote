@@ -54,7 +54,7 @@ tracked_files() {
     local path
     git ls-files --cached -z | while IFS= read -r -d '' path; do
         case "$path" in
-            app/src/test/resources/keystore.jks) ;; # Tracked protocol test fixture.
+            android/app/src/test/resources/keystore.jks) ;; # Tracked protocol test fixture.
             .signing/*|*/.signing/*|local.properties|*/local.properties|*.keystore|*.jks|*.p12|*.pfx) continue ;;
         esac
         if [[ -f "$path" && ! -L "$path" ]]; then

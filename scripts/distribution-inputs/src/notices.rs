@@ -27,9 +27,9 @@ fn string_field<'a>(table: &'a Value, key: &str) -> Result<&'a str, Box<dyn Erro
 }
 
 pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn Error>> {
-    let renderer = root.join("native/mail-renderer");
+    let renderer = root.join("crates/mail-renderer");
     let toolchain = fs::read_to_string(renderer.join("toolchain.txt"))?;
-    let mut lock: toml::Table = toml::from_str(&fs::read_to_string(root.join("native/android-runtime/Cargo.lock"))?)?;
+    let mut lock: toml::Table = toml::from_str(&fs::read_to_string(root.join("crates/android-runtime/Cargo.lock"))?)?;
     let Some(Value::Array(mut rows)) = lock.remove("package") else {
         return Err("Android runtime lockfile has no package array".into());
     };
@@ -40,11 +40,11 @@ pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn E
     let mut groups = Vec::new();
     let mut index = vec![
         "MyMail Android runtime and its locked dependencies".into(),
-        "Sources: native/android-runtime/Cargo.lock and native/mailcraft".into(),
+        "Sources: crates/android-runtime/Cargo.lock and crates/mailcraft".into(),
         String::new(),
     ];
     for filename in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE"] {
-        add_group(&mut groups, fs::read(root.join("native/mailcraft").join(filename))?,
+        add_group(&mut groups, fs::read(root.join("crates/mailcraft").join(filename))?,
                   format!("MailCraft / {filename}"));
     }
     let mpl = fs::read(renderer.join("vendor/LICENSE-MPL-2.0"))?;
@@ -159,7 +159,7 @@ pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn E
         }
     }
 
-    let assets = root.join("app/src/main/assets");
+    let assets = root.join("android/app/src/main/assets");
     let legal_assets = assets.join("legal");
     let mut existing = HashMap::new();
     if legal_assets.is_dir() {

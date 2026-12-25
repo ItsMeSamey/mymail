@@ -1,0 +1,135 @@
+import groovy.json.JsonSlurper
+import javax.inject.Inject
+
+abstract class MailNativeVariantFiles extends DefaultTask {
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getBindingsInput()
+
+    @InputDirectory @PathSensitive(PathSensitivity.RELATIVE)
+    abstract DirectoryProperty getLibrariesInput()
+
+    @OutputDirectory abstract DirectoryProperty getJavaOutput()
+    @OutputDirectory abstract DirectoryProperty getKotlinOutput()
+    @OutputDirectory abstract DirectoryProperty getResOutput()
+    @OutputDirectory abstract DirectoryProperty getAssetsOutput()
+    @OutputDirectory abstract DirectoryProperty getJniOutput()
+
+    @Inject abstract FileSystemOperations getFileOperations()
+
+    @TaskAction void stage() {
+        def source = bindingsInput.get()
+        copyDirectory(source.dir('java'), javaOutput)
+        copyDirectory(source.dir('kotlin'), kotlinOutput)
+        copyDirectory(source.dir('res'), resOutput)
+        copyDirectory(source.dir('assets'), assetsOutput)
+        copyDirectory(librariesInput, jniOutput)
+    }
+
+    private void copyDirectory(Object input, DirectoryProperty output) {
+        fileOperations.sync {
+            from(input)
+            into(output)
+        }
+    }
+}
+
+def repository = isolated.rootProject.projectDirectory.asFile
+def runtime = new File(repository, 'crates/android-runtime')
+def manifest = new File(runtime, 'artifacts.json')
+def release = new JsonSlurper().parse(manifest)
+def generated = layout.buildDirectory.dir('generated/mail-native')
+def bindings = generated.map { it.dir('bindings') }
+def libraries = generated.map { it.dir('jniLibs') }
+def distribution = providers.gradleProperty('mailNativeDistribution')
+def toolchain = providers.gradleProperty('mailNativeNdkToolchain')
+def sdk = androidComponents.sdkComponents.sdkDirectory
+def offline = gradle.startParameter.offline
+
+def options = []
+def checkoutState = [:]
+['ui': 'mailPortableUiSource', 'engine': 'mailNativeUiEngineSource'].each { name, property ->
+    def override = providers.gradleProperty(property)
+    if (!override.isPresent()) return
+    def checkout = file(override.get()).absolutePath
+    options.addAll(["--${name}-source".toString(), checkout])
+    checkoutState["${name}_path"] = checkout
+    checkoutState["${name}_commit"] = providers.exec {
+        commandLine 'git', '-C', checkout, 'rev-parse', 'HEAD'
+    }.standardOutput.asText
+    checkoutState["${name}_changes"] = providers.exec {
+        commandLine 'git', '-C', checkout, 'status', '--porcelain', '--untracked-files=normal'
+    }.standardOutput.asText
+}
+if (offline) options.add('--offline')
+def producer = new File(runtime, 'producer/Cargo.toml')
+def producerCommand = ['cargo', 'run', '--locked', '--manifest-path', producer,
+    '--target-dir', layout.buildDirectory.dir('intermediates/mail-native-producer/cargo').get().asFile]
+if (offline) producerCommand.add('--offline')
+producerCommand.addAll(['--', 'generate'])
+def runtimeInputs = fileTree(runtime) {
+    include '*.json', 'Cargo.lock', 'package.gradle', 'producer/Cargo.toml', 'producer/Cargo.lock', 'producer/src/**'
+}
+def common = { task ->
+    task.inputs.files(runtimeInputs)
+    task.inputs.property('offline', offline)
+    checkoutState.each { name, value -> task.inputs.property("portableUi_${name}", value) }
+    task.workingDir repository
+}
+def generateBindings = tasks.register('generateMailNativeBindings', Exec) {
+    common(delegate)
+    inputs.files(fileTree(new File(repository, 'android/app/src/main/res')) { include 'values*/*.xml' })
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+    inputs.files(release.legal.values().findAll { it.existing }.collect { new File(repository, it.existing) })
+    outputs.dir(bindings)
+    commandLine(producerCommand + ['bindings', '--out', bindings.get().asFile] + options)
+}
+def debugArm64 = providers.gradleProperty('debugArm64').map { it.toBoolean() }.orElse(false).get()
+def registerLibraries = { String name, destination, boolean development ->
+    tasks.register(name, Exec) {
+        common(delegate)
+        if (!development) inputs.files(release.inputs.keySet().collect { new File(repository, it) })
+        inputs.files(fileTree(new File(repository, 'crates/mailcraft')) {
+            include 'Cargo.toml', 'crates/*/Cargo.toml', 'crates/*/src/**'
+        }).withPathSensitivity(PathSensitivity.RELATIVE)
+        // The generated archive links the entire portable backend, including wire layouts.
+        inputs.files(fileTree(new File(repository, 'crates/mail-backend')) { include 'Cargo.toml', 'src/**' })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(fileTree(new File(repository, 'crates/mail-jni')) { include 'Cargo.toml', 'src/**' })
+            .withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.files(fileTree(new File(repository, 'crates/mail-pii')) {
+            include 'Cargo.toml', 'Cargo.lock', 'src/**', 'derive/Cargo.toml', 'derive/src/**', 'tests/contracts.md'
+        }).withPathSensitivity(PathSensitivity.RELATIVE)
+        inputs.file(new File(repository, 'android/app/proguard-rules.pro'))
+        outputs.dir(destination)
+        def command = producerCommand + [development ? 'debug-jni' : 'jni', '--out', destination.get().asFile] + options
+        inputs.property('arm64Only', development && debugArm64)
+        if (development && debugArm64) command.add('--arm64-only')
+        if (!development && distribution.isPresent()) {
+            def source = file(distribution.get())
+            inputs.files(release.android.keySet().collect { new File(source, "${it}/libsmallthingz_ui_jni.so") })
+            command.addAll(['--distribution', source])
+        } else if (toolchain.isPresent()) {
+            command.addAll(['--toolchain', file(toolchain.get())])
+        } else {
+            command.addAll(['--sdk', sdk.get().asFile])
+        }
+        commandLine(command)
+    }
+}
+def generateLibraries = registerLibraries('generateMailNativeLibraries', libraries, false)
+def debugLibraries = generated.map { it.dir(debugArm64 ? 'debugArm64JniLibs' : 'debugJniLibs') }
+def generateDebugLibraries = registerLibraries('generateDebugMailNativeLibraries', debugLibraries, true)
+androidComponents.onVariants(androidComponents.selector().all()) { variant ->
+    // Delivery uses the installed debug package ID but must retain the release gate.
+    def development = variant.buildType == 'debug' && !distribution.isPresent()
+    def stage = tasks.register("stage${variant.name.capitalize()}MailNativeFiles", MailNativeVariantFiles) {
+        dependsOn(generateBindings, development ? generateDebugLibraries : generateLibraries)
+        bindingsInput.set(bindings)
+        librariesInput.set(development ? debugLibraries : libraries)
+    }
+    variant.sources.java.addGeneratedSourceDirectory(stage) { it.javaOutput }
+    variant.sources.kotlin.addGeneratedSourceDirectory(stage) { it.kotlinOutput }
+    variant.sources.res.addGeneratedSourceDirectory(stage) { it.resOutput }
+    variant.sources.assets.addGeneratedSourceDirectory(stage) { it.assetsOutput }
+    variant.sources.jniLibs.addGeneratedSourceDirectory(stage) { it.jniOutput }
+}

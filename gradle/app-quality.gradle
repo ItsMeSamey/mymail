@@ -16,7 +16,7 @@ spotless {
     }
     kotlinGradle {
         target project.fileTree(repository.asFile) {
-            include '*.gradle.kts', 'app/*.gradle.kts'
+            include '*.gradle.kts', 'android/app/*.gradle.kts'
         }
         ktlint().setEditorConfigPath(repository.file('.editorconfig').asFile.absolutePath).editorConfigOverride([
             ktlint_code_style: 'intellij_idea',
@@ -26,7 +26,7 @@ spotless {
     }
     flexmark {
         target project.fileTree(repository.asFile) {
-            include '*.md', 'docs/**/*.md', 'app/*.md'
+            include '*.md', 'docs/**/*.md', 'android/app/*.md'
         }
         flexmark()
     }

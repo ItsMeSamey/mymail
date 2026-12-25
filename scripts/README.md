@@ -21,7 +21,7 @@ Regression source is tested with:
 
 ```sh
 cargo test --locked --manifest-path scripts/mail-tools/Cargo.toml
-cargo test --locked --manifest-path native/android-runtime/producer/Cargo.toml
+cargo test --locked --manifest-path crates/android-runtime/producer/Cargo.toml
 ```
 
 The native runtime's exact-pin locale regression is opt-in and requires an

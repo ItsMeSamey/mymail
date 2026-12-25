@@ -75,19 +75,19 @@ fn install_recipe(destination: &Path) -> Result<()> {
     let mut build = OpenOptions::new()
         .append(true)
         .create(true)
-        .open(destination.join("app/build.gradle.kts"))?;
+        .open(destination.join("android/app/build.gradle.kts"))?;
     build.write_all(b"\n")?;
     build.write_all(&gradle)?;
 
     let acceptance = "PortPresentationAcceptanceTest.kt";
-    let tests = destination.join("app/src/androidTest/kotlin/app/smallthings/email/android");
+    let tests = destination.join("android/app/src/androidTest/kotlin/app/smallthings/email/android");
     copy_new(&recipe.join(acceptance), &tests.join(acceptance))?;
     // Variant manifests merge above the product and test manifests.
     for (source, source_set) in [
         ("target-manifest.xml", "fossDebug"),
         ("test-manifest.xml", "androidTestFossDebug"),
     ] {
-        let source_set = destination.join("app/src").join(source_set);
+        let source_set = destination.join("android/app/src").join(source_set);
         fs::create_dir_all(&source_set)?;
         copy_new(&recipe.join(source), &source_set.join("AndroidManifest.xml"))?;
     }

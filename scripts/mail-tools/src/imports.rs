@@ -351,7 +351,7 @@ mod tests {
         git_output(root, &["-c", "user.name=Fixture", "-c", "user.email=qa@example.invalid",
             "commit", "-qm", "test fixture"])?;
 
-        let moved = root.join("app/src/test/java/mail/ReaderTest.kt");
+        let moved = root.join("android/app/src/test/java/mail/ReaderTest.kt");
         fs::create_dir_all(moved.parent().unwrap())?;
         fs::rename(original, &moved)?;
 

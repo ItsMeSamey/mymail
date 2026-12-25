@@ -71,8 +71,8 @@ fn is_protected(path: &str) -> bool {
         "scripts/mail-tools/src/rename.rs" | "scripts/mail-tools/src/rename_tests.rs"
         | "scripts/rename-fork.py" | "scripts/test_rename_fork.py"
         | "docs/VISUAL_PARITY.md" | "docs/UPSTREAM_BUGS.md" | "docs/FORK_PROVENANCE.md"
-        | "docs/fork/oauth-profiles.md" | "native/android-runtime/engine.json"
-        | "native/android-runtime/artifacts.json" | "native/android-runtime/components.json")
+        | "docs/fork/oauth-profiles.md" | "crates/android-runtime/engine.json"
+        | "crates/android-runtime/artifacts.json" | "crates/android-runtime/components.json")
         || protected_root(path)
         || (!path.contains("/META-INF/services/")
             && re!(r"(?:^|/)(?:test|commonTest|androidTest|jvmTest|testFixtures)/(?:resources|assets)/").is_match(path))

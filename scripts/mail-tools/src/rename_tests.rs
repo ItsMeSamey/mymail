@@ -64,9 +64,9 @@ fn legal_code_assets_and_provenance_exceptions() {
     assert!(!is_protected(path));
     assert_eq!(transform(path, source), source.replace("net.thunderbird", "app.smallthings.email"));
     for path in [
-        "LICENSE", "NOTICE", "native/android-runtime/source.json",
-        "native/android-runtime/engine.json", "native/android-runtime/artifacts.json",
-        "native/android-runtime/components.json", "docs/FORK_PROVENANCE.md",
+        "LICENSE", "NOTICE", "crates/android-runtime/source.json",
+        "crates/android-runtime/engine.json", "crates/android-runtime/artifacts.json",
+        "crates/android-runtime/components.json", "docs/FORK_PROVENANCE.md",
         "docs/verification/upstream-issues.json", "docs/reviews/data-auth.md",
         "docs/fork/oauth-profiles.md", "scripts/mail-tools/src/rename.rs",
         "scripts/mail-tools/src/rename_tests.rs",

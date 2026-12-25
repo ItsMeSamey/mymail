@@ -24,7 +24,7 @@ out/
 # Keystore files
 *.jks
 *.keystore
-!app/src/test/resources/keystore.jks
+!android/app/src/test/resources/keystore.jks
 
 # Signing files
 .signing/

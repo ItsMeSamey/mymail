@@ -220,7 +220,7 @@ fn values_xml(dir: &Path) -> Result<Vec<PathBuf>> {
 pub fn verify(
     original: &[u8], optimized: &[u8], manifest: &[u8], app_values: Option<&Path>,
 ) -> Result<Value> {
-    let app = repo_root().join("app");
+    let app = repo_root().join("android/app");
     let mut paths = if let Some(dir) = app_values {
         values_xml(dir)?
     } else {

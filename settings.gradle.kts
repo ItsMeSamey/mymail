@@ -52,6 +52,7 @@ dependencyResolutionManagement {
 }
 
 include(":app")
+project(":app").projectDir = file("android/app")
 include(":kotlin-ui")
 project(":kotlin-ui").projectDir = file("third_party/kotlin-ui")
 

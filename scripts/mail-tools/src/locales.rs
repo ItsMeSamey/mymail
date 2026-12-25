@@ -19,7 +19,7 @@ pub fn run(args: &[String]) -> Result<()> {
     }
     let root = repo_root();
     let filename = "arrays_general_settings_values.xml";
-    let values = fs::read_to_string(root.join("app/src/main/res/values").join(filename))?;
+    let values = fs::read_to_string(root.join("android/app/src/main/res/values").join(filename))?;
     let document = roxmltree::Document::parse(&values)?;
     let array = document
         .root_element()
@@ -56,11 +56,11 @@ pub fn run(args: &[String]) -> Result<()> {
         return Ok(());
     }
 
-    let build = fs::read_to_string(root.join("app/build.gradle.kts"))?;
+    let build = fs::read_to_string(root.join("android/app/build.gradle.kts"))?;
     let declaration = Regex::new(r"\blocaleFilters\s*\+=\s*listOf\(([^)]*)\)")?;
     let mut declarations = declaration.captures_iter(&build);
     let list = declarations.next().filter(|_| declarations.next().is_none())
-        .ok_or("Expected one localeFilters list in app/build.gradle.kts")?;
+        .ok_or("Expected one localeFilters list in android/app/build.gradle.kts")?;
     let quoted = Regex::new(r#""([^"]+)""#)?;
     let mut actual: Vec<_> = quoted
         .captures_iter(list.get(1).expect("localeFilters capture").as_str())

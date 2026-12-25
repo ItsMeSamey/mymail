@@ -61,7 +61,7 @@ pub fn run(args: &[String]) -> Result<()> {
         return Err("Usage: mail-tools demo-mailbox".into());
     }
     let mailbox = crate::repo_root()
-        .join("app/src/demoMail/resources/mailbox");
+        .join("android/app/src/demoMail/resources/mailbox");
     let mut index = Map::new();
     for special in SPECIAL {
         if let Some(node) = folder_node(&mailbox.join(special))? {

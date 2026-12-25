@@ -1,6 +1,6 @@
 # MyMail
 
-MyMail uses Kotlin Android Views and a [Qt 6 Widgets desktop client](desktop/README.md).
+MyMail uses Kotlin Android Views and a [Qt 6 Widgets desktop client](qt/README.md).
 The Android application ID stays `app.smallthings.email` for update compatibility.
 The shared Rust backend uses [Pimalaya](https://github.com/pimalaya/io-email)
 for mailbox access and [MailCraft](https://github.com/UCSLabs/mailcraft) for MIME.
@@ -9,7 +9,7 @@ plain, unprefixed folder discovery. The io-imap codec handles unread and starred
 searches, UID probes and sync windows. Rust builds SMTP envelopes with io-smtp and
 numbered POP3 commands with pop3-codec. Extended LIST, subscriptions, message
 sync, Android transport sessions and offline storage still use legacy code.
-The [desktop helper](native/mail-desktop/README.md) also maintains offline profiles.
+The [desktop helper](crates/mail-qt/README.md) also maintains offline profiles.
 
 All build variants use version `0.1.0` and internal version code `4`.
 
@@ -17,7 +17,7 @@ All build variants use version `0.1.0` and internal version code `4`.
 
 Initialize the pinned Kotlin UI and MailCraft sources with `git submodule update --init --depth 1`. Use JDK 21 and the Android SDK in the connected cloud development environment.
 The launchers cache the official Gradle Wrapper in the Gradle user home. They verify its SHA-256 before running it, using the wrapper bundled in a matching cached Gradle distribution or fetching it from the official Gradle release tag. When updating Gradle, update both SHA-256 pins in [gradle-wrapper.properties](gradle/wrapper/gradle-wrapper.properties).
-The application module is `:app`. Run this command to build an unsigned debug APK.
+The `:app` module lives in [android/app](android/app). Shared Rust code lives in [crates](crates) and Qt sources in [qt](qt). Run this command to build an unsigned debug APK.
 
 ```sh
 ./gradlew -PunsignedDebug=true :app:assembleFossDebug
@@ -34,7 +34,7 @@ interaction primitives. The Kotlin control adaptations retain the [upstream
 notices](third_party/native-ui-components/NOTICE). The Android JNI crate now
 links only mail dependencies. Pinned sources still supply Kotlin views,
 translations and license assets during Gradle generation.
-[Runtime inputs](native/android-runtime/README.md) must be requalified before APK delivery.
+[Runtime inputs](crates/android-runtime/README.md) must be requalified before APK delivery.
 
 `./gradlew :app:assemble` builds the release APK (`app.smallthings.email`) and the debug APK (`app.smallthings.email.debug`). For an unsigned, nondebuggable update to an existing `app.smallthings.email.debug` installation, use `cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- debian-build --delivery` from a clean checkout on the 8 GiB cloud builder. It compiles resources and sources, shrinks with R8, runs release lint, and assembles the APK in four separate Gradle processes. The script prints the directory containing the source revision, runtime notice inventory and phase logs. To also produce a standalone APK for an arm64-only phone, pass `-PdeliveryArm64=true` to the same delivery command. The output directory contains both the arm64 APK and the universal APK. Use the existing app signing key to update a matching phone.
 

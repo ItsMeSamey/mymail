@@ -48,7 +48,7 @@ android {
     }
 }
 // JVM protocol tests call the same native entry points as the Android app.
-def runtimeSources = repositoryDirectory.dir('native/android-runtime')
+def runtimeSources = repositoryDirectory.dir('crates/android-runtime')
 def nativeSources = [
     ui: providers.gradleProperty('mailPortableUiSource'),
     engine: providers.gradleProperty('mailNativeUiEngineSource'),
@@ -61,12 +61,12 @@ def buildHostMailRuntime = tasks.register('buildHostMailRuntime', Exec) {
         include '*.json', 'Cargo.lock', 'package.gradle', 'producer/Cargo.toml', 'producer/Cargo.lock', 'producer/src/**'
     })
     inputs.property('offline', gradle.startParameter.offline)
-    inputs.files(fileTree(repositoryDirectory.dir('native/mail-backend')) { exclude 'target/**' })
-    inputs.files(fileTree(repositoryDirectory.dir('native/mailcraft')) {
+    inputs.files(fileTree(repositoryDirectory.dir('crates/mail-backend')) { exclude 'target/**' })
+    inputs.files(fileTree(repositoryDirectory.dir('crates/mailcraft')) {
         include 'Cargo.toml', 'crates/*/Cargo.toml', 'crates/*/src/**'
     })
-    inputs.files(fileTree(repositoryDirectory.dir('native/mail-jni')) { include 'Cargo.toml', 'src/**' })
-    inputs.files(fileTree(repositoryDirectory.dir('native/mail-pii')) {
+    inputs.files(fileTree(repositoryDirectory.dir('crates/mail-jni')) { include 'Cargo.toml', 'src/**' })
+    inputs.files(fileTree(repositoryDirectory.dir('crates/mail-pii')) {
         include 'Cargo.toml', 'Cargo.lock', 'src/**', 'derive/Cargo.toml', 'derive/src/**', 'tests/contracts.md'
     })
     inputs.property('hostArchitecture', providers.systemProperty('os.arch'))

@@ -265,7 +265,7 @@ impl Delivery<'_> {
         self.named("runtime-inventory");
         self.compare_inventory("resources-runtime.json", "shrink-runtime.json")?;
         self.named("shrink-mapping");
-        const MAPPING: &str = "app/build/outputs/mapping/fossDelivery/mapping.txt";
+        const MAPPING: &str = "android/app/build/outputs/mapping/fossDelivery/mapping.txt";
         let mapping = self.root.join(MAPPING);
         let digest = sha256(&mapping)?;
         let mapping_receipt = self.receipt.join("r8-mapping.sha256");

@@ -5,7 +5,7 @@ abstract class MailDistributionDirectory extends Exec {
 def root = isolated.rootProject.projectDirectory
 def generator = root.dir('scripts/distribution-inputs')
 def cargo = providers.environmentVariable('CARGO').orElse('cargo')
-def renderer = root.dir('native/mail-renderer')
+def renderer = root.dir('crates/mail-renderer')
 def offline = gradle.startParameter.offline
 def cache = new File(gradle.gradleUserHomeDir, 'caches/mail-distribution-inputs')
 def registerInputs = { String name, String kind ->
@@ -21,12 +21,12 @@ def registerInputs = { String name, String kind ->
         if (offline) argv.add('--offline')
         argv.addAll(['--', kind, '--out', generatedDirectory.get().asFile, '--cache', cache])
         if (kind == 'notices') {
-            inputs.files(['native/android-runtime/Cargo.lock', 'native/mailcraft/LICENSE-MIT',
-                          'native/mailcraft/LICENSE-APACHE', 'native/mailcraft/NOTICE'].collect { root.file(it).asFile })
+            inputs.files(['crates/android-runtime/Cargo.lock', 'crates/mailcraft/LICENSE-MIT',
+                          'crates/mailcraft/LICENSE-APACHE', 'crates/mailcraft/NOTICE'].collect { root.file(it).asFile })
                   .withPathSensitivity(PathSensitivity.RELATIVE)
             inputs.files(['runtime-notices.json', 'toolchain.txt', 'LICENSE-APACHE', 'LICENSE-MIT', 'vendor/LICENSE-MPL-2.0'].collect { renderer.file(it).asFile })
                   .withPathSensitivity(PathSensitivity.RELATIVE)
-            inputs.dir(root.dir('app/src/main/assets/legal')).withPathSensitivity(PathSensitivity.RELATIVE)
+            inputs.dir(root.dir('android/app/src/main/assets/legal')).withPathSensitivity(PathSensitivity.RELATIVE)
         }
         if (offline) argv.add('--offline')
         commandLine(argv)

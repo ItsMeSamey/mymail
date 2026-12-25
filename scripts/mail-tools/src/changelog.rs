@@ -5,7 +5,7 @@ use serde_json::{json, Value};
 use std::{borrow::Cow, env, fs, io::Read, path::{Path, PathBuf}, sync::LazyLock, time::Duration};
 
 const APPLICATION_ID: &str = "app.smallthings.email";
-pub const OUTPUT: &str = "app/src/release/res/raw";
+pub const OUTPUT: &str = "android/app/src/release/res/raw";
 const INDEX: &str = "changelog_index.json";
 static BETA: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"b(\d+)\z").unwrap());
 static WORDS: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\d+|[a-zA-Z]+").unwrap());
