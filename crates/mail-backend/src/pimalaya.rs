@@ -111,6 +111,112 @@ pub mod live {
         values.next().is_none().then_some(value)
     }
 
+    // io-imap 0.1.0's convenience STATUS flattens every untagged
+    // STATUS item and discards its mailbox. Use its public typed command
+    // driver instead so an unsolicited different mailbox cannot supply
+    // a plausible count for the requested mailbox.
+    mod exact_status {
+        use io_imap::{
+            client::ImapClientStd,
+            codec::{CommandCodec, fragmentizer::Fragmentizer},
+            coroutine::{ImapCoroutine, ImapCoroutineState, ImapYield},
+            rfc3501::status::ImapMailboxStatusError,
+            send::SendImapCommand,
+            types::{command::{Command, CommandBody}, core::TagGenerator, mailbox::Mailbox,
+                response::{Data, StatusKind, Tagged}, status::{StatusDataItem, StatusDataItemName}},
+        };
+
+        fn same_mailbox(left: &Mailbox<'_>, right: &Mailbox<'_>) -> bool {
+            match (left, right) {
+                (Mailbox::Inbox, Mailbox::Inbox) => true,
+                (Mailbox::Other(a), Mailbox::Other(b)) => {
+                    let left: &[u8] = a.inner().as_ref();
+                    let right: &[u8] = b.inner().as_ref();
+                    left == right // only protocol INBOX is case insensitive
+                }
+                _ => false,
+            }
+        }
+
+        fn mailbox(name: &str) -> Option<Mailbox<'static>> {
+            // The dependency's modified UTF-7 wire encoder is private. Plain
+            // printable ASCII without '&' needs no conversion; anything else
+            // remains visibly unavailable instead of guessing a wire identity.
+            if name.is_empty() || !name.bytes().all(|b| (0x20..=0x7e).contains(&b) && b != b'&') {
+                return None;
+            }
+            name.to_owned().try_into().ok()
+        }
+
+        fn receipt(command: &Command<'static>, tagged: Option<&Tagged<'static>>, bye: bool,
+                   data: &[Data<'static>]) -> Option<Vec<StatusDataItem>> {
+            let tagged = tagged?;
+            if bye || tagged.tag != command.tag || tagged.body.kind != StatusKind::Ok { return None; }
+            let CommandBody::Status { mailbox: expected, .. } = &command.body else { return None; };
+            let mut matched = data.iter().filter_map(|value| match value {
+                Data::Status { mailbox, items } if same_mailbox(mailbox, expected) => Some(items),
+                _ => None,
+            });
+            let items = matched.next()?;
+            // One exact response only, even if identical duplicates arrive.
+            // A requested STATUS has one or two scalar items; cap extras.
+            if matched.next().is_some() || items.is_empty() || items.len() > 8 { return None; }
+            Some(items.to_vec())
+        }
+
+        struct ExactStatus(SendImapCommand<CommandCodec>);
+        impl ImapCoroutine for ExactStatus {
+            type Yield = ImapYield;
+            type Return = Result<Option<Vec<StatusDataItem>>, ImapMailboxStatusError>;
+            fn resume(&mut self, fragmentizer: &mut Fragmentizer, arg: Option<&[u8]>) -> ImapCoroutineState<Self::Yield,Self::Return> {
+                match self.0.resume(fragmentizer,arg) {
+                    ImapCoroutineState::Yielded(y) => ImapCoroutineState::Yielded(y),
+                    ImapCoroutineState::Complete(Err(e)) => ImapCoroutineState::Complete(Err(e.into())),
+                    ImapCoroutineState::Complete(Ok(out)) => ImapCoroutineState::Complete(Ok(receipt(
+                        &out.message,out.tagged.as_ref(),out.bye.is_some(),&out.data))),
+                }
+            }
+        }
+
+        pub(super) fn query(client: &mut ImapClientStd, name: &str, item_names: Vec<StatusDataItemName>) -> Option<Vec<StatusDataItem>> {
+            let command = Command {
+                tag: TagGenerator::new().generate(),
+                body: CommandBody::Status { mailbox: mailbox(name)?, item_names: item_names.into() },
+            };
+            client.run(ExactStatus(SendImapCommand::new(CommandCodec::new(),command))).ok().flatten()
+        }
+
+        #[cfg(test)]
+        #[test]
+        fn exact_status_matches_raw_mailbox_and_tag_not_unsolicited_items() {
+            use io_imap::types::{response::StatusBody, status::StatusDataItem as Item};
+            let command = Command { tag: "A1".try_into().unwrap(), body: CommandBody::Status {
+                mailbox: mailbox("INBOX").unwrap(), item_names: vec![StatusDataItemName::Messages,StatusDataItemName::Unseen].into(),
+            }};
+            let ok=Tagged {tag:"A1".try_into().unwrap(),body:StatusBody{kind:StatusKind::Ok,code:None,text:"done".try_into().unwrap()}};
+            let wrong_tag=Tagged {tag:"A2".try_into().unwrap(),body:ok.body.clone()};
+            let no=Tagged {tag:ok.tag.clone(),body:StatusBody{kind:StatusKind::No,code:None,text:"no".try_into().unwrap()}};
+            let wrong=Data::Status {mailbox:mailbox("Other").unwrap(),items:vec![Item::Messages(999),Item::Unseen(999)].into()};
+            let exact=Data::Status {mailbox:mailbox("inBox").unwrap(),items:vec![Item::Messages(12),Item::Unseen(0)].into()};
+            assert!(receipt(&command,Some(&ok),false,&[wrong.clone()]).is_none());
+            assert_eq!(receipt(&command,Some(&ok),false,&[wrong,exact.clone()]),Some(vec![Item::Messages(12),Item::Unseen(0)]));
+            assert!(receipt(&command,Some(&ok),false,&[exact.clone(),exact.clone()]).is_none());
+            assert!(receipt(&command,Some(&wrong_tag),false,&[exact.clone()]).is_none());
+            assert!(receipt(&command,Some(&no),false,&[exact.clone()]).is_none());
+            assert!(receipt(&command,Some(&ok),true,&[exact.clone()]).is_none());
+            assert!(receipt(&command,None,false,&[exact]).is_none());
+            let starred=Command {tag:ok.tag.clone(),body:CommandBody::Status{
+                mailbox:mailbox("[Gmail]/Starred").unwrap(),item_names:vec![StatusDataItemName::Messages].into()}};
+            let case_wrong=Data::Status {mailbox:mailbox("[Gmail]/starred").unwrap(),items:vec![Item::Messages(10)].into()};
+            let zero=Data::Status {mailbox:mailbox("[Gmail]/Starred").unwrap(),items:vec![Item::Messages(0)].into()};
+            assert!(receipt(&starred,Some(&ok),false,&[case_wrong.clone()]).is_none());
+            assert_eq!(receipt(&starred,Some(&ok),false,&[case_wrong,zero]),Some(vec![Item::Messages(0)]));
+            assert!(mailbox("Favorités").is_none());
+            assert!(mailbox("A&B").is_none());
+            assert!(mailbox("A\nB").is_none());
+        }
+    }
+
     fn declared_starred(attrs: &[io_imap::types::flag::FlagNameAttribute<'static>]) -> bool {
         attrs.iter().any(|flag| flag.to_string().eq_ignore_ascii_case("\\Flagged"))
     }
@@ -292,24 +398,20 @@ pub mod live {
         /// Unknown/unsupported counts stay None; the timestamp is a snapshot,
         /// not a claim of correctness after later remote flag changes.
         pub fn refresh_account_counts(&mut self) {
-            use io_imap::types::{mailbox::Mailbox as ImapMailbox, status::StatusDataItemName as Name};
+            use io_imap::types::status::StatusDataItemName as Name;
             let Some(imap) = &mut self.client.imap else { return; };
             let mut counts = AccountCounts::default();
             counts.observed_millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
                 .ok().and_then(|d| u64::try_from(d.as_millis()).ok());
             if let Some(inbox) = self.folders.iter().position(|f| f.id.eq_ignore_ascii_case("inbox")) {
-                if let Ok(mailbox) = ImapMailbox::try_from(self.folders[inbox].id.clone()) {
-                    if let Ok(items) = imap.inner.status(mailbox, vec![Name::Unseen, Name::Messages]) {
-                        let total = status_count(&items, false);
-                        counts.unread = status_count(&items, true).filter(|n| total.is_some_and(|t| *n <= t));
-                    }
+                if let Some(items) = exact_status::query(&mut imap.inner, &self.folders[inbox].id, vec![Name::Unseen, Name::Messages]) {
+                    let total = status_count(&items, false);
+                    counts.unread = status_count(&items, true).filter(|n| total.is_some_and(|t| *n <= t));
                 }
             }
             if let Some(folder) = self.starred_mailbox.as_ref() {
-                if let Ok(mailbox) = ImapMailbox::try_from(folder.clone()) {
-                    if let Ok(items) = imap.inner.status(mailbox, vec![Name::Messages]) {
-                        counts.starred = status_count(&items, false);
-                    }
+                if let Some(items) = exact_status::query(&mut imap.inner, folder, vec![Name::Messages]) {
+                    counts.starred = status_count(&items, false);
                 }
             }
             self.counts = counts;

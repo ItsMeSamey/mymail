@@ -83,7 +83,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         fun accept(identity: JSONObject?, receipt: JSONObject?) {
             val key = owner(identity) ?: return
             val data = receipt ?: return
-            if (data.optString("scope") != "inbox-and-declared-starred") return
+            if (data.opt("scope") != "inbox-and-declared-starred") return
             val observed = exact(data.opt("observedAtMillis"))?.takeIf { it > 0 } ?: return
             val counts = AccountCount(exact(data.opt("unread")), exact(data.opt("starred")), observed)
             val previousAt = accountCounts.value[key]?.observedAtMillis
@@ -380,8 +380,9 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     fun outgoing() = active?.optJSONObject("smtp")
 
     private fun owner(record: JSONObject?): Pair<String, String>? {
-        val host = record?.optString("host").orEmpty()
-        val user = record?.optString("user").orEmpty()
+        val value = record ?: return null
+        val host = (value.opt("host") as? String)?.trim() ?: return null
+        val user = (value.opt("user") as? String)?.trim() ?: return null
         return if (host.isNotEmpty() && user.isNotEmpty()) host.lowercase(java.util.Locale.ROOT) to user else null
     }
     private fun scope(view: JSONObject): MailNavigationScope {
