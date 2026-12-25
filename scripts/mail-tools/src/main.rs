@@ -1,9 +1,7 @@
-//! Maintained Mail repository tooling. Commands retain their original boundaries.
+//! MyMail build, verification and device tools.
 mod apk_size;
 mod archive;
-mod changelog;
 mod compression;
-mod contributors;
 mod debian;
 mod demo;
 mod delivery;
@@ -12,7 +10,6 @@ mod extract_eml;
 mod featureflags_check;
 mod imports;
 mod locales;
-mod merged_pr;
 mod notices;
 mod oauth;
 mod origin_tests;
@@ -20,8 +17,6 @@ mod private_text;
 mod projection_check;
 mod qa_prepare;
 mod reader_abi;
-mod rename;
-mod render_notes;
 mod visual_apk;
 
 use std::path::PathBuf;
@@ -55,11 +50,9 @@ fn run() -> Result<()> {
         "notices" => notices::run(&args), "apk-size" => apk_size::run(&args),
         "verify-compression" => compression::run(&args), "verify-visual-apk" => visual_apk::run(&args),
         "oauth" => oauth::run(&args), "reader-abi" => reader_abi::run(&args),
-        "rename" => rename::run(&args), "demo-mailbox" => demo::run(&args),
+        "demo-mailbox" => demo::run(&args),
         "app-cycle" => device_util::cycle(&args),
-        "changelog" => changelog::run(&args), "render-notes" => render_notes::run(&args),
-        "contributors" => contributors::run(&args),
-        "merged-pr-report" => merged_pr::run(&args), "check-featureflags" => featureflags_check::run(&args),
+        "check-featureflags" => featureflags_check::run(&args),
         "check-source-origin" => origin_tests::run(&args), "check-delivery-projection" => projection_check::run(&args),
         _ => Err(format!("unknown mail-tools command: {command}").into()),
     }

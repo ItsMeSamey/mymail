@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<!-- Up descriptions from androidx.navigation:navigation-ui:2.10.2, Apache-2.0. Only differing fallbacks are retained. -->
+    <string name="native_navigation_up_description">"นำทางขึ้น"</string>
+  <string name="account_server_settings_password_hide_action">ซ่อนรหัสผ่าน</string>
+  <string name="account_server_settings_password_show_action">แสดงรหัสผ่าน</string>
     <string name="account_common_button_next">ต่อไป</string>
     <string name="account_common_button_back">กลับ</string>
     <string name="account_common_error_server_message">เซิร์ฟเวอร์ตอบกลับข้อความต่อไปนี้:\n%s</string>

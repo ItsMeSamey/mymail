@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<!-- Up descriptions from androidx.navigation:navigation-ui:2.10.2, Apache-2.0. Only differing fallbacks are retained. -->
+    <string name="native_navigation_up_description">"മുകളിലേക്ക് നാവിഗേറ്റ് ചെയ്യുക"</string>
+    <string name="email_notification_notification_channel_messages_title">സന്ദേശങ്ങൾ</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">പലവക</string>
+    <string name="email_notification_notification_authentication_error_title">പ്രാമാണീകരണം പരാജയപ്പെട്ടു</string>
+    <string name="email_notification_notification_certificate_error_title">%1$sനുള്ള സർട്ടിഫിക്കറ്റ് പിശക്</string>
+    <string name="email_notification_notification_certificate_error_text">നിങ്ങളുടെ സെർവർ ക്രമീകരണങ്ങൾ പരിശോധിക്കുക</string>
+    <string name="email_notification_notification_bg_sync_ticker">മെയിൽ പരിശോധിക്കുന്നു: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">മെയിൽ പരിശോധിക്കുന്നു</string>
+    <string name="email_notification_notification_bg_send_ticker">മെയിൽ അയയ്ക്കുന്നു: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">മെയിൽ അയയ്ക്കുന്നു</string>
+    <string name="email_notification_notification_additional_messages">+%1$d %2$s ൽ കൂടുതൽ</string>
+    <string name="email_notification_notification_action_reply">മറുപടി പറയുക</string>
+    <string name="email_notification_notification_action_delete">ഇല്ലാതാക്കുക</string>
+    <string name="email_notification_notification_action_delete_all">എല്ലാം ഇല്ലാതാക്കുക</string>
+    <string name="email_notification_notification_action_archive">ശേഖരം</string>
+    <string name="email_notification_notification_action_spam">സ്പാം</string>
     <string name="special_mailbox_name_outbox">ഔട്ട്ബോക്സ്</string>
     <string name="special_mailbox_name_drafts">ഡ്രാഫ്റ്റുകൾ</string>
     <string name="special_mailbox_name_sent">അയച്ചവ</string>

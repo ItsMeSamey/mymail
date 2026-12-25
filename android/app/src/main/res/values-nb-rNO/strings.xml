@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="account_server_settings_password_hide_action">Skjul passord</string>
+  <string name="account_server_settings_password_show_action">Vis passord</string>
     <string name="onboarding_welcome_start_button">Kom i gang</string>
     <string name="onboarding_welcome_import_button">Importer innstillinger fra </string>
     <string name="onboarding_permissions_contacts_description">Gi tilgang til å tilby kontaktforslag, og vise kontakters navn og -bilder.</string>

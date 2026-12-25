@@ -7,7 +7,7 @@ MCP controls using the actual SmallThingz native library. No Jetpack Compose.
 
 ## Source of truth
 
-Mail pins the engine in [engine.json](../native/android-runtime/engine.json) and the component SDK in [source.json](../native/android-runtime/source.json). Mail records binding, notice, producer input and binary checksums in [artifacts.json](../native/android-runtime/artifacts.json). The normal Gradle generators resolve these inputs. [Portable runtime](../native/android-runtime/README.md)
+Mail pins the engine in [engine.json](../crates/android-runtime/engine.json) and the component SDK in [source.json](../crates/android-runtime/source.json). Mail records binding, notice, producer input and binary checksums in [artifacts.json](../crates/android-runtime/artifacts.json). The normal Gradle generators resolve these inputs. [Portable runtime](../crates/android-runtime/README.md)
 
 Local reference sources inspected read-only:
 

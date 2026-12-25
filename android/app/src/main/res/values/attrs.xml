@@ -44,4 +44,38 @@
         <attr name="openpgp_grey" format="reference|color"/>
         <attr name="openpgp_dark_grey" format="reference|color"/>
     </declare-styleable>
+    <declare-styleable name="core_ui_common_NativeXmlButton">
+        <attr name="core_ui_common_showKeyboardFocusOutline" format="boolean" />
+        <attr name="core_ui_common_useTextAction" format="boolean" />
+        <attr name="android:id" />
+        <attr name="android:visibility" />
+        <attr name="android:enabled" />
+        <attr name="android:contentDescription" />
+        <attr name="android:text" />
+        <attr name="android:drawableStart" />
+        <attr name="android:drawableLeft" />
+    </declare-styleable>
+    <declare-styleable name="core_ui_common_NativeXmlTextView">
+        <attr name="android:textAppearance" />
+        <attr name="android:singleLine" />
+        <attr name="android:bufferType" />
+        <attr name="android:lineHeight" />
+        <attr name="android:layoutDirection" />
+        <attr name="android:textDirection" />
+        <attr name="android:textAlignment" />
+    </declare-styleable>
+    <declare-styleable name="core_ui_common_NativeXmlTextColors">
+        <attr name="android:textAppearance" />
+        <attr name="android:textColor" />
+        <attr name="android:textColorHint" />
+        <attr name="android:textColorLink" />
+        <attr name="android:textColorHighlight" />
+    </declare-styleable>
+    <declare-styleable name="NativeIndeterminateProgressView">
+        <attr name="android:minWidth" />
+        <attr name="android:maxWidth" />
+        <attr name="android:minHeight" />
+        <attr name="android:maxHeight" />
+        <attr name="android:indeterminateDrawable" />
+    </declare-styleable>
 </resources>

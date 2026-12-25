@@ -54,4 +54,41 @@
     <item name="message_list_pull_to_refresh" type="id" />
     <item name="message_list_retry" type="id" />
     <item name="folder_list_item_layout" type="id"/>
+    <item name="notificationText" type="id" />
+    <item name="configureNotificationButton" type="id" />
+    <item name="disablePushText" type="id" />
+    <item name="disablePushButton" type="id" />
+    <item name="settings_list_callback_item" type="id" />
+    <item name="description" type="id" />
+    <item name="name" type="id" />
+    <item name="email" type="id" />
+    <item name="reply_to" type="id" />
+    <item name="signature_use" type="id" />
+    <item name="signature" type="id" />
+    <item name="signature_is_html" type="id" />
+    <item name="signature_is_html_summary" type="id" />
+    <item name="signature_layout" type="id" />
+    <item name="signature_html_preview" type="id" />
+    <item name="native_message_list_recycler" type="id" />
+    <item name="native_archive_folder_name" type="id" />
+    <item name="onboarding_welcome_start_button" type="id" />
+    <item name="onboarding_welcome_import_button" type="id" />
+    <item name="onboarding_permissions_next_button" type="id" />
+    <item name="onboarding_permissions_skip_button" type="id" />
+    <item name="message_list_account_indicator" type="id" />
+    <item name="message_list_star" type="id" />
+    <item name="message_list_avatar" type="id" />
+    <item name="message_list_avatar_image" type="id" />
+    <item name="message_list_selected" type="id" />
+    <item name="message_list_thread_count" type="id" />
+    <item name="message_list_first_line" type="id" />
+    <item name="message_list_second_line" type="id" />
+    <item name="message_list_date" type="id" />
+    <item name="message_list_attachment" type="id" />
+    <item name="message_list_status" type="id" />
+    <item name="message_list_star_image" type="id" />
+    <item name="message_list_avatar_graphic" type="id" />
+    <item type="id" name="reader_header_reply" />
+    <item type="id" name="reader_header_forward" />
+    <item type="id" name="show_pictures" />
 </resources>

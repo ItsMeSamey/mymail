@@ -7,13 +7,13 @@ cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- <command> [a
 ```
 
 Commands: `locales`, `imports`, `notices`, `apk-size`, `verify-compression`,
-`verify-visual-apk`, `oauth`, `reader-abi`, `rename`, `demo-mailbox`, `extract-eml`,
-`app-cycle`, `screenshot`, `debian-build`, `changelog`, `render-notes`, `contributors`,
-`merged-pr-report`, `check-featureflags`, `check-source-origin`, and
+`verify-visual-apk`, `oauth`, `reader-abi`, `demo-mailbox`, `extract-eml`,
+`app-cycle`, `screenshot`, `debian-build`,
+`check-featureflags`, `check-source-origin`,
 `check-delivery-projection`, `compress-delivery-apks`, and `qa-prepare`.
 
 Arguments and operation boundaries follow each replaced tool. Commands which
-previously needed Git, GitHub CLI, Android tools, a compiler, network access or
+previously needed Git, Android tools, a compiler, network access or
 credentials still need those external facilities. Running a reporting or device
 command can have side effects; compilation does not authorize those operations.
 

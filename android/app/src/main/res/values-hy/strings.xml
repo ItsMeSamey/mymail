@@ -1,5 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="email_notification_notification_authentication_error_title">Վաւերացումը խափանուել է</string>
+    <string name="email_notification_notification_certificate_error_title">Արտոնագրի սխալ %1$s֊ի համար</string>
+    <string name="email_notification_notification_certificate_error_text">Վերանայէք սպասարկչի կարգաւորումները</string>
+    <string name="email_notification_notification_bg_sync_ticker">Ստուգւում է փոստը %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Ստուգել էլ․ փոստ</string>
+    <string name="email_notification_notification_bg_send_ticker">Ուղարկւում է՝ %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Ուղարկւում է</string>
+    <string name="email_notification_notification_action_reply">Պատասխանել</string>
+    <string name="email_notification_notification_action_delete">Հեռացնել</string>
+    <string name="email_notification_notification_action_delete_all">Հեռացնել բոլորը</string>
+    <string name="email_notification_notification_action_archive">Արխիւացնել</string>
+    <string name="email_notification_notification_action_spam">Լցօն</string>
     <string name="account_common_button_next">Հաջորդը</string>
     <string name="special_mailbox_name_outbox">Ելքային</string>
     <string name="special_mailbox_name_drafts">Սեւագրեր</string>

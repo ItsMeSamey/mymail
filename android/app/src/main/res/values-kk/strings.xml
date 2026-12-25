@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<!-- Up descriptions from androidx.navigation:navigation-ui:2.10.2, Apache-2.0. Only differing fallbacks are retained. -->
+    <string name="native_navigation_up_description">"Жоғары қарай жылжу"</string>
+  <string name="account_server_settings_password_hide_action">Парольді жасыру</string>
+  <string name="account_server_settings_password_show_action">Парольді көрсету</string>
     <string name="onboarding_welcome_start_button">Бастау</string>
     <string name="onboarding_welcome_import_button">Баптауларды импорттау</string>
     <string name="onboarding_permissions_contacts_title">Контакттар</string>

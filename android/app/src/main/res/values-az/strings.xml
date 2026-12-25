@@ -1,5 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+    <string name="email_notification_notification_action_reply">Cavab ver</string>
+    <string name="email_notification_notification_action_delete">Sil</string>
+    <string name="email_notification_notification_action_archive">Arxiv</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
     <string name="onboarding_welcome_start_button">Başlat</string>
     <string name="onboarding_welcome_import_button">Tənzimləmələri idxal et</string>
     <string name="account_common_button_next">Növbəti</string>

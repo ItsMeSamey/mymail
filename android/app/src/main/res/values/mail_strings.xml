@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="held_actions_title">Queued actions for review</string>
+    <string name="held_action_label">#%1$d · %2$s</string>
+    <string name="held_action_source">Original folder %1$s</string>
+    <string name="held_action_destination">Destination %1$s</string>
+    <plurals name="held_action_messages">
+        <item quantity="one">Original message ID %2$s</item>
+        <item quantity="other">%1$d messages, starting with ID %2$s</item>
+    </plurals>
+    <string name="held_delete">Delete</string>
+    <string name="held_move">Move</string>
+    <string name="held_copy">Copy</string>
+    <string name="held_read">Mark as read</string>
+    <string name="held_unread">Mark as unread</string>
+    <string name="held_flag">Change message flag</string>
+    <string name="held_expunge">Expunge folder</string>
+    <string name="held_mark_folder_read">Mark folder as read</string>
+    <string name="held_empty_spam">Empty Spam</string>
+    <string name="held_empty_trash">Empty Trash</string>
+    <string name="held_empty_unreadable">Mail cannot verify the original mailbox. Later queued actions must wait.</string>
+    <string name="held_empty_orphaned">The original folder is unavailable. Later queued actions for this account must wait.</string>
+    <string name="held_unconfirmed">Mail could not confirm this action in the original mailbox.</string>
+    <string name="held_transfer_uncertain">The transfer started. Mail could not confirm the result.</string>
+    <string name="held_transfer_acknowledged">The server accepted the transfer. A follow-up step needs review.</string>
+    <string name="held_partial_receipt">Mail could not match the transfer receipt to all selected messages.</string>
+    <string name="held_action_confirm">%1$s\n\nDiscard this queued action? Your messages stay in their folders.</string>
+    <string name="held_action_discard">Discard queued action</string>
+    <string name="held_actions_more">Show more queued actions</string>
+    <string name="held_actions_changed">The queued action changed. Review its current details.</string>
+    <string name="held_actions_unavailable">Could not open queued actions. Try again.</string>
+    <string name="home_folder_unread_count">%1$d unread</string>
+    <string name="home_folder_starred_count">%1$d starred</string>
+    <string name="home_manage_account_label">%1$s (%2$s)</string>
+    <string name="mailbox_actions_title">Mailbox actions</string>
+    <string name="selected_message_actions_title">Selection actions</string>
+    <string name="settings_message_list_sample">Sample message</string>
+    <string name="settings_sample_sender">Garden club</string>
+    <string name="settings_sample_subject">Saturday planting plan</string>
+    <string name="settings_sample_excerpt">We will meet at the greenhouse after breakfast. Bring a pair of gloves and choose a spot for the new seedlings.</string>
+    <string name="reader_reply_forward_mode_title">Reply and forward buttons</string>
+    <string name="reader_reply_forward_mode_menu">Show a menu</string>
+    <string name="reader_reply_forward_mode_direct">Tap for primary action, hold for alternate</string>
+
+    <string-array name="reader_reply_forward_mode_entries" translatable="false">
+        <item>@string/reader_reply_forward_mode_menu</item>
+        <item>@string/reader_reply_forward_mode_direct</item>
+    </string-array>
+    <string-array name="reader_reply_forward_mode_values" translatable="false">
+        <item>Menu</item>
+        <item>TapPrimaryHoldAlternate</item>
+    </string-array>
+    <string name="mail_delete_undo">Undo</string>
+    <plurals name="mail_delete_unavailable">
+        <item quantity="one">Couldn’t update %d message.</item>
+        <item quantity="other">Couldn’t update %d messages.</item>
+    </plurals>
+    <plurals name="mail_delete_pending">
+        <item quantity="one">Deleting %d message</item>
+        <item quantity="other">Deleting %d messages</item>
+    </plurals>
+    <!-- TODO: Perform a cleanup removing the other resources from the other modules with the same name once the notification system is consolidated. -->
+    <string name="email_notification_notification_channel_messages_title">Messages</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">Miscellaneous</string>
+
+    <string name="email_notification_notification_authentication_error_title">Authentication failed</string>
+    <string name="email_notification_notification_authentication_incoming_server_error_text">Authentication failed for %1$s. Update your incoming server settings.</string>
+    <string name="email_notification_notification_authentication_outgoing_server_error_text">Authentication failed for %1$s. Update your outgoing server settings.</string>
+
+    <string name="email_notification_notification_certificate_error_title">Certificate error for %1$s</string>
+    <string name="email_notification_notification_certificate_error_text">Check your server settings</string>
+
+    <string name="email_notification_notification_bg_sync_ticker">Checking mail: %1$s: %2$s</string>
+    <string name="email_notification_notification_bg_sync_title">Checking mail</string>
+    <string name="email_notification_notification_bg_sync_text">%1$s: %2$s</string>
+    <string name="email_notification_notification_bg_send_ticker">Sending mail: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">Sending mail</string>
+
+    <plurals name="email_notification_notification_new_messages_title">
+        <item quantity="one">%1$d new message</item>
+        <item quantity="other">%1$d new messages</item>
+    </plurals>
+    <string name="email_notification_notification_additional_messages">+ %1$d more on %2$s</string>
+
+    <string name="email_notification_push_notification_state_listening">Waiting for new emails</string>
+    <string name="email_notification_push_notification_state_alarm_permission_missing">Missing permission to schedule alarms</string>
+    <string name="email_notification_push_notification_info">Tap to learn more.</string>
+
+    <string name="email_notification_push_info_disable_push_action">Disable Push</string>
+
+    <string name="email_notification_notification_action_reply">Reply</string>
+    <string name="email_notification_notification_action_delete">Delete</string>
+    <string name="email_notification_notification_action_delete_all">Delete All</string>
+    <string name="email_notification_notification_action_archive">Archive</string>
+    <string name="email_notification_notification_action_spam">Spam</string>
+    <string name="email_notification_notification_action_retry">Retry</string>
+    <string name="email_notification_notification_action_update_server_settings">Update Server Settings</string>
+    <string name="email_notification_notification_action_assign_sent_folder">Assign folder</string>
+
+    <string name="email_notification_banner_inline_notification_check_error_notifications">Check Error Notifications</string>
+    <string name="email_notification_banner_inline_notification_some_messages_need_attention">Some messages need your attention.</string>
+    <string name="email_notification_banner_inline_notification_open_notifications">Open notifications</string>
+    <string name="email_notification_banner_inline_notification_learn_more">Learn more</string>
+    <string name="email_notification_banner_inline_notification_view_support_article">View support article</string>
+
+    <string name="email_notification_sent_folder_not_found_title">Sent folder not available.</string>
+    <string name="email_notification_errors_title">Notifications</string>
+</resources>

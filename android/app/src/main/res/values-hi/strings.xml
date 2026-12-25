@@ -1,5 +1,22 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+  <string name="account_server_settings_password_hide_action">पासवर्ड छुपाएं</string>
+  <string name="account_server_settings_password_show_action">पासवर्ड दिखाएं</string>
+    <string name="email_notification_notification_channel_messages_title">मैसेज</string>
+    <string name="email_notification_notification_channel_miscellaneous_title">बाकी</string>
+    <string name="email_notification_notification_authentication_error_title">ऑथेंटिकेशन नहीं हुआ</string>
+    <string name="email_notification_notification_certificate_error_title">%1$s पे सर्टिफिकेट गड़बड़</string>
+    <string name="email_notification_notification_certificate_error_text">अपनी सर्वर सेटिंग चेक करें</string>
+    <string name="email_notification_notification_bg_sync_ticker">मेल चेक कर रहे: %1$s:%2$s</string>
+    <string name="email_notification_notification_bg_sync_title">मेल चेक कर रहे</string>
+    <string name="email_notification_notification_bg_send_ticker">मेल भेज रहे: %1$s</string>
+    <string name="email_notification_notification_bg_send_title">मेल भेज रहे</string>
+    <string name="email_notification_notification_additional_messages">+ %1$d और %2$s पे</string>
+    <string name="email_notification_notification_action_reply">जवाब दें</string>
+    <string name="email_notification_notification_action_delete">मिटाएं</string>
+    <string name="email_notification_notification_action_delete_all">सब मिटाएं</string>
+    <string name="email_notification_notification_action_archive">आर्काइव करें</string>
+    <string name="email_notification_notification_action_spam">स्पैम</string>
     <string name="onboarding_welcome_start_button">शुरू कीजिए।</string>
     <string name="onboarding_welcome_import_button">सेटिंग इंपोर्ट करें</string>
     <string name="onboarding_permissions_contacts_description">कॉन्टैक्ट जोड़ने की सलाह और कॉन्टैक्ट का नाम और फोटो देख पाने के लिए एक्सेस दें।</string>

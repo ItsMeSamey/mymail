@@ -1,5 +1,34 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:xliff="urn:oasis:names:tc:xliff:document:1.2">
+<!-- Up descriptions from androidx.navigation:navigation-ui:2.10.2, Apache-2.0. Only differing fallbacks are retained. -->
+    <string name="native_navigation_up_description">"Naviger opp"</string>
+<!-- Reused from Thunderbird Android Bolt password controls at 2d881297 (Apache-2.0).
+    The language-only Android nb catalog in Chromium 142 independently uses these action captions. -->
+    <string name="account_server_settings_password_input_label">Passord</string>
+    <string name="account_server_settings_password_show_action">Vis passord</string>
+    <string name="account_server_settings_password_hide_action">Skjul passord</string>
+<!--  Copyright (C) 2007 The Android Open Source Project
+
+     Licensed under the Apache License, Version 2.0 (the "License");
+     you may not use this file except in compliance with the License.
+     You may obtain a copy of the License at
+
+          http://www.apache.org/licenses/LICENSE-2.0
+
+     Unless required by applicable law or agreed to in writing, software
+     distributed under the License is distributed on an "AS IS" BASIS,
+     WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+     See the License for the specific language governing permissions and
+     limitations under the License.
+ -->
+<!--
+    Labels from AOSP Settings res/values-nb/strings.xml at 0fb38ed81e9b49d5da4be8f50d9d69865c1192e8.
+    Original keys: application_size_label, data_size_label, cache_size_label, total_size_label, storage_files.
+-->
+    <string name="storage_data_and_cache">Brukerdata + Buffer · %1$s</string>
+    <string name="storage_measured_files">Filer ≈ %1$s</string>
+    <string name="storage_android_package_total">Android · Totalt %1$s (Appstørrelse %2$s)</string>
+    <string name="storage_android_data_breakdown">Brukerdata %1$s · Buffer %2$s</string>
     <string name="account_settings_manage_folders">Behandle mapper</string>
     <string name="navigation_drawer_dropdown_unified_spam_title">Søppelpost</string>
 </resources>
