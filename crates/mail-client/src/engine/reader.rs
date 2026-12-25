@@ -103,6 +103,14 @@ fn css_width(html: &mut String, width: Option<Length>) -> Option<()> {
     }
     Some(())
 }
+// Placement of the frame is independent of the text inside its cells.
+fn css_frame_placement(html: &mut String, align: Align) {
+    match align {
+        Align::Left => (),
+        Align::Center => html.push_str("margin-left:auto;margin-right:auto;"),
+        Align::Right => html.push_str("margin-left:auto;margin-right:0;"),
+    }
+}
 fn css_padding(html: &mut String, padding: Option<Insets>) -> Option<()> {
     if let Some(p) = padding {
         write!(
@@ -441,7 +449,7 @@ fn append_paper(
     paper: Option<Rgb>,
 ) -> Option<()> {
     let mut inline_open = false;
-    for block in blocks {
+    for (index, block) in blocks.iter().enumerate() {
         if html.len() > MAX_HTML {
             return None;
         }
@@ -495,13 +503,19 @@ fn append_paper(
                                 .iter()
                                 .all(|c| c.colspan == 1 && c.rowspan == 1 && !c.held && !c.spacer)
                     });
+                let framed_column = table.layout && table.columns == 1 && styled_table(table);
                 let wrap = styled_table(table) || simple;
                 if wrap {
                     html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
                     if table.inline && !simple {
                         html.push_str("display:inline-block;vertical-align:middle;");
                     }
-                    table_css(html, table, paper, simple || table.inline)?;
+                    // A framed single-column card has a real, bounded width;
+                    // its placement must not change the alignment of child text.
+                    if !table.inline && (simple || framed_column) && table.width.is_some() {
+                        css_frame_placement(html, block.align);
+                    }
+                    table_css(html, table, paper, simple || table.inline || framed_column)?;
                     html.push_str("\">");
                 }
                 for row in &table.rows {
@@ -546,9 +560,19 @@ fn append_paper(
             let border = u8::from(table.border || table.outline);
             write!(
                 html,
-                "<table cellspacing=\"0\" cellpadding=\"4\" border=\"{border}\" style=\"max-width:100%;"
+                "<table cellspacing=\"0\" cellpadding=\"4\" border=\"{border}\""
             )
             .ok()?;
+            if block.align != Align::Left {
+                // Qt's native rich text recognizes table alignment; browsers
+                // use the auto margins without floating subsequent text.
+                write!(html, " align=\"{}\"", align_name(block.align)).ok()?;
+            }
+            html.push_str(" style=\"box-sizing:border-box;max-width:100%;");
+            if block.align != Align::Left {
+                html.push_str("float:none;");
+                css_frame_placement(html, block.align);
+            }
             table_css(html, table, paper, true)?;
             if let Some(spacing) = table.spacing.filter(|n| *n > 0) {
                 write!(
@@ -634,6 +658,15 @@ fn append_paper(
                     // Only raster()'s own generated data image markup can
                     // enter this branch. Keep typed dimensions, bounded alt
                     // text and the same admitted HTTP(S) anchor.
+                    // Only a standalone picture gets its own aligned line.
+                    // In-line pictures and their neighbouring text keep the
+                    // previous rendering; never split a typed "beside" run.
+                    let aligned_line = block.align != Align::Left
+                        && !block.beside
+                        && !blocks.get(index + 1).is_some_and(|next| next.beside);
+                    if aligned_line {
+                        write!(html, "<p align=\"{}\" style=\"margin:0;max-width:100%;\">", align_name(block.align)).ok()?;
+                    }
                     if let Some(url) = link.as_deref().and_then(web_url) {
                         write!(html, "<a href=\"{}\">", escape(url)).ok()?;
                     }
@@ -659,6 +692,9 @@ fn append_paper(
                     html.push_str("\">");
                     if link.as_deref().and_then(web_url).is_some() {
                         html.push_str("</a>");
+                    }
+                    if aligned_line {
+                        html.push_str("</p>");
                     }
                     continue;
                 } else if let Some(marker) = crate::images::marker(src) {
@@ -1078,6 +1114,102 @@ mod tests {
                 && html.ends_with("</a>")
         );
         assert!(!html.contains("cid:fixture"));
+    }
+
+    #[test]
+    fn framed_table_placement_is_independent_of_cell_text_alignment() {
+        // The pinned MailCraft nested_align_tests contract: the inner
+        // frame is centered by its containing cell, but its text stays left.
+        let raw = concat!(
+            "Subject: Card\r\nContent-Type: text/html\r\n\r\n",
+            "<table width='100%'><tr><td align='center'>",
+            "<table width='300' style='border:1px solid #7f7f7f'>",
+            "<tr><td>Stay safe</td></tr><tr><td>Check the sender.</td></tr>",
+            "</table></td></tr></table>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let frame = letter.blocks.iter().find(|b| {
+            matches!(&b.kind, BlockKind::Table(t) if t.outline)
+        }).expect("MailCraft retains the framed inner table");
+        assert_eq!(frame.align, Align::Center);
+        let html = rich_body(&letter).unwrap();
+        assert!(html.contains("margin-left:auto;margin-right:auto;"));
+        assert!(html.contains("width:300px;max-width:100%;"));
+        assert!(html.contains("align=\"left\"") && html.contains("Stay safe"));
+
+        // Also exercise the layout and data branches directly: the same
+        // width and placement are preserved, no float can capture following
+        // text, and the children retain their own typed alignment.
+        use mailcraft_html::Row;
+        for layout in [false, true] {
+            for align in [Align::Center, Align::Right] {
+                let table = Table {
+                    layout,
+                    columns: 1,
+                    width: Some(Length::Px(900)),
+                    outline: true,
+                    rows: vec![Row {
+                        cells: vec![Cell {
+                            header: !layout,
+                            blocks: vec![Block::new(BlockKind::Paragraph, vec![Span::plain("left child")])],
+                            ..Cell::default()
+                        }],
+                    }],
+                    ..Table::default()
+                };
+                let mut block = Block::new(BlockKind::Table(table), vec![]);
+                block.align = align;
+                let mut html = String::new();
+                let mut budget = MAX_RUNS;
+                append(&mut html, &[block], &mut budget).unwrap();
+                let expected = if align == Align::Center {
+                    "margin-left:auto;margin-right:auto;"
+                } else {
+                    "margin-left:auto;margin-right:0;"
+                };
+                assert!(html.contains(expected), "{html}");
+                assert!(html.contains("width:640px;max-width:100%;"));
+                assert!(html.contains("align=\"left\"") && html.contains("left child"));
+                if !layout {
+                    assert!(html.contains(&format!("<table cellspacing=\"0\" cellpadding=\"4\" border=\"1\" align=\"{}\"", align_name(align))));
+                    assert!(html.contains("float:none;") && html.contains("<th "));
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn standalone_logo_uses_its_typed_alignment_without_breaking_beside_runs() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII=").unwrap();
+        let mut logo = Block::new(
+            BlockKind::Image {
+                src: "cid:fixture".into(),
+                width: Some(120),
+                height: Some(40),
+                link: Some("https://example.org/logo".into()),
+                data: Some(mailcraft_html::Picture(std::sync::Arc::new(png))),
+            },
+            vec![Span::plain("Logo")],
+        );
+        for align in [Align::Center, Align::Right] {
+            logo.align = align;
+            let mut html = String::new();
+            let mut budget = MAX_RUNS;
+            append(&mut html, &[logo.clone()], &mut budget).unwrap();
+            assert!(html.starts_with(&format!("<p align=\"{}\"", align_name(align))));
+            assert!(html.contains("<a href=\"https://example.org/logo\"><img src=\"data:image/png;base64,"));
+            assert!(html.ends_with("</a></p>") && html.contains("max-width:100%;"));
+            assert!(!html.contains("cid:fixture"));
+        }
+        let mut following = Block::new(BlockKind::Paragraph, vec![Span::plain("beside text")]);
+        following.beside = true;
+        let mut html = String::new();
+        let mut budget = MAX_RUNS;
+        append(&mut html, &[logo, following], &mut budget).unwrap();
+        // Do not introduce a new aligned paragraph splitting a typed
+        // beside run; inline-run fidelity is separate from this change.
+        assert!(html.starts_with("<a href=") && html.contains("beside text"));
     }
 
     #[test]
