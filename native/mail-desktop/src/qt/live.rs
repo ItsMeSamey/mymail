@@ -2,7 +2,6 @@ use base64::{engine::general_purpose::STANDARD, Engine};
 use mail_backend::pimalaya::live::Account;
 use serde_json::{json, Value};
 use std::{
-    net::{TcpStream, ToSocketAddrs},
     path::Path,
     time::Duration,
 };
@@ -11,6 +10,10 @@ pub(super) fn connect(options: &Value) -> Result<Account, &'static str> {
     let host = options["host"].as_str().ok_or("Missing host")?.trim();
     let user = options["user"].as_str().ok_or("Missing username")?.trim();
     let secret = options["password"].as_str().ok_or("Missing password")?;
+    login(host, user, secret, false)
+}
+
+pub(super) fn login(host: &str, user: &str, secret: &str, oauth: bool) -> Result<Account, &'static str> {
     if host.is_empty()
         || user.is_empty()
         || secret.is_empty()
@@ -20,23 +23,9 @@ pub(super) fn connect(options: &Value) -> Result<Account, &'static str> {
     {
         return Err("Check IMAP settings");
     }
-    let addresses = (host, 993)
-        .to_socket_addrs()
-        .map_err(|_| "Cannot resolve IMAP server")?;
-    let socket = addresses
-        .take(6)
-        .find_map(|addr| TcpStream::connect_timeout(&addr, Duration::from_secs(8)).ok())
-        .ok_or("Cannot connect to IMAP server")?;
-    let timeout = Some(Duration::from_secs(30));
-    socket
-        .set_read_timeout(timeout)
-        .and_then(|_| socket.set_write_timeout(timeout))
-        .map_err(|_| "Socket setup failed")?;
-    let tls = native_tls::TlsConnector::new()
-        .map_err(|_| "TLS unavailable")?
-        .connect(host, socket)
-        .map_err(|_| "IMAP TLS verification failed")?;
-    Account::imaps(tls, user, secret)
+    let tls = crate::sync::tls::connect(host, 993, Duration::from_secs(30))
+        .map_err(|_| "IMAP connection or TLS verification failed")?;
+    Account::imaps(tls, user, secret, oauth)
 }
 
 pub(super) fn open(path: &str) -> Result<Account, &'static str> {
@@ -89,7 +78,7 @@ pub(super) fn route(
     let mut status = "";
     let mut files = Vec::new();
     match action {
-        "connect" | "maildir" => (),
+        "connect" | "maildir" | "oauth-poll" => (),
         "attachment" => return selection.fetch(&request["id"]),
         "cancel" => return Ok(json!({"closed":true})),
         "compose" => return Ok(json!({"editor":{}})),

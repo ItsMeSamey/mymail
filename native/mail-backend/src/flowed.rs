@@ -61,13 +61,18 @@ pub unsafe extern "C" fn mail_deflow_v1(
     finish: extern "C" fn(*mut c_void, *const u16, usize),
 ) -> bool {
     let input = unsafe { slice::from_raw_parts(input, length) };
+    let Some(output) = deflow_units(input, del_sp) else { return false; };
+    finish(context, output.as_ptr(), output.len());
+    true
+}
+
+pub fn deflow_units(input: &[u16], del_sp: bool) -> Option<Vec<u16>> {
     let mut units = 0usize;
     reconstruct(input, del_sp, |part| units = units.saturating_add(part.len()));
     let mut output = Vec::new();
     if units > i32::MAX as usize || output.try_reserve_exact(units).is_err() {
-        return false;
+        return None;
     }
     reconstruct(input, del_sp, |part| output.extend_from_slice(part));
-    finish(context, output.as_ptr(), output.len());
-    true
+    Some(output)
 }

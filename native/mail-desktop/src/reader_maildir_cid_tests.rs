@@ -169,8 +169,7 @@ fn reused_message_and_cid_do_not_resurrect_an_older_publication() {
 
 #[test]
 fn accepted_maildir_body_and_disclosure_share_only_this_offline_recipient_publication() {
-    use crate::{App, reader_load::ReaderLoader};
-    use std::{sync::mpsc, time::Duration};
+    use crate::App;
 
     let fixture = Fixture::new();
     let profile = fixture.path();
@@ -194,14 +193,10 @@ fn accepted_maildir_body_and_disclosure_share_only_this_offline_recipient_public
     assert_eq!(app.folder_id, Some(1));
     assert_eq!(app.messages.len(), 1);
     let id = app.messages[0].0;
-    let (signal, wake) = mpsc::channel();
-    let mut loader = ReaderLoader::new(profile.clone(), move || { let _ = signal.send(()); });
-    let mut open = |app: &mut App| {
+    let open = |app: &mut App| {
         let key = app.begin_reader(id).unwrap();
         assert!(app.compact_reader_recipients().is_none());
-        loader.request(key).unwrap();
-        wake.recv_timeout(Duration::from_secs(8)).unwrap();
-        let read = loader.take().unwrap();
+        let read = app.read_selected(key).unwrap();
         assert_eq!(read.request, key);
         assert!(app.finish_reader(read));
         assert_eq!((app.reader_header_key(), app.message_id), (Some(key), Some(id)));

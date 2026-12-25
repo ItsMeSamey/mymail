@@ -11,6 +11,9 @@ name = "mymail-core"
 path = "src/qt_main.rs"
 
 [dependencies]
+chrono = { version = "=0.4.46", default-features = false }
+oauth2 = { version = "=5.0.0", default-features = false, features = ["ureq"] }
+tiny_http = "=0.12.0"
 base64 = { version = "=0.22.1" }
 lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "native-tls"] }
 serde_json = { version = "=1.0.157" }

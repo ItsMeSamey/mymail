@@ -18,6 +18,7 @@ charset = ["mime-structure", "dep:encoding_rs"]
 reader-extract = ["mime-structure", "html-conversion", "charset"]
 
 [dependencies]
+base64 = { version = "=0.22.1", default-features = false }
 chrono = { version = "=0.4.46", default-features = false, features = ["alloc"] }
 # Protocol traces can include authentication and message data, even in debug builds.
 log = { version = "0.4", features = ["max_level_off"] }

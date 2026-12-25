@@ -3,9 +3,9 @@
 Qt Widgets uses a private Rust helper over standard input and output. Keep
 both binaries together. The window offers three ways to read a mailbox.
 
-- **Ctrl+I** opens IMAP over TLS on port 993. Enter the server, username and
-  app password for this session. This path uses IMAP LOGIN and requires a
-  provider that permits it. It does not persist credentials or sync to disk.
+- **Ctrl+I** opens Google or Microsoft browser sign-in, or a manual IMAP
+  server with an app password. The Rust helper keeps session credentials
+  in memory. It uses IMAP over TLS on port 993.
 - **Ctrl+M** opens a Maildir. The shared Pimalaya client lists folders, pages
   envelopes and retrieves the selected message.
 - **Ctrl+O** opens an existing offline account database using the compatibility
@@ -33,10 +33,11 @@ The composer keeps an in-memory copy of each selection. Select a file and
 press **Delete** or use the remove button to detach it. Offline drafts
 remain text-only.
 
-Review the recipients and choose **Send…** to enter the sender, SMTP server,
-username and app password for this submission. Lettre submits plain text and MIME attachments over
-implicit TLS on port 465. The app keeps no local Sent copy and does not retry
-automatically. Desktop OAuth is pending.
+Review the recipients and choose **Send…**. Browser-authenticated accounts
+use the signed-in address and the provider's SMTP server over mandatory
+STARTTLS with XOAUTH2. Manual accounts use implicit TLS on port 465 and
+ask for credentials at submission. The app keeps no local Sent copy and
+does not retry automatically. Sign in again after restarting the app.
 
 Initialize the pinned MailCraft source with `git submodule update --init --depth 1 native/mailcraft`.
 

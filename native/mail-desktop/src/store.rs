@@ -47,7 +47,7 @@ mod store_forward;
 pub(crate) use store_forward::{ForwardSource, SelectedMetadata};
 #[path = "row_meta.rs"]
 mod row_meta;
-pub(crate) use row_meta::{show_name, InboxAppearance, InboxPresentation, PreviewLines, RowStatus};
+pub(crate) use row_meta::{show_name, RowStatus};
 pub use row_meta::RowMeta;
 
 // A feed page carries label prefixes. Only the open reader may resolve the rest.

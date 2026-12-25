@@ -42,47 +42,6 @@ impl RowStatus {
 
 }
 
-/// Stock Inbox preview-lines choices. Zero hides the excerpt, not the secondary lead.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct PreviewLines(u8);
-
-impl PreviewLines {
-    pub(crate) const fn new(lines: u8) -> Option<Self> {
-        if lines <= 6 { Some(Self(lines)) } else { None }
-    }
-
-    pub(crate) const fn get(self) -> u8 { self.0 }
-}
-
-impl Default for PreviewLines {
-    fn default() -> Self { Self(2) }
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) struct InboxAppearance {
-    pub(crate) show_correspondent_names: bool,
-    pub(crate) sender_first: bool,
-    pub(crate) preview_lines: PreviewLines,
-    pub(crate) date_format: crate::calendar::InboxDateFormat,
-}
-
-impl Default for InboxAppearance {
-    fn default() -> Self {
-        Self { show_correspondent_names: true, sender_first: false, preview_lines: Default::default(), date_format: Default::default() }
-    }
-}
-
-pub(crate) struct InboxPresentation<'a> {
-    pub(crate) subject: Cow<'a, str>,
-    pub(crate) sender: Cow<'a, str>,
-    pub(crate) separator: &'static str,
-    pub(crate) excerpt: &'a str,
-    pub(crate) plan: u32,
-    pub(crate) lines: i32,
-}
-
-
-
 /// Admit only original From tuples for which the compact display keeps both complete names.
 pub(super) fn checked_sender_key(data: &[u8], names: bool) -> Option<String> {
     if data.contains(&0) { return None; }

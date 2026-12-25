@@ -7,14 +7,12 @@ mod reader;
 mod reader_load;
 mod reader_navigation;
 mod reader_link_copy;
-mod reader_image_slots;
 mod reader_headers;
 mod reply;
 mod reply_attribution;
 mod quote_date;
 mod reader_envelope;
 mod catalog;
-mod calendar;
 mod data_home;
 mod draft;
 mod profile_path;
@@ -843,17 +841,23 @@ impl App {
         true
     }
 
+    fn read_selected(&self, request: reader_load::ReadRequest) -> Option<reader_load::ReadResult> {
+        let store = self.store.as_ref()?;
+        let (scene, metadata) = match store.read_body_with_metadata(request.folder, request.id, || Ok(()), reader::project) {
+            Ok((doc, metadata)) => (Ok(doc), metadata),
+            Err(error) => (Err(error), Default::default()),
+        };
+        let reply = store.direct_reply(request.folder, request.id, true).ok().flatten()
+            .map(|pair| reply::Offer::new(request, pair));
+        Some(reader_load::ReadResult {
+            request, source: self.source_file.clone(), scene, reply,
+            recipients: metadata.recipients, forward: metadata.forward,
+        })
+    }
+
     fn select_message(&mut self, id: i64) {
         let Some(request) = self.begin_reader(id) else { return };
-        if let Some(store) = &self.store {
-            let (scene, metadata) = match store.read_body_with_metadata(request.folder, id, || Ok(()), reader::project) {
-                Ok((doc, metadata)) => (Ok(doc), metadata),
-                Err(error) => (Err(error), Default::default()),
-            };
-            let reply = store.direct_reply(request.folder, request.id, true).ok().flatten()
-                .map(|pair| reply::Offer::new(request, pair));
-            self.finish_reader(reader_load::ReadResult { request, source: self.source_file.clone(), scene, reply, recipients: metadata.recipients, forward: metadata.forward });
-        }
+        if let Some(result) = self.read_selected(request) { self.finish_reader(result); }
     }
 }
 

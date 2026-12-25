@@ -9,7 +9,6 @@ cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- <command> [a
 Commands: `locales`, `imports`, `notices`, `apk-size`, `verify-compression`,
 `verify-visual-apk`, `oauth`, `reader-abi`, `rename`, `demo-mailbox`, `extract-eml`,
 `app-cycle`, `screenshot`, `debian-build`, `changelog`, `render-notes`, `contributors`,
-`manage-pr-comment`, `fluidscan`, `validate-actions`, `validate-labels`, `sentinel`,
 `merged-pr-report`, `check-featureflags`, `check-source-origin`, and
 `check-delivery-projection`, `compress-delivery-apks`, and `qa-prepare`.
 

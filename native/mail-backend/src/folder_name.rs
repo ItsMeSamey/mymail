@@ -121,6 +121,13 @@ fn decode(input: &[u16]) -> Result<Vec<u16>, Status> {
     Ok(result)
 }
 
+/// For Rust clients, only return a replacement when a conversion was made.
+pub fn convert(name: &str, encode_name: bool) -> Option<alloc::string::String> {
+    let units: Vec<_> = name.encode_utf16().collect();
+    let result = if encode_name { encode(&units) } else { decode(&units) };
+    alloc::string::String::from_utf16(&result.ok()?).ok()
+}
+
 /// # Safety
 /// `name` supplies `count` UTF-16 units. The callback synchronously copies the result.
 #[no_mangle]

@@ -1,5 +1,6 @@
 //! One Qt window owns one child process. Mail data travels only over its private pipes.
 mod live;
+mod oauth;
 mod reader;
 mod submission;
 use super::{
@@ -110,11 +111,42 @@ fn dispatch(
     state: &mut Option<App>,
     files: &mut live::Files,
     online: &mut Option<mail_backend::pimalaya::live::Account>,
+    pending: &mut Option<oauth::Pending>,
+    session: &mut Option<oauth::Session>,
     editor: &mut Editor,
     request: Value,
 ) -> Result<Value, &'static str> {
     let action = request["action"].as_str().ok_or("Missing action")?;
     let id = || request["id"].as_i64().ok_or("Missing ID");
+    if action == "oauth" {
+        let (flow, url) = oauth::Pending::begin(request["id"]["provider"].as_str().unwrap_or(""),
+            request["id"]["user"].as_str().unwrap_or("").trim())?;
+        *pending = Some(flow);
+        return Ok(json!({"authorize":url}));
+    }
+    if action == "oauth-cancel" {
+        *pending = None;
+        return Ok(json!({"closed":true}));
+    }
+    if action == "oauth-poll" {
+        let flow = pending.take().ok_or("Sign-in expired")?;
+        let Some(code) = flow.poll()? else {
+            *pending = Some(flow);
+            return Ok(json!({"waiting":true}));
+        };
+        let mut signed = flow.finish(code)?;
+        let user = signed.user.clone();
+        let account = live::login(signed.imap, &user, signed.access()?, true)?;
+        *online = Some(account);
+        *session = Some(signed);
+        *state = None;
+        *editor = Editor::default();
+    }
+    if action == "submit" {
+        if let Some(auth) = session {
+            return submission::authorized(auth, &request["changes"]);
+        }
+    }
     // A desktop mailto launch has no active mailbox. It can prefill the
     // editor, but never supplies a transport, login or a send command.
     if state.is_none() && online.is_none() {
@@ -133,12 +165,17 @@ fn dispatch(
             live::open(request["path"].as_str().ok_or("Choose a Maildir")?)?
         };
         *online = Some(account);
+        *session = None;
         *state = None;
         *editor = Editor::default();
     }
     if action != "open" {
         if let Some(account) = online.as_mut() {
-            return live::route(files, account, action, &request);
+            let mut view = live::route(files, account, action, &request)?;
+            if view.get("rows").is_some() {
+                if let Some(auth) = session { view["signedIn"] = json!(auth.user); }
+            }
+            return Ok(view);
         }
     }
     if action == "open" {
@@ -152,6 +189,7 @@ fn dispatch(
         }
         *editor = Editor::default();
         files.clear();
+        *session = None;
         *online = None;
         *state = Some(app);
     }
@@ -230,12 +268,14 @@ pub fn serve() -> io::Result<()> {
     let mut state = None;
     let mut files = live::Files::default();
     let mut online = None;
+    let mut pending = None;
+    let mut session = None;
     let mut editor = Editor::default();
     let mut out = io::stdout().lock();
     for line in io::stdin().lock().lines() {
         let response = serde_json::from_str(&line?)
             .map_err(|_| "Invalid request")
-            .and_then(|request| dispatch(&mut state, &mut files, &mut online, &mut editor, request))
+            .and_then(|request| dispatch(&mut state, &mut files, &mut online, &mut pending, &mut session, &mut editor, request))
             .unwrap_or_else(|error| json!({"error": error}));
         serde_json::to_writer(&mut out, &response)?;
         out.write_all(b"\n")?;

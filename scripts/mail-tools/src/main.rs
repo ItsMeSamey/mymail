@@ -2,7 +2,6 @@
 mod apk_size;
 mod archive;
 mod changelog;
-mod ci_util;
 mod compression;
 mod contributors;
 mod debian;
@@ -23,7 +22,6 @@ mod qa_prepare;
 mod reader_abi;
 mod rename;
 mod render_notes;
-mod sentinel;
 mod visual_apk;
 
 use std::path::PathBuf;
@@ -60,9 +58,7 @@ fn run() -> Result<()> {
         "rename" => rename::run(&args), "demo-mailbox" => demo::run(&args),
         "app-cycle" => device_util::cycle(&args),
         "changelog" => changelog::run(&args), "render-notes" => render_notes::run(&args),
-        "contributors" => contributors::run(&args), "manage-pr-comment" => ci_util::manage_comment(&args),
-        "fluidscan" => ci_util::fluidscan(&args), "validate-actions" => ci_util::validate_actions(&args),
-        "validate-labels" => ci_util::validate_labels(&args), "sentinel" => sentinel::run(&args),
+        "contributors" => contributors::run(&args),
         "merged-pr-report" => merged_pr::run(&args), "check-featureflags" => featureflags_check::run(&args),
         "check-source-origin" => origin_tests::run(&args), "check-delivery-projection" => projection_check::run(&args),
         _ => Err(format!("unknown mail-tools command: {command}").into()),

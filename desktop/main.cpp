@@ -176,6 +176,21 @@ int main(int argc, char **argv) {
     QJsonObject state;
     QString operation;
     bool busy = false;
+    QTimer poll;
+    poll.setSingleShot(true);
+    auto cancelLogin = new QPushButton(QObject::tr("Cancel sign-in"), &window);
+    window.statusBar()->addPermanentWidget(cancelLogin);
+    cancelLogin->hide();
+    auto continueLogin = [&](const QString &command) {
+        operation = command;
+        cancelLogin->setEnabled(false);
+        core.write(QJsonDocument(QJsonObject{{"action", command}}).toJson(QJsonDocument::Compact) + '\n');
+    };
+    QObject::connect(&poll, &QTimer::timeout, [&] { continueLogin("oauth-poll"); });
+    QObject::connect(cancelLogin, &QPushButton::clicked, [&] {
+        poll.stop();
+        continueLogin("oauth-cancel");
+    });
     auto activeRow = [&]() {
         auto rows = state.value("rows").toArray();
         auto index = state.value("selected").toInteger(-1);
@@ -254,6 +269,17 @@ int main(int argc, char **argv) {
     QObject::connect(drafts, &QAction::triggered, [&] { send("drafts"); });
     QObject::connect(&editor.buttons, &QDialogButtonBox::accepted, [&] {
         if (!state.isEmpty() && !state.value("live").toBool()) return send("save");
+        const auto address = state.value("signedIn").toString();
+        if (!address.isEmpty()) {
+            QMessageBox confirm(QMessageBox::Question, QObject::tr("Send message"),
+                QObject::tr("Send from %1?").arg(address), QMessageBox::Cancel, &editor);
+            confirm.setTextFormat(Qt::PlainText);
+            auto submit = confirm.addButton(QObject::tr("Send"), QMessageBox::AcceptRole);
+            confirm.setDefaultButton(QMessageBox::Cancel);
+            confirm.exec();
+            if (confirm.clickedButton() == submit) send("submit");
+            return;
+        }
         const auto login = editor.confirmSubmission();
         if (!login.isEmpty()) send("submit", login);
     });
@@ -267,6 +293,11 @@ int main(int argc, char **argv) {
         dialog.setWindowTitle(QObject::tr("IMAP over TLS · 993"));
         QFormLayout form(&dialog);
         form.setRowWrapPolicy(QFormLayout::WrapLongRows);
+        QComboBox provider;
+        provider.addItem(QObject::tr("Google"), "google");
+        provider.addItem(QObject::tr("Microsoft"), "microsoft");
+        provider.addItem(QObject::tr("Other IMAP server"), "manual");
+        form.addRow(QObject::tr("Account"), &provider);
         QLineEdit host, user, password;
         host.setPlaceholderText("imap.example.com");
         password.setEchoMode(QLineEdit::Password);
@@ -275,17 +306,31 @@ int main(int argc, char **argv) {
         form.addRow(QObject::tr("App password"), &password);
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         auto submit = buttons.button(QDialogButtonBox::Ok);
-        submit->setText(QObject::tr("Connect"));
-        submit->setEnabled(false);
+        auto manual = [&] { return provider.currentData().toString() == "manual"; };
+        auto validate = [&] {
+            submit->setEnabled(!user.text().trimmed().isEmpty() &&
+                (!manual() || (!host.text().trimmed().isEmpty() && !password.text().isEmpty())));
+        };
+        auto mode = [&] {
+            form.setRowVisible(&host, manual());
+            form.setRowVisible(&password, manual());
+            user.setPlaceholderText(manual() ? QObject::tr("Username") : QObject::tr("Email address"));
+            submit->setText(manual() ? QObject::tr("Connect") : QObject::tr("Sign in"));
+            password.clear();
+            validate();
+            dialog.adjustSize();
+        };
         for (auto input : {&host, &user, &password})
-            QObject::connect(input, &QLineEdit::textChanged, &dialog, [&] {
-                submit->setEnabled(!host.text().trimmed().isEmpty() && !user.text().trimmed().isEmpty() && !password.text().isEmpty());
-            });
+            QObject::connect(input, &QLineEdit::textChanged, &dialog, validate);
+        QObject::connect(&provider, &QComboBox::currentIndexChanged, &dialog, mode);
         form.addRow(&buttons);
         QObject::connect(&buttons, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        if (dialog.exec() == QDialog::Accepted)
-            send("connect", QJsonObject{{"host", host.text()}, {"user", user.text()}, {"password", password.text()}});
+        mode();
+        if (dialog.exec() == QDialog::Accepted) {
+            if (manual()) send("connect", QJsonObject{{"host", host.text()}, {"user", user.text()}, {"password", password.text()}});
+            else send("oauth", QJsonObject{{"provider", provider.currentData().toString()}, {"user", user.text()}});
+        }
         password.clear();
     });
     QObject::connect(open, &QAction::triggered, [&] {
@@ -319,6 +364,23 @@ int main(int argc, char **argv) {
     QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] {
         while (core.canReadLine()) {
             auto result = QJsonDocument::fromJson(core.readLine()).object();
+            if (result.contains("authorize") || result.value("waiting").toBool()) {
+                if (result.contains("authorize")) {
+                    const auto url = QUrl(result.value("authorize").toString());
+                    if (url.scheme() != "https" ||
+                        (url.host() != "accounts.google.com" && url.host() != "login.microsoftonline.com") ||
+                        !QDesktopServices::openUrl(url)) {
+                        continueLogin("oauth-cancel");
+                        continue;
+                    }
+                    window.statusBar()->showMessage(QObject::tr("Continue in your browser"));
+                    cancelLogin->show();
+                }
+                cancelLogin->setEnabled(true);
+                poll.start(350);
+                continue;
+            }
+            cancelLogin->hide();
             if (!result.contains("rows")) {
                 pending(false);
                 window.statusBar()->clearMessage();
@@ -391,7 +453,7 @@ int main(int argc, char **argv) {
             if (changedFlag) {
                 for (auto key : {"body", "rich", "reply", "replyFields", "files"}) result[key] = state.value(key);
             }
-            const bool switched = operation == "open" || operation == "connect" || operation == "maildir";
+            const bool switched = operation == "open" || operation == "connect" || operation == "oauth-poll" || operation == "maildir";
             if (switched) filter->clear();
             const bool samePage = !switched && state.value("rows") == result.value("rows") &&
                                   state.value("folder") == result.value("folder");
@@ -461,6 +523,8 @@ int main(int argc, char **argv) {
         }
     });
     auto stopped = [&](const QString &message) {
+        poll.stop();
+        cancelLogin->hide();
         busy = true;
         for (auto command : bar->actions())
             if (command != back) command->setEnabled(false);

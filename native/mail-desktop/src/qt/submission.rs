@@ -1,11 +1,11 @@
-//! One explicit submission. Keep SMTP credentials independent of IMAP and
+//! One explicit submission. Keep manual SMTP credentials independent of IMAP and
 //! never retry an ambiguous delivery or expose a server reply to the UI.
 use lettre::{
     message::{
         header::{ContentTransferEncoding, ContentType, HeaderName, HeaderValue},
         Attachment, Body, Mailbox, Mailboxes, MultiPart, SinglePart,
     },
-    transport::smtp::authentication::Credentials,
+    transport::smtp::authentication::{Credentials, Mechanism},
     Message, SmtpTransport, Transport,
 };
 use base64::{engine::general_purpose::STANDARD, Engine};
@@ -115,9 +115,22 @@ pub(super) fn submit(options: &Value, fields: &Value) -> Result<Value, &'static 
     {
         return Err("Check SMTP server and login");
     }
-    let transport = SmtpTransport::relay(host)
+    let transport = SmtpTransport::relay(host).map_err(|_| "Cannot configure SMTP TLS")?;
+    deliver(transport, user, password, message)
+}
+
+pub(super) fn authorized(session: &mut super::oauth::Session, fields: &Value) -> Result<Value, &'static str> {
+    let user = session.user.clone();
+    let message = build(&json!({"from":user}), fields)?;
+    let transport = SmtpTransport::starttls_relay(session.smtp)
         .map_err(|_| "Cannot configure SMTP TLS")?
-        .timeout(Some(Duration::from_secs(30)))
+        .authentication(vec![Mechanism::Xoauth2]);
+    deliver(transport, &user, session.access()?, message)
+}
+
+fn deliver(builder: lettre::transport::smtp::SmtpTransportBuilder, user: &str, password: &str,
+           message: Message) -> Result<Value, &'static str> {
+    let transport = builder.timeout(Some(Duration::from_secs(30)))
         .credentials(Credentials::new(user.to_owned(), password.to_owned()))
         .allow_partial_recipients(false)
         .build();

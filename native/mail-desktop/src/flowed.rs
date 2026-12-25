@@ -4,8 +4,6 @@ use crate::body_decode::Utf32;
 use encoding_rs::Encoding;
 
 unsafe extern "C" {
-    fn mail_deflow_v1(input: *const u16, len: usize, del_sp: bool, context: *mut c_void,
-        finish: extern "C" fn(*mut c_void, *const u16, usize)) -> bool;
     fn mail_mime_decode_words_v1(input: *const u16, len: usize, context: *mut c_void,
         chars: extern "C" fn(*mut c_void, *const u16, usize, *const u8, usize, *mut c_void) -> i32,
         unusual_q: extern "C" fn(*mut c_void, *const u16, usize, *mut c_void) -> bool,
@@ -13,7 +11,7 @@ unsafe extern "C" {
     fn mail_mime_append_chars(out: *mut c_void, text: *const u16, len: usize);
 }
 
-// Both backends lend their UTF-16 output only during this callback.
+// The header decoder lends its UTF-16 output only during this callback.
 extern "C" fn finish_text(context: *mut c_void, data: *const u16, len: usize) {
     let units = unsafe { slice::from_raw_parts(data, len) };
     let mut output = String::new();
@@ -25,11 +23,10 @@ extern "C" fn finish_text(context: *mut c_void, data: *const u16, len: usize) {
     }
 }
 
-type Deflow = unsafe extern "C" fn(*const u16, usize, bool, *mut c_void,
-    extern "C" fn(*mut c_void, *const u16, usize)) -> bool;
+type Deflow = fn(&[u16], bool) -> Option<Vec<u16>>;
 
 pub(crate) fn reconstruct(text: String, del_sp: bool) -> String {
-    reconstruct_with(text, del_sp, mail_deflow_v1)
+    reconstruct_with(text, del_sp, mail_backend::deflow_units)
 }
 
 fn reconstruct_with(text: String, del_sp: bool, deflow: Deflow) -> String {
@@ -41,7 +38,7 @@ fn reconstruct_with(text: String, del_sp: bool, deflow: Deflow) -> String {
 
 /// Forward needs positive evidence; a refused reconstruction is not an unchanged body.
 pub(crate) fn checked(text: &str, del_sp: bool) -> Option<std::borrow::Cow<'_, str>> {
-    checked_with(text, del_sp, mail_deflow_v1)
+    checked_with(text, del_sp, mail_backend::deflow_units)
 }
 
 fn checked_with(text: &str, del_sp: bool, deflow: Deflow) -> Option<std::borrow::Cow<'_, str>> {
@@ -52,9 +49,8 @@ fn checked_with(text: &str, del_sp: bool, deflow: Deflow) -> Option<std::borrow:
     let mut input = Vec::new();
     input.try_reserve_exact(text.encode_utf16().count()).ok()?;
     input.extend(text.encode_utf16());
-    let mut result: Option<String> = None;
-    let ok = unsafe { deflow(input.as_ptr(), input.len(), del_sp, (&raw mut result).cast(), finish_text) };
-    if ok { result.map(Cow::Owned) } else { None }
+    String::from_utf16(&deflow(&input, del_sp)?).ok().map(Cow::Owned)
+
 }
 
 #[derive(Clone, Copy)]
@@ -237,8 +233,7 @@ mod tests {
 
     #[test]
     fn refused_reconstruction_is_distinct_from_proved_unchanged_text() {
-        unsafe extern "C" fn refuse(_: *const u16, _: usize, _: bool, _: *mut c_void,
-                                    _: extern "C" fn(*mut c_void, *const u16, usize)) -> bool { false }
+        fn refuse(_: &[u16], _: bool) -> Option<Vec<u16>> { None }
         let original = String::from("  indented \r\ntext");
         assert!(checked_with(&original, true, refuse).is_none());
         let buffer = original.as_ptr();

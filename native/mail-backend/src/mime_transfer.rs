@@ -3,6 +3,7 @@ pub mod quoted;
 pub mod text_size;
 pub mod mcp_wire;
 use core::slice;
+use base64::{engine::general_purpose::STANDARD, Engine};
 
 /// A multipart needs only two equal-width runs, reused across all children:
 /// CRLF + open marker, then the closing marker. The CRLF at either seam
@@ -65,8 +66,6 @@ fn multipart_framing_does_not_insert_a_body_or_consume_one_on_failure() {
     assert_eq!(callbacks, 1);
 }
 
-const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
-
 /// # Safety
 /// The adapter supplies disjoint, valid buffers for `lines * 57` input bytes
 /// and `lines * 78` output bytes. Each invocation starts at a line boundary.
@@ -90,13 +89,7 @@ fn encode_terminated(input: &[u8], output: &mut [u8], suffix: &[u8]) -> Option<u
     if input.is_empty() { return Some(0); }
     let size = input.len().div_ceil(3) * 4;
     if output.len() < size + suffix.len() { return None; }
-    for (triple, group) in input.chunks(3).zip(output[..size].chunks_exact_mut(4)) {
-        let a = triple[0];
-        let b = triple.get(1).copied().unwrap_or(0);
-        let c = triple.get(2).copied().unwrap_or(0);
-        let bits = u32::from_be_bytes([0, a, b, c]);
-        group.copy_from_slice(&quartet(bits, triple.len() as i32));
-    }
+    STANDARD.encode_slice(input, &mut output[..size]).ok()?;
     output[size..size + suffix.len()].copy_from_slice(suffix);
     Some(size + suffix.len())
 }
@@ -271,8 +264,9 @@ pub fn transfer(state: &mut [i32; 3], encode: bool, width: i32, separator: &[u8]
 }
 
 fn quartet(bits: u32, used: i32) -> [u8; 4] {
-    let at = |shift: u32| ALPHABET[((bits >> shift) & 63) as usize];
-    [at(18), at(12), if used >= 2 { at(6) } else { b'=' }, if used == 3 { at(0) } else { b'=' }]
+    let mut out = [0; 4];
+    STANDARD.encode_slice(&bits.to_be_bytes()[1..=used as usize], &mut out).expect("one base64 quartet");
+    out
 }
 
 #[cfg(test)]

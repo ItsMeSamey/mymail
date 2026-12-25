@@ -1,13 +1,6 @@
 //! Apply the Android reader's plain-text quote classification without deleting
 //! literal prefixes from the selectable native document or from a reply.
 use mail_reader_document::{InlineStyle, ReaderDocument, TextSpan};
-use std::{ffi::c_void, slice};
-
-unsafe extern "C" {
-    fn mail_section_spans_v1(input: *const u16, len: usize, ctx: *mut c_void,
-        receive: extern "C" fn(*mut c_void, *const i32, usize)) -> bool;
-}
-
 pub(super) fn plain(text: String) -> ReaderDocument {
     let mut doc = ReaderDocument::from_plain_owned(text);
     classify(&mut doc);
@@ -20,14 +13,9 @@ fn classify(doc: &mut ReaderDocument) {
     let mut input = Vec::new();
     if len > i32::MAX as usize || input.try_reserve_exact(len).is_err() { return; }
     input.extend(doc.text.encode_utf16());
-    // The linked mail backend borrows both input and context synchronously.
-    unsafe { mail_section_spans_v1(input.as_ptr(), len, (doc as *mut ReaderDocument).cast(), receive); }
-}
-
-extern "C" fn receive(ctx: *mut c_void, data: *const i32, len: usize) {
-    let doc = unsafe { &mut *ctx.cast::<ReaderDocument>() };
-    let triples = unsafe { slice::from_raw_parts(data, len) };
-    if let Some(spans) = quoted_lines(&doc.text, triples) { doc.spans = spans; }
+    if let Some(spans) = mail_backend::section_spans(&input).and_then(|triples| quoted_lines(&doc.text, &triples)) {
+        doc.spans = spans;
+    }
 }
 
 fn quoted_lines(text: &str, triples: &[i32]) -> Option<Vec<TextSpan>> {

@@ -186,8 +186,7 @@ mod tests {
 
     #[test]
     fn reply_quotes_the_displayed_flowed_body_once_from_offline_and_imported_mail() {
-        use crate::reader_load::ReaderLoader;
-        use std::{ffi::CString, fs, path::Path, sync::mpsc, time::Duration};
+        use std::{ffi::CString, fs, path::Path};
         const HEADER: &str = concat!(
             "From: Source <source@example.invalid>\r\nSubject: Flowed fixture\r\n",
             "Content-Type: text/plain; charset=utf-8; format=flowed; delsp=yes\r\n",
@@ -198,12 +197,7 @@ mod tests {
         fn open_reply(profile: &Path) {
             let mut app = App::open(profile);
             let id = app.messages[0].0;
-            let request = app.begin_reader(id).unwrap();
-            let (tx, rx) = mpsc::channel();
-            let mut loader = ReaderLoader::new(profile.into(), move || { let _ = tx.send(()); });
-            loader.request(request).unwrap();
-            rx.recv_timeout(Duration::from_secs(5)).unwrap();
-            assert!(app.finish_reader(loader.take().unwrap()));
+            app.select_message(id);
             // A second deflow would remove the remaining space before "indented".
             assert_eq!(app.body_text(), "softwrap\n indented\n> older\n-- \nend");
             let draft = app.reply_draft(app.drawn_reply().unwrap()).unwrap();

@@ -1,23 +1,5 @@
-//! Use the same Rust mailbox codec as Android, without changing its pinned ABI.
-use std::ffi::c_void;
-
-unsafe extern "C" {
-    fn mail_imap_folder_name_v1(name: *const u16, len: usize, encode: bool, ctx: *mut c_void,
-        receive: unsafe extern "C" fn(*mut c_void, *const u16, i32)) -> i32;
-}
-
-fn convert(name: &str, encode: bool) -> Option<String> {
-    unsafe extern "C" fn receive(ctx: *mut c_void, ptr: *const u16, len: i32) {
-        // The codec lends this exact slice synchronously and retains neither pointer.
-        let units = unsafe { std::slice::from_raw_parts(ptr, len as usize) };
-        unsafe { *ctx.cast::<Option<String>>() = String::from_utf16(units).ok(); }
-    }
-    let input: Vec<_> = name.encode_utf16().collect();
-    let mut text: Option<String> = None;
-    let status = unsafe { mail_imap_folder_name_v1(input.as_ptr(), input.len(), encode,
-        (&raw mut text).cast(), receive) };
-    if status == 0 { text } else { None }
-}
+//! Android and desktop share the mailbox codec.
+use mail_backend::imap_folder_name as convert;
 
 /// ASCII registrations already denote wire names. Never double-encode an old
 /// spelling. A non-ASCII name is a logical name for the legacy IMAP session.

@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 /// Connect with the native trust store and the original configured server name.
 /// Each socket operation after the handshake uses the caller's I/O timeout.
-pub(super) fn connect(
+pub(crate) fn connect(
     host: &str,
     port: u16,
     timeout: Duration,

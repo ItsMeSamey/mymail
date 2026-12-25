@@ -144,14 +144,16 @@ pub mod live {
         pub fn imaps<S: Read + Write + Send + 'static>(
             tls: S,
             user: &str,
-            password: &str,
+            secret: &str,
+            oauth: bool,
         ) -> Result<Self, &'static str> {
             let mut imap = ImapClientStd::new(tls);
             imap.inner.greeting().map_err(|_| "IMAP greeting failed")?;
-            imap.capabilities = imap
-                .inner
-                .login(user, password, Default::default())
-                .map_err(|_| "IMAP sign-in failed")?;
+            imap.capabilities = if oauth {
+                imap.inner.auth_xoauth2(user, secret, Default::default())
+            } else {
+                imap.inner.login(user, secret, Default::default())
+            }.map_err(|_| "IMAP sign-in failed")?;
             Self::new(EmailClientStd::new().with_imap(imap), false)?.start()
         }
 

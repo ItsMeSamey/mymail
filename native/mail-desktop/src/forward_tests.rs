@@ -1,9 +1,9 @@
 //! Forward from the same published reader as the native action, using complete local messages.
 use crate::{
-    App, catalog::StockLabel, reader_load::{ReadRequest, ReadResult, ReaderLoader},
+    App, catalog::StockLabel, reader_load::{ReadRequest, ReadResult},
     reader_navigation::ReaderVisit, store::PageRequest, tests::Fixture,
 };
-use std::{fs, sync::mpsc, time::Duration};
+use std::fs;
 
 const MESSAGE: i64 = 10;
 const BODY: &str = "Keep this line.\n-- \nSignature.";
@@ -39,13 +39,7 @@ fn populate_complete(fixture: Fixture) -> Fixture {
 }
 
 fn read(app: &App, request: ReadRequest) -> ReadResult {
-    let (notify, ready) = mpsc::channel();
-    let mut loader = ReaderLoader::new(app.profile.clone(), move || { let _ = notify.send(()); });
-    loader.request(request).unwrap();
-    ready.recv_timeout(Duration::from_secs(8)).expect("reader delivery");
-    let result = loader.take().expect("published reader result");
-    assert_eq!(result.request, request);
-    result
+    app.read_selected(request).unwrap()
 }
 
 fn publish_selected(app: &mut App) -> ReaderVisit {

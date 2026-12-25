@@ -90,7 +90,7 @@ pub(crate) unsafe fn owns_folder_inbox(handle: *mut std::ffi::c_void) -> bool {
         }
     }) }.unwrap_or(false)
 }
-mod tls;
+pub(crate) mod tls;
 
 use std::fs;
 use std::path::{Path, PathBuf};

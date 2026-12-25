@@ -1,7 +1,7 @@
 //! Whole MIME transfers. Do not use these profiles for Android's streaming
 //! display recovery or its URL-safe, noise-tolerant encoded-word Base64 path.
 use alloc::{borrow::Cow, vec::Vec};
-use crate::{mime_decode::hex, mime_transfer::sextet};
+use crate::mime_decode::hex;
 use super::{append, DecodeError};
 
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -15,49 +15,31 @@ pub enum Base64Padding {
 }
 
 pub fn base64(raw: &[u8], padding: Base64Padding, limit: usize) -> Result<Vec<u8>, DecodeError> {
-    const PAD: u8 = 64;
+    use ::base64::{alphabet, engine::{general_purpose::{GeneralPurpose, NO_PAD, PAD, STANDARD}}, Engine};
+    const WIRE: GeneralPurpose = GeneralPurpose::new(&alphabet::STANDARD, PAD.with_decode_allow_trailing_bits(true));
+    const STORED: GeneralPurpose = GeneralPurpose::new(&alphabet::STANDARD, NO_PAD.with_decode_allow_trailing_bits(true));
+    // Strip MIME whitespace in bounded batches. A padded batch must be the
+    // final one, even if another valid quartet follows after a line break.
+    let mut symbols = raw.iter().copied().filter(|&b| !matches!(b, b' ' | b'\t' | b'\r' | b'\n')).peekable();
     let mut out = Vec::new();
-    let canonical = padding == Base64Padding::Canonical;
-    if !canonical {
-        let capacity = (raw.len() - raw.len().div_ceil(4)).min(limit);
-        out.try_reserve_exact(capacity).map_err(|_| DecodeError::TooLarge)?;
-    }
-    let mut group = [0; 4];
-    let mut len = 0;
-    let mut padded = false;
-    for &byte in raw {
-        let digit = match byte {
-            b' ' | b'\t' | b'\r' | b'\n' => continue,
-            b'=' => PAD,
-            _ => sextet(byte).ok_or(DecodeError::Invalid)?,
+    let mut encoded = [0; 4096];
+    let mut decoded = [0; 3072];
+    while symbols.peek().is_some() {
+        let capacity = ((limit - out.len()) / 3).min(1023) * 4 + 4;
+        let mut len = 0;
+        for byte in symbols.by_ref().take(capacity) {
+            encoded[len] = byte;
+            len += 1;
+        }
+        let chunk = &encoded[..len];
+        let engine = match padding {
+            Base64Padding::Canonical => &STANDARD,
+            Base64Padding::Optional if !chunk.ends_with(b"=") => &STORED,
+            _ => &WIRE,
         };
-        if padded || (digit == PAD && len < 2) {
-            return Err(DecodeError::Invalid);
-        }
-        group[len] = digit;
-        len += 1;
-        if len == 4 {
-            let [a, b, c, d] = group;
-            let count = match (c, d) {
-                (PAD, PAD) if !canonical || b & 15 == 0 => 1,
-                (PAD, _) => return Err(DecodeError::Invalid),
-                (_, PAD) if !canonical || c & 3 == 0 => 2,
-                (_, PAD) => return Err(DecodeError::Invalid),
-                _ => 3,
-            };
-            let bytes = [(a << 2) | (b >> 4), (b << 4) | (c >> 2), (c << 6) | d];
-            append(&mut out, &bytes[..count], limit)?;
-            padded = count != 3;
-            len = 0;
-        }
-    }
-    if len != 0 {
-        if padding != Base64Padding::Optional || len == 1 || group[len - 1] == PAD {
-            return Err(DecodeError::Invalid);
-        }
-        let [a, b, c, _] = group;
-        let tail = [(a << 2) | (b >> 4), (b << 4) | (c >> 2)];
-        append(&mut out, &tail[..len - 1], limit)?;
+        let n = engine.decode_slice(chunk, &mut decoded).map_err(|_| DecodeError::Invalid)?;
+        append(&mut out, &decoded[..n], limit)?;
+        if chunk.ends_with(b"=") && symbols.peek().is_some() { return Err(DecodeError::Invalid); }
     }
     Ok(out)
 }
@@ -162,6 +144,16 @@ mod tests {
         assert_eq!(base64(b"YWJjZ A", Required, 4), Err(Invalid));
         assert_eq!(base64(b"YWJjZ A", Optional, 4).unwrap(), b"abcd");
         assert_eq!(base64(b"YWJjZ A", Optional, 3), Err(TooLarge));
+    }
+
+    #[test]
+    fn batch_boundaries_do_not_restart_a_padded_part() {
+        let prefix = "YWJj\r\n".repeat(1023);
+        let padded = prefix + "YQ==";
+        let decoded = base64(padded.as_bytes(), Canonical, 3072).unwrap();
+        assert_eq!(decoded.len(), 3070);
+        assert!(decoded.ends_with(b"abca"));
+        assert_eq!(base64((padded + "\nYQ==").as_bytes(), Optional, 3073), Err(Invalid));
     }
 
     #[test]

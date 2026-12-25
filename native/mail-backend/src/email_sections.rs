@@ -85,7 +85,7 @@ pub unsafe extern "C" fn mail_section_spans_v1(
     true
 }
 
-pub(super) fn section_spans(text: &[u16]) -> Option<Vec<i32>> {
+pub fn section_spans(text: &[u16]) -> Option<Vec<i32>> {
     if text.len() > i32::MAX as usize { return None; }
     let mut spans = Vec::new();
     let mut previous_depth = 0;

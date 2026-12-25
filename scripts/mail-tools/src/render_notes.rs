@@ -159,7 +159,7 @@ fn render(root: &Path, cwd: &Path, args: &changelog::Args) -> Result<()> {
             }
         }
     }
-    let templates = root.join("scripts/ci/templates");
+    let templates = root.join("scripts/release-templates");
     for (name, template, outfile, context, max) in jobs {
         let rendered = render_template(&templates.join(template), context)?;
         if args.print_only {
@@ -221,7 +221,7 @@ mod tests {
             ]
         });
         let (short, long) = build_context("25.0b2", 61, &contents).unwrap();
-        let templates = repo_root().join("scripts/ci/templates");
+        let templates = repo_root().join("scripts/release-templates");
         let short = render_template(&templates.join("changelog.txt"), &short).unwrap();
         let long = render_template(&templates.join("changelog_long.txt"), &long).unwrap();
         assert!(short.starts_with("Email version 25.0b2\n"));

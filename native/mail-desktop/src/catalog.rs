@@ -116,16 +116,6 @@ impl InboxSortFeedback for crate::store::InboxSort {
     }
 }
 
-impl crate::calendar::InboxDateFormat {
-    pub(crate) fn label(self, ids: &[&str]) -> &'static str {
-        match self {
-            Self::Contextual => StockLabel::DateContextual,
-            Self::Full => StockLabel::DateFull,
-            Self::Iso => StockLabel::DateIso,
-        }.label(ids)
-    }
-}
-
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct FolderNames {
     pub(crate) inbox: &'static str,
@@ -488,19 +478,6 @@ mod tests {
         let labels = |ids: &[&str]| [SortDate, SortEarliest, SortLatest].map(|key| key.label(ids));
         assert_eq!(labels(&["pt", "ar"]), ["التاريخ", "الرسائل القديمة أولًا", "الرسائل الجديدة أولًا"]);
         assert_eq!(labels(&["ta"]), ["Date", "Earliest messages first", "Latest messages first"]);
-    }
-
-    #[test]
-    fn inbox_date_choices_use_ordered_stock_captions_not_translated_storage_keys() {
-        use crate::calendar::InboxDateFormat;
-        for (ids, title, choices) in [
-            (&["br", "fr"][..], "Format de la date et de l’heure", ["Contextuel", "Leun", "ISO"]),
-            (&["he"], "תבנית תאריך/שעה", ["תלוי הקשר", "מלא", "ISO"]),
-            (&["en", "de"], "Date/Time Format", ["Contextual", "Full", "ISO"]),
-        ] {
-            assert_eq!(super::StockLabel::DateTimeFormat.label(ids), title);
-            assert_eq!(InboxDateFormat::ALL.map(|mode| mode.label(ids)), choices);
-        }
     }
 
     #[test]

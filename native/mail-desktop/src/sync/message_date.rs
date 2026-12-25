@@ -52,7 +52,9 @@ fn epoch_ms(
     zone: i64,
     weekday: Option<usize>,
 ) -> Option<i64> {
-    let days = crate::calendar::Day::new(year, month + 1, day)?.serial;
+    if !(1..=65_535).contains(&year) { return None; }
+    let date = chrono::NaiveDate::from_ymd_opt(year as i32, (month + 1) as u32, day.try_into().ok()?)?;
+    let days = date.signed_duration_since(chrono::NaiveDate::default()).num_days();
     if weekday.is_some_and(|w| w as i64 != (days + 4).rem_euclid(7)) {
         return None;
     }
