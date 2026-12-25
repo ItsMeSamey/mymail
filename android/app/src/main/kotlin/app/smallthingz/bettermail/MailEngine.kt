@@ -40,6 +40,9 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private val deferredNavigation = LatestMailNavigation<DeferredNavigation>()
     private var routeEpoch = 0L
     private var readerEpoch = 0L
+    private val refreshSelection = MailRefreshSelectionReceipt<JSONObject>()
+    fun refreshSelectionOrigin(target: JSONObject): JSONObject? =
+        refreshSelection.origin(target, page.value, routeEpoch)
     private fun mailBusy() = busy.value || localDraftBusy.value
     private fun beginOperation(kind: OperationKind) {
         check(!busy.value)
@@ -515,6 +518,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         }
         val admittedRoute = routeEpoch
         val admittedReader = readerEpoch
+        val admittedRefreshScope = scope(current)
+        val explicitMailboxRefresh = action == "refresh" && !reading && !current.optBoolean("unified")
         beginOperation(when (action) {
             "refresh" -> OperationKind.REFRESH
             "read", "folder", "older", "newer", "cache" -> OperationKind.NAVIGATION
@@ -673,6 +678,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         }
                     } else if (action == "maildir") active = null
                     if (reply.optBoolean("cached") && active?.has("refresh") == true) reply.put("signedIn", activeUser)
+                    // Capture before publication. Host selection is not an
+                    // action request; only a current successful explicit
+                    // refresh may rebind it by exact stable key.
+                    refreshSelection.record(explicitMailboxRefresh, reply.optBoolean("live") && !reply.optBoolean("cached"),
+                        !reading && sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch),
+                        current, reply, page.value, admittedRefreshScope, scope(reply))
                     page.value = reply
                     if (action == "cache" && changes?.optBoolean("compose") == true)
                         events.send(JSONObject().put("editor", JSONObject().put("returnUnified", unifiedCompose)))

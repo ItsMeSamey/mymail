@@ -56,3 +56,25 @@ internal class MailCountFreshness<K> {
     }
     fun retainOwners(owners: Set<K>) { invalidated.keys.retainAll(owners) }
 }
+
+/** A transient host-owned source→target receipt for explicit, successful
+ * same-page refresh. Weak pointers never retain a previous mail payload.
+ * Hosted projection independently verifies raw owner/folder/page and keys. */
+internal class MailRefreshSelectionReceipt<T : Any> {
+    private var from: java.lang.ref.WeakReference<T>? = null
+    private var to: java.lang.ref.WeakReference<T>? = null
+    private var route = -1L
+    fun record(explicitMailboxRefresh: Boolean, live: Boolean, readerUnchanged: Boolean,
+        source: T, target: T, current: T, before: MailNavigationScope, after: MailNavigationScope) {
+        from = null; to = null; route = -1L
+        if (!explicitMailboxRefresh || !live || !readerUnchanged || source !== current || target === source ||
+            before.snapshot !== source || after.snapshot !== target || before.unified || after.unified ||
+            before.owner == null || before.folderKey == null || before.pageNumber == null ||
+            !before.samePage(after)) return
+        from = java.lang.ref.WeakReference(source)
+        to = java.lang.ref.WeakReference(target)
+        route = after.routeEpoch
+    }
+    fun origin(target: T, current: T, currentRoute: Long): T? =
+        from?.get()?.takeIf { target === current && to?.get() === target && route == currentRoute }
+}
