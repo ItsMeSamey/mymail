@@ -26,5 +26,13 @@ fun main() {
     val unified = old.copy(owner = null, unified = true, folderKey = null, pageNumber = null)
     check(unified.sameFolder(unified.copy(snapshot = refreshed)))
     check(!unified.sameMailbox(unified.copy(routeEpoch = 4)))
+    check(sameMailReaderEpoch(1, 1, 2, 2))
+    check(!sameMailReaderEpoch(1, 2, 2, 2))
+    check(!sameMailReaderEpoch(1, 1, 2, 3))
+    check(exactMailCountSum(listOf(79L, 400L)) == 479L)
+    check(exactMailCountSum(listOf(0L, 0L)) == 0L)
+    check(exactMailCountSum(listOf(1L, null)) == null)
+    check(exactMailCountSum(listOf(Long.MAX_VALUE, 1L)) == null)
+    check(exactMailCountSum(emptyList()) == null)
     println("MAIL_NAVIGATION_ADMISSION_PASS latest-only, owner/folder/page/route and unknown-identity fences")
 }

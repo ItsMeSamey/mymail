@@ -58,6 +58,45 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun conflict() = error("Another mail operation is in progress. This action was not sent; try again when it finishes.")
     val events = Channel<JSONObject>(Channel.UNLIMITED)
     val accounts = MutableStateFlow<List<String>>(emptyList())
+    data class AccountCount(val unread: Long? = null, val starred: Long? = null, val observedAtMillis: Long? = null)
+    val accountCounts = MutableStateFlow<Map<Pair<String, String>, AccountCount>>(emptyMap())
+    fun countsForAccount(index: Int): AccountCount {
+        if (index != records.size) {
+            val record = records.getOrNull(index) ?: return AccountCount()
+            if (record.has("pending")) return AccountCount()
+            return owner(record)?.let { accountCounts.value[it] } ?: AccountCount()
+        }
+        // Unified is a sum of separately admitted account snapshots, not the
+        // displayed merged page. Unknown child counts stay unknown.
+        val ready = records.filterNot { it.has("pending") }
+        if (ready.isEmpty()) return AccountCount()
+        val counts = ready.map { owner(it)?.let(accountCounts.value::get) ?: AccountCount() }
+        return AccountCount(exactMailCountSum(counts.map { it.unread }), exactMailCountSum(counts.map { it.starred }),
+            counts.map { it.observedAtMillis }.takeIf { values -> values.none { it == null } }?.filterNotNull()?.minOrNull())
+    }
+    private fun adoptCounts(view: JSONObject) {
+        fun exact(value: Any?): Long? = when (value) {
+            is Long -> value.takeIf { it >= 0 }
+            is Int -> value.toLong().takeIf { it >= 0 }
+            else -> null
+        }
+        fun accept(identity: JSONObject?, receipt: JSONObject?) {
+            val key = owner(identity) ?: return
+            val data = receipt ?: return
+            if (data.optString("scope") != "inbox-and-declared-starred") return
+            val observed = exact(data.opt("observedAtMillis"))?.takeIf { it > 0 } ?: return
+            val counts = AccountCount(exact(data.opt("unread")), exact(data.opt("starred")), observed)
+            val previousAt = accountCounts.value[key]?.observedAtMillis
+            if (previousAt == null || observed >= previousAt)
+                accountCounts.value = accountCounts.value + (key to counts)
+        }
+        if (view.optBoolean("unified")) {
+            val entries = view.optJSONArray("accountCounts") ?: return
+            for (i in 0 until entries.length()) entries.optJSONObject(i)?.let { entry ->
+                accept(entry.optJSONObject("owner"), entry.optJSONObject("counts"))
+            }
+        } else accept(view.optJSONObject("draftOwner"), view.optJSONObject("accountCounts"))
+    }
     private val vault = Credentials(app)
     private val directory = app.filesDir.absolutePath
 
@@ -135,8 +174,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             } catch (error: Exception) {
                 Result.failure(error)
             } finally { localDraftBusy.value = false }
-            done(result)
-            drainNavigation()
+            try { done(result) } finally { drainNavigation() }
         }
         return true
     }
@@ -245,7 +283,10 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         started = true
         viewModelScope.launch {
             beginOperation(OperationKind.NAVIGATION)
-            runCatching { withContext(MailEngine.worker) { vault.accounts().let { accounts ->
+            var ready = -1
+            var prepared = false
+            try {
+                runCatching { withContext(MailEngine.worker) { vault.accounts().let { accounts ->
                 val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
                 if (!hint.isFile || hint.length() > 320) return@let accounts
                 val address = hint.readText().trim()
@@ -256,12 +297,15 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 hint.delete()
                 updated
             } } }
-                .onSuccess { update(it) }
-                .onFailure { error("Could not unlock saved accounts") }
-            val ready = records.indexOfFirst { !it.has("pending") }
-            if (ready < 0 || link != null) cache()
-            finishOperation(drain = false)
-            when {
+                    .onSuccess { update(it) }
+                    .onFailure { if (it is kotlinx.coroutines.CancellationException) throw it; error("Could not unlock saved accounts") }
+                ready = records.indexOfFirst { !it.has("pending") }
+                if (ready < 0 || link != null) cache()
+                prepared = true
+            } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { error("Could not initialize mail storage") }
+            finally { finishOperation(drain = false) }
+            if (prepared) when {
                 link != null -> send("mailto", path = link)
                 ready >= 0 && preference.getBoolean("unified", false) -> unified()
                 ready >= 0 -> signIn(ready)
@@ -272,6 +316,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     private fun update(items: List<JSONObject>) {
         records = items
+        val owners = items.mapNotNull { owner(it) }.toSet()
+        accountCounts.value = accountCounts.value.filterKeys { it in owners }
         accounts.value = items.map { it.getString("user") + " · " + if (it.has("pending")) "Sign in" else it.getString("host") }
     }
 
@@ -482,7 +528,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     if (reply.has("rows")) page.value = merged() else events.send(reply)
                     return@launch
                 }
-                if (action == "batch" && changes?.has("next") == true && reply.has("rows")) {
+                if (action == "batch" && changes?.has("next") == true && reply.has("rows") && reading &&
+                    sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)) {
                     page.value = reply
                     val next = minOf(changes.getInt("next"), reply.getJSONArray("rows").length() - 1)
                     if (next >= 0) reply = call(JSONObject().put("action", "read").put("id", next)
@@ -505,7 +552,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     }
                     // The core receipt remains authoritative; do not reopen a
                     // reader after the user navigated to settings or closed it.
-                    val readerStillOwned = routeEpoch == admittedRoute && readerEpoch == admittedReader
+                    val readerStillOwned = sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)
                     if (readerStillOwned) reading = action == "read" || (reading && action == "star") || (action == "batch" && !reply.isNull("selected"))
                     else if (action != "star") reading = false
                     if (action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
@@ -592,20 +639,36 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         catch (_: Exception) { error("Could not save sign-in") }
     }
 
-    private fun warm(current: JSONObject) = viewModelScope.launch {
-        delay(220)
-        if (busy.value || page.value !== current) return@launch
-        val warmed = call(JSONObject().put("action", "warm"))
-        if (!busy.value && page.value === current && warmed.optBoolean("warmed")) page.value = warmed
+    private fun warm(current: JSONObject) {
+        val routeAtRequest = routeEpoch
+        viewModelScope.launch {
+            delay(220)
+            if (mailBusy() || page.value !== current || routeEpoch != routeAtRequest) return@launch
+            // One passive worker call only, admitted before any later busy
+            // foreground sequence. The main-thread busy gate prevents a new
+            // warm from being queued between the latter's awaited core calls.
+            val warmed = try { call(JSONObject().put("action", "warm")) }
+            catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
+            catch (_: Exception) { return@launch }
+            if (!mailBusy() && page.value === current && routeEpoch == routeAtRequest && warmed.optBoolean("warmed")) page.value = warmed
+        }
     }
 
-    private suspend fun call(input: JSONObject) = withContext(MailEngine.worker) {
-        if (input.optString("action") == "cache") input.put("dataAnchor", directory).put("dataPath", directory)
-        val payloads = arrayOfNulls<ByteArray>(3)
-        JSONObject(MailEngine.page(input.toString(), payloads)).apply {
-            payloads[0]?.let { put("body", it.decodeToString()) }
-            payloads[1]?.let { put("rich", it.decodeToString()) }
-            payloads[2]?.let { put("data", it.decodeToString()) }
+    private suspend fun call(input: JSONObject): JSONObject {
+        val action = input.optString("action")
+        if (action in listOf("connect", "restore", "oauth-poll", "refresh") ||
+            action == "resume" && (input.isNull("changes") || input.optJSONObject("changes")?.optString("action") == "refresh"))
+            input.put("accountCounts", true)
+        val result = withContext(MailEngine.worker) {
+            if (action == "cache") input.put("dataAnchor", directory).put("dataPath", directory)
+            val payloads = arrayOfNulls<ByteArray>(3)
+            JSONObject(MailEngine.page(input.toString(), payloads)).apply {
+                payloads[0]?.let { put("body", it.decodeToString()) }
+                payloads[1]?.let { put("rich", it.decodeToString()) }
+                payloads[2]?.let { put("data", it.decodeToString()) }
+            }
         }
+        adoptCounts(result)
+        return result
     }
 }

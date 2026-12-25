@@ -172,7 +172,8 @@ impl Client {
             } else {
                 live::connect(record)?
             };
-            let next = cache.resume(record, &mut account, request["changes"].clone())?;
+            let mut next = cache.resume(record, &mut account, request["changes"].clone())?;
+            next["accountCounts"] = request["accountCounts"].clone();
             let mut view = live::route(
                 files,
                 cache,

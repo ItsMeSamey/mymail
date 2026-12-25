@@ -150,6 +150,9 @@ fn snapshot(dir: &Path, id: &Value, inbox: bool) -> Option<Value> {
         return None;
     }
     if inbox {
+        // Account counters belong to the latest owner snapshot, not to an
+        // older cached first-page window used to display the unified inbox.
+        let account_counts = page["accountCounts"].clone();
         let folders = page["folders"].take();
         let index = folders.as_array()?.iter().position(|f| {
             f["name"]
@@ -170,6 +173,7 @@ fn snapshot(dir: &Path, id: &Value, inbox: bool) -> Option<Value> {
         }
         page["folders"] = folders;
         page["folder"] = json!(index);
+        page["accountCounts"] = account_counts;
     }
     Some(page)
 }
@@ -178,11 +182,15 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
     let root = cache_root(request)?;
     let accounts = request["id"].as_array().ok_or("Missing accounts")?;
     let mut rows = Vec::new();
+    let mut account_counts = Vec::new();
     for (index, record) in accounts.iter().enumerate() {
         let Some(id) = account(record) else { continue };
-        let Some(mut page) = snapshot(&root.join(key(&id)), &id, true) else {
-            continue;
-        };
+        let directory = root.join(key(&id));
+        let page = snapshot(&directory, &id, true);
+        let metadata = page.as_ref().map(|p| p["accountCounts"].clone())
+            .or_else(|| snapshot(&directory, &id, false).map(|p| p["accountCounts"].clone())).unwrap_or(Value::Null);
+        account_counts.push(json!({"owner":{"host":id[0],"user":id[1]},"counts":metadata}));
+        let Some(mut page) = page else { continue; };
         let folder = page["folder"].take();
         if let Value::Array(mut source) = page["rows"].take() {
             source.retain(|row| row["id"].is_u64() && row["key"].is_string());
@@ -199,7 +207,12 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         row["id"] = json!(id);
     }
     let unread = rows.iter().filter(|row| row["read"] == false).count();
-    let mut result = json!({"unified":true,"folders":[],"unread":unread});
+    let server_unread = (!account_counts.is_empty()).then(|| account_counts.iter().try_fold(0u64, |sum, entry| {
+        let counts = &entry["counts"];
+        if counts["scope"] != "inbox-and-declared-starred" || !counts["observedAtMillis"].is_u64() { return None; }
+        sum.checked_add(counts["unread"].as_u64()?)
+    })).flatten();
+    let mut result = json!({"unified":true,"folders":[],"unread":server_unread,"unreadOnPage":unread,"accountCounts":account_counts});
     result["rows"] = Value::Array(rows);
     Ok(result)
 }
@@ -388,7 +401,7 @@ impl Cache {
         }
         let page = json!({"cached":true,"live":false,"owner":self.id,"rows":rows,
             "folders":view["folders"],"folder":view["folder"],"selected":null,"trash":view["trash"],
-            "number":account.page,"older":view["older"],"newer":view["newer"],
+            "number":account.page,"accountCounts":view["accountCounts"],"older":view["older"],"newer":view["newer"],
             "body":"","rich":null,"files":[],"reply":false,"status":"Offline"});
         let bytes = serde_json::to_vec(&page)?;
         let path = page_file(dir, &account.folders[account.folder].id, account.page);
@@ -648,12 +661,25 @@ fn unified_routes_same_uid_across_accounts_without_switching() {
         client
             .dispatch(json!({"action":"folder","id":archive["id"]}))
             .unwrap();
+        // Synthetic scalar server receipt on the latest (Archive) page;
+        // the cached Inbox page has only one row and no matching count.
+        let owner = identity("maildir", &mail.to_string_lossy());
+        let latest = root.join("bettermail-v1").join(key(&owner)).join("page");
+        let mut metadata = json_file(&latest).unwrap();
+        metadata["accountCounts"] = json!({"scope":"inbox-and-declared-starred","unread":day * 79,"starred":day * 7,"observedAtMillis":1234});
+        write(&latest, &serde_json::to_vec(&metadata).unwrap()).unwrap();
         ids.push(json!({"host":"maildir","user":mail}));
     }
     let all = client
         .dispatch(json!({"action":"unified","path":root,"id":ids}))
         .unwrap();
-    assert_eq!(all["unread"], 2);
+    assert_eq!(all["unreadOnPage"], 2);
+    assert!(all["unread"].is_null());
+    assert_eq!(all["accountCounts"].as_array().unwrap().len(), 3);
+    assert!(all["accountCounts"][0]["counts"].is_null());
+    assert_eq!(all["accountCounts"][1]["counts"]["unread"], 79);
+    assert_eq!(all["accountCounts"][2]["counts"]["starred"], 14);
+    assert_eq!(all["accountCounts"][2]["counts"]["observedAtMillis"], 1234);
     assert_eq!(all["rows"][0]["accountIndex"], 2);
     assert_eq!(all["rows"][1]["accountIndex"], 1);
     let active = client.dispatch(json!({"action":"refresh"})).unwrap();

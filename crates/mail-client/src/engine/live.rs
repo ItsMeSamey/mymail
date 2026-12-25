@@ -191,6 +191,10 @@ pub(crate) fn route(
     if selected.is_none() {
         selection.clear();
     }
+    if request["accountCounts"] == true && matches!(action, "connect" | "restore" | "oauth-poll" | "refresh" | "resume") {
+        account.refresh_account_counts();
+    }
+    let counts = account.counts;
     let folders: Vec<_> = account
         .folders
         .iter()
@@ -203,7 +207,7 @@ pub(crate) fn route(
             "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())})
     }).collect();
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
-        "body":"","rich":null,"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
+        "body":"","rich":null,"number":account.page,"accountCounts":{"scope":"inbox-and-declared-starred","unread":counts.unread,"starred":counts.starred,"observedAtMillis":counts.observed_millis},"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
     if let Some(letter) = opened {
         display(selection, &mut view, letter, cache.mailbox_address());
         if let Some(raw) = selected.and_then(|id| account.original(id)) {

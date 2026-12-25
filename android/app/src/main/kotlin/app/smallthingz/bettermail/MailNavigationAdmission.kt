@@ -24,3 +24,17 @@ internal data class MailNavigationScope(
     fun samePage(other: MailNavigationScope): Boolean = sameFolder(other) &&
         (if (pageNumber != null) pageNumber == other.pageNumber else snapshot === other.snapshot)
 }
+
+/** All participating accounts must supply a scalar count; no partial sum/overflow displayed as exact. */
+internal fun exactMailCountSum(values: List<Long?>): Long? {
+    if (values.isEmpty()) return null
+    var sum = 0L
+    for (value in values) {
+        if (value == null || value < 0 || value > Long.MAX_VALUE - sum) return null
+        sum += value
+    }
+    return sum
+}
+
+internal fun sameMailReaderEpoch(admittedRoute: Long, currentRoute: Long, admittedReader: Long, currentReader: Long): Boolean =
+    admittedRoute == currentRoute && admittedReader == currentReader

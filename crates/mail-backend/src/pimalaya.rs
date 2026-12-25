@@ -91,12 +91,52 @@ pub mod live {
         Ok(())
     }
 
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AccountCounts {
+        pub unread: Option<u64>,
+        pub starred: Option<u64>,
+        pub observed_millis: Option<u64>,
+    }
+
+    // Reject missing/duplicate STATUS fields rather than substituting a
+    // page-local count. The underlying client performs exactly one STATUS
+    // request, and these are the server's scalar counts, never a UID list.
+    fn status_count(items: &[io_imap::types::status::StatusDataItem], unread: bool) -> Option<u64> {
+        use io_imap::types::status::StatusDataItem as Item;
+        let mut values = items.iter().filter_map(|item| match (unread, item) {
+            (true, Item::Unseen(n)) | (false, Item::Messages(n)) => Some(u64::from(*n)),
+            _ => None,
+        });
+        let value = values.next()?;
+        values.next().is_none().then_some(value)
+    }
+
+    fn declared_starred(attrs: &[io_imap::types::flag::FlagNameAttribute<'static>]) -> bool {
+        attrs.iter().any(|flag| flag.to_string().eq_ignore_ascii_case("\\Flagged"))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn account_scalar_counts_do_not_guess_or_accept_duplicates() {
+        use io_imap::types::{core::Atom, flag::FlagNameAttribute, status::StatusDataItem as Item};
+        assert_eq!(status_count(&[Item::Unseen(79), Item::Messages(400)], true), Some(79));
+        assert_eq!(status_count(&[Item::Messages(400)], true), None);
+        assert_eq!(status_count(&[Item::Messages(400), Item::Messages(401)], false), None);
+        assert_eq!(status_count(&[Item::Messages(0)], false), Some(0));
+        let flagged: FlagNameAttribute<'static> = Atom::try_from("fLaGgEd").unwrap().into();
+        let custom: FlagNameAttribute<'static> = Atom::try_from("Starred").unwrap().into();
+        assert!(declared_starred(&[flagged]));
+        assert!(!declared_starred(&[custom]));
+    }
+
     pub struct Account {
         client: EmailClientStd,
         pub folders: Vec<Mailbox>,
         pub folder: usize,
         pub rows: Vec<Envelope>,
         pub page: u32,
+        pub counts: AccountCounts,
+        starred_mailbox: Option<String>,
         cache: std::collections::VecDeque<Cached>,
         previews: std::collections::BTreeMap<String, Preview>,
         pub disk_only: Option<(usize, Arc<Vec<u8>>)>,
@@ -161,15 +201,36 @@ pub mod live {
         }
 
         fn new(mut client: EmailClientStd, local: Option<std::path::PathBuf>) -> Result<Self, &'static str> {
-            let folders = client
-                .list_mailboxes(false)
-                .map_err(|_| "Cannot list folders")?;
+            // Keep the existing single LIST round trip and the same selectable
+            // mailbox conversion as io-email. Preserve only the server-declared
+            // special-use Flagged mailbox; never infer it from a localized name.
+            let (folders, starred_mailbox) = if let Some(imap) = &mut client.imap {
+                use io_imap::types::{flag::FlagNameAttribute, mailbox::Mailbox as ImapMailbox};
+                let rows = imap.inner.list("".try_into().expect("empty LIST reference"), "*".try_into().expect("LIST wildcard"))
+                    .map_err(|_| "Cannot list folders")?;
+                let mut flagged = std::collections::BTreeSet::new();
+                let folders = rows.into_iter().filter_map(|(mailbox, _, attrs)| {
+                    if attrs.contains(&FlagNameAttribute::Noselect) { return None; }
+                    let name = match mailbox {
+                        ImapMailbox::Inbox => "Inbox".to_owned(),
+                        ImapMailbox::Other(other) => String::from_utf8_lossy(other.inner().as_ref()).into_owned(),
+                    };
+                    if declared_starred(&attrs) && !name.eq_ignore_ascii_case("inbox") { flagged.insert(name.clone()); }
+                    Some(Mailbox { id: name.clone(), name, total: None, unread: None })
+                }).collect();
+                let starred = if flagged.len() == 1 { flagged.into_iter().next() } else { None };
+                (folders, starred)
+            } else {
+                (client.list_mailboxes(false).map_err(|_| "Cannot list folders")?, None)
+            };
             Ok(Self {
                 client,
                 folders,
                 folder: 0,
                 rows: Vec::new(),
                 page: 1,
+                counts: AccountCounts::default(),
+                starred_mailbox,
                 cache: Default::default(),
                 previews: Default::default(),
                 disk_only: None,
@@ -225,6 +286,33 @@ pub mod live {
         }
         pub fn refresh(&mut self) -> Result<(), &'static str> {
             self.load(self.folder, self.page)
+        }
+        /// Explicit Android account-open/refresh only: at most two scalar
+        /// STATUS requests, no mailbox SELECT, UID SEARCH, folder scan or polling.
+        /// Unknown/unsupported counts stay None; the timestamp is a snapshot,
+        /// not a claim of correctness after later remote flag changes.
+        pub fn refresh_account_counts(&mut self) {
+            use io_imap::types::{mailbox::Mailbox as ImapMailbox, status::StatusDataItemName as Name};
+            let Some(imap) = &mut self.client.imap else { return; };
+            let mut counts = AccountCounts::default();
+            counts.observed_millis = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)
+                .ok().and_then(|d| u64::try_from(d.as_millis()).ok());
+            if let Some(inbox) = self.folders.iter().position(|f| f.id.eq_ignore_ascii_case("inbox")) {
+                if let Ok(mailbox) = ImapMailbox::try_from(self.folders[inbox].id.clone()) {
+                    if let Ok(items) = imap.inner.status(mailbox, vec![Name::Unseen, Name::Messages]) {
+                        let total = status_count(&items, false);
+                        counts.unread = status_count(&items, true).filter(|n| total.is_some_and(|t| *n <= t));
+                    }
+                }
+            }
+            if let Some(folder) = self.starred_mailbox.as_ref() {
+                if let Ok(mailbox) = ImapMailbox::try_from(folder.clone()) {
+                    if let Ok(items) = imap.inner.status(mailbox, vec![Name::Messages]) {
+                        counts.starred = status_count(&items, false);
+                    }
+                }
+            }
+            self.counts = counts;
         }
         pub fn newer(&self) -> bool {
             self.page > 1
