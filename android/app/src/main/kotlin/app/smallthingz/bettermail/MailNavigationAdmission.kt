@@ -1,0 +1,26 @@
+package app.smallthingz.bettermail
+
+/** Main-thread, one not-yet-started user navigation. Accepted network mutations are never queued here. */
+internal class LatestMailNavigation<T> {
+    private var pending: T? = null
+    fun offer(next: T): Boolean {
+        val replaced = pending != null
+        pending = next
+        return replaced
+    }
+    fun take(): T? = pending.also { pending = null }
+}
+
+/** Snapshot fallback is reference equality, not an unverified account/folder guess. */
+internal data class MailNavigationScope(
+    val routeEpoch: Long, val owner: Pair<String, String>?, val unified: Boolean,
+    val folderKey: String?, val pageNumber: Long?, val snapshot: Any,
+) {
+    fun sameMailbox(other: MailNavigationScope): Boolean =
+        routeEpoch == other.routeEpoch && unified == other.unified &&
+            (if (unified) true else if (owner != null) owner == other.owner else snapshot === other.snapshot)
+    fun sameFolder(other: MailNavigationScope): Boolean = sameMailbox(other) && folderKey == other.folderKey &&
+        (unified || folderKey != null || snapshot === other.snapshot)
+    fun samePage(other: MailNavigationScope): Boolean = sameFolder(other) &&
+        (if (pageNumber != null) pageNumber == other.pageNumber else snapshot === other.snapshot)
+}
