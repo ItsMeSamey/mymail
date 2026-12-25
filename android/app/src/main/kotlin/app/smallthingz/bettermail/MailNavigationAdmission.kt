@@ -38,3 +38,21 @@ internal fun exactMailCountSum(values: List<Long?>): Long? {
 
 internal fun sameMailReaderEpoch(admittedRoute: Long, currentRoute: Long, admittedReader: Long, currentReader: Long): Boolean =
     admittedRoute == currentRoute && admittedReader == currentReader
+
+/** A known local mutation invalidates exactly its owner's last server count.
+ * Cached/passive receipts cannot make it authoritative again. The next
+ * explicit live STATUS observation must be strictly newer than the last one.
+ * A failed/uncertain operation remains invalidated to avoid guessed counts. */
+internal class MailCountFreshness<K> {
+    private val invalidated = mutableMapOf<K, Long>()
+    fun invalidate(owner: K, observed: Long?) {
+        invalidated[owner] = maxOf(invalidated[owner] ?: 0L, observed ?: 0L)
+    }
+    fun admit(owner: K, observed: Long, freshLive: Boolean): Boolean {
+        val after = invalidated[owner] ?: return true
+        if (!freshLive || observed <= after) return false
+        invalidated.remove(owner)
+        return true
+    }
+    fun retainOwners(owners: Set<K>) { invalidated.keys.retainAll(owners) }
+}

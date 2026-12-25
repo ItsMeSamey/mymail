@@ -34,5 +34,20 @@ fun main() {
     check(exactMailCountSum(listOf(1L, null)) == null)
     check(exactMailCountSum(listOf(Long.MAX_VALUE, 1L)) == null)
     check(exactMailCountSum(emptyList()) == null)
+    val freshness = MailCountFreshness<Pair<String, String>>()
+    check(freshness.admit(alice, 100, true))
+    check(freshness.admit(bob, 101, true))
+    freshness.invalidate(alice, 100)
+    check(!freshness.admit(alice, 100, false)) // mutation reply and cached inbox
+    check(!freshness.admit(alice, 101, false)) // later cached snapshot not a new live check
+    check(freshness.admit(bob, 102, true)) // switching to B doesn't affect B
+    check(!freshness.admit(alice, 99, true))
+    check(!freshness.admit(alice, 100, true)) // exact same observation cannot clear fence
+    freshness.invalidate(alice, null) // another uncertain attempt preserves floor
+    check(freshness.admit(alice, 103, true))
+    freshness.invalidate(alice, 103)
+    freshness.retainOwners(setOf(bob))
+    check(freshness.admit(alice, 1, false)) // forgotten owner cannot retain stale fence
+    println("MAIL_ACCOUNT_COUNT_FRESHNESS_PASS owner-specific mutation/uncertainty and exact newer live receipt")
     println("MAIL_NAVIGATION_ADMISSION_PASS latest-only, owner/folder/page/route and unknown-identity fences")
 }

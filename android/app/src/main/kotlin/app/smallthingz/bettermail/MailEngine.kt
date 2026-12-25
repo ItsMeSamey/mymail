@@ -67,6 +67,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     val accounts = MutableStateFlow<List<String>>(emptyList())
     data class AccountCount(val unread: Long? = null, val starred: Long? = null, val observedAtMillis: Long? = null)
     val accountCounts = MutableStateFlow<Map<Pair<String, String>, AccountCount>>(emptyMap())
+    private val countFreshness = MailCountFreshness<Pair<String, String>>()
+    private fun invalidateCounts(key: Pair<String, String>?) {
+        if (key == null) return
+        countFreshness.invalidate(key, accountCounts.value[key]?.observedAtMillis)
+        accountCounts.value = accountCounts.value - key
+    }
     fun countsForAccount(index: Int): AccountCount {
         if (index != records.size) {
             val record = records.getOrNull(index) ?: return AccountCount()
@@ -81,7 +87,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         return AccountCount(exactMailCountSum(counts.map { it.unread }), exactMailCountSum(counts.map { it.starred }),
             counts.map { it.observedAtMillis }.takeIf { values -> values.none { it == null } }?.filterNotNull()?.minOrNull())
     }
-    private fun adoptCounts(view: JSONObject) {
+    private fun adoptCounts(view: JSONObject, freshLive: Boolean = false) {
         fun exact(value: Any?): Long? = when (value) {
             is Long -> value.takeIf { it >= 0 }
             is Int -> value.toLong().takeIf { it >= 0 }
@@ -94,7 +100,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             val observed = exact(data.opt("observedAtMillis"))?.takeIf { it > 0 } ?: return
             val counts = AccountCount(exact(data.opt("unread")), exact(data.opt("starred")), observed)
             val previousAt = accountCounts.value[key]?.observedAtMillis
-            if (previousAt == null || observed >= previousAt)
+            if ((previousAt == null || observed >= previousAt) && countFreshness.admit(key, observed, freshLive))
                 accountCounts.value = accountCounts.value + (key to counts)
         }
         if (view.optBoolean("unified")) {
@@ -326,6 +332,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun update(items: List<JSONObject>) {
         records = items
         val owners = items.mapNotNull { owner(it) }.toSet()
+        countFreshness.retainOwners(owners)
         accountCounts.value = accountCounts.value.filterKeys { it in owners }
         accounts.value = items.map { it.getString("user") + " · " + if (it.has("pending")) "Sign in" else it.getString("host") }
     }
@@ -495,6 +502,17 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             request.put("key", row.getString("key"))
             if (action != "read") request.put("enabled", !row.optBoolean(if (action == "star") "star" else "read"))
         }
+        if (action in listOf("star", "seen", "batch", "read")) {
+            val row = current.optJSONArray("rows")?.optJSONObject(id as? Int ?: -1)
+            if (action != "read" || row?.optBoolean("read") == false) {
+                val affected = if (current.optBoolean("unified"))
+                    owner(records.getOrNull(row?.optInt("accountIndex", -1) ?: -1))
+                else owner(current.optJSONObject("draftOwner"))
+                // Invalidating on admission also covers partial/uncertain
+                // server outcomes. Never estimate flags from visible rows.
+                invalidateCounts(affected)
+            }
+        }
         val admittedRoute = routeEpoch
         val admittedReader = readerEpoch
         beginOperation(when (action) {
@@ -644,7 +662,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                             }
                             update(items)
                             active = admittedLogin
-                            adoptCounts(reply)
+                            adoptCounts(reply, freshLive = reply.optBoolean("live"))
                         } else {
                             active = login
                             if (login != null && records.firstOrNull() !== login && (!unifiedCompose || login !== record)) {
@@ -746,6 +764,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun syncRead(snapshot: JSONObject, request: JSONObject) = viewModelScope.launch {
         delay(350)
         if (page.value !== snapshot || mailBusy()) return@launch
+        invalidateCounts(owner(snapshot.optJSONObject("draftOwner")))
         beginOperation(OperationKind.MUTATION)
         try {
             val online = resume(request)
@@ -822,7 +841,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 payloads[2]?.let { put("data", it.decodeToString()) }
             }
         }
-        if (pollLease == null) adoptCounts(result)
+        if (pollLease == null) adoptCounts(result, freshLive = input.optBoolean("accountCounts") && result.optBoolean("live"))
         return result
     }
 }
