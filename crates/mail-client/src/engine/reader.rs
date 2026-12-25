@@ -448,6 +448,122 @@ fn write_cta(
     Some(())
 }
 
+// A picture has one safe emission path, whether it is in an ordinary
+// paragraph or on a line of its own. Only the explicit local raster and
+// the existing host-consent marker can appear; no raw source is embedded.
+fn write_picture(html: &mut String, block: &Block, aligned_line: bool) -> Option<bool> {
+    let BlockKind::Image { src, data, width, height, link } = &block.kind else {
+        return Some(false);
+    };
+    if matches!(width, Some(0..=1)) || matches!(height, Some(0..=1)) {
+        return Some(false);
+    }
+    if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
+        if aligned_line {
+            write!(html, "<p align=\"{}\" style=\"margin:0;max-width:100%;\">", align_name(block.align)).ok()?;
+        }
+        if let Some(url) = link.as_deref().and_then(web_url) {
+            write!(html, "<a href=\"{}\">", escape(url)).ok()?;
+        }
+        html.push_str(image.strip_suffix('>')?);
+        let alt: String = block.spans.iter().flat_map(|s| s.text.chars()).take(256).collect();
+        write!(html,
+            " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;",
+            escape(&alt)).ok()?;
+        if let Some(w) = width {
+            write!(html, "width:{}px;", (*w).clamp(2, 1024)).ok()?;
+        } else if let Some(h) = height {
+            write!(html, "max-height:{}px;", (*h).clamp(2, 1024)).ok()?;
+        }
+        css_padding(html, block.image_padding)?;
+        html.push_str("\">");
+        if link.as_deref().and_then(web_url).is_some() {
+            html.push_str("</a>");
+        }
+        if aligned_line {
+            html.push_str("</p>");
+        }
+        return Some(true);
+    }
+    if let Some(marker) = crate::images::marker(src) {
+        html.push_str(&marker);
+    }
+    Some(false)
+}
+
+// MailCraft's beside flag is a line relationship, not a request to
+// collapse paragraphs indiscriminately. Admit only complete ordinary runs
+// with the same paragraph style and an already supplied picture. Leave
+// lists, quotes, CTA/other tables, remote/missing images and mixed direction
+// on their existing rendering path.
+fn beside_picture_run(blocks: &[Block], index: usize) -> Option<&[Block]> {
+    let tail = blocks.get(index..)?;
+    let first = tail.first()?;
+    if first.beside || !tail.get(1).is_some_and(|next| next.beside) {
+        return None;
+    }
+    let end = tail[1..].iter().position(|b| !b.beside).map_or(tail.len(), |i| i+1);
+    let run = &tail[..end];
+    let mut picture = false;
+    for (i, b) in run.iter().enumerate() {
+        if b.align != first.align || b.rtl != first.rtl || b.quote != 0 || b.in_item
+            || b.inset != first.inset || b.line_height != first.line_height
+            || (i != 0 && (b.space != 0 || b.gap != 0))
+        {
+            return None;
+        }
+        match &b.kind {
+            BlockKind::Paragraph => (),
+            BlockKind::Image { data: Some(_), width, height, .. }
+                if !matches!(width, Some(0..=1)) && !matches!(height, Some(0..=1)) => picture = true,
+            _ => return None,
+        }
+    }
+    picture.then_some(run)
+}
+
+fn write_beside_picture_run(
+    html: &mut String,
+    run: &[Block],
+    paper: Option<Rgb>,
+    remaining: &mut usize,
+) -> Option<()> {
+    let first = run.first()?;
+    let direction = if first.rtl { " dir=\"rtl\"" } else { "" };
+    let margin = if first.gap > 0 { first.gap.min(36) } else { (first.space.min(3)*10).max(2) };
+    write!(html, "<p{direction} align=\"{}\" style=\"margin-top:{margin}px;margin-bottom:0;margin-left:{}px;margin-right:{}px;white-space:pre-wrap;overflow-wrap:anywhere;",
+        align_name(first.align),first.inset[0].min(64),first.inset[1].min(64)).ok()?;
+    match first.line_height {
+        Some(LineHeight::Scale(n)) => write!(html, "line-height:{}%;", n.clamp(100,250)).ok()?,
+        Some(LineHeight::Px(n)) => write!(html, "line-height:{}px;", n.clamp(10,64)).ok()?,
+        None => (),
+    }
+    html.push_str("\">");
+    for (i, block) in run.iter().enumerate() {
+        // First block's budget was charged by append_paper already.
+        if i != 0 {
+            *remaining = remaining.checked_sub(1 + block.spans.len())?;
+            // The model trims whitespace at picture boundaries; its text
+            // projection uses a space for beside rather than a line break.
+            html.push(' ');
+        }
+        if !write_picture(html, block, false)? {
+            let image_link = match &block.kind {
+                BlockKind::Image { link, .. } => link.as_deref(),
+                _ => None,
+            };
+            for span in &block.spans {
+                if html.len() > MAX_HTML { return None; }
+                let url = span.link.as_deref().or(image_link).and_then(web_url);
+                write_span(html, span, url, false, paper)?;
+            }
+        }
+        if html.len() > MAX_HTML { return None; }
+    }
+    html.push_str("</p>");
+    Some(())
+}
+
 pub(crate) fn rich_body(letter: &Letter) -> Option<String> {
     if letter.blocks.is_empty() {
         return None;
@@ -479,7 +595,9 @@ fn append_paper(
     paper: Option<Rgb>,
 ) -> Option<()> {
     let mut inline_open = false;
+    let mut skip_until = 0;
     for (index, block) in blocks.iter().enumerate() {
+        if index < skip_until { continue; }
         if html.len() > MAX_HTML {
             return None;
         }
@@ -492,6 +610,11 @@ fn append_paper(
         {
             html.push_str("</div>");
             inline_open = false;
+        }
+        if let Some(run) = beside_picture_run(blocks,index) {
+            write_beside_picture_run(html,run,paper,remaining)?;
+            skip_until = index + run.len();
+            continue;
         }
         if let Some(button) = button {
             if !inline_open {
@@ -675,63 +798,12 @@ fn append_paper(
             }
             continue;
         }
-        if let BlockKind::Image {
-            src,
-            data,
-            width,
-            height,
-            link,
-        } = &block.kind
-        {
-            if !matches!(width, Some(0..=1)) && !matches!(height, Some(0..=1)) {
-                if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
-                    // Only raster()'s own generated data image markup can
-                    // enter this branch. Keep typed dimensions, bounded alt
-                    // text and the same admitted HTTP(S) anchor.
-                    // Only a standalone picture gets its own aligned line.
-                    // In-line pictures and their neighbouring text keep the
-                    // previous rendering; never split a typed "beside" run.
-                    let aligned_line = block.align != Align::Left
-                        && !block.beside
-                        && !blocks.get(index + 1).is_some_and(|next| next.beside);
-                    if aligned_line {
-                        write!(html, "<p align=\"{}\" style=\"margin:0;max-width:100%;\">", align_name(block.align)).ok()?;
-                    }
-                    if let Some(url) = link.as_deref().and_then(web_url) {
-                        write!(html, "<a href=\"{}\">", escape(url)).ok()?;
-                    }
-                    html.push_str(image.strip_suffix('>')?);
-                    let alt: String = block
-                        .spans
-                        .iter()
-                        .flat_map(|s| s.text.chars())
-                        .take(256)
-                        .collect();
-                    write!(
-                        html,
-                        " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;",
-                        escape(&alt)
-                    )
-                    .ok()?;
-                    if let Some(w) = width {
-                        write!(html, "width:{}px;", (*w).clamp(2, 1024)).ok()?;
-                    } else if let Some(h) = height {
-                        write!(html, "max-height:{}px;", (*h).clamp(2, 1024)).ok()?;
-                    }
-                    css_padding(html, block.image_padding)?;
-                    html.push_str("\">");
-                    if link.as_deref().and_then(web_url).is_some() {
-                        html.push_str("</a>");
-                    }
-                    if aligned_line {
-                        html.push_str("</p>");
-                    }
-                    continue;
-                } else if let Some(marker) = crate::images::marker(src) {
-                    // Existing explicit remote-image gate remains unchanged.
-                    // No URL enters a src attribute before host consent.
-                    html.push_str(&marker);
-                }
+        if matches!(&block.kind, BlockKind::Image { .. }) {
+            let aligned_line = block.align != Align::Left
+                && !block.beside
+                && !blocks.get(index + 1).is_some_and(|next| next.beside);
+            if write_picture(html, block, aligned_line)? {
+                continue;
             }
         }
         if block.spans.is_empty() {
@@ -1314,6 +1386,83 @@ mod tests {
         css.clear();
         css_font(&mut css, "a,b,c,d,e,f,g,h,i").unwrap();
         assert_eq!(css, "font-family:'a','b','c','d','e','f','g','h';");
+    }
+
+    fn admitted_picture_blocks(source: &str) -> Vec<Block> {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let raster = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
+        let mut blocks = mailcraft_html::parse(source);
+        // Exercise MailCraft's actual line projection; only the existing
+        // admitted local CID raster is supplied by this synthetic fixture.
+        for block in &mut blocks {
+            if let BlockKind::Image { src, data, .. } = &mut block.kind {
+                if src.starts_with("cid:") {
+                    *data = Some(mailcraft_html::Picture(std::sync::Arc::new(raster.clone())));
+                }
+            }
+        }
+        blocks
+    }
+
+    #[test]
+    fn typed_beside_picture_runs_keep_text_links_and_line_breaks() {
+        let blocks = admitted_picture_blocks(concat!(
+            "<p>Before <a href='https://example.org/logo'><img src='cid:logo' width='24' height='24' alt='Logo'></a> After</p>",
+            "<p>Next line</p>"
+        ));
+        assert_eq!(blocks.iter().map(|b| b.beside).collect::<Vec<_>>(), [false,true,true,false]);
+        assert_eq!(beside_picture_run(&blocks,0).map(|r| r.len()), Some(3));
+        let mut html = String::new();
+        let required: usize = blocks.iter().map(|b| 1+b.spans.len()).sum();
+        let mut budget = required;
+        append(&mut html,&blocks,&mut budget).unwrap();
+        assert_eq!(budget,0);
+        let line = html.split_once("</p>").unwrap().0;
+        assert!(line.contains("Before <a href=\"https://example.org/logo\"><img src=\"data:image/png;base64,"));
+        assert!(line.contains("alt=\"Logo\"") && line.ends_with("</a> After"));
+        assert_eq!(html.matches("<p ").count(),2);
+        assert!(html.contains("Next line") && !html.contains("cid:logo"));
+        let mut too_small = String::new();
+        let mut insufficient = required-1;
+        assert!(append(&mut too_small,&blocks,&mut insufficient).is_none());
+
+        let broken = admitted_picture_blocks("<p>Before <img src='cid:logo' width='24' height='24'><br>After</p>");
+        assert!(beside_picture_run(&broken,0).is_some());
+        assert!(!broken.last().unwrap().beside);
+        let mut html = String::new();
+        let mut budget = MAX_RUNS;
+        append(&mut html,&broken,&mut budget).unwrap();
+        assert!(!html.split_once("</p>").unwrap().0.contains("After"));
+        assert!(html.contains("After"));
+    }
+
+    #[test]
+    fn typed_beside_picture_rtl_and_admission_fences_are_passive() {
+        let mut blocks = admitted_picture_blocks("<p dir='rtl'><img src='cid:logo' width='20' height='20'> שלום</p>");
+        assert_eq!(beside_picture_run(&blocks,0).map(|r| r.len()),Some(2));
+        if let BlockKind::Image { link, .. } = &mut blocks[0].kind {
+            *link=Some("javascript:alert(1)".into());
+        }
+        let mut html=String::new();
+        let mut budget=MAX_RUNS;
+        append(&mut html,&blocks,&mut budget).unwrap();
+        assert!(html.starts_with("<p dir=\"rtl\" align=\"right\""));
+        assert!(html.contains("<img src=\"data:image/png;base64,") && html.ends_with(" שלום</p>"));
+        assert!(!html.contains("javascript:")&&!html.contains("href="));
+        let mut conflicting=blocks.clone();
+        conflicting[1].rtl=false;
+        assert!(beside_picture_run(&conflicting,0).is_none());
+        conflicting=blocks.clone();
+        conflicting[0].quote=1;
+        assert!(beside_picture_run(&conflicting,0).is_none());
+        conflicting=blocks.clone();
+        conflicting[1].in_item=true;
+        assert!(beside_picture_run(&conflicting,0).is_none());
+        let remote=admitted_picture_blocks("<p>Before <img src='https://example.invalid/tracker.png' width='20' height='20'> After</p>");
+        assert!(beside_picture_run(&remote,0).is_none());
+        let mut rendered=String::new();
+        append(&mut rendered,&remote,&mut budget).unwrap();
+        assert!(rendered.contains("<!--bm-image:")&&!rendered.contains("<img")&&!rendered.contains("tracker.png"));
     }
 
     #[test]
