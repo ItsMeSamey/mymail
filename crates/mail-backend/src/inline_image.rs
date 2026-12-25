@@ -5,6 +5,10 @@ use mailcraft_mime::Attachment;
 
 const MAX_BYTES: usize = 2 * 1024 * 1024;
 const MAX_PIXELS: u64 = 8_000_000;
+// Conservative padded coefficient sites visited across JPEG scans, also
+// charged across the message. PNG charges pixels rather than scan sites.
+const MAX_SCAN_WORK: u64 = 64_000_000;
+const MAX_PROGRESSIVE_SCANS: usize = 32;
 const MAX_ATTEMPTS: usize = 32;
 const MAX_PICTURES: usize = 16;
 
@@ -65,12 +69,20 @@ fn png_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
     None
 }
 
-fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
+fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32,u32,u64)> {
     if !bytes.starts_with(b"\xff\xd8") {return None;}
     let mut at=2usize;
     let mut dimensions=None;
     let mut scan=false;
-    let mut saw_scan=false;
+    let mut scans=0usize;
+    let mut work=0u64;
+    let mut progressive=false;
+    let mut components=0usize;
+    let mut ids=[0u8;3];
+    let mut factors=[0u64;3];
+    let mut max_h=0u64;
+    let mut max_v=0u64;
+    let mut dc_seen=0u8;
     // Scan bounded compressed bytes; support static baseline/progressive
     // 8-bit grayscale/RGB JPEG only. Reject extra image starts or SOF
     // markers that could replace dimensions midstream.
@@ -94,7 +106,8 @@ fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
         let marker=*bytes.get(at)?;
         at+=1;
         if marker==0xd9 {
-            return (saw_scan && at==bytes.len()).then_some(dimensions).flatten();
+            let (w,h)=dimensions?;
+            return (scans>0 && dc_seen==(1u8<<components)-1 && at==bytes.len()).then_some((w,h,work));
         }
         if matches!(marker,0|1|0xd0..=0xd8) {return None;}
         let n=u16::from_be_bytes(bytes.get(at..at+2)?.try_into().ok()?) as usize;
@@ -102,17 +115,60 @@ fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
         let end=at.checked_add(n)?;
         let data=bytes.get(at+2..end)?;
         match marker {
-            0xc0|0xc2 if dimensions.is_none() && !saw_scan => {
+            0xc0|0xc2 if dimensions.is_none() && scans==0 => {
                 if data.len()<6 || data[0]!=8 || !matches!(data[5],1|3)
                     || data.len()!=6+usize::from(data[5])*3 {return None;}
-                dimensions=Some((u16::from_be_bytes(data[3..5].try_into().ok()?) as u32,
-                                 u16::from_be_bytes(data[1..3].try_into().ok()?) as u32));
+                let w=u16::from_be_bytes(data[3..5].try_into().ok()?) as u32;
+                let h=u16::from_be_bytes(data[1..3].try_into().ok()?) as u32;
+                if w<=1 || h<=1 || w>8192 || h>8192 || u64::from(w)*u64::from(h)>MAX_PIXELS{return None;}
+                progressive=marker==0xc2;
+                components=usize::from(data[5]);
+                for (i,part) in data[6..].chunks_exact(3).enumerate(){
+                    let h=u64::from(part[1]>>4);
+                    let v=u64::from(part[1]&15);
+                    if ids[..i].contains(&part[0]) || !(1..=4).contains(&h) || !(1..=4).contains(&v) || part[2]>3{return None;}
+                    ids[i]=part[0];factors[i]=h*v;max_h=max_h.max(h);max_v=max_v.max(v);
+                }
+                if factors.iter().sum::<u64>()>10{return None;}
+                dimensions=Some((w,h));
             }
             0xc0..=0xc3|0xc5..=0xc7|0xc9..=0xcb|0xcd..=0xcf|0xdc=>return None,
             0xda => {
                 if dimensions.is_none() || data.len()<4 || !matches!(data[0],1..=3)
                     || data.len()!=4+usize::from(data[0])*2 {return None;}
-                saw_scan=true;scan=true;
+                let count=usize::from(data[0]);
+                if count>components{return None;}
+                scans+=1;
+                if scans>(if progressive{MAX_PROGRESSIVE_SCANS}else{components}){return None;}
+                let mut selected=0u8;
+                let mut blocks_per_mcu=0u64;
+                for part in data[1..1+count*2].chunks_exact(2){
+                    let i=ids[..components].iter().position(|&id|id==part[0])?;
+                    let bit=1u8<<i;
+                    if selected&bit!=0 || (part[1]>>4)>3 || (part[1]&15)>3{return None;}
+                    selected|=bit;blocks_per_mcu+=factors[i];
+                }
+                let ss=data[1+count*2];let se=data[2+count*2];
+                let approx=data[3+count*2];let ah=approx>>4;let al=approx&15;
+                if progressive{
+                    if ss>se || se>63 || ah>13 || al>13 || (ah!=0 && ah!=al+1)
+                        || (ss==0 && se!=0) || (ss!=0 && count!=1){return None;}
+                    if ss==0 && ah==0{
+                        if dc_seen&selected!=0{return None;}
+                        dc_seen|=selected;
+                    }else if dc_seen&selected!=selected{return None;}
+                }else{
+                    if ss!=0 || se!=63 || approx!=0 || dc_seen&selected!=0{return None;}
+                    dc_seen|=selected;
+                }
+                let (w,h)=dimensions?;
+                // Padded interleaved MCU grid is also a conservative
+                // upper bound for a noninterleaved component scan.
+                let cols=u64::from(w).div_ceil(8*max_h);
+                let rows=u64::from(h).div_ceil(8*max_v);
+                work=work.checked_add(cols*rows*blocks_per_mcu*64)?;
+                if work>MAX_SCAN_WORK{return None;}
+                scan=true;
             }
             // Tables, comments, application metadata. Other extension
             // markers (hierarchical/multiframe/JPEG-LS) fail closed.
@@ -124,27 +180,27 @@ fn jpeg_dimensions(bytes: &[u8]) -> Option<(u32,u32)> {
     None
 }
 
-fn raster_pixels(mime:&str,bytes:&[u8])->Option<u64>{
+fn raster_cost(mime:&str,bytes:&[u8])->Option<(u64,u64)>{
     if bytes.is_empty() || bytes.len()>MAX_BYTES {return None;}
-    let (w,h)=match mime{
-        "image/png"=>png_dimensions(bytes)?,
+    let (w,h,work)=match mime{
+        "image/png"=>{let (w,h)=png_dimensions(bytes)?;(w,h,u64::from(w)*u64::from(h))},
         "image/jpeg"=>jpeg_dimensions(bytes)?,
         _=>return None,
     };
     // Ignore actual one-pixel tracking art, even with a misleading
     // HTML width/height. Both axes and total decoder work are bounded.
     let pixels=u64::from(w)*u64::from(h);
-    (w>1 && h>1 && w<=8192 && h<=8192 && pixels<=MAX_PIXELS).then_some(pixels)
+    (w>1 && h>1 && w<=8192 && h<=8192 && pixels<=MAX_PIXELS).then_some((pixels,work))
 }
 
 #[derive(Default)]
-struct Budget{attempts:usize,count:usize,bytes:usize,pixels:u64}
+struct Budget{attempts:usize,count:usize,bytes:usize,pixels:u64,work:u64}
 impl Budget{
     fn admit(&mut self,mime:&str,picture:Picture)->Option<Picture>{
         if self.count>=MAX_PICTURES || picture.len()>MAX_BYTES.saturating_sub(self.bytes){return None;}
-        let pixels=raster_pixels(mime,&picture)?;
-        if pixels>MAX_PIXELS.saturating_sub(self.pixels){return None;}
-        self.count+=1;self.bytes+=picture.len();self.pixels+=pixels;
+        let (pixels,work)=raster_cost(mime,&picture)?;
+        if pixels>MAX_PIXELS.saturating_sub(self.pixels)||work>MAX_SCAN_WORK.saturating_sub(self.work){return None;}
+        self.count+=1;self.bytes+=picture.len();self.pixels+=pixels;self.work+=work;
         Some(picture)
     }
 }
@@ -257,6 +313,19 @@ mod tests{
         out.extend_from_slice(&h.to_be_bytes());out.extend_from_slice(&w.to_be_bytes());
         out.extend_from_slice(&[1,1,0x11,0,0xff,0xda,0,8,1,1,0,0,63,0,0x10,0xff,0xd9]);out
     }
+    fn progressive_header(w:u16,h:u16,ac_scans:usize)->Vec<u8>{
+        let mut out=jpeg_header(w,h)[..15].to_vec();out[3]=0xc2;
+        out.extend_from_slice(&[0xff,0xda,0,8,1,1,0,0,0,0,0x10]); // initial DC
+        for _ in 0..ac_scans{
+            out.extend_from_slice(&[0xff,0xda,0,8,1,1,0,1,63,0,0x10]); // bounded AC marker
+        }
+        out.extend_from_slice(&[0xff,0xd9]);out
+    }
+    fn jpeg_interleaved()->Vec<u8>{
+        vec![0xff,0xd8,0xff,0xc0,0,17,8,0,16,0,16,3,
+             1,0x22,0,2,0x11,0,3,0x11,0,
+             0xff,0xda,0,12,3,1,0,2,0,3,0,0,63,0,0x10,0xff,0xd9]
+    }
     fn attachment(id:&str,inline:bool,mime:&str)->Attachment{
         Attachment{name:"fixture.png".into(),mime:mime.into(),content_id:id.into(),inline,data:Arc::new(PNG.to_vec())}
     }
@@ -271,24 +340,43 @@ mod tests{
     }
     #[test]
     fn static_local_raster_header_limits_and_rejections(){
-        assert_eq!(raster_pixels("image/png",PNG),Some(16));
-        assert_eq!(raster_pixels("image/jpeg",&jpeg_header(4,4)),Some(16));
+        assert_eq!(raster_cost("image/png",PNG),Some((16,16)));
+        assert_eq!(raster_cost("image/jpeg",&jpeg_header(4,4)),Some((16,64)));
         for bad in [dimensions_png(100_000,100_000),dimensions_png(1,200),dimensions_png(4096,4096),PNG[..24].to_vec()]{
-            assert_eq!(raster_pixels("image/png",&bad),None);
+            assert_eq!(raster_cost("image/png",&bad),None);
         }
         let mut bad_crc=PNG.to_vec();bad_crc[29]^=1;
-        assert_eq!(raster_pixels("image/png",&bad_crc),None);
+        assert_eq!(raster_cost("image/png",&bad_crc),None);
         for forbidden in [b"acTL",b"iCCP",b"zTXt",b"iTXt"]{
             let mut bad=PNG[..33].to_vec();bad.extend(png_chunk(forbidden,&[0;8]));bad.extend_from_slice(&PNG[33..]);
-            assert_eq!(raster_pixels("image/png",&bad),None);
+            assert_eq!(raster_cost("image/png",&bad),None);
         }
-        assert_eq!(raster_pixels("image/jpeg",&jpeg_header(65535,65535)),None);
+        assert_eq!(raster_cost("image/jpeg",&jpeg_header(65535,65535)),None);
         let mut bad=jpeg_header(4,4);bad[3]=0xc3;
-        assert_eq!(raster_pixels("image/jpeg",&bad),None);
+        assert_eq!(raster_cost("image/jpeg",&bad),None);
         let mut bad=jpeg_header(4,4);bad.extend_from_slice(&jpeg_header(4,4));
-        assert_eq!(raster_pixels("image/jpeg",&bad),None);
-        assert_eq!(raster_pixels("image/svg+xml",PNG),None);
-        assert_eq!(raster_pixels("image/jpeg",PNG),None);
+        assert_eq!(raster_cost("image/jpeg",&bad),None);
+        assert_eq!(raster_cost("image/svg+xml",PNG),None);
+        assert_eq!(raster_cost("image/jpeg",PNG),None);
+    }
+    #[test]
+    fn jpeg_component_sampling_and_scan_work_are_bounded(){
+        let valid=jpeg_interleaved();
+        assert_eq!(raster_cost("image/jpeg",&valid),Some((256,384)));
+        for (index,value) in [(13,0x00),(13,0x51),(13,0x44),(15,1),(14,4),
+                              (28,1),(28,99),(29,0x40)]{
+            let mut bad=valid.clone();bad[index]=value;
+            assert_eq!(raster_cost("image/jpeg",&bad),None,"marker byte {index}");
+        }
+        let mut repeated=jpeg_header(4,4);
+        repeated.truncate(repeated.len()-2);
+        repeated.extend_from_slice(&[0xff,0xda,0,8,1,1,0,0,63,0,0x10,0xff,0xd9]);
+        assert_eq!(raster_cost("image/jpeg",&repeated),None);
+        assert_eq!(raster_cost("image/jpeg",&progressive_header(4,4,1)),Some((16,128)));
+        assert!(raster_cost("image/jpeg",&progressive_header(4,4,MAX_PROGRESSIVE_SCANS)).is_none());
+        assert!(raster_cost("image/jpeg",&progressive_header(2800,2800,8)).is_none());
+        let mut budget=Budget{work:MAX_SCAN_WORK-63,..Budget::default()};
+        assert!(budget.admit("image/jpeg",Picture(Arc::new(jpeg_header(4,4)))).is_none());
     }
     #[test]
     fn cid_exact_unique_inline_and_repeated_budget(){
