@@ -66,6 +66,49 @@ fn token_error(error: RequestTokenError<ExchangeError, BasicErrorResponse>) -> &
     }
 }
 
+// Transport diagnostics expose only fixed categories, never URLs, request
+// data, provider bodies, raw error strings or certificate contents.
+fn transport_message(
+    kind: ureq::ErrorKind,
+    mut cause: Option<&(dyn std::error::Error + 'static)>,
+) -> &'static str {
+    use std::io::ErrorKind as Io;
+    use ureq::ErrorKind as Kind;
+    match kind {
+        Kind::Dns => return "Could not resolve the sign-in service. Check your DNS or connection.",
+        Kind::InvalidProxyUrl | Kind::ProxyConnect | Kind::ProxyUnauthorized => {
+            return "Could not reach the sign-in service through the network proxy."
+        }
+        Kind::InvalidUrl | Kind::UnknownScheme | Kind::InsecureRequestHttpsOnly | Kind::TooManyRedirects => {
+            return "Invalid sign-in service connection."
+        }
+        Kind::BadStatus | Kind::BadHeader => return INVALID_RESPONSE,
+        _ => {}
+    }
+    for _ in 0..8 {
+        let Some(error) = cause else { break };
+        if let Some(tls) = error.downcast_ref::<rustls::Error>() {
+            return if matches!(tls, rustls::Error::InvalidCertificate(_)) {
+                "Could not verify the sign-in service certificate. Check your device date and network."
+            } else {
+                "Could not establish a secure connection to the sign-in service."
+            };
+        }
+        if let Some(io) = error.downcast_ref::<std::io::Error>() {
+            if matches!(io.kind(), Io::TimedOut | Io::WouldBlock) {
+                return "The sign-in service connection timed out. Try again.";
+            }
+            if io.kind() == Io::PermissionDenied {
+                return "Network access to the sign-in service is unavailable.";
+            }
+            cause = error.source().or_else(|| io.get_ref().map(|inner| inner as &(dyn std::error::Error + 'static)));
+        } else {
+            cause = error.source();
+        }
+    }
+    "Could not reach the sign-in service. Check your connection"
+}
+
 // ureq returns HTTP errors separately from transport failures. Never surface
 // an error_description, callback parameters or raw response bytes to the UI.
 fn exchange(request: HttpRequest) -> std::result::Result<HttpResponse, ExchangeError> {
@@ -81,10 +124,11 @@ fn exchange(request: HttpRequest) -> std::result::Result<HttpResponse, ExchangeE
         .send_bytes(request.body())
     {
         Ok(response) | Err(ureq::Error::Status(_, response)) => response,
-        Err(_) => {
-            return Err(ExchangeError(
-                "Could not reach the sign-in service. Check your connection",
-            ))
+        Err(ureq::Error::Transport(error)) => {
+            return Err(ExchangeError(transport_message(
+                error.kind(),
+                std::error::Error::source(&error),
+            )))
         }
     };
     let status = response.status();
@@ -357,6 +401,34 @@ fn callback_only_accepts_the_active_request() {
         Some(Err(_))
     ));
     assert!(matches!(callback("/?state=a&code=b", "a"), Some(Ok(_))));
+}
+
+#[test]
+fn transport_categories_do_not_expose_raw_error_data() {
+    use std::io::{Error, ErrorKind as Io};
+    use ureq::ErrorKind as Kind;
+    assert_eq!(
+        transport_message(Kind::Dns, None),
+        "Could not resolve the sign-in service. Check your DNS or connection."
+    );
+    let timeout = Error::new(Io::TimedOut, "synthetic private diagnostic");
+    assert_eq!(
+        transport_message(Kind::ConnectionFailed, Some(&timeout)),
+        "The sign-in service connection timed out. Try again."
+    );
+    let tls = Error::new(Io::InvalidData, rustls::Error::General("synthetic private diagnostic".into()));
+    assert_eq!(
+        transport_message(Kind::ConnectionFailed, Some(&tls)),
+        "Could not establish a secure connection to the sign-in service."
+    );
+    assert_eq!(
+        transport_message(Kind::ProxyUnauthorized, None),
+        "Could not reach the sign-in service through the network proxy."
+    );
+    assert_eq!(
+        transport_message(Kind::InsecureRequestHttpsOnly, None),
+        "Invalid sign-in service connection."
+    );
 }
 
 #[test]
