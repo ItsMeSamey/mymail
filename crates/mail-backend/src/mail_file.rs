@@ -15,7 +15,7 @@ pub struct Letter {
     pub participants: Arc<[(&'static str, String, String)]>,
     pub subject: String,
     pub text: String,
-    /// Inert blocks only. Never pass source markup or picture references to a renderer.
+    /// Inert blocks and admitted bounded local raster bytes only. Never pass source markup.
     pub blocks: Arc<[Block]>,
     /// Shared by cache hits. The reader only memoizes small documents.
     pub rendered: Arc<std::sync::OnceLock<String>>,
@@ -157,8 +157,7 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         .html
         .as_deref()
         .filter(|source| source.len() <= mailcraft_html::MAX_INPUT)
-        .map(mailcraft_html::parse_text)
-        .filter(|blocks| mailcraft_html::has_text(blocks))
+        .map(|source|crate::inline_image::blocks(source,&message.attachments))
         .unwrap_or_default();
     let empty = text.is_empty() && blocks.is_empty();
     if text.len() > MAX_BYTES

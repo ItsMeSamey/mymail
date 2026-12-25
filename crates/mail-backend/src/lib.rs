@@ -1,4 +1,5 @@
 //! Shared wire protocols, address policies, compose links and MIME reading.
 extern crate alloc;
 pub mod mail_file;
+mod inline_image;
 pub mod pimalaya;
