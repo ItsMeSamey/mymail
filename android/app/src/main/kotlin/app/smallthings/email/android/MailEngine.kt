@@ -16,6 +16,7 @@ internal object MailEngine {
     init { System.loadLibrary("mail_client") }
     val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     @JvmStatic external fun request(input: String): String
+    @JvmStatic external fun finishRead(): Boolean
     @JvmStatic external fun credentials(): String
 }
 
@@ -48,7 +49,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             busy.value = false
             when {
                 link != null -> send("mailto", path = link)
-                records.size == 1 -> signIn(0)
+                records.isNotEmpty() -> signIn(0)
             }
         }
     }
@@ -100,6 +101,11 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 var reply = call(request)
+                if (action == "batch" && changes?.has("next") == true && reply.has("rows")) {
+                    page.value = reply
+                    val next = minOf(changes.getInt("next"), reply.getJSONArray("rows").length() - 1)
+                    if (next >= 0) reply = call(JSONObject().put("action","read").put("id",next).put("folder",reply.getInt("folder")))
+                }
                 if (reply.has("authorize")) {
                     polling = true
                     events.send(reply)
@@ -113,9 +119,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     if (action in listOf("star", "seen")) {
                         for (key in listOf("body", "rich", "files", "reply", "replyFields")) reply.put(key, current.opt(key))
                     }
-                    reading = action == "read" || (reading && action == "star")
+                    reading = action == "read" || (reading && action == "star") || (action == "batch" && !reply.isNull("selected"))
                     if (action in listOf("folder", "connect", "restore", "oauth", "maildir")) filter = ""
                     page.value = reply
+                    if (reply.optBoolean("previews")) warm(reply)
+                    if (reading && action != "star") launch(MailEngine.worker) {
+                        if (!MailEngine.finishRead()) error("Could not mark message as read")
+                    }
                     if (action in listOf("restore", "oauth", "connect")) {
                         val login = if (action == "connect") id as JSONObject else withContext(MailEngine.worker) {
                             MailEngine.credentials().takeIf(String::isNotEmpty)?.let(::JSONObject)
@@ -149,6 +159,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             } catch (_: Exception) { error("Mail operation failed") }
             finally { busy.value = false }
         }
+    }
+
+    private fun warm(current: JSONObject) = viewModelScope.launch {
+        delay(220)
+        if (busy.value || page.value !== current) return@launch
+        val warmed = call(JSONObject().put("action", "warm"))
+        if (!busy.value && page.value === current && warmed.optBoolean("warmed")) page.value = warmed
     }
 
     private suspend fun call(input: JSONObject) = withContext(MailEngine.worker) {

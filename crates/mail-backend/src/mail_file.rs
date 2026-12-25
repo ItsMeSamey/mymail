@@ -1,19 +1,23 @@
 //! Passive RFC 5322 viewing. A file never supplies an account identity or a
 //! trusted reply target. Do not return active HTML or follow remote references.
-use alloc::string::String;
+use alloc::{string::String, sync::Arc};
 
 pub use mailcraft_html::{escape, grid, Align, Block, BlockKind, Marker};
 
 pub const MAX_BYTES: usize = 8 * 1024 * 1024;
 
+#[derive(Clone)]
 pub struct Letter {
     pub message_id: String,
+    pub thread: String,
     pub reply_address: Option<String>,
     pub sender: String,
     pub subject: String,
     pub text: String,
     /// Inert blocks only. Never pass source markup or picture references to a renderer.
-    pub blocks: alloc::vec::Vec<Block>,
+    pub blocks: Arc<[Block]>,
+    /// Shared by cache hits. The reader only memoizes small documents.
+    pub rendered: Arc<std::sync::OnceLock<String>>,
     pub attachments: alloc::vec::Vec<mailcraft_mime::Attachment>,
 }
 
@@ -39,8 +43,13 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
     };
     // Suggest only a single, unmodified address. Never derive a destination
     // from display text or let a remote header supply extra recipients.
-    let reply_fields = message.read_header.lines()
-        .filter(|line| line.split_once(':').is_some_and(|(name, _)| name.eq_ignore_ascii_case("reply-to")))
+    let reply_fields = message
+        .read_header
+        .lines()
+        .filter(|line| {
+            line.split_once(':')
+                .is_some_and(|(name, _)| name.eq_ignore_ascii_case("reply-to"))
+        })
         .take(2)
         .count();
     let reply_address = match (reply_fields, message.reply_to.as_slice()) {
@@ -54,22 +63,30 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
     };
     let subject = line(&message.subject);
     let text = message.body.text;
-    let blocks = message.body.html.as_deref()
+    let blocks = message
+        .body
+        .html
+        .as_deref()
         .filter(|source| source.len() <= mailcraft_html::MAX_INPUT)
         .map(mailcraft_html::parse_text)
         .filter(|blocks| mailcraft_html::has_text(blocks))
         .unwrap_or_default();
     let empty = text.is_empty() && blocks.is_empty();
-    if text.len() > MAX_BYTES || (sender.is_empty() && subject.is_empty() && empty && message.attachments.is_empty()) {
+    if text.len() > MAX_BYTES
+        || (sender.is_empty() && subject.is_empty() && empty && message.attachments.is_empty())
+    {
         return None;
     }
     Some(Letter {
+        thread: message.references.first().filter(|s| !s.is_empty()).cloned()
+            .unwrap_or_else(|| if message.in_reply_to.is_empty() { message.message_id.clone() } else { message.in_reply_to }),
         message_id: message.message_id,
         reply_address,
         sender,
         subject,
         text,
-        blocks,
+        blocks: blocks.into(),
+        rendered: Default::default(),
         attachments: message.attachments,
     })
 }

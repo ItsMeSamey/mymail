@@ -88,6 +88,16 @@ pub(crate) fn route(
         "compose" => return Ok(json!({"editor":{}})),
         "submit" => return super::submission::submit(&request["id"], &request["changes"]),
         "refresh" => account.refresh()?,
+        "warm" => account.warm(),
+        "batch" if request["folder"].as_u64() == Some(account.folder as u64) => {
+            let keys = request["id"]
+                .as_array()
+                .ok_or("Missing selection")?
+                .iter()
+                .map(|v| v.as_str().ok_or("Invalid selection"))
+                .collect::<Result<Vec<_>, _>>()?;
+            account.batch(&keys, request["path"].as_str().ok_or("Missing action")?)?;
+        }
         "folder" => account.select(index()?)?,
         "newer" | "older" => account.turn(action == "older")?,
         "seen" | "star" if request["folder"].as_u64() == Some(account.folder as u64) => {
@@ -108,7 +118,7 @@ pub(crate) fn route(
             let id = index()?;
             let letter = account.read(id)?;
             // A read-only mailbox must still be readable.
-            if account.set_seen(id, true).is_err() {
+            if account.queue_seen(id).is_err() {
                 status = "Could not mark message as read";
             }
             rich = super::reader::rich_body(&letter);
@@ -149,11 +159,11 @@ pub(crate) fn route(
         .collect();
     let rows:Vec<_>=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
-        json!({"id":id,"key":row.id,"sender":sender,"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
-            "star":row.flags.iter().any(|f|f.is_flagged()),"read":row.flags.iter().any(|f|f.is_seen())})
+        json!({"id":id,"key":row.id,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
+            "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())})
     }).collect();
     Ok(
-        json!({"live":true,"files":files,"reply":!reply.is_null(),"replyFields":reply,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
+        json!({"live":true,"trash":account.trash().is_some(),"files":files,"reply":!reply.is_null(),"replyFields":reply,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
         "body":body,"rich":rich,"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}}),
     )
 }

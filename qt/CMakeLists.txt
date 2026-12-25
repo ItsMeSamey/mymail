@@ -19,5 +19,5 @@ add_custom_target(stage_core ALL
 install(TARGETS MyMail RUNTIME DESTINATION bin)
 install(PROGRAMS "${core}" DESTINATION bin)
 if(UNIX AND NOT APPLE)
-    install(FILES ../crates/mail-client/app.smallthings.email.desktop DESTINATION share/applications)
+    install(FILES itsmesamey.mymail.desktop DESTINATION share/applications)
 endif()

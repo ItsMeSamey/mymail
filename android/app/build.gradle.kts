@@ -4,12 +4,13 @@ plugins { alias(libs.plugins.android.application) }
 
 val abis = when {
     providers.gradleProperty("debugArm64").orNull == "true" ||
-        providers.gradleProperty("deliveryArm64").orNull == "true" -> listOf("arm64-v8a")
+        providers.gradleProperty("arm64").orNull == "true" -> listOf("arm64-v8a")
     else -> listOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
 }
 abstract class RustBuild : Exec() {
     @get:OutputDirectory abstract val libraries: DirectoryProperty
 }
+val visualTest = providers.gradleProperty("visualTest").orNull == "true"
 val unsigned = providers.gradleProperty("unsignedDebug").orNull == "true"
 val optimize = providers.gradleProperty("optimizeDebug").orNull == "true"
 android {
@@ -17,7 +18,7 @@ android {
     compileSdk = 37
     ndkVersion = "29.0.14206865"
     defaultConfig {
-        applicationId = "app.smallthings.email"
+        applicationId = "itsmesamey.mymail"
         minSdk = 28
         targetSdk = 36
         versionCode = 4
@@ -28,7 +29,7 @@ android {
     productFlavors { create("foss") { dimension = "app" } }
     buildTypes {
         debug {
-            applicationIdSuffix = ".debug"
+            applicationIdSuffix = if (visualTest) ".visual.alpha" else ".debug"
             if (unsigned) signingConfig = null
             isMinifyEnabled = optimize
             isShrinkResources = optimize
@@ -36,11 +37,6 @@ android {
         release {
             isMinifyEnabled = true
             isShrinkResources = true
-        }
-        create("delivery") {
-            initWith(getByName("release"))
-            applicationIdSuffix = ".debug"
-            matchingFallbacks += "release"
         }
         configureEach { proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro") }
     }

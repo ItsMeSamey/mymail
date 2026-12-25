@@ -12,12 +12,44 @@ pub mod live {
     };
 
     const PAGE: u32 = 50;
+    const CACHE_BUDGET: usize = 4 * 1024 * 1024;
+
+    struct Cached {
+        folder: usize,
+        uid: String,
+        size: u64,
+        identified: bool,
+        cost: usize,
+        letter: Letter,
+    }
+
+    // Charge the wire payload for files, links and images, plus the decoded
+    // text and tree. Tiny HTML tags can expand into large nested tables.
+    fn tree_cost(blocks: &[mailcraft_html::Block]) -> usize {
+        use core::mem::size_of_val;
+        let mut cost = size_of_val(blocks);
+        for block in blocks {
+            cost += size_of_val(block.spans.as_slice());
+            cost += block.spans.iter().map(|s| s.text.capacity()).sum::<usize>();
+            if let mailcraft_html::BlockKind::Table(table) = &block.kind {
+                cost += size_of_val(table.rows.as_slice());
+                for row in &table.rows {
+                    cost += size_of_val(row.cells.as_slice());
+                    cost += row.cells.iter().map(|c| tree_cost(&c.blocks)).sum::<usize>();
+                }
+            }
+        }
+        cost
+    }
+
     pub struct Account {
         client: EmailClientStd,
         pub folders: Vec<Mailbox>,
         pub folder: usize,
         pub rows: Vec<Envelope>,
         page: u32,
+        cache: std::collections::VecDeque<Cached>,
+        pending_seen: Option<usize>,
         local: Option<std::path::PathBuf>,
     }
 
@@ -87,6 +119,8 @@ pub mod live {
                 folder: 0,
                 rows: Vec::new(),
                 page: 1,
+                cache: Default::default(),
+                pending_seen: None,
                 local,
             })
         }
@@ -123,6 +157,8 @@ pub mod live {
             if let Some(imap) = &mut self.client.imap {
                 imap.auto_select = false;
             }
+            // Without a Message-ID, only reuse a UID within this selection.
+            self.cache.retain(|entry| entry.identified);
             self.rows = rows;
             self.page = page;
             self.folder = folder;
@@ -152,6 +188,102 @@ pub mod live {
             };
             self.load(self.folder, page)
         }
+        pub fn trash(&self) -> Option<usize> {
+            self.folders.iter().position(|f| matches!(f.name.to_ascii_lowercase().as_str(),
+                "trash" | "deleted items" | "[gmail]/trash" | "[gmail]/bin" | "[google mail]/trash"))
+                .filter(|&i| i != self.folder)
+        }
+
+        // One bounded UID FETCH for the visible portion of the page. PEEK
+        // preserves unread state. Never associate a response by sequence order.
+        pub fn warm(&mut self) {
+            use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
+            let Some(imap) = self.client.imap.as_mut() else { return };
+            let mut remaining = 768 * 1024;
+            let ids: Vec<_> = self.rows.iter().take(12).filter(|r| {
+                if r.size == 0 || r.size > remaining || r.size > 192 * 1024 ||
+                    self.cache.iter().any(|c| c.folder == self.folder && c.uid == r.id && c.size == r.size &&
+                        r.message_id.as_ref().is_some_and(|id| *id == c.letter.message_id)) { return false; }
+                remaining -= r.size;
+                true
+            }).map(|r| r.id.as_str()).collect();
+            if ids.is_empty() { return; }
+            let Ok(set) = io_email::imap::convert::parse_uids(&ids) else { return };
+            let names = Names::MessageDataItemNames(vec![Name::Uid, Name::BodyExt {
+                section: None, partial: None, peek: true,
+            }]);
+            let Ok(data) = imap.inner.fetch(set, names, true) else { return };
+            for record in data.into_values() {
+                let (mut uid, mut body) = (None, None);
+                for item in record.into_inner() {
+                    match item {
+                        Item::Uid(id) => uid = Some(id.to_string()),
+                        Item::BodyExt { data, .. } => body = data.0,
+                        _ => (),
+                    }
+                }
+                if let (Some(id), Some(raw)) = (uid, body) {
+                    if let Some(index) = self.rows.iter().take(12).position(|r| r.id == id && r.size == raw.as_ref().len() as u64) {
+                        let _ = self.decode(index, raw.as_ref());
+                    }
+                }
+            }
+        }
+
+        pub fn thread(&self, index: usize) -> Option<&str> {
+            let row = &self.rows[index];
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
+                row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
+                .map(|c| c.letter.thread.as_str()).or(row.message_id.as_deref()).filter(|id| !id.is_empty())
+        }
+
+        pub fn preview(&self, index: usize) -> String {
+            let row = &self.rows[index];
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id &&
+                c.size == row.size && row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
+                .map(|c| c.letter.text.chars().take(180).collect::<String>()
+                    .split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+        }
+
+        pub fn batch(&mut self, keys: &[&str], action: &str) -> Result<(), &'static str> {
+            if keys.is_empty() || keys.len() > self.rows.len() ||
+                keys.iter().any(|key| !self.rows.iter().any(|row| row.id == *key)) {
+                return Err("Selection changed");
+            }
+            let from = &self.folders[self.folder].id;
+            if action == "trash" {
+                let dest = self.trash().ok_or("No trash folder")?;
+                self.client.move_messages(from, &self.folders[dest].id, keys)
+                    .map_err(|_| "Cannot move messages to trash")?;
+                self.rows.retain(|row| !keys.contains(&row.id.as_str()));
+                self.cache.retain(|c| c.folder != self.folder || !keys.contains(&c.uid.as_str()));
+            } else {
+                let kind = match action {
+                    "read" | "unread" => IanaFlag::Seen,
+                    "star" | "unstar" => IanaFlag::Flagged,
+                    _ => return Err("Invalid operation"),
+                };
+                let enabled = matches!(action, "read" | "star");
+                if self.local.is_some() {
+                    for key in keys {
+                        let id = self.rows.iter().position(|r| r.id == *key).ok_or("Selection changed")?;
+                        self.set_flag(id, kind, enabled)?;
+                    }
+                    return Ok(());
+                }
+                let flag = Flag::from_iana(kind);
+                self.client.store_flags(from, keys, core::slice::from_ref(&flag),
+                    if enabled { FlagOp::Add } else { FlagOp::Remove })
+                    .map_err(|_| "Could not update selection")?;
+                for row in &mut self.rows {
+                    if keys.contains(&row.id.as_str()) {
+                        if enabled { row.flags.insert(flag.clone()); } else { row.flags.remove(&flag); }
+                    }
+                }
+            }
+            Ok(())
+        }
+
         pub fn set_seen(&mut self, index: usize, seen: bool) -> Result<(), &'static str> {
             self.set_flag(index, IanaFlag::Seen, seen)
         }
@@ -198,22 +330,65 @@ pub mod live {
             Ok(())
         }
 
+        pub fn queue_seen(&mut self, index: usize) -> Result<(), &'static str> {
+            if self.local.is_some() { return self.set_seen(index, true); }
+            if !self.rows[index].flags.iter().any(|f| f.is_seen()) {
+                self.pending_seen = Some(index);
+            }
+            Ok(())
+        }
+
+        pub fn pending(&self, index: usize) -> bool { self.pending_seen == Some(index) }
+
+        pub fn finish_read(&mut self) -> Result<(), &'static str> {
+            if let Some(index) = self.pending_seen.take() { self.set_seen(index, true)?; }
+            Ok(())
+        }
+
         pub fn read(&mut self, index: usize) -> Result<Letter, &'static str> {
             let row = self.rows.get(index).ok_or("Message unavailable")?;
             if row.size > MAX_BYTES as u64 {
                 return Err("Message exceeds 8 MiB");
             }
+            if let Some(pos) = self.cache.iter().position(|entry| {
+                entry.folder == self.folder && entry.uid == row.id && entry.size == row.size
+                    && row.message_id.as_ref().is_none_or(|id| *id == entry.letter.message_id)
+            }) {
+                let hit = self.cache.remove(pos).unwrap();
+                self.cache.push_front(hit);
+                return Ok(self.cache[0].letter.clone());
+            }
             let bytes = self
                 .client
                 .get_message(&self.folders[self.folder].id, &row.id)
                 .map_err(|_| "Cannot read message")?;
-            let letter = crate::mail_file::read(&bytes).ok_or("Cannot display message")?;
+            self.decode(index, &bytes)
+        }
+
+        fn decode(&mut self, index: usize, bytes: &[u8]) -> Result<Letter, &'static str> {
+            let row = &self.rows[index];
+            let letter = crate::mail_file::read(bytes).ok_or("Cannot display message")?;
             if row
                 .message_id
                 .as_ref()
                 .is_some_and(|expected| expected != &letter.message_id)
             {
                 return Err("Message changed. Refresh the mailbox.");
+            }
+            if self.local.is_none() && bytes.len() <= CACHE_BUDGET {
+                // Reserve the renderer’s maximum memoized HTML length.
+                let cost = bytes.len() + letter.text.capacity() + tree_cost(&letter.blocks) + 64 * 1024;
+                if cost <= CACHE_BUDGET {
+                    let mut used = self.cache.iter().map(|entry| entry.cost).sum::<usize>();
+                    while self.cache.len() >= 12 || used + cost > CACHE_BUDGET {
+                        used -= self.cache.pop_back().unwrap().cost;
+                    }
+                    self.cache.push_front(Cached {
+                        folder: self.folder, uid: row.id.clone(), size: row.size,
+                        identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
+                        cost, letter: letter.clone(),
+                    });
+                }
             }
             Ok(letter)
         }

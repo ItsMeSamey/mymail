@@ -20,7 +20,25 @@ fn write_run(
             write!(html, "<{name}>").ok()?;
         }
     }
-    html.push_str(&escape(text).replace('\n', "<br>"));
+    // Span text is never inserted in an attribute. Copy whole UTF-8 runs
+    // straight into the document without allocating two strings per span.
+    let mut start = 0;
+    for (i, byte) in text.bytes().enumerate() {
+        let entity = match byte {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'\n' => "<br>",
+            _ => continue,
+        };
+        html.push_str(&text[start..i]);
+        html.push_str(entity);
+        if html.len() > MAX_HTML {
+            return None;
+        }
+        start = i + 1;
+    }
+    html.push_str(&text[start..]);
     for (enabled, name) in styles.into_iter().rev() {
         if enabled {
             write!(html, "</{name}>").ok()?;
@@ -36,13 +54,20 @@ pub(crate) fn rich_body(letter: &Letter) -> Option<String> {
     if letter.blocks.is_empty() {
         return None;
     }
+    if let Some(html) = letter.rendered.get() {
+        return Some(html.clone());
+    }
     let mut html = format!(
         "<p><big><b>{}</b></big><br>{}</p>",
         escape(&letter.subject),
         escape(&letter.sender)
     );
+    html.reserve(letter.text.len().min(64 * 1024));
     let mut remaining = MAX_RUNS;
     append(&mut html, &letter.blocks, &mut remaining)?;
+    if html.len() <= 64 * 1024 {
+        let _ = letter.rendered.set(html.clone());
+    }
     (html.len() <= MAX_HTML).then_some(html)
 }
 
@@ -61,7 +86,7 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                 || table.rows.len() > 256
                 || cells.clone().any(|cell| cell.rowspan > 256)
             {
-                for cell in cells {
+                for cell in cells.filter(|cell| !cell.held) {
                     append(html, &cell.blocks, remaining)?;
                 }
                 continue;
@@ -85,7 +110,9 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                         place.rows, place.cols
                     )
                     .ok()?;
-                    append(html, &cell.blocks, remaining)?;
+                    if !cell.held {
+                        append(html, &cell.blocks, remaining)?;
+                    }
                     write!(html, "</{tag}>").ok()?;
                 }
                 html.push_str("</tr>");
@@ -111,7 +138,13 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             _ => 0,
         };
         let indent = 12 * block.quote.saturating_add(depth).min(4);
-        let margin = if block.space > 0 || tag != "p" { 10 } else { 2 };
+        let margin = if block.gap > 0 {
+            block.gap.min(36)
+        } else if tag != "p" {
+            10
+        } else {
+            (block.space.min(3) * 10).max(2)
+        };
         let align = match block.align {
             Align::Left => "left",
             Align::Center => "center",
@@ -134,7 +167,11 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             if html.len() > MAX_HTML {
                 return None;
             }
-            let url = span.link.as_deref().filter(|url| {
+            let image_link = match &block.kind {
+                BlockKind::Image { link, .. } => link.as_deref(),
+                _ => None,
+            };
+            let url = span.link.as_deref().or(image_link).filter(|url| {
                 url.len() <= 2048
                     && url.split_once("://").is_some_and(|(scheme, _)| {
                         scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
@@ -151,7 +188,14 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                     "tt",
                 ),
             ];
+            if let Some(size) = span.size {
+                let percent = (u16::from(size) * 100 / 16).clamp(85, 200);
+                write!(html, "<span style=\"font-size:{percent}%\">").ok()?;
+            }
             write_run(html, &span.text, url, styles)?;
+            if span.size.is_some() {
+                html.push_str("</span>");
+            }
         }
         write!(html, "</{tag}>").ok()?;
     }
@@ -178,6 +222,20 @@ mod tests {
         for active in ["<img", "tracker.invalid", "file:", "<script", "url("] {
             assert!(!html.contains(active));
         }
+    }
+
+    #[test]
+    fn cached_runs_preserve_wrapping_and_escape_utf8() {
+        let raw = "Subject: Example\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p dir=rtl>مرحبا &amp; &lt;example&gt;<br>第二行</p>";
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html = rich_body(&letter).unwrap();
+        assert!(
+            html.contains("dir=\"rtl\"")
+                && html.contains("مرحبا &amp; &lt;example&gt;")
+                && html.contains("第二行")
+        );
+        assert_eq!(letter.rendered.get(), Some(&html));
+        assert_eq!(rich_body(&letter.clone()).as_ref(), Some(&html));
     }
 
     #[test]

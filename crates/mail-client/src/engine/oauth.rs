@@ -49,7 +49,11 @@ impl Session {
         // Never use a token endpoint supplied by persisted data.
         let (id, endpoint, imap, smtp) = match account["host"].as_str() {
             Some("imap.gmail.com" | "imap.googlemail.com") => (
-                GOOGLE,
+                if account["clientId"].as_str() == Some(GOOGLE_MOBILE) {
+                    GOOGLE_MOBILE
+                } else {
+                    GOOGLE
+                },
                 "https://oauth2.googleapis.com/token",
                 "imap.gmail.com",
                 "smtp.gmail.com",

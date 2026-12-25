@@ -31,3 +31,11 @@ pub extern "system" fn Java_app_smallthings_email_android_MailEngine_credentials
     env.new_string(data)
         .map_or(std::ptr::null_mut(), |s| s.into_raw())
 }
+
+#[no_mangle]
+pub extern "system" fn Java_app_smallthings_email_android_MailEngine_finishRead(
+    _: JNIEnv,
+    _: JClass,
+) -> jni::sys::jboolean {
+    CLIENT.with(|client| client.borrow_mut().finish_read().into())
+}

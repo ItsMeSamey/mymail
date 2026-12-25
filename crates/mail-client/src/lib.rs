@@ -50,7 +50,13 @@ impl Client {
             .unwrap_or_default()
     }
 
+    // Called on the same worker after handing the document to the UI.
+    pub fn finish_read(&mut self) -> bool {
+        self.online.as_mut().is_none_or(|a| a.finish_read().is_ok())
+    }
+
     pub fn request(&mut self, input: &str) -> String {
+        self.finish_read();
         serde_json::from_str(input)
             .map_err(|_| "Invalid request")
             .and_then(|request| self.dispatch(request))
@@ -130,6 +136,15 @@ impl Client {
         }
         let account = online.as_mut().ok_or("Open a mailbox")?;
         let mut view = live::route(files, account, action, &request)?;
+        if matches!(
+            action,
+            "connect" | "restore" | "oauth-poll" | "refresh" | "folder" | "newer" | "older"
+        ) {
+            view["previews"] = json!(true);
+        }
+        if action == "warm" {
+            view["warmed"] = json!(true);
+        }
         if view.get("rows").is_some() {
             if let Some(auth) = session {
                 view["signedIn"] = json!(auth.user);

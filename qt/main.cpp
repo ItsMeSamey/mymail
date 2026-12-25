@@ -3,6 +3,57 @@
 #include <QSaveFile>
 #include <QStandardPaths>
 
+// Keep selection, hover and focus painting in the active desktop style.
+class MessageRow final : public QStyledItemDelegate {
+public:
+    using QStyledItemDelegate::QStyledItemDelegate;
+    QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override {
+        return {0, 4 * o.fontMetrics.height()};
+    }
+    void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
+        auto o = option;
+        initStyleOption(&o, index);
+        const auto sender = index.data(Qt::UserRole + 1).toString();
+        const auto subject = index.data(Qt::UserRole + 2).toString();
+        const auto stamp = index.data(Qt::UserRole + 3).toString();
+        const auto preview = index.data(Qt::UserRole + 4).toString();
+        o.text.clear();
+        o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &o, p, o.widget);
+        p->save();
+        p->setClipRect(o.rect);
+        const int h = option.fontMetrics.height();
+        auto area = o.rect.adjusted(h, 0, -h, 0);
+        const bool selected = o.state & QStyle::State_Selected;
+        const auto ink = o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
+        const auto muted = o.palette.color(selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
+        auto visual = [&](QRect r) { return QStyle::visualRect(o.direction, o.rect, r); };
+        p->setFont(o.font);
+        if (area.width() >= 16*h) {
+            const QRect avatar = visual({area.left(), area.top()+h, 2*h, 2*h});
+            p->setRenderHint(QPainter::Antialiasing);
+            p->setPen(Qt::NoPen);
+            p->setBrush(o.palette.brush(selected ? QPalette::Base : QPalette::Highlight));
+            p->drawEllipse(avatar);
+            p->setPen(o.palette.color(selected ? QPalette::Text : QPalette::HighlightedText));
+            p->drawText(avatar, Qt::AlignCenter, sender.left(1).toUpper());
+            area.adjust(3*h, 0, 0, 0);
+        }
+        auto line = [&](QRect box, QString text, QColor color) {
+            p->setPen(color);
+            p->drawText(visual(box), Qt::AlignVCenter | Qt::AlignLeading,
+                        p->fontMetrics().elidedText(text, Qt::ElideRight, box.width()));
+        };
+        if (!preview.isEmpty()) area.adjust(0, -h/2, 0, -h/2);
+        int space = stamp.isEmpty() ? 0 : qMin(area.width()/3, option.fontMetrics.horizontalAdvance(stamp)+2);
+        line(area.adjusted(0, 0, -space-h/2, -h-2), subject, ink);
+        p->setFont(option.font);
+        if (space) line(area.adjusted(area.width()-space, 0, 0, -h-2), stamp, muted);
+        line(area.adjusted(0,h+2,0,0), sender, ink);
+        if (!preview.isEmpty()) line(area.adjusted(0,2*h+4,0,h), preview, muted);
+        p->restore();
+    }
+};
+
 class MailSplitter final : public QSplitter {
     class Handle final : public QSplitterHandle {
     public:
@@ -28,21 +79,6 @@ int main(int argc, char **argv) {
     window.setWindowTitle("MyMail");
     window.setWindowIcon(QIcon::fromTheme("internet-mail"));
     window.resize(QSize(1120, 720).boundedTo(window.screen()->availableGeometry().size() * 0.92));
-    window.setStyleSheet(R"(
-        QToolBar { border: none; padding: 6px; spacing: 5px }
-        QToolButton { padding: 7px; border: none; border-radius: 7px }
-        QToolButton:checked { background: palette(highlight); color: palette(highlighted-text) }
-        QToolButton:hover, QToolButton:focus { background: palette(midlight) }
-        QLineEdit, QComboBox { padding: 7px 10px; border-radius: 7px; background: palette(base); border: 1px solid transparent }
-        QLineEdit:focus, QComboBox:focus { border-color: palette(highlight) }
-        QListView { background: palette(alternate-base) }
-        QListView::item { padding: 9px 12px }
-        QListView::item:hover:!selected { background: palette(midlight) }
-        QListView::item:selected { background: palette(highlight); color: palette(highlighted-text) }
-        QSplitter::handle { background: palette(window) }
-        QSplitter::handle:hover, QSplitter::handle:focus { background: palette(highlight) }
-        QStatusBar::item { border: none }
-    )");
     auto bar = window.addToolBar(QObject::tr("Mailbox"));
     bar->setMovable(false);
     bar->setIconSize(QSize(20, 20));
@@ -67,6 +103,8 @@ int main(int argc, char **argv) {
     auto reply = action("mail-reply-sender", QStyle::SP_ArrowBack, QObject::tr("Reply"), QKeySequence("Ctrl+R"));
     auto star = action("starred", QStyle::SP_DialogYesButton, QObject::tr("Star"), QKeySequence("Ctrl+Shift+S"));
     star->setCheckable(true);
+    if (!QIcon::hasThemeIcon("starred"))
+        qobject_cast<QToolButton *>(bar->widgetForAction(star))->setToolButtonStyle(Qt::ToolButtonTextOnly);
     auto seen = action("mail-mark-unread", QStyle::SP_MessageBoxInformation, QObject::tr("Mark unread"), QKeySequence("Ctrl+U"));
     auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
     Composer editor(&window);
@@ -83,7 +121,41 @@ int main(int argc, char **argv) {
     auto older = action("go-next", QStyle::SP_ArrowForward, QObject::tr("Older"), QKeySequence("Ctrl+PgDown"));
 
     auto split = new MailSplitter;
-    window.setCentralWidget(split);
+    auto pages = new QStackedWidget;
+    window.setCentralWidget(pages);
+    auto welcome = new QWidget;
+    auto start = new QVBoxLayout(welcome);
+    start->setSpacing(window.fontMetrics().height());
+    start->addStretch();
+    auto logo = new QLabel(QStringLiteral("✉"));
+    auto mark = window.font();
+    mark.setPixelSize(window.fontMetrics().height()*4);
+    logo->setFont(mark);
+    logo->setForegroundRole(QPalette::Highlight);
+    start->addWidget(logo, 0, Qt::AlignHCenter);
+    auto title = new QLabel(app.applicationName());
+    auto font = window.font();
+    font.setWeight(QFont::DemiBold);
+    font.setPixelSize(window.fontMetrics().height() * 2);
+    title->setFont(font);
+    title->setAlignment(Qt::AlignCenter);
+    start->addWidget(title);
+    for (auto command : {connectAccount, directory, compose}) {
+        auto button = new QPushButton(command->text());
+        button->setMinimumSize(14*window.fontMetrics().height(), 2*window.fontMetrics().height()+8);
+        button->setFlat(command != connectAccount);
+        button->setDefault(command == connectAccount);
+        button->setEnabled(command->isEnabled());
+        QObject::connect(command, &QAction::enabledChanged, button, &QPushButton::setEnabled);
+        QObject::connect(button, &QPushButton::clicked, command, &QAction::trigger);
+        welcome->addAction(command);
+        start->addWidget(button, 0, Qt::AlignHCenter);
+    }
+    start->addStretch();
+    pages->addWidget(welcome);
+    pages->addWidget(split);
+    bar->hide();
+    bar->setContextMenuPolicy(Qt::PreventContextMenu);
     auto rail = new QListView;
     rail->setAccessibleName(QObject::tr("Folders"));
     rail->setModel(folders->model());
@@ -92,6 +164,7 @@ int main(int argc, char **argv) {
     rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     rail->setMinimumWidth(76);
     rail->setIconSize(QSize(20, 20));
+    rail->setSpacing(3);
     rail->setTextElideMode(Qt::ElideRight);
     auto feed = new QWidget;
     auto layout = new QVBoxLayout(feed);
@@ -109,9 +182,12 @@ int main(int argc, char **argv) {
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list->setTextElideMode(Qt::ElideRight);
-    list->setSpacing(0);
+    list->setUniformItemSizes(true);
+    list->setMouseTracking(true);
+    list->setItemDelegate(new MessageRow(list));
     auto reader = new MessageReader;
     reader->setReadOnly(true);
+    reader->setPlaceholderText(QObject::tr("Select a message"));
     reader->setAccessibleName(QObject::tr("Message"));
     reader->setFrameShape(QFrame::NoFrame);
     reader->document()->setDocumentMargin(18);
@@ -168,7 +244,7 @@ int main(int argc, char **argv) {
     });
     auto find = new QShortcut(QKeySequence::Find, &window);
     QObject::connect(find, &QShortcut::activated, [&] {
-        if (!filter->isEnabled()) return;
+        if (!split->isVisible() || !filter->isEnabled()) return;
         reading = false;
         adjust();
         filter->setFocus();
@@ -222,6 +298,7 @@ int main(int argc, char **argv) {
         files->setEnabled(!value);
         star->setText(row.value("star").toBool() ? QObject::tr("Remove star") : QObject::tr("Star"));
         star->setChecked(row.value("star").toBool());
+        star->setIconText(star->isChecked() ? QStringLiteral("★") : QStringLiteral("☆"));
         seen->setText(row.value("read").toBool() ? QObject::tr("Mark unread") : QObject::tr("Mark read"));
         reply->setVisible(state.value("reply").toBool());
         older->setVisible(state.value("older").toBool());
@@ -366,6 +443,11 @@ int main(int argc, char **argv) {
     QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] {
         while (core.canReadLine()) {
             auto result = QJsonDocument::fromJson(core.readLine()).object();
+            if (result["warmed"].toBool() && busy) continue;
+            if (result.contains("warning")) {
+                window.statusBar()->showMessage(result["warning"].toString(), 4000);
+                continue;
+            }
             if (result.contains("authorize") || result.value("waiting").toBool()) {
                 if (result.contains("authorize")) {
                     const auto url = QUrl(result.value("authorize").toString());
@@ -443,7 +525,20 @@ int main(int argc, char **argv) {
                 state.value("selected") == result.value("selected") && state.value("body") == result.value("body") &&
                 state.value("rich") == result.value("rich");
             const bool rebuildFolders = switched || state.value("folders") != result.value("folders");
+            if (pages->currentWidget() != split) {
+                pages->setCurrentWidget(split);
+                bar->show();
+                list->setFocus();
+            }
             state = result;
+            if (result["previews"].toBool()) {
+                QTimer::singleShot(220, &window, [&] {
+                    if (!busy && state["previews"].toBool()) {
+                        state.remove("previews");
+                        core.write("{\"action\":\"warm\"}\n");
+                    }
+                });
+            }
             pending(false);
             if (rebuildFolders) folders->clear();
             int folderIndex = 0;
@@ -473,13 +568,23 @@ int main(int argc, char **argv) {
                 auto item = samePage ? list->item(index) : new QListWidgetItem(list);
                 ++index;
                 if (!samePage) {
-                    QString title = row["star"].toBool() ? QStringLiteral("★  ") : QString();
-                    title += row["sender"].toString().simplified();
-                    if (row["date"].isDouble())
-                        title += "    " + QLocale().toString(QDateTime::fromMSecsSinceEpoch(row["date"].toInteger()), QLocale::ShortFormat);
-                    title += "\n" + row["subject"].toString().simplified();
-                    auto preview = row["preview"].toString().simplified();
-                    if (!preview.isEmpty()) title += "\n" + preview;
+                    auto sender = row["sender"].toString().simplified();
+                    if (sender.isEmpty()) sender = QObject::tr("Unknown sender");
+                    auto subject = row["subject"].toString().simplified();
+                    if (subject.isEmpty()) subject = QObject::tr("(No subject)");
+                    if (row["star"].toBool()) subject.prepend(QStringLiteral("★  "));
+                    QString stamp;
+                    if (row["date"].isDouble()) {
+                        const auto date = QDateTime::fromMSecsSinceEpoch(row["date"].toInteger());
+                        stamp = date.date() == QDate::currentDate()
+                            ? QLocale().toString(date.time(), QLocale::ShortFormat)
+                            : QLocale().toString(date.date(), QLocale::ShortFormat);
+                    }
+                    item->setData(Qt::UserRole + 1, sender);
+                    item->setData(Qt::UserRole + 2, subject);
+                    item->setData(Qt::UserRole + 3, stamp);
+                    item->setData(Qt::UserRole + 4, row["preview"].toString());
+                    const QString title = sender + "\n" + subject + "\n" + stamp;
                     item->setText(title);
                     QString announcement = row["read"].toBool(true) ? QString() : QObject::tr("Unread, ");
                     if (row["star"].toBool()) announcement += QObject::tr("Starred, ");
@@ -532,9 +637,8 @@ int main(int argc, char **argv) {
         const auto path = app.arguments().value(1);
         if (path == "--compose") send("compose");
         else if (path.startsWith("mailto:", Qt::CaseInsensitive)) send("mailto", {}, path);
-        else if (path.isEmpty()) {
-            window.statusBar()->showMessage(QObject::tr("Connect IMAP or open a Maildir"));
-        } else send("maildir", {}, path);
+        else if (path.isEmpty()) window.statusBar()->clearMessage();
+        else send("maildir", {}, path);
     });
     pending(true);
     QString program = app.applicationDirPath() + "/mymail-core";

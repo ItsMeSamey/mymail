@@ -874,6 +874,7 @@ name = "mail-backend"
 version = "0.1.0"
 dependencies = [
  "io-email",
+ "io-imap",
  "log",
  "mailcraft-html",
  "mailcraft-mime",

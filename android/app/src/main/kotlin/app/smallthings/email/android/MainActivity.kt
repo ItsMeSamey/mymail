@@ -38,7 +38,16 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import smallthingz.ui.common.ControlTheme
-import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.common.CredentialFieldGroup
+import smallthingz.ui.common.CredentialFieldSpec
+import smallthingz.ui.common.CredentialFieldState
+import smallthingz.ui.common.CredentialKeyboard
+import smallthingz.ui.components.NativeColorScheme
+import smallthingz.ui.components.NativeGroupLayout
+import smallthingz.ui.icons.MaterialRoundedIcon as Glyph
+import smallthingz.ui.icons.MaterialRoundedIconDrawable
+import com.google.android.material.color.DynamicColors
+import android.content.res.ColorStateList
 
 internal fun JSONArray.objects() = List(length()) { getJSONObject(it) }
 internal fun JSONObject.label(key: String) = if (isNull(key)) "" else optString(key)
@@ -46,8 +55,8 @@ internal fun JSONObject.label(key: String) = if (isNull(key)) "" else optString(
 class MainActivity : AppCompatActivity() {
     internal val model by viewModels<MailModel>()
     internal val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
-    internal val controls by lazy { ControlTheme.resolve(this, dark) }
-    internal val palette by lazy { NativeUiAppearance.Default.resolveColorScheme(this, dark) }
+    internal val controls by lazy { ControlTheme.resolve(this, dark).withColorScheme(palette) }
+    internal val palette by lazy { NativeColorScheme.resolve(this, dark) }
     internal fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     internal fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     internal fun field(label: String, secret: Boolean = false) = EditText(this).apply {
@@ -56,10 +65,22 @@ class MainActivity : AppCompatActivity() {
         isSaveEnabled = false
         if (secret) inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
     }
+    private fun glyph(icon: Glyph, color: Int = palette.onSurfaceVariant) = MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, color)
     private val root by lazy { column() }
     private val toolbar by lazy { MaterialToolbar(this) }
     private val progress by lazy { ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true } }
-    private val search by lazy { field("Filter this page") }
+    private val search by lazy { field("Search this page").apply {
+        background = null
+        setTextColor(palette.onSurface)
+        setHintTextColor(palette.onSurfaceVariant)
+        setPaddingRelative(dp(18), 0, dp(16), 0)
+        textSize = 16f
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+    } }
+    private val searchBar by lazy { NativeGroupLayout(this, 26f).apply {
+        setPaletteImmediately(palette.surfaceContainerHigh, android.graphics.Color.TRANSPARENT)
+        addRow(search, NativeGroupLayout.LayoutParams(-1, dp(48)))
+    } }
     private val list by lazy { ListView(this).apply { divider = null; isVerticalScrollBarEnabled = false } }
     private val content by lazy { FrameLayout(this) }
     private val empty by lazy { column().apply { gravity = Gravity.CENTER } }
@@ -73,6 +94,7 @@ class MainActivity : AppCompatActivity() {
     private val back by lazy {
         onBackPressedDispatcher.addCallback(this, false) {
             model.reading = false
+            rows.selection.clear()
             render()
         }
     }
@@ -91,12 +113,25 @@ class MainActivity : AppCompatActivity() {
     }
     internal fun pickFile() = attach.launch(arrayOf("*/*"))
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        val link = intent.data?.takeIf { it.scheme.equals("mailto", true) } ?: return
+        if (editor != null || model.busy.value) {
+            notice("Finish the current action before opening another message")
+        } else model.send("mailto", path = link.toString())
+    }
+
     override fun onCreate(state: Bundle?) {
+        DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(state)
+        toolbar.setBackgroundColor(palette.surface)
+        toolbar.setTitleTextColor(palette.onSurface)
+        toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+        progress.indeterminateTintList = ColorStateList.valueOf(palette.primary)
         root.setBackgroundColor(palette.surface)
         root.addView(toolbar)
         root.addView(progress, -1, dp(3))
-        root.addView(search, LinearLayout.LayoutParams(-1, dp(52)).apply { setMargins(dp(16),0,dp(16),0) })
+        root.addView(searchBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12),0,dp(12),dp(8)) })
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(list)
         content.addView(empty)
@@ -104,13 +139,14 @@ class MainActivity : AppCompatActivity() {
             marginEnd = dp(20)
             bottomMargin = dp(20)
         })
-        list.setPadding(0, 0, 0, dp(96))
+        list.setPadding(dp(12), 0, dp(12), dp(96))
         list.clipToPadding = false
         list.adapter = rows
-        list.setOnItemClickListener { _, _, position, _ -> model.send("read", rows.items[position].getInt("id")) }
         search.setText(model.filter)
         search.doAfterTextChanged { model.filter = it.toString(); filter() }
-        compose.setImageResource(android.R.drawable.ic_menu_edit)
+        compose.setImageDrawable(glyph(Glyph.Edit, palette.onPrimaryContainer))
+        compose.backgroundTintList = ColorStateList.valueOf(palette.primaryContainer)
+        compose.imageTintList = ColorStateList.valueOf(palette.onPrimaryContainer)
         compose.contentDescription = "Compose"
         compose.setOnClickListener { model.send("compose") }
         ViewCompat.setOnApplyWindowInsetsListener(root) { view, insets ->
@@ -119,10 +155,14 @@ class MainActivity : AppCompatActivity() {
             insets
         }
         setContentView(root)
+        android.os.Looper.myQueue().addIdleHandler {
+            if (!isDestroyed && !isFinishing && web == null) reader()
+            false
+        }
         model.start(intent.data?.takeIf { it.scheme.equals("mailto", true) }?.toString())
         lifecycleScope.launch {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
-                launch { model.page.collect { render() } }
+                launch { model.page.collect { if (!it.optBoolean("warmed")) rows.selection.clear(); render() } }
                 launch { model.accounts.collect { render() } }
                 launch { model.busy.collect { busy ->
                     progress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
@@ -161,8 +201,9 @@ class MainActivity : AppCompatActivity() {
 
     private fun filter() {
         rows.items = model.page.value.optJSONArray("rows")?.objects().orEmpty().filter {
-            it.label("sender").contains(model.filter, true) || it.label("subject").contains(model.filter, true)
-        }
+            it.label("sender").contains(model.filter, true) || it.label("subject").contains(model.filter, true) ||
+                it.label("preview").contains(model.filter, true)
+        }.groupBy { it.label("thread").ifEmpty { it.getInt("id") } }.values.flatten()
         rows.notifyDataSetChanged()
     }
 
@@ -172,29 +213,58 @@ class MainActivity : AppCompatActivity() {
         val folder = folders.getOrNull(page.optInt("folder", -1))
         val row = page.optJSONArray("rows")?.optJSONObject(page.optInt("selected",-1))
         val reading = model.reading && row != null
-        back.isEnabled = reading
+        val selecting = rows.selection.isNotEmpty()
+        back.isEnabled = reading || selecting
         toolbar.menu.clear()
-        toolbar.title = if (reading) row?.label("subject") else folder?.label("name") ?: "MyMail"
+        toolbar.title = if (reading) "" else folder?.label("name") ?: "MyMail"
         toolbar.navigationIcon = null
-        fun action(title: String, icon: Int = 0, handler: () -> Unit) {
+        fun action(title: String, symbol: Glyph? = null, handler: () -> Unit) {
             toolbar.menu.add(title).apply {
-                if (icon != 0) { setIcon(icon); setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM) }
+                if (symbol != null) { setIcon(glyph(symbol)); setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM) }
                 setOnMenuItemClickListener { if (!model.busy.value || authorizing) handler(); true }
             }
         }
-        if (reading) {
-            toolbar.setNavigationIcon(androidx.appcompat.R.drawable.abc_ic_ab_back_material)
+        fun batch(entries: List<JSONObject>, operation: String, next: Int? = null) {
+            val keys = JSONArray(entries.map { it.getString("key") })
+            val apply = {
+                if (model.page.value === page) model.send("batch", keys, operation, next?.let { JSONObject().put("next", it) })
+            }
+            if (operation == "trash") MaterialAlertDialogBuilder(this)
+                .setMessage(if (entries.any { it.optBoolean("star") }) "Move starred mail to trash?" else "Move to trash?")
+                .setPositiveButton("Move") { _, _ -> apply() }.setNegativeButton("Cancel", null).show()
+            else apply()
+        }
+        if (selecting) {
+            val entries = page.getJSONArray("rows").objects().filter { it.getInt("id") in rows.selection }
+            toolbar.title = entries.size.toString()
+            toolbar.setNavigationIcon(glyph(Glyph.Close))
+            toolbar.navigationContentDescription = "Clear selection"
+            toolbar.setNavigationOnClickListener { rows.clearSelection() }
+            val allRead = entries.all { it.optBoolean("read") }
+            val allStarred = entries.all { it.optBoolean("star") }
+            action(if (allRead) "Mark unread" else "Mark read", if (allRead) Glyph.VisibilityOff else Glyph.Visibility) {
+                batch(entries, if (allRead) "unread" else "read")
+            }
+            if (page.optBoolean("trash")) action("Trash", Glyph.Delete) { batch(entries, "trash") }
+            action(if (allStarred) "Remove stars" else "Star") { batch(entries, if (allStarred) "unstar" else "star") }
+            action("Select all") { rows.items.forEach { rows.selection.add(it.getInt("id")) }; render() }
+            rows.notifyDataSetChanged()
+        } else if (reading) {
+            toolbar.setNavigationIcon(glyph(Glyph.ArrowBack))
             toolbar.navigationContentDescription = "Back"
             toolbar.setNavigationOnClickListener { back.handleOnBackPressed() }
             val starred = row.optBoolean("star")
-            action(if (starred) "Remove star" else "Star", if (starred) android.R.drawable.btn_star_big_on else android.R.drawable.btn_star_big_off) {
+            action(if (starred) "★  Remove star" else "☆  Star") {
                 model.send("star", row.getInt("id"))
             }
-            if (page.optBoolean("reply")) action("Reply", android.R.drawable.ic_menu_revert) {
+            if (page.optBoolean("reply")) action("Reply", Glyph.Undo) {
                 editor = Composer(this, page.getJSONObject("replyFields"))
             }
+            if (page.optBoolean("trash")) action("Trash", Glyph.Delete) {
+                batch(listOf(row), "trash", row.getInt("id"))
+            }
             val parts = page.optJSONArray("files")?.objects().orEmpty()
-            if (parts.isNotEmpty()) action("Attachments", android.R.drawable.ic_menu_save) {
+            if (parts.isNotEmpty()) action("Attachments", Glyph.Save) {
                 choose("Attachments", parts.map { it.getString("name") }) { i ->
                     pendingName = parts[i].getString("name")
                     model.send("attachment", parts[i].getLong("id"))
@@ -204,7 +274,7 @@ class MainActivity : AppCompatActivity() {
             display(page)
         } else {
             if (folder != null) {
-                toolbar.setNavigationIcon(android.R.drawable.ic_menu_sort_by_size)
+                toolbar.setNavigationIcon(glyph(Glyph.Folder))
                 toolbar.navigationContentDescription = "Folders"
                 toolbar.setNavigationOnClickListener {
                     choose("Folders", folders.map { it.label("name") + it.optInt("unread").takeIf { n -> n > 0 }?.let { n -> "  ($n)" }.orEmpty() }) {
@@ -212,19 +282,23 @@ class MainActivity : AppCompatActivity() {
                         model.send("folder", it)
                     }
                 }
-                action("Refresh", android.R.drawable.ic_popup_sync) { model.send("refresh") }
-                if (page.optBoolean("newer")) action("Newer", android.R.drawable.ic_media_previous) { model.send("newer") }
-                if (page.optBoolean("older")) action("Older", android.R.drawable.ic_media_next) { model.send("older") }
+                val stars = page.getJSONArray("rows").objects().filter { it.optBoolean("star") }
+                if (stars.isNotEmpty()) action("Starred on page (${stars.size})") {
+                    choose("Starred", stars.map { it.label("subject").ifBlank { "(No subject)" } }) { model.send("read", stars[it].getInt("id")) }
+                }
+                action("Refresh", if (resources.configuration.screenWidthDp < 300) null else Glyph.Loop) { model.send("refresh") }
+                if (page.optBoolean("newer")) action("Newer") { model.send("newer") }
+                if (page.optBoolean("older")) action("Older") { model.send("older") }
             }
-            if (authorizing) action("Cancel sign-in", android.R.drawable.ic_menu_close_clear_cancel) { model.stopPolling() }
-            else if (folder != null) action("Accounts", android.R.drawable.ic_menu_manage) { accounts() }
+            if (authorizing) action("Cancel sign-in", Glyph.Close) { model.stopPolling() }
+            else if (folder != null) action("Accounts", Glyph.Settings) { accounts() }
             if (search.text.toString() != model.filter) search.setText(model.filter)
             filter()
         }
         web?.isVisible = reading
         list.isVisible = !reading && folder != null
-        search.isVisible = list.isVisible
-        compose.isVisible = !reading
+        searchBar.isVisible = list.isVisible && !selecting
+        compose.isVisible = !reading && !selecting
         empty.isVisible = !reading && (folder == null || rows.items.isEmpty())
         if (empty.isVisible) {
             empty.removeAllViews()
@@ -243,10 +317,10 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun display(page: JSONObject) {
-        val body = page.label("rich") to page.label("body")
-        if (rendered == body) return
-        val view = web ?: WebView(this).apply {
+    private fun reader(): WebView = web ?: WebView(this).apply {
+            visibility = View.GONE
+            isVerticalScrollBarEnabled = false
+            setBackgroundColor(palette.surface)
             settings.apply {
                 javaScriptEnabled = false
                 blockNetworkLoads = true
@@ -271,13 +345,17 @@ class MainActivity : AppCompatActivity() {
             content.addView(this)
             web = this
         }
+
+    private fun display(page: JSONObject) {
+        val body = page.label("rich") to page.label("body")
+        if (rendered == body) return
+        val view = reader()
         fun color(value: Int) = "#%06x".format(value and 0xffffff)
         val html = body.first.ifEmpty { "<div style='white-space:pre-wrap'>" + TextUtils.htmlEncode(body.second) + "</div>" }
         val document = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
           <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
           <style>body{background:${color(palette.surface)};color:${color(palette.onSurface)};font:17px/1.5 sans-serif;
-          margin:16px;overflow-wrap:anywhere}a{color:${color(palette.primary)}}table{max-width:100%;border-collapse:collapse}</style>$html"""
-        view.setBackgroundColor(palette.surface)
+          margin:16px;overflow-wrap:anywhere}a{color:${color(palette.primary)}}table{max-width:100%;border-collapse:collapse}td,th{padding:5px 9px;text-align:start}th{background:${color(palette.surfaceContainerHigh)}}</style>$html"""
         view.loadDataWithBaseURL(null, document, "text/html", "utf-8", null)
         rendered = body
     }
@@ -301,26 +379,32 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private enum class Login { USER, HOST, PASSWORD }
+
     private fun signIn() {
         choose("Connect account", listOf("Google", "Microsoft", "IMAP over TLS")) { i ->
             val manual = i == 2
-            val user = field(if (manual) "Username" else "Email")
-            val host = field("IMAP server · 993")
-            val password = field("App password", true)
-            val form = column().apply {
-                setPadding(dp(20), 0, dp(20), 0)
-                addView(user)
-                if (manual) { addView(host); addView(password) }
-            }
-            val dialog = MaterialAlertDialogBuilder(this).setTitle("Sign in").setView(form)
+            val specs = listOf(
+                CredentialFieldSpec(Login.USER, if (manual) "Username" else "Email", CredentialKeyboard.TEXT),
+                CredentialFieldSpec(Login.HOST, "IMAP server · 993", CredentialKeyboard.URI),
+                CredentialFieldSpec(Login.PASSWORD, "App password"),
+            ).take(if (manual) 3 else 1)
+            val values = mutableMapOf<Login, String>()
+            val form = CredentialFieldGroup(this, controls, specs) { id, text -> values[id] = text }
+            fun bind(validate: Boolean) = form.bind(specs.map {
+                val value = values[it.id].orEmpty()
+                CredentialFieldState(it.id, value, error = if (validate && value.isBlank()) "Required" else null)
+            })
+            bind(false)
+            val dialog = MaterialAlertDialogBuilder(this).setTitle("Sign in")
+                .setView(ScrollView(this).apply { setPadding(dp(20),dp(8),dp(20),0); addView(form.view) })
                 .setNegativeButton("Cancel", null).setPositiveButton("Continue", null).show()
+            dialog.setOnDismissListener { form.close(); values.clear() }
             dialog.getButton(-1).setOnClickListener {
-                val missing = listOf(user, host, password).take(if (manual) 3 else 1).firstOrNull { it.text.isBlank() }
-                if (missing != null) { missing.error = "Required"; return@setOnClickListener }
-                val login = JSONObject().put("user", user.text.toString().trim())
-                if (manual) model.send("connect", login.put("host", host.text.toString().trim()).put("password", password.text.toString()))
+                if (specs.any { values[it.id].isNullOrBlank() }) { bind(true); return@setOnClickListener }
+                val login = JSONObject().put("user", values.getValue(Login.USER).trim())
+                if (manual) model.send("connect", login.put("host", values.getValue(Login.HOST).trim()).put("password", values[Login.PASSWORD]))
                 else model.send("oauth", login.put("provider", if (i == 0) "google" else "microsoft"))
-                password.text.clear()
                 dialog.dismiss()
             }
         }
@@ -328,33 +412,171 @@ class MainActivity : AppCompatActivity() {
 
     private inner class Messages : BaseAdapter() {
         var items = listOf<JSONObject>()
+        val selection: MutableSet<Int> = linkedSetOf()
+        fun clearSelection() {
+            if (selection.isEmpty()) return
+            selection.clear()
+            render()
+        }
+        private fun toggle(id: Int) {
+            if (!selection.add(id)) selection.remove(id)
+            render()
+        }
+        private fun timestamp(millis: Long): String {
+            val time = java.time.Instant.ofEpochMilli(millis).atZone(java.time.ZoneId.systemDefault()).toLocalDate()
+            val flags = when (java.time.temporal.ChronoUnit.DAYS.between(time, java.time.LocalDate.now())) {
+                0L -> DateUtils.FORMAT_SHOW_TIME
+                in 1L..6L -> DateUtils.FORMAT_SHOW_WEEKDAY or DateUtils.FORMAT_ABBREV_WEEKDAY
+                else -> DateUtils.FORMAT_SHOW_DATE or DateUtils.FORMAT_ABBREV_MONTH
+            }
+            return DateUtils.formatDateTime(this@MainActivity, millis, flags)
+        }
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = items[position].getLong("id")
         override fun getView(position: Int, convert: View?, parent: ViewGroup): View {
-            val item = items[position]
-            val view = convert as? LinearLayout ?: column().apply {
-                setPadding(dp(20),dp(11),dp(20),dp(11))
-                val line = LinearLayout(context)
-                line.addView(TextView(context).apply { textSize = 16f; maxLines = 1; ellipsize = TextUtils.TruncateAt.END },
-                    LinearLayout.LayoutParams(0,-2,1f))
-                line.addView(TextView(context).apply { textSize = 13f; setTextColor(palette.primary) })
-                addView(line)
-                addView(TextView(context).apply { textSize = 15f; maxLines = 2; ellipsize = TextUtils.TruncateAt.END })
+            val holder = convert?.tag as? InboxRow ?: InboxRow()
+            holder.bind(items[position], position)
+            return holder.group
+        }
+
+        private inner class InboxRow {
+            private fun label(size: Float) = TextView(this@MainActivity).apply {
+                textSize = size
+                maxLines = 1
+                ellipsize = TextUtils.TruncateAt.END
+                setTextColor(palette.onSurface)
             }
-            val line = view.getChildAt(0) as LinearLayout
-            val weight = if (item.optBoolean("read")) Typeface.NORMAL else Typeface.BOLD
-            (line.getChildAt(0) as TextView).apply {
-                text = item.label("sender").ifBlank { "Unknown sender" }
-                setTypeface(null, weight)
+
+            private val initial = label(17f).apply {
+                gravity = Gravity.CENTER
+                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                }
+                setOnClickListener { toggle(messageId) }
+                isFocusable = false
             }
-            (line.getChildAt(1) as TextView).text = (if (item.optBoolean("star")) "★  " else "") +
-                if (item.isNull("date")) "" else DateUtils.getRelativeTimeSpanString(item.getLong("date")).toString()
-            (view.getChildAt(1) as TextView).apply {
-                text = item.label("subject").ifBlank { "(No subject)" }
-                setTypeface(null, weight)
+            private val subject = label(16f)
+            private val sender = label(14f)
+            private val preview = label(14f).apply { maxLines = 2 }
+            private val date = label(12f).apply { maxEms = 6; gravity = Gravity.END }
+            private var messageId = -1
+            private val star = TextView(this@MainActivity).apply {
+                textSize = 23f
+                gravity = Gravity.CENTER
+                isFocusable = false
+                val ripple = android.util.TypedValue()
+                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
+                setBackgroundResource(ripple.resourceId)
+                setOnClickListener { model.send("star", messageId) }
             }
-            return view
+            val group = smallthingz.ui.components.NativeGroupLayout(this@MainActivity).apply {
+                tag = this@InboxRow
+                val row = LinearLayout(context).apply {
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPaddingRelative(dp(16), dp(4), dp(8), dp(4))
+                    addView(initial, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) })
+                    addView(column().apply {
+                        setPaddingRelative(0, dp(4), dp(6), dp(4))
+                        addView(subject)
+                        addView(sender)
+                        addView(preview)
+                    }, LinearLayout.LayoutParams(0, -2, 1f))
+                    addView(column().apply {
+                        gravity = Gravity.END
+                        date.setPaddingRelative(0, dp(4), dp(8), 0)
+                        addView(date)
+                        addView(star, dp(48), dp(48))
+                    })
+                    background = android.graphics.drawable.RippleDrawable(
+                        android.content.res.ColorStateList.valueOf(palette.onSurface and 0xffffff or 0x18000000),
+                        null, android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE))
+                    setOnClickListener { if (selection.isEmpty()) model.send("read", messageId) else toggle(messageId) }
+                    setOnLongClickListener { toggle(messageId); true }
+                    bindSwipe(this)
+                }
+                addRow(row)
+            }
+
+            private fun bindSwipe(row: View) {
+                var dx = 0f
+                val gestures = android.view.GestureDetector(row.context, object : android.view.GestureDetector.SimpleOnGestureListener() {
+                    override fun onDown(e: android.view.MotionEvent): Boolean {
+                        dx = 0f
+                        return true
+                    }
+                    override fun onScroll(start: android.view.MotionEvent?, e: android.view.MotionEvent, x: Float, y: Float): Boolean {
+                        if (start == null) return false
+                        val offset = e.rawX - start.rawX
+                        if (dx == 0f && kotlin.math.abs(offset) < 1.5f * kotlin.math.abs(e.rawY - start.rawY)) return false
+                        row.parent.requestDisallowInterceptTouchEvent(true)
+                        row.cancelLongPress()
+                        row.isPressed = false
+                        dx = offset
+                        row.translationX = dx.coerceIn(-dp(88).toFloat(), dp(88).toFloat())
+                        return true
+                    }
+                }).apply { setIsLongpressEnabled(false) }
+                row.setOnTouchListener { view, e ->
+                    gestures.onTouchEvent(e)
+                    if (dx == 0f) return@setOnTouchListener false
+                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
+                        view.animate().translationX(0f).setDuration(150).start()
+                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
+                            if (dx <= -dp(56)) model.send("seen", messageId)
+                            else if (dx >= dp(56)) toggle(messageId)
+                        }
+                        dx = 0f
+                    }
+                    true
+                }
+            }
+
+            fun bind(item: JSONObject, position: Int) {
+                messageId = item.getInt("id")
+                val read = item.optBoolean("read")
+                val starred = item.optBoolean("star")
+                group.setJoinedEdges(smallthingz.ui.components.NativeGroupEdges(position == 0, position == items.lastIndex))
+                val selected = messageId in selection
+                group.isSelected = selected
+                group.setPaletteImmediately(when {
+                    selected -> palette.secondaryContainer
+                    read -> palette.surfaceContainerLow
+                    else -> palette.surfaceContainerHigh
+                }, 0)
+                val name = item.label("sender").trim().ifBlank { "Unknown sender" }
+                val (fill, ink) = when {
+                    selected -> palette.primary to palette.onPrimary
+                    name.hashCode().mod(3) == 0 -> palette.tertiaryContainer to palette.onTertiaryContainer
+                    name.hashCode().mod(3) == 1 -> palette.primaryContainer to palette.onPrimaryContainer
+                    else -> palette.secondaryContainer to palette.onSecondaryContainer
+                }
+                (initial.background as android.graphics.drawable.GradientDrawable).setColor(fill)
+                initial.setTextColor(ink)
+                initial.isVisible = resources.configuration.run { screenWidthDp >= 320 * fontScale.coerceAtLeast(1f) }
+                initial.text = if (selected) "✓" else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase()
+                val tone = if (selected) palette.onSecondaryContainer else palette.onSurface
+                val detail = if (selected) tone else palette.onSurfaceVariant
+                val weight = if (read) Typeface.NORMAL else Typeface.BOLD
+                val thread = item.label("thread")
+                val nested = thread.isNotEmpty() && items.getOrNull(position - 1)?.label("thread") == thread
+                subject.text = (if (nested) "↳ " else "") + item.label("subject").ifBlank { "(No subject)" }
+                subject.setTypeface(null, weight)
+                subject.setTextColor(tone)
+                sender.text = name
+                sender.setTypeface(null, weight)
+                sender.setTextColor(if (read) detail else tone)
+                preview.text = item.label("preview").trim()
+                preview.isVisible = preview.text.isNotEmpty()
+                preview.setTextColor(detail)
+                date.isVisible = !item.isNull("date")
+                if (date.isVisible) date.text = timestamp(item.getLong("date"))
+                date.setTextColor(if (read || selected) detail else palette.primary)
+                star.contentDescription = if (starred) "Remove star" else "Star"
+                star.text = if (starred) "★" else "☆"
+                star.setTextColor(if (starred) palette.primary else palette.onSurfaceVariant)
+            }
         }
     }
 

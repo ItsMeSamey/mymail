@@ -6,6 +6,14 @@ fn main() -> io::Result<()> {
     for line in io::stdin().lock().lines() {
         writeln!(out, "{}", client.request(&line?))?;
         out.flush()?;
+        if !client.finish_read() {
+            writeln!(
+                out,
+                "{}",
+                serde_json::json!({"warning":"Could not mark message as read"})
+            )?;
+            out.flush()?;
+        }
     }
     Ok(())
 }

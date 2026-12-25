@@ -24,6 +24,16 @@ fn registrations(out: &std::path::Path) {
             .unwrap()
             .0
     };
+    let mobile = include_str!("oauth/release/TbOAuthConfigurationFactory.kt")
+        .split_once(r#"issuer = "accounts.google.com""#)
+        .unwrap()
+        .1
+        .split_once("clientId = \"")
+        .unwrap()
+        .1
+        .split_once('"')
+        .unwrap()
+        .0;
     let google = id("accounts.google.com");
     let microsoft = id("login.microsoftonline.com");
     assert!(PUBLIC.contains(&format!("clientId == \"{google}\"")));
@@ -35,6 +45,6 @@ fn registrations(out: &std::path::Path) {
         .unwrap()
         .0;
     std::fs::write(out.join("registrations.rs"), format!(
-        "const GOOGLE: &str = {google:?}; const MICROSOFT: &str = {microsoft:?}; const GOOGLE_PUBLIC: &str = {public:?};"
+        "const GOOGLE_MOBILE: &str = {mobile:?}; const GOOGLE: &str = {google:?}; const MICROSOFT: &str = {microsoft:?}; const GOOGLE_PUBLIC: &str = {public:?};"
     )).unwrap();
 }
