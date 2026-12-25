@@ -503,12 +503,21 @@ int main(int argc, char **argv) {
     std::puts("SETTINGS_LIST_PRESENTATION PASS");
 
     const QDir cacheDir(cache);
-    if (!cacheDir.mkpath("bettermail-v1/0123456789abcdef") || !cacheDir.mkpath("images") ||
+    const auto imagePath = [](QChar digit) { return QStringLiteral("images/") + QString(64, digit) + QStringLiteral(".img"); };
+    using MailCachePresentation::category;
+    if (category(imagePath('a')) != MailCachePresentation::RemoteImages ||
+        category(QStringLiteral("images/fixture")) != MailCachePresentation::Other ||
+        category(QStringLiteral("images/nested/") + QString(64, 'a') + ".img") != MailCachePresentation::Other ||
+        category(imagePath('A')) != MailCachePresentation::Other ||
+        category(imagePath('a') + ".tmp") != MailCachePresentation::Other) return 9;
+    if (!cacheDir.mkpath("bettermail-v1/0123456789abcdef") || !cacheDir.mkpath("images/nested") ||
         !write(cacheDir.filePath("bettermail-v1/latest"), QByteArray(100, 'l')) ||
         !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/page"), QByteArray(200, 'p')) ||
         !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/p1234567890abcdef"), QByteArray(300, 'p')) ||
         !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/abcdef0123456789"), QByteArray(1024, 'm')) ||
-        !write(cacheDir.filePath("images/fixture"), QByteArray(2048, 'i')) ||
+        !write(cacheDir.filePath(imagePath('a')), QByteArray(2048, 'i')) ||
+        !write(cacheDir.filePath("images/fixture"), QByteArray(16, 'u')) ||
+        !write(cacheDir.filePath("images/nested/" + QString(64, 'a') + ".img"), QByteArray(24, 'n')) ||
         !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/unknown"), QByteArray(32, 'u')) ||
         !write(cacheDir.filePath(".hidden"), QByteArray(64, 'h')) ||
         !write(cacheDir.filePath("data"), QByteArray(4096, 'x'))) return 9;
@@ -618,24 +627,24 @@ int main(int argc, char **argv) {
     settings.show();
     settings.openFor("Fixture");
     const auto dataSize = [](qint64 bytes) { return QLocale().formattedDataSize(bytes); };
-    constexpr qint64 otherBytes = 8192 + 32 + 64;
+    constexpr qint64 otherBytes = 8192 + 32 + 64 + 16 + 24;
     constexpr qint64 totalBytes = 600 + 1024 + 2048 + otherBytes;
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes); }) ||
         metadata->text() != dataSize(600) || offline->text() != dataSize(1024) ||
         images->text() != dataSize(2048) || other->text() != dataSize(otherBytes)) return 12;
-    if (!write(cacheDir.filePath("images/fixture2"), QByteArray(4096, 'j'))) return 32;
+    if (!write(cacheDir.filePath(imagePath('b')), QByteArray(4096, 'j'))) return 32;
     refresh->click();
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096); }) ||
         images->text() != dataSize(2048 + 4096) || metadata->text() != dataSize(600) ||
         offline->text() != dataSize(1024) || other->text() != dataSize(otherBytes)) return 32;
     refresh->click();
     settings.hide(); // deterministic cancellation before queued completion
-    if (!write(cacheDir.filePath("images/fixture3"), QByteArray(512, 'k'))) return 34;
+    if (!write(cacheDir.filePath(imagePath('c')), QByteArray(512, 'k'))) return 34;
     settings.show(); // no openFor() on restore
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096 + 512); }) ||
         images->text() != dataSize(2048 + 4096 + 512)) return 34;
     settings.hide();
-    if (!write(cacheDir.filePath("images/fixture4"), QByteArray(128, 'p'))) return 34;
+    if (!write(cacheDir.filePath(imagePath('d')), QByteArray(128, 'p'))) return 34;
     settings.show();
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     // A completed scan does not restart merely because the window is shown.
