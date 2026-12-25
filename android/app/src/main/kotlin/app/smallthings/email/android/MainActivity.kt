@@ -234,6 +234,13 @@ class MainActivity : AppCompatActivity() {
                 .setPositiveButton("Move") { _, _ -> apply() }.setNegativeButton("Cancel", null).show()
             else apply()
         }
+        fun move(entries: List<JSONObject>) {
+            val targets = folders.filter { it.optInt("id") != page.optInt("folder") }
+            choose("Move to", targets.map { it.label("name") }) { index ->
+                if (page === model.page.value) model.send("batch", JSONArray(entries.map { it.getString("key") }),
+                    "move", JSONObject().put("destination", targets[index].getInt("id")))
+            }
+        }
         if (selecting) {
             val entries = page.getJSONArray("rows").objects().filter { it.getInt("id") in rows.selection }
             toolbar.title = entries.size.toString()
@@ -245,6 +252,7 @@ class MainActivity : AppCompatActivity() {
             action(if (allRead) "Mark unread" else "Mark read", if (allRead) Glyph.VisibilityOff else Glyph.Visibility) {
                 batch(entries, if (allRead) "unread" else "read")
             }
+            if (folders.size > 1) action("Move to", Glyph.Folder) { move(entries) }
             if (page.optBoolean("trash")) action("Trash", Glyph.Delete) { batch(entries, "trash") }
             action(if (allStarred) "Remove stars" else "Star") { batch(entries, if (allStarred) "unstar" else "star") }
             action("Select all") { rows.items.forEach { rows.selection.add(it.getInt("id")) }; render() }
@@ -253,6 +261,7 @@ class MainActivity : AppCompatActivity() {
             toolbar.setNavigationIcon(glyph(Glyph.ArrowBack))
             toolbar.navigationContentDescription = "Back"
             toolbar.setNavigationOnClickListener { back.handleOnBackPressed() }
+            if (folders.size > 1) action("Move to") { move(listOf(row)) }
             val starred = row.optBoolean("star")
             action(if (starred) "★  Remove star" else "☆  Star") {
                 model.send("star", row.getInt("id"))

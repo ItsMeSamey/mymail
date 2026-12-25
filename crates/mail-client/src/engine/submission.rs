@@ -205,4 +205,65 @@ mod tests {
         .is_err());
         assert!(build(&options, &json!({"body":"no recipient"})).is_err());
     }
+
+    #[test]
+    fn submit_to_loopback_only() {
+        use std::io::{BufRead, BufReader, Write};
+        use std::net::TcpListener;
+        let server = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+        let port = server.local_addr().unwrap().port();
+        let receive = std::thread::spawn(move || {
+            let (mut socket, _) = server.accept().unwrap();
+            socket
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            socket.write_all(b"220 localhost\r\n").unwrap();
+            let mut data = false;
+            let mut wire = String::new();
+            let mut recipients = 0;
+            for line in BufReader::new(socket.try_clone().unwrap()).lines() {
+                let line = line.unwrap();
+                let response = if data {
+                    if line != "." {
+                        wire.push_str(&line);
+                        continue;
+                    }
+                    data = false;
+                    "250 queued"
+                } else if line.starts_with("EHLO") {
+                    "250-localhost\r\n250 AUTH PLAIN"
+                } else if line.starts_with("AUTH PLAIN") {
+                    "235 ok"
+                } else if line.starts_with("RCPT TO:") {
+                    recipients += 1;
+                    "250 ok"
+                } else if line == "DATA" {
+                    data = true;
+                    "354 go"
+                } else if line == "QUIT" {
+                    "221 bye"
+                } else {
+                    "250 ok"
+                };
+                write!(socket, "{response}\r\n").unwrap();
+                if line == "QUIT" {
+                    break;
+                }
+            }
+            assert_eq!(recipients, 2);
+            assert!(wire.contains("In-Reply-To: <id@example.org>") && wire.contains("Hello"));
+            assert!(!wire.contains("private@example.org"));
+        });
+        let message = build(&json!({"from":"me@example.org"}), &json!({
+            "to":"one@example.org","bcc":"private@example.org","parent":"id@example.org","body":"Hello"
+        })).unwrap();
+        let smtp = SmtpTransport::builder_dangerous("127.0.0.1")
+            .port(port)
+            .authentication(vec![Mechanism::Plain]);
+        assert_eq!(
+            deliver(smtp, "test", "test", message).unwrap()["sent"],
+            true
+        );
+        receive.join().unwrap();
+    }
 }

@@ -6,6 +6,8 @@ A mail client for Android and desktop. Both interfaces use the same Rust client 
 - `qt/` contains the Qt 6 Widgets interface. It runs the bundled `mymail-core` over standard input and output.
 - `crates/` contains the Rust workspace members. Pimalaya io-email handles IMAP and Maildir, MailCraft parses MIME and HTML, and lettre builds and sends messages. Both readers display the same restricted document. Remote images, scripts and arbitrary sender styles are excluded.
 
+To move mail, choose **Move to** in the Android reader or selection menu, or press **Ctrl+Shift+M** on desktop.
+
 ## Build
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
@@ -26,7 +28,7 @@ cd android
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-The Android release and Arch Linux package both use `itsmesamey.mymail`. Version 0.1.0 keeps Android version code 4. Sign the release APK before installing. On Arch Linux, run `makepkg` at the repository root.
+The Android release and Arch Linux package both use `itsmesamey.mymail`. Version 0.1.0 keeps Android version code 4. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Mailbox defaults
 

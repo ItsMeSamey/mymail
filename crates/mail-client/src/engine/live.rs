@@ -96,7 +96,13 @@ pub(crate) fn route(
                 .iter()
                 .map(|v| v.as_str().ok_or("Invalid selection"))
                 .collect::<Result<Vec<_>, _>>()?;
-            account.batch(&keys, request["path"].as_str().ok_or("Missing action")?)?;
+            account.batch(
+                &keys,
+                request["path"].as_str().ok_or("Missing action")?,
+                request["changes"]["destination"]
+                    .as_u64()
+                    .and_then(|n| usize::try_from(n).ok()),
+            )?;
         }
         "folder" => account.select(index()?)?,
         "newer" | "older" => account.turn(action == "older")?,

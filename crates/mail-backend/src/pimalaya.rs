@@ -42,6 +42,32 @@ pub mod live {
         cost
     }
 
+    fn move_local(from: &Path, to: &Path, keys: &[&str]) -> std::io::Result<()> {
+        use std::{fs, io::ErrorKind};
+        let mut moves = std::collections::BTreeMap::new();
+        for dir in ["new", "cur"] {
+            for base in [to, from] {
+                for entry in fs::read_dir(base.join(dir))? {
+                    let entry = entry?;
+                    let name = entry.file_name();
+                    let Some(name) = name.to_str() else { continue };
+                    let id = name.split_once(":2,").map_or(name, |pair| pair.0);
+                    if !keys.contains(&id) { continue; }
+                    if base == to || !entry.file_type()?.is_file() ||
+                        moves.insert(id.to_owned(), (entry.path(), to.join(dir).join(name))).is_some() {
+                        return Err(ErrorKind::AlreadyExists.into());
+                    }
+                }
+            }
+        }
+        if moves.len() != keys.len() { return Err(ErrorKind::NotFound.into()); }
+        for (source, target) in moves.into_values() {
+            fs::hard_link(&source, &target)?;
+            fs::remove_file(source)?;
+        }
+        Ok(())
+    }
+
     pub struct Account {
         client: EmailClientStd,
         pub folders: Vec<Mailbox>,
@@ -245,16 +271,30 @@ pub mod live {
                     .split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
         }
 
-        pub fn batch(&mut self, keys: &[&str], action: &str) -> Result<(), &'static str> {
+        pub fn batch(&mut self, keys: &[&str], action: &str, target: Option<usize>) -> Result<(), &'static str> {
             if keys.is_empty() || keys.len() > self.rows.len() ||
                 keys.iter().any(|key| !self.rows.iter().any(|row| row.id == *key)) {
                 return Err("Selection changed");
             }
             let from = &self.folders[self.folder].id;
-            if action == "trash" {
-                let dest = self.trash().ok_or("No trash folder")?;
-                self.client.move_messages(from, &self.folders[dest].id, keys)
-                    .map_err(|_| "Cannot move messages to trash")?;
+            if matches!(action, "trash" | "move") {
+                let dest = if action == "trash" { self.trash() } else { target }
+                    .filter(|&i| i < self.folders.len() && i != self.folder)
+                    .ok_or("Choose a different destination folder")?;
+                if keys.iter().enumerate().any(|(i, key)| keys[..i].contains(key)) {
+                    return Err("Duplicate message in selection");
+                }
+                let to = &self.folders[dest].id;
+                let moved = if let Some(root) = &self.local {
+                    // io-maildir 0.1 rebuilds cur filenames with an empty flag suffix.
+                    // Keep the original name and refuse to replace an existing delivery.
+                    move_local(&root.join(from), &root.join(to), keys).is_ok()
+                } else {
+                    self.client.move_messages(from, to, keys).is_ok()
+                };
+                if !moved {
+                    return Err("Move failed. Refresh both folders before retrying.");
+                }
                 self.rows.retain(|row| !keys.contains(&row.id.as_str()));
                 self.cache.retain(|c| c.folder != self.folder || !keys.contains(&c.uid.as_str()));
             } else {

@@ -106,6 +106,8 @@ int main(int argc, char **argv) {
     if (!QIcon::hasThemeIcon("starred"))
         qobject_cast<QToolButton *>(bar->widgetForAction(star))->setToolButtonStyle(Qt::ToolButtonTextOnly);
     auto seen = action("mail-mark-unread", QStyle::SP_MessageBoxInformation, QObject::tr("Mark unread"), QKeySequence("Ctrl+U"));
+    auto refile = action("folder-move", QStyle::SP_DirOpenIcon, QObject::tr("Move to…"), QKeySequence("Ctrl+Shift+M"));
+    auto trash = action("user-trash", QStyle::SP_TrashIcon, QObject::tr("Move to trash"), QKeySequence());
     auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
     Composer editor(&window);
     auto folders = new QComboBox;
@@ -294,6 +296,10 @@ int main(int argc, char **argv) {
             control->setVisible(!row.isEmpty());
             control->setEnabled(!value && !row.isEmpty());
         }
+        refile->setVisible(!row.isEmpty() && state.value("folders").toArray().size() > 1);
+        trash->setVisible(!row.isEmpty() && state.value("trash").toBool());
+        refile->setEnabled(!value);
+        trash->setEnabled(!value);
         files->setVisible(!state.value("files").toArray().isEmpty());
         files->setEnabled(!value);
         star->setText(row.value("star").toBool() ? QObject::tr("Remove star") : QObject::tr("Star"));
@@ -317,6 +323,10 @@ int main(int argc, char **argv) {
             auto row = activeRow();
             request["key"] = row.value("key");
             request["enabled"] = !row.value(command == "star" ? "star" : "read").toBool();
+        }
+        if (command == "batch") {
+            request["changes"] = QJsonObject{{"destination", id}};
+            request["id"] = QJsonArray{activeRow().value("key")};
         }
         if (command == "submit") {
             request["changes"] = editor.message();
@@ -344,6 +354,22 @@ int main(int argc, char **argv) {
         savePath = path;
         requestedFile = part;
         send("attachment", part.value("id"));
+    });
+    QObject::connect(refile, &QAction::triggered, [&] {
+        QMenu menu(&window);
+        for (auto entry : state.value("folders").toArray()) {
+            auto f = entry.toObject();
+            if (f.value("id") == state.value("folder")) continue;
+            auto a = menu.addAction(f.value("name").toString().replace("&", "&&"));
+            a->setData(f.value("id").toInt());
+        }
+        if (auto chosen = menu.exec(bar->mapToGlobal(bar->actionGeometry(refile).bottomLeft())))
+            send("batch", chosen->data().toInt(), "move");
+    });
+    QObject::connect(trash, &QAction::triggered, [&] {
+        if (QMessageBox::question(&window, QObject::tr("Trash"), QObject::tr("Move this message to trash?"),
+                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
+            send("batch", {}, "trash");
     });
     QObject::connect(star, &QAction::triggered, [&] { send("star", state.value("selected")); });
     QObject::connect(seen, &QAction::triggered, [&] { send("seen", state.value("selected")); });
