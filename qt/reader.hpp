@@ -38,6 +38,7 @@ class MessageReader final : public QTextBrowser {
     std::atomic_uint64_t revision{0};
     QString renderedImages;
     bool preparing = false;
+    bool explicitPlain = false;
 
     void install(PassiveDocument *next, bool preserveScroll) {
         const int offset = preserveScroll ? verticalScrollBar()->value() : 0;
@@ -48,7 +49,7 @@ class MessageReader final : public QTextBrowser {
         if (offset) verticalScrollBar()->setValue(offset);
     }
 
-    void prepare(QString text, bool html, bool preserveScroll) {
+    void prepare(QString text, bool html, bool preserveScroll, bool heading = true) {
         const auto id = ++revision;
         parser.clear();
         const auto margin = document()->documentMargin();
@@ -73,7 +74,7 @@ class MessageReader final : public QTextBrowser {
             if (html) doc->setHtml(text);
             else {
                 doc->setPlainText(text);
-                if (!text.isEmpty()) {
+                if (heading && !text.isEmpty()) {
                     QTextCursor title(doc.get());
                     title.select(QTextCursor::BlockUnderCursor);
                     QTextCharFormat heading;
@@ -141,16 +142,29 @@ public:
     }
 
     void display(const QJsonObject &state) {
+        explicitPlain = false;
         renderedImages.clear();
         const auto rich = state.value("rich").toString();
         if (!rich.isEmpty()) prepare(rich, true, false);
         else prepare(state.value("body").toString(), false, false);
     }
 
+    // The passive source route returns actual body text, not our synthetic
+    // metadata heading. Preserve first paragraph and blank lines verbatim.
+    void displayPlain(const QString &text) {
+        explicitPlain = true;
+        renderedImages.clear();
+        prepare(text, false, false, false);
+    }
+
     void showImages(const QString &html) {
         if (html == renderedImages) return;
         renderedImages = html;
         prepare(html, true, true);
+    }
+
+    QString emptyStateText() const {
+        return explicitPlain ? tr("No plain text content") : tr("Select a message");
     }
 
     QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
@@ -162,7 +176,7 @@ protected:
         QPainter painter(viewport());
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(viewport()->rect().adjusted(12, 0, -12, 0),
-            Qt::AlignCenter | Qt::TextWordWrap, tr("Select a message"));
+            Qt::AlignCenter | Qt::TextWordWrap, emptyStateText());
     }
 
     void doSetSource(const QUrl &, QTextDocument::ResourceType) override {}

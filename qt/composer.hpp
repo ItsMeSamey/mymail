@@ -3,6 +3,8 @@
 #include <QMimeDatabase>
 #include <QShortcut>
 #include <QTextDocument>
+#include <QUuid>
+#include <functional>
 
 class Composer final : public QDialog {
     QMap<QString, QLineEdit *> headers;
@@ -17,7 +19,19 @@ class Composer final : public QDialog {
     qint64 attachedBytes = 0;
 
     void updateFiles() {
-        files->setVisible(files->count() > 0);
+        // Show only the native rows that actually exist, capped at three;
+        // larger attachment lists remain scrollable instead of stealing the
+        // message editor's vertical space.
+        const int rows = qMin(3, files->count());
+        if (rows) {
+            int height = 2 * files->frameWidth();
+            for (int row = 0; row < rows; ++row) {
+                const int hint = files->sizeHintForRow(row);
+                height += hint > 0 ? hint : files->fontMetrics().height() + 6;
+            }
+            files->setFixedHeight(height);
+        }
+        files->setVisible(rows > 0);
         removeFile->setVisible(files->count() > 0);
         removeFile->setEnabled(files->currentRow() >= 0);
         total->setText(files->count() ? QLocale().formattedDataSize(attachedBytes) : QString());
@@ -65,9 +79,32 @@ class Composer final : public QDialog {
     QString parentId;
     bool saving = false;
     bool initialReceipt = false;
+    QJsonObject localOwner, localReceipt;
+    QString localCreateToken;
+    QPushButton *localSave = nullptr;
+    bool uncertain = false;
+    bool initialSaveUncertain = false;
+    bool hasContent() const {
+        if (files->count() || !body->toPlainText().isEmpty()) return true;
+        for (auto field : headers) if (!field->text().isEmpty()) return true;
+        return false;
+    }
 
 public:
     QDialogButtonBox buttons{QDialogButtonBox::Save | QDialogButtonBox::Cancel};
+    std::function<void()> saveLocal, discardLocal;
+    const QJsonObject &draftOwner() const { return localOwner; }
+    const QJsonObject &draftReceipt() const { return localReceipt; }
+    const QString &draftCreateToken() const { return localCreateToken; }
+    bool deliveryUncertain() const { return uncertain; }
+    bool draftSaveUnconfirmed() const { return initialSaveUncertain && localReceipt.isEmpty(); }
+    void setDraftReceipt(const QJsonObject &value) {
+        localReceipt = value;
+        initialSaveUncertain = false;
+        uncertain = value.value("uncertain").toBool();
+    }
+    void markUncertain() { uncertain = true; }
+    void markDraftSaveUncertain() { if (localReceipt.isEmpty()) initialSaveUncertain = true; }
 
     explicit Composer(QWidget *parent) : QDialog(parent) {
         setWindowTitle(tr("New message"));
@@ -113,6 +150,7 @@ public:
         total = new QLabel;
         removeFile = new QToolButton;
         removeFile->setIcon(QIcon::fromTheme("list-remove", style()->standardIcon(QStyle::SP_DialogCloseButton)));
+        removeFile->setObjectName("mailComposerRemoveAttachment");
         removeFile->setToolTip(tr("Remove selected attachment"));
         removeFile->setAccessibleName(removeFile->toolTip());
         tools->addWidget(attach);
@@ -120,10 +158,14 @@ public:
         tools->addWidget(removeFile);
         fileLayout->addLayout(tools);
         files = new QListWidget;
+        files->setObjectName("mailComposerAttachments");
         files->setAccessibleName(tr("Attachments"));
         files->setTextElideMode(Qt::ElideMiddle);
         files->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-        files->setFixedHeight(3 * (files->fontMetrics().height() + 6) + 2 * files->frameWidth());
+        files->setVerticalScrollBarPolicy(Qt::ScrollBarAsNeeded);
+        files->setSpacing(0);
+        files->setUniformItemSizes(true);
+        files->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
         fileLayout->addWidget(files);
         form->addRow(attachments);
         connect(attach, &QPushButton::clicked, this, &Composer::attachFiles);
@@ -144,13 +186,48 @@ public:
         layout->addWidget(&error);
         layout->addWidget(&buttons);
         buttons.button(QDialogButtonBox::Save)->setText(tr("Send…"));
+        localSave = buttons.addButton(tr("Save local draft"), QDialogButtonBox::ActionRole);
+        localSave->setAutoDefault(false);
+        connect(localSave, &QPushButton::clicked, this, [this] { if (!saving && saveLocal) saveLocal(); });
         connect(&buttons, &QDialogButtonBox::rejected, this, &Composer::reject);
+        updateFiles();
     }
 
-    void edit(const QJsonObject &fields) {
+    bool edit(const QJsonObject &fields, const QJsonObject &owner = {}, const QJsonObject &draft = {}) {
+        const auto parts = fields.value("attachments").toArray();
+        if (parts.size() > 16) return false;
+        QList<QPair<QJsonObject,QByteArray>> owned;
+        qint64 totalBytes = 0;
+        for (const auto &raw : parts) {
+            const auto part = raw.toObject();
+            const auto name = part.value("name").toString();
+            if (part.contains("kind") && (part.value("kind") != "rfc822" ||
+                part.value("type") != "message/rfc822")) return false;
+            auto bytes = QByteArray::fromBase64Encoding(part.value("data").toString().toLatin1(), QByteArray::AbortOnBase64DecodingErrors);
+            if (name.isEmpty() || !bytes || bytes.decoded.size() != part.value("size").toInteger(-1) ||
+                bytes.decoded.size() > 12 * 1024 * 1024 - totalBytes) return false;
+            totalBytes += bytes.decoded.size();
+            owned.append(QPair<QJsonObject,QByteArray>{part, std::move(bytes.decoded)});
+        }
         files->clear();
-        attachedBytes = 0;
+        attachedBytes = totalBytes;
+        for (const auto &entry : owned) {
+            auto *item = new QListWidgetItem(entry.first.value("name").toString(), files);
+            item->setData(Qt::UserRole, entry.second);
+            item->setData(Qt::UserRole + 1, entry.first.value("type").toString());
+            item->setData(Qt::UserRole + 2, entry.first.value("kind").toString());
+            auto tooltip = item->text() + " · " + QLocale().formattedDataSize(entry.second.size());
+            if (entry.first.value("kind") == "rfc822") tooltip += "\n" + tr("Original message, including its headers and attachments");
+            item->setToolTip(Qt::convertFromPlainText(tooltip));
+        }
         updateFiles();
+        localOwner = owner;
+        localReceipt = draft;
+        initialSaveUncertain = false;
+        localCreateToken = (QUuid::createUuid().toString(QUuid::WithoutBraces) +
+                            QUuid::createUuid().toString(QUuid::WithoutBraces)).remove('-').toLower();
+        uncertain = fields.value("uncertain").toBool() || draft.value("uncertain").toBool();
+        localSave->setVisible(!localOwner.isEmpty());
         parentId = fields.value("parent").toString();
         auto primary = buttons.button(QDialogButtonBox::Save);
         primary->setIcon(QIcon::fromTheme("mail-send"));
@@ -166,6 +243,8 @@ public:
         if (headers["to"]->text().isEmpty()) target = headers["to"];
         target->setFocus();
         scroll->ensureWidgetVisible(target, 0, 8);
+        if (uncertain) finishSaving(tr("Previous delivery may have succeeded. Check Sent before resending."));
+        return true;
     }
 
     QJsonObject changes() const {
@@ -178,7 +257,7 @@ public:
     }
 
     QJsonObject message() const {
-        QJsonObject values{{"body", body->toPlainText()}, {"receipt", receipt->isChecked()}, {"parent", parentId}};
+        QJsonObject values{{"body", body->toPlainText()}, {"receipt", receipt->isChecked()}, {"parent", parentId}, {"uncertain", uncertain}};
         for (auto it = headers.begin(); it != headers.end(); ++it)
             values.insert(it.key(), it.value()->text());
         QJsonArray parts;
@@ -186,9 +265,13 @@ public:
         for (int i = 0; i < files->count(); ++i) {
             const auto item = files->item(i);
             const auto name = item->text();
-            parts.append(QJsonObject{{"name", name},
-                {"type", types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).name()},
-                {"data", QString::fromLatin1(item->data(Qt::UserRole).toByteArray().toBase64())}});
+            const auto contents = item->data(Qt::UserRole).toByteArray();
+            const auto storedType = item->data(Qt::UserRole + 1).toString();
+            QJsonObject part{{"name", name},
+                {"type", storedType.isEmpty() ? types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).name() : storedType},
+                {"size", contents.size()}, {"data", QString::fromLatin1(contents.toBase64())}};
+            if (item->data(Qt::UserRole + 2).toString() == "rfc822") part["kind"] = "rfc822";
+            parts.append(part);
         }
         values["attachments"] = parts;
         return values;
@@ -253,6 +336,24 @@ public:
 
     void reject() override {
         if (saving) return;
+        if (!localOwner.isEmpty() && (hasContent() || !localReceipt.isEmpty() || initialSaveUncertain)) {
+            QMessageBox prompt(QMessageBox::Question, tr("Save or discard message?"),
+                localReceipt.isEmpty() ? (initialSaveUncertain ?
+                    tr("A previous save may have completed. Save again to check, or close and inspect Local drafts; closing does not remove an unconfirmed file.") :
+                    tr("Save to Local drafts on this device, or discard?")) :
+                    tr("Save changes to this local draft, or delete the saved draft?"),
+                QMessageBox::Cancel, this);
+            auto *save = prompt.addButton(tr("Save local draft"), QMessageBox::AcceptRole);
+            auto *discard = prompt.addButton(initialSaveUncertain ? tr("Close editor") : tr("Discard"), QMessageBox::DestructiveRole);
+            prompt.setDefaultButton(QMessageBox::Cancel);
+            prompt.exec();
+            if (prompt.clickedButton() == save && saveLocal) saveLocal();
+            else if (prompt.clickedButton() == discard) {
+                if (!localReceipt.isEmpty() && discardLocal) discardLocal();
+                else QDialog::reject();
+            }
+            return;
+        }
         if ((files->count() || !changes().isEmpty()) && QMessageBox::question(this, tr("New message"),
             tr("Discard unsaved edits?"), QMessageBox::Discard | QMessageBox::Cancel,
             QMessageBox::Cancel) != QMessageBox::Discard) return;
@@ -264,6 +365,12 @@ public:
         body->clear();
         files->clear();
         attachedBytes = 0;
+        updateFiles();
+        localOwner = {};
+        localReceipt = {};
+        localCreateToken.clear();
+        initialSaveUncertain = false;
+        uncertain = false;
         QDialog::done(result);
     }
 };

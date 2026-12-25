@@ -46,6 +46,86 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     val activeOAuth get() = active?.has("refresh") == true
     val activeUser get() = active?.label("user").orEmpty()
     var draft: JSONObject? = null
+
+    val localDraftBusy = MutableStateFlow(false)
+
+    fun ownsLocalDraft(owner: JSONObject): Boolean {
+        val active = page.value.optJSONObject("draftOwner") ?: return false
+        return !page.value.optBoolean("unified") && active.optString("host") == owner.optString("host") &&
+            active.optString("user") == owner.optString("user") && owner.optString("host").isNotEmpty()
+    }
+
+    suspend fun localDraftRequest(action: String, owner: JSONObject, receipt: JSONObject? = null,
+                                  fields: JSONObject? = null): JSONObject {
+        check(ownsLocalDraft(owner)) { "Draft account changed" }
+        val request = JSONObject().put("action", action).put("owner", owner)
+        receipt?.let { request.put("id", it.getString("id")).put("revision", it.getLong("revision")) }
+        fields?.let {
+            request.put("changes", it)
+            if (action == "draft-save" && receipt == null)
+                request.put("createToken", it.getString("localCreateToken"))
+        }
+        val result = call(request)
+        check(ownsLocalDraft(owner)) { "Draft account changed" }
+        check(!result.has("error")) { result.optString("error", "Local drafts unavailable") }
+        when (action) {
+            "draft-list" -> check(result.optJSONArray("drafts") != null)
+            "draft-read" -> {
+                val opened = result.getJSONObject("draft")
+                check(opened.getString("id") == receipt?.getString("id") && opened.getLong("revision") > 0)
+                check(result.optJSONObject("editor") != null)
+            }
+            "draft-save" -> {
+                val saved = result.getJSONObject("draft")
+                val revision = saved.getLong("revision")
+                val old = receipt?.getLong("revision")
+                check(saved.getString("id").isNotEmpty() &&
+                    (receipt == null && revision == 1L ||
+                     receipt != null && saved.getString("id") == receipt.getString("id") &&
+                     (result.optBoolean("unchanged") && revision == old ||
+                      !result.optBoolean("unchanged") && old != null && old < Long.MAX_VALUE && revision == old + 1)))
+                check(result.optString("durability") in listOf("synced","platform-limited"))
+                if (fields?.optBoolean("uncertain") == true) check(saved.optBoolean("uncertain"))
+            }
+            "draft-delete" -> check(result.optBoolean("deleted"))
+        }
+        return result
+    }
+
+    fun runLocalDraft(action: String, owner: JSONObject, receipt: JSONObject? = null,
+                      fields: JSONObject? = null, done: (Result<JSONObject>) -> Unit): Boolean {
+        if (localDraftBusy.value || !ownsLocalDraft(owner)) return false
+        localDraftBusy.value = true
+        viewModelScope.launch {
+            val result = try {
+                Result.success(localDraftRequest(action, owner, receipt, fields))
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Result.failure(error)
+            } finally { localDraftBusy.value = false }
+            done(result)
+        }
+        return true
+    }
+
+    // Survives activity recreation. Only the exact retained composer snapshot
+    // receives the revision; no new editor or account can adopt a late result.
+    fun persistLocalDraftOnStop(owner: JSONObject, snapshot: JSONObject) {
+        if (busy.value || localDraftBusy.value || !ownsLocalDraft(owner)) return
+        val old = snapshot.optJSONObject("localDraft")
+        draft = snapshot
+        runLocalDraft("draft-save", owner, old, snapshot) { result ->
+            if (draft === snapshot) {
+                result.onSuccess { snapshot.put("localDraft", it.getJSONObject("draft")).put("localSaveUncertain", false) }
+                    .onFailure {
+                        if (old == null) snapshot.put("localSaveUncertain", true)
+                        events.trySend(JSONObject().put("error", if (old == null)
+                            "Local draft save unconfirmed. Reopen Local drafts before discarding." else "Local draft could not be saved"))
+                    }
+            }
+        }
+    }
     var downloads = emptyList<JSONObject>()
 
     suspend fun attachment(part: JSONObject): ByteArray = withContext(MailEngine.worker) {
@@ -243,11 +323,14 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     action == "cache" -> {
                         val record = id as JSONObject
                         val snapshot = cache(record)
-                        if (snapshot.has("rows")) snapshot else {
+                        if (snapshot.has("rows") || snapshot.has("error")) snapshot else {
                             // Opening another account has already detached the previous transport.
                             reading = false
-                            active = null
-                            page.value = JSONObject()
+                            active = if (snapshot.optJSONObject("draftOwner") != null) record else null
+                            // This is explicitly an owner-only local state,
+                            // not a successful mailbox. Preserve it if IMAP
+                            // reconnect fails so durable drafts stay usable.
+                            page.value = snapshot
                             call(JSONObject().put("action", if (record.has("refresh")) "restore" else "connect")
                                 .put("id", record))
                         }
@@ -326,7 +409,9 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     events.send(reply)
                     if (action == "submit" && page.value.optBoolean("live")) renewCredentials()
                 }
-            } catch (_: Exception) { error("Mail operation failed") }
+            } catch (_: Exception) {
+                error(if (action == "submit") "Delivery uncertain. Check Sent before resending." else "Mail operation failed")
+            }
             finally { busy.value = false }
         }
     }
@@ -384,6 +469,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun call(input: JSONObject) = withContext(MailEngine.worker) {
+        if (input.optString("action") == "cache") input.put("dataAnchor", directory).put("dataPath", directory)
         val payloads = arrayOfNulls<ByteArray>(3)
         JSONObject(MailEngine.page(input.toString(), payloads)).apply {
             payloads[0]?.let { put("body", it.decodeToString()) }

@@ -22,6 +22,79 @@ fn field<'a>(values: &'a Value, key: &str) -> Result<&'a str, &'static str> {
 
 const MAX_BYTES: usize = 12 * 1024 * 1024;
 
+const FORWARD_INVALID: &str = "Original message cannot be forwarded losslessly as RFC822. Save the .eml instead.";
+
+/// Reject rather than rewrite source octets or use forbidden base64/QP on a
+/// message/rfc822 entity. ASCII RFC5322 headers, CRLF-delimited lines, no NUL
+/// and at most 998 octets per line. UTF-8 internationalized headers require
+/// message/global; binary and overlong data need a different transport.
+/// Restrict high-bit body bytes to valid UTF-8 rather than admitting an
+/// arbitrary unknown binary representation as 8bit.
+pub(crate) fn embedded_encoding(raw:&[u8])->Result<ContentTransferEncoding,&'static str>{
+    if raw.is_empty() || raw.len()>MAX_BYTES || !raw.ends_with(b"\r\n") || raw.contains(&0) {return Err(FORWARD_INVALID);}
+    let header_end=raw.windows(4).position(|w|w==b"\r\n\r\n").ok_or(FORWARD_INVALID)?;
+    if header_end==0 || !raw[..header_end].is_ascii(){return Err(FORWARD_INVALID);}
+    // Validate every line without allocating or canonicalizing the original.
+    let mut start=0usize;
+    let mut field=false;
+    for (end,byte) in raw.iter().enumerate(){
+        if *byte!=b'\n'{continue;}
+        if end==start || raw[end-1]!=b'\r'{return Err(FORWARD_INVALID);}
+        let line=&raw[start..end-1];
+        if line.len()>998 || line.contains(&b'\r'){return Err(FORWARD_INVALID);}
+        if start<header_end {
+            if line.iter().any(|&b|b<32 && b!=b'\t' || b==127){return Err(FORWARD_INVALID);}
+            if line.first().is_some_and(|b|matches!(*b,b' '|b'\t')){
+                if !field{return Err(FORWARD_INVALID);}
+            }else{
+                let colon=line.iter().position(|&b|b==b':').ok_or(FORWARD_INVALID)?;
+                if colon==0 || !line[..colon].iter().all(|&b|(33..=126).contains(&b)&&b!=b':'){
+                    return Err(FORWARD_INVALID);
+                }
+                field=true;
+            }
+        }
+        start=end+1;
+    }
+    if !field || start!=raw.len(){return Err(FORWARD_INVALID);}
+    Ok(if raw.is_ascii() {
+        ContentTransferEncoding::SevenBit
+    } else {
+        std::str::from_utf8(raw).map_err(|_| FORWARD_INVALID)?;
+        ContentTransferEncoding::EightBit
+    })
+}
+
+fn embedded_body(raw:Vec<u8>)->Result<Body,&'static str>{
+    let encoding=embedded_encoding(&raw)?;
+    // The exact source is already a validated 7bit/8bit entity. Lettre's
+    // general-purpose encoder selects QP at >=76 wire octets and Base64 for
+    // high-bit Vec<u8>, despite legal RFC822 lines up to 998 octets. Neither
+    // encoding is allowed for message/rfc822. Store the validated bytes
+    // directly; do not rewrite CRLF, encode, or accept caller-supplied CTE.
+    // Lettre still applies SMTP dot-stuffing and requires 8BITMIME when
+    // sending non-ASCII bytes.
+    Ok(Body::dangerous_pre_encoded(raw, encoding))
+}
+
+/// Metadata plus JSON bridge data, only for an explicit source projection.
+/// The base64 here transports bytes between clients, not MIME wire encoding.
+pub(crate) fn forward_original(raw:&[u8])->Result<Value,&'static str>{
+    // Same strict admission as embedded_body, without making a second
+    // complete copy only to probe a general-purpose encoding heuristic.
+    embedded_encoding(raw)?;
+    let subject=mail_backend::mail_file::headers_projection(raw)
+        .ok_or(FORWARD_INVALID)?.into_iter().find(|(name,_)|name.eq_ignore_ascii_case("subject"))
+        .map(|(_,value)|value.chars().filter(|c|!c.is_control()&&!matches!(c,
+            '\u{061c}'|'\u{200e}'|'\u{200f}'|'\u{202a}'..='\u{202e}'|'\u{2066}'..='\u{2069}'
+        )).take(512).collect::<String>()).unwrap_or_default();
+    let subject=if subject.get(..4).is_some_and(|prefix|prefix.eq_ignore_ascii_case("fwd:")){subject}else{format!("Fwd: {subject}")};
+    Ok(json!({"editor":{"subject":subject,"body":"","forwarded":{
+        "name":"message.eml","type":"message/rfc822","kind":"rfc822","size":raw.len()
+    }},"data":STANDARD.encode(raw)}))
+}
+
+
 fn attachment(part: &Value, remaining: &mut usize) -> Result<SinglePart, &'static str> {
     let name = field(part, "name")?;
     if name.trim().is_empty() || name.len() > 255 || matches!(name, "." | "..")
@@ -41,6 +114,13 @@ fn attachment(part: &Value, remaining: &mut usize) -> Result<SinglePart, &'stati
         .checked_sub(bytes.len())
         .ok_or("Attachments can total up to 12 MiB")?;
     let media = field(part, "type")?;
+    if let Some(kind)=part.get("kind"){
+        if kind!="rfc822" || media!="message/rfc822" || part["size"].as_u64()!=Some(bytes.len() as u64){
+            return Err("Invalid forwarded message attachment");
+        }
+        let body=embedded_body(bytes)?;
+        return Ok(Attachment::new(name.to_owned()).body(body,ContentType::parse("message/rfc822").unwrap()));
+    }
     let media = if media.len() <= 127
         && media
             .bytes()
@@ -170,6 +250,92 @@ fn deliver(
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn rfc822_forward_is_exact_nested_message_not_base64_or_octet_stream(){
+        let original=b"From: sender@example.org\r\nTo: one@example.org\r\nSubject: Original\r\nDate: Fri, 25 Dec 2026 00:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello original\r\n";
+        let prepared=forward_original(original).unwrap();
+        assert_eq!(prepared["editor"]["subject"],"Fwd: Original");
+        let mut part=prepared["editor"]["forwarded"].clone();
+        part["data"]=prepared["data"].clone();
+        let fields=json!({"to":"recipient@example.org","subject":"Fwd: Original","body":"Forward note","attachments":[part]});
+        let wire=build(&json!({"from":"me@example.org"}),&fields).unwrap().formatted();
+        let rendered=String::from_utf8(wire.clone()).unwrap();
+        assert!(rendered.contains("Content-Type: message/rfc822"));
+        assert!(rendered.contains("Content-Transfer-Encoding: 7bit"));
+        assert!(!rendered.contains("Content-Type: application/octet-stream"));
+        assert!(!rendered.contains("Content-Transfer-Encoding: base64"));
+        assert!(wire.windows(original.len()).any(|part|part==original));
+        assert_eq!(wire.windows(original.len()).filter(|part|*part==original).count(),1);
+        let utf8=b"From: sender@example.org\r\nSubject: Eight bit\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nCaf\xc3\xa9\r\n";
+        let prepared=forward_original(utf8).unwrap();
+        let mut part=prepared["editor"]["forwarded"].clone();
+        part["data"]=prepared["data"].clone();
+        let wire=build(&json!({"from":"me@example.org"}),&json!({"to":"recipient@example.org","attachments":[part]})).unwrap().formatted();
+        assert!(wire.windows(utf8.len()).any(|part|part==utf8));
+        assert!(String::from_utf8(wire).unwrap().contains("Content-Transfer-Encoding: 8bit"));
+    }
+
+    #[test]
+    fn rfc822_forward_accepts_legal_long_lines_and_exact_8bit_without_reencoding() {
+        for (line, expected) in [
+            ("x".repeat(74), ContentTransferEncoding::SevenBit),
+            ("x".repeat(76), ContentTransferEncoding::SevenBit),
+            (format!(".{}", "x".repeat(997)), ContentTransferEncoding::SevenBit),
+            ("é".repeat(499), ContentTransferEncoding::EightBit),
+        ] {
+            let raw = format!("From: sender@example.org\r\nSubject: Long line\r\nContent-Type: text/plain; charset=utf-8\r\n\r\n{line}\r\n.\r\n");
+            let bytes = raw.as_bytes();
+            let projected = forward_original(bytes).unwrap();
+            assert_eq!(STANDARD.decode(projected["data"].as_str().unwrap()).unwrap(), bytes);
+            let mut part = projected["editor"]["forwarded"].clone();
+            part["data"] = projected["data"].clone();
+            let mut budget = MAX_BYTES;
+            let nested = attachment(&part, &mut budget).unwrap();
+            assert_eq!(nested.headers().get::<ContentTransferEncoding>(), Some(expected));
+            assert_eq!(nested.raw_body(), bytes);
+            assert_eq!(budget, MAX_BYTES - bytes.len());
+            // Lettre's SinglePart formatting appends one separator CRLF;
+            // the actual nested entity itself must remain byte-identical.
+            let mime = nested.formatted();
+            let start = mime.windows(4).position(|w| w == b"\r\n\r\n").unwrap() + 4;
+            assert_eq!(&mime[start..mime.len()-2], bytes);
+            assert_eq!(&mime[mime.len()-2..], b"\r\n");
+            let wire = build(&json!({"from":"me@example.org"}), &json!({
+                "to":"recipient@example.org","attachments":[part]
+            })).unwrap().formatted();
+            assert_eq!(wire.windows(bytes.len()).filter(|slice| *slice == bytes).count(), 1);
+        }
+    }
+
+    #[test]
+    fn rfc822_forward_rejects_noncanonical_and_mismatched_attachment(){
+        for raw in [b"Subject: no canonical\n\nbody\n".as_slice(),
+            b"Subject: no ending\r\n\r\nbody".as_slice(),
+            b"Subject: caf\xc3\xa9\r\n\r\nbody\r\n".as_slice(),
+            b"Subject: NUL\r\n\r\nbody\0\r\n".as_slice(),
+            b"Subject: Binary\r\n\r\nbody\xff\r\n".as_slice(),
+            b"Subject: Bare CR\r\n\r\nbody\rbroken\r\n".as_slice(),
+            b"Subject: Bare LF\r\n\r\nbody\nbroken\r\n".as_slice(),
+            b" malformed folded header\r\n\r\nbody\r\n".as_slice()] {
+            assert!(forward_original(raw).is_err());
+        }
+        let long=format!("Subject: long\r\n\r\n{}\r\n","x".repeat(999));
+        assert!(forward_original(long.as_bytes()).is_err());
+        let utf8_long=format!("Subject: long\r\n\r\n{}\r\n","é".repeat(500));
+        assert!(forward_original(utf8_long.as_bytes()).is_err());
+        let raw=b"Subject: valid\r\n\r\nbody\r\n";
+        let prepared=forward_original(raw).unwrap();
+        let mut part=prepared["editor"]["forwarded"].clone();
+        part["data"]=prepared["data"].clone();
+        part["type"]=json!("application/octet-stream");
+        let mut budget=MAX_BYTES;
+        assert!(attachment(&part,&mut budget).is_err());
+        part["type"]=json!("message/rfc822");
+        part["size"]=json!(raw.len()+1);
+        budget=MAX_BYTES;
+        assert!(attachment(&part,&mut budget).is_err());
+    }
+
     #[test]
     fn mixed_message_preserves_binary_files_and_hides_blind_copy() {
         let options = json!({"from":"me@example.org"});

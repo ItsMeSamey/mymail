@@ -2,6 +2,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod cache;
+mod drafts;
 mod engine;
 mod images;
 mod mailto;
@@ -35,10 +36,56 @@ fn mailto_only_prefills_the_editor() {
     assert!(compose_link("mailto:x@example.org?subject=A%0AB").is_err());
 }
 
+#[cfg(test)]
+#[test]
+fn local_drafts_require_admitted_owner_and_survive_cache_reset(){
+    let root=std::env::temp_dir().join(format!("bettermail-draft-route-{}",std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    struct Cleanup(std::path::PathBuf);
+    impl Drop for Cleanup{fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+    let _cleanup=Cleanup(root.clone());
+    let cache_dir=root.join("cache");
+    let data_dir=root.join("missing/parents/data");
+    let owner=json!({"host":"mail.example.org","user":"one@example.org"});
+    let other=json!({"host":"mail.example.org","user":"two@example.org"});
+    let mut client=Client::default();
+    let mut call=|r:Value|client.request_value(&r.to_string());
+    let save=json!({"action":"draft-save","owner":owner,"createToken":"ab".repeat(32),"changes":{"body":"synthetic draft"}});
+    assert!(call(save.clone())["error"].is_string());
+    let configured=call(json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":data_dir,"id":owner}));
+    assert_eq!(configured["empty"],true);
+    assert_eq!(configured["draftOwner"],owner);
+    let saved=call(save);
+    let key=saved["draft"]["id"].clone();
+    assert!(key.is_string());
+    #[cfg(unix)]
+    assert_eq!(saved["durability"],"synced");
+    #[cfg(windows)]
+    assert_eq!(saved["durability"],"platform-limited");
+    assert!(data_dir.join("bettermail-drafts-v1").is_dir());
+    assert!(!cache_dir.join("bettermail-drafts-v1").exists());
+    // Cache eviction cannot remove durable local user drafts.
+    std::fs::remove_dir_all(&cache_dir).unwrap();
+    assert!(call(json!({"action":"draft-read","owner":owner,"id":key,"dataPath":root.join("elsewhere")}))["error"].is_string());
+    assert!(call(json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":root.join("elsewhere"),"id":owner}))["error"].is_string());
+
+    assert_eq!(call(json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":data_dir,"id":other}))["empty"],true);
+    assert!(call(json!({"action":"draft-read","owner":owner,"id":key}))["error"].is_string());
+    assert!(call(json!({"action":"draft-read","owner":other,"id":key}))["error"].is_string());
+    assert_eq!(call(json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":data_dir,"id":owner}))["empty"],true);
+    assert_eq!(call(json!({"action":"draft-read","owner":owner,"id":key}))["editor"]["body"],"synthetic draft");
+    drop(call);
+    let mut restarted=Client::default();
+    assert_eq!(restarted.request_value(&json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":data_dir,"id":owner}).to_string())["empty"],true);
+    assert_eq!(restarted.request_value(&json!({"action":"draft-read","owner":owner,"id":key}).to_string())["editor"]["body"],"synthetic draft");
+
+}
+
 #[derive(Default)]
 pub struct Client {
     files: live::Files,
     cache: cache::Cache,
+    draft_init: drafts::Initializer,
     online: Option<Account>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
@@ -63,15 +110,28 @@ impl Client {
     }
 
     fn request_value(&mut self, input: &str) -> Value {
-        serde_json::from_str(input)
+        let mut view=serde_json::from_str(input)
             .map_err(|_| "Invalid request")
             .and_then(|request| self.dispatch(request))
-            .unwrap_or_else(|error| json!({"error": error}))
+            .unwrap_or_else(|error| json!({"error": error}));
+        if view["unified"]!=true && (view.get("rows").is_some() || view.get("editor").is_some() || view["empty"]==true) {
+            if let Some(owner)=self.cache.draft_owner(){view["draftOwner"]=owner;}
+        }
+        view
     }
 
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
         if request["action"] == "unified" {
             return cache::unified(&request);
+        }
+        if request["action"] == "message-source" {
+            // Passive projection of the current admitted raw original:
+            // never flush an IMAP flag, open a mailbox or fetch remotely.
+            return self.files.source(&request["id"], &request["path"]);
+        }
+        if matches!(request["action"].as_str(), Some("draft-list" | "draft-read" | "draft-save" | "draft-delete")) {
+            let (anchor, root, owner) = self.cache.draft_context(&request)?;
+            return drafts::route(&mut self.draft_init, &anchor, &root, owner, &request);
         }
         self.finish_read();
         let Self {
@@ -80,6 +140,7 @@ impl Client {
             online,
             pending,
             session,
+            ..
         } = self;
         let action = request["action"].as_str().ok_or("Missing action")?;
         if action == "images" {
@@ -183,7 +244,7 @@ impl Client {
                 "read" if cache.page.is_some() => {
                     let (mut view, letter, raw) = cache.offline_read(&request)?;
                     live::display(files, &mut view, letter, cache.mailbox_address());
-                    view["original"] = files.add("message.eml", raw.into());
+                    view["original"] = files.add_original(raw.into());
                     return Ok(view);
                 }
                 "attachment" if cache.page.is_some() => return files.fetch(&request["id"]),

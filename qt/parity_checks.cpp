@@ -1,0 +1,609 @@
+// Focused offline synthetic Qt parity fixture. Compile/link only Qt6Widgets
+// when explicitly admitted; not part of the production/default CMake build.
+#include "attachments.hpp"
+#include "mail_selection.hpp"
+#include "details.hpp"
+#include "settings.hpp"
+#include "desktop_layout.hpp"
+#include <QElapsedTimer>
+#include <QTemporaryDir>
+#include <cstdio>
+
+static bool waitFor(const std::function<bool()> &predicate) {
+    QElapsedTimer timer;
+    timer.start();
+    while (!predicate() && timer.elapsed() < 5000) {
+        QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+        QThread::msleep(1);
+    }
+    return predicate();
+}
+
+int main(int argc, char **argv) {
+    // Fixture has no permission to inspect or mutate the real app cache.
+    QTemporaryDir directory;
+    if (!directory.isValid()) return 1;
+    qputenv("HOME", directory.path().toUtf8());
+    qputenv("XDG_CACHE_HOME", directory.filePath("cache").toUtf8());
+    qputenv("XDG_CONFIG_HOME", directory.filePath("config").toUtf8());
+    qputenv("QT_QPA_PLATFORM", "offscreen");
+    QApplication app(argc, argv);
+    app.setOrganizationName("SmallThingz");
+    app.setApplicationName("BetterMail");
+    const auto cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    if (!cache.startsWith(directory.path() + '/') || !QDir().mkpath(cache)) return 2;
+    auto write = [](const QString &path, const QByteArray &bytes) {
+        QFile f(path);
+        return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
+    };
+
+    MessageDetails details;
+    auto state = QJsonObject{
+        {"rows", QJsonArray{QJsonObject{{"subject","Fixture"},{"sender","Sender"},{"date",0}}}},
+        {"selected",0},
+        {"headers",QJsonObject{{"cc",QJsonArray{QJsonObject{{"name","Casey"},{"address","casey@example.org"}}}}}}
+    };
+    details.bind(state, "me@example.org");
+    if (!details.accessibleName().contains("Cc Casey") || details.accessibleName().contains("To Casey")) return 3;
+    auto headers = state.value("headers").toObject();
+    headers["to"] = QJsonArray{QJsonObject{{"name","Me"},{"address","me@example.org"}}};
+    state["headers"] = headers;
+    details.bind(state, "me@example.org");
+    if (!details.accessibleName().contains("To me · Cc Casey")) return 4;
+    std::puts("COMPACT_RECIPIENT_ROLES PASS");
+
+    state["original"] = QJsonObject{{"id",17},{"name","message.eml"},{"size",88}};
+    details.bind(state, "me@example.org");
+    QString composed;
+    QJsonValue requested;
+    details.onCompose = [&](QString address) { composed = address; };
+    details.onHeaders = [&](QJsonValue id) { requested = id; };
+    bool participantActions = false;
+    QTimer::singleShot(0, &details, [&] {
+        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
+        if (!dialog) return;
+        auto *table = dialog->findChild<QTableWidget *>();
+        auto *copy = dialog->findChild<QPushButton *>("mailDetailsCopy");
+        auto *identity = dialog->findChild<QAction *>("mailDetailsCopyIdentity");
+        auto *compose = dialog->findChild<QAction *>("mailDetailsCompose");
+        if (!table || !copy || !identity || !compose) { dialog->reject(); return; }
+        int recipient = -1;
+        for (int i = 0; i < table->rowCount(); ++i)
+            if (table->item(i,1)->data(Qt::UserRole).toString() == "casey@example.org") recipient = i;
+        if (recipient < 0) { dialog->reject(); return; }
+        table->selectRow(recipient);
+        if (!copy->isEnabled() || !identity->isEnabled() || !compose->isEnabled()) { dialog->reject(); return; }
+        copy->click();
+        if (QApplication::clipboard()->text() != "casey@example.org") { dialog->reject(); return; }
+        identity->trigger();
+        if (QApplication::clipboard()->text() != "Casey <casey@example.org>") { dialog->reject(); return; }
+        participantActions = true;
+        compose->trigger();
+    });
+    details.click();
+    if (!participantActions || composed != "casey@example.org") return 21;
+    QTimer::singleShot(0, &details, [&] {
+        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
+        if (!dialog) return;
+        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
+        if (!headersButton || !headersButton->isVisible()) { dialog->reject(); return; }
+        headersButton->click();
+    });
+    details.click();
+    if (requested != QJsonValue(17)) return 22;
+    requested = QJsonValue();
+    QTimer::singleShot(0, &details, [&] {
+        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
+        if (!dialog) return;
+        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
+        auto replaced = state;
+        replaced["original"] = QJsonObject{{"id",18}};
+        details.bind(replaced, "me@example.org");
+        if (headersButton) headersButton->click();
+        dialog->reject();
+    });
+    details.click();
+    if (!requested.isNull()) return 23;
+    details.bind(state, "me@example.org");
+    const auto priorViewEpoch = details.viewEpoch();
+    QTimer::singleShot(0, &details, [&] {
+        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
+        if (!dialog) return;
+        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
+        details.retireView(); // Back/resize retires the existing modal action token.
+        if (headersButton) headersButton->click();
+        dialog->reject();
+    });
+    details.click();
+    if (!requested.isNull() || details.viewEpoch() != priorViewEpoch + 1) return 23;
+    std::puts("DETAILS_PARTICIPANT_ACTIONS PASS");
+
+    const MailDetails::HeaderReceipt receipt{QJsonValue(17), state, 5, 2};
+    const QJsonObject headerResult{{"id",17},{"headers",QJsonArray{
+        QJsonObject{{"name","X-Trace"},{"value","one"}},
+        QJsonObject{{"name","X-Trace"},{"value","two folded"}},
+        QJsonObject{{"name","Subject"},{"value","<b>literal</b>"}}}}};
+    if (!MailDetails::admitsHeaders(receipt,state,5,2,true) ||
+        MailDetails::admitsHeaders(receipt,state,6,2,true) ||
+        MailDetails::admitsHeaders(receipt,state,5,2,false) ||
+        MailDetails::admitsHeaders(receipt,state,5,3,true)) return 24;
+    auto replaced = state;
+    replaced["original"] = QJsonObject{{"id",18}};
+    if (MailDetails::admitsHeaders(receipt,replaced,5,2,true) ||
+        MailDetails::headerText(headerResult,QJsonValue(18))) return 24;
+    const auto headerText = MailDetails::headerText(headerResult,receipt.id);
+    if (!headerText || *headerText != "X-Trace: one\n\nX-Trace: two folded\n\nSubject: <b>literal</b>") return 25;
+    auto malformed = headerResult;
+    malformed["headers"] = QJsonArray{QJsonObject{{"name","Bad\nName"},{"value","x"}}};
+    if (MailDetails::headerText(malformed,receipt.id)) return 25;
+    MailDetails::showHeaders(&details, *headerText);
+    QCoreApplication::processEvents();
+    auto *headerDialog = details.findChild<QDialog *>("mailMessageHeadersDialog");
+    auto *headerView = headerDialog ? headerDialog->findChild<QPlainTextEdit *>() : nullptr;
+    if (!headerView || !headerView->isReadOnly() || headerView->toPlainText() != *headerText) return 26;
+    headerDialog->reject();
+    QCoreApplication::processEvents();
+    details.hide();
+    std::puts("DETAILS_HEADERS_FENCE PASS");
+
+    // Same selected ID/page is insufficient if compact Back or a different
+    // navigation page hides the reader. Reopening also retires the prior view epoch.
+    QStackedWidget pages;
+    auto *mailbox = new QWidget;
+    auto *readerPane = new QWidget(mailbox);
+    auto *mailLayout = new QVBoxLayout(mailbox);
+    mailLayout->addWidget(readerPane);
+    auto *otherPage = new QWidget;
+    pages.addWidget(mailbox);
+    pages.addWidget(otherPage);
+    pages.resize(320, 180);
+    pages.show();
+    QCoreApplication::processEvents();
+    if (!MailDetails::admitsHeaders(receipt,state,5,2,MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    const MailAttachments::Receipt compactPart{state, 5, 2};
+    const auto compactPartCurrent = [&](quint64 viewEpoch) {
+        return MailAttachments::admitsView(compactPart, state, 5, viewEpoch,
+            MailDetails::readerVisible(pages,*mailbox,*readerPane));
+    };
+    if (!compactPartCurrent(2)) return 33;
+    readerPane->hide(); // Compact Back leaves the selected message ID unchanged.
+    if (MailDetails::admitsHeaders(receipt,state,5,2,MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    if (compactPartCurrent(2) || !MailAttachments::sameMailbox(compactPart,state,5)) return 33;
+    readerPane->show();
+    if (MailDetails::admitsHeaders(receipt,state,5,3,MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    if (compactPartCurrent(3)) return 33;
+    pages.setCurrentWidget(otherPage);
+    if (MailDetails::admitsHeaders(receipt,state,5,2,MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    pages.setCurrentWidget(mailbox);
+    readerPane->show();
+    details.watchReaderWindow(&pages);
+    const auto windowEpoch = details.viewEpoch();
+    const MailDetails::HeaderReceipt windowReceipt{QJsonValue(17), state, 5, windowEpoch};
+    const MailAttachments::Receipt windowPart{state, 5, windowEpoch};
+    const auto windowPartCurrent = [&] {
+        return MailAttachments::admitsView(windowPart, state, 5, details.viewEpoch(),
+            MailDetails::readerVisible(pages,*mailbox,*readerPane));
+    };
+    if (!windowPartCurrent()) return 33;
+    if (!MailDetails::admitsHeaders(windowReceipt,state,5,details.viewEpoch(),
+        MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    pages.setWindowState(Qt::WindowMinimized);
+    QCoreApplication::processEvents();
+    if (!pages.isMinimized() || details.viewEpoch() != windowEpoch + 1 ||
+        MailDetails::admitsHeaders(windowReceipt,state,5,details.viewEpoch(),
+            MailDetails::readerVisible(pages,*mailbox,*readerPane))) return 27;
+    if (windowPartCurrent() || !MailAttachments::sameMailbox(windowPart,state,5)) return 33;
+    pages.setWindowState(Qt::WindowMinimized);
+    QCoreApplication::processEvents();
+    if (details.viewEpoch() != windowEpoch + 1) return 27;
+    pages.setWindowState(Qt::WindowNoState);
+    pages.show();
+    QCoreApplication::processEvents();
+    if (!MailDetails::readerVisible(pages,*mailbox,*readerPane) || details.viewEpoch() != windowEpoch + 1 ||
+        MailDetails::admitsHeaders(windowReceipt,state,5,details.viewEpoch(),true)) return 27;
+    if (windowPartCurrent() || !MailAttachments::sameMailbox(windowPart,state,5)) return 33;
+    details.watchReaderWindow(nullptr);
+    pages.hide();
+    std::puts("DETAILS_HIDDEN_READER_FENCE PASS");
+    std::puts("DETAILS_MINIMIZE_RESTORE_FENCE PASS");
+
+    // The actual admitted sender address remains actionable even when older
+    // cached metadata lacks structured From headers.
+    auto fallbackState = state;
+    fallbackState["headers"] = QJsonObject{};
+    fallbackState["rows"] = QJsonArray{QJsonObject{{"sender","Fallback"},{"address","fallback@example.org"}}};
+    details.bind(fallbackState, "me@example.org");
+    composed.clear();
+    QTimer::singleShot(0, &details, [&] {
+        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
+        if (!dialog) return;
+        auto *table = dialog->findChild<QTableWidget *>();
+        auto *compose = dialog->findChild<QAction *>("mailDetailsCompose");
+        if (!table || !compose) { dialog->reject(); return; }
+        table->selectRow(0);
+        if (!compose->isEnabled()) { dialog->reject(); return; }
+        compose->trigger();
+    });
+    details.click();
+    if (composed != "fallback@example.org") return 28;
+    details.hide();
+    std::puts("DETAILS_FALLBACK_PARTICIPANT PASS");
+
+    MailSelection::MessageList list;
+    list.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    const QJsonObject firstMessage{{"id",0},{"key","first"},{"star",true},{"read",true}};
+    const QJsonObject secondMessage{{"id",1},{"key","second"},{"star",false},{"read",false}};
+    QJsonObject page{{"owner",QJsonArray{"fixture","one"}},{"folder",0},
+        {"folders",QJsonArray{QJsonObject{{"id",0},{"key","inbox"}}}},
+        {"rows",QJsonArray{firstMessage,secondMessage}},{"selected",0}};
+    auto addMessage = [&](const QJsonObject &row) {
+        auto item = new QListWidgetItem(row.value("key").toString(), &list);
+        item->setData(Qt::UserRole, row.value("id").toInteger());
+        item->setData(MailSelection::StableKeyRole, row.value("key").toString());
+        return item;
+    };
+    auto *firstItem = addMessage(firstMessage);
+    auto *secondItem = addMessage(secondMessage);
+    firstItem->setSelected(true);
+    if (!MailSelection::matchesReader(MailSelection::rows(list,page), firstMessage)) return 13;
+    secondItem->setSelected(true);
+    const auto selected = MailSelection::rows(list,page);
+    const auto keys = MailSelection::keys(selected);
+    if (keys != QJsonArray{"first","second"} || MailSelection::matchesReader(selected, firstMessage) ||
+        MailSelection::allFlagged(selected,"star") || MailSelection::allFlagged(selected,"read")) return 14;
+    if (!MailSelection::admitBatch(page,page,keys,selected,true,1,1) ||
+        MailSelection::admitBatch(page,page,keys,selected,false,1,1) ||
+        MailSelection::admitBatch(page,page,keys,selected,true,1,2)) return 15;
+    auto wrongPage = page;
+    wrongPage["owner"] = QJsonArray{"fixture","two"};
+    if (MailSelection::sameScope(page,wrongPage) || MailSelection::admitBatch(page,wrongPage,keys,selected,true,1,1)) return 16;
+    wrongPage = page;
+    wrongPage["folders"] = QJsonArray{QJsonObject{{"id",0},{"key","other"}}};
+    if (MailSelection::sameScope(page,wrongPage) || MailSelection::admitBatch(page,wrongPage,keys,selected,true,1,1)) return 17;
+    secondItem->setHidden(true);
+    if (MailSelection::keys(MailSelection::rows(list,page)) != QJsonArray{"first"} ||
+        MailSelection::admitBatch(page,page,keys,MailSelection::rows(list,page),true,1,1)) return 18;
+    // Simulate failure while the old reader stays open: selected batch keys,
+    // not the old reader, survive. A hidden/stale row or route change never returns.
+    secondItem->setHidden(false);
+    list.clearSelection();
+    firstItem->setSelected(true);
+    MailSelection::restoreFailedBatch(list,page,page,keys,1,1);
+    if (MailSelection::keys(MailSelection::rows(list,page)) != keys) return 19;
+    secondItem->setHidden(true);
+    MailSelection::restoreFailedBatch(list,page,page,keys,1,1);
+    if (MailSelection::keys(MailSelection::rows(list,page)) != QJsonArray{"first"}) return 19;
+    secondItem->setHidden(false);
+    secondItem->setData(MailSelection::StableKeyRole, "stale");
+    MailSelection::restoreFailedBatch(list,page,page,keys,1,1);
+    if (MailSelection::keys(MailSelection::rows(list,page)) != QJsonArray{"first"}) return 19;
+    MailSelection::restoreFailedBatch(list,page,page,keys,1,2);
+    if (!MailSelection::rows(list,page).isEmpty()) return 19;
+    MailSelection::restoreFailedBatch(list,page,wrongPage,keys,1,1);
+    if (!MailSelection::rows(list,page).isEmpty()) return 19;
+    secondItem->setSelected(true);
+    if (!MailSelection::rows(list,page).isEmpty()) return 19;
+    std::puts("BATCH_SELECTION_FENCE PASS");
+    std::puts("BATCH_FAILURE_SELECTION PASS");
+
+    // Exercise the production reconcile helper against the real QListWidget,
+    // including an actual scrollbar anchor and stable current/selected item.
+    {
+    MailSelection::MessageList retainedRows;
+    retainedRows.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    retainedRows.setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    retainedRows.setUniformItemSizes(true);
+    retainedRows.resize(280, 160);
+    QJsonArray syntheticRows;
+    for (int i = 0; i < 80; ++i) syntheticRows.append(QJsonObject{
+        {"id", i},{"key",QString("row-%1").arg(i)},{"subject",QString("Row %1").arg(i)},{"read",false}});
+    auto oldPage = page;
+    oldPage["rows"] = syntheticRows;
+    auto setRow = [&](QListWidgetItem *item, const QJsonObject &row, bool changed) {
+        if (changed) {
+            item->setText(row.value("subject").toString());
+            item->setData(Qt::UserRole, row.value("id").toInteger());
+            item->setData(MailSelection::StableKeyRole, row.value("key").toString());
+            item->setData(MailListPresentation::ReadRole, row.value("read").toBool());
+            item->setData(Qt::AccessibleTextRole, item->text());
+            item->setHidden(!item->text().contains("Row"));
+        }
+    };
+    MailSelection::reconcileRows(retainedRows, {}, syntheticRows, false, setRow);
+    retainedRows.show();
+    QCoreApplication::processEvents();
+    auto *anchor = retainedRows.item(42);
+    auto *other = retainedRows.item(43);
+    retainedRows.setCurrentItem(anchor);
+    retainedRows.scrollToItem(anchor,QAbstractItemView::PositionAtCenter);
+    QCoreApplication::processEvents();
+    const int offset = retainedRows.verticalScrollBar()->value();
+    if (offset <= 0) return 35;
+    auto changedRows = syntheticRows;
+    auto changedRow = changedRows.at(42).toObject();
+    changedRow["read"] = true;
+    changedRows.replace(42, changedRow);
+    auto newPage = oldPage;
+    newPage["rows"] = changedRows;
+    if (!MailSelection::canReuseRows(retainedRows, oldPage, newPage)) return 35;
+    int updated = 0;
+    const bool flagsChangedTopology = MailSelection::reconcileRows(retainedRows, syntheticRows, changedRows, true,
+        [&](QListWidgetItem *item, const QJsonObject &row, bool changed) {
+            updated += changed;
+            setRow(item,row,changed);
+            if (row.value("id").toInt()==42) retainedRows.setCurrentItem(item);
+        });
+    retainedRows.verticalScrollBar()->setValue(offset);
+    QCoreApplication::processEvents();
+    if (flagsChangedTopology || updated!=1 || retainedRows.item(42)!=anchor || retainedRows.item(43)!=other ||
+        retainedRows.currentItem()!=anchor || !anchor->isSelected() ||
+        !anchor->data(MailListPresentation::ReadRole).toBool() ||
+        anchor->data(Qt::AccessibleTextRole).toString()!="Row 42" ||
+        retainedRows.verticalScrollBar()->value()!=offset) return 35;
+    auto reordering = newPage;
+    auto reordered = changedRows;
+    const auto first = reordered.at(0), second = reordered.at(1);
+    reordered.replace(0,second); reordered.replace(1,first);
+    reordering["rows"] = reordered;
+    if (MailSelection::canReuseRows(retainedRows,newPage,reordering)) return 35;
+    auto changedOwner = newPage;
+    changedOwner["owner"] = QJsonArray{"fixture","different"};
+    if (MailSelection::canReuseRows(retainedRows,newPage,changedOwner)) return 35;
+    // A changed subject above the viewport exits the active filter. Force
+    // only this topology-change layout, and retain the actual visible row
+    // plus its pixel offset, not the now-wrong numerical scrollbar value.
+    auto visible = MailSelection::captureScrollAnchor(retainedRows);
+    if (visible.row <= 1 || visible.key.isEmpty()) return 35;
+    auto filteredRows = changedRows;
+    auto excluded = filteredRows.at(1).toObject();
+    excluded["subject"] = "Excluded";
+    filteredRows.replace(1,excluded);
+    auto filteredPage = newPage;
+    filteredPage["rows"] = filteredRows;
+    if (!MailSelection::canReuseRows(retainedRows,newPage,filteredPage)) return 35;
+    const int previousOffset=retainedRows.verticalScrollBar()->value();
+    const bool filteredTopology = MailSelection::reconcileRows(retainedRows,changedRows,filteredRows,true,
+        [&](QListWidgetItem *item,const QJsonObject &row,bool changed) {
+            setRow(item,row,changed);
+            if (row.value("id").toInt()==42) retainedRows.setCurrentItem(item);
+        });
+    static_cast<QAbstractItemView &>(retainedRows).doItemsLayout();
+    MailSelection::restoreScrollAnchor(retainedRows,visible,previousOffset);
+    QCoreApplication::processEvents();
+    const auto afterFilter=MailSelection::captureScrollAnchor(retainedRows);
+    if (!filteredTopology || !retainedRows.item(1)->isHidden() ||
+        retainedRows.item(42)!=anchor || !anchor->isSelected() ||
+        afterFilter.key!=visible.key || afterFilter.top!=visible.top ||
+        retainedRows.verticalScrollBar()->value()>=previousOffset) return 35;
+    auto duplicateRows=filteredRows;
+    auto duplicate=duplicateRows.at(43).toObject();
+    duplicate["key"]=duplicateRows.at(42).toObject().value("key");
+    duplicateRows.replace(43,duplicate);
+    auto duplicatePage=filteredPage;
+    duplicatePage["rows"]=duplicateRows;
+    other->setData(MailSelection::StableKeyRole,duplicate.value("key").toString());
+    if (MailSelection::canReuseRows(retainedRows,duplicatePage,duplicatePage)) return 35;
+    other->setData(MailSelection::StableKeyRole,"row-43");
+    anchor->setData(Qt::UserRole,QVariant{});
+    if (MailSelection::canReuseRows(retainedRows,filteredPage,filteredPage)) return 35;
+    retainedRows.hide();
+    std::puts("MESSAGE_LIST_IDENTITY_REUSE PASS");
+    }
+
+    // Native event path: releasing Ctrl before mouse-up remains a selection
+    // gesture, not an open. A following unmodified click opens normally.
+    MailSelection::MessageList gestures;
+    gestures.setSelectionMode(QAbstractItemView::ExtendedSelection);
+    auto *one = new QListWidgetItem("One", &gestures);
+    auto *two = new QListWidgetItem("Two", &gestures);
+    auto *three = new QListWidgetItem("Three", &gestures);
+    gestures.resize(280, 180);
+    gestures.show();
+    QCoreApplication::processEvents();
+    int selectionClicks = 0, ordinaryClicks = 0;
+    QObject::connect(&gestures, &QListWidget::itemClicked, &gestures, [&](QListWidgetItem *) {
+        if (gestures.selectionGesture()) ++selectionClicks;
+        else ++ordinaryClicks;
+    });
+    auto click = [&](QListWidgetItem *item, Qt::KeyboardModifiers down, Qt::KeyboardModifiers up) {
+        const auto point = gestures.visualItemRect(item).center();
+        const QPointF local(point), global(gestures.viewport()->mapToGlobal(point));
+        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, down);
+        QCoreApplication::sendEvent(gestures.viewport(), &press);
+        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, up);
+        QCoreApplication::sendEvent(gestures.viewport(), &release);
+    };
+    gestures.setCurrentItem(one, QItemSelectionModel::ClearAndSelect);
+    click(two, Qt::ControlModifier, Qt::NoModifier);
+    if (!one->isSelected() || !two->isSelected() || three->isSelected()) return 20;
+    click(one, Qt::NoModifier, Qt::NoModifier);
+    if (!one->isSelected() || two->isSelected() || three->isSelected()) return 20;
+    click(three, Qt::ShiftModifier, Qt::ShiftModifier);
+    if (!one->isSelected() || !two->isSelected() || !three->isSelected()) return 20;
+    if (selectionClicks != 2 || ordinaryClicks != 1 || gestures.selectionGesture()) return 20;
+    gestures.hide();
+    std::puts("BATCH_SELECTION_GESTURE PASS");
+
+    QDir output(directory.path());
+    if (!write(output.filePath("file.txt"), "original")) return 5;
+    const auto first = MailAttachments::saveUnique(output, "../../file.txt", "saved");
+    const auto second = MailAttachments::saveUnique(output, "file.txt", "next");
+    QFile original(output.filePath("file.txt"));
+    if (first != output.filePath("file (1).txt") || second != output.filePath("file (2).txt") ||
+        !original.open(QIODevice::ReadOnly) || original.readAll() != "original") return 6;
+    if (MailAttachments::safeName("..") != "attachment.bin" ||
+        MailAttachments::safeName("..\\path\\item.txt") != "item.txt") return 7;
+    const auto launcher = MailAttachments::saveUnique(output, "fixture.desktop", "[Desktop Entry]");
+    if (launcher.isEmpty() || MailAttachments::canOpen(launcher)) return 8;
+    for (const auto &name : {"fixture.py", "fixture.pl", "fixture.rb", "fixture.sh", "disguised.txt"}) {
+        const auto script = MailAttachments::saveUnique(output, name, "#!/usr/bin/env python\nprint(1)\n");
+        if (script.isEmpty() || MailAttachments::canOpen(script)) return 8;
+    }
+    const auto disguisedLauncher = MailAttachments::saveUnique(output, "shortcut.txt", "[Desktop Entry]\nType=Application\n");
+    if (disguisedLauncher.isEmpty() || MailAttachments::canOpen(disguisedLauncher)) return 8;
+    if (!MailAttachments::canOpen(first)) return 8;
+    std::puts("ATTACHMENT_SAFE_OUTPUT PASS");
+    const MailAttachments::Receipt partReceipt{state, 7, 11};
+    if (!MailAttachments::admitsView(partReceipt, state, 7, 11, true) ||
+        MailAttachments::admitsView(partReceipt, state, 7, 11, false) ||
+        MailAttachments::admitsView(partReceipt, state, 7, 12, true) ||
+        MailAttachments::admitsView(partReceipt, state, 8, 11, true) ||
+        !MailAttachments::sameMailbox(partReceipt, state, 7) ||
+        MailAttachments::sameMailbox(partReceipt, state, 8)) return 33;
+    auto changedAttachmentPage = state;
+    changedAttachmentPage["selected"] = 42;
+    if (MailAttachments::sameMailbox(partReceipt, changedAttachmentPage, 7) ||
+        MailAttachments::admitsView(partReceipt, changedAttachmentPage, 7, 11, true)) return 33;
+    std::puts("ATTACHMENT_READER_RECEIPT PASS");
+
+    // Original contextual/full/ISO format semantics and a raw address/name
+    // retained across settings changes (including filter/accessibility data).
+    using MailListPresentation::DateMode;
+    const QLocale locale(QLocale::English, QLocale::Australia);
+    const QDate today(2026, 12, 25);
+    const QDateTime stamp(today, QTime(13, 23));
+    if (MailListPresentation::dateTime(stamp, DateMode::Iso, locale, today) != "2026-12-25 13:23" ||
+        MailListPresentation::dateTime(stamp, DateMode::Contextual, locale, today) != locale.toString(stamp.time(), QLocale::ShortFormat) ||
+        !MailListPresentation::dateTime(stamp, DateMode::Full, locale, today).contains("2026")) return 29;
+    const QDateTime recent(today.addDays(-3), QTime(7, 0));
+    if (MailListPresentation::dateTime(recent, DateMode::Contextual, locale, today) !=
+        locale.dayName(recent.date().dayOfWeek(), QLocale::ShortFormat)) return 29;
+    const QDateTime older(today.addMonths(-3), QTime(7, 0));
+    if (MailListPresentation::dateTime(older, DateMode::Contextual, locale, today) !=
+        locale.toString(older.date(), "d MMM")) return 29;
+    const QDateTime lastYear(today.addYears(-1), QTime(7, 0));
+    if (!MailListPresentation::dateTime(lastYear, DateMode::Contextual, locale, today).contains("2025")) return 29;
+    QListWidgetItem retained;
+    retained.setData(MailListPresentation::NameRole, "Casey");
+    retained.setData(MailListPresentation::AddressRole, "casey@example.org");
+    retained.setData(MailListPresentation::RawSubjectRole, "Fixture");
+    retained.setData(MailListPresentation::TimestampRole, stamp.toMSecsSinceEpoch());
+    retained.setData(MailListPresentation::ReadRole, false);
+    retained.setData(MailListPresentation::StarRole, true);
+    MailListPresentation::refresh(retained,true,DateMode::Iso,false,locale,today);
+    if (retained.data(MailListPresentation::SenderRole).toString() != "Casey" ||
+        retained.data(MailListPresentation::StampRole).toString() != "2026-12-25 13:23" ||
+        !retained.text().contains("casey@example.org") ||
+        !retained.data(Qt::AccessibleTextRole).toString().contains("Fixture\nCasey")) return 30;
+    MailListPresentation::refresh(retained,false,DateMode::Contextual,true,locale,today);
+    if (retained.data(MailListPresentation::SenderRole).toString() != "casey@example.org" ||
+        !retained.text().contains("Casey") ||
+        !retained.data(Qt::AccessibleTextRole).toString().contains("casey@example.org\nFixture")) return 30;
+    retained.setData(MailListPresentation::AddressRole,QVariant());
+    retained.setData(MailListPresentation::TimestampRole,QVariant());
+    MailListPresentation::refresh(retained,false,DateMode::Full,true,locale,today);
+    if (retained.data(MailListPresentation::SenderRole).toString() != "Casey" ||
+        !retained.data(MailListPresentation::StampRole).toString().isEmpty()) return 30;
+    std::puts("SETTINGS_LIST_PRESENTATION PASS");
+
+    const QDir cacheDir(cache);
+    if (!cacheDir.mkpath("bettermail-v1/0123456789abcdef") || !cacheDir.mkpath("images") ||
+        !write(cacheDir.filePath("bettermail-v1/latest"), QByteArray(100, 'l')) ||
+        !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/page"), QByteArray(200, 'p')) ||
+        !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/p1234567890abcdef"), QByteArray(300, 'p')) ||
+        !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/abcdef0123456789"), QByteArray(1024, 'm')) ||
+        !write(cacheDir.filePath("images/fixture"), QByteArray(2048, 'i')) ||
+        !write(cacheDir.filePath("bettermail-v1/0123456789abcdef/unknown"), QByteArray(32, 'u')) ||
+        !write(cacheDir.filePath(".hidden"), QByteArray(64, 'h')) ||
+        !write(cacheDir.filePath("data"), QByteArray(4096, 'x'))) return 9;
+    // Real widget ancestry, including focus proxies/viewports, must override
+    // the stale last-read state as a desktop mailbox is narrowed.
+    {
+        QWidget feed, folderRail, readerPane;
+        QListWidget messageList(&feed), folders(&folderRail);
+        QLineEdit filter(&feed);
+        QPlainTextEdit reader(&readerPane);
+        QToolButton details(&readerPane);
+        using MailDesktopLayout::compactReading;
+        if (compactReading(true, &messageList, &feed, &folders, &readerPane, true) ||
+            compactReading(true, messageList.viewport(), &feed, &folders, &readerPane, true) ||
+            compactReading(true, &filter, &feed, &folders, &readerPane, true) ||
+            compactReading(true, folders.viewport(), &feed, &folders, &readerPane, true) ||
+            !compactReading(false, reader.viewport(), &feed, &folders, &readerPane, true) ||
+            !compactReading(false, &details, &feed, &folders, &readerPane, true) ||
+            compactReading(true, &reader, &feed, &folders, &readerPane, false) ||
+            !compactReading(true, nullptr, &feed, &folders, &readerPane, true) ||
+            compactReading(false, nullptr, &feed, &folders, &readerPane, true)) return 41;
+    }
+    std::puts("DESKTOP_COMPACT_FOCUS_INTENT PASS");
+    MailSettings settings;
+    settings.resize(1040, 620);
+    settings.show();
+    auto *storage = settings.findChild<QLabel *>("mailCacheSize");
+    auto *metadata = settings.findChild<QLabel *>("mailCacheMetadata");
+    auto *offline = settings.findChild<QLabel *>("mailCacheOffline");
+    auto *images = settings.findChild<QLabel *>("mailCacheImages");
+    auto *other = settings.findChild<QLabel *>("mailCacheOther");
+    auto *refresh = settings.findChild<QPushButton *>("mailCacheRefresh");
+    auto *names = settings.findChild<QCheckBox *>("mailCorrespondentNames");
+    auto *dates = settings.findChild<QComboBox *>("mailDateFormat");
+    if (!storage || !metadata || !offline || !images || !other || !refresh || !names || !dates) return 10;
+    auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
+    auto *compact = settings.findChild<QComboBox *>("mailSettingsCompactNavigation");
+    auto *sections = settings.findChild<QStackedWidget *>("mailSettingsPages");
+    auto *theme = settings.findChild<QComboBox *>("mailTheme");
+    if (!nav || !compact || !sections || !theme || !waitFor([&] {
+        return nav->isVisible() && compact->isHidden() && theme->isVisible()
+            && !names->isVisible() && !storage->isVisible();
+    })) return 40;
+    // Desktop rail navigation and narrow fallback retain the section, exact
+    // same widgets/preferences, and transfer navigation focus.
+    nav->setCurrentRow(1);
+    nav->setFocus();
+    if (!waitFor([&] { return names->isVisible() && dates->isVisible() &&
+        !theme->isVisible() && compact->currentIndex() == 1; })) return 40;
+    settings.resize(360, 340);
+    if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
+        compact->currentIndex() == 1 && names->isVisible() && compact->hasFocus(); })) return 40;
+    compact->setCurrentIndex(2);
+    if (!waitFor([&] { return storage->isVisible() && nav->currentRow() == 2; })) return 40;
+    compact->setFocus();
+    settings.resize(1040, 620);
+    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
+        nav->currentRow() == 2 && storage->isVisible() && nav->hasFocus(); })) return 40;
+    nav->setCurrentRow(0);
+    if (!waitFor([&] { return theme->isVisible() && !storage->isVisible(); })) return 40;
+    // Returning to another section retains real controls rather than cloning
+    // or rebuilding them. Storage scan tests below exercise exact same page.
+    nav->setCurrentRow(1);
+    int relabels = 0, relayouts = 0;
+    settings.onListChange = [&](bool relabel, bool relayout) { relabels += relabel; relayouts += relayout; };
+    names->setChecked(false);
+    dates->setCurrentIndex(2);
+    if (settings.correspondentNames() || settings.dateMode() != DateMode::Iso || relabels != 2 || relayouts != 0) return 31;
+    settings.openFor("Fixture");
+    nav->setCurrentRow(2);
+    settings.hide(); // retire first request including a completion already queued
+    if (!write(QDir(cache).filePath("data"), QByteArray(8192, 'y'))) return 11;
+    settings.show();
+    settings.openFor("Fixture");
+    const auto dataSize = [](qint64 bytes) { return QLocale().formattedDataSize(bytes); };
+    constexpr qint64 otherBytes = 8192 + 32 + 64;
+    constexpr qint64 totalBytes = 600 + 1024 + 2048 + otherBytes;
+    if (!waitFor([&] { return storage->text() == dataSize(totalBytes); }) ||
+        metadata->text() != dataSize(600) || offline->text() != dataSize(1024) ||
+        images->text() != dataSize(2048) || other->text() != dataSize(otherBytes)) return 12;
+    if (!write(cacheDir.filePath("images/fixture2"), QByteArray(4096, 'j'))) return 32;
+    refresh->click();
+    if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096); }) ||
+        images->text() != dataSize(2048 + 4096) || metadata->text() != dataSize(600) ||
+        offline->text() != dataSize(1024) || other->text() != dataSize(otherBytes)) return 32;
+    refresh->click();
+    settings.hide(); // deterministic cancellation before queued completion
+    if (!write(cacheDir.filePath("images/fixture3"), QByteArray(512, 'k'))) return 34;
+    settings.show(); // no openFor() on restore
+    if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096 + 512); }) ||
+        images->text() != dataSize(2048 + 4096 + 512)) return 34;
+    settings.hide();
+    if (!write(cacheDir.filePath("images/fixture4"), QByteArray(128, 'p'))) return 34;
+    settings.show();
+    QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
+    // A completed scan does not restart merely because the window is shown.
+    if (storage->text() != dataSize(totalBytes + 4096 + 512)) return 34;
+    settings.hide();
+    std::puts("SETTINGS_DESKTOP_NAVIGATION PASS");
+    std::puts("SETTINGS_SCAN_RESTORE PASS");
+    std::puts("SETTINGS_SCAN_REOPEN PASS");
+    std::puts("SETTINGS_CACHE_CATEGORIES PASS");
+    return 0;
+}

@@ -1,5 +1,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <!-- Optional, explicit user opt-in for self-hosted mail servers on a LAN. -->
+    <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <application android:label="BetterMail" android:allowBackup="false" android:icon="@mipmap/ic_launcher"
         android:theme="@style/BetterMail" android:usesCleartextTraffic="false" android:supportsRtl="true">

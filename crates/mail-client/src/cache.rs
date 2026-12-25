@@ -207,6 +207,8 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
 #[derive(Default)]
 pub struct Cache {
     root: Option<PathBuf>,
+    draft_root: Option<PathBuf>,
+    draft_anchor: Option<PathBuf>,
     id: Value,
     dir: Option<PathBuf>,
     pub page: Option<Value>,
@@ -215,6 +217,24 @@ pub struct Cache {
 impl Cache {
     pub(crate) fn mailbox_address(&self) -> &str {
         self.id.get(1).and_then(Value::as_str).unwrap_or_default()
+    }
+
+    pub(crate) fn draft_owner(&self)->Option<Value>{
+        if self.draft_root.is_none() || self.draft_anchor.is_none(){return None;}
+        Some(json!({"host":self.id.get(0)?.as_str()?,"user":self.id.get(1)?.as_str()?}))
+    }
+
+    // Drafts are deliberate local user data, not evictable mailbox cache.
+    // The caller must prove the exact currently admitted owner, never a
+    // credential record or arbitrary filesystem location.
+    pub(crate) fn draft_context(&self, request: &Value) -> Result<(PathBuf, PathBuf, &Value), &'static str> {
+        if self.id.is_null() || account(&request["owner"]).as_ref() != Some(&self.id) {
+            return Err("Draft account changed. Reopen the account.");
+        }
+        if request.get("dataPath").is_some() || request.get("dataAnchor").is_some() || request["path"].as_str().is_some_and(|path| !path.is_empty()) {
+            return Err("Draft storage is configured by the application");
+        }
+        Ok((self.draft_anchor.clone().ok_or("Local drafts unavailable")?, self.draft_root.clone().ok_or("Local drafts unavailable")?, &self.id))
     }
 
     pub fn close(&mut self) {
@@ -236,7 +256,35 @@ impl Cache {
 
     pub fn open(&mut self, request: &Value) -> Result<Value, &'static str> {
         let root = cache_root(request)?;
+        // Only the initial cache configuration establishes a durable data
+        // location. Subsequent account opens may repeat but cannot retarget it.
+        // The Qt caller supplies AppDataLocation, not CacheLocation; Android
+        // supplies filesDir and uses a separate cache subdirectory.
+        let configured = match (request.get("dataAnchor"), request.get("dataPath")) {
+            (Some(Value::String(anchor)), Some(Value::String(path))) => {
+                let anchor = Path::new(anchor);
+                let data = Path::new(path);
+                let valid = |p: &Path| p.is_absolute() && !p.components().any(|part| matches!(part, std::path::Component::ParentDir));
+                if !valid(anchor) || !valid(data) || !data.starts_with(anchor) || data.starts_with(&root) ||
+                    !anchor.symlink_metadata().is_ok_and(|meta|meta.is_dir()) {
+                    return Err("Invalid local draft data location");
+                }
+                let drafts = data.join("bettermail-drafts-v1");
+                super::drafts::validate_chain(anchor,&drafts).map_err(|_|"Invalid local draft data location")?;
+                Some((anchor.to_owned(),drafts))
+            }
+            (None,None) => None,
+            _ => return Err("Invalid local draft data location"),
+        };
+        if let Some((anchor,path)) = &configured {
+            if self.root.is_some() && (self.draft_root.as_ref()!=Some(path) || self.draft_anchor.as_ref()!=Some(anchor)) {
+                return Err("Local draft data location cannot change");
+            }
+        }
         private_dir(&root).map_err(|_| "Cache unavailable")?;
+        if self.root.is_none() {
+            if let Some((anchor,path))=configured {self.draft_anchor=Some(anchor);self.draft_root=Some(path);}
+        }
         self.close();
         self.root = Some(root.clone());
         let id = if request["id"].is_null() {

@@ -28,6 +28,77 @@ fn line(value: &str) -> String {
     )).take(512).collect()
 }
 
+fn display_text(text:String,html:Option<&str>)->String{
+    match html{
+        Some(source) if source.len()>mailcraft_html::MAX_INPUT=>{
+            let mut full=mail_parser::decoders::html::html_to_text(source);
+            full.shrink_to_fit();
+            if full.trim().is_empty(){text}else{full}
+        }
+        _=>text,
+    }
+}
+
+/// On-demand alternative body, from the retained original only. Do not
+/// build HTML blocks or retain a second large document at message open.
+pub fn plain_projection(bytes:&[u8])->Option<String>{
+    if bytes.is_empty()||bytes.len()>MAX_BYTES{return None;}
+    let message=mailcraft_mime::parse(bytes);
+    // MailCraft already prefers explicit plain MIME alternatives. Its HTML
+    // fallback is bounded; only extend that fallback when the raw MIME body
+    // confirms an HTML-only ordinary message. Never replace explicit plain
+    // text with a different HTML alternative, including opaque signed mail.
+    let html_only = message.body.html.as_deref().is_some_and(|html| {
+        html.len() > mailcraft_html::MAX_INPUT &&
+            mail_parser::MessageParser::default().parse(bytes).is_some_and(|raw| {
+                (0..raw.html_body_count()).any(|i| {
+                    raw.html_part(i as u32).is_some_and(|part| matches!(&part.body, mail_parser::PartType::Html(source) if source.as_ref()==html))
+                }) &&
+                    !(0..raw.text_body_count()).any(|i| {
+                        raw.text_part(i as u32).is_some_and(|part| matches!(&part.body, mail_parser::PartType::Text(text) if !text.trim().is_empty()))
+                    }) && mailcraft_html::text_and_hidden(html).0 == message.body.text
+            })
+    });
+    let text = if html_only {
+        display_text(message.body.text,message.body.html.as_deref())
+    } else { message.body.text };
+    (text.len()<=MAX_BYTES).then_some(text)
+}
+
+const MAX_HEADER_BYTES:usize=256*1024;
+/// Ordered, decoded header fields from only the outer RFC5322 header
+/// block. Never parse the body, nested attachments or remote references.
+pub fn headers_projection(bytes:&[u8])->Option<Vec<(String,String)>>{
+    if bytes.is_empty()||bytes.len()>MAX_BYTES{return None;}
+    let prefix=&bytes[..bytes.len().min(MAX_HEADER_BYTES+4)];
+    let crlf=prefix.windows(4).position(|w|w==b"\r\n\r\n").map(|i|(i,i+4));
+    let lf=prefix.windows(2).position(|w|w==b"\n\n").map(|i|(i,i+2));
+    let (begin,end)=crlf.into_iter().chain(lf).min_by_key(|(i,_)|*i)?;
+    if begin>MAX_HEADER_BYTES{return None;}
+    // Match original header-list semantics: unfold and decode each
+    // field as text, preserving order and repeated fields. Explicit
+    // Subject parser ensures the configured all-text fallback is used.
+    let parser=mail_parser::MessageParser::new()
+        .header_text(mail_parser::HeaderName::Subject).default_header_text();
+    let message=parser.parse_headers(&prefix[..end])?;
+    let mut headers=Vec::new();
+    let mut size=0usize;
+    for field in message.headers(){
+        let name=field.name.as_str().to_owned();
+        let value=field.value.as_text().map(str::to_owned).unwrap_or_else(||{
+            prefix.get(field.offset_start as usize..field.offset_end as usize)
+                .map(|raw|String::from_utf8_lossy(raw).trim().to_owned()).unwrap_or_default()
+        });
+        // An encoded/invalid input can expand in UTF-8. Bound the actual
+        // presentation payload too, and fail explicitly rather than hide
+        // headers while claiming to show the complete original.
+        size=size.checked_add(name.len())?.checked_add(value.len())?;
+        if size>MAX_HEADER_BYTES*3||headers.len()>=4096{return None;}
+        headers.push((name,value));
+    }
+    (!headers.is_empty()).then_some(headers)
+}
+
 pub fn read(bytes: &[u8]) -> Option<Letter> {
     if bytes.is_empty() || bytes.len() > MAX_BYTES {
         return None;
@@ -80,14 +151,7 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
     let subject = line(&message.subject);
     // Mailcraft's text projection ends at MAX_INPUT. Convert oversized HTML
     // to inert text through the end instead of showing only its prefix.
-    let text = match message.body.html.as_deref() {
-        Some(source) if source.len() > mailcraft_html::MAX_INPUT => {
-            let mut full = mail_parser::decoders::html::html_to_text(source);
-            full.shrink_to_fit();
-            if full.trim().is_empty() { message.body.text } else { full }
-        }
-        _ => message.body.text,
-    };
+    let text = display_text(message.body.text, message.body.html.as_deref());
     let blocks = message
         .body
         .html

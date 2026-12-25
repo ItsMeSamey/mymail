@@ -101,12 +101,27 @@ fn open_flag_refile_and_reopen() {
         html.contains("<table") && html.contains("09:35") && html.contains("https://example.org")
     );
     assert!(!html.contains("badScript") && !html.contains("Fallback body"));
+    let source = |kind: &str| json!({"action":"message-source","path":kind,"id":message["original"]["id"]});
+    let plain = call(source("plain"));
+    assert_eq!(plain["id"], message["original"]["id"]);
+    assert!(plain["body"].as_str().unwrap().contains("Fallback body"));
+    let headers = call(source("headers"));
+    assert!(headers["headers"].as_array().unwrap().iter().any(|row| row["name"] == "Subject" && row["value"] == "Tickets"));
+    assert!(!headers.to_string().contains("Fallback body"));
+    assert!(call(json!({"action":"message-source","path":"plain","id":message["files"][0]["id"]}))["error"].is_string());
     let file = &message["files"][0];
     assert_eq!(file["name"], "ticket.txt");
     let attachment = json!({"action":"attachment","id":file["id"]});
     let file = call(attachment.clone());
     let bytes = STANDARD.decode(file["data"].as_str().unwrap()).unwrap();
     assert_eq!(bytes.trim_ascii(), b"Ticket 42");
+    let same_flag = call(json!({"action":"star","folder":inbox,"id":0,"key":ids[0],"enabled":true}));
+    assert!(same_flag["error"].is_null());
+    assert_eq!(call(source("headers"))["id"],message["original"]["id"]);
+    let different_flag = call(json!({"action":"star","folder":inbox,"id":1,"key":ids[1],"enabled":false}));
+    assert!(different_flag["error"].is_null());
+    assert!(call(source("headers"))["error"].is_string());
+    assert!(call(attachment.clone())["error"].is_string());
     // Reopening the same cached letter must invalidate the previous attachment handle.
     let mut samples = Vec::new();
     for _ in 0..if std::env::var_os("BETTERMAIL_BENCH").is_some() {
@@ -127,6 +142,7 @@ fn open_flag_refile_and_reopen() {
             samples[249], samples[474]
         );
     }
+    assert!(call(source("headers"))["error"].is_string());
     assert!(call(original)["error"].is_string());
     assert!(call(attachment.clone())["error"].is_string());
     call(json!({"action":"star","folder":inbox,"id":0,"key":ids[0],"enabled":true}));

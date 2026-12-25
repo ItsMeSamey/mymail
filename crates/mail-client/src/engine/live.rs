@@ -40,11 +40,15 @@ pub(crate) fn open(path: &str) -> Result<Account, &'static str> {
 pub(crate) struct Files {
     next: i64,
     parts: std::collections::BTreeMap<i64, std::sync::Arc<Vec<u8>>>,
+    original:Option<i64>,
+    selected_key:Option<String>,
 }
 
 impl Files {
     pub(crate) fn clear(&mut self) {
         self.parts.clear();
+        self.original=None;
+        self.selected_key=None;
     }
 
     pub(crate) fn add(&mut self, name: &str, data: std::sync::Arc<Vec<u8>>) -> Value {
@@ -52,6 +56,45 @@ impl Files {
         let metadata = json!({"id":self.next,"name":suggested_name(name),"size":data.len()});
         self.parts.insert(self.next, data);
         metadata
+    }
+
+    pub(crate) fn add_original(&mut self,data:std::sync::Arc<Vec<u8>>)->Value{
+        let metadata=self.add("message.eml",data);
+        self.original=metadata["id"].as_i64();
+        metadata
+    }
+
+    // Account and folder transitions clear all handles. Within the admitted
+    // folder, a flag-only view can retain handles only for the same row key.
+    fn retain_flag_selection(&mut self,key:&str){
+        if self.selected_key.as_deref()!=Some(key){self.clear();}
+    }
+
+    pub(crate) fn source(&self,id:&Value,kind:&Value)->Result<Value,&'static str>{
+        // Only the exact current selection's original may authorize a
+        // projection. A MIME attachment is never a message identifier.
+        let key=id.as_i64().filter(|v|Some(*v)==self.original)
+            .ok_or("Message changed. Reopen the message.")?;
+        let data=self.parts.get(&key).ok_or("Message changed. Reopen the message.")?;
+        match kind.as_str(){
+            Some("plain")=>{
+                let text=mail_backend::mail_file::plain_projection(data)
+                    .ok_or("Plain text unavailable or too large")?;
+                Ok(json!({"id":key,"body":text}))
+            }
+            Some("forward-attachment")=>{
+                let mut projection=super::submission::forward_original(data)?;
+                projection["id"]=json!(key);
+                Ok(projection)
+            }
+            Some("headers")=>{
+                let headers=mail_backend::mail_file::headers_projection(data)
+                    .ok_or("Message headers unavailable or too large")?
+                    .into_iter().map(|(name,value)|json!({"name":name,"value":value})).collect::<Vec<_>>();
+                Ok(json!({"id":key,"headers":headers}))
+            }
+            _=>Err("Unknown message source format"),
+        }
     }
 
     pub(crate) fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
@@ -122,6 +165,7 @@ pub(crate) fn route(
             } else {
                 account.set_starred(id, enabled)?;
             }
+            selection.retain_flag_selection(request["key"].as_str().unwrap());
             selected = Some(id);
         }
         "read" if request["folder"].as_u64() == Some(account.folder as u64) => {
@@ -163,7 +207,8 @@ pub(crate) fn route(
     if let Some(letter) = opened {
         display(selection, &mut view, letter, cache.mailbox_address());
         if let Some(raw) = selected.and_then(|id| account.original(id)) {
-            view["original"] = selection.add("message.eml", raw);
+            view["original"] = selection.add_original(raw);
+            selection.selected_key = selected.and_then(|id| account.rows.get(id)).map(|row|row.id.clone());
         }
     }
     Ok(view)
@@ -266,6 +311,70 @@ mod tests {
         assert_eq!(files.fetch(&new["id"]).unwrap()["data"], "Ag==");
     }
 
+    #[test]
+    fn forwarded_rfc822_requires_current_original_not_attachment_or_stale_id(){
+        let mut files=super::Files::default();
+        let raw=b"From: sender@example.org\r\nSubject: Test\r\n\r\nbody\r\n";
+        let kind=serde_json::json!("forward-attachment");
+        let attachment=files.add("message.eml",raw.to_vec().into());
+        assert!(files.source(&attachment["id"],&kind).is_err());
+        let original=files.add_original(raw.to_vec().into());
+        let prepared=files.source(&original["id"],&kind).unwrap();
+        assert_eq!(prepared["id"],original["id"]);
+        assert_eq!(prepared["editor"]["forwarded"]["kind"],"rfc822");
+        files.clear();
+        assert!(files.source(&original["id"],&kind).is_err());
+    }
+
+    #[test]
+    fn source_projection_is_local_to_exact_selected_original(){
+        let raw=b"From: sender@example.org\r\nSubject: =?UTF-8?Q?H=C3=A9llo?=\r\nX-Trace: one\r\nX-Trace: two\r\n\tfolded\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Body <b>text</b></p>";
+        let mut files=super::Files::default();
+        let attachment=files.add("message.eml",raw.to_vec().into());
+        assert!(files.source(&attachment["id"],&serde_json::json!("plain")).is_err());
+        let original=files.add_original(raw.to_vec().into());
+        let plain=files.source(&original["id"],&serde_json::json!("plain")).unwrap();
+        assert_eq!(plain["id"],original["id"]);
+        assert!(plain["body"].as_str().unwrap().contains("Body"));
+        assert!(!plain["body"].as_str().unwrap().contains("<b>"));
+        let headers=files.source(&original["id"],&serde_json::json!("headers")).unwrap();
+        let rows=headers["headers"].as_array().unwrap();
+        assert_eq!(rows[1]["value"],"Héllo");
+        let trace:Vec<_>=rows.iter().filter(|r|r["name"].as_str().unwrap().eq_ignore_ascii_case("x-trace")).collect();
+        assert_eq!(trace.len(),2);
+        assert_eq!(trace[0]["value"],"one");
+        assert_eq!(trace[1]["value"],"two folded");
+        assert!(!headers.to_string().contains("Body"));
+        assert!(files.source(&original["id"],&serde_json::json!("other")).is_err());
+        files.clear();
+        let later=files.add_original(raw.to_vec().into());
+        assert_ne!(later["id"],original["id"]);
+        assert!(files.source(&original["id"],&serde_json::json!("headers")).is_err());
+        assert!(files.source(&later["id"],&serde_json::json!("headers")).is_ok());
+    }
+
+    #[test]
+    fn oversized_html_does_not_replace_explicit_plain_alternative(){
+        let html=format!("<p>{}</p><p>HTML end marker</p>","x".repeat(mail_backend::mail_file::MAX_BYTES/8));
+        let raw=format!("From: sender@example.org\r\nSubject: alternative\r\nContent-Type: multipart/alternative; boundary=fixture\r\n\r\n--fixture\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nDistinct explicit text\r\n--fixture\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{html}\r\n--fixture--\r\n");
+        let text=mail_backend::mail_file::plain_projection(raw.as_bytes()).unwrap();
+        assert_eq!(text.trim(),"Distinct explicit text");
+        let html_only=format!("Subject: HTML only\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{html}");
+        let fallback=mail_backend::mail_file::plain_projection(html_only.as_bytes()).unwrap();
+        assert!(fallback.contains("HTML end marker"));
+    }
+
+    #[test]
+    fn header_projection_never_returns_a_partial_or_oversized_header_block(){
+        let mut raw=b"Subject: ".to_vec();
+        raw.resize(256*1024+16,b'x');
+        raw.extend_from_slice(b"\r\n\r\nbody");
+        let mut files=super::Files::default();
+        let id=files.add_original(raw.into());
+        assert!(files.source(&id["id"],&serde_json::json!("headers")).is_err());
+        let id=files.add_original(b"Subject: no separator".to_vec().into());
+        assert!(files.source(&id["id"],&serde_json::json!("headers")).is_err());
+    }
     #[test]
     fn attachment_names_never_choose_a_path() {
         assert_eq!(super::suggested_name(r"../../a\file.txt"), "file.txt");
