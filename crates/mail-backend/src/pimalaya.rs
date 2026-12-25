@@ -21,6 +21,7 @@ pub mod live {
         identified: bool,
         cost: usize,
         letter: Letter,
+        raw: Vec<u8>,
     }
 
     // Charge the wire payload for files, links and images, plus the decoded
@@ -73,8 +74,9 @@ pub mod live {
         pub folders: Vec<Mailbox>,
         pub folder: usize,
         pub rows: Vec<Envelope>,
-        page: u32,
+        pub page: u32,
         cache: std::collections::VecDeque<Cached>,
+        pub disk_only: Option<(usize, Vec<u8>)>,
         pending_seen: Option<usize>,
         local: Option<std::path::PathBuf>,
     }
@@ -146,6 +148,7 @@ pub mod live {
                 rows: Vec::new(),
                 page: 1,
                 cache: Default::default(),
+                disk_only: None,
                 pending_seen: None,
                 local,
             })
@@ -161,7 +164,7 @@ pub mod live {
             Ok(self)
         }
 
-        fn load(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
+        pub fn load(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
             let target = self.folders.get(folder).ok_or("Folder unavailable")?;
             // Listing selects its target mailbox. If it fails after SELECT, the
             // old page remains visible and must explicitly reselect its folder.
@@ -185,6 +188,7 @@ pub mod live {
             }
             // Without a Message-ID, only reuse a UID within this selection.
             self.cache.retain(|entry| entry.identified);
+            self.disk_only = None;
             self.rows = rows;
             self.page = page;
             self.folder = folder;
@@ -254,6 +258,13 @@ pub mod live {
                     }
                 }
             }
+        }
+
+        pub fn cached(&self, index: usize) -> Option<&[u8]> {
+            let row = self.rows.get(index)?;
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
+                row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
+                .map(|c| c.raw.as_slice())
         }
 
         pub fn thread(&self, index: usize) -> Option<&str> {
@@ -391,6 +402,7 @@ pub mod live {
                 return Err("Message exceeds 8 MiB");
             }
             if let Some(pos) = self.cache.iter().position(|entry| {
+                self.local.is_none() &&
                 entry.folder == self.folder && entry.uid == row.id && entry.size == row.size
                     && row.message_id.as_ref().is_none_or(|id| *id == entry.letter.message_id)
             }) {
@@ -405,7 +417,7 @@ pub mod live {
             self.decode(index, &bytes)
         }
 
-        fn decode(&mut self, index: usize, bytes: &[u8]) -> Result<Letter, &'static str> {
+        pub fn decode(&mut self, index: usize, bytes: &[u8]) -> Result<Letter, &'static str> {
             let row = &self.rows[index];
             let letter = crate::mail_file::read(bytes).ok_or("Cannot display message")?;
             if row
@@ -415,10 +427,14 @@ pub mod live {
             {
                 return Err("Message changed. Refresh the mailbox.");
             }
-            if self.local.is_none() && bytes.len() <= CACHE_BUDGET {
+            if bytes.len() <= CACHE_BUDGET {
+                self.cache.retain(|c| c.folder != self.folder || c.uid != row.id);
                 // Reserve the renderer’s maximum memoized HTML length.
                 let cost = bytes.len() + letter.text.capacity() + tree_cost(&letter.blocks) + 64 * 1024;
-                if cost <= CACHE_BUDGET {
+                if cost > CACHE_BUDGET {
+                    // Hand off the raw MIME even when the rendered tree cannot fit in RAM.
+                    self.disk_only = Some((index, bytes.to_vec()));
+                } else {
                     let mut used = self.cache.iter().map(|entry| entry.cost).sum::<usize>();
                     while self.cache.len() >= 12 || used + cost > CACHE_BUDGET {
                         used -= self.cache.pop_back().unwrap().cost;
@@ -426,7 +442,7 @@ pub mod live {
                     self.cache.push_front(Cached {
                         folder: self.folder, uid: row.id.clone(), size: row.size,
                         identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
-                        cost, letter: letter.clone(),
+                        cost, letter: letter.clone(), raw: bytes.to_vec(),
                     });
                 }
             }

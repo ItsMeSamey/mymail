@@ -1,0 +1,475 @@
+//! Private per-account snapshots. Never serialize requests, credentials or transport state.
+use mail_backend::{mail_file::Letter, pimalaya::live::Account};
+use serde_json::{json, Value};
+use std::{
+    fs::{self, OpenOptions},
+    hash::{DefaultHasher, Hash, Hasher},
+    io::{self, Write},
+    path::{Path, PathBuf},
+};
+
+const LIMIT: usize = 4 * 1024 * 1024;
+const MISS: &str = "Not cached. Refresh to reconnect.";
+const STALE: &str = "Mailbox changed. Refresh before trying again.";
+
+fn key(value: impl Hash) -> String {
+    let mut h = DefaultHasher::new();
+    value.hash(&mut h);
+    format!("{:016x}", h.finish())
+}
+
+pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
+    let mut dir = fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        dir.mode(0o700);
+    }
+    dir.recursive(true).create(path)?;
+    if !path.symlink_metadata()?.is_dir() {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+    }
+    Ok(())
+}
+
+pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    if bytes.len() > LIMIT {
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
+    let mut opts = OpenOptions::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.create_new(true).write(true).open(&tmp)?;
+    let result = f.write_all(bytes).and_then(|_| {
+        drop(f);
+        fs::rename(&tmp, path)
+    });
+    if result.is_err() {
+        let _ = fs::remove_file(tmp);
+    }
+    result
+}
+
+pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
+    let meta = path.symlink_metadata().ok()?;
+    if !meta.is_file() || meta.len() > LIMIT as u64 {
+        return None;
+    }
+    fs::read(path).ok()
+}
+fn json_file(path: &Path) -> Option<Value> {
+    serde_json::from_slice(&read(path)?).ok()
+}
+
+pub fn identity(host: &str, user: &str) -> Value {
+    json!([host.trim().to_ascii_lowercase(), user.trim()])
+}
+fn account(id: &Value) -> Option<Value> {
+    let (host, user) = (id["host"].as_str()?, id["user"].as_str()?);
+    (!host.trim().is_empty() && !user.trim().is_empty()).then(|| identity(host, user))
+}
+
+fn page_number(page: &Value, action: &str) -> u32 {
+    let page = page["number"].as_u64().unwrap_or(1) as u32;
+    match action {
+        "older" => page.saturating_add(1),
+        "newer" => page.saturating_sub(1).max(1),
+        "folder" => 1,
+        _ => page,
+    }
+}
+fn page_file(dir: &Path, folder: &str, number: u32) -> PathBuf {
+    dir.join(format!("p{}", key((folder, number))))
+}
+
+// Trim independently so large attachments never displace lists.
+fn trim(dir: &Path) -> io::Result<()> {
+    let mut entries = Vec::new();
+    for entry in fs::read_dir(dir)?.flatten() {
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let hash = name.strip_prefix('p').unwrap_or(&name);
+        if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
+            if let Ok(meta) = entry.metadata() {
+                entries.push((
+                    meta.modified().ok(),
+                    entry.path(),
+                    name.starts_with('p'),
+                    meta.len(),
+                ));
+            }
+        }
+    }
+    entries.sort_unstable();
+    let (mut pages, mut bodies, mut bytes) = (0, 0, 0);
+    for (_, path, page, size) in entries.into_iter().rev() {
+        let expired = if page {
+            pages += 1;
+            pages > 24
+        } else {
+            bytes += size;
+            bodies += 1;
+            bodies > 256 || bytes > 48 * 1024 * 1024
+        };
+        if expired {
+            let _ = fs::remove_file(path);
+        }
+    }
+    Ok(())
+}
+
+#[derive(Default)]
+pub struct Cache {
+    root: Option<PathBuf>,
+    id: Value,
+    dir: Option<PathBuf>,
+    pub page: Option<Value>,
+}
+
+impl Cache {
+    pub fn close(&mut self) {
+        self.id = Value::Null;
+        self.page = None;
+        self.dir = None;
+    }
+
+    pub fn bind(&mut self, id: Value) {
+        self.close();
+        self.id = id;
+        if let Some(root) = &self.root {
+            let dir = root.join(key(&self.id));
+            if private_dir(&dir).is_ok() {
+                self.dir = Some(dir);
+            }
+        }
+    }
+
+    pub fn open(&mut self, request: &Value) -> Result<Value, &'static str> {
+        let path = Path::new(request["path"].as_str().ok_or("Missing cache location")?);
+        if !path.is_absolute() {
+            return Err("Invalid cache location");
+        }
+        let root = path.join("bettermail-v1");
+        private_dir(&root).map_err(|_| "Cache unavailable")?;
+        self.close();
+        self.root = Some(root.clone());
+        let id = if request["id"].is_null() {
+            json_file(&root.join("latest"))
+        } else {
+            account(&request["id"])
+        };
+        if let Some(id) = id {
+            self.bind(id);
+            let page = self.dir.as_ref().and_then(|d| json_file(&d.join("page")));
+            if let Some(page) = page.filter(|p| {
+                p["owner"] == self.id && p["rows"].is_array() && p["folders"].is_array()
+            }) {
+                self.page = Some(page.clone());
+                return Ok(page);
+            }
+        }
+        Ok(json!({"empty":true}))
+    }
+
+    pub fn navigate(&mut self, action: &str, req: &Value) -> Result<Value, &'static str> {
+        let current = self.page.as_ref().ok_or(MISS)?;
+        let index = if action == "folder" {
+            &req["id"]
+        } else {
+            &current["folder"]
+        };
+        let folder = current["folders"][index.as_u64().ok_or(MISS)? as usize]["key"]
+            .as_str()
+            .ok_or(MISS)?;
+        let number = page_number(current, action);
+        let path = page_file(self.dir.as_ref().ok_or(MISS)?, folder, number);
+        let mut view = json_file(&path).ok_or(MISS)?;
+        let old = view["folder"].as_u64().ok_or(MISS)? as usize;
+        if view["owner"] != self.id
+            || view["number"] != number
+            || view["folders"][old]["key"] != folder
+            || !view["rows"].is_array()
+        {
+            return Err(MISS);
+        }
+        view["folders"] = current["folders"].clone();
+        view["folder"] = index.clone();
+        self.page = Some(view.clone());
+        Ok(view)
+    }
+
+    pub fn forget(&mut self, record: &Value) -> Result<bool, &'static str> {
+        let id = account(record).ok_or("Invalid account")?;
+        if let Some(root) = &self.root {
+            let latest = root.join("latest");
+            if json_file(&latest).as_ref() == Some(&id) {
+                let _ = fs::remove_file(latest);
+            }
+            let dir = root.join(key(&id));
+            if dir.exists() {
+                fs::remove_dir_all(dir).map_err(|_| "Could not clear cache")?;
+            }
+        }
+        let active = self.id == id;
+        if active {
+            self.close();
+        }
+        Ok(active)
+    }
+
+    pub fn save(&self, account: &mut Account, view: &Value, action: &str) -> io::Result<()> {
+        let disk_only = account.disk_only.take();
+        let (Some(root), Some(dir)) = (&self.root, &self.dir) else {
+            return Ok(());
+        };
+        let mut added = false;
+        let mut rows = view["rows"].clone();
+        for (i, row) in account.rows.iter().enumerate() {
+            let doc = key((
+                &self.id,
+                &account.folders[account.folder].id,
+                &row.id,
+                &row.message_id,
+                row.size,
+            ));
+            rows[i]["doc"] = json!(doc);
+            rows[i]["mid"] = json!(row.message_id);
+            rows[i]["bytes"] = json!(row.size);
+            if action == "warm" || view["selected"].as_u64() == Some(i as u64) {
+                if let Some(raw) = account.cached(i).or_else(|| {
+                    disk_only
+                        .as_ref()
+                        .filter(|(id, _)| *id == i)
+                        .map(|(_, raw)| raw.as_slice())
+                }) {
+                    let file = dir.join(&doc);
+                    if !file.exists() && raw.len() <= LIMIT {
+                        write(&file, raw)?;
+                        added = true;
+                    }
+                }
+            }
+        }
+        let page = json!({"cached":true,"live":false,"owner":self.id,"rows":rows,
+            "folders":view["folders"],"folder":view["folder"],"selected":null,"trash":view["trash"],
+            "number":account.page,"older":view["older"],"newer":view["newer"],
+            "body":"","rich":null,"files":[],"reply":false,"status":"Offline"});
+        let bytes = serde_json::to_vec(&page)?;
+        let path = page_file(dir, &account.folders[account.folder].id, account.page);
+        added |= !path.exists();
+        write(&path, &bytes)?;
+        write(&dir.join("page"), &bytes)?;
+        if !matches!(action, "warm" | "read" | "seen" | "star") {
+            write(&root.join("latest"), &serde_json::to_vec(&self.id)?)?;
+        }
+        if added {
+            trim(dir)?;
+        }
+        Ok(())
+    }
+
+    pub fn live_read(&self, account: &mut Account, i: usize) -> Option<Letter> {
+        let dir = self.dir.as_ref()?;
+        let row = account.rows.get(i)?;
+        if account.cached(i).is_some() || row.message_id.as_deref().unwrap_or("").is_empty() {
+            return None;
+        }
+        let doc = key((
+            &self.id,
+            &account.folders[account.folder].id,
+            &row.id,
+            &row.message_id,
+            row.size,
+        ));
+        let raw = read(&dir.join(doc))?;
+        if raw.len() as u64 != row.size {
+            return None;
+        }
+        account.decode(i, &raw).ok()
+    }
+
+    pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter), &'static str> {
+        let page = self.page.as_ref().ok_or(STALE)?;
+        let index = request["id"].as_u64().ok_or(STALE)? as usize;
+        let row = &page["rows"][index];
+        if request["folder"] != page["folder"]
+            || !request["key"].is_string()
+            || request["key"] != row["key"]
+        {
+            return Err(STALE);
+        }
+        let doc = row["doc"]
+            .as_str()
+            .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .ok_or(STALE)?;
+        let raw = read(&self.dir.as_ref().ok_or(STALE)?.join(doc)).ok_or(MISS)?;
+        if row["bytes"].as_u64() != Some(raw.len() as u64) {
+            return Err(STALE);
+        }
+        let letter = mail_backend::mail_file::read(&raw).ok_or(STALE)?;
+        if row["mid"]
+            .as_str()
+            .is_some_and(|id| id != letter.message_id)
+        {
+            return Err(STALE);
+        }
+        let mut view = page.clone();
+        view["selected"] = json!(index);
+        Ok((view, letter))
+    }
+
+    pub fn resume(
+        &self,
+        record: &Value,
+        online: &mut Account,
+        mut req: Value,
+    ) -> Result<Value, &'static str> {
+        let Some(page) = &self.page else {
+            return if req.is_null() {
+                Ok(json!({"action":"resume"}))
+            } else {
+                Err(STALE)
+            };
+        };
+        if account(record).as_ref() != Some(&self.id) {
+            return Err(STALE);
+        }
+        let folder = |id: &Value| {
+            let old = &page["folders"][id.as_u64().ok_or(STALE)? as usize];
+            online
+                .folders
+                .iter()
+                .position(|f| old["key"] == f.id)
+                .ok_or(STALE)
+        };
+        let action = req["action"].as_str().unwrap_or("resume").to_owned();
+        let target = folder(if action == "folder" {
+            &req["id"]
+        } else {
+            &page["folder"]
+        })?;
+        if action == "batch" && req["path"] == "move" {
+            req["changes"]["destination"] = json!(folder(&req["changes"]["destination"])?);
+        }
+        let number = page_number(page, &action);
+        if target != online.folder || number != online.page {
+            online.load(target, number)?;
+        }
+        if matches!(
+            action.as_str(),
+            "resume" | "refresh" | "folder" | "older" | "newer"
+        ) {
+            return Ok(json!({"action":"resume"}));
+        }
+        if req["folder"] != page["folder"] {
+            return Err(STALE);
+        }
+        let validate = |key: &Value| {
+            let old = page["rows"]
+                .as_array()
+                .ok_or(STALE)?
+                .iter()
+                .find(|row| row["key"] == *key)
+                .ok_or(STALE)?;
+            let mid = old["mid"].as_str().filter(|s| !s.is_empty()).ok_or(STALE)?;
+            online
+                .rows
+                .iter()
+                .position(|r| {
+                    *key == r.id && r.message_id.as_deref() == Some(mid) && old["bytes"] == r.size
+                })
+                .ok_or(STALE)
+        };
+        match action.as_str() {
+            "read" | "seen" | "star" => req["id"] = json!(validate(&req["key"])?),
+            "batch" => {
+                for k in req["id"].as_array().ok_or(STALE)? {
+                    validate(k)?;
+                }
+            }
+            _ => return Err("Refresh to reconnect"),
+        }
+        req["folder"] = json!(target);
+        Ok(req)
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn offline_restart_and_forget() {
+    use crate::Client;
+    fn call(client: &mut Client, q: Value) -> Value {
+        serde_json::from_str(&client.request(&q.to_string())).unwrap()
+    }
+    let root = std::env::temp_dir().join(format!("bettermail-snapshot-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let source = root.join("mail");
+    for part in ["new", "cur", "tmp"] {
+        fs::create_dir_all(source.join(part)).unwrap();
+        fs::create_dir_all(source.join("Archive").join(part)).unwrap();
+    }
+    fs::write(source.join("new/1800000001.local"),format!("Subject: Sample\r\nFrom: demo@example.org\r\nMessage-ID: <1@example.org>\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Private body</p><!--{}-->", "x".repeat(2*1024*1024))).unwrap();
+    for i in 0..51 {
+        fs::write(source.join(format!("Archive/new/1800000{i:03}.local")),format!("Subject: Archive {i}\r\nFrom: demo@example.org\r\nMessage-ID: <{i}@example.org>\r\n\r\nArchived")).unwrap();
+    }
+    let mut client = Client::default();
+    let init = json!({"action":"cache","path":root});
+    assert_eq!(call(&mut client, init.clone())["empty"], true);
+    let page = call(&mut client, json!({"action":"maildir","path":source}));
+    let read = json!({"action":"read","folder":page["folder"],"id":0,"key":page["rows"][0]["key"]});
+    assert!(call(&mut client, read.clone())["body"]
+        .as_str()
+        .unwrap()
+        .contains("Private body"));
+    let archive = page["folders"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|f| f["name"] == "Archive")
+        .unwrap();
+    let folder = json!({"action":"folder","id":archive["id"]});
+    let first = call(&mut client, folder.clone());
+    let second = call(&mut client, json!({"action":"older"}));
+    assert_eq!(second["newer"], true, "{second}");
+    drop(client);
+    fs::remove_dir_all(&source).unwrap();
+    let mut client = Client::default();
+    let page = call(&mut client, init.clone());
+    assert_eq!(page["cached"], true);
+    assert_eq!(page["number"], 2);
+    assert_eq!(page["rows"][0]["key"], second["rows"][0]["key"]);
+    assert_eq!(call(&mut client, json!({"action":"older"}))["error"], MISS);
+    assert_eq!(
+        call(&mut client, json!({"action":"newer"}))["rows"][0]["key"],
+        first["rows"][0]["key"]
+    );
+    assert_eq!(call(&mut client, json!({"action":"older"}))["number"], 2);
+    assert_eq!(call(&mut client, folder)["number"], 1);
+    let inbox = call(&mut client, json!({"action":"folder","id":read["folder"]}));
+    assert_eq!(inbox["rows"][0]["subject"], "Sample");
+    let mut stale = read.clone();
+    stale["key"] = json!("other");
+    assert!(call(&mut client, stale)["error"].is_string());
+    assert!(call(&mut client, read)["body"]
+        .as_str()
+        .unwrap()
+        .contains("Private body"));
+    let mut other = init.clone();
+    other["id"] = json!({"host":"maildir","user":"other"});
+    assert_eq!(call(&mut client, other)["empty"], true);
+    call(
+        &mut client,
+        json!({"action":"forget-cache","id":{"host":"maildir","user":source}}),
+    );
+    assert_eq!(call(&mut client, init)["empty"], true);
+    fs::remove_dir_all(root).unwrap();
+}

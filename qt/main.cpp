@@ -2,6 +2,45 @@
 #include "reader.hpp"
 #include <QSaveFile>
 #include <QStandardPaths>
+#ifdef HAVE_KWALLET
+#include <KWallet>
+#include <QCryptographicHash>
+
+// Unlock only for a requested reconnect or after a successful manual sign-in.
+static void accountWallet(QWidget *window, QJsonArray owner, QJsonObject login,
+                          std::function<void(QJsonObject)> done) {
+    using KWallet::Wallet;
+    const QString folder = "smallthingz.bettermail";
+    const auto key = QString::fromLatin1(QCryptographicHash::hash(
+        QJsonDocument(owner).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
+    const auto name = Wallet::NetworkWallet();
+    const bool save = login.contains("password");
+    if (!save && Wallet::keyDoesNotExist(name, folder, key)) return done(login);
+    auto wallet = Wallet::openWallet(name, window->winId(), Wallet::Asynchronous);
+    if (!wallet) return done({});
+    wallet->setParent(window);
+    QObject::connect(wallet, &Wallet::walletOpened, window, [=](bool opened) {
+        wallet->deleteLater();
+        if (!opened || !(wallet->setFolder(folder) ||
+            (save && wallet->createFolder(folder) && wallet->setFolder(folder)))) return done({});
+        if (save) {
+            const auto record = QString::fromUtf8(QJsonDocument(login).toJson(QJsonDocument::Compact));
+            return done(wallet->writePassword(key, record) == 0 ? login : QJsonObject{});
+        }
+        if (!login.isEmpty()) {
+            if (wallet->removeEntry(key) != 0) return done({});
+            return done(login);
+        }
+        QString record;
+        if (wallet->readPassword(key, record) != 0) return done({});
+        const auto saved = QJsonDocument::fromJson(record.toUtf8()).object();
+        // Never combine a password with host or username supplied by the cache.
+        if (owner != QJsonArray{saved.value("host"), saved.value("user")} ||
+            !saved.value("password").isString()) return done({});
+        done(saved);
+    });
+}
+#endif
 #ifdef HAVE_KCOLORSCHEME
 #include <KColorScheme>
 #include <KConfigGroup>
@@ -164,6 +203,10 @@ int main(int argc, char **argv) {
     auto refile = action("folder-move", QStyle::SP_DirOpenIcon, QObject::tr("Move to…"), QKeySequence("Ctrl+Shift+M"));
     auto trash = action("user-trash", QStyle::SP_TrashIcon, QObject::tr("Move to trash"), QKeySequence());
     auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
+    auto images = action("image-x-generic", QStyle::SP_FileIcon, QObject::tr("Load images"), {});
+    images->setVisible(false);
+    images->setToolTip(QObject::tr("Load remote images for this message. Senders may see that you opened it."));
+    qobject_cast<QToolButton *>(bar->widgetForAction(images))->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     Composer editor(&window);
     auto folders = new QComboBox;
     folders->setAccessibleName(QObject::tr("Folder"));
@@ -332,7 +375,56 @@ int main(int argc, char **argv) {
 
     QProcess core;
     QJsonObject state;
+    QProcess *imageJob = nullptr;
+    auto loadImages = [&](bool enabled) {
+        const auto rich = state.value("rich").toString();
+        images->setVisible(false);
+        if (imageJob) {
+            imageJob->kill();
+            imageJob = nullptr;
+        }
+        if (!rich.contains("<!--bm-image:")) return;
+        auto job = imageJob = new QProcess(&window);
+        const auto dir = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        const QJsonObject request{{"action", "images"}, {"id", rich},
+                                  {"path", QDir(dir).filePath("images")}, {"enabled", enabled}};
+        QObject::connect(job, &QProcess::started, job, [job, request] {
+            job->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+            job->closeWriteChannel();
+        });
+        auto finish = [&, job, enabled] {
+            job->deleteLater();
+            if (job != imageJob) return;
+            imageJob = nullptr;
+            const auto result = QJsonDocument::fromJson(job->readAllStandardOutput()).object();
+            const auto html = result.value("html").toString();
+            const bool missing = result.value("missing").toBool() || html.isEmpty();
+            images->setVisible(missing);
+            if (enabled && missing)
+                window.statusBar()->showMessage(QObject::tr("Some images could not be loaded."), 3500);
+            // Keep the source tokens in state for retries and flag-only updates.
+            if (!html.isEmpty() && (enabled || html.contains("data:image/"))) {
+                const auto offset = reader->verticalScrollBar()->value();
+                reader->setHtml(html);
+                reader->verticalScrollBar()->setValue(offset);
+            }
+        };
+        QObject::connect(job, &QProcess::finished, job, finish);
+        QObject::connect(job, &QProcess::errorOccurred, job, [finish](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) finish();
+        });
+        job->start(core.program());
+    };
+    QObject::connect(images, &QAction::triggered, [&] { loadImages(true); });
     QString operation;
+    QJsonObject login, offlineRead;
+    const auto launch = app.arguments().value(1);
+    auto launchRequest = [&] {
+        if (launch == "--compose") return QJsonObject{{"action", "compose"}};
+        if (launch.startsWith("mailto:", Qt::CaseInsensitive))
+            return QJsonObject{{"action", "mailto"}, {"path", launch}};
+        return QJsonObject{{"action", "maildir"}, {"path", launch}};
+    };
     bool busy = false;
     QTimer poll;
     poll.setSingleShot(true);
@@ -352,7 +444,7 @@ int main(int argc, char **argv) {
     auto activeRow = [&]() {
         auto rows = state.value("rows").toArray();
         auto index = state.value("selected").toInteger(-1);
-        return state.value("live").toBool() && index >= 0 && index < rows.size()
+        return index >= 0 && index < rows.size()
             ? rows.at(index).toObject() : QJsonObject{};
     };
     auto pending = [&](bool value) {
@@ -387,11 +479,47 @@ int main(int argc, char **argv) {
         newer->setEnabled(!value && state.value("newer").toBool());
         if (value) window.statusBar()->showMessage(QObject::tr("Loading…"));
     };
+    auto writeRequest = [&](const QJsonObject &request) {
+        core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
+    };
+    auto resume = [&](QJsonObject request) {
+        const auto owner = state.value("owner").toArray();
+        if (owner.at(0).toString() == "maildir") {
+            pending(false);
+            window.statusBar()->showMessage(QObject::tr("Offline. Open Maildir to reconnect."));
+            if (request.value("action") != "read") directory->trigger();
+            return;
+        }
+        auto reconnect = [&, request](QJsonObject saved) {
+            if (core.state() != QProcess::Running) return;
+            if (saved.isEmpty()) {
+                pending(false);
+                window.statusBar()->showMessage(QObject::tr("Offline. Connect IMAP to reconnect."));
+                if (request.value("action") != "read") connectAccount->trigger();
+                return;
+            }
+            writeRequest({{"action", "resume"}, {"id", saved}, {"changes", request}});
+        };
+#ifdef HAVE_KWALLET
+        accountWallet(&window, owner, {}, reconnect);
+#else
+        reconnect({});
+#endif
+    };
     auto send = [&](QString command, QJsonValue id = QJsonValue(), QString path = QString()) {
         if (busy || core.state() != QProcess::Running) return;
         operation = command;
         pending(true);
         QJsonObject request{{"action", command}, {"id", id}, {"path", path}, {"folder", state.value("folder")}};
+        if (command == "read") {
+            request["key"] = state.value("rows").toArray().at(id.toInt()).toObject().value("key");
+
+        }
+        if (state.value("cached").toBool() &&
+            (command == "read" || command == "folder" || command == "older" || command == "newer"))
+            offlineRead = request;
+        if (state.value("cached").toBool() && command == "refresh")
+            return resume(request);
         if (command == "star" || command == "seen") {
             auto row = activeRow();
             request["key"] = row.value("key");
@@ -401,6 +529,8 @@ int main(int argc, char **argv) {
             request["changes"] = QJsonObject{{"destination", id}};
             request["id"] = QJsonArray{activeRow().value("key")};
         }
+        if (state.value("cached").toBool() && (command == "star" || command == "seen" || command == "batch"))
+            return resume(request);
         if (command == "submit") {
             request["changes"] = editor.message();
             editor.beginSaving();
@@ -486,6 +616,10 @@ int main(int argc, char **argv) {
         form.addRow(QObject::tr("Server"), &host);
         form.addRow(QObject::tr("Username"), &user);
         form.addRow(QObject::tr("App password"), &password);
+#ifdef HAVE_KWALLET
+        QCheckBox remember(QObject::tr("Save in KWallet"));
+        form.addRow(&remember);
+#endif
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         auto submit = buttons.button(QDialogButtonBox::Ok);
         auto manual = [&] { return provider.currentData().toString() == "manual"; };
@@ -496,6 +630,9 @@ int main(int argc, char **argv) {
         auto mode = [&] {
             form.setRowVisible(&host, manual());
             form.setRowVisible(&password, manual());
+#ifdef HAVE_KWALLET
+            form.setRowVisible(&remember, manual());
+#endif
             user.setPlaceholderText(manual() ? QObject::tr("Username") : QObject::tr("Email address"));
             submit->setText(manual() ? QObject::tr("Connect") : QObject::tr("Sign in"));
             password.clear();
@@ -510,7 +647,15 @@ int main(int argc, char **argv) {
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         mode();
         if (dialog.exec() == QDialog::Accepted) {
-            if (manual()) send("connect", QJsonObject{{"host", host.text()}, {"user", user.text()}, {"password", password.text()}});
+            if (manual()) {
+                QJsonObject record{{"host", host.text().trimmed().toLower()}, {"user", user.text().trimmed()},
+                                   {"password", password.text()}};
+#ifdef HAVE_KWALLET
+                login = record;
+                if (!remember.isChecked()) login.remove("password");
+#endif
+                send("connect", record);
+            }
             else send("oauth", QJsonObject{{"provider", provider.currentData().toString()}, {"user", user.text()}});
         }
         password.clear();
@@ -564,6 +709,37 @@ int main(int argc, char **argv) {
                 continue;
             }
             cancelLogin->hide();
+            if (operation == "cache" && !launch.isEmpty()) {
+                const auto request = launchRequest();
+                operation = request.value("action").toString();
+                writeRequest(request);
+                continue;
+            }
+            if (operation == "cache" && result.value("empty").toBool()) {
+                pending(false);
+                window.statusBar()->clearMessage();
+                continue;
+            }
+            if (!offlineRead.isEmpty()) {
+                const auto request = std::exchange(offlineRead, QJsonObject{});
+                if (result.value("error") == "Not cached. Refresh to reconnect.") {
+                    resume(request);
+                    continue;
+                }
+            }
+#ifdef HAVE_KWALLET
+            if (operation == "connect" && !login.isEmpty()) {
+                const auto record = std::exchange(login, QJsonObject{});
+                if (result.value("live").toBool()) {
+                    accountWallet(&window, {record.value("host"), record.value("user")}, record,
+                        [&, save = record.contains("password")](QJsonObject stored) {
+                            if (stored.isEmpty())
+                                window.statusBar()->showMessage(save ? QObject::tr("KWallet could not save this login.")
+                                    : QObject::tr("Could not remove saved login. Check KWallet."));
+                        });
+                }
+            }
+#endif
             if (!result.contains("rows")) {
                 pending(false);
                 window.statusBar()->clearMessage();
@@ -620,7 +796,11 @@ int main(int argc, char **argv) {
             if (switched) filter->clear();
             const bool samePage = !switched && state.value("rows") == result.value("rows") &&
                                   state.value("folder") == result.value("folder");
-            const bool sameMessage = !switched && state.value("folder") == result.value("folder") &&
+            const auto messageKey = [](const QJsonObject &page) {
+                return page.value("rows").toArray().at(page.value("selected").toInt(-1)).toObject().value("key");
+            };
+            const bool sameMessage = !switched && messageKey(state) == messageKey(result) &&
+                state.value("folder") == result.value("folder") &&
                 state.value("selected") == result.value("selected") && state.value("body") == result.value("body") &&
                 state.value("rich") == result.value("rich");
             const bool rebuildFolders = switched || state.value("folders") != result.value("folders");
@@ -705,15 +885,32 @@ int main(int argc, char **argv) {
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 list->verticalScrollBar()->setValue(feedOffset);
             }
-            if (!sameMessage) reader->display(state);
+            if (!sameMessage) {
+                reader->display(state);
+                loadImages(false);
+            }
             if (!state.value("selected").isDouble()) reading = false;
             else if (operation == "read") reading = true;
             adjust();
             if (compact && reading && operation == "read") reader->setFocus();
             window.statusBar()->showMessage(state["status"].toString());
+#ifdef HAVE_KWALLET
+            if (operation == "read" && state.value("cached").toBool() && !activeRow().value("read").toBool(true)
+                && state.value("owner").toArray().at(0).toString() != "maildir") {
+                const auto before = state;
+                QTimer::singleShot(350, &window, [&, before] {
+                    if (!reading || busy || state != before) return;
+                    operation = "read";
+                    pending(true);
+                    resume({{"action","read"},{"id",state.value("selected")},{"folder",state.value("folder")},
+                            {"key",activeRow().value("key")}});
+                });
+            }
+#endif
         }
     });
     auto stopped = [&](const QString &message) {
+        login = {};
         poll.stop();
         cancelLogin->hide();
         busy = true;
@@ -738,11 +935,8 @@ int main(int argc, char **argv) {
     });
     QObject::connect(&core, &QProcess::started, [&] {
         pending(false);
-        const auto path = app.arguments().value(1);
-        if (path == "--compose") send("compose");
-        else if (path.startsWith("mailto:", Qt::CaseInsensitive)) send("mailto", {}, path);
-        else if (path.isEmpty()) window.statusBar()->clearMessage();
-        else send("maildir", {}, path);
+        const auto path = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+        send("cache", launch.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(false), path);
     });
     pending(true);
     QString program = app.applicationDirPath() + "/bettermail-core";
@@ -755,6 +949,10 @@ int main(int argc, char **argv) {
     auto widthConnection = QObject::connect(window.windowHandle(), &QWindow::widthChanged, adjust);
     int result = app.exec();
     QObject::disconnect(widthConnection);
+    if (imageJob) {
+        imageJob->disconnect();
+        imageJob->kill();
+    }
     core.disconnect();
     core.closeWriteChannel();
     if (!core.waitForFinished(1000)) core.kill();

@@ -11,6 +11,9 @@ name = "bettermail-core"
 path = "src/main.rs"
 
 [dependencies]
+sha2 = "0.10"
+url = "2"
+ureq = { version = "2.12", default-features = false, features = ["tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 oauth2 = { version = "=5.0.0", default-features = false, features = ["ureq"] }

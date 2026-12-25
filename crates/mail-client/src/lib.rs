@@ -1,7 +1,9 @@
 //! A single session and request protocol for Kotlin and Qt.
 #[cfg(target_os = "android")]
 mod android;
+mod cache;
 mod engine;
+mod images;
 mod mailto;
 use engine::{live, oauth, submission};
 use mail_backend::pimalaya::live::Account;
@@ -36,6 +38,7 @@ fn mailto_only_prefills_the_editor() {
 #[derive(Default)]
 pub struct Client {
     files: live::Files,
+    cache: cache::Cache,
     online: Option<Account>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
@@ -67,14 +70,62 @@ impl Client {
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
         let Self {
             files,
+            cache,
             online,
             pending,
             session,
         } = self;
         let action = request["action"].as_str().ok_or("Missing action")?;
-        if action == "logout" {
-            *self = Self::default();
+        if action == "images" {
+            return crate::images::load(&request);
+        }
+        if matches!(action, "cache" | "logout" | "forget-cache") {
+            if action == "forget-cache" && !cache.forget(&request["id"])? {
+                return Ok(json!({"closed":true}));
+            }
+            *online = None;
+            *session = None;
+            *pending = None;
+            files.clear();
+            cache.close();
+            if action == "cache" {
+                return cache.open(&request);
+            }
             return Ok(json!({"closed":true}));
+        }
+        if action == "resume" {
+            let record = &request["id"];
+            let mut signed = if record.get("refresh").is_some() {
+                Some(oauth::Session::restore(record)?)
+            } else {
+                None
+            };
+            let mut account = if let Some(auth) = signed.as_mut() {
+                live::login(auth.imap, &auth.user.clone(), auth.access()?, true)?
+            } else {
+                live::connect(record)?
+            };
+            let next = cache.resume(record, &mut account, request["changes"].clone())?;
+            let mut view = live::route(
+                files,
+                cache,
+                &mut account,
+                next["action"].as_str().unwrap(),
+                &next,
+            )?;
+            cache.bind(cache::identity(
+                record["host"].as_str().unwrap_or_default(),
+                record["user"].as_str().unwrap_or_default(),
+            ));
+            if let Some(auth) = &signed {
+                view["signedIn"] = json!(auth.user);
+            }
+            view["previews"] = json!(next["action"] == "resume");
+            let _ = cache.save(&mut account, &view, "resume");
+            *online = Some(account);
+            *session = signed;
+            *pending = None;
+            return Ok(view);
         }
         if action == "oauth" {
             let (flow, url) = oauth::Pending::begin(
@@ -101,6 +152,7 @@ impl Client {
             };
             let user = signed.user.clone();
             let account = live::login(signed.imap, &user, signed.access()?, true)?;
+            cache.bind(cache::identity(signed.imap, &user));
             *online = Some(account);
             *session = Some(signed);
             files.clear();
@@ -117,6 +169,17 @@ impl Client {
         }
         if online.is_none() {
             match action {
+                "folder" | "older" | "newer" if cache.page.is_some() => {
+                    let view = cache.navigate(action, &request)?;
+                    files.clear();
+                    return Ok(view);
+                }
+                "read" if cache.page.is_some() => {
+                    let (mut view, letter) = cache.offline_read(&request)?;
+                    live::display(files, &mut view, letter);
+                    return Ok(view);
+                }
+                "attachment" if cache.page.is_some() => return files.fetch(&request["id"]),
                 "compose" => return Ok(json!({"editor":{}})),
                 "submit" => return submission::submit(&request["id"], &request["changes"]),
                 "cancel" => return Ok(json!({"closed":true})),
@@ -129,13 +192,21 @@ impl Client {
             } else {
                 live::open(request["path"].as_str().ok_or("Choose a Maildir")?)?
             };
+            cache.bind(if action == "connect" {
+                cache::identity(
+                    request["id"]["host"].as_str().unwrap_or_default(),
+                    request["id"]["user"].as_str().unwrap_or_default(),
+                )
+            } else {
+                cache::identity("maildir", request["path"].as_str().unwrap_or_default())
+            });
             *online = Some(account);
             *pending = None;
             *session = None;
             files.clear();
         }
         let account = online.as_mut().ok_or("Open a mailbox")?;
-        let mut view = live::route(files, account, action, &request)?;
+        let mut view = live::route(files, cache, account, action, &request)?;
         if matches!(
             action,
             "connect" | "restore" | "oauth-poll" | "refresh" | "folder" | "newer" | "older"
@@ -146,6 +217,7 @@ impl Client {
             view["warmed"] = json!(true);
         }
         if view.get("rows").is_some() {
+            let _ = cache.save(account, &view, action);
             if let Some(auth) = session {
                 view["signedIn"] = json!(auth.user);
             }

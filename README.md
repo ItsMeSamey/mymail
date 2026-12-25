@@ -4,7 +4,7 @@ A mail client for Android and desktop. Both interfaces use the same Rust client 
 
 - `android/` contains the Kotlin interface, SmallThingz Kotlin UI, JNI integration and Android Keystore storage.
 - `qt/` contains the Qt 6 Widgets interface. It runs the bundled `bettermail-core` over standard input and output.
-- `crates/` contains the Rust workspace members. Pimalaya io-email handles IMAP and Maildir, MailCraft parses MIME and HTML, and lettre builds and sends messages. Both readers display the same restricted document. Remote images, scripts and arbitrary sender styles are excluded.
+- `crates/` contains the Rust workspace members. Pimalaya io-email handles IMAP and Maildir, MailCraft parses MIME and HTML, and lettre builds and sends messages. Both readers display the same restricted document. Scripts and sender styles are excluded. Select **Load images** to allow HTTPS image downloads for the open message. Senders can detect those downloads. The reader reuses cached images on subsequent opens.
 
 To move mail, choose **Move to** in the Android reader or selection menu, or press **Ctrl+Shift+M** on desktop.
 
@@ -12,7 +12,7 @@ To move mail, choose **Move to** in the Android reader or selection menu, or pre
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch).
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch). The Arch package also uses `kwallet` for optional password storage.
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -34,6 +34,8 @@ Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bette
 
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
+On restart, BetterMail opens the last cached mailbox page locally. Use Refresh to sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 48 MiB body budget and 4 MiB per message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
+
 After listing a page, the engine can fetch up to 12 small messages in one IMAP BODY.PEEK request. Each must be at most 192 KiB and the batch is capped at 768 KiB. Cached bodies supply previews. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
 
 ## Alpha scope
@@ -52,4 +54,4 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
-Android stores encrypted account records in private shared preferences and keys in Android Keystore. The desktop client keeps session credentials in memory, opens Maildir in place and defaults attachment saves to the system Downloads directory.
+Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop OAuth sessions last for the current process. On systems with KWallet, **Save in KWallet** remembers a manual IMAP app password. Maildir opens in place. Attachment saves default to the system Downloads directory.

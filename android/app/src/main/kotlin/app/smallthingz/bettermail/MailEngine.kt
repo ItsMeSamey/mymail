@@ -26,6 +26,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     val events = Channel<JSONObject>(Channel.UNLIMITED)
     val accounts = MutableStateFlow<List<String>>(emptyList())
     private val vault = Credentials(app)
+    private val directory = app.filesDir.absolutePath
+
+    private fun identity(record: JSONObject) = JSONObject()
+        .put("host", record.getString("host")).put("user", record.getString("user"))
+
+    private suspend fun cache(record: JSONObject? = null) = call(JSONObject()
+        .put("action", "cache").put("path", directory).put("id", record?.let(::identity) ?: false))
     private var records = listOf<JSONObject>()
     private var active: JSONObject? = null
     private var polling = false
@@ -42,12 +49,10 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         started = true
         viewModelScope.launch {
             busy.value = true
-            runCatching { withContext(MailEngine.worker) {
-                MailEngine.request("""{"action":"logout"}""")
-                vault.accounts()
-            } }
+            runCatching { withContext(MailEngine.worker) { vault.accounts() } }
                 .onSuccess { update(it) }
                 .onFailure { error("Could not unlock saved accounts") }
+            if (records.isEmpty() || link != null) cache()
             busy.value = false
             when {
                 link != null -> send("mailto", path = link)
@@ -62,25 +67,25 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun signIn(index: Int) {
-        val record = records[index]
-        send(if (record.has("refresh")) "restore" else "connect", record)
+        records.getOrNull(index)?.let { send("cache", it) }
     }
 
     fun forget(index: Int) {
         if (busy.value) return
+        val record = records.getOrNull(index) ?: return
         val remaining = records.filterIndexed { i, _ -> i != index }
         viewModelScope.launch {
             busy.value = true
             try {
-                withContext(MailEngine.worker) { vault.save(remaining) }
-                val removed = records[index] === active
-                update(remaining)
-                if (removed) {
-                    withContext(MailEngine.worker) { MailEngine.request("""{"action":"logout"}""") }
+                val result = call(JSONObject().put("action", "forget-cache").put("id", identity(record)))
+                check(!result.has("error"))
+                if (record === active) {
                     active = null
                     reading = false
                     page.value = JSONObject()
                 }
+                withContext(MailEngine.worker) { vault.save(remaining) }
+                update(remaining)
             } catch (_: Exception) { error("Could not forget account") }
             finally { busy.value = false }
         }
@@ -92,21 +97,53 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null) {
         if (busy.value) return
-        busy.value = true
         val current = page.value
         val request = JSONObject().put("action", action).put("id", id).put("path", path)
             .put("folder", current.opt("folder")).put("changes", changes)
-        if (action == "star" || action == "seen") {
-            val row = current.getJSONArray("rows").getJSONObject(id as Int)
-            request.put("key", row.getString("key")).put("enabled", !row.getBoolean(if (action == "star") "star" else "read"))
+        if (action in listOf("read", "star", "seen")) {
+            val row = current.optJSONArray("rows")?.optJSONObject(id as? Int ?: -1)
+            if (row == null || row.isNull("key")) return error("Message changed. Refresh the mailbox.")
+            request.put("key", row.getString("key"))
+            if (action != "read") request.put("enabled", !row.optBoolean(if (action == "star") "star" else "read"))
         }
+        busy.value = true
         viewModelScope.launch {
             try {
-                var reply = call(request)
+                val offline = current.optBoolean("cached")
+                var reply = when {
+                    action == "cache" -> {
+                        val record = id as JSONObject
+                        val snapshot = cache(record)
+                        if (snapshot.has("rows")) snapshot else {
+                            // Opening another account has already detached the previous transport.
+                            reading = false
+                            active = null
+                            page.value = JSONObject()
+                            call(JSONObject().put("action", if (record.has("refresh")) "restore" else "connect")
+                                .put("id", record))
+                        }
+                    }
+                    offline && action == "submit" -> {
+                        val online = resume(null)
+                        if (online.optBoolean("live")) {
+                            reading = false
+                            page.value = online
+                            call(request)
+                        } else online
+                    }
+                    offline && action in listOf("refresh", "seen", "star", "batch") -> resume(request)
+                    offline && action in listOf("read", "folder", "older", "newer") -> {
+                        val local = call(request)
+                        if (local.label("error") == "Not cached. Refresh to reconnect.") resume(request) else local
+                    }
+                    else -> call(request)
+                }
                 if (action == "batch" && changes?.has("next") == true && reply.has("rows")) {
                     page.value = reply
                     val next = minOf(changes.getInt("next"), reply.getJSONArray("rows").length() - 1)
-                    if (next >= 0) reply = call(JSONObject().put("action","read").put("id",next).put("folder",reply.getInt("folder")))
+                    if (next >= 0) reply = call(JSONObject().put("action", "read").put("id", next)
+                        .put("key", reply.getJSONArray("rows").getJSONObject(next).getString("key"))
+                        .put("folder", reply.getInt("folder")))
                 }
                 if (reply.has("authorize")) {
                     polling = true
@@ -118,49 +155,86 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     polling = false
                 }
                 if (reply.has("rows")) {
-                    if (action in listOf("star", "seen")) {
+                    if (reading && action == "star" && current.optInt("selected", -1) == id) {
                         for (key in listOf("body", "rich", "files", "reply", "replyFields")) reply.put(key, current.opt(key))
                     }
                     reading = action == "read" || (reading && action == "star") || (action == "batch" && !reply.isNull("selected"))
-                    if (action in listOf("folder", "connect", "restore", "oauth", "maildir")) filter = ""
-                    page.value = reply
-                    if (reply.optBoolean("previews")) warm(reply)
-                    if (reading && action != "star") launch(MailEngine.worker) {
-                        if (!MailEngine.finishRead()) error("Could not mark message as read")
-                    }
-                    if (action in listOf("restore", "oauth", "connect")) {
-                        val login = if (action == "connect") id as JSONObject else withContext(MailEngine.worker) {
-                            MailEngine.credentials().takeIf(String::isNotEmpty)?.let(::JSONObject)
+                    if (action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
+                    if (action in listOf("cache", "oauth", "connect")) {
+                        val record = id as JSONObject
+                        val login = when {
+                            action == "oauth" -> credentials()
+                            action == "cache" && record.has("refresh") && reply.optBoolean("live") -> credentials() ?: record
+                            else -> record
                         }
                         active = login
-                        if (login != null) {
-                            val items = listOf(login) + records.filterNot {
+                        if (login != null && records.firstOrNull() !== login) {
+                            save(listOf(login) + records.filterNot {
                                 it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
-                            }
-                            withContext(MailEngine.worker) { vault.save(items) }
-                            update(items)
+                            })
                         }
                     } else if (action == "maildir") active = null
-                } else {
-                    events.send(reply)
-                    if (action == "submit" && active?.has("refresh") == true) {
-                        val saved = active
-                        val updated = withContext(MailEngine.worker) {
-                            MailEngine.credentials().takeIf(String::isNotEmpty)?.let(::JSONObject)
-                        }
-                        if (updated != null && updated.optString("refresh") != saved?.optString("refresh")) {
-                            val items = records.map { if (it === saved) updated else it }
-                            active = updated
-                            update(items)
-                            try {
-                                withContext(MailEngine.worker) { vault.save(items) }
-                            } catch (_: Exception) { error("Could not save renewed sign-in") }
+                    if (reply.optBoolean("cached") && active?.has("refresh") == true) reply.put("signedIn", activeUser)
+                    page.value = reply
+                    if (reply.optBoolean("previews")) warm(reply)
+                    if (reading && action != "star") {
+                        if (reply.optBoolean("live")) finishRead()
+                        else if (action == "read" && !reply.getJSONArray("rows").getJSONObject(reply.getInt("selected")).optBoolean("read")) {
+                            syncRead(reply, request)
                         }
                     }
+                } else {
+                    events.send(reply)
+                    if (action == "submit" && page.value.optBoolean("live")) renewCredentials()
                 }
             } catch (_: Exception) { error("Mail operation failed") }
             finally { busy.value = false }
         }
+    }
+
+    private fun finishRead() = viewModelScope.launch(MailEngine.worker) {
+        if (!MailEngine.finishRead()) error("Could not mark message as read")
+    }
+
+    // Paint disk hits first. Revalidate the original key on the server only for unread mail.
+    private fun syncRead(snapshot: JSONObject, request: JSONObject) = viewModelScope.launch {
+        delay(350)
+        if (page.value !== snapshot || busy.value) return@launch
+        busy.value = true
+        try {
+            val online = resume(request)
+            if (online.optBoolean("live") && page.value === snapshot) {
+                page.value = online
+                finishRead()
+            } else error(online.label("error").ifBlank { "Could not mark message as read" })
+        } catch (_: Exception) { error("Could not mark message as read") }
+        finally { busy.value = false }
+    }
+
+    private suspend fun resume(changes: JSONObject?): JSONObject {
+        val record = checkNotNull(active)
+        val reply = call(JSONObject().put("action", "resume").put("id", record).put("changes", changes))
+        if (reply.optBoolean("live")) renewCredentials()
+        return reply
+    }
+
+    private suspend fun credentials() = withContext(MailEngine.worker) {
+        MailEngine.credentials().takeIf(String::isNotEmpty)?.let(::JSONObject)
+    }
+
+    private suspend fun renewCredentials() {
+        val old = active ?: return
+        if (!old.has("refresh")) return
+        val login = credentials() ?: return
+        if (login.optString("refresh") == old.optString("refresh")) return
+        active = login
+        save(records.map { if (it === old) login else it })
+    }
+
+    private suspend fun save(items: List<JSONObject>) {
+        update(items)
+        try { withContext(MailEngine.worker) { vault.save(items) } }
+        catch (_: Exception) { error("Could not save sign-in") }
     }
 
     private fun warm(current: JSONObject) = viewModelScope.launch {

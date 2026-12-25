@@ -54,7 +54,7 @@ impl Files {
         metadata
     }
 
-    fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
+    pub(crate) fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
         let data = id
             .as_i64()
             .and_then(|key| self.parts.get(&key))
@@ -65,6 +65,7 @@ impl Files {
 
 pub(crate) fn route(
     selection: &mut Files,
+    cache: &crate::cache::Cache,
     account: &mut Account,
     action: &str,
     request: &Value,
@@ -75,14 +76,13 @@ pub(crate) fn route(
             .and_then(|id| usize::try_from(id).ok())
             .ok_or("Invalid row")
     };
-    let mut reply = Value::Null;
+    let mut opened = None;
     let mut selected = None;
-    let mut body = String::new();
-    let mut rich = None;
+
     let mut status = "";
-    let mut files = Vec::new();
+
     match action {
-        "connect" | "maildir" | "oauth-poll" | "restore" => (),
+        "connect" | "maildir" | "oauth-poll" | "restore" | "resume" => (),
         "attachment" => return selection.fetch(&request["id"]),
         "cancel" => return Ok(json!({"closed":true})),
         "compose" => return Ok(json!({"editor":{}})),
@@ -122,35 +122,21 @@ pub(crate) fn route(
         }
         "read" if request["folder"].as_u64() == Some(account.folder as u64) => {
             let id = index()?;
-            let letter = account.read(id)?;
+            if request
+                .get("key")
+                .is_some_and(|key| account.rows.get(id).is_none_or(|r| *key != r.id))
+            {
+                return Err("Message changed. Refresh the mailbox.");
+            }
+            opened = Some(match cache.live_read(account, id) {
+                Some(letter) => letter,
+                None => account.read(id)?,
+            });
             // A read-only mailbox must still be readable.
             if account.queue_seen(id).is_err() {
                 status = "Could not mark message as read";
             }
-            rich = super::reader::rich_body(&letter);
-            selection.clear();
-            for part in letter.attachments {
-                files.push(selection.add(&part.name, part.data));
-            }
-            if let Some(to) = letter
-                .reply_address
-                .filter(|s| s.parse::<lettre::Address>().is_ok())
-            {
-                let subject = if letter
-                    .subject
-                    .get(..3)
-                    .is_some_and(|s| s.eq_ignore_ascii_case("re:"))
-                {
-                    letter.subject.clone()
-                } else {
-                    format!("Re: {}", letter.subject)
-                };
-                reply = json!({"to":to, "subject":subject, "parent":letter.message_id});
-            }
             selected = Some(id);
-            if rich.is_none() {
-                body = format!("{}\n{}\n\n{}", letter.subject, letter.sender, letter.text);
-            }
         }
         _ => return Err("Unavailable for this mailbox"),
     }
@@ -161,17 +147,59 @@ pub(crate) fn route(
         .folders
         .iter()
         .enumerate()
-        .map(|(id, f)| json!({"id":id,"name":f.name,"unread":f.unread}))
+        .map(|(id, f)| json!({"id":id,"key":f.id,"name":f.name,"unread":f.unread}))
         .collect();
     let rows:Vec<_>=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
         json!({"id":id,"key":row.id,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
             "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())})
     }).collect();
-    Ok(
-        json!({"live":true,"trash":account.trash().is_some(),"files":files,"reply":!reply.is_null(),"replyFields":reply,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
-        "body":body,"rich":rich,"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}}),
-    )
+    let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
+        "body":"","rich":null,"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
+    if let Some(letter) = opened {
+        display(selection, &mut view, letter);
+    }
+    Ok(view)
+}
+
+pub(crate) fn display(
+    selection: &mut Files,
+    view: &mut Value,
+    letter: mail_backend::mail_file::Letter,
+) {
+    let mut reply = Value::Null;
+    let mut body = String::new();
+    let mut files = Vec::new();
+    let rich = super::reader::rich_body(&letter);
+    selection.clear();
+    for part in letter.attachments {
+        files.push(selection.add(&part.name, part.data));
+    }
+    if let Some(to) = letter
+        .reply_address
+        .filter(|s| s.parse::<lettre::Address>().is_ok())
+    {
+        let subject = if letter
+            .subject
+            .get(..3)
+            .is_some_and(|s| s.eq_ignore_ascii_case("re:"))
+        {
+            letter.subject.clone()
+        } else {
+            format!("Re: {}", letter.subject)
+        };
+        reply = json!({"to":to, "subject":subject, "parent":letter.message_id});
+    }
+
+    if rich.is_none() {
+        body = format!("{}\n{}\n\n{}", letter.subject, letter.sender, letter.text);
+    }
+
+    view["files"] = json!(files);
+    view["body"] = json!(body);
+    view["rich"] = json!(rich);
+    view["reply"] = json!(!reply.is_null());
+    view["replyFields"] = reply;
 }
 
 // An attachment name is only a suggestion for a native Save As dialog.

@@ -892,7 +892,10 @@ dependencies = [
  "oauth2",
  "rustls",
  "serde_json",
+ "sha2",
  "tiny_http",
+ "ureq",
+ "url",
  "webpki-roots 1.0.12",
 ]
 

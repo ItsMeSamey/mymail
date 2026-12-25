@@ -8,7 +8,27 @@ public:
     explicit PassiveDocument(QObject *owner) : QTextDocument(owner) {}
 
 protected:
-    QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
+    QVariant loadResource(int type, const QUrl &url) override {
+        if (type != ImageResource || url.scheme() != "data") return QByteArray{};
+        const auto uri = url.toEncoded();
+        const auto comma = uri.indexOf(',');
+        const auto header = uri.left(comma);
+        if (comma < 0 || uri.size() > 3 * 1024 * 1024 || !header.startsWith("data:image/") ||
+            !header.endsWith(";base64")) return QByteArray{};
+        const auto format = header.sliced(11).chopped(7);
+        if (format != "png" && format != "jpeg" && format != "gif" && format != "webp")
+            return QByteArray{};
+        auto bytes = QByteArray::fromBase64(uri.mid(comma + 1), QByteArray::AbortOnBase64DecodingErrors);
+        QBuffer buffer(&bytes);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader image(&buffer, format);
+        image.setAutoDetectImageFormat(false);
+        const auto size = image.size();
+        if (size.isEmpty() || qint64(size.width()) * size.height() > 8000000) return QByteArray{};
+        const int width = qBound(240, int(textWidth() - 2 * documentMargin()), 1200);
+        if (size.width() > width) image.setScaledSize(size.scaled(width, size.height(), Qt::KeepAspectRatio));
+        return image.read();
+    }
 };
 
 class MessageReader final : public QTextBrowser {

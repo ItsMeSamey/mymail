@@ -124,6 +124,23 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             html.push_str("<hr>");
             continue;
         }
+        if let BlockKind::Image {
+            src,
+            data,
+            width,
+            height,
+            ..
+        } = &block.kind
+        {
+            if !matches!(width, Some(0..=1)) && !matches!(height, Some(0..=1)) {
+                if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
+                    html.push_str(&image);
+                    continue;
+                } else if let Some(marker) = crate::images::marker(src) {
+                    html.push_str(&marker);
+                }
+            }
+        }
         if block.spans.is_empty() {
             continue;
         }

@@ -1,5 +1,9 @@
 package app.smallthingz.bettermail
 
+import smallthingz.ui.email.NativeMailToolbar
+import smallthingz.ui.email.NativeSearchView
+import smallthingz.ui.email.NativeMessageItemView
+import smallthingz.ui.R as MailUi
 import android.content.Intent
 import android.content.res.Configuration
 import android.graphics.Typeface
@@ -65,21 +69,18 @@ class MainActivity : AppCompatActivity() {
     }
     private fun glyph(icon: Glyph, color: Int = palette.onSurfaceVariant) = MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, color)
     private val root by lazy { column() }
-    private val toolbar by lazy { layoutInflater.inflate(R.layout.message_list_toolbar, root, false) as MaterialToolbar }
-    private val heading by lazy { toolbar.findViewById<TextView>(R.id.toolbarTitle) }
-    private val subtitle by lazy { toolbar.findViewById<TextView>(R.id.toolbarSubtitle) }
+    private val toolbar by lazy { NativeMailToolbar(this) }
     private val progress by lazy { ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true } }
-    private val search by lazy { field("Search this page").apply {
-        background = null
-        setTextColor(palette.onSurface)
-        setHintTextColor(palette.onSurfaceVariant)
-        setPaddingRelative(dp(18), 0, dp(16), 0)
-        textSize = 16f
-        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
-    } }
-    private val searchBar by lazy { NativeGroupLayout(this, 26f).apply {
-        NativeForeground.bindGroup(this, palette.pageControls)
-        addRow(search, NativeGroupLayout.LayoutParams(-1, dp(48)))
+    private val search by lazy { NativeSearchView(this).apply {
+        queryHint = "Search this page"
+        setOnQueryTextListener(object : NativeSearchView.OnQueryTextListener {
+            override fun onQueryTextSubmit(query: String) = true
+            override fun onQueryTextChange(query: String): Boolean {
+                model.filter = query
+                filter()
+                return true
+            }
+        })
     } }
     private val list by lazy { ListView(this).apply { divider = null; isVerticalScrollBarEnabled = false } }
     private val content by lazy { FrameLayout(this) }
@@ -94,7 +95,7 @@ class MainActivity : AppCompatActivity() {
         onBackPressedDispatcher.addCallback(this, false) {
             if (!model.reading && rows.selection.isEmpty()) {
                 model.searching = false
-                search.setText("")
+                toolbar.collapseActionView()
                 ViewCompat.getWindowInsetsController(search)?.hide(WindowInsetsCompat.Type.ime())
             }
             model.reading = false
@@ -128,15 +129,11 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(state)
-        toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
-        heading.setTextColor(palette.onSurface)
-        subtitle.setTextColor(palette.onSurfaceVariant)
         progress.indeterminateTintList = ColorStateList.valueOf(palette.primary)
         window.setBackgroundDrawable(NativeUiAppearance.Default.backdrops.windowBackground(palette))
         root.background = NativeUiAppearance.Default.backdrops.pageBackground(palette)
         root.addView(toolbar)
         root.addView(progress, -1, dp(3))
-        root.addView(searchBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12),0,dp(12),dp(8)) })
         root.addView(content, LinearLayout.LayoutParams(-1, 0, 1f))
         content.addView(list)
         content.addView(empty)
@@ -144,11 +141,9 @@ class MainActivity : AppCompatActivity() {
             marginEnd = dp(20)
             bottomMargin = dp(20)
         })
-        list.setPadding(dp(12), 0, dp(12), dp(96))
+        list.setPadding(0, 0, 0, dp(96))
         list.clipToPadding = false
         list.adapter = rows
-        search.setText(model.filter)
-        search.doAfterTextChanged { model.filter = it.toString(); filter() }
         compose.setImageDrawable(glyph(Glyph.Edit, palette.onPrimaryContainer))
         compose.backgroundTintList = ColorStateList.valueOf(palette.primaryContainer)
         compose.imageTintList = ColorStateList.valueOf(palette.onPrimaryContainer)
@@ -221,14 +216,14 @@ class MainActivity : AppCompatActivity() {
         val reading = model.reading && row != null
         val selecting = rows.selection.isNotEmpty()
         back.isEnabled = reading || selecting || model.searching
-        subtitle.text = model.activeUser
-        subtitle.isVisible = !reading && !selecting && folder != null && subtitle.text.isNotBlank()
-        heading.isVisible = !reading
         toolbar.menu.clear()
-        heading.text = if (reading) "" else folder?.label("name") ?: "BetterMail"
+        toolbar.setFolderClickListener(null)
+        toolbar.setHeadingView(if (reading) reader().senderHeading else null)
+        toolbar.setHeading(folder?.label("name") ?: "BetterMail", model.activeUser.takeIf { folder != null })
+        var actionId = 100
         toolbar.navigationIcon = null
         fun action(title: String, symbol: Glyph? = null, handler: () -> Unit) {
-            toolbar.menu.add(title).apply {
+            toolbar.menu.add(0, when (title) { "Accounts" -> MailUi.id.home_settings; "Select all" -> MailUi.id.select_all; else -> actionId++ }, 0, title).apply {
                 if (symbol != null) { setIcon(glyph(symbol)); setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM) }
                 setOnMenuItemClickListener { if (!model.busy.value || authorizing) handler(); true }
             }
@@ -252,7 +247,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (selecting) {
             val entries = page.getJSONArray("rows").objects().filter { it.getInt("id") in rows.selection }
-            heading.text = entries.size.toString()
+            toolbar.setHeading(entries.size.toString())
             toolbar.setNavigationIcon(glyph(Glyph.Close))
             toolbar.navigationContentDescription = "Clear selection"
             toolbar.setNavigationOnClickListener { rows.clearSelection() }
@@ -275,41 +270,42 @@ class MainActivity : AppCompatActivity() {
             action(if (starred) "★  Remove star" else "☆  Star") {
                 model.send("star", row.getInt("id"))
             }
-            if (page.optBoolean("reply")) action("Reply", Glyph.Undo) {
-                editor = Composer(this, page.getJSONObject("replyFields"))
-            }
             if (page.optBoolean("trash")) action("Trash", Glyph.Delete) {
                 batch(listOf(row), "trash", row.getInt("id"))
             }
-            val parts = page.optJSONArray("files")?.objects().orEmpty()
-            if (parts.isNotEmpty()) action("Attachments", Glyph.Save) {
-                choose("Attachments", parts.map { it.getString("name") }) { i ->
-                    pendingName = parts[i].getString("name")
-                    model.send("attachment", parts[i].getLong("id"))
+            if (page.optJSONArray("files")?.length() ?: 0 > 0) {
+                toolbar.menu.add(0, actionId++, 0, "Attachments").apply {
+                    setIcon(R.drawable.ic_attachment)
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    setOnMenuItemClickListener { attachments(page); true }
                 }
             }
             action(if (row.optBoolean("read")) "Mark unread" else "Mark read") { model.send("seen", row.getInt("id")) }
+            if (page.label("rich").contains("<!--bm-image:")) action("Load images") { reader().images(true) }
             display(page)
         } else {
             if (folder != null) {
-                toolbar.setNavigationIcon(glyph(Glyph.Folder))
-                toolbar.navigationContentDescription = "Folders"
-                toolbar.menu.add("Search").apply {
+                toolbar.setNavigationIcon(R.drawable.ic_menu)
+                toolbar.navigationContentDescription = "Accounts"
+                toolbar.setNavigationOnClickListener { accounts() }
+                toolbar.menu.add(0, 99, 0, "Search").apply {
                     setIcon(R.drawable.ic_search)
-                    iconTintList = ColorStateList.valueOf(palette.onSurfaceVariant)
-                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
-                    setOnMenuItemClickListener {
-                        if (model.searching) back.handleOnBackPressed()
-                        else {
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM or android.view.MenuItem.SHOW_AS_ACTION_COLLAPSE_ACTION_VIEW)
+                    actionView = search
+                    setOnActionExpandListener(object : android.view.MenuItem.OnActionExpandListener {
+                        override fun onMenuItemActionExpand(item: android.view.MenuItem): Boolean {
+                            back.isEnabled = true
                             model.searching = true
-                            render()
-                            search.requestFocus()
-                            ViewCompat.getWindowInsetsController(search)?.show(WindowInsetsCompat.Type.ime())
+                            return true
                         }
-                        true
-                    }
+                        override fun onMenuItemActionCollapse(item: android.view.MenuItem): Boolean {
+                            model.searching = false
+                            back.isEnabled = model.reading || rows.selection.isNotEmpty()
+                            return true
+                        }
+                    })
                 }
-                toolbar.setNavigationOnClickListener {
+                toolbar.setFolderClickListener {
                     choose("Folders", folders.map { it.label("name") + it.optInt("unread").takeIf { n -> n > 0 }?.let { n -> "  ($n)" }.orEmpty() }) {
                         list.setSelection(0)
                         model.send("folder", it)
@@ -325,12 +321,12 @@ class MainActivity : AppCompatActivity() {
             }
             if (authorizing) action("Cancel sign-in", Glyph.Close) { model.stopPolling() }
             else if (folder != null) action("Accounts", Glyph.Settings) { accounts() }
-            if (search.text.toString() != model.filter) search.setText(model.filter)
+            if (search.query.toString() != model.filter) search.setQuery(model.filter, false)
             filter()
         }
         web?.isVisible = reading
         list.isVisible = !reading && folder != null
-        searchBar.isVisible = list.isVisible && !selecting && model.searching
+        if (model.searching && !selecting && !reading) toolbar.menu.findItem(99)?.expandActionView()
         val restoring = folder == null && model.busy.value && !authorizing
         compose.isVisible = !restoring && !reading && !selecting
         empty.isVisible = !restoring && !reading && (folder == null || rows.items.isEmpty())
@@ -348,6 +344,20 @@ class MainActivity : AppCompatActivity() {
                     setOnClickListener { if (authorizing) model.stopPolling() else if (!model.busy.value) accounts() }
                 })
             } else empty.addView(TextView(this).apply { text = if (model.filter.isBlank()) "No messages" else "No matches" })
+        }
+    }
+
+    internal fun reply(page: JSONObject) {
+        if (!model.busy.value && model.page.value === page) editor = Composer(this, page.getJSONObject("replyFields"))
+    }
+
+    internal fun attachments(page: JSONObject) {
+        val parts = page.getJSONArray("files").objects()
+        choose("Attachments", parts.map { it.getString("name") }) { i ->
+            if (model.page.value === page) {
+                pendingName = parts[i].getString("name")
+                model.send("attachment", parts[i].getLong("id"))
+            }
         }
     }
 
@@ -433,152 +443,27 @@ class MainActivity : AppCompatActivity() {
         override fun getCount() = items.size
         override fun getItem(position: Int) = items[position]
         override fun getItemId(position: Int) = items[position].getLong("id")
+        private val backgrounds by lazy {
+            resources.getIntArray(if (dark) MailUi.array.contact_picture_fallback_background_colors_dark
+                else MailUi.array.contact_picture_fallback_background_colors_light)
+        }
         override fun getView(position: Int, convert: View?, parent: ViewGroup): View {
-            val holder = convert?.tag as? InboxRow ?: InboxRow()
-            holder.bind(items[position], position)
-            return holder.group
-        }
-
-        private val surfaces by lazy {
-            palette.pageControls
-        }
-        private fun monogram(fill: Int, ink: Int) = smallthingz.ui.components.NativeBadgeStyle(
-            surface = smallthingz.ui.components.NativeSurfaceStyle(fill, cornerRadiusDp = 20f),
-            contentColor = ink, textStyle = smallthingz.ui.components.NativeTextStyle(17f, weight = 600),
-            singleLine = true,
-        )
-        private val avatars by lazy {
-            listOf(monogram(palette.tertiaryContainer, palette.onTertiaryContainer),
-                monogram(palette.primaryContainer, palette.onPrimaryContainer),
-                monogram(palette.secondaryContainer, palette.onSecondaryContainer))
-        }
-        private val check by lazy { monogram(palette.primary, palette.onPrimary) }
-
-        private inner class InboxRow {
-            private fun label(size: Float) = smallthingz.ui.components.NativeText(
-                this@MainActivity, surfaces, smallthingz.ui.components.NativeTextStyle(size, size + 4f)
-            ).apply {
-                maxLines = 1
-                ellipsize = TextUtils.TruncateAt.END
-            }
-
-            private val initial = smallthingz.ui.components.NativeBadge(this@MainActivity, surfaces, avatars.first()).apply {
-                setOnClickListener { toggle(messageId) }
-                isFocusable = false
-            }
-            private val subject = label(16f)
-            private val preview = label(14f).apply { maxLines = 2 }
-            private val date = label(12f).apply { maxEms = 6; gravity = Gravity.END }
-            private var messageId = -1
-            private val star = ImageButton(this@MainActivity).apply {
-                scaleType = ImageView.ScaleType.CENTER
-                isFocusable = false
-                val ripple = android.util.TypedValue()
-                context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
-                setBackgroundResource(ripple.resourceId)
-                setOnClickListener { model.send("star", messageId) }
-            }
-            val group = smallthingz.ui.components.NativeGroupLayout(this@MainActivity).apply {
-                tag = this@InboxRow
-                smallthingz.ui.components.NativeForeground.bindGroup(this, surfaces)
-                val row = LinearLayout(context).apply {
-                    gravity = Gravity.CENTER_VERTICAL
-                    setPaddingRelative(dp(16), dp(4), dp(8), dp(4))
-                    addView(initial, LinearLayout.LayoutParams(dp(40), dp(40)).apply { marginEnd = dp(16) })
-                    addView(column().apply {
-                        setPaddingRelative(0, dp(4), dp(6), dp(4))
-                        addView(subject)
-                        addView(preview)
-                    }, LinearLayout.LayoutParams(0, -2, 1f))
-                    addView(column().apply {
-                        gravity = Gravity.END
-                        date.setPaddingRelative(0, dp(4), dp(8), 0)
-                        addView(date)
-                        addView(star, dp(48), dp(48))
-                    })
-                    background = android.graphics.drawable.RippleDrawable(
-                        android.content.res.ColorStateList.valueOf(palette.onSurface and 0xffffff or 0x18000000),
-                        null, android.graphics.drawable.ColorDrawable(android.graphics.Color.WHITE))
-                    setOnClickListener { if (selection.isEmpty()) model.send("read", messageId) else toggle(messageId) }
-                    setOnLongClickListener { toggle(messageId); true }
-                    bindSwipe(this)
-                }
-                addRow(row)
-            }
-
-            private fun bindSwipe(row: View) {
-                var dx = 0f
-                val gestures = android.view.GestureDetector(row.context, object : android.view.GestureDetector.SimpleOnGestureListener() {
-                    override fun onDown(e: android.view.MotionEvent): Boolean {
-                        dx = 0f
-                        return true
-                    }
-                    override fun onScroll(start: android.view.MotionEvent?, e: android.view.MotionEvent, x: Float, y: Float): Boolean {
-                        if (start == null) return false
-                        val offset = e.rawX - start.rawX
-                        if (dx == 0f && kotlin.math.abs(offset) < 1.5f * kotlin.math.abs(e.rawY - start.rawY)) return false
-                        row.parent.requestDisallowInterceptTouchEvent(true)
-                        row.cancelLongPress()
-                        row.isPressed = false
-                        dx = offset
-                        row.translationX = dx.coerceIn(-dp(88).toFloat(), dp(88).toFloat())
-                        return true
-                    }
-                }).apply { setIsLongpressEnabled(false) }
-                row.setOnTouchListener { view, e ->
-                    gestures.onTouchEvent(e)
-                    if (dx == 0f) return@setOnTouchListener false
-                    if (e.actionMasked == android.view.MotionEvent.ACTION_UP || e.actionMasked == android.view.MotionEvent.ACTION_CANCEL) {
-                        view.animate().translationX(0f).setDuration(150).start()
-                        if (e.actionMasked == android.view.MotionEvent.ACTION_UP) {
-                            if (dx <= -dp(56)) model.send("seen", messageId)
-                            else if (dx >= dp(56)) toggle(messageId)
-                        }
-                        dx = 0f
-                    }
-                    true
-                }
-            }
-
-            fun bind(item: JSONObject, position: Int) {
-                messageId = item.getInt("id")
-                val read = item.optBoolean("read")
-                val starred = item.optBoolean("star")
-                group.setJoinedEdges(smallthingz.ui.components.NativeGroupEdges(position == 0, position == items.lastIndex))
-                val selected = messageId in selection
-                group.isSelected = selected
-                group.setPaletteImmediately(when {
-                    selected -> palette.secondaryContainer
-                    read -> android.graphics.Color.TRANSPARENT
-                    else -> palette.surfaceContainerHigh
-                }, 0)
-                val name = item.label("sender").trim().ifBlank { "Unknown sender" }
-                initial.applyStyle(if (selected) check else avatars[name.hashCode().mod(avatars.size)])
-                initial.isVisible = resources.configuration.run { screenWidthDp >= 320 * fontScale.coerceAtLeast(1f) }
-                initial.setContent(null, if (selected) "✓" else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase())
-                val tone = if (selected) palette.onSecondaryContainer else palette.onSurface
-                val detail = if (selected) tone else palette.onSurfaceVariant
-                val weight = if (read) Typeface.NORMAL else Typeface.BOLD
-                val thread = item.label("thread")
-                val nested = thread.isNotEmpty() && items.getOrNull(position - 1)?.label("thread") == thread
-                subject.text = (if (nested) "↳ " else "") + item.label("subject").ifBlank { "(No subject)" }
-                subject.contentDescription = if (read) null else "Unread, " + subject.text
-                subject.setTypeface(null, weight)
-                subject.setTextColor(tone)
-                val excerpt = item.label("preview").trim()
-                preview.text = android.text.SpannableStringBuilder(name).apply {
-                    if (!read) setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                    if (excerpt.isNotEmpty()) append(" – $excerpt", android.text.style.ForegroundColorSpan(detail), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
-                }
-                preview.setTextColor(if (read) detail else tone)
-                date.isVisible = !item.isNull("date")
-                if (date.isVisible) date.text = timestamp(item.getLong("date"))
-                date.setTypeface(null, weight)
-                date.setTextColor(if (read || selected) detail else palette.primary)
-                star.contentDescription = if (starred) "Remove star" else "Star"
-                star.setImageResource(if (starred) R.drawable.message_list_star_filled else R.drawable.message_list_star)
-                star.setColorFilter(if (starred) palette.primary else detail)
-            }
+            val row = convert as? NativeMessageItemView ?: NativeMessageItemView(
+                this@MainActivity, palette, backgrounds,
+                onOpen = { if (selection.isEmpty()) model.send("read", it) else toggle(it) },
+                onSelect = ::toggle,
+                onStar = { model.send("star", it) },
+                onSeen = { model.send("seen", it) },
+            )
+            val item = items[position]
+            val message = NativeMessageItemView.Message(
+                item.getInt("id"), item.label("subject"), item.label("sender"), item.label("address"),
+                item.label("preview"), item.optBoolean("read"), item.optBoolean("star"),
+                answered = item.optBoolean("answered"), forwarded = item.optBoolean("forwarded"),
+                attachments = item.optBoolean("attachments"), threadCount = item.optInt("threadCount"),
+            )
+            row.bind(message, message.id in selection, if (item.isNull("date")) "" else timestamp(item.getLong("date")))
+            return row
         }
     }
 
