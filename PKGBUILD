@@ -1,11 +1,11 @@
 pkgname=itsmesamey.mymail
 pkgver=0.1.0
-pkgrel=2
+pkgrel=3
 pkgdesc='Qt mail client with a shared Rust engine'
 arch=(x86_64)
 url=https://github.com/ItsMeSamey/MyMail
 license=(Apache-2.0)
-depends=(qt6-base gcc-libs glibc)
+depends=(qt6-base kcolorscheme gcc-libs glibc)
 makedepends=(cargo cmake)
 options=(!debug !lto)
 

@@ -12,7 +12,7 @@ To move mail, choose **Move to** in the Android reader or selection menu, or pre
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets.
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets. Linux also requires KDE Frameworks 6 KColorScheme (`kcolorscheme` on Arch).
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release

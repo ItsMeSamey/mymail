@@ -2,6 +2,41 @@
 #include "reader.hpp"
 #include <QSaveFile>
 #include <QStandardPaths>
+#ifdef HAVE_KCOLORSCHEME
+#include <KColorScheme>
+#include <KConfigGroup>
+#include <KSharedConfig>
+
+static void followDesktop(QApplication &app) {
+    // MyWM's generic Qt backend doesn't import the desktop's KDE palette.
+    const auto theme = qEnvironmentVariable("QT_QPA_PLATFORMTHEME");
+    if (!qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("mywm", Qt::CaseInsensitive)
+        || (!theme.isEmpty() && !(theme == "xdgdesktopportal" && theme == qEnvironmentVariable("MYWM_QT_THEME_DEFAULT"))))
+        return;
+
+    const auto path = QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + "/kdeglobals";
+    auto files = new QFileSystemWatcher(&app);
+    auto timer = new QTimer(files);
+    timer->setSingleShot(true);
+    timer->setInterval(100);
+    auto apply = [files, path, native = app.palette(), icons = QIcon::themeName()] {
+        if (!files->files().contains(path) && QFile::exists(path)) files->addPath(path);
+        auto config = KSharedConfig::openConfig(path, KConfig::SimpleConfig);
+        config->reparseConfiguration();
+        auto palette = config->hasGroup("Colors:Window") ? KColorScheme::createApplicationPalette(config) : native;
+        QApplication::setPalette(palette);
+        QToolTip::setPalette(palette);
+        QIcon::setThemeName(config->group("Icons").readEntry("Theme", icons));
+    };
+    files->addPath(QFileInfo(path).absolutePath());
+    QObject::connect(files, &QFileSystemWatcher::fileChanged, timer, [timer] { timer->start(); });
+    QObject::connect(files, &QFileSystemWatcher::directoryChanged, timer, [files, timer, path] {
+        if (!files->files().contains(path) && QFile::exists(path)) timer->start();
+    });
+    QObject::connect(timer, &QTimer::timeout, &app, apply);
+    apply();
+}
+#endif
 
 // Keep selection, hover and focus painting in the active desktop style.
 class MessageRow final : public QStyledItemDelegate {
@@ -75,6 +110,9 @@ class MailSplitter final : public QSplitter {
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("MyMail");
+#ifdef HAVE_KCOLORSCHEME
+    followDesktop(app);
+#endif
     QMainWindow window;
     window.setWindowTitle("MyMail");
     window.setWindowIcon(QIcon::fromTheme("internet-mail"));
