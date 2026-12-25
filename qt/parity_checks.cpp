@@ -7,6 +7,7 @@
 #include "desktop_layout.hpp"
 #include <QElapsedTimer>
 #include <QTemporaryDir>
+#include <QtTest/QtTest>
 #include <cstdio>
 
 static bool waitFor(const std::function<bool()> &predicate) {
@@ -407,11 +408,16 @@ int main(int argc, char **argv) {
     });
     auto click = [&](QListWidgetItem *item, Qt::KeyboardModifiers down, Qt::KeyboardModifiers up) {
         const auto point = gestures.visualItemRect(item).center();
-        const QPointF local(point), global(gestures.viewport()->mapToGlobal(point));
-        QMouseEvent press(QEvent::MouseButtonPress, local, global, Qt::LeftButton, Qt::LeftButton, down);
-        QCoreApplication::sendEvent(gestures.viewport(), &press);
-        QMouseEvent release(QEvent::MouseButtonRelease, local, global, Qt::LeftButton, Qt::NoButton, up);
-        QCoreApplication::sendEvent(gestures.viewport(), &release);
+        auto *window = gestures.windowHandle();
+        if (!window || !gestures.visualItemRect(item).isValid() || gestures.itemAt(point) != item)
+            qFatal("invalid synthetic gesture geometry");
+        const QPoint pos = window->mapFromGlobal(gestures.viewport()->mapToGlobal(point));
+        if (!QRect(QPoint(), window->size()).contains(pos)) qFatal("gesture point outside private window");
+        // Canonical private QPA event delivery updates Qt's native modifier
+        // state. Manually sending QMouseEvent leaves that state unchanged,
+        // causing Shift range selection to fail even in a plain QListWidget.
+        QTest::mousePress(window, Qt::LeftButton, down, pos);
+        QTest::mouseRelease(window, Qt::LeftButton, up, pos);
     };
     gestures.setCurrentItem(one, QItemSelectionModel::ClearAndSelect);
     click(two, Qt::ControlModifier, Qt::NoModifier);
@@ -529,6 +535,10 @@ int main(int argc, char **argv) {
     MailSettings settings;
     settings.resize(1040, 620);
     settings.show();
+    // Offscreen show alone does not establish an active top-level window.
+    // Admit real navigation focus before testing its transfer on resize.
+    settings.activateWindow();
+    if (!settings.windowHandle() || !QTest::qWaitForWindowActive(settings.windowHandle(), 3000)) return 39;
     auto *storage = settings.findChild<QLabel *>("mailCacheSize");
     auto *metadata = settings.findChild<QLabel *>("mailCacheMetadata");
     auto *offline = settings.findChild<QLabel *>("mailCacheOffline");
@@ -552,12 +562,14 @@ int main(int argc, char **argv) {
     nav->setFocus();
     if (!waitFor([&] { return names->isVisible() && dates->isVisible() &&
         !theme->isVisible() && compact->currentIndex() == 1; })) return 40;
+    if (!waitFor([&] { return nav->hasFocus(); })) return 47;
     settings.resize(360, 340);
     if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
         compact->currentIndex() == 1 && names->isVisible() && compact->hasFocus(); })) return 40;
     compact->setCurrentIndex(2);
     if (!waitFor([&] { return storage->isVisible() && nav->currentRow() == 2; })) return 40;
     compact->setFocus();
+    if (!waitFor([&] { return compact->hasFocus(); })) return 48;
     settings.resize(1040, 620);
     if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
         nav->currentRow() == 2 && storage->isVisible() && nav->hasFocus(); })) return 40;
