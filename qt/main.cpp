@@ -1,6 +1,7 @@
 #include "composer.hpp"
 #include "attachments.hpp"
 #include "mail_selection.hpp"
+#include "warm_preview.hpp"
 #include "list_presentation.hpp"
 #include <optional>
 #include "draft_storage.hpp"
@@ -573,6 +574,7 @@ int main(int argc, char **argv) {
         return QJsonObject{{"action", "maildir"}, {"path", launch}};
     };
     bool busy = false;
+    MailPreview::Warm warmPreview;
     QTimer poll;
     poll.setSingleShot(true);
     auto cancelLogin = new QPushButton(QObject::tr("Cancel sign-in"), &window);
@@ -1207,11 +1209,13 @@ int main(int argc, char **argv) {
     QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] {
         while (core.canReadLine()) {
             auto result = QJsonDocument::fromJson(core.readLine()).object();
-            if (result["warmed"].toBool() && busy) continue;
-            if (result.contains("warning")) {
+            const auto reply = warmPreview.receive(result, state, operation, busy, mailboxEpoch);
+            if (reply.kind == MailPreview::ReplyKind::Ignore) continue;
+            if (reply.kind == MailPreview::ReplyKind::Warning) {
                 window.statusBar()->showMessage(result["warning"].toString(), 4000);
                 continue;
             }
+            const auto &responseOperation = reply.operation;
             if (result.contains("authorize") || result.value("waiting").toBool()) {
                 if (result.contains("authorize")) {
                     const auto url = QUrl(result.value("authorize").toString());
@@ -1229,13 +1233,13 @@ int main(int argc, char **argv) {
                 continue;
             }
             cancelLogin->hide();
-            if (operation == "cache" && !launch.isEmpty()) {
+            if (responseOperation == "cache" && !launch.isEmpty()) {
                 const auto request = launchRequest();
                 operation = request.value("action").toString();
                 writeRequest(request);
                 continue;
             }
-            if (operation == "cache" && result.value("empty").toBool()) {
+            if (responseOperation == "cache" && result.value("empty").toBool()) {
                 // Owner-only local state: no fake mailbox rows. Welcome
                 // remains visible, with Local drafts accessible if admitted.
                 ++mailboxEpoch;
@@ -1265,7 +1269,7 @@ int main(int argc, char **argv) {
                 }
             }
 #ifdef HAVE_KWALLET
-            if (operation == "connect" && !login.isEmpty()) {
+            if (responseOperation == "connect" && !login.isEmpty()) {
                 const auto record = std::exchange(login, QJsonObject{});
                 if (result.value("live").toBool()) {
                     accountWallet(&window, {record.value("host"), record.value("user")}, record,
@@ -1277,7 +1281,7 @@ int main(int argc, char **argv) {
                 }
             }
 #endif
-            if (operation == "message-source" && forwardReceipt) {
+            if (responseOperation == "message-source" && forwardReceipt) {
                 const auto receipt = std::exchange(forwardReceipt,std::nullopt);
                 const auto fields = MailDetails::admitsHeaders(*receipt,state,mailboxEpoch,details->viewEpoch(),visibleReaderSelected())
                     ? MailDetails::forwardedEditor(result,receipt->id) : std::nullopt;
@@ -1289,7 +1293,7 @@ int main(int argc, char **argv) {
                     QObject::tr("Original message could not be forwarded as an attachment")),5000);
                 continue;
             }
-            if (operation == "message-source" && formatReceipt) {
+            if (responseOperation == "message-source" && formatReceipt) {
                 const auto receipt = std::exchange(formatReceipt, std::nullopt);
                 const auto text = MailDetails::admitsHeaders(*receipt, state, mailboxEpoch, details->viewEpoch(), visibleReaderSelected())
                     ? MailDetails::plainText(result, receipt->id) : std::nullopt;
@@ -1303,7 +1307,7 @@ int main(int argc, char **argv) {
                 pending(false);
                 continue;
             }
-            if (operation == "message-source" && headerReceipt) {
+            if (responseOperation == "message-source" && headerReceipt) {
                 const auto receipt = std::exchange(headerReceipt, std::nullopt);
                 const auto text = MailDetails::admitsHeaders(*receipt, state, mailboxEpoch, details->viewEpoch(), visibleReaderSelected())
                     ? MailDetails::headerText(result, receipt->id) : std::nullopt;
@@ -1313,7 +1317,7 @@ int main(int argc, char **argv) {
                     QObject::tr("Message headers are unavailable. Reopen the message.")), 3500);
                 continue;
             }
-            if (operation == "attachment" && attachmentActive) {
+            if (responseOperation == "attachment" && attachmentActive) {
                 const auto request = *attachmentActive;
                 attachmentActive.reset();
                 const bool admitted = attachmentOrigin &&
@@ -1480,7 +1484,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (result["closed"].toBool()) continue;
-                if (operation == "submit") {
+                if (responseOperation == "submit") {
                     if (result["sent"].toBool()) {
                         editor.finishSaving({});
                         if (!editor.draftReceipt().isEmpty() &&
@@ -1500,7 +1504,7 @@ int main(int argc, char **argv) {
                         folders->setCurrentIndex(i);
                         rail->setCurrentIndex(folders->model()->index(i, 0));
                     }
-                if (operation == "batch") {
+                if (responseOperation == "batch") {
                     if (batchReceipt) {
                         const auto receipt = std::exchange(batchReceipt, std::nullopt);
                         MailSelection::restoreFailedBatch(*list, receipt->page, state, receipt->keys,
@@ -1520,15 +1524,15 @@ int main(int argc, char **argv) {
                 window.statusBar()->showMessage(result["error"].toString(QObject::tr("Invalid mailbox response")));
                 continue;
             }
-            if (operation == "batch" && !result["warmed"].toBool()) batchReceipt.reset();
-            const bool changedFlag = operation == "seen" || operation == "star";
+            if (responseOperation == "batch" && !result["warmed"].toBool()) batchReceipt.reset();
+            const bool changedFlag = responseOperation == "seen" || responseOperation == "star";
             if (changedFlag) {
                 for (auto key : {"body", "rich", "headers", "reply", "replyFields", "replyAllFields", "files", "original"}) result[key] = state.value(key);
             }
-            const bool switched = operation == "connect" || operation == "oauth-poll" || operation == "maildir";
-            if (switched || operation == "cache") {
+            const bool switched = responseOperation == "connect" || responseOperation == "oauth-poll" || responseOperation == "maildir";
+            if (switched || responseOperation == "cache") {
                 const auto owner = result.value("owner").toArray();
-                const auto address = operation == "connect" ? pendingAddress
+                const auto address = responseOperation == "connect" ? pendingAddress
                     : owner.at(0).toString() == "maildir" ? QString()
                     : result.value("signedIn").toString(owner.at(1).toString());
                 accountAddress = address;
@@ -1564,10 +1568,11 @@ int main(int argc, char **argv) {
             state = result;
             if (result["previews"].toBool()) {
                 QTimer::singleShot(220, &window, [&] {
-                    if (!busy && state["previews"].toBool()) {
-                        state.remove("previews");
-                        core.write("{\"action\":\"warm\"}\n");
-                    }
+                    if (core.state() != QProcess::Running ||
+                        !warmPreview.begin(state, busy, mailboxEpoch)) return;
+                    state.remove("previews");
+                    const QByteArray request("{\"action\":\"warm\"}\n");
+                    if (core.write(request) != request.size()) warmPreview.cancelWrite();
                 });
             }
             if (rebuildFolders) folders->clear();
@@ -1633,7 +1638,7 @@ int main(int argc, char **argv) {
                 // even though item identity and row height are unchanged.
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 MailSelection::restoreScrollAnchor(*list, feedAnchor, feedOffset);
-            } else if ((operation == "read" || changedFlag || result["warmed"].toBool()) && (!samePage || !reuseRows)) {
+            } else if ((responseOperation == "read" || changedFlag || result["warmed"].toBool()) && (!samePage || !reuseRows)) {
                 // Content-only updates do not need a whole model relayout.
                 if (!reuseRows) static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 list->verticalScrollBar()->setValue(feedOffset);
@@ -1643,12 +1648,12 @@ int main(int argc, char **argv) {
                 loadImages(false);
             }
             if (!state.value("selected").isDouble()) reading = false;
-            else if (operation == "read") reading = true;
+            else if (responseOperation == "read") reading = true;
             adjust();
-            if (compact && reading && operation == "read") reader->setFocus();
+            if (compact && reading && responseOperation == "read") reader->setFocus();
             window.statusBar()->showMessage(state["status"].toString());
 #ifdef HAVE_KWALLET
-            if (operation == "read" && state.value("cached").toBool() && !activeRow().value("read").toBool(true)
+            if (responseOperation == "read" && state.value("cached").toBool() && !activeRow().value("read").toBool(true)
                 && state.value("owner").toArray().at(0).toString() != "maildir") {
                 const auto before = state;
                 QTimer::singleShot(350, &window, [&, before] {
@@ -1663,6 +1668,7 @@ int main(int argc, char **argv) {
         }
     });
     auto stopped = [&](const QString &message) {
+        warmPreview.stop();
         batchReceipt.reset();
         headerReceipt.reset();
         forwardReceipt.reset();
@@ -1700,6 +1706,7 @@ int main(int argc, char **argv) {
         stopped(QObject::tr("Mailbox service stopped"));
     });
     QObject::connect(&core, &QProcess::started, [&] {
+        warmPreview.start();
         draftStorage.newCore(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
                              QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation),
                              QDir::homePath());
