@@ -556,6 +556,34 @@ int main(int argc, char **argv) {
         return nav->isVisible() && compact->isHidden() && theme->isVisible()
             && !names->isVisible() && !storage->isVisible();
     })) return 40;
+    // The desktop rail stays available at a medium width that still fits
+    // a readable form, and is measured again for a live larger UI font.
+    const auto originalFont = settings.font();
+    const int originalRailWidth = nav->width();
+    const auto originalIconSize = nav->iconSize();
+    const auto metrics = settings.fontMetrics();
+    const int mediumWidth = originalRailWidth
+        + qMax(22 * metrics.height(), 42 * metrics.averageCharWidth())
+        + settings.layout()->contentsMargins().left() + settings.layout()->contentsMargins().right()
+        + qMax(0, settings.layout()->spacing()) + 4;
+    settings.resize(mediumWidth, 620);
+    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() && theme->isVisible(); })) return 49;
+    nav->setCurrentRow(1);
+    nav->setFocus();
+    if (!waitFor([&] { return names->isVisible() && nav->hasFocus(); })) return 49;
+    auto enlargedFont = originalFont;
+    if (enlargedFont.pointSizeF() > 0) enlargedFont.setPointSizeF(enlargedFont.pointSizeF() * 1.5);
+    else enlargedFont.setPixelSize(qMax(1, enlargedFont.pixelSize()) * 3 / 2);
+    settings.setFont(enlargedFont);
+    if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
+        nav->width() > originalRailWidth && nav->iconSize().width() >= originalIconSize.width() &&
+        compact->currentIndex() == 1 && names->isVisible() && compact->hasFocus(); })) return 49;
+    settings.setFont(originalFont);
+    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
+        nav->width() == originalRailWidth && nav->currentRow() == 1 && nav->hasFocus(); })) return 49;
+    nav->setCurrentRow(0);
+    settings.resize(1040, 620);
+    std::puts("DESKTOP_SETTINGS_LIVE_DENSITY PASS");
     // Desktop rail navigation and narrow fallback retain the section, exact
     // same widgets/preferences, and transfer navigation focus.
     nav->setCurrentRow(1);
