@@ -1,4 +1,4 @@
-package app.smallthings.email.android
+package app.smallthingz.bettermail
 
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel

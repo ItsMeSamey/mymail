@@ -1,5 +1,5 @@
-// MyMail for Android
-rootProject.name = "MyMail"
+// BetterMail for Android
+rootProject.name = "BetterMail"
 
 pluginManagement {
     repositories {
@@ -35,7 +35,7 @@ include(":kotlin-ui")
 
 check(JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
     """
-        Java 21+ is required to build MyMail for Android.
+        Java 21+ is required to build BetterMail for Android.
         But it found an incompatible Java version ${{ JavaVersion.current() }}.
 
         Java Home: [${System.getProperty("java.home")}]

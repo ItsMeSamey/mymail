@@ -1,4 +1,4 @@
-package app.smallthings.email.android
+package app.smallthingz.bettermail
 
 import android.content.Context
 import android.security.keystore.KeyGenParameterSpec
@@ -14,8 +14,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /** Android-only storage. Called exclusively on the mail worker. */
 internal class Credentials(context: Context) {
-    private val store = context.getSharedPreferences("mymail.accounts", Context.MODE_PRIVATE)
-    private val alias = "MyMail.Login.v1"
+    private val store = context.getSharedPreferences("bettermail.accounts", Context.MODE_PRIVATE)
+    private val alias = "BetterMail.Login.v1"
     private val key by lazy {
         val keys = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
         (keys.getKey(alias, null) as? SecretKey) ?: run {

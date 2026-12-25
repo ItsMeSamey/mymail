@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Email envelope inks from android/artwork/launcher-mark.svg and its system palette variants. -->
+<!-- BetterMail envelope inks from android/artwork/launcher-mark.svg. -->
 <resources>
     <color name="email_launcher_accent">#D0BCFF</color>
     <color name="email_launcher_main">#E6E0E9</color>

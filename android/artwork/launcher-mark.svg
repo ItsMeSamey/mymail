@@ -1,6 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" width="64" height="64" viewBox="0 0 64 64">
-  <title>Email launcher envelope</title>
-  <g>
+  <title>BetterMail</title>
+  <rect width="64" height="64" rx="14" fill="#0E0E0E"/>
+  <g transform="translate(3.2 3.2) scale(0.9)">
     <path fill="#D0BCFF" fill-rule="evenodd" d="M14,16H50Q55,16 56.8,20L34.5,34Q32,35.6 29.5,34L7.2,20Q9,16 14,16Z"/>
     <path fill="#E6E0E9" fill-rule="evenodd" d="M7,25.5L27.3,38.3Q32,41.3 36.7,38.3L57,25.5V42Q57,48 51,48H13Q7,48 7,42Z"/>
   </g>

@@ -198,7 +198,7 @@ impl Pending {
             .then(|| callback(req.url(), self.state.secret()))
             .flatten();
         let message = if result.is_some() {
-            "Return to MyMail."
+            "Return to BetterMail."
         } else {
             "Invalid sign-in callback."
         };

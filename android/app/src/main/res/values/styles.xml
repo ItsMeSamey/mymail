@@ -1,5 +1,5 @@
 <resources>
-    <style name="MyMail" parent="Theme.Material3.DayNight.NoActionBar">
+    <style name="BetterMail" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:fontFamily">sans-serif</item>
         <item name="android:windowActionModeOverlay">true</item>
         <item name="android:windowLightStatusBar">?attr/isLightTheme</item>

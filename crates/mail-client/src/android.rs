@@ -9,7 +9,7 @@ use std::cell::RefCell;
 thread_local! { static CLIENT: RefCell<super::Client> = RefCell::new(super::Client::default()); }
 
 #[no_mangle]
-pub extern "system" fn Java_app_smallthings_email_android_MailEngine_request(
+pub extern "system" fn Java_app_smallthingz_bettermail_MailEngine_request(
     mut env: JNIEnv,
     _: JClass,
     input: JString,
@@ -23,7 +23,7 @@ pub extern "system" fn Java_app_smallthings_email_android_MailEngine_request(
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_smallthings_email_android_MailEngine_credentials(
+pub extern "system" fn Java_app_smallthingz_bettermail_MailEngine_credentials(
     env: JNIEnv,
     _: JClass,
 ) -> jstring {
@@ -33,7 +33,7 @@ pub extern "system" fn Java_app_smallthings_email_android_MailEngine_credentials
 }
 
 #[no_mangle]
-pub extern "system" fn Java_app_smallthings_email_android_MailEngine_finishRead(
+pub extern "system" fn Java_app_smallthingz_bettermail_MailEngine_finishRead(
     _: JNIEnv,
     _: JClass,
 ) -> jni::sys::jboolean {

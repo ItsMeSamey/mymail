@@ -123,13 +123,14 @@ class MailSplitter final : public QSplitter {
 
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
-    app.setApplicationName("MyMail");
+    app.setApplicationName("BetterMail");
+    app.setDesktopFileName("smallthingz.bettermail");
+    app.setWindowIcon(QIcon(":/launcher.svg"));
 #ifdef HAVE_KCOLORSCHEME
     followDesktop(app);
 #endif
     QMainWindow window;
-    window.setWindowTitle("MyMail");
-    window.setWindowIcon(QIcon::fromTheme("internet-mail"));
+    window.setWindowTitle("BetterMail");
     window.resize(QSize(1120, 720).boundedTo(window.screen()->availableGeometry().size() * 0.92));
     const int unit = window.fontMetrics().height();
     auto bar = window.addToolBar(QObject::tr("Mailbox"));
@@ -183,11 +184,8 @@ int main(int argc, char **argv) {
     auto start = new QVBoxLayout(welcome);
     start->setSpacing(window.fontMetrics().height());
     start->addStretch();
-    auto logo = new QLabel(QStringLiteral("✉"));
-    auto mark = window.font();
-    mark.setPixelSize(window.fontMetrics().height()*4);
-    logo->setFont(mark);
-    logo->setForegroundRole(QPalette::Highlight);
+    auto logo = new QLabel;
+    logo->setPixmap(app.windowIcon().pixmap(QSize(4*unit, 4*unit), window.devicePixelRatioF()));
     start->addWidget(logo, 0, Qt::AlignHCenter);
     auto title = new QLabel(app.applicationName());
     auto font = window.font();
@@ -747,7 +745,7 @@ int main(int argc, char **argv) {
         else send("maildir", {}, path);
     });
     pending(true);
-    QString program = app.applicationDirPath() + "/mymail-core";
+    QString program = app.applicationDirPath() + "/bettermail-core";
 #ifdef Q_OS_WIN
     program += ".exe";
 #endif

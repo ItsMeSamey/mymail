@@ -1,1 +1,1 @@
--keep class app.smallthings.email.android.MailEngine { *; }
+-keep class app.smallthingz.bettermail.MailEngine { *; }

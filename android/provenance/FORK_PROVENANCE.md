@@ -16,6 +16,6 @@ source names and URLs for traceability.
 
 ## Historical evidence
 
-The [verification archive](https://github.com/ItsMeSamey/email/tree/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/verification) includes the original screenshots, failed runs, issue snapshots and release measurements. To read the reports or replay a fixture with its original neighbors, open a separate checkout with `git worktree add --detach ../mail-evidence 0cf0cad96185d4fbcca69c95704fdb913968809d`. Each report identifies the revision and variant it tested.
+The [verification archive](https://github.com/SmallThingz/BetterMail/tree/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/verification) includes the original screenshots, failed runs, issue snapshots and release measurements. To read the reports or replay a fixture with its original neighbors, open a separate checkout with `git worktree add --detach ../mail-evidence 0cf0cad96185d4fbcca69c95704fdb913968809d`. Each report identifies the revision and variant it tested.
 
-The [archived Android developer book](https://github.com/ItsMeSamey/email/tree/1614b2b25f86e2d8ec7fcd1d68be5e6a3774c6fb/docs) contains the earlier module designs, release instructions and QR transfer format.
+The [archived Android developer book](https://github.com/SmallThingz/BetterMail/tree/1614b2b25f86e2d8ec7fcd1d68be5e6a3774c6fb/docs) contains the earlier module designs, release instructions and QR transfer format.

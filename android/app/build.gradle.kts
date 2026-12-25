@@ -14,11 +14,11 @@ val visualTest = providers.gradleProperty("visualTest").orNull == "true"
 val unsigned = providers.gradleProperty("unsignedDebug").orNull == "true"
 val optimize = providers.gradleProperty("optimizeDebug").orNull == "true"
 android {
-    namespace = "app.smallthings.email.android"
+    namespace = "app.smallthingz.bettermail"
     compileSdk = 37
     ndkVersion = "29.0.14206865"
     defaultConfig {
-        applicationId = "itsmesamey.mymail"
+        applicationId = "app.smallthingz.bettermail"
         minSdk = 28
         targetSdk = 36
         versionCode = 4

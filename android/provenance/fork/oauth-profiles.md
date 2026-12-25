@@ -38,6 +38,6 @@ Added resolver, identity, account-state isolation, stale-refresh, callback-valid
 
 The first selected OAuth/import batch executed 33 tests with no failures, errors or skips: repository (6), callback validator (8), loopback sessions (7), profile resolver (7), and guarded import writer (5). Refresh-CAS/updater and additional device checks retain separate pending results.
 
-The corrected 0.1.0/code4 FossDebug APK passed its actual packaged callback check. Root verified the installed app resolves the expected debug mobile scheme, Microsoft host and desktop Yahoo path; the wrong release callback does not resolve to the debug app. See [the local callback defect record](https://github.com/ItsMeSamey/email/blob/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/bugs/oauth-callback-routing.md) for artifact identity, evidence and verification boundaries.
+The corrected 0.1.0/code4 FossDebug APK passed its actual packaged callback check. Root verified the installed app resolves the expected debug mobile scheme, Microsoft host and desktop Yahoo path; the wrong release callback does not resolve to the debug app. See [the local callback defect record](https://github.com/SmallThingz/BetterMail/blob/0cf0cad96185d4fbcca69c95704fdb913968809d/docs/bugs/oauth-callback-routing.md) for artifact identity, evidence and verification boundaries.
 
 Real provider login, complete external-browser return, device process-death behavior and visual coverage still require verification. No authenticated provider login is claimed by this port.

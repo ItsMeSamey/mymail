@@ -1,4 +1,4 @@
-package app.smallthings.email.android
+package app.smallthingz.bettermail
 
 import android.content.Intent
 import android.content.res.Configuration
@@ -225,7 +225,7 @@ class MainActivity : AppCompatActivity() {
         subtitle.isVisible = !reading && !selecting && folder != null && subtitle.text.isNotBlank()
         heading.isVisible = !reading
         toolbar.menu.clear()
-        heading.text = if (reading) "" else folder?.label("name") ?: "MyMail"
+        heading.text = if (reading) "" else folder?.label("name") ?: "BetterMail"
         toolbar.navigationIcon = null
         fun action(title: String, symbol: Glyph? = null, handler: () -> Unit) {
             toolbar.menu.add(title).apply {

@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- Email envelope inks from android/artwork/launcher-mark.svg and its system palette variants. -->
-<resources>
-    <color name="email_launcher_accent">@android:color/system_primary_dark</color>
-    <color name="email_launcher_main">@android:color/system_on_surface_dark</color>
-</resources>

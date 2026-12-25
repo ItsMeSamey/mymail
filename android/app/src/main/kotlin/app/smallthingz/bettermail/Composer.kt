@@ -1,4 +1,4 @@
-package app.smallthings.email.android
+package app.smallthingz.bettermail
 
 import android.net.Uri
 import android.provider.OpenableColumns

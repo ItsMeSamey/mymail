@@ -239,6 +239,19 @@ mod tests {
     }
 
     #[test]
+    fn oversized_quote_link_keeps_visible_lines_and_respects_run_budget() {
+        let url = format!("https://example.org/{}", "a".repeat(2048));
+        let span = mailcraft_html::Span::linked("Résumé\n第二行", url);
+        let mut block = Block::new(BlockKind::Paragraph, vec![span]);
+        block.quote = 1;
+        let blocks = [block];
+        let mut html = String::new();
+        assert!(append(&mut html, &blocks, &mut 1).is_none());
+        append(&mut html, &blocks, &mut 2).unwrap();
+        assert!(html.contains("› Résumé<br>第二行") && !html.contains("href="));
+    }
+
+    #[test]
     fn data_table_keeps_headers_and_spanning_cells() {
         let raw = concat!(
             "Subject: Invoice\r\nContent-Type: text/html\r\n\r\n",
