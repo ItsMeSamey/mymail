@@ -1,20 +1,15 @@
 //! Rebuild a small passive document for both readers from MailCraft's display blocks. Never
 //! interpolate message markup, CSS, picture sources, fonts or arbitrary URLs.
-use mail_backend::mail_file::{escape, grid, Align, Block, BlockKind, Letter, Marker};
-use std::fmt::Write;
+use mail_backend::mail_file::{Align, Block, BlockKind, Letter, Marker, escape, grid};
+use mailcraft_html::{
+    Cell, Insets, Length, Line, LineHeight, LineStyle, Rgb, Sides, Span, Table, VAlign,
+};
+use std::{fmt::Write, sync::LazyLock};
 
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
 
-fn write_run(
-    html: &mut String,
-    text: &str,
-    url: Option<&str>,
-    styles: [(bool, &str); 5],
-) -> Option<()> {
-    if let Some(url) = url {
-        write!(html, "<a href=\"{}\">", escape(url)).ok()?;
-    }
+fn write_run(html: &mut String, text: &str, styles: [(bool, &str); 5]) -> Option<()> {
     for (enabled, name) in styles {
         if enabled {
             write!(html, "<{name}>").ok()?;
@@ -44,9 +39,374 @@ fn write_run(
             write!(html, "</{name}>").ok()?;
         }
     }
+    Some(())
+}
+
+// Colour names and geometry are typed, bounded MailCraft values, never raw
+// CSS. Explicit paper colours can retain sender colours with readable
+// contrast; unknown paper (the host's live theme) uses its default colours.
+static SRGB: LazyLock<[f64; 256]> = LazyLock::new(|| {
+    std::array::from_fn(|i| {
+        let v = i as f64 / 255.0;
+        if v <= 0.04045 {
+            v / 12.92
+        } else {
+            ((v + 0.055) / 1.055).powf(2.4)
+        }
+    })
+});
+fn luminance(Rgb(r, g, b): Rgb) -> f64 {
+    0.2126 * SRGB[r as usize] + 0.7152 * SRGB[g as usize] + 0.0722 * SRGB[b as usize]
+}
+fn contrast(a: Rgb, b: Rgb) -> f64 {
+    let (a, b) = (luminance(a), luminance(b));
+    (a.max(b) + 0.05) / (a.min(b) + 0.05)
+}
+fn readable_color(paper: Rgb, requested: Option<Rgb>) -> Rgb {
+    requested
+        .filter(|&c| contrast(c, paper) >= 4.5)
+        .unwrap_or_else(|| {
+            let black = Rgb(0, 0, 0);
+            let white = Rgb(255, 255, 255);
+            if contrast(black, paper) >= contrast(white, paper) {
+                black
+            } else {
+                white
+            }
+        })
+}
+fn css_color(html: &mut String, property: &str, Rgb(r, g, b): Rgb) -> Option<()> {
+    write!(html, "{property}:#{r:02x}{g:02x}{b:02x};").ok()
+}
+fn web_url(url: &str) -> Option<&str> {
+    (url.len() <= 2048
+        && url.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        && mailcraft_html::is_safe_url(url))
+    .then_some(url)
+}
+fn align_name(align: Align) -> &'static str {
+    match align {
+        Align::Left => "left",
+        Align::Center => "center",
+        Align::Right => "right",
+    }
+}
+fn css_width(html: &mut String, width: Option<Length>) -> Option<()> {
+    match width {
+        Some(Length::Px(n)) => write!(html, "width:{}px;max-width:100%;", n.clamp(1, 640)).ok()?,
+        Some(Length::Percent(n)) => {
+            write!(html, "width:{}%;max-width:100%;", n.clamp(1, 100)).ok()?
+        }
+        None => (),
+    }
+    Some(())
+}
+fn css_padding(html: &mut String, padding: Option<Insets>) -> Option<()> {
+    if let Some(p) = padding {
+        write!(
+            html,
+            "padding:{}px {}px {}px {}px;",
+            p.top.min(32),
+            p.right.min(48),
+            p.bottom.min(32),
+            p.left.min(48)
+        )
+        .ok()?;
+    }
+    Some(())
+}
+fn css_lines(
+    html: &mut String,
+    lines: [Line; 4],
+    sides: Sides,
+    all: bool,
+    paper: Option<Rgb>,
+) -> Option<()> {
+    for (i, (side, flag)) in [
+        ("top", sides.top),
+        ("right", sides.right),
+        ("bottom", sides.bottom),
+        ("left", sides.left),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let line = lines[i];
+        if line.width == 0 && !flag && !all {
+            continue;
+        }
+        let style = match line.style {
+            LineStyle::Solid => "solid",
+            LineStyle::Dashed => "dashed",
+            LineStyle::Dotted => "dotted",
+        };
+        write!(html, "border-{side}:{}px {style} ", line.width.clamp(1, 4)).ok()?;
+        if let Some(Rgb(r, g, b)) = line
+            .color
+            .filter(|&c| paper.is_some_and(|bg| contrast(c, bg) >= 3.0))
+        {
+            write!(html, "#{r:02x}{g:02x}{b:02x};").ok()?;
+        } else {
+            html.push_str("currentColor;");
+        }
+    }
+    Some(())
+}
+fn styled_table(t: &Table) -> bool {
+    t.background.is_some() || t.outline || t.radius > 0 || t.lines.iter().any(|l| l.is_set())
+}
+fn styled_cell(c: &Cell) -> bool {
+    c.background.is_some()
+        || c.padding.is_some()
+        || c.radius > 0
+        || c.border.any()
+        || c.lines.iter().any(|l| l.is_set())
+        || c.valign.is_some()
+}
+fn table_css(html: &mut String, t: &Table, paper: Option<Rgb>, width: bool) -> Option<()> {
+    if let Some(bg) = t.background {
+        css_color(html, "background-color", bg)?;
+        css_color(html, "color", readable_color(bg, None))?;
+    }
+    css_lines(
+        html,
+        t.lines,
+        Sides::default(),
+        t.outline,
+        t.background.or(paper),
+    )?;
+    if t.radius > 0 {
+        write!(html, "border-radius:{}px;", t.radius.min(24)).ok()?;
+    }
+    if width {
+        css_width(html, t.width)?;
+    }
+    Some(())
+}
+fn cell_css(html: &mut String, c: &Cell, paper: Option<Rgb>, width: bool) -> Option<()> {
+    if let Some(bg) = c.background {
+        css_color(html, "background-color", bg)?;
+        css_color(html, "color", readable_color(bg, None))?;
+    }
+    css_lines(html, c.lines, c.border, false, c.background.or(paper))?;
+    css_padding(html, c.padding)?;
+    if c.radius > 0 {
+        write!(html, "border-radius:{}px;", c.radius.min(24)).ok()?;
+    }
+    if let Some(valign) = c.valign {
+        write!(
+            html,
+            "vertical-align:{};",
+            match valign {
+                VAlign::Top => "top",
+                VAlign::Middle => "middle",
+                VAlign::Bottom => "bottom",
+            }
+        )
+        .ok()?;
+    }
+    if width {
+        css_width(html, c.width)?;
+    }
+    Some(())
+}
+fn css_font(html: &mut String, font: &str) -> Option<()> {
+    // Only bounded local family names; never a CSS value or URL supplied by
+    // the message. Generic families retain their normal CSS meaning.
+    let mut started = false;
+    for name in font.split(',').take(8) {
+        let name = name.trim();
+        if name.is_empty()
+            || name.len() > 64
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
+        {
+            continue;
+        }
+        if !started {
+            html.push_str("font-family:");
+            started = true;
+        } else {
+            html.push(',');
+        }
+        if matches!(
+            name,
+            "serif" | "sans-serif" | "monospace" | "cursive" | "fantasy" | "system-ui"
+        ) {
+            html.push_str(name);
+        } else {
+            write!(html, "'{name}'").ok()?;
+        }
+    }
+    if started {
+        html.push(';');
+    }
+    Some(())
+}
+fn write_span(
+    html: &mut String,
+    span: &Span,
+    url: Option<&str>,
+    pre: bool,
+    paper: Option<Rgb>,
+) -> Option<()> {
+    if let Some(url) = url {
+        write!(
+            html,
+            "<a href=\"{}\"{}>",
+            escape(url),
+            if span.bare {
+                " style=\"text-decoration:none\""
+            } else {
+                ""
+            }
+        )
+        .ok()?;
+    }
+    let effective_paper = span.background.or(paper);
+    let explicit_color = effective_paper.is_some()
+        && (span.color.is_some() || span.background.is_some() || url.is_some());
+    let styled = span.background.is_some()
+        || explicit_color
+        || span.size.is_some()
+        || span.weight.is_some()
+        || span.font.is_some();
+    if styled {
+        html.push_str("<span style=\"");
+        if let Some(bg) = span.background {
+            css_color(html, "background-color", bg)?;
+        }
+        if let Some(bg) = effective_paper.filter(|_| explicit_color) {
+            css_color(html, "color", readable_color(bg, span.color))?;
+        }
+        if let Some(size) = span.size {
+            let percent = (u16::from(size) * 100 / 16).clamp(70, 250);
+            write!(html, "font-size:{percent}%;").ok()?;
+        }
+        if let Some(weight) = span.weight {
+            write!(html, "font-weight:{};", weight.clamp(100, 900)).ok()?;
+        }
+        if let Some(font) = &span.font {
+            css_font(html, font)?;
+        }
+        html.push_str("\">");
+    }
+    let styles = [
+        (span.bold && span.weight.is_none(), "b"),
+        (span.italic, "i"),
+        (span.underline, "u"),
+        (span.strike, "s"),
+        (span.code || pre, "tt"),
+    ];
+    write_run(html, &span.text, styles)?;
+    if styled {
+        html.push_str("</span>");
+    }
     if url.is_some() {
         html.push_str("</a>");
     }
+    Some(())
+}
+struct Cta<'a> {
+    table: &'a Table,
+    cell: &'a Cell,
+    block: &'a Block,
+    url: &'a str,
+}
+fn cta(block: &Block) -> Option<Cta<'_>> {
+    let BlockKind::Table(t) = &block.kind else {
+        return None;
+    };
+    if !t.layout || t.columns != 1 || t.rows.len() != 1 || t.rows[0].cells.len() != 1 {
+        return None;
+    }
+    let c = &t.rows[0].cells[0];
+    if c.held
+        || c.spacer
+        || c.header
+        || c.colspan != 1
+        || c.rowspan != 1
+        || c.blocks.len() != 1
+        || (!styled_table(t) && !styled_cell(c))
+    {
+        return None;
+    }
+    let b = &c.blocks[0];
+    if !matches!(&b.kind, BlockKind::Paragraph | BlockKind::Heading(_))
+        || b.quote != 0
+        || b.spans.is_empty()
+    {
+        return None;
+    }
+    let url = web_url(b.spans.first()?.link.as_deref()?)?;
+    if !b.spans.iter().all(|s| s.link.as_deref() == Some(url))
+        || b.spans.iter().all(|s| s.text.trim().is_empty())
+    {
+        return None;
+    }
+    Some(Cta {
+        table: t,
+        cell: c,
+        block: b,
+        url,
+    })
+}
+fn write_cta(
+    html: &mut String,
+    cta: &Cta<'_>,
+    remaining: &mut usize,
+    paper: Option<Rgb>,
+) -> Option<()> {
+    let Cta {
+        table: t,
+        cell: c,
+        block: b,
+        url,
+    } = cta;
+    *remaining = remaining.checked_sub(1 + b.spans.len())?;
+    let explicit = c.background.or(t.background);
+    let surface = explicit.or(paper);
+    write!(html,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
+    // One anchor contains the entire styled target, even when text spans have
+    // different emphasis. Do not emit forms, buttons, VML or nested anchors.
+    css_width(html, c.width.or(t.width))?;
+    if let Some(bg) = explicit {
+        css_color(html, "background-color", bg)?;
+    }
+    if let Some(bg) = surface {
+        css_color(html, "color", readable_color(bg, None))?;
+    }
+    css_padding(
+        html,
+        c.padding.or(Some(Insets {
+            top: 6,
+            right: 12,
+            bottom: 6,
+            left: 12,
+        })),
+    )?;
+    css_lines(html, t.lines, Sides::default(), t.outline, surface)?;
+    css_lines(html, c.lines, c.border, false, surface)?;
+    if t.radius.max(c.radius) > 0 {
+        write!(html, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
+    }
+    if t.inline {
+        write!(
+            html,
+            "margin-left:{}px;margin-right:{}px;",
+            t.box_margin[0].min(32),
+            t.box_margin[1].min(32)
+        )
+        .ok()?;
+    }
+    html.push_str("\">");
+    for span in &b.spans {
+        write_span(html, span, None, false, surface)?;
+    }
+    html.push_str("</a>");
     Some(())
 }
 
@@ -72,11 +432,48 @@ pub(crate) fn rich_body(letter: &Letter) -> Option<String> {
 }
 
 fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<()> {
+    append_paper(html, blocks, remaining, None)
+}
+fn append_paper(
+    html: &mut String,
+    blocks: &[Block],
+    remaining: &mut usize,
+    paper: Option<Rgb>,
+) -> Option<()> {
+    let mut inline_open = false;
     for block in blocks {
         if html.len() > MAX_HTML {
             return None;
         }
         *remaining = remaining.checked_sub(1 + block.spans.len())?;
+        let button = cta(block);
+        if inline_open
+            && button
+                .as_ref()
+                .is_none_or(|v| !v.table.inline || !block.beside)
+        {
+            html.push_str("</div>");
+            inline_open = false;
+        }
+        if let Some(button) = button {
+            if !inline_open {
+                write!(
+                    html,
+                    "<div style=\"text-align:{};margin-top:4px;margin-bottom:4px\">",
+                    align_name(block.align)
+                )
+                .ok()?;
+            } else if button.table.spaced {
+                html.push(' ');
+            }
+            write_cta(html, &button, remaining, paper)?;
+            if button.table.inline {
+                inline_open = true;
+            } else {
+                html.push_str("</div>");
+            }
+            continue;
+        }
         if let BlockKind::Table(table) = &block.kind {
             let cells = table.rows.iter().flat_map(|row| &row.cells);
             // A newsletter layout can stack on a phone-sized pane. Preserve row and
@@ -86,8 +483,61 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                 || table.rows.len() > 256
                 || cells.clone().any(|cell| cell.rowspan > 256)
             {
-                for cell in cells.filter(|cell| !cell.held) {
-                    append(html, &cell.blocks, remaining)?;
+                // Layout tables still stack responsively; only safe typed
+                // presentation survives on bounded wrappers (not raw geometry).
+                let table_paper = table.background.or(paper);
+                let simple = table.layout
+                    && (2..=3).contains(&table.columns)
+                    && table.rows.len() <= 32
+                    && table.rows.iter().all(|r| {
+                        r.cells.len() == usize::from(table.columns)
+                            && r.cells
+                                .iter()
+                                .all(|c| c.colspan == 1 && c.rowspan == 1 && !c.held && !c.spacer)
+                    });
+                let wrap = styled_table(table) || simple;
+                if wrap {
+                    html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
+                    if table.inline && !simple {
+                        html.push_str("display:inline-block;vertical-align:middle;");
+                    }
+                    table_css(html, table, paper, simple || table.inline)?;
+                    html.push_str("\">");
+                }
+                for row in &table.rows {
+                    if simple {
+                        // CSS flex is only a layout hint: the same ordered
+                        // child blocks read as a stack in narrower or less
+                        // capable native HTML renderers.
+                        write!(html,"<div style=\"display:flex;flex-wrap:wrap;gap:{}px;align-items:stretch\">",table.spacing.unwrap_or(6).min(16)).ok()?;
+                    }
+                    for cell in row.cells.iter().filter(|cell| !cell.held) {
+                        *remaining = remaining.checked_sub(1)?;
+                        let wrap = styled_cell(cell) || simple;
+                        if wrap {
+                            html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
+                            if simple {
+                                html.push_str("flex:1 1 160px;min-width:0;");
+                            }
+                            cell_css(html, cell, table_paper, false)?;
+                            html.push_str("\">");
+                        }
+                        append_paper(
+                            html,
+                            &cell.blocks,
+                            remaining,
+                            cell.background.or(table_paper),
+                        )?;
+                        if wrap {
+                            html.push_str("</div>");
+                        }
+                    }
+                    if simple {
+                        html.push_str("</div>");
+                    }
+                }
+                if wrap {
+                    html.push_str("</div>");
                 }
                 continue;
             }
@@ -96,9 +546,20 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             let border = u8::from(table.border || table.outline);
             write!(
                 html,
-                "<table cellspacing=\"0\" cellpadding=\"4\" border=\"{border}\">"
+                "<table cellspacing=\"0\" cellpadding=\"4\" border=\"{border}\" style=\"max-width:100%;"
             )
             .ok()?;
+            table_css(html, table, paper, true)?;
+            if let Some(spacing) = table.spacing.filter(|n| *n > 0) {
+                write!(
+                    html,
+                    "border-collapse:separate;border-spacing:{}px;",
+                    spacing.min(16)
+                )
+                .ok()?;
+            }
+            html.push_str("\">");
+            let table_paper = table.background.or(paper);
             let mut placed = geometry.places.iter().zip(cells).peekable();
             for row in 0..geometry.rows {
                 html.push_str("<tr>");
@@ -106,12 +567,31 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                     let tag = if cell.header { "th" } else { "td" };
                     write!(
                         html,
-                        "<{tag} rowspan=\"{}\" colspan=\"{}\">",
+                        "<{tag} rowspan=\"{}\" colspan=\"{}\"",
                         place.rows, place.cols
                     )
                     .ok()?;
+                    if cell.held {
+                        html.push_str(" style=\"visibility:hidden\"");
+                    } else if styled_cell(cell)
+                        || cell.header && table_paper.is_some()
+                        || table.columns <= 4 && cell.width.is_some()
+                    {
+                        html.push_str(" style=\"");
+                        if cell.header && cell.background.is_none() && table_paper.is_some() {
+                            html.push_str("background-color:transparent;");
+                        }
+                        cell_css(html, cell, table_paper, table.columns <= 4)?;
+                        html.push('"');
+                    }
+                    html.push('>');
                     if !cell.held {
-                        append(html, &cell.blocks, remaining)?;
+                        append_paper(
+                            html,
+                            &cell.blocks,
+                            remaining,
+                            cell.background.or(table_paper),
+                        )?;
                     }
                     write!(html, "</{tag}>").ok()?;
                 }
@@ -121,7 +601,24 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             continue;
         }
         if matches!(&block.kind, BlockKind::Rule) {
-            html.push_str("<hr>");
+            if block.line.is_set() {
+                html.push_str("<hr style=\"border:0;");
+                css_lines(
+                    html,
+                    [
+                        block.line,
+                        Line::default(),
+                        Line::default(),
+                        Line::default(),
+                    ],
+                    Sides::default(),
+                    false,
+                    paper,
+                )?;
+                html.push_str("\">");
+            } else {
+                html.push_str("<hr>");
+            }
             continue;
         }
         if let BlockKind::Image {
@@ -129,14 +626,44 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             data,
             width,
             height,
-            ..
+            link,
         } = &block.kind
         {
             if !matches!(width, Some(0..=1)) && !matches!(height, Some(0..=1)) {
                 if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
-                    html.push_str(&image);
+                    // Only raster()'s own generated data image markup can
+                    // enter this branch. Keep typed dimensions, bounded alt
+                    // text and the same admitted HTTP(S) anchor.
+                    if let Some(url) = link.as_deref().and_then(web_url) {
+                        write!(html, "<a href=\"{}\">", escape(url)).ok()?;
+                    }
+                    html.push_str(image.strip_suffix('>')?);
+                    let alt: String = block
+                        .spans
+                        .iter()
+                        .flat_map(|s| s.text.chars())
+                        .take(256)
+                        .collect();
+                    write!(
+                        html,
+                        " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;",
+                        escape(&alt)
+                    )
+                    .ok()?;
+                    if let Some(w) = width {
+                        write!(html, "width:{}px;", (*w).clamp(2, 1024)).ok()?;
+                    } else if let Some(h) = height {
+                        write!(html, "max-height:{}px;", (*h).clamp(2, 1024)).ok()?;
+                    }
+                    css_padding(html, block.image_padding)?;
+                    html.push_str("\">");
+                    if link.as_deref().and_then(web_url).is_some() {
+                        html.push_str("</a>");
+                    }
                     continue;
                 } else if let Some(marker) = crate::images::marker(src) {
+                    // Existing explicit remote-image gate remains unchanged.
+                    // No URL enters a src attribute before host consent.
                     html.push_str(&marker);
                 }
             }
@@ -146,7 +673,11 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
         }
         let tag = match &block.kind {
             BlockKind::Heading(1) => "h2",
-            BlockKind::Heading(_) => "h3",
+            BlockKind::Heading(2) => "h3",
+            BlockKind::Heading(3) => "h4",
+            BlockKind::Heading(4) => "h5",
+            BlockKind::Heading(_) => "h6",
+            BlockKind::Preformatted => "pre",
             _ => "p",
         };
         let direction = if block.rtl { " dir=\"rtl\"" } else { "" };
@@ -168,7 +699,31 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
             Align::Right => "right",
         };
         let side = if block.rtl { "right" } else { "left" };
-        write!(html, "<{tag}{direction} align=\"{align}\" style=\"margin-top:{margin}px;margin-bottom:0;margin-{side}:{indent}px;white-space:pre-wrap\">").ok()?;
+        let left =
+            u16::from(block.inset[0].min(64)) + if block.rtl { 0 } else { u16::from(indent) };
+        let right =
+            u16::from(block.inset[1].min(64)) + if block.rtl { u16::from(indent) } else { 0 };
+        let role = if matches!(&block.kind, BlockKind::ListItem { .. }) {
+            " role=\"listitem\""
+        } else {
+            ""
+        };
+        if block.quote > 0 {
+            write!(
+                html,
+                "<blockquote style=\"margin:0;padding:0;border-{side}:1px solid currentColor\">"
+            )
+            .ok()?;
+        }
+        write!(html, "<{tag}{direction}{role} align=\"{align}\" style=\"margin-top:{margin}px;margin-bottom:0;margin-left:{left}px;margin-right:{right}px;white-space:pre-wrap;overflow-wrap:anywhere;").ok()?;
+        match block.line_height {
+            Some(LineHeight::Scale(n)) => {
+                write!(html, "line-height:{}%;", n.clamp(100, 250)).ok()?
+            }
+            Some(LineHeight::Px(n)) => write!(html, "line-height:{}px;", n.clamp(10, 64)).ok()?,
+            None => (),
+        }
+        html.push_str("\">");
         if block.quote > 0 {
             html.push_str("› ");
         }
@@ -188,33 +743,22 @@ fn append(html: &mut String, blocks: &[Block], remaining: &mut usize) -> Option<
                 BlockKind::Image { link, .. } => link.as_deref(),
                 _ => None,
             };
-            let url = span.link.as_deref().or(image_link).filter(|url| {
-                url.len() <= 2048
-                    && url.split_once("://").is_some_and(|(scheme, _)| {
-                        scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
-                    })
-                    && mailcraft_html::is_safe_url(url)
-            });
-            let styles = [
-                (span.bold, "b"),
-                (span.italic, "i"),
-                (span.underline, "u"),
-                (span.strike, "s"),
-                (
-                    span.code || matches!(&block.kind, BlockKind::Preformatted),
-                    "tt",
-                ),
-            ];
-            if let Some(size) = span.size {
-                let percent = (u16::from(size) * 100 / 16).clamp(85, 200);
-                write!(html, "<span style=\"font-size:{percent}%\">").ok()?;
-            }
-            write_run(html, &span.text, url, styles)?;
-            if span.size.is_some() {
-                html.push_str("</span>");
-            }
+            let url = span.link.as_deref().or(image_link).and_then(web_url);
+            write_span(
+                html,
+                span,
+                url,
+                matches!(&block.kind, BlockKind::Preformatted),
+                paper,
+            )?;
         }
         write!(html, "</{tag}>").ok()?;
+        if block.quote > 0 {
+            html.push_str("</blockquote>");
+        }
+    }
+    if inline_open {
+        html.push_str("</div>");
     }
     Some(())
 }
@@ -279,6 +823,261 @@ mod tests {
         let html = rich_body(&letter).unwrap();
         assert!(html.contains("<table ") && html.contains("<th "));
         assert!(html.contains("colspan=\"2\"") && html.contains("Paid"));
+    }
+
+    #[test]
+    fn transactional_cta_retains_one_safe_clickable_box_and_visible_text() {
+        let raw = concat!(
+            "Subject: Parcel ready\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p>Track your parcel</p><a href='https://example.org/go' ",
+            "style='display:block;background:#0041d9;color:#ffffff;text-align:center;",
+            "padding:10px 0;border-radius:8px;text-decoration:none'>Explore <b>now</b></a>",
+            "<p>Delivery details below</p>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html = rich_body(&letter).unwrap();
+        assert_eq!(html.matches("href=\"https://example.org/go\"").count(), 1);
+        for marker in [
+            "display:inline-block",
+            "background-color:#0041d9",
+            "color:#ffffff",
+            "width:100%",
+            "padding:10px 0px 10px 0px",
+            "border-radius:8px",
+            "text-align:center",
+            "Explore",
+            "now",
+            "Delivery details below",
+        ] {
+            assert!(html.contains(marker), "{marker}: {html}");
+        }
+        assert!(!html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn typed_colors_fonts_and_link_contrast_are_bounded() {
+        let mut span = Span::linked("readable", "https://example.org/");
+        span.background = Some(Rgb(255, 255, 255));
+        span.color = Some(Rgb(255, 255, 255)); // hostile white-on-white presentation
+        span.weight = Some(650);
+        span.size = Some(20);
+        span.font = Some("Georgia,serif,bad;position:fixed,also\"bad".into());
+        let mut html = String::new();
+        write_span(&mut html, &span, Some("https://example.org/"), false, None).unwrap();
+        assert!(html.starts_with("<a href=\"https://example.org/\"><span"));
+        for marker in [
+            "background-color:#ffffff",
+            "color:#000000",
+            "font-weight:650",
+            "font-size:125%",
+            "font-family:'Georgia',serif;",
+        ] {
+            assert!(html.contains(marker));
+        }
+        assert!(!html.contains("position:") && !html.contains("also\"bad"));
+        for bg in [
+            Rgb(0, 0, 0),
+            Rgb(255, 255, 255),
+            Rgb(127, 127, 127),
+            Rgb(0, 65, 217),
+        ] {
+            assert!(contrast(bg, readable_color(bg, Some(bg))) >= 4.5);
+        }
+        // Unknown actual theme/paper: never apply arbitrary sender-only fg.
+        let mut no_paper = String::new();
+        write_span(
+            &mut no_paper,
+            &Span {
+                color: Some(Rgb(0, 0, 0)),
+                text: "theme".into(),
+                ..Span::default()
+            },
+            None,
+            false,
+            None,
+        )
+        .unwrap();
+        assert_eq!(no_paper, "theme");
+    }
+
+    #[test]
+    fn newsletter_layout_wraps_simple_columns_and_preserves_nested_data() {
+        use mailcraft_html::Row;
+        let paragraph = |name: &str| Block::new(BlockKind::Paragraph, vec![Span::plain(name)]);
+        let nested = Table {
+            columns: 1,
+            rows: vec![Row {
+                cells: vec![Cell {
+                    header: true,
+                    blocks: vec![paragraph("Invoice heading")],
+                    ..Cell::default()
+                }],
+            }],
+            ..Table::default()
+        };
+        let layout = Table {
+            layout: true,
+            columns: 2,
+            background: Some(Rgb(245, 245, 245)),
+            rows: vec![Row {
+                cells: vec![
+                    Cell {
+                        blocks: vec![paragraph("Newsletter text")],
+                        padding: Some(Insets {
+                            top: 8,
+                            right: 16,
+                            bottom: 8,
+                            left: 16,
+                        }),
+                        ..Cell::default()
+                    },
+                    Cell {
+                        blocks: vec![Block::new(BlockKind::Table(nested), vec![])],
+                        ..Cell::default()
+                    },
+                ],
+            }],
+            ..Table::default()
+        };
+        let mut html = String::new();
+        let mut budget = MAX_RUNS;
+        append(
+            &mut html,
+            &[Block::new(BlockKind::Table(layout), vec![])],
+            &mut budget,
+        )
+        .unwrap();
+        for marker in [
+            "display:flex;flex-wrap:wrap",
+            "flex:1 1 160px;min-width:0",
+            "background-color:#f5f5f5",
+            "padding:8px 16px 8px 16px",
+            "Newsletter text",
+            "<table ",
+            "<th ",
+            "Invoice heading",
+        ] {
+            assert!(html.contains(marker), "{marker}: {html}");
+        }
+        // Complex sender layout never widens a mobile pane into an enormous
+        // grid; it still shows every visible cell in reading order.
+        let wide = Table {
+            layout: true,
+            columns: 20,
+            rows: vec![Row {
+                cells: vec![
+                    Cell {
+                        blocks: vec![paragraph("first")],
+                        ..Cell::default()
+                    },
+                    Cell {
+                        blocks: vec![paragraph("last")],
+                        ..Cell::default()
+                    },
+                ],
+            }],
+            ..Table::default()
+        };
+        let mut stacked = String::new();
+        let mut budget = MAX_RUNS;
+        append(
+            &mut stacked,
+            &[Block::new(BlockKind::Table(wide), vec![])],
+            &mut budget,
+        )
+        .unwrap();
+        assert!(!stacked.contains("display:flex") && !stacked.contains("<table"));
+        assert!(stacked.find("first").unwrap() < stacked.find("last").unwrap());
+    }
+
+    #[test]
+    fn quoted_rtl_lists_preformatted_rules_and_hostile_markup_remain_passive() {
+        let mut quote = Block::new(BlockKind::Paragraph, vec![Span::plain("مرحبا")]);
+        quote.quote = 1;
+        quote.rtl = true;
+        quote.align = Align::Right;
+        quote.inset = [2, 4];
+        quote.line_height = Some(LineHeight::Scale(150));
+        let list = Block::new(
+            BlockKind::ListItem {
+                marker: Marker::Number(2),
+                depth: 1,
+            },
+            vec![Span::plain("item")],
+        );
+        let pre = Block::new(BlockKind::Preformatted, vec![Span::plain("x  y")]);
+        let mut rule = Block::new(BlockKind::Rule, vec![]);
+        rule.line = Line {
+            width: 2,
+            style: LineStyle::Dashed,
+            color: None,
+        };
+        let mut html = String::new();
+        let mut budget = MAX_RUNS;
+        append(&mut html, &[quote, list, pre, rule], &mut budget).unwrap();
+        for marker in [
+            "<blockquote",
+            "dir=\"rtl\"",
+            "line-height:150%",
+            "role=\"listitem\"",
+            "2. item",
+            "<pre",
+            "x  y",
+            "border-top:2px dashed currentColor",
+        ] {
+            assert!(html.contains(marker), "{marker}");
+        }
+        let raw = concat!(
+            "Subject: Hostile example\r\nContent-Type: text/html\r\n\r\n",
+            "<p>Visible</p><style>p{position:fixed;background-image:url(https://tracker.invalid/p)}</style>",
+            "<a href='javascript:alert(1)' onclick='alert(2)' style='background:#fff;padding:20px'>unsafe link</a>",
+            "<form action='https://tracker.invalid/post'><button type='submit'>Submit</button></form>",
+            "<script>alert(3)</script>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html = rich_body(&letter).unwrap();
+        assert!(html.contains("Visible"));
+        for forbidden in [
+            "<style",
+            "<script",
+            "<form",
+            "<button",
+            "onclick=",
+            "javascript:",
+            "position:fixed",
+            "url(",
+            "tracker.invalid",
+        ] {
+            assert!(!html.contains(forbidden), "{forbidden}: {html}");
+        }
+    }
+
+    #[test]
+    fn admitted_local_raster_keeps_safe_image_link_and_escaped_alt() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let png=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jR2sAAAAASUVORK5CYII=").unwrap();
+        let block = Block::new(
+            BlockKind::Image {
+                src: "cid:fixture".into(),
+                width: Some(88),
+                height: Some(44),
+                link: Some("https://example.org/image".into()),
+                data: Some(mailcraft_html::Picture(std::sync::Arc::new(png))),
+            },
+            vec![Span::plain("Launch \"app\"")],
+        );
+        let mut html = String::new();
+        let mut budget = MAX_RUNS;
+        append(&mut html, &[block], &mut budget).unwrap();
+        assert!(html.starts_with(
+            "<a href=\"https://example.org/image\"><img src=\"data:image/png;base64,"
+        ));
+        assert!(
+            html.contains("alt=\"Launch &quot;app&quot;\"")
+                && html.contains("width:88px;")
+                && html.ends_with("</a>")
+        );
+        assert!(!html.contains("cid:fixture"));
     }
 
     #[test]
