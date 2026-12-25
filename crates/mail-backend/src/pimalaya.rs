@@ -169,7 +169,7 @@ pub mod live {
             type Yield = ImapYield;
             type Return = Result<Option<Vec<StatusDataItem>>, ImapMailboxStatusError>;
             fn resume(&mut self, fragmentizer: &mut Fragmentizer, arg: Option<&[u8]>) -> ImapCoroutineState<Self::Yield,Self::Return> {
-                match self.0.resume(fragmentizer,arg) {
+                match ImapCoroutine::resume(&mut self.0, fragmentizer, arg) {
                     ImapCoroutineState::Yielded(y) => ImapCoroutineState::Yielded(y),
                     ImapCoroutineState::Complete(Err(e)) => ImapCoroutineState::Complete(Err(e.into())),
                     ImapCoroutineState::Complete(Ok(out)) => ImapCoroutineState::Complete(Ok(receipt(
