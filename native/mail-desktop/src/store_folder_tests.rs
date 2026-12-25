@@ -1,77 +1,10 @@
 use super::Store;
 use crate::{tests::Fixture, App};
 use mail_backend::folder_roles::Role;
-#[cfg(feature = "legacy-ui")]
-use smallthingz_native_ui::mail::folder_glyph::MailFolderGlyph as Glyph;
 
 fn labels() -> crate::catalog::FolderNames { crate::catalog::FolderNames::from_ids(&["fr"]) }
 
-#[cfg(feature = "legacy-ui")]
-#[test]
-fn stored_roles_select_glyphs_independently_of_labels_and_folder_ids() {
-    let f = Fixture::new();
-    f.exec(c"PRAGMA encoding='UTF-16le'; CREATE TABLE marker(id)");
-    f.populate();
-    f.exec(c"UPDATE folders SET name='Réception' WHERE id=1;
-        UPDATE folders SET name='Sent' WHERE id=2;
-        INSERT INTO folders VALUES (3,'Sent','INBOX',1,'tRaSh'),(4,'送信',NULL,1,'SENT'),
-            (5,'Archivio',NULL,1,'archive'),(6,'作成中',NULL,1,'drafts'),(7,'Salida',NULL,1,'outbox'),
-            (8,'Courrier indésirable',NULL,1,'spam'),(9,NULL,'Deleted Items',1,NULL),
-            (10,'Starred',NULL,1,X'726567756c6172'),(11,'Draft',NULL,1,'unknown'),
-            (12,'Boîte','inBoX',1,NULL),(13,'Trash','INBOX',1,'regular');");
-    let mut app = App::open(&f.path());
-    for (id, name, role, glyph) in [
-        (1,"Réception",Some(Role::Inbox),Glyph::Inbox), (2,"Sent",Some(Role::Regular),Glyph::Folder),
-        (3,"Sent",Some(Role::Trash),Glyph::Trash), (4,"送信",Some(Role::Sent),Glyph::Sent),
-        (5,"Archivio",Some(Role::Archive),Glyph::Archive), (6,"作成中",Some(Role::Drafts),Glyph::Drafts),
-        (7,"Salida",Some(Role::Outbox),Glyph::Outbox), (8,"Courrier indésirable",Some(Role::Spam),Glyph::Spam),
-        (9,"Deleted Items",None,Glyph::Folder), (10,"Starred",None,Glyph::Folder), (11,"Draft",None,Glyph::Folder),
-        (12,"Boîte",Some(Role::Inbox),Glyph::Inbox), (13,"Trash",Some(Role::Regular),Glyph::Folder),
-    ] {
-        app.select_folder(id);
-        let row = app.folders.iter().find(|r| r.id == id).unwrap();
-        let item = row.item(app.folder_id, &labels());
-        assert_eq!((item.label, row.role, item.glyph, item.selected), (name, role, glyph, true));
-        assert!(!row.item(None, &labels()).selected);
-    }
-    // Changing a stored title cannot change its glyph or redirect selection;
-    // only later evidence of a role changes the glyph.
-    f.exec(c"INSERT INTO messages(id,folder_id,subject,deleted,empty,date) VALUES(501,11,'Selected',0,0,1)");
-    app.select_folder(11);
-    for (sql, expected_name, expected_glyph) in [
-        (c"UPDATE folders SET name='Corbeille' WHERE id=11", "Corbeille", Glyph::Folder),
-        (c"UPDATE folders SET name='Inbox' WHERE id=11", "Inbox", Glyph::Folder),
-        (c"UPDATE folders SET type='archive' WHERE id=11", "Inbox", Glyph::Archive),
-    ] {
-        f.exec(sql);
-        app.reload();
-        let row = app.folders.iter().find(|r| r.id == 11).unwrap();
-        let item = row.item(app.folder_id, &labels());
-        assert_eq!((item.label, item.glyph, item.selected), (expected_name, expected_glyph, true));
-        assert_eq!((app.folder_id, app.messages[0].0), (Some(11), 501));
-    }
-}
 
-#[cfg(feature = "legacy-ui")]
-#[test]
-fn absent_type_and_synthetic_imap_regular_do_not_infer_glyphs_from_names() {
-    let f = Fixture::new();
-    crate::sync::configure_imap(&f.path(), "example.invalid", 993, "synthetic", "Deleted Items").unwrap();
-    let first = || Store::open(&f.path()).unwrap().folder_list().unwrap().0.remove(0);
-    let row = first();
-    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Folder));
-    f.exec(c"UPDATE remote SET mailbox='inBoX'");
-    assert_eq!(first().role, Some(Role::Inbox));
-    f.exec(c"UPDATE remote SET mailbox='Deleted Items'; PRAGMA application_id=0");
-    assert_eq!(first().role, Some(Role::Regular));
-    f.exec(c"PRAGMA application_id=0x4D494D50; DROP VIEW folders;
-        CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible,'regular' AS type FROM remote");
-    assert_eq!(first().role, Some(Role::Regular));
-    f.exec(c"DROP VIEW folders;
-        CREATE VIEW folders AS SELECT id,mailbox AS name,mailbox AS server_id,1 AS visible FROM remote");
-    let row = first();
-    assert_eq!((row.role, row.item(None, &labels()).glyph), (None, Glyph::Folder));
-}
 
 #[test]
 fn a_conflicting_server_name_does_not_open_trash_as_the_inbox() {
@@ -91,13 +24,9 @@ fn a_conflicting_server_name_does_not_open_trash_as_the_inbox() {
     assert_eq!(ids(&app), [3,4,1,2]);
     assert_eq!(app.folder_id, Some(3));
     assert_eq!(app.messages[0].0, 41);
-    #[cfg(feature = "legacy-ui")]
-    assert_eq!(app.folders[0].item(app.folder_id, &labels()).glyph, Glyph::Inbox);
     assert!(app.select_folder(1));
     app.reload();
     assert_eq!(app.folder_id, Some(1));
-    #[cfg(feature = "legacy-ui")]
-    assert_eq!(app.folders[2].item(app.folder_id, &labels()).glyph, Glyph::Trash);
 
     f.exec(c"UPDATE folders SET visible=0 WHERE id IN (1,3)");
     app.reload();
@@ -207,8 +136,6 @@ fn stock_outbox_name_requires_its_local_flag_and_unambiguous_physical_owner() {
     let label = |id| {
         let rows = store.folder_list().unwrap().0;
         let row = rows.iter().find(|r| r.id == id).unwrap();
-        #[cfg(feature = "legacy-ui")]
-        if id == i64::MIN { assert_eq!(row.item(Some(id), &labels()).glyph, Glyph::Outbox); }
         row.display_name(&labels()).to_owned()
     };
     assert_eq!(label(i64::MIN), "Boîte d’envoi");

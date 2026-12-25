@@ -4,10 +4,6 @@ use mail_reader_document::ReaderDocument;
 use std::{fs::File, path::{Path, PathBuf}};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::thread;
-#[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-mod cid;
-#[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-pub(crate) use cid::CidResult;
 
 #[derive(Clone, Copy, Eq, PartialEq)]
 enum Paint { WaitingForDelivery, WaitingForFrame, Painted }
@@ -37,8 +33,6 @@ struct State {
     active: bool, // still interested in the read already executing
     // Only set when the selected body produced an eligible storage plan.
     phase: Option<(ReadRequest, Paint)>,
-    #[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-    images: Option<CidResult>,
     wake_queued: bool,
     notifying: bool,
     closed: bool,
@@ -165,7 +159,6 @@ impl Opened {
     }
 }
 
-#[cfg(any(test, not(all(feature = "legacy-ui", any(windows, target_os = "linux")))))]
 fn run_body(shared: &Shared, path: &Path) {
     shared.drive(&mut None, Opened::witness, |opened, req| Opened::read_current(opened, path, |s| {
         let check = || shared.check_active();
@@ -224,9 +217,6 @@ impl ReaderLoader {
             self.worker = Some(thread::Builder::new().name("mail-reader".into()).spawn(move || {
                 // The SQLite handle never crosses threads. Retry a failed open only when another
                 // selection is explicitly requested (e.g. after initial account setup).
-                #[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-                cid::run(&shared, &path);
-                #[cfg(not(all(feature = "legacy-ui", any(windows, target_os = "linux"))))]
                 run_body(&shared, &path);
             }).map_err(|_| "Unable to start the message reader.".to_owned())?);
         }
@@ -234,8 +224,6 @@ impl ReaderLoader {
             let mut s = self.shared.lock();
             s.active = false;
             s.phase = None;
-            #[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-            { s.images = None; }
             s.pending = Some(req);
             s.ready.take()
         };
@@ -264,8 +252,6 @@ impl ReaderLoader {
             let mut s = self.shared.lock();
             s.active = false;
             if s.phase.take().is_some() { self.shared.changed.notify_one(); }
-            #[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-            { s.images = None; }
             s.pending = None;
             s.ready.take()
         };
@@ -278,8 +264,6 @@ impl Drop for ReaderLoader {
         let mut s = self.shared.lock();
         s.closed = true;
         s.phase = None;
-        #[cfg(all(feature = "legacy-ui", any(windows, target_os = "linux")))]
-        { s.images = None; }
         s.pending = None;
         s.active = false;
         let ready = s.ready.take();

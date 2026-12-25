@@ -11,6 +11,10 @@ both binaries together. The window offers three ways to read a mailbox.
 - **Ctrl+O** opens an existing offline account database using the compatibility
   adapter. Local drafts and replies are available only in this mode.
 
+Use `MyMail --compose` or a quoted `mailto:` URI to open the composer
+without a mailbox. Sending still requires an explicit SMTP confirmation.
+The Linux launcher advertises this handler without changing the default.
+
 A directory or database path can also be passed as the first argument.
 IMAP and Maildir display messages up to 8 MiB. MailCraft extracts formatting
 from HTML up to 2 MiB. The reader rebuilds headings, emphasis, quotes and

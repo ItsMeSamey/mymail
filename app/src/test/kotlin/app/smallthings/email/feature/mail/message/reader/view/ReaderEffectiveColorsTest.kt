@@ -7,7 +7,6 @@ import assertk.assertions.isFalse
 import assertk.assertions.isTrue
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Element
-import org.smallthingz.blitz.ReaderTextContrast
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner

@@ -4,45 +4,20 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-default-run = "email"
-
-[features]
-desktop-fixtures = ["legacy-ui"]
-legacy-ui = ["dep:smallthingz-native-ui", "dep:windows"]
-qt = ["dep:base64", "dep:lettre", "dep:serde_json", "mail-backend/live-mail"]
+default-run = "mymail-core"
 
 [[bin]]
 name = "mymail-core"
 path = "src/qt_main.rs"
-required-features = ["qt"]
-
-[[bin]]
-name = "email"
-path = "src/main.rs"
-required-features = ["legacy-ui"]
-
-[[bin]]
-name = "mail-desktop-fixture"
-path = "tests/fixtures/fixture.rs"
-test = false
-bench = false
-doc = false
-required-features = ["desktop-fixtures"]
-
-[[test]]
-name = "portal_linux"
-path = "tests/portal_linux.rs"
-required-features = ["desktop-fixtures"]
 
 [dependencies]
-base64 = { version = "=0.22.1", optional = true }
-lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "native-tls"], optional = true }
-serde_json = { version = "=1.0.157", optional = true }
+base64 = { version = "=0.22.1" }
+lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "native-tls"] }
+serde_json = { version = "=1.0.157" }
 mail-reader-document = { path = "../mail-renderer/reader-document" }
 encoding_rs = "=0.8.42"
 native-tls = { version = "=0.2.18", default-features = false }
-mail-backend = { path = "../mail-backend", default-features = false, features = ["compose-launch", "inbox-preview", "mime-structure", "charset"] }
-smallthingz-native-ui = { optional = true, git = "https://github.com/SmallThingz/native-ui-components.git", rev = "27c4877f4d8be57b0cef52aa9607d2fc3c004d0e", default-features = false, features = ["mail", "mail-inbox-row", "mail-composer", "mail-reader-header", "mail-reader-actions", "mail-desktop-folders", "mail-desktop-appearance", "mail-desktop-details", "gtk-status-menu", "gtk-split-panes", "mail-desktop-pager", "mail-desktop-reader-body"] }
+mail-backend = { path = "../mail-backend", default-features = false, features = ["compose-launch", "inbox-preview", "mime-structure", "charset", "live-mail"] }
 
 [build-dependencies]
 serde_json = "=1.0.157"
@@ -54,19 +29,11 @@ pkg-config = "=0.3.34"
 
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = "0.2"
-smallthingz-native-ui = { optional = true, git = "https://github.com/SmallThingz/native-ui-components.git", rev = "27c4877f4d8be57b0cef52aa9607d2fc3c004d0e", default-features = false, features = ["gtk3-label-prefix"] }
-
-[target.'cfg(windows)'.dependencies]
-windows = { optional = true, version = "=0.62.2", default-features = false, features = [
-    "Win32_Graphics_Imaging", "Win32_Graphics_Gdi", "Win32_System_Com",
-    "Win32_System_Ole", "Win32_System_Threading", "Win32_UI_Controls_RichEdit",
-    "Win32_UI_HiDpi", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_Shell",
-    "Win32_UI_WindowsAndMessaging",
-] }
 
 [profile.dev]
 debug = 0
 incremental = false
 
-[patch.crates-io]
-jni-macros = { git = "https://github.com/SmallThingz/native-ui.git", rev = "560b4b73e9d433a91aa92249357c69d7e265a071" }
+[profile.release]
+lto = "thin"
+strip = "symbols"

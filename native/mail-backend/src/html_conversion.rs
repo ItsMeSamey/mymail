@@ -9,6 +9,7 @@ use regex::Regex;
 pub mod authored;
 mod cascade;
 pub mod readable;
+pub mod flow;
 mod signature;
 #[cfg(feature = "mime-structure")]
 pub use signature::strip_signature;

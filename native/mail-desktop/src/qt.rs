@@ -83,6 +83,29 @@ impl Editor {
     }
 }
 
+fn compose_link(link: &str) -> Result<Value, &'static str> {
+    let fields = super::draft::mailto::parse(link)?;
+    for header in [&fields.to, &fields.cc, &fields.bcc, &fields.subject] {
+        if header.encode_utf16().count() > 32767 {
+            return Err("Message header too long");
+        }
+    }
+    let parent = fields.in_reply_to.as_ref().map(|thread| thread.message_id())
+        .and_then(|id| id.strip_prefix('<')?.strip_suffix('>'));
+    Ok(json!({"editor":{"to":fields.to,"cc":fields.cc,"bcc":fields.bcc,
+        "subject":fields.subject,"body":fields.body,"parent":parent}}))
+}
+
+#[cfg(test)]
+#[test]
+fn mailto_only_prefills_the_editor() {
+    let reply = compose_link("mailto:user@example.org?subject=Hello%20there&body=A%0AB&server=ignored").unwrap();
+    assert_eq!(reply["editor"]["subject"], "Hello there");
+    assert_eq!(reply["editor"]["body"], "A\nB");
+    assert!(reply["editor"].get("server").is_none());
+    assert!(compose_link("mailto:x@example.org?subject=A%0AB").is_err());
+}
+
 fn dispatch(
     state: &mut Option<App>,
     files: &mut live::Files,
@@ -92,6 +115,17 @@ fn dispatch(
 ) -> Result<Value, &'static str> {
     let action = request["action"].as_str().ok_or("Missing action")?;
     let id = || request["id"].as_i64().ok_or("Missing ID");
+    // A desktop mailto launch has no active mailbox. It can prefill the
+    // editor, but never supplies a transport, login or a send command.
+    if state.is_none() && online.is_none() {
+        match action {
+            "compose" => return Ok(json!({"editor":{}})),
+            "mailto" => return compose_link(request["path"].as_str().ok_or("Missing address")?),
+            "submit" => return submission::submit(&request["id"], &request["changes"]),
+            "cancel" => return Ok(json!({"closed":true})),
+            _ => {}
+        }
+    }
     if matches!(action, "connect" | "maildir") {
         let account = if action == "connect" {
             live::connect(&request["id"])?

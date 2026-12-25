@@ -56,15 +56,15 @@ pub fn copy_verified(source: &Path, destination: &Path, expected: &str) -> Resul
     Ok(())
 }
 
-pub const READER_PAINT: [&str; 2] = ["android_reader_contrast.rs", "android_canvas.rs"];
+pub const READER_PAINT: [&str; 1] = ["android_reader_contrast.rs"];
 
 /// Qualification binds the complete replacement producer, not just legacy files.
 pub fn require_producer_inputs<'a>(inputs: impl IntoIterator<Item = (&'a str, &'a str)>) -> Result<()> {
     let inputs: std::collections::BTreeMap<_, _> = inputs.into_iter().collect();
     for file in READER_PAINT {
-        let name = format!("native/mail-renderer/src/{file}");
+        let name = format!("native/mail-jni/src/{file}");
         let hash = inputs.get(name.as_str()).ok_or_else(|| format!("Native release does not register producer input {name}"))?;
-        verified(&crate::runtime_dir().join("../mail-renderer/src").join(file), hash)?;
+        verified(&crate::runtime_dir().join("../mail-jni/src").join(file), hash)?;
     }
     let producer = crate::runtime_dir().join("producer");
     let mut required = vec![producer.join("Cargo.toml"), producer.join("Cargo.lock")];

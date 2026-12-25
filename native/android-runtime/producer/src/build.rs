@@ -264,17 +264,6 @@ fn build_archive(
     // generated source layout; keep its derive crate beside the backend.
     symlink(origins["mail"].join("native/mail-pii"), package.join("mail-pii"))?;
     symlink(origins["mail"].join("native/mailcraft"), package.join("mailcraft"))?;
-    if selected.iter().any(|(name, _)| *name == "reader-css") {
-        let directory = package.join("mail-renderer/src");
-        fs::create_dir_all(&directory)?;
-        for file in crate::packaged::READER_PAINT {
-            let path = origins["mail"].join("native/mail-renderer/src").join(file);
-            if !path.is_file() || !fs::canonicalize(&path)?.starts_with(&origins["mail"]) {
-                return Err(format!("Invalid renderer paint source: {file}").into());
-            }
-            symlink(path, directory.join(file))?;
-        }
-    }
     fs::write(package.join("Cargo.toml"), manifest)?;
     fs::copy(runtime_dir().join("Cargo.lock"), package.join("Cargo.lock"))?;
     fs::write(package.join("lib.rs"), declarations.join("\n") + "\n")?;

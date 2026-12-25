@@ -21,7 +21,10 @@ def registerInputs = { String name, String kind ->
         if (offline) argv.add('--offline')
         argv.addAll(['--', kind, '--out', generatedDirectory.get().asFile, '--cache', cache])
         if (kind == 'notices') {
-            inputs.files(['Cargo.lock', 'runtime-notices.json', 'toolchain.txt', 'vendor/stylo.sha256', 'upstream/blitz.rev', 'LICENSE-APACHE', 'LICENSE-MIT', 'vendor/LICENSE-MPL-2.0'].collect { renderer.file(it).asFile })
+            inputs.files(['native/android-runtime/Cargo.lock', 'native/mailcraft/LICENSE-MIT',
+                          'native/mailcraft/LICENSE-APACHE', 'native/mailcraft/NOTICE'].collect { root.file(it).asFile })
+                  .withPathSensitivity(PathSensitivity.RELATIVE)
+            inputs.files(['runtime-notices.json', 'toolchain.txt', 'LICENSE-APACHE', 'LICENSE-MIT', 'vendor/LICENSE-MPL-2.0'].collect { renderer.file(it).asFile })
                   .withPathSensitivity(PathSensitivity.RELATIVE)
             inputs.dir(root.dir('app/src/main/assets/legal')).withPathSensitivity(PathSensitivity.RELATIVE)
         }

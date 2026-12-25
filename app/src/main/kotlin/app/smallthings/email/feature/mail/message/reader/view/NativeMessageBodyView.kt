@@ -19,8 +19,12 @@ import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 import kotlinx.coroutines.ensureActive
 
 class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: android.util.AttributeSet? = null) : FrameLayout(context, attrs) {
-    fun interface RenderListener { fun onFinished(error: Throwable?) }
-    fun interface LinkListener { fun onLinkClicked(url: String) }
+    fun interface RenderListener {
+        fun onFinished(error: Throwable?)
+    }
+    fun interface LinkListener {
+        fun onLinkClicked(url: String)
+    }
 
     private var imageResolver: ReaderImageResolver? = null
     private var extendedJob: Job? = null
@@ -104,6 +108,25 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
         val ticket = previewTicket
         extendedJob = CoroutineScope(Dispatchers.Main.immediate).launch {
             try {
+                // Ordinary correspondence needs only a selectable TextView. Skip
+                // theme rewriting and WebView startup when all blocks fit.
+                if (selected != null && !selected.originalColors && html.length <= 64 * 1024) {
+                    val text = withContext(Dispatchers.Default) {
+                        ReadableMessage.formatted(html, MessageHtmlThemeSlot.isGeneratedReaderDocument(html), { ensureActive() }) { url ->
+                            if (ticket == previewTicket && imageResolver === resolver && mayMount()) links?.onLinkClicked(url)
+                        }
+                    }
+                    if (ticket != previewTicket || imageResolver !== resolver) return@launch
+                    if (!mayMount()) {
+                        onDeferred()
+                        return@launch
+                    }
+                    if (text != null) {
+                        mountText(text, config, passive = false)
+                        onComplete.onFinished(null)
+                        return@launch
+                    }
+                }
                 val document = withContext(Dispatchers.Default) {
                     val themed = selected?.layoutSource() ?: MessageHtmlThemeSlot.project(
                         html, NativeMessageHtmlTheme.css(colors, "--${packageName.replace('.', '-')}__blockquote-default-border-color"),
@@ -169,25 +192,40 @@ class NativeMessageBodyView @JvmOverloads constructor(context: Context, attrs: a
                 onDeferred()
                 return@launch
             }
-            val colors = context.nativeReaderPalette()
-            val gutter = (16 * resources.displayMetrics.density + 0.5f).toInt()
-            val label = android.widget.TextView(context).apply {
-                setPaddingRelative(gutter, 0, gutter, 0)
-                setTextColor(colors.onSurface)
-                setLinkTextColor(colors.primary)
-                textSize = 16f * config.textZoom / 100f
-                setTextIsSelectable(!passive)
-                if (passive) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
-                if (!hasPreview && content is android.text.Spanned &&
-                    content.getSpans(0, content.length, android.text.style.ClickableSpan::class.java).isNotEmpty()
-                ) movementMethod = android.text.method.LinkMovementMethod.getInstance()
-                setText(content.ifBlank { context.getString(app.smallthings.email.android.R.string.reader_no_readable_text) },
-                    if (passive) android.widget.TextView.BufferType.NORMAL else android.widget.TextView.BufferType.SPANNABLE)
-            }
-            readableView = label
-            addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+            mountText(content, config, passive)
             onReady()
         }
+    }
+
+    private fun mountText(content: CharSequence, config: WebViewConfig, passive: Boolean) {
+        val colors = context.nativeReaderPalette()
+        val gutter = (16 * resources.displayMetrics.density + 0.5f).toInt()
+        val label = android.widget.TextView(context).apply {
+            setPaddingRelative(gutter, 0, gutter, 0)
+            setTextColor(colors.onSurface)
+            setLinkTextColor(colors.primary)
+            textSize = 16f * config.textZoom / 100f
+            setTextIsSelectable(!passive)
+            if (passive) importantForAccessibility = IMPORTANT_FOR_ACCESSIBILITY_NO
+            if (!passive && content is android.text.Spanned &&
+                content.getSpans(0, content.length, ReadableMessage.Link::class.java).isNotEmpty()
+            ) {
+                movementMethod = android.text.method.LinkMovementMethod.getInstance()
+                setOnLongClickListener {
+                    val start = selectionStart
+                    val end = selectionEnd
+                    if (start < 0 || end <= start || readableView !== this) return@setOnLongClickListener false
+                    val span = content.getSpans(start, end, ReadableMessage.Link::class.java).singleOrNull()
+                        ?: return@setOnLongClickListener false
+                    if (content.getSpanStart(span) != start || content.getSpanEnd(span) != end) return@setOnLongClickListener false
+                    extendedTarget?.invoke(span.address, content.subSequence(start, end).toString(), null) == true
+                }
+            }
+            setText(content.ifBlank { context.getString(app.smallthings.email.android.R.string.reader_no_readable_text) },
+                if (passive) android.widget.TextView.BufferType.NORMAL else android.widget.TextView.BufferType.SPANNABLE)
+        }
+        readableView = label
+        addView(label, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
     }
 
     internal fun cancelExtended() {

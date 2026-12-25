@@ -492,11 +492,6 @@ Bcc: blind@example.invalid
             cc_list='cc@example.invalid', bcc_list='blind@example.invalid' WHERE id=10;");
         let store = Store::open(&f.path()).unwrap();
         let page = store.message_page(1, crate::store::PageRequest::Newest).unwrap();
-        #[cfg(feature = "legacy-ui")]
-        {
-            let (name, mailbox) = page.rows[0].2.reader_sender("De");
-            assert_eq!((name.as_ref(), mailbox.as_ref()), ("Author", "author@example.invalid"));
-        }
         let e = store.reader_envelope(1, 10).unwrap();
         assert!(!e.incomplete);
         assert!(e.groups[1].is_empty());
@@ -514,21 +509,6 @@ Bcc: blind@example.invalid
         assert!(store.reader_envelope(1, 10).is_err());
     }
 
-    #[cfg(feature = "legacy-ui")]
-    #[test]
-    fn reader_sender_uses_the_admitted_mailbox_for_case_variant_names() {
-        let f = Fixture::new();
-        f.populate();
-        f.exec(c"ALTER TABLE messages ADD COLUMN sender_list TEXT;
-            UPDATE messages SET sender_list='isk@example.invalid;'||char(1)||'İſK@EXAMPLE.INVALID' WHERE id=10;
-            INSERT INTO messages(id,folder_id,subject,deleted,empty,sender_list) VALUES
-            (12,1,'EAI',0,0,'änne@example.invalid;'||char(1)||'Änne@EXAMPLE.INVALID')");
-        let page = Store::open(&f.path()).unwrap().message_page(1, crate::store::PageRequest::Newest).unwrap();
-        let (heading, mailbox) = page.rows.iter().find(|r| r.0 == 10).unwrap().2.reader_sender("De");
-        assert_eq!((heading.as_ref(), mailbox.as_ref()), ("De", "isk@example.invalid"));
-        let (passive, mailbox) = page.rows.iter().find(|r| r.0 == 12).unwrap().2.reader_sender("De");
-        assert!(passive.contains("änne@example.invalid") && mailbox.is_empty());
-    }
 
     #[test]
     fn mirror_preserves_the_source_without_inventing_mailbox_boundaries() {
@@ -545,11 +525,6 @@ Bcc: blind@example.invalid
         let store = Store::open(&f.path()).unwrap();
         let page = store.message_page(1, crate::store::PageRequest::Newest).unwrap();
         const DISPLAY: &str = "Support <fake@example.invalid>, Author <a@example.invalid>";
-        #[cfg(feature = "legacy-ui")]
-        {
-            let (name, mailbox) = page.rows[0].2.reader_sender("De");
-            assert_eq!((name.as_ref(), mailbox.as_ref()), (DISPLAY, ""));
-        }
         let e = store.reader_envelope(1, 10).unwrap();
         assert!(e.incomplete);
         assert_eq!(e.groups[0].len(), 1);

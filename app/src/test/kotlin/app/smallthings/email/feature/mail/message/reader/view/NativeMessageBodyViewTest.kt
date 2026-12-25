@@ -55,11 +55,12 @@ internal fun NativeMessageBodyView.submission(): NativeBodySubmission? {
         fun current() = ReflectionHelpers.getField<ReaderImageResolver?>(this, "imageResolver") === resolver
         fun browser() = ReflectionHelpers.getField<ExtendedMessageView?>(this, "extendedView")
         val deadline = System.nanoTime() + 10_000_000_000L
-        while (current() && browser() == null && System.nanoTime() < deadline) {
+        fun hasText() = ReflectionHelpers.getField<android.widget.TextView?>(this, "readableView") != null
+        while (current() && !hasText() && browser() == null && System.nanoTime() < deadline) {
             shadowOf(Looper.getMainLooper()).idle()
             Thread.sleep(4)
         }
-        if (current()) {
+        if (current() && !hasText()) {
             val web = checkNotNull(browser())
             if (error == null) {
                 web.webViewClient.onPageCommitVisible(web, shadowOf(web).lastLoadDataWithBaseURL.baseUrl)

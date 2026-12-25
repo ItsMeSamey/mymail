@@ -12,4 +12,3 @@ app/src/main/assets/legal/mail-renderer-NOTICES.txt -text whitespace=-trailing-s
 app/src/main/assets/legal/dependencies/com.beetstra.jutf7/jutf7/1.0.0/LICENSE.txt -text
 docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/LICENSE.txt -text
 docs/verification/retired-dependency-notices/texts/org.apache.commons/commons-lang3/3.7/NOTICE.txt -text
-native/mail-renderer/upstream/blitz.patch -text whitespace=-trailing-space,-blank-at-eof

@@ -1,8 +1,7 @@
-package org.smallthingz.blitz
+package app.smallthings.email.legacy.view
 
 import app.smallthings.email.backend.MailNativeLibrary
 
-/** Keep the original JNI names for the Rust contrast regression fixtures. */
 internal object ReaderTextContrast {
     init { MailNativeLibrary.load() }
 

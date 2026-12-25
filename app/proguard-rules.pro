@@ -231,7 +231,7 @@
 -keep,allowoptimization class app.smallthings.email.legacy.view.AuthoredNewsletterTheme { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.legacy.view.ExtendedProjection { native <methods>; private boolean visit(java.lang.String,int); }
 -keep,allowoptimization class app.smallthings.email.legacy.view.ReaderRaster { native <methods>; }
--keep,allowoptimization class app.smallthings.email.legacy.view.ReadableMessage { native <methods>; private void publish(java.lang.String,int,int); }
+-keep,allowoptimization class app.smallthings.email.legacy.view.ReadableMessage { native <methods>; private void appendRun(java.lang.String,int,java.lang.String); private void publish(java.lang.String,int,int); }
 -keep,allowoptimization class app.smallthings.email.compat.html.cleaner.HtmlSanitizer { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.compat.html.cleaner.ReaderKeys { native <methods>; }
 -keep,allowoptimization class app.smallthings.email.compat.html.cleaner.ProjectionRecord { native <methods>; }

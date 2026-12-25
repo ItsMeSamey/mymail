@@ -129,18 +129,6 @@ impl FolderRow {
         match self.name_label { FolderLabel::Stored => &self.name, FolderLabel::Inbox => names.inbox, FolderLabel::Outbox => names.outbox }
     }
 
-    #[cfg(feature = "legacy-ui")]
-    pub(crate) fn item(&self, selected_id: Option<i64>, names: &crate::catalog::FolderNames) -> smallthingz_native_ui::mail::folder_rail::FolderItem<'_> {
-        use smallthingz_native_ui::mail::{folder_glyph::MailFolderGlyph as Glyph, folder_rail::FolderItem};
-        let selected = Some(self.id) == selected_id;
-        // An arbitrary stored title is not evidence of a special folder role.
-        let glyph = match self.role.unwrap_or(Role::Regular) {
-            Role::Regular => Glyph::Folder, Role::Inbox => Glyph::Inbox, Role::Outbox => Glyph::Outbox,
-            Role::Drafts => Glyph::Drafts, Role::Sent => Glyph::Sent, Role::Trash => Glyph::Trash,
-            Role::Archive => Glyph::Archive, Role::Spam => Glyph::Spam,
-        };
-        FolderItem { label: self.display_name(names), glyph, selected }
-    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -42,3 +42,31 @@ pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_ReadableMes
         throw_new(env, c"java/lang/OutOfMemoryError", c"Cannot project reader text");
     }
 }
+
+#[no_mangle]
+pub unsafe extern "system" fn Java_app_smallthings_email_legacy_view_ReadableMessage_flow(
+    env: *mut JNIEnv, owner: jobject, html: jstring, generated: jni_sys::jboolean,
+) -> jni_sys::jboolean {
+    let Some(source) = read(env, html) else { return 0; };
+    let Some(runs) = mail_backend::html_conversion::flow::layout(&source, generated != 0) else { return 0; };
+    let jni = env_table(env);
+    let class = jni.GetObjectClass.unwrap()(env, owner);
+    if class.is_null() { return 0; }
+    let method = jni.GetMethodID.unwrap()(env, class, c"appendRun".as_ptr(),
+        c"(Ljava/lang/String;ILjava/lang/String;)V".as_ptr());
+    jni.DeleteLocalRef.unwrap()(env, class);
+    if method.is_null() { return 0; }
+    for run in runs {
+        let Some(text) = write(env, run.text) else { return 0; };
+        let target = match run.target {
+            Some(url) => match write(env, url) { Some(s) => s, None => return 0 },
+            None => null_mut(),
+        };
+        let args = [jvalue { l: text }, jvalue { i: run.flags }, jvalue { l: target }];
+        jni.CallVoidMethodA.unwrap()(env, owner, method, args.as_ptr());
+        jni.DeleteLocalRef.unwrap()(env, text);
+        if !target.is_null() { jni.DeleteLocalRef.unwrap()(env, target); }
+        if exception_pending(env) { return 0; }
+    }
+    1
+}

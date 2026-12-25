@@ -45,7 +45,7 @@ fn context(node: &Handle, rules: &Declarations, vars: &Variables, parent: Contex
     }
 }
 
-fn allowed(href: &str) -> bool {
+pub(super) fn allowed(href: &str) -> bool {
     href.split_once(':').is_some_and(|(scheme, _)| ["http", "https", "mailto", "tel"].iter()
         .any(|s| s.eq_ignore_ascii_case(scheme))) && !href.chars().any(char::is_control)
 }

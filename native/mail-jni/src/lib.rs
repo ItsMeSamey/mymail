@@ -22,11 +22,7 @@ mod reader;
 #[cfg(feature = "reader-css")]
 extern crate jni_sys;
 #[cfg(feature = "reader-css")]
-#[path = "../../mail-renderer/src/android_reader_contrast.rs"]
 mod android_reader_contrast;
-#[cfg(feature = "reader-css")]
-#[path = "../../mail-renderer/src/android_canvas.rs"]
-mod android_canvas;
 #[cfg(feature = "reader-css")]
 mod reader_paint;
 #[cfg(feature = "reader-css")]

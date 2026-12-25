@@ -1,6 +1,4 @@
 //! The selected envelope belongs to Mail. Native UI borrows its groups only on disclosure.
-#[cfg(feature = "legacy-ui")]
-use smallthingz_native_ui::{mail::desktop_details::{compact_sender, ParticipantText, Participants}, reader_header};
 use std::borrow::Cow;
 use crate::{draft::{DraftFields, DraftSession}, reader_load::ReadRequest, App};
 
@@ -63,21 +61,6 @@ impl Participant {
     pub(crate) fn quote_address(self) -> String { name_and_address(&self.name, self.address) }
 }
 
-#[cfg(feature = "legacy-ui")]
-impl crate::store::RowMeta {
-    /// The page already carries the first From tuple. A legacy display-only
-    /// author has no separate mailbox, even if its text resembles an address.
-    pub(crate) fn reader_sender<'a>(&'a self, from: &'a str) -> (Cow<'a, str>, Cow<'a, str>) {
-        let name = self.sender.trim();
-        let mailbox = self.address.trim();
-        // Packed From uses its exact mailbox when no display name survives;
-        // typed authors leave the name empty in that case.
-        let name = if !mailbox.is_empty() && (name.is_empty() || name == mailbox) {
-            from
-        } else { name };
-        (compact_sender(name, ""), compact_sender("", mailbox))
-    }
-}
 
 /// From, Sender, Reply-To, To, Cc, Bcc, in the shared details component's ABI order.
 pub(crate) type AddressGroups = [Vec<Participant>; 6];
@@ -117,24 +100,6 @@ impl<'a> RecipientNames<'a> {
     pub fn names(&self) -> &[&'a str] { &self.slots[..self.len] }
 }
 
-/// The SDK synchronously borrows the measuring callback. Keep the FFI, count
-/// validation and packed result in one place, away from both widget adapters.
-#[cfg(feature = "legacy-ui")]
-pub(crate) fn select_recipients<F: FnMut(bool, i32) -> i32>(
-    names: usize, total: i32, width: i32, gap: i32, mut measure: F,
-) -> Option<(usize, i32)> {
-    use std::ffi::c_void;
-    extern "C" fn invoke<F: FnMut(bool, i32) -> i32>(p: *mut c_void, badge: bool, n: i32) -> i32 {
-        let measure = unsafe { &mut *p.cast::<F>() };
-        measure(badge, n)
-    }
-    if !(1..=COMPACT_NAMES).contains(&names) || total < names as i32 || width <= 0 { return None; }
-    let selected = smallthingz_native_ui::reader_header::stui_reader_recipient_selection(
-        names as i32, COMPACT_NAMES as i32, total, width, gap, std::ptr::from_mut(&mut measure).cast(), invoke::<F>,
-    );
-    let (shown, extra) = ((selected >> 32) as usize, selected as i32);
-    ((1..=names).contains(&shown) && extra == total - shown as i32).then_some((shown, extra))
-}
 
 /// Complete recipient count, with only the first five candidates kept for compact layout.
 #[derive(Debug, PartialEq, Eq)]
@@ -183,11 +148,6 @@ fn reserved_recipient_name(name: &str, me: &str) -> bool {
     name.chars().map(key).eq(me.chars().map(key))
 }
 
-#[cfg(feature = "legacy-ui")]
-impl ParticipantText for Participant {
-    fn name(&self) -> &str { &self.name }
-    fn address(&self) -> &str { &self.address }
-}
 
 impl Envelope {
     pub(crate) fn details_date(&self, local: impl FnOnce(i64) -> Option<String>) -> Option<Cow<'_, str>> {
@@ -197,10 +157,6 @@ impl Envelope {
             .map_or(Cow::Borrowed(header), Cow::Owned))
     }
 
-    #[cfg(feature = "legacy-ui")]
-    pub(crate) fn presentation(&self) -> Participants<'_, Participant> {
-        Participants { groups: self.groups.each_ref().map(Vec::as_slice), incomplete: self.incomplete }
-    }
 }
 
 impl App {
@@ -249,11 +205,6 @@ impl App {
     }
 }
 
-/// Date and available width use the same pixel coordinate system as the measured font.
-#[cfg(feature = "legacy-ui")]
-pub(crate) fn inline_date(width_px: i32, date_px: i32, font_px: f32, scale: f32) -> bool {
-    reader_header::stui_reader_inline_date(width_px, date_px, -1, font_px, scale)
-}
 
 #[cfg(test)]
 #[path = "reader_sender_draft_tests.rs"]
@@ -262,21 +213,6 @@ mod sender_draft_tests;
 #[cfg(test)]
 mod compact_name_tests {
     use super::*;
-    #[cfg(feature = "legacy-ui")]
-    #[test]
-    fn long_envelope_keeps_the_full_count_at_all_widths() {
-        let mut envelope = Envelope::default();
-        for i in 0..9 {
-            envelope.groups[3].push(Participant { address: format!("r{i}@example.invalid"), name: String::new() });
-        }
-        let summary = CompactRecipients::from_envelope(envelope).unwrap();
-        let row = RecipientNames::collect(Some(&summary), false, "me");
-        assert_eq!(row.names().len(), COMPACT_NAMES);
-        for (width, expected) in [(1, (1, 8)), (120, (5, 4))] {
-            assert_eq!(select_recipients(row.names().len(), row.total, width, 4,
-                |badge, n| if badge { 10 } else { n * 10 }), Some(expected));
-        }
-    }
 
     #[test]
     fn reserved_personal_uses_the_current_translation_and_original_mailbox() {

@@ -311,16 +311,15 @@
       "Java_app_smallthings_email_legacy_view_ExtendedProjection_project",
       "Java_app_smallthings_email_legacy_view_ReaderRaster_signatureMaskV1",
       "Java_app_smallthings_email_legacy_view_ReadableMessage_render",
+      "Java_app_smallthings_email_legacy_view_ReadableMessage_flow",
       "Java_app_smallthings_email_legacy_view_ReadableMessage_previewV1",
-      "Java_org_smallthingz_blitz_ReaderTextContrast_over",
-      "Java_org_smallthingz_blitz_ReaderTextContrast_foreground",
+      "Java_app_smallthings_email_legacy_view_ReaderTextContrast_over",
+      "Java_app_smallthings_email_legacy_view_ReaderTextContrast_foreground",
       "Java_app_smallthings_email_compat_html_cleaner_HtmlSanitizer_evidence",
       "Java_app_smallthings_email_legacy_mailstore_MessageViewInfoExtractor_readerFrame",
       "Java_app_smallthings_email_legacy_mailstore_MessageViewInfoExtractor_readerPlan",
       "Java_app_smallthings_email_legacy_mailstore_MessageViewInfoExtractor_readerLeafPlansV1",
-      "Java_app_smallthings_email_legacy_helper_Utility_remoteImages",
-      "Java_org_smallthingz_blitz_ReaderTextContrast_readerCanvas",
-      "Java_org_smallthingz_blitz_ReaderTextContrast_paint"
+      "Java_app_smallthings_email_legacy_helper_Utility_remoteImages"
     ]
   },
   "mime-parameters": {

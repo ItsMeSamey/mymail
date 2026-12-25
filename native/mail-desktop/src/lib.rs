@@ -9,43 +9,20 @@ mod reader_navigation;
 mod reader_link_copy;
 mod reader_image_slots;
 mod reader_headers;
-#[cfg(feature = "legacy-ui")]
-mod row_status_icon;
 mod reply;
 mod reply_attribution;
 mod quote_date;
 mod reader_envelope;
 mod catalog;
-#[cfg(target_os = "linux")]
-#[cfg(feature = "legacy-ui")]
-mod folder_counts;
 mod calendar;
 mod data_home;
 mod draft;
 mod profile_path;
 mod startup_folder;
-#[cfg(any(target_os = "linux", target_os = "windows", test))]
-#[cfg(feature = "legacy-ui")]
-mod pane_drag;
 mod store;
-#[cfg(feature = "legacy-ui")]
-mod storage;
 mod sync;
-#[cfg(target_os = "linux")]
-#[path = "platform/linux/mod.rs"]
-#[cfg(feature = "legacy-ui")]
-mod linux_platform;
-#[cfg(target_os = "linux")]
-#[cfg(feature = "legacy-ui")]
-mod linux;
-#[cfg(target_os = "windows")]
-#[cfg(feature = "legacy-ui")]
-mod windows;
-#[cfg(all(windows, not(feature = "legacy-ui")))]
-#[path = "windows/quote_date.rs"]
+#[cfg(windows)]
 mod windows_icu;
-#[cfg(all(windows, feature = "legacy-ui"))]
-use windows::quote_date as windows_icu;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -808,11 +785,6 @@ impl App {
         }
     }
 
-    #[cfg(any(windows, target_os = "linux"))]
-    #[cfg(feature = "legacy-ui")]
-    pub(crate) fn accepts_inline_batch(&self, batch: &reader_load::CidResult) -> bool {
-        self.accepts_inline_cids(batch.request) && self.check_reader_source(Some(&batch.source)).is_ok()
-    }
 
     /// Read participants only when the user opens details for this selected publication.
     pub(crate) fn reader_details(&self, key: reader_load::ReadRequest) -> Result<reader_envelope::Envelope, String> {
@@ -871,7 +843,6 @@ impl App {
         true
     }
 
-    #[cfg(any(test, feature = "qt"))]
     fn select_message(&mut self, id: i64) {
         let Some(request) = self.begin_reader(id) else { return };
         if let Some(store) = &self.store {
@@ -932,7 +903,7 @@ fn arguments(mut args: impl Iterator<Item = OsString>) -> Result<(Option<PathBuf
                     Action::Compose(draft::mailto::parse(link)?),
                 Some("--help" | "-h") => Action::Help,
                 Some("--version") => Action::Version,
-                _ => return Err("Unknown option. Use email --help.".into()),
+                _ => return Err("Unknown option. Use mymail-core --help.".into()),
             };
             if action.replace(selected).is_some() { return Err("Choose one launch action.".into()); }
         }
@@ -940,76 +911,29 @@ fn arguments(mut args: impl Iterator<Item = OsString>) -> Result<(Option<PathBuf
     Ok((profile, action.unwrap_or(Action::Window)))
 }
 
-#[cfg(target_os = "linux")]
-#[cfg(feature = "legacy-ui")]
-use linux as host;
-#[cfg(target_os = "windows")]
-#[cfg(feature = "legacy-ui")]
-use windows as host;
-
-/// Run the native Mail application or execute a Mail command.
-///
-/// Pass arguments after the executable name. Hosts supporting background sync
-/// must dispatch these same arguments when the OS invokes their executable
-/// with `--background --profile PATH`.
-///
-/// On Windows, the host executable must link Mail's application resources
-/// (`windows-resources/email.rc`), as the Win32 host loads them from its module.
-#[cfg(feature = "legacy-ui")]
-pub fn launch(args: impl IntoIterator<Item = OsString>) -> Result<(), String> {
-    let (profile, action) = arguments(args.into_iter())?;
+/// Offline profile maintenance, shared with the Qt reader.
+pub fn maintain(args: impl Iterator<Item = OsString>) -> Result<(), String> {
+    let (profile, action) = arguments(args)?;
     match action {
         Action::Help => {
-            println!("Usage: email [--profile PATH] [--compose | mailto:URI | --background | --sync | --maildir DIRECTORY | --imap HOST PORT LABEL MAILBOX | --version | --help]");
+            println!("Usage: mymail-core [--profile PATH] [--sync | --maildir DIRECTORY | --imap HOST PORT LABEL MAILBOX | --version | --help]");
             return Ok(());
         }
-        Action::Version => { println!("Email {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
+        Action::Version => { println!("MyMail {}", env!("CARGO_PKG_VERSION")); return Ok(()); }
         _ => {}
     }
     let profile = match profile { Some(path) => path, None => default_profile()? };
-    let profile = std::path::absolute(profile).map_err(|_| "Unable to resolve the account database path.")?;
-    // Populate the static label before a reader or sync worker can need it.
-    if matches!(action, Action::Window | Action::Compose(_) | Action::Background | Action::Sync) {
-        catalog::reader_image_label();
-    }
+    let profile = std::path::absolute(profile).map_err(|_| "Unable to resolve account database")?;
     match action {
-        Action::Window => host::run(App::open(&profile), None),
-        Action::Compose(fields) => host::run(App::open(&profile), Some(draft::DraftSession::unsaved(fields))),
-        Action::Background => {
-            #[cfg(target_os = "linux")]
-            { linux_platform::background(&profile) }
-            #[cfg(target_os = "windows")]
-            { windows::background(&profile) }
-        }
-        Action::ConfigureMaildir(source) => {
-            sync::configure_maildir(&profile, &source)?;
-            #[cfg(target_os = "windows")]
-            windows::wake(&profile)?;
-            Ok(())
-        }
-        Action::ConfigureImap { host, port, account, mailbox } => {
-            sync::configure_imap(&profile, &host, port, &account, &mailbox)?;
-            #[cfg(target_os = "windows")]
-            windows::wake(&profile)?;
-            Ok(())
-        }
-        Action::Sync => {
-            #[cfg(target_os = "linux")]
-            let dispatched = linux_platform::worker::request_sync(&profile).map_err(|e| e.to_string())?;
-            #[cfg(target_os = "windows")]
-            let dispatched = None;
-            let outcome = match dispatched { Some(outcome) => outcome, None => sync::run_pending(&profile)? };
-            match outcome {
-                sync::Outcome::NotConfigured => Err("Choose a Maildir or configure a desktop IMAP source first.".into()),
-                sync::Outcome::Synced { added, updated, removed } => {
-                    println!("Added {added}, updated {updated}, removed {removed}."); Ok(())
-                }
-                sync::Outcome::MoreAvailable { added, updated, removed } => {
-                    println!("Added {added}, updated {updated}, removed {removed}. More mail is available; run --sync to continue."); Ok(())
-                }
-            }
+        Action::ConfigureMaildir(source) => sync::configure_maildir(&profile, &source),
+        Action::ConfigureImap { host, port, account, mailbox } =>
+            sync::configure_imap(&profile, &host, port, &account, &mailbox),
+        Action::Sync => match sync::run_pending(&profile)? {
+            sync::Outcome::NotConfigured => Err("Configure an offline source first".into()),
+            sync::Outcome::Synced { .. } => Ok(()),
+            sync::Outcome::MoreAvailable { .. } => { println!("More mail available. Run --sync again."); Ok(()) }
         },
-        Action::Help | Action::Version => unreachable!(),
+        _ => Err("Launch MyMail for the desktop interface".into()),
     }
 }
 
@@ -1083,5 +1007,4 @@ mod cli_tests {
     }
 }
 
-#[cfg(feature = "qt")]
 pub mod qt;

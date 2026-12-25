@@ -190,7 +190,7 @@ int main(int argc, char **argv) {
         filter->setEnabled(!value);
         list->setAttribute(Qt::WA_TransparentForMouseEvents, value);
         refresh->setEnabled(!value && !state.isEmpty());
-        compose->setEnabled(!value && !state.isEmpty());
+        compose->setEnabled(!value);
         drafts->setEnabled(!value && !state.isEmpty() && !state.value("live").toBool());
         auto row = activeRow();
         for (auto control : {star, seen}) {
@@ -207,7 +207,7 @@ int main(int argc, char **argv) {
         newer->setEnabled(!value && state.value("newer").toBool());
         if (value) window.statusBar()->showMessage(QObject::tr("Loading…"));
     };
-    auto send = [&](QString command, QJsonValue id = {}, QString path = {}) {
+    auto send = [&](QString command, QJsonValue id = QJsonValue(), QString path = QString()) {
         if (busy || core.state() != QProcess::Running) return;
         operation = command;
         pending(true);
@@ -253,7 +253,7 @@ int main(int argc, char **argv) {
     });
     QObject::connect(drafts, &QAction::triggered, [&] { send("drafts"); });
     QObject::connect(&editor.buttons, &QDialogButtonBox::accepted, [&] {
-        if (!state.value("live").toBool()) return send("save");
+        if (!state.isEmpty() && !state.value("live").toBool()) return send("save");
         const auto login = editor.confirmSubmission();
         if (!login.isEmpty()) send("submit", login);
     });
@@ -340,7 +340,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (result.contains("editor")) {
-                    editor.edit(result["editor"].toObject(), state.value("live").toBool());
+                    editor.edit(result["editor"].toObject(), state.isEmpty() || state.value("live").toBool());
                     continue;
                 }
                 if (result.contains("drafts")) {
@@ -484,7 +484,9 @@ int main(int argc, char **argv) {
     QObject::connect(&core, &QProcess::started, [&] {
         pending(false);
         const auto path = app.arguments().value(1);
-        if (path.isEmpty()) {
+        if (path == "--compose") send("compose");
+        else if (path.startsWith("mailto:", Qt::CaseInsensitive)) send("mailto", {}, path);
+        else if (path.isEmpty()) {
             window.statusBar()->showMessage(QObject::tr("Connect IMAP or open a Maildir or offline profile"));
         } else send(QFileInfo(path).isDir() ? "maildir" : "open", {}, path);
     });

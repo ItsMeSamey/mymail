@@ -33,6 +33,34 @@ class NativeMailBodyAccessibilityTest {
         return NativeMessageBodyView(base.createConfigurationContext(config))
     }
 
+    @Test fun ordinaryMessageUsesNativeFormattingAndRetiresLinkActions() {
+        val view = readerMain { reader(1f) }
+        val ready = CountDownLatch(1)
+        val links = mutableListOf<String>()
+        try {
+            readerMain {
+                view.setLinkListener { links.add(it) }
+                val source = """<html><head></head><body><p><b>Hi 📨</b> <a href="$target">Receipt</a></p></body></html>"""
+                view.displayExtended(source, WebViewConfig(false, true, 100), null, { null }, false, { true }, {}) {
+                    if (it == null) ready.countDown()
+                }
+            }
+            assertTrue(ready.await(10, TimeUnit.SECONDS))
+            readerMain {
+                val label = view.getChildAt(0) as TextView
+                val text = label.text as Spanned
+                assertTrue(label.isTextSelectable)
+                assertTrue(text.contains("Hi 📨"))
+                assertTrue(text.getSpans(0, text.length, android.text.style.StyleSpan::class.java).isNotEmpty())
+                val link = text.getSpans(0, text.length, ClickableSpan::class.java).single()
+                link.onClick(label)
+                view.retire()
+                link.onClick(label)
+                assertEquals(listOf(target), links)
+            }
+        } finally { readerMain { view.retire() } }
+    }
+
     @Test fun readableFallbackKeepsUnicodeAltTextAndOnlyLiveApprovedLinks() {
         val view = readerMain { reader(2f) }
         val ready = CountDownLatch(1)

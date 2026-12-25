@@ -93,8 +93,8 @@ impl Cohort {
             copy_registered(&actual_runtime.join("producer").join(entry), &actual_runtime, &root, &mut inputs);
         }
         for file in packaged::READER_PAINT {
-            let path = format!("native/mail-renderer/src/{file}");
-            let source = actual_runtime.join("../mail-renderer/src").join(file);
+            let path = format!("native/mail-jni/src/{file}");
+            let source = actual_runtime.join("../mail-jni/src").join(file);
             put(&root.join(&path), &fs::read(&source).unwrap());
             inputs.insert(path, json!(packaged::digest(&source).unwrap()));
         }
@@ -220,8 +220,7 @@ fn producer_completeness_requires_a_registered_manifest_lock_and_every_source() 
         "native/android-runtime/producer/Cargo.toml",
         "native/android-runtime/producer/Cargo.lock",
         PRODUCER_FILE,
-        "native/mail-renderer/src/android_reader_contrast.rs",
-        "native/mail-renderer/src/android_canvas.rs",
+        "native/mail-jni/src/android_reader_contrast.rs",
     ] {
         let cohort = Cohort::new();
         let opts = cohort.options();

@@ -9,7 +9,7 @@ plain, unprefixed folder discovery. The io-imap codec handles unread and starred
 searches, UID probes and sync windows. Rust builds SMTP envelopes with io-smtp and
 numbered POP3 commands with pop3-codec. Extended LIST, subscriptions, message
 sync, Android transport sessions and offline storage still use legacy code.
-The [previous desktop client](native/mail-desktop/README.md) retains account setup and sync flows during the transition.
+The [desktop helper](native/mail-desktop/README.md) also maintains offline profiles.
 
 All build variants use version `0.1.0` and internal version code `4`.
 
@@ -50,7 +50,8 @@ ID; do not clear or replace personal account data.
 
 ## Message rendering
 
-Android uses the system WebView for sanitized message HTML, quoted replies,
+Android renders short, text-first messages from MailCraft display blocks in a selectable Kotlin TextView.
+The system WebView handles complex HTML, quoted replies,
 signatures and printing. The reader disables JavaScript, file and content
 access and browser networking. It resolves eligible images through the app
 under the current message’s consent policy. MailCraft prepares bounded text for passive swipe previews.
@@ -61,8 +62,7 @@ text browser renders formatted text without fetching resources. Links show
 their destination for copying.
 
 The previous Blitz/Stylo Android AAR is no longer a build dependency.
-The retained renderer sources include contrast logic used by the Rust backend
-and the desktop reader document crate.
+The remaining reader document crate supports offline desktop profiles.
 
 ## Development references
 

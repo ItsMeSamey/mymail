@@ -1,9 +1,7 @@
 //! Editing state for a local unsent draft. Only its raw fields and key are persisted.
-#[cfg(any(test, feature = "legacy-ui"))]
+#[cfg(test)]
 use super::recipients::complete_recipient_field;
 use mail_backend::draft::{DraftFields, Field};
-#[cfg(feature = "legacy-ui")]
-use smallthingz_native_ui::composer::{self, RecipientEvent, RecipientFields};
 pub use mail_backend::composer_session::draft_revision::{DraftId, Revision, DraftKey, SaveTicket};
 use mail_backend::composer_session::draft_revision::DraftRevision;
 
@@ -17,8 +15,6 @@ pub struct DraftSession {
     origin: EditorOrigin,
     fields: DraftFields,
     revision: DraftRevision,
-    #[cfg(feature = "legacy-ui")]
-    rows: RecipientFields,
     to_from_reader: bool, // A focus hint, never stored or used for delivery.
 }
 
@@ -38,16 +34,11 @@ impl DraftSession {
     }
 
     fn open(origin: EditorOrigin, key: Option<DraftKey>, fields: DraftFields) -> Self {
-        #[cfg(feature = "legacy-ui")]
-        let rows = composer::recipient_fields(RecipientEvent::Leave, true, true,
-            !fields.cc.is_empty(), !fields.bcc.is_empty());
         Self { origin, to_from_reader: false, revision: DraftRevision::new(key, fields.request_read_receipt), fields,
-            #[cfg(feature = "legacy-ui")]
-            rows,
         }
     }
 
-    #[cfg(any(test, feature = "legacy-ui"))]
+    #[cfg(test)]
     pub(crate) fn title(&self) -> crate::catalog::StockLabel {
         use crate::catalog::StockLabel::{ComposeTitle, ForwardTitle, ReplyTitle};
         match self.origin {
@@ -97,32 +88,14 @@ impl DraftSession {
         let text = self.fields.get_mut(field);
         if *text == value { return; }
         if field == Field::To { self.to_from_reader = false; }
-        #[cfg(feature = "legacy-ui")]
-        if !value.is_empty() {
-            match field {
-                Field::Cc => self.rows.cc = true,
-                Field::Bcc => self.rows.bcc = true,
-                _ => (),
-            }
-        }
         *text = value;
         self.revision.mark_edited();
     }
 
-    #[cfg(feature = "legacy-ui")]
-    pub fn recipient_fields(&self) -> &RecipientFields { &self.rows }
-    #[cfg(any(target_os = "windows", test))]
-    #[cfg(feature = "legacy-ui")]
-    pub fn update_recipient_fields(&mut self, event: RecipientEvent, cc_content: bool, bcc_content: bool) -> bool {
-        let rows = composer::recipient_fields(event, self.rows.cc, self.rows.bcc, cc_content, bcc_content);
-        let changed = rows != self.rows;
-        self.rows = rows;
-        changed
-    }
 
     /// Desktop drafts retain raw To text. Advance only when the whole field
     /// reads as complete recipients; leave a pending fragment ready to edit.
-    #[cfg(any(test, feature = "legacy-ui"))]
+    #[cfg(test)]
     pub fn focus(&self) -> Field {
         let added = self.to_from_reader || complete_recipient_field(&self.fields.to);
         if !added { Field::To } else if self.fields.subject.is_empty() { Field::Subject } else { Field::Body }
@@ -187,23 +160,12 @@ mod tests {
     fn unfinished_text_and_hidden_rows_survive_edit_resume() {
         let mut edit = DraftSession::new();
         assert!(!edit.is_dirty());
-        #[cfg(feature = "legacy-ui")]
-        edit.update_recipient_fields(RecipientEvent::Expand, false, false);
-        #[cfg(feature = "legacy-ui")]
-        assert!(edit.recipient_fields().bcc);
-        assert!(!edit.is_dirty());
         edit.set(Field::To, "  未完 <jo@".into());
         edit.set(Field::Cc, "  ".into());
         edit.set(Field::Body, "👩‍💻\0\r\nline  ".into());
-        #[cfg(feature = "legacy-ui")]
-        edit.update_recipient_fields(RecipientEvent::Leave, true, false);
-        #[cfg(feature = "legacy-ui")]
-        assert_eq!(edit.recipient_fields(), &RecipientFields { cc: true, bcc: false });
         assert_eq!(edit.focus(), Field::To);
         assert!(edit.mark_saved(key(17, 1)));
         let mut resumed = DraftSession::resume(key(17, 1), edit.fields().clone());
-        #[cfg(feature = "legacy-ui")]
-        assert_eq!(resumed.recipient_fields(), edit.recipient_fields());
         assert_eq!(resumed.fields().get(Field::To), "  未完 <jo@");
         assert_eq!(resumed.fields().get(Field::Body), "👩‍💻\0\r\nline  ");
         resumed.set(Field::Cc, "  ".into());
@@ -218,8 +180,6 @@ mod tests {
         edit.reset_empty_unsaved();
         assert!(edit.is_dirty());
         assert_eq!(edit.focus(), Field::To);
-        #[cfg(feature = "legacy-ui")]
-        assert!(!edit.recipient_fields().cc && !edit.recipient_fields().bcc);
         assert!(edit.fields().to.is_empty() && edit.fields().in_reply_to.is_none());
 
         let ticket = edit.save_ticket();

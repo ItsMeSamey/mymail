@@ -29,23 +29,24 @@ fn string_field<'a>(table: &'a Value, key: &str) -> Result<&'a str, Box<dyn Erro
 pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn Error>> {
     let renderer = root.join("native/mail-renderer");
     let toolchain = fs::read_to_string(renderer.join("toolchain.txt"))?;
-    let stylo_checksum = fs::read_to_string(renderer.join("vendor/stylo.sha256"))?;
-    let mut lock: toml::Table = toml::from_str(&fs::read_to_string(renderer.join("Cargo.lock"))?)?;
+    let mut lock: toml::Table = toml::from_str(&fs::read_to_string(root.join("native/android-runtime/Cargo.lock"))?)?;
     let Some(Value::Array(mut rows)) = lock.remove("package") else {
-        return Err("Renderer lockfile has no package array".into());
+        return Err("Android runtime lockfile has no package array".into());
     };
     let cargo_home = env::var_os("CARGO_HOME")
         .map(PathBuf::from)
         .or_else(|| env::home_dir().map(|home| home.join(".cargo")))
         .ok_or("Cannot find Cargo home; set CARGO_HOME")?;
     let mut groups = Vec::new();
-    let blitz = fs::read_to_string(renderer.join("upstream/blitz.rev"))?;
     let mut index = vec![
-        "Mail native HTML renderer and its locked dependencies".into(),
-        "Sources: native/mail-renderer, vendor/stylo.patch and upstream/blitz.patch.".into(),
-        format!("Blitz source: https://github.com/DioxusLabs/blitz/tree/{}", blitz.trim()),
+        "MyMail Android runtime and its locked dependencies".into(),
+        "Sources: native/android-runtime/Cargo.lock and native/mailcraft".into(),
         String::new(),
     ];
+    for filename in ["LICENSE-APACHE", "LICENSE-MIT", "NOTICE"] {
+        add_group(&mut groups, fs::read(root.join("native/mailcraft").join(filename))?,
+                  format!("MailCraft / {filename}"));
+    }
     let mpl = fs::read(renderer.join("vendor/LICENSE-MPL-2.0"))?;
     for filename in RENDERER_LICENSES {
         add_group(
@@ -62,20 +63,17 @@ pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn E
         toolchain.trim(),
     )?);
     let mut packages: Vec<((String, String), Package)> = Vec::new();
-    for mut row in rows {
+    for row in rows {
         let name = string_field(&row, "name")?;
         let key = (name.to_owned(), string_field(&row, "version")?.to_owned());
         let source = row.get("source");
-        if name == "blitz-android-host" && source.is_none() {
+        if source.is_none() && (name.starts_with("mailcraft-") ||
+            matches!(name, "mail-android-runtime" | "mail-jni" | "mail-backend" | "mail-pii" | "mail-pii-derive")) {
+            index.push(format!("{name} {} | local source", key.1));
             continue;
         }
-        if name == "stylo" && source.is_none() {
-            // This is the published crate verified by the renderer producer before patching.
-            row.as_table_mut()
-                .ok_or("Invalid renderer package row")?
-                .insert("checksum".into(), Value::String(stylo_checksum.trim().into()));
-        } else if source.and_then(Value::as_str) != Some(REGISTRY_SOURCE) {
-            return Err(format!("Unrecognized renderer dependency source for {name}").into());
+        if source.and_then(Value::as_str) != Some(REGISTRY_SOURCE) {
+            return Err(format!("Unrecognized Android dependency source for {name}").into());
         }
         let package = registry_notice(&row, inputs, &cargo_home)?;
         if let Some((_, existing)) = packages.iter_mut().find(|(id, _)| *id == key) {
@@ -125,6 +123,10 @@ pub fn notices(root: &Path, inputs: &Inputs, out: &Path) -> Result<(), Box<dyn E
         });
         if !has_grant && declared_file.is_none() {
             match (license_id, name.as_str(), version.as_str()) {
+                ("MIT OR Apache-2.0", "imap-codec" | "imap-types", _) |
+                ("MIT OR Apache-2.0 OR LGPL-2.1-or-later", "r-efi", _) => {
+                    files.insert("declared Apache-2.0".into(), fs::read(renderer.join("LICENSE-APACHE"))?);
+                }
                 ("MPL-2.0", _, _) => {
                     files.insert("declared MPL-2.0".into(), mpl.clone());
                 }

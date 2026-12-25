@@ -96,9 +96,6 @@ def registerLibraries = { String name, destination, boolean development ->
             .withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.files(fileTree(new File(repository, 'native/mail-jni')) { include 'Cargo.toml', 'src/**' })
             .withPathSensitivity(PathSensitivity.RELATIVE)
-        inputs.files(fileTree(new File(repository, 'native/mail-renderer/src')) {
-            include 'android_reader_contrast.rs', 'android_canvas.rs'
-        }).withPathSensitivity(PathSensitivity.RELATIVE)
         inputs.files(fileTree(new File(repository, 'native/mail-pii')) {
             include 'Cargo.toml', 'Cargo.lock', 'src/**', 'derive/Cargo.toml', 'derive/src/**', 'tests/contracts.md'
         }).withPathSensitivity(PathSensitivity.RELATIVE)

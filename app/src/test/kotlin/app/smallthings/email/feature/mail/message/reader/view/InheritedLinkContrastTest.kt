@@ -4,7 +4,6 @@ import org.jsoup.Jsoup
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Test
-import org.smallthingz.blitz.ReaderTextContrast
 
 class InheritedLinkContrastTest {
     @Test

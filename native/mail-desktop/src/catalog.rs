@@ -192,13 +192,7 @@ pub(crate) fn sender_copy_label(copy: crate::reader_envelope::SenderCopy, ids: &
 /// A static catalog entry; both sync's readability check and native projection
 /// use the same string (including its byte length at the renderer's output cap).
 pub(crate) fn reader_image_label() -> &'static str {
-    #[cfg(not(feature = "legacy-ui"))]
     { "Image" }
-    #[cfg(feature = "legacy-ui")]
-    {
-        static LABEL: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
-        LABEL.get_or_init(crate::host::reader_image_label)
-    }
 }
 
 pub(crate) fn append_preference(ids: &mut Vec<String>, locale: &str) {
@@ -330,16 +324,6 @@ mod tests {
         assert_eq!(ReadReceipt.label(&["ar"]), "اشعار قراءة");
     }
 
-    #[cfg(feature = "legacy-ui")]
-    #[test]
-    fn compose_and_reply_editor_titles_are_not_the_menu_commands() {
-        use super::StockLabel::{ComposeTitle, ReplyTitle};
-        use smallthingz_native_ui::mail::draft_labels::DraftLabel;
-        let ids = &["x-missing", "ru"];
-        assert_eq!(DraftLabel::Compose.label(ids), "Создать");
-        assert_eq!((ComposeTitle.label(ids), ReplyTitle.label(ids)), ("Новое", "Ответ"));
-        assert_eq!((ComposeTitle.label(&[]), ReplyTitle.label(&[])), ("Compose", "Reply"));
-    }
 
     #[test]
     fn participant_compose_action_falls_back_per_key_not_per_editor_title() {
@@ -574,41 +558,7 @@ mod tests {
         }
     }
 
-    #[cfg(feature = "legacy-ui")]
-    #[test]
-    fn regional_catalog_inherits_missing_captions_before_the_next_language() {
-        use smallthingz_native_ui::mail::draft_labels::DraftLabel;
 
-        let mut ids = Vec::new();
-        for locale in ["ta_IN.UTF-8", "ta", "de_DE.UTF-8"] {
-            append_preference(&mut ids, locale);
-        }
-        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-        assert_eq!(ids, ["ta-IN", "ta", "de"]);
-        assert_eq!(DraftLabel::Back.label(&ids), "பின்");
-        assert_eq!(DraftLabel::Compose.label(&ids), "எழுது");
-    }
-
-    #[cfg(feature = "legacy-ui")]
-    #[test]
-    fn neutral_chinese_keeps_the_system_language_on_inbox_and_compose() {
-        use smallthingz_native_ui::mail::{draft_labels::DraftLabel, pane_labels::PaneLabel};
-
-        for (locale, folder, compose) in [
-            ("zh", "文件夹", "撰写"),
-            ("zh.UTF-8@collation=pinyin", "文件夹", "撰写"),
-            ("zh-u-nu-hanidec", "文件夹", "撰写"),
-            ("zh_HK.UTF-8@collation=stroke", "信件匣", "新郵件"),
-            ("zh-Hant-CN", "信件匣", "新郵件"),
-            ("zh-Latn-CN", "Ordner", "Verfassen"),
-            ("zh-yue", "Ordner", "Verfassen"),
-        ] {
-            let mut ids = Vec::new();
-            for tag in [locale, "de", "en"] { append_preference(&mut ids, tag); }
-            let ids: Vec<_> = ids.iter().map(String::as_str).collect();
-            assert_eq!((PaneLabel::Folders.label(&ids), DraftLabel::Compose.label(&ids)), (folder, compose), "{locale}");
-        }
-    }
 
     #[test]
     fn normalizes_glib_and_scripted_tags() {
