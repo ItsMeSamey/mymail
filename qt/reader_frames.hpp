@@ -168,9 +168,15 @@ inline void resize(const QVector<Registered> &frames,qreal contentWidth) {
         const auto prior=format.width();
         const bool backgroundMatches=!frame.spec.background.isValid()||
             format.background()==QBrush(frame.spec.background);
-        if (prior.type()==type&&qFuzzyCompare(prior.rawValue(),value)&&format.alignment()==frame.spec.alignment&&backgroundMatches) continue;
+        const bool marginsMatch=qFuzzyIsNull(format.leftMargin())&&qFuzzyIsNull(format.rightMargin());
+        if (prior.type()==type&&qFuzzyCompare(prior.rawValue(),value)&&format.alignment()==frame.spec.alignment&&backgroundMatches&&marginsMatch) continue;
         format.setWidth(QTextLength(type,value));
         format.setAlignment(frame.spec.alignment);
+        // Qt imports the generated CSS auto margins as native pixel insets
+        // (37px each in 6.12.1). Native alignment already places this exact
+        // registered table; those insets must not shrink its interior.
+        format.setLeftMargin(0);
+        format.setRightMargin(0);
         if (!backgroundMatches) format.setBackground(QBrush(frame.spec.background));
         frame.table->setFormat(format);
     }
