@@ -13,7 +13,12 @@ abstract class RustBuild : Exec() {
 val visualTest = providers.gradleProperty("visualTest").orNull == "true"
 val unsigned = providers.gradleProperty("unsignedDebug").orNull == "true"
 val optimize = providers.gradleProperty("optimizeDebug").orNull == "true"
+val mailUi = isolated.rootProject.projectDirectory.dir("kotlin-ui/applications/email/client").asFile
 android {
+    sourceSets["main"].apply {
+        kotlin.directories.add(mailUi.resolve("kotlin").path)
+        res.directories.add(mailUi.resolve("res").path)
+    }
     buildFeatures { aidl = true }
     namespace = "app.smallthingz.bettermail"
     compileSdk = 37
@@ -85,11 +90,15 @@ val checkKotlinUi = tasks.register("checkKotlinUi") {
         include("**/*.kt", "**/*.java", "**/res/layout*/**/*.xml")
         exclude("test*/**", "androidTest/**")
     }
-    inputs.files(sources)
+    val presentation = fileTree(mailUi) { include("**/*.kt", "**/*.java", "**/res/layout*/**/*.xml") }
+    inputs.files(sources, presentation)
     doLast {
         val generic = Regex("""\b(?:MaterialAlertDialogBuilder|AlertDialog|BottomSheetDialog(?:Fragment)?|DialogFragment|Toast|Snackbar|PopupMenu|PopupWindow|ProgressDialog|android\.R\.layout|androidx\.compose)\b|\b(?:Dialog|Button|ImageButton|TextView|EditText|CheckBox|RadioButton|Switch|Spinner|ProgressBar|SeekBar|SwitchCompat|FloatingActionButton|MaterialButton|TextInputLayout|TextInputEditText|MaterialSwitch)\s*\(""")
         val faults = mutableListOf<String>()
-        for (source in sources) {
+        for (source in sources + presentation) {
+            if (source in sources && source.readText().contains(Regex("""(?m)^import (android\.(view|widget)|smallthingz\.ui|androidx\.appcompat)\."""))) {
+                faults.add("${source.name} belongs in kotlin-ui/applications/email/client")
+            }
             if (source.extension == "xml") faults.add("${source.name} uses an XML layout")
             else source.readLines().forEachIndexed { i, line ->
                 if (!line.trimStart().startsWith("//")) generic.find(line)?.let {

@@ -9,6 +9,7 @@ pub mod live {
     use std::{
         io::{Read, Write},
         path::Path,
+        sync::Arc,
     };
 
     const PAGE: u32 = 50;
@@ -42,7 +43,7 @@ pub mod live {
         identified: bool,
         cost: usize,
         letter: Letter,
-        raw: Vec<u8>,
+        raw: Arc<Vec<u8>>,
     }
 
     // Charge the wire payload for files, links and images, plus the decoded
@@ -64,7 +65,7 @@ pub mod live {
         cost
     }
 
-    fn move_local(from: &Path, to: &Path, keys: &[&str]) -> std::io::Result<()> {
+    fn transfer_local(from: &Path, to: &Path, keys: &[&str], copy: bool) -> std::io::Result<()> {
         use std::{fs, io::ErrorKind};
         let mut moves = std::collections::BTreeMap::new();
         for dir in ["new", "cur"] {
@@ -85,7 +86,7 @@ pub mod live {
         if moves.len() != keys.len() { return Err(ErrorKind::NotFound.into()); }
         for (source, target) in moves.into_values() {
             fs::hard_link(&source, &target)?;
-            fs::remove_file(source)?;
+            if !copy { fs::remove_file(source)?; }
         }
         Ok(())
     }
@@ -98,7 +99,7 @@ pub mod live {
         pub page: u32,
         cache: std::collections::VecDeque<Cached>,
         previews: std::collections::BTreeMap<String, Preview>,
-        pub disk_only: Option<(usize, Vec<u8>)>,
+        pub disk_only: Option<(usize, Arc<Vec<u8>>)>,
         pending_seen: Option<usize>,
         local: Option<std::path::PathBuf>,
     }
@@ -284,11 +285,21 @@ pub mod live {
             }
         }
 
-        pub fn cached(&self, index: usize) -> Option<&[u8]> {
+        fn cached_message(&self, index: usize) -> Option<&Cached> {
             let row = self.rows.get(index)?;
             self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
                 row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
-                .map(|c| c.raw.as_slice()).or_else(|| self.previews.get(&row.id)?.complete.as_deref())
+        }
+
+        pub fn original(&self, index: usize) -> Option<Arc<Vec<u8>>> {
+            self.cached_message(index).map(|c| c.raw.clone()).or_else(|| {
+                self.disk_only.as_ref().filter(|(id, _)| *id == index).map(|(_, raw)| raw.clone())
+            })
+        }
+
+        pub fn cached(&self, index: usize) -> Option<&[u8]> {
+            self.cached_message(index).map(|c| c.raw.as_slice())
+                .or_else(|| self.previews.get(&self.rows.get(index)?.id)?.complete.as_deref())
         }
 
         pub fn thread(&self, index: usize) -> Option<&str> {
@@ -313,7 +324,7 @@ pub mod live {
                 return Err("Selection changed");
             }
             let from = &self.folders[self.folder].id;
-            if matches!(action, "trash" | "move") {
+            if matches!(action, "trash" | "move" | "copy") {
                 let dest = if action == "trash" { self.trash() } else { target }
                     .filter(|&i| i < self.folders.len() && i != self.folder)
                     .ok_or("Choose a different destination folder")?;
@@ -321,16 +332,21 @@ pub mod live {
                     return Err("Duplicate message in selection");
                 }
                 let to = &self.folders[dest].id;
-                let moved = if let Some(root) = &self.local {
+                let copy = action == "copy";
+                let transferred = if let Some(root) = &self.local {
                     // io-maildir 0.1 rebuilds cur filenames with an empty flag suffix.
                     // Keep the original name and refuse to replace an existing delivery.
-                    move_local(&root.join(from), &root.join(to), keys).is_ok()
+                    transfer_local(&root.join(from), &root.join(to), keys, copy).is_ok()
+                } else if copy {
+                    self.client.copy_messages(from, to, keys).is_ok()
                 } else {
                     self.client.move_messages(from, to, keys).is_ok()
                 };
-                if !moved {
+                if !transferred {
+                    if copy { return Err("Copy failed. Refresh the destination before retrying."); }
                     return Err("Move failed. Refresh both folders before retrying.");
                 }
+                if copy { return Ok(()); }
                 self.rows.retain(|row| !keys.contains(&row.id.as_str()));
                 self.cache.retain(|c| c.folder != self.folder || !keys.contains(&c.uid.as_str()));
             } else {
@@ -463,7 +479,7 @@ pub mod live {
                 + letter.attachments.iter().map(|part| part.data.capacity()).sum::<usize>();
             let cost = if base > CACHE_BUDGET { base } else { base + tree_cost(&letter.blocks) };
             if cost > CACHE_BUDGET {
-                self.disk_only = Some((index, bytes));
+                self.disk_only = Some((index, Arc::new(bytes)));
                 return Ok(letter);
             }
             let mut used = self.cache.iter().map(|entry| entry.cost).sum::<usize>();
@@ -473,10 +489,37 @@ pub mod live {
             self.cache.push_front(Cached {
                 folder: self.folder, uid: row.id.clone(), size: row.size,
                 identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
-                cost, letter: letter.clone(), raw: bytes,
+                cost, letter: letter.clone(), raw: Arc::new(bytes),
             });
             Ok(letter)
         }
+    }
+
+    #[test]
+    fn copy_preserves_maildir_source_and_flags() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("bettermail-copy-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for folder in ["", "Archive"] {
+            for dir in ["new", "cur", "tmp"] {
+                fs::create_dir_all(root.join(folder).join(dir)).unwrap();
+            }
+        }
+        let raw = b"Subject: Fixture\r\nMessage-ID: <copy@example.org>\r\n\r\nBody";
+        let name = "cur/123.fixture:2,FS";
+        fs::write(root.join(name), raw).unwrap();
+        let mut account = Account::maildir(&root).unwrap();
+        let inbox = account.folders.iter().position(|f| f.id.is_empty()).unwrap();
+        let dest = account.folders.iter().position(|f| f.id == "Archive").unwrap();
+        account.select(inbox).unwrap();
+        let key = account.rows[0].id.clone();
+        assert!(account.batch(&[&key], "copy", Some(inbox)).is_err());
+        account.batch(&[&key], "copy", Some(dest)).unwrap();
+        assert_eq!(account.rows[0].id, key);
+        assert!(account.batch(&[&key], "copy", Some(dest)).is_err());
+        assert_eq!(fs::read(root.join(name)).unwrap(), raw);
+        assert_eq!(fs::read(root.join("Archive").join(name)).unwrap(), raw);
+        fs::remove_dir_all(root).unwrap();
     }
 
     #[test]

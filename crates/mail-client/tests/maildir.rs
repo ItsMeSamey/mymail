@@ -89,7 +89,12 @@ fn open_flag_refile_and_reopen() {
     let ids = keys(&mailbox);
     assert_eq!(ids.len(), 2);
     let read = json!({"action":"read","folder":inbox,"id":0});
+    let original_bytes = fs::read(root.join("new").join(ids[0].as_str().unwrap())).unwrap();
     let message = call(read.clone());
+    assert_eq!(message["original"]["name"], "message.eml");
+    assert_eq!(message["original"]["size"], original_bytes.len());
+    let original = json!({"action":"attachment","id":message["original"]["id"]});
+    assert_eq!(call(original.clone())["data"], STANDARD.encode(&original_bytes));
     assert_eq!(message["replyFields"]["to"], "maya@example.org");
     let html = message["rich"].as_str().unwrap();
     assert!(
@@ -122,6 +127,7 @@ fn open_flag_refile_and_reopen() {
             samples[249], samples[474]
         );
     }
+    assert!(call(original)["error"].is_string());
     assert!(call(attachment.clone())["error"].is_string());
     call(json!({"action":"star","folder":inbox,"id":0,"key":ids[0],"enabled":true}));
     let reopened = call(open);

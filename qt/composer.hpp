@@ -194,6 +194,21 @@ public:
         return values;
     }
 
+    bool confirmSubject() {
+        auto field = headers.value("subject");
+        if (!field->text().trimmed().isEmpty()) return true;
+        QMessageBox warning(QMessageBox::Question, tr("No subject"), tr("Send without a subject?"),
+                            QMessageBox::NoButton, this);
+        auto edit = warning.addButton(tr("Add subject"), QMessageBox::RejectRole);
+        auto proceed = warning.addButton(tr("Continue"), QMessageBox::AcceptRole);
+        warning.setDefaultButton(edit);
+        warning.exec();
+        if (warning.clickedButton() == proceed) return true;
+        field->setFocus();
+        scroll->ensureWidgetVisible(field);
+        return false;
+    }
+
     // No IMAP or message-derived values are trusted as submission credentials.
     QJsonObject confirmSubmission() {
         QDialog dialog(this);
@@ -204,7 +219,7 @@ public:
         password.setEchoMode(QLineEdit::Password);
         server.setPlaceholderText("smtp.example.org");
         form.addRow(tr("&From"), &sender);
-        form.addRow(tr("&SMTP server (TLS 465)"), &server);
+        form.addRow(tr("&SMTP server · TLS · 465"), &server);
         form.addRow(tr("&Username"), &username);
         form.addRow(tr("App &password"), &password);
         QDialogButtonBox actions(QDialogButtonBox::Cancel);

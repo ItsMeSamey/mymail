@@ -16,6 +16,10 @@
                 <data android:scheme="mailto"/>
             </intent-filter>
         </activity>
+        <provider android:name="androidx.core.content.FileProvider" android:authorities="${applicationId}.attachments"
+            android:exported="false" android:grantUriPermissions="true">
+            <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/attachments"/>
+        </provider>
         <service android:name=".mcp.McpProviderService" android:exported="true">
             <meta-data android:name="app.smallthingz.mcp.android.v1.ACCESS_CONTROL_VERSION" android:value="2"/>
             <intent-filter>

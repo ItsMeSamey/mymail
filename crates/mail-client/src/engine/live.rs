@@ -47,7 +47,7 @@ impl Files {
         self.parts.clear();
     }
 
-    fn add(&mut self, name: &str, data: std::sync::Arc<Vec<u8>>) -> Value {
+    pub(crate) fn add(&mut self, name: &str, data: std::sync::Arc<Vec<u8>>) -> Value {
         self.next += 1;
         let metadata = json!({"id":self.next,"name":suggested_name(name),"size":data.len()});
         self.parts.insert(self.next, data);
@@ -96,13 +96,17 @@ pub(crate) fn route(
                 .iter()
                 .map(|v| v.as_str().ok_or("Invalid selection"))
                 .collect::<Result<Vec<_>, _>>()?;
+            let operation = request["path"].as_str().ok_or("Missing action")?;
             account.batch(
                 &keys,
-                request["path"].as_str().ok_or("Missing action")?,
+                operation,
                 request["changes"]["destination"]
                     .as_u64()
                     .and_then(|n| usize::try_from(n).ok()),
             )?;
+            if operation == "copy" {
+                status = if keys.len() == 1 { "Message copied" } else { "Messages copied" };
+            }
         }
         "folder" => account.select(index()?)?,
         "newer" | "older" => account.turn(action == "older")?,
@@ -157,7 +161,10 @@ pub(crate) fn route(
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
         "body":"","rich":null,"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
     if let Some(letter) = opened {
-        display(selection, &mut view, letter);
+        display(selection, &mut view, letter, cache.mailbox_address());
+        if let Some(raw) = selected.and_then(|id| account.original(id)) {
+            view["original"] = selection.add("message.eml", raw);
+        }
     }
     Ok(view)
 }
@@ -166,6 +173,7 @@ pub(crate) fn display(
     selection: &mut Files,
     view: &mut Value,
     letter: mail_backend::mail_file::Letter,
+    owner: &str,
 ) {
     let mut reply = Value::Null;
     let mut body = String::new();
@@ -189,12 +197,33 @@ pub(crate) fn display(
             format!("Re: {}", letter.subject)
         };
         reply = json!({"to":to, "subject":subject, "parent":letter.message_id});
+        let mut seen = std::collections::HashSet::from([owner.to_lowercase(), to.to_lowercase()]);
+        let cc: Vec<_> = letter.participants.iter()
+            .filter(|(role, _, _)| matches!(*role, "to" | "cc"))
+            .map(|(_, _, email)| email.as_str())
+            .filter(|email| email.parse::<lettre::Address>().is_ok() && seen.insert(email.to_lowercase()))
+            .collect();
+        if !cc.is_empty() {
+            let mut all = reply.clone();
+            all["cc"] = Value::String(cc.join(", "));
+            view["replyAllFields"] = all;
+        }
     }
 
     if rich.is_none() {
         body = format!("{}\n{}\n\n{}", letter.subject, letter.sender, letter.text);
     }
 
+    let mut headers = json!({});
+    for (role, name, address) in letter.participants.iter() {
+        if headers[*role].is_null() {
+            headers[*role] = Value::Array(Vec::new());
+        }
+        if let Some(list) = headers[*role].as_array_mut() {
+            list.push(json!({"name": name, "address": address}));
+        }
+    }
+    view["headers"] = headers;
     view["files"] = json!(files);
     view["body"] = Value::String(body);
     view["rich"] = rich.map_or(Value::Null, Value::String);
@@ -243,4 +272,17 @@ mod tests {
         assert_eq!(super::suggested_name(".."), "attachment.bin");
         assert_eq!(super::suggested_name(".hidden\u{202e}txt"), "hidden_txt");
     }
+}
+
+#[test]
+fn recipient_roles_stay_separate_from_the_reply_target() {
+    let letter = mail_backend::mail_file::read(b"From: Casey <casey@example.org>\r\nTo: Pat <pat@example.org>\r\nCc: other@example.org, me@example.org\r\nReply-To: replies@example.org\r\nSubject: Roles\r\n\r\nHello").unwrap();
+    let mut view = json!({});
+    display(&mut Files::default(), &mut view, letter, "Me@example.org");
+    assert_eq!(view["replyAllFields"]["cc"], "pat@example.org, other@example.org");
+    assert_eq!(view["headers"]["from"][0]["name"], "Casey");
+    assert_eq!(view["headers"]["to"][0]["address"], "pat@example.org");
+    assert_eq!(view["headers"]["cc"][1]["address"], "me@example.org");
+    assert!(view["headers"].get("bcc").is_none());
+    assert_eq!(view["replyFields"]["to"], "replies@example.org");
 }

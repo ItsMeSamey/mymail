@@ -1,6 +1,10 @@
 #include "composer.hpp"
+#include "details.hpp"
+#include "settings.hpp"
 #include "reader.hpp"
 #include <QSaveFile>
+#include <QPrintDialog>
+#include <QPrinter>
 #include <QStandardPaths>
 #ifdef HAVE_KWALLET
 #include <KWallet>
@@ -46,7 +50,7 @@ static void accountWallet(QWidget *window, QJsonArray owner, QJsonObject login,
 #include <KConfigGroup>
 #include <KSharedConfig>
 
-static void followDesktop(QApplication &app) {
+static void followDesktop(QApplication &app, MailSettings *settings) {
     // MyWM's generic Qt backend doesn't import the desktop's KDE palette.
     const auto theme = qEnvironmentVariable("QT_QPA_PLATFORMTHEME");
     if (!qEnvironmentVariable("XDG_CURRENT_DESKTOP").split(':').contains("mywm", Qt::CaseInsensitive)
@@ -58,13 +62,12 @@ static void followDesktop(QApplication &app) {
     auto timer = new QTimer(files);
     timer->setSingleShot(true);
     timer->setInterval(100);
-    auto apply = [files, path, native = app.palette(), icons = QIcon::themeName()] {
+    auto apply = [files, path, settings, native = settings->desktopPalette(), icons = QIcon::themeName()] {
         if (!files->files().contains(path) && QFile::exists(path)) files->addPath(path);
         auto config = KSharedConfig::openConfig(path, KConfig::SimpleConfig);
         config->reparseConfiguration();
         auto palette = config->hasGroup("Colors:Window") ? KColorScheme::createApplicationPalette(config) : native;
-        QApplication::setPalette(palette);
-        QToolTip::setPalette(palette);
+        settings->setDesktopPalette(palette);
         QIcon::setThemeName(config->group("Icons").readEntry("Theme", icons));
     };
     files->addPath(QFileInfo(path).absolutePath());
@@ -72,17 +75,18 @@ static void followDesktop(QApplication &app) {
     QObject::connect(files, &QFileSystemWatcher::directoryChanged, timer, [files, timer, path] {
         if (!files->files().contains(path) && QFile::exists(path)) timer->start();
     });
-    QObject::connect(timer, &QTimer::timeout, &app, apply);
+    QObject::connect(timer, &QTimer::timeout, settings, apply);
     apply();
 }
 #endif
 
 // Keep selection, hover and focus painting in the active desktop style.
 class MessageRow final : public QStyledItemDelegate {
+    const MailSettings &settings;
 public:
-    using QStyledItemDelegate::QStyledItemDelegate;
+    MessageRow(QObject *parent, const MailSettings &prefs) : QStyledItemDelegate(parent), settings(prefs) {}
     QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override {
-        return {0, 5 * o.fontMetrics.lineSpacing() + 4};
+        return {0, (3 + settings.previewLines()) * (o.fontMetrics.lineSpacing() + 1)};
     }
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         auto o = option;
@@ -102,8 +106,8 @@ public:
         const auto muted = o.palette.color(selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
         auto visual = [&](QRect r) { return QStyle::visualRect(o.direction, o.rect, r); };
         p->setFont(o.font);
-        if (preview.isEmpty()) area.translate(0, h);
-        if (area.width() >= 15*h) {
+        if (preview.isEmpty()) area.translate(0, settings.previewLines() * (h + 1) / 2);
+        if (settings.avatars() && area.width() >= 15*h) {
             const QRect avatar = visual({area.left(), area.top(), 2*h, 2*h});
             p->setRenderHint(QPainter::Antialiasing);
             p->setPen(Qt::NoPen);
@@ -120,21 +124,22 @@ public:
         };
         auto row = [&](int n) { return QRect(area.left(), area.top()+n*(h+1), area.width(), h+1); };
         const int space = stamp.isEmpty() ? 0 : qMin(area.width()/3, option.fontMetrics.horizontalAdvance(stamp)+2);
-        line(row(0).adjusted(0, 0, -space-h/2, 0), sender, ink);
+        line(row(0).adjusted(0, 0, -space-h/2, 0), settings.senderFirst() ? sender : subject, ink);
         p->setFont(option.font);
         if (space) line(row(0).adjusted(area.width()-space, 0, 0, 0), stamp, muted);
-        line(row(1), subject, ink);
-        if (!preview.isEmpty() && area.width() > 0) {
+        line(row(1), settings.senderFirst() ? subject : sender, ink);
+        if (settings.previewLines() && !preview.isEmpty() && area.width() > 0) {
             QTextLayout text(preview, option.font);
             QTextOption wrap;
             wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
             text.setTextOption(wrap);
             text.beginLayout();
-            auto first = text.createLine();
-            if (first.isValid()) {
-                first.setLineWidth(area.width());
-                line(row(2), preview.left(first.textLength()).trimmed(), muted);
-                line(row(3), preview.mid(first.textLength()).trimmed(), muted);
+            for (int i = 0; i < settings.previewLines(); ++i) {
+                auto segment = text.createLine();
+                if (!segment.isValid()) break;
+                segment.setLineWidth(area.width());
+                const auto length = i + 1 == settings.previewLines() ? -1 : segment.textLength();
+                line(row(2 + i), preview.mid(segment.textStart(), length).trimmed(), muted);
             }
             text.endLayout();
         }
@@ -173,8 +178,7 @@ protected:
 private:
     void updateIcon() {
         QFile source(":/launcher.svg");
-        source.open(QIODevice::ReadOnly);
-        auto svg = source.readAll();
+        auto svg = source.open(QIODevice::ReadOnly) ? source.readAll() : QByteArray{};
         svg.replace("class=\"ColorScheme-Background\" fill=\"currentColor\"", "fill=\"" + palette().window().color().name().toLatin1() + "\"")
            .replace("class=\"ColorScheme-Highlight\" fill=\"currentColor\"", "fill=\"" + palette().highlight().color().name().toLatin1() + "\"")
            .replace("class=\"ColorScheme-Text\" fill=\"currentColor\"", "fill=\"" + palette().windowText().color().name().toLatin1() + "\"");
@@ -237,8 +241,9 @@ int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("BetterMail");
     app.setDesktopFileName("smallthingz.bettermail");
+    auto settings = new MailSettings;
 #ifdef HAVE_KCOLORSCHEME
-    followDesktop(app);
+    followDesktop(app, settings);
 #endif
     QMainWindow window;
     window.setWindowTitle("BetterMail");
@@ -255,9 +260,9 @@ int main(int argc, char **argv) {
         return a;
     };
     auto back = action("go-previous", QStyle::SP_ArrowBack, QObject::tr("Messages"), QKeySequence("Alt+Left"));
-    auto connectAccount = action("network-connect", QStyle::SP_DriveNetIcon, QObject::tr("Connect IMAP"), QKeySequence("Ctrl+I"));
+    auto connectAccount = action("network-connect", QStyle::SP_DriveNetIcon, QObject::tr("Connect account"), QKeySequence("Ctrl+I"));
     const auto connectIcon = connectAccount->icon();
-    QString pendingAddress;
+    QString pendingAddress, accountAddress;
     auto directory = action("folder-open", QStyle::SP_DirOpenIcon, QObject::tr("Open Maildir"), QKeySequence("Ctrl+M"));
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     auto compose = action("mail-message-new", QStyle::SP_FileIcon, QObject::tr("Compose"), QKeySequence::New);
@@ -265,18 +270,26 @@ int main(int argc, char **argv) {
         auto button = qobject_cast<QToolButton *>(bar->widgetForAction(command));
         button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
     }
+    auto preferences = action("configure", QStyle::SP_FileDialogDetailedView, QObject::tr("Settings"), QKeySequence("Ctrl+,"));
     auto spacer = new QWidget;
     spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
     bar->addWidget(spacer);
     auto reply = action("mail-reply-sender", QStyle::SP_ArrowBack, QObject::tr("Reply"), QKeySequence("Ctrl+R"));
+    auto replyAll = action("mail-reply-all", QStyle::SP_ArrowBack, QObject::tr("Reply all"), QKeySequence("Ctrl+Shift+R"));
+    auto forward = action("mail-forward", QStyle::SP_ArrowForward, QObject::tr("Forward as text"), QKeySequence("Ctrl+Shift+F"));
     auto star = action("starred", QStyle::SP_DialogYesButton, QObject::tr("Star"), QKeySequence("Ctrl+Shift+S"));
     star->setCheckable(true);
     if (!QIcon::hasThemeIcon("starred"))
         qobject_cast<QToolButton *>(bar->widgetForAction(star))->setToolButtonStyle(Qt::ToolButtonTextOnly);
     auto seen = action("mail-mark-unread", QStyle::SP_MessageBoxInformation, QObject::tr("Mark unread"), QKeySequence("Ctrl+U"));
     auto refile = action("folder-move", QStyle::SP_DirOpenIcon, QObject::tr("Move to…"), QKeySequence("Ctrl+Shift+M"));
+    auto copyTo = action("folder-copy", QStyle::SP_FileDialogNewFolder, QObject::tr("Copy to…"), QKeySequence("Ctrl+Shift+C"));
+    auto print = action("document-print", QStyle::SP_FileIcon, QObject::tr("Print…"), QKeySequence::Print);
+    auto archive = action("mail-archive", QStyle::SP_DriveHDIcon, QObject::tr("Archive"), {});
+    auto spam = action("mail-mark-junk", QStyle::SP_MessageBoxWarning, QObject::tr("Move to spam"), {});
     auto trash = action("user-trash", QStyle::SP_TrashIcon, QObject::tr("Move to trash"), QKeySequence());
-    auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
+    auto original = action("document-save-as", QStyle::SP_DialogSaveButton, QObject::tr("Save as .eml"), QKeySequence::Save);
+    auto files = action("mail-attachment", QStyle::SP_FileLinkIcon, QObject::tr("Attachments"), QKeySequence("Ctrl+Shift+A"));
     auto images = action("image-x-generic", QStyle::SP_FileIcon, QObject::tr("Load images"), {});
     images->setVisible(false);
     images->setToolTip(QObject::tr("Load remote images for this message. Senders may see that you opened it."));
@@ -288,7 +301,7 @@ int main(int argc, char **argv) {
     folders->setSizeAdjustPolicy(QComboBox::AdjustToMinimumContentsLengthWithIcon);
 
     auto filter = new QLineEdit;
-    filter->setPlaceholderText(QObject::tr("Filter this page"));
+    filter->setPlaceholderText(QObject::tr("Search this page"));
     filter->setClearButtonEnabled(true);
     filter->setAccessibleName(filter->placeholderText());
     auto newer = action("go-previous", QStyle::SP_ArrowBack, QObject::tr("Newer"), QKeySequence("Ctrl+PgUp"));
@@ -310,7 +323,7 @@ int main(int argc, char **argv) {
     title->setFont(font);
     title->setAlignment(Qt::AlignCenter);
     start->addWidget(title);
-    for (auto command : {connectAccount, directory, compose}) {
+    for (auto command : {connectAccount, directory, compose, preferences}) {
         auto button = new QPushButton(command->text());
         button->setIcon(command->icon());
         button->setMinimumSize(14*unit, 2*unit+8);
@@ -325,6 +338,7 @@ int main(int argc, char **argv) {
     start->addStretch();
     pages->addWidget(welcome);
     pages->addWidget(split);
+    pages->addWidget(settings);
     bar->hide();
     bar->setContextMenuPolicy(Qt::PreventContextMenu);
     auto sidebar = new QWidget;
@@ -376,7 +390,11 @@ int main(int argc, char **argv) {
     list->setTextElideMode(Qt::ElideRight);
     list->setUniformItemSizes(true);
     list->setMouseTracking(true);
-    list->setItemDelegate(new MessageRow(list));
+    list->setItemDelegate(new MessageRow(list, *settings));
+    settings->onListChange = [list] {
+        static_cast<QAbstractItemView *>(list)->doItemsLayout();
+        list->viewport()->update();
+    };
     auto reader = new MessageReader;
     reader->setReadOnly(true);
     reader->setAccessibleName(QObject::tr("Message"));
@@ -387,7 +405,14 @@ int main(int argc, char **argv) {
     layout->addWidget(list);
     split->addWidget(sidebar);
     split->addWidget(feed);
-    split->addWidget(reader);
+    auto readerPane = new QWidget;
+    auto readerLayout = new QVBoxLayout(readerPane);
+    readerLayout->setContentsMargins(0, 0, 0, 0);
+    readerLayout->setSpacing(0);
+    auto details = new MessageDetails;
+    readerLayout->addWidget(details);
+    readerLayout->addWidget(reader, 1);
+    split->addWidget(readerPane);
     split->setChildrenCollapsible(false);
     split->setHandleWidth(4);
     split->setStretchFactor(2, 1);
@@ -413,7 +438,7 @@ int main(int argc, char **argv) {
         sidebar->setVisible(!compact);
         folders->setVisible(compact);
         feed->setVisible(!showReader);
-        reader->setVisible(!compact || reading);
+        readerPane->setVisible(!compact || reading);
         if (restore) split->setSizes(preferred);
         if (focusReader) reader->setFocus();
         if (focusFeed) list->setFocus();
@@ -423,8 +448,8 @@ int main(int argc, char **argv) {
     QObject::connect(split, &QSplitter::splitterMoved, [&] {
         if (!compact) preferred = split->sizes();
     });
-    auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), reader);
-    escape->setContext(Qt::WidgetShortcut);
+    auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), readerPane);
+    escape->setContext(Qt::WidgetWithChildrenShortcut);
     QObject::connect(escape, &QShortcut::activated, back, [back] {
         if (back->isVisible()) back->trigger();
     });
@@ -448,6 +473,26 @@ int main(int argc, char **argv) {
 
     QProcess core;
     QJsonObject state;
+    QPointer<QWidget> previousFocus;
+    QObject::connect(preferences, &QAction::triggered, [&] {
+        if (pages->currentWidget() == settings) return;
+        previousFocus = app.focusWidget();
+        bar->hide();
+        pages->setCurrentWidget(settings);
+        settings->openFor(accountAddress.isEmpty() ? (state.isEmpty() ? QObject::tr("Not connected") : QObject::tr("Maildir"))
+                                                   : accountAddress);
+    });
+    QObject::connect(settings->back, &QPushButton::clicked, [&] {
+        const bool mailbox = !state.isEmpty();
+        pages->setCurrentWidget(mailbox ? static_cast<QWidget *>(split) : welcome);
+        bar->setVisible(mailbox);
+        if (previousFocus && previousFocus->isVisible()) previousFocus->setFocus();
+    });
+    for (const auto &key : {QKeySequence(Qt::Key_Escape), QKeySequence("Alt+Left")}) {
+        auto leave = new QShortcut(key, settings);
+        leave->setContext(Qt::WidgetWithChildrenShortcut);
+        QObject::connect(leave, &QShortcut::activated, settings->back, &QPushButton::click);
+    }
     QProcess *imageJob = nullptr;
     auto loadImages = [&](bool enabled) {
         const auto rich = state.value("rich").toString();
@@ -517,9 +562,23 @@ int main(int argc, char **argv) {
         return index >= 0 && index < rows.size()
             ? rows.at(index).toObject() : QJsonObject{};
     };
+    const QStringList archives{"archive", "archives", "all mail", "[gmail]/all mail", "[google mail]/all mail"};
+    const QStringList junk{"spam", "junk", "junk email", "junk e-mail", "[gmail]/spam", "[google mail]/spam"};
+    const QStringList bins{"trash", "deleted items", "bin", "[gmail]/trash", "[gmail]/bin", "[google mail]/trash"};
+    auto folderName = [](const QJsonObject &folder) { return folder.value("name").toString().trimmed().toLower(); };
+    auto destination = [&](const QStringList &names) {
+        QJsonObject match;
+        for (const auto entry : state.value("folders").toArray()) {
+            const auto folder = entry.toObject();
+            if (!names.contains(folderName(folder))) continue;
+            if (!match.isEmpty()) return QJsonObject{};
+            match = folder;
+        }
+        return match;
+    };
     auto pending = [&](bool value) {
         busy = value;
-        for (auto command : {connectAccount, directory}) command->setEnabled(!value);
+        for (auto command : {connectAccount, directory, preferences}) command->setEnabled(!value);
         folders->setEnabled(!value);
         rail->setAttribute(Qt::WA_TransparentForMouseEvents, value);
         filter->setEnabled(!value);
@@ -532,9 +591,20 @@ int main(int argc, char **argv) {
             control->setEnabled(!value && !row.isEmpty());
         }
         refile->setVisible(!row.isEmpty() && state.value("folders").toArray().size() > 1);
+        const auto current = folderName(state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject());
+        copyTo->setVisible(refile->isVisible());
+        copyTo->setEnabled(!value);
+        print->setVisible(!row.isEmpty());
+        print->setEnabled(!value);
+        archive->setVisible(!row.isEmpty() && !archives.contains(current) && !destination(archives).isEmpty());
+        spam->setVisible(!row.isEmpty() && !junk.contains(current) && !destination(junk).isEmpty());
+        archive->setEnabled(!value);
+        spam->setEnabled(!value);
         trash->setVisible(!row.isEmpty() && state.value("trash").toBool());
         refile->setEnabled(!value);
         trash->setEnabled(!value);
+        original->setVisible(!row.isEmpty() && state.value("original").toObject().contains("id"));
+        original->setEnabled(!value);
         files->setVisible(!state.value("files").toArray().isEmpty());
         files->setEnabled(!value);
         star->setText(row.value("star").toBool() ? QObject::tr("Remove star") : QObject::tr("Star"));
@@ -542,6 +612,12 @@ int main(int argc, char **argv) {
         star->setIconText(star->isChecked() ? QStringLiteral("★") : QStringLiteral("☆"));
         seen->setText(row.value("read").toBool() ? QObject::tr("Mark unread") : QObject::tr("Mark read"));
         reply->setVisible(state.value("reply").toBool());
+        replyAll->setVisible(!state.value("replyAllFields").toObject().isEmpty() &&
+                            state.value("replyAllFields") != state.value("replyFields"));
+        reply->setText(replyAll->isVisible() ? QObject::tr("Reply to sender") : QObject::tr("Reply"));
+        replyAll->setEnabled(!value);
+        forward->setVisible(!row.isEmpty());
+        forward->setEnabled(!value);
         older->setVisible(state.value("older").toBool());
         newer->setVisible(state.value("newer").toBool());
         reply->setEnabled(!value && state.value("reply").toBool());
@@ -564,7 +640,7 @@ int main(int argc, char **argv) {
             if (core.state() != QProcess::Running) return;
             if (saved.isEmpty()) {
                 pending(false);
-                window.statusBar()->showMessage(QObject::tr("Offline. Connect IMAP to reconnect."));
+                window.statusBar()->showMessage(QObject::tr("Offline. Choose Connect account to sign in."));
                 if (request.value("action") != "read") connectAccount->trigger();
                 return;
             }
@@ -609,7 +685,28 @@ int main(int argc, char **argv) {
     };
     QString savePath;
     QJsonObject requestedFile;
+    auto savePart = [&](const QJsonObject &part, bool message) {
+        if (busy || !part.contains("id")) return;
+        const auto page = state;
+        const QDir downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
+        QFileDialog picker(&window, message ? original->text() : QObject::tr("Save attachment"), downloads.path());
+        picker.setAcceptMode(QFileDialog::AcceptSave);
+        if (message) {
+            picker.setNameFilter(QObject::tr("Email message (*.eml)"));
+            picker.setDefaultSuffix("eml");
+        }
+        picker.selectFile(message ? "message.eml" : part.value("name").toString());
+        if (picker.exec() != QDialog::Accepted || picker.selectedFiles().isEmpty() ||
+            busy || page != state || core.state() != QProcess::Running) return;
+        savePath = picker.selectedFiles().first();
+        requestedFile = part;
+        send("attachment", part.value("id"));
+    };
+    QObject::connect(original, &QAction::triggered, [&] {
+        savePart(state.value("original").toObject(), true);
+    });
     QObject::connect(files, &QAction::triggered, [&] {
+        const auto page = state;
         const auto parts = state.value("files").toArray();
         QMenu menu(&window);
         for (const auto &entry : parts) {
@@ -618,39 +715,82 @@ int main(int argc, char **argv) {
             menu.addAction(label);
         }
         auto choice = menu.exec(bar->mapToGlobal(bar->actionGeometry(files).bottomLeft()));
-        if (!choice) return;
-        const auto part = parts.at(menu.actions().indexOf(choice)).toObject();
-        const QDir downloads(QStandardPaths::writableLocation(QStandardPaths::DownloadLocation));
-        const auto path = QFileDialog::getSaveFileName(&window, QObject::tr("Save attachment"),
-                                                       downloads.filePath(part.value("name").toString()));
-        if (path.isEmpty() || busy || core.state() != QProcess::Running) return;
-        savePath = path;
-        requestedFile = part;
-        send("attachment", part.value("id"));
+        if (!choice || page != state) return;
+        savePart(parts.at(menu.actions().indexOf(choice)).toObject(), false);
     });
-    QObject::connect(refile, &QAction::triggered, [&] {
-        QMenu menu(&window);
-        for (auto entry : state.value("folders").toArray()) {
-            auto f = entry.toObject();
-            if (f.value("id") == state.value("folder")) continue;
-            auto a = menu.addAction(f.value("name").toString().replace("&", "&&"));
-            a->setData(f.value("id").toInt());
+    QObject::connect(print, &QAction::triggered, [&] {
+        if (reader->document()->isEmpty() || busy || activeRow().isEmpty()) return;
+        const auto origin = state;
+        QPrinter printer(QPrinter::HighResolution);
+        printer.setDocName(activeRow().value("subject").toString().simplified());
+        QPrintDialog dialog(&printer, &window);
+        dialog.setOption(QAbstractPrintDialog::PrintSelection, reader->textCursor().hasSelection());
+        if (dialog.exec() == QDialog::Accepted && origin == state && !busy)
+            reader->print(&printer);
+    });
+    auto transferMessage = [&](QAction *command) {
+        const auto row = activeRow();
+        if (busy || row.isEmpty()) return;
+        const auto origin = state;
+        const bool toTrash = command == trash;
+        const bool copy = command == copyTo;
+        auto target = command == spam ? destination(junk) : command == archive ? destination(archives) : QJsonObject{};
+        if ((command == spam || command == archive) && target.isEmpty()) return;
+        if (target.isEmpty() && !toTrash) {
+            QMenu menu(&window);
+            menu.addSection(copy ? QObject::tr("Copy to") : QObject::tr("Move to"));
+            for (auto entry : origin.value("folders").toArray()) {
+                auto folder = entry.toObject();
+                if (folder.value("id") == origin.value("folder")) continue;
+                auto option = menu.addAction(folder.value("name").toString().replace("&", "&&"));
+                option->setData(folder);
+            }
+            auto chosen = menu.exec(bar->mapToGlobal(bar->actionGeometry(command).bottomLeft()));
+            if (!chosen) return;
+            target = chosen->data().toJsonObject();
         }
-        if (auto chosen = menu.exec(bar->mapToGlobal(bar->actionGeometry(refile).bottomLeft())))
-            send("batch", chosen->data().toInt(), "move");
-    });
-    QObject::connect(trash, &QAction::triggered, [&] {
-        if (QMessageBox::question(&window, QObject::tr("Trash"), QObject::tr("Move this message to trash?"),
-                                  QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Yes)
-            send("batch", {}, "trash");
-    });
+        const bool starred = row.value("star").toBool();
+        if (!copy && (starred || toTrash || junk.contains(folderName(target)) || bins.contains(folderName(target)))) {
+            const auto folder = toTrash ? QObject::tr("Trash") : target.value("name").toString();
+            const auto question = starred ? QObject::tr("Move this starred message to %1?") : QObject::tr("Move this message to %1?");
+            QMessageBox confirm(QMessageBox::Question, QObject::tr("Move message"), question.arg(folder),
+                                QMessageBox::Cancel, &window);
+            confirm.setTextFormat(Qt::PlainText);
+            auto move = confirm.addButton(QObject::tr("Move"), QMessageBox::AcceptRole);
+            confirm.setDefaultButton(QMessageBox::Cancel);
+            confirm.exec();
+            if (confirm.clickedButton() != move) return;
+        }
+        if (busy || origin != state) {
+            window.statusBar()->showMessage(QObject::tr("Mailbox changed. Select the message again."), 3500);
+            return;
+        }
+        send("batch", target.value("id"), copy ? "copy" : toTrash ? "trash" : "move");
+    };
+    for (auto command : {refile, copyTo, archive, spam, trash})
+        QObject::connect(command, &QAction::triggered, [&, command] { transferMessage(command); });
     QObject::connect(star, &QAction::triggered, [&] { send("star", state.value("selected")); });
     QObject::connect(seen, &QAction::triggered, [&] { send("seen", state.value("selected")); });
     QObject::connect(compose, &QAction::triggered, [&] { send("compose"); });
     QObject::connect(reply, &QAction::triggered, [&] {
         editor.edit(state.value("replyFields").toObject());
     });
+    QObject::connect(replyAll, &QAction::triggered, [&] {
+        editor.edit(state.value("replyAllFields").toObject());
+    });
+    QObject::connect(forward, &QAction::triggered, [&] {
+        if (reader->document()->isEmpty()) {
+            window.statusBar()->showMessage(QObject::tr("Wait for the message to load."), 2000);
+            return;
+        }
+        auto subject = activeRow().value("subject").toString();
+        if (!subject.startsWith("Fwd:", Qt::CaseInsensitive)) subject.prepend("Fwd: ");
+        auto text = reader->toPlainText();
+        text.remove(QChar::ObjectReplacementCharacter);
+        editor.edit({{"subject", subject}, {"body", QObject::tr("\n\n---------- Forwarded message ----------\n") + text}});
+    });
     QObject::connect(&editor.buttons, &QDialogButtonBox::accepted, [&] {
+        if (!editor.confirmSubject()) return;
         const auto address = state.value("signedIn").toString();
         if (!address.isEmpty()) {
             QMessageBox confirm(QMessageBox::Question, QObject::tr("Send message"),
@@ -672,19 +812,21 @@ int main(int argc, char **argv) {
     });
     QObject::connect(connectAccount, &QAction::triggered, [&] {
         QDialog dialog(&window);
-        dialog.setWindowTitle(QObject::tr("IMAP over TLS · 993"));
+        dialog.setWindowTitle(QObject::tr("Add account"));
         QFormLayout form(&dialog);
         form.setRowWrapPolicy(QFormLayout::WrapLongRows);
         QComboBox provider;
         provider.addItem(QObject::tr("Google"), "google");
         provider.addItem(QObject::tr("Microsoft"), "microsoft");
-        provider.addItem(QObject::tr("Other IMAP server"), "manual");
-        form.addRow(QObject::tr("Account"), &provider);
+        provider.addItem(QObject::tr("IMAP over TLS"), "manual");
+        form.addRow(QObject::tr("Provider"), &provider);
         QLineEdit host, user, password;
         host.setPlaceholderText("imap.example.com");
         password.setEchoMode(QLineEdit::Password);
-        form.addRow(QObject::tr("Server"), &host);
-        form.addRow(QObject::tr("Username"), &user);
+        form.addRow(QObject::tr("IMAP server · 993"), &host);
+        QLabel identity;
+        identity.setBuddy(&user);
+        form.addRow(&identity, &user);
         form.addRow(QObject::tr("App password"), &password);
 #ifdef HAVE_KWALLET
         QCheckBox remember(QObject::tr("Save in KWallet"));
@@ -703,7 +845,7 @@ int main(int argc, char **argv) {
 #ifdef HAVE_KWALLET
             form.setRowVisible(&remember, manual());
 #endif
-            user.setPlaceholderText(manual() ? QObject::tr("Username") : QObject::tr("Email address"));
+            identity.setText(manual() ? QObject::tr("Username") : QObject::tr("Email"));
             submit->setText(manual() ? QObject::tr("Connect") : QObject::tr("Sign in"));
             password.clear();
             validate();
@@ -815,6 +957,7 @@ int main(int argc, char **argv) {
                 pending(false);
                 window.statusBar()->clearMessage();
                 if (operation == "attachment") {
+                    const bool message = requestedFile == state.value("original").toObject();
                     const auto bytes = QByteArray::fromBase64Encoding(result.value("data").toString().toLatin1(),
                                                                      QByteArray::AbortOnBase64DecodingErrors);
                     QSaveFile output(savePath);
@@ -825,9 +968,9 @@ int main(int argc, char **argv) {
                     requestedFile = {};
                     if (valid && output.open(QIODevice::WriteOnly) &&
                         output.write(bytes.decoded) == bytes.decoded.size() && output.commit()) {
-                        window.statusBar()->showMessage(QObject::tr("Attachment saved"), 2500);
+                        window.statusBar()->showMessage(message ? QObject::tr("Message saved") : QObject::tr("Attachment saved"), 2500);
                     } else {
-                        window.statusBar()->showMessage(result.value("error").toString(QObject::tr("Could not save attachment")));
+                        window.statusBar()->showMessage(result.value("error").toString(message ? QObject::tr("Could not save message") : QObject::tr("Could not save attachment")));
                     }
                     continue;
                 }
@@ -861,7 +1004,7 @@ int main(int argc, char **argv) {
             }
             const bool changedFlag = operation == "seen" || operation == "star";
             if (changedFlag) {
-                for (auto key : {"body", "rich", "reply", "replyFields", "files"}) result[key] = state.value(key);
+                for (auto key : {"body", "rich", "headers", "reply", "replyFields", "replyAllFields", "files", "original"}) result[key] = state.value(key);
             }
             const bool switched = operation == "connect" || operation == "oauth-poll" || operation == "maildir";
             if (switched || operation == "cache") {
@@ -869,6 +1012,7 @@ int main(int argc, char **argv) {
                 const auto address = operation == "connect" ? pendingAddress
                     : owner.at(0).toString() == "maildir" ? QString()
                     : result.value("signedIn").toString(owner.at(1).toString());
+                accountAddress = address;
                 connectAccount->setIcon(address.isEmpty() ? connectIcon : accountAvatar(address));
                 connectAccount->setToolTip(address.isEmpty() ? connectAccount->text() : address);
             }
@@ -883,11 +1027,13 @@ int main(int argc, char **argv) {
                 state.value("selected") == result.value("selected") && state.value("body") == result.value("body") &&
                 state.value("rich") == result.value("rich");
             const bool rebuildFolders = switched || state.value("folders") != result.value("folders");
-            if (pages->currentWidget() != split) {
+            if (pages->currentWidget() == welcome) {
                 pages->setCurrentWidget(split);
                 bar->show();
                 list->setFocus();
             }
+            if (!sameMessage || state.value("headers") != result.value("headers"))
+                details->bind(result, accountAddress);
             state = result;
             if (result["previews"].toBool()) {
                 QTimer::singleShot(220, &window, [&] {

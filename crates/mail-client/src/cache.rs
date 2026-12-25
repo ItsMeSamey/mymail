@@ -213,6 +213,10 @@ pub struct Cache {
 }
 
 impl Cache {
+    pub(crate) fn mailbox_address(&self) -> &str {
+        self.id.get(1).and_then(Value::as_str).unwrap_or_default()
+    }
+
     pub fn close(&mut self) {
         self.id = Value::Null;
         self.page = None;
@@ -372,7 +376,7 @@ impl Cache {
         account.decode(i, raw).ok()
     }
 
-    pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter), &'static str> {
+    pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
         let page = self.page.as_ref().ok_or(STALE)?;
         let index = request["id"].as_u64().ok_or(STALE)? as usize;
         let row = &page["rows"][index];
@@ -400,7 +404,7 @@ impl Cache {
         }
         let mut view = page.clone();
         view["selected"] = json!(index);
-        Ok((view, letter))
+        Ok((view, letter, raw))
     }
 
     pub fn resume(
@@ -433,7 +437,7 @@ impl Cache {
         } else {
             &page["folder"]
         })?;
-        if action == "batch" && req["path"] == "move" {
+        if action == "batch" && matches!(req["path"].as_str(), Some("move" | "copy")) {
             req["changes"]["destination"] = json!(folder(&req["changes"]["destination"])?);
         }
         let number = page_number(page, &action);
@@ -506,6 +510,7 @@ fn offline_restart_and_forget() {
         eml.write_all(chunk.as_bytes()).unwrap();
     }
     eml.write_all(b"--big--\r\n").unwrap();
+    let original_size = eml.metadata().unwrap().len();
     drop(eml);
     for i in 0..51 {
         fs::write(source.join(format!("Archive/new/1800000{i:03}.local")),format!("Subject: Archive {i}\r\nFrom: demo@example.org\r\nMessage-ID: <{i}@example.org>\r\n\r\nArchived")).unwrap();
@@ -515,7 +520,9 @@ fn offline_restart_and_forget() {
     assert_eq!(call(&mut client, init.clone())["empty"], true);
     let page = call(&mut client, json!({"action":"maildir","path":source}));
     let read = json!({"action":"read","folder":page["folder"],"id":0,"key":page["rows"][0]["key"]});
-    assert!(call(&mut client, read.clone())["body"]
+    let opened = call(&mut client, read.clone());
+    assert_eq!(opened["original"]["size"], original_size);
+    assert!(opened["body"]
         .as_str()
         .unwrap()
         .contains("Private body"));
@@ -549,6 +556,7 @@ fn offline_restart_and_forget() {
     stale["key"] = json!("other");
     assert!(call(&mut client, stale)["error"].is_string());
     let reopened = call(&mut client, read);
+    assert_eq!(reopened["original"]["size"], original_size);
     assert!(reopened["body"]
         .as_str()
         .unwrap()

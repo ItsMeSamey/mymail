@@ -181,8 +181,9 @@ impl Client {
                     return Ok(view);
                 }
                 "read" if cache.page.is_some() => {
-                    let (mut view, letter) = cache.offline_read(&request)?;
-                    live::display(files, &mut view, letter);
+                    let (mut view, letter, raw) = cache.offline_read(&request)?;
+                    live::display(files, &mut view, letter, cache.mailbox_address());
+                    view["original"] = files.add("message.eml", raw.into());
                     return Ok(view);
                 }
                 "attachment" if cache.page.is_some() => return files.fetch(&request["id"]),

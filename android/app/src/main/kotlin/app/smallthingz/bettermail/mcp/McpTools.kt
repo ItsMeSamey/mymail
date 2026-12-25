@@ -59,7 +59,7 @@ internal object McpTools {
             "navigation.open", "drafts.create", "accounts.sync" -> runBlocking(Dispatchers.Main.immediate) {
                 val ui = checkNotNull(foreground.get())
                 val model = ui.model
-                check(ui.hasWindowFocus() && !model.busy.value && ui.editor == null &&
+                check(!ui.inPage && ui.hasWindowFocus() && !model.busy.value && ui.editor == null &&
                     model.activeHost == record.getString("host") && model.activeUser == record.getString("user"))
                 check(Pairing.current(context, grant))
                 when (name) {

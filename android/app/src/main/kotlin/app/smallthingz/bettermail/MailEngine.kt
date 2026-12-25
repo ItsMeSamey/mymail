@@ -9,6 +9,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
@@ -45,7 +46,20 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     val activeOAuth get() = active?.has("refresh") == true
     val activeUser get() = active?.label("user").orEmpty()
     var draft: JSONObject? = null
-    var download: ByteArray? = null
+    var downloads = emptyList<JSONObject>()
+
+    suspend fun attachment(part: JSONObject): ByteArray = withContext(MailEngine.worker) {
+        val id = part.getLong("id")
+        val request = JSONObject().put("action", "attachment").put("id", id)
+        val payloads = arrayOfNulls<ByteArray>(3)
+        val reply = JSONObject(MailEngine.page(request.toString(), payloads))
+        check(reply.getLong("id") == id)
+        val data = payloads[2] ?: reply.getString("data").toByteArray()
+        android.util.Base64.decode(data, android.util.Base64.DEFAULT).also {
+            check(it.size.toLong() == part.getLong("size"))
+        }
+    }
+    var route = ""
     var started = false
 
     private val preference = app.getSharedPreferences("navigation", 0)
@@ -93,6 +107,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    fun finishUnifiedCompose() {
+        viewModelScope.launch {
+            busy.first { !it }
+            if (draft == null && preference.getBoolean("unified", false)) unified()
+        }
+    }
+
     fun composeFrom(index: Int) {
         val record = records.getOrNull(index) ?: return
         if (record.has("pending")) return signIn(index)
@@ -117,12 +138,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             } } }
                 .onSuccess { update(it) }
                 .onFailure { error("Could not unlock saved accounts") }
-            if (records.all { it.has("pending") } || link != null) cache()
+            val ready = records.indexOfFirst { !it.has("pending") }
+            if (ready < 0 || link != null) cache()
             busy.value = false
             when {
                 link != null -> send("mailto", path = link)
-                preference.getBoolean("unified", false) && records.any { !it.has("pending") } -> unified()
-                records.isNotEmpty() && !records.first().has("pending") -> signIn(0)
+                ready >= 0 && preference.getBoolean("unified", false) -> unified()
+                ready >= 0 -> signIn(ready)
             }
         }
     }
@@ -167,16 +189,21 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     fun error(message: String) { events.trySend(JSONObject().put("error", message)) }
     fun stopPolling() { polling = false }
+    var settingsIndex = -1
+    class AccountSettings(val user: String, val host: String, val automatic: Boolean, val pending: Boolean, val outgoing: JSONObject?)
+    fun settingsAccount() = records.getOrNull(settingsIndex)?.let {
+        AccountSettings(it.getString("user"), it.getString("host"), it.has("refresh"), it.has("pending"), it.optJSONObject("smtp"))
+    }
     fun saveOutgoing(settings: JSONObject) {
-        val current = active ?: return
-        if (busy.value || activeOAuth) return
+        val current = records.getOrNull(settingsIndex) ?: return
+        if (busy.value || current.has("refresh") || current.has("pending")) return
         val updated = JSONObject(current.toString()).put("smtp", settings)
         viewModelScope.launch {
             busy.value = true
             try {
                 val next = records.map { if (it === current) updated else it }
                 withContext(MailEngine.worker) { vault.save(next) }
-                active = updated
+                if (active === current) active = updated
                 update(next)
             } catch (_: Exception) { error("Could not save outgoing server") }
             finally { busy.value = false }
@@ -187,6 +214,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null) {
         if (busy.value) return
         val current = page.value
+        val unifiedCompose = current.optBoolean("unified") && action == "cache" && changes?.optBoolean("compose") == true
         val request = JSONObject().put("action", action).put("id", id).put("path", path)
             .put("folder", current.opt("folder")).put("changes", changes)
         if (action in listOf("read", "star", "seen")) {
@@ -263,21 +291,21 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 if (reply.has("rows")) {
                     if (routed) fromUnified = true
                     if (reading && action == "star" && current.optInt("selected", -1) == id) {
-                        for (key in listOf("body", "rich", "files", "reply", "replyFields")) reply.put(key, current.opt(key))
+                        for (key in listOf("body", "rich", "headers", "files", "original", "reply", "replyFields", "replyAllFields")) reply.put(key, current.opt(key))
                     }
                     reading = action == "read" || (reading && action == "star") || (action == "batch" && !reply.isNull("selected"))
                     if (action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
                     if (action in listOf("cache", "oauth", "connect")) {
                         val record = id as JSONObject
                         fromUnified = false
-                        preference.edit().putBoolean("unified", false).apply()
+                        if (!unifiedCompose) preference.edit().putBoolean("unified", false).apply()
                         val login = when {
                             action == "oauth" -> credentials()
                             action == "cache" && record.has("refresh") && reply.optBoolean("live") -> credentials() ?: record
                             else -> record
                         }
                         active = login
-                        if (login != null && records.firstOrNull() !== login) {
+                        if (login != null && records.firstOrNull() !== login && (!unifiedCompose || login !== record)) {
                             save(listOf(login) + records.filterNot {
                                 it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
                             })
@@ -286,7 +314,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     if (reply.optBoolean("cached") && active?.has("refresh") == true) reply.put("signedIn", activeUser)
                     page.value = reply
                     if (action == "cache" && changes?.optBoolean("compose") == true)
-                        events.send(JSONObject().put("editor", JSONObject()))
+                        events.send(JSONObject().put("editor", JSONObject().put("returnUnified", unifiedCompose)))
                     if (reply.optBoolean("previews")) warm(reply)
                     if (reading && action != "star") {
                         if (reply.optBoolean("live")) finishRead()

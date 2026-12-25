@@ -2,17 +2,20 @@
 
 A mail client for Android and desktop. Both interfaces use the same Rust client for login, mailbox operations, message decoding, replies and SMTP submission.
 
-- `android/` contains the Kotlin interface, SmallThingz Kotlin UI, JNI integration and Android Keystore storage.
+- `android/kotlin-ui/applications/email/client/` owns the Android screens, dialogs, menus and resources. Gradle includes this Kotlin UI source set only in BetterMail.
+- `android/app/` contains JNI integration, account storage, MCP services and packaging.
 - `qt/` contains the Qt 6 Widgets interface. It runs the bundled `bettermail-core` over standard input and output.
 - `crates/` contains the Rust workspace members. Pimalaya io-email handles IMAP and Maildir, MailCraft parses MIME and HTML, and lettre builds and sends messages. Both readers display the same restricted document. Scripts and sender styles are excluded. Select **Load images** to allow HTTPS image downloads for the open message. Senders can detect those downloads. The reader reuses cached images on subsequent opens.
 
-To move mail, choose **Move to** in the Android reader or selection menu, or press **Ctrl+Shift+M** on desktop.
+Open **Message details** from the sender or recipient line. Use **Copy to** to keep the original in its folder, **Move to** to refile it, or **Save as .eml** to export the original message. On desktop, **Ctrl+S** exports and **Ctrl+Shift+M** moves the message.
+
+Android settings include theme, display, swipe actions, connections and individual account settings. Desktop settings open with **Ctrl+,** and default to the system palette.
 
 ## Build
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch). The Arch package also uses `kwallet` for optional password storage.
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch). The Arch package also uses `kwallet` for optional password storage.
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -42,7 +45,7 @@ After listing a page, the engine requests the first 16 KiB of up to 12 messages 
 
 BetterMail opens live IMAP accounts over TLS. Desktop also opens local Maildir folders. Android stores accounts in an encrypted vault backed by Android Keystore. Fresh installs require sign-in. Existing migrated accounts keep their OAuth registration.
 
-Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP connections require explicit per-account approval. Paired clients can browse cached folders, messages and attachments and read display preferences. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → MCP connections. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
+Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP connections require explicit per-account approval. Paired clients can browse cached folders, messages and attachments and read display preferences. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → Connections. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
 
 ## Verification
 

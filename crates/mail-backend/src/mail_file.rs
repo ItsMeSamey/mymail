@@ -12,6 +12,7 @@ pub struct Letter {
     pub thread: String,
     pub reply_address: Option<String>,
     pub sender: String,
+    pub participants: Arc<[(&'static str, String, String)]>,
     pub subject: String,
     pub text: String,
     /// Inert blocks only. Never pass source markup or picture references to a renderer.
@@ -61,6 +62,21 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         (1, [address]) => Some(address.email.clone()),
         _ => None,
     };
+    // Preserve actual header roles. A missing To or Cc address is not evidence of Bcc.
+    let mut participants = alloc::vec::Vec::new();
+    for (role, addresses) in [
+        ("from", core::slice::from_ref(&message.from)),
+        ("to", message.to.as_slice()),
+        ("cc", message.cc.as_slice()),
+        ("bcc", message.bcc.as_slice()),
+        ("replyTo", message.reply_to.as_slice()),
+    ] {
+        for address in addresses {
+            if !address.email.is_empty() || !address.name.is_empty() {
+                participants.push((role, line(&address.name), line(&address.email)));
+            }
+        }
+    }
     let subject = line(&message.subject);
     // Mailcraft's text projection ends at MAX_INPUT. Convert oversized HTML
     // to inert text through the end instead of showing only its prefix.
@@ -92,6 +108,7 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         message_id: message.message_id,
         reply_address,
         sender,
+        participants: participants.into(),
         subject,
         text,
         blocks: blocks.into(),
