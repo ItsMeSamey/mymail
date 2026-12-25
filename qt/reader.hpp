@@ -1,5 +1,6 @@
 #pragma once
 #include <QtWidgets>
+#include "reader_frames.hpp"
 #include <atomic>
 #include <memory>
 #include <optional>
@@ -8,8 +9,33 @@
 // Do not fall back to QTextDocument's filesystem, resource or URL providers.
 // A valid empty value also stops fallback to the application's default provider.
 class PassiveDocument final : public QTextDocument {
+    QVector<MailReaderFrames::Registered> presentationFrames;
 public:
     explicit PassiveDocument(QObject *owner) : QTextDocument(owner) {}
+
+    void resizePresentationFrames(qreal viewportWidth) {
+        MailReaderFrames::resize(presentationFrames,viewportWidth-2*documentMargin());
+    }
+
+    void setTypedHtml(const QString &html) {
+        presentationFrames.clear();
+        const auto plan=MailReaderFrames::prepare(html);
+        if (plan.frames.isEmpty()) {
+            setHtml(html);
+            return;
+        }
+        setHtml(plan.html);
+        presentationFrames=MailReaderFrames::registerTables(*this,plan);
+        if (presentationFrames.size()!=plan.frames.size()) {
+            // The importer must recognize the same exact table topology.
+            // Otherwise retain the previous passive representation, never
+            // touch an unrelated user/data table by a guessed ordinal.
+            presentationFrames.clear();
+            setHtml(html);
+            return;
+        }
+        resizePresentationFrames(textWidth());
+    }
 
 protected:
     QVariant loadResource(int type, const QUrl &url) override {
@@ -47,6 +73,7 @@ class MessageReader final : public QTextBrowser {
         QPointer<QTextDocument> old(document());
         next->setParent(this);
         setDocument(next);
+        next->resizePresentationFrames(viewport()->width());
         if (old && old->parent() == this) old->deleteLater();
         if (offset) verticalScrollBar()->setValue(offset);
     }
@@ -73,7 +100,7 @@ class MessageReader final : public QTextBrowser {
             doc->setDefaultTextOption(options);
             doc->setDocumentMargin(margin);
             doc->setTextWidth(width);
-            if (html) doc->setHtml(text);
+            if (html) doc->setTypedHtml(text);
             else {
                 doc->setPlainText(text);
                 if (heading && !text.isEmpty()) {
@@ -202,6 +229,12 @@ public:
     QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
 
 protected:
+    void resizeEvent(QResizeEvent *event) override {
+        QTextBrowser::resizeEvent(event);
+        if (auto *doc=dynamic_cast<PassiveDocument *>(document()))
+            doc->resizePresentationFrames(viewport()->width());
+    }
+
     void paintEvent(QPaintEvent *event) override {
         QTextBrowser::paintEvent(event);
         if (preparing || !document()->isEmpty()) return;
