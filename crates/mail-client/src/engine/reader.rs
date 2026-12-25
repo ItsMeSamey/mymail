@@ -125,6 +125,23 @@ fn css_padding(html: &mut String, padding: Option<Insets>) -> Option<()> {
     }
     Some(())
 }
+// A retained footer spacer belongs inside the cell, not to the next
+// row or paragraph. Keep its original bottom padding (or the reader's
+// default) and cap the combined room at MailCraft's own 64px bound.
+fn css_cell_padding(
+    html: &mut String,
+    padding: Option<Insets>,
+    room_below: u8,
+    default_bottom: u8,
+) -> Option<()> {
+    css_padding(html, padding)?;
+    if room_below > 0 {
+        let bottom = padding.map_or(default_bottom, |p| p.bottom);
+        let total = bottom.saturating_add(room_below).min(mailcraft_html::MAX_BOX_PX);
+        write!(html, "padding-bottom:{total}px;").ok()?;
+    }
+    Some(())
+}
 fn css_lines(
     html: &mut String,
     lines: [Line; 4],
@@ -165,13 +182,16 @@ fn css_lines(
 fn styled_table(t: &Table) -> bool {
     t.background.is_some() || t.outline || t.radius > 0 || t.lines.iter().any(|l| l.is_set())
 }
-fn styled_cell(c: &Cell) -> bool {
+fn styled_cell_surface(c: &Cell) -> bool {
     c.background.is_some()
         || c.padding.is_some()
         || c.radius > 0
         || c.border.any()
         || c.lines.iter().any(|l| l.is_set())
         || c.valign.is_some()
+}
+fn styled_cell(c: &Cell) -> bool {
+    c.room_below > 0 || styled_cell_surface(c)
 }
 fn table_css(html: &mut String, t: &Table, paper: Option<Rgb>, width: bool) -> Option<()> {
     if let Some(bg) = t.background {
@@ -193,13 +213,19 @@ fn table_css(html: &mut String, t: &Table, paper: Option<Rgb>, width: bool) -> O
     }
     Some(())
 }
-fn cell_css(html: &mut String, c: &Cell, paper: Option<Rgb>, width: bool) -> Option<()> {
+fn cell_css(
+    html: &mut String,
+    c: &Cell,
+    paper: Option<Rgb>,
+    width: bool,
+    default_bottom: u8,
+) -> Option<()> {
     if let Some(bg) = c.background {
         css_color(html, "background-color", bg)?;
         css_color(html, "color", readable_color(bg, None))?;
     }
     css_lines(html, c.lines, c.border, false, c.background.or(paper))?;
-    css_padding(html, c.padding)?;
+    css_cell_padding(html, c.padding, c.room_below, default_bottom)?;
     if c.radius > 0 {
         write!(html, "border-radius:{}px;", c.radius.min(24)).ok()?;
     }
@@ -226,11 +252,13 @@ fn css_font(html: &mut String, font: &str) -> Option<()> {
     let mut started = false;
     for name in font.split(',').take(8) {
         let name = name.trim();
+        // Same typed family-name contract as MailCraft: letters and
+        // digits in any script, literal spaces/hyphens, at most 32
+        // characters. No quotes, CSS punctuation, escapes or controls.
         if name.is_empty()
-            || name.len() > 64
-            || !name
-                .bytes()
-                .all(|b| b.is_ascii_alphanumeric() || b == b' ' || b == b'-')
+            || name.chars().count() > 32
+            || matches!(name, "inherit" | "initial" | "unset" | "revert" | "revert-layer")
+            || !name.chars().all(|c| c.is_alphanumeric() || c == ' ' || c == '-')
         {
             continue;
         }
@@ -338,7 +366,7 @@ fn cta(block: &Block) -> Option<Cta<'_>> {
         || c.colspan != 1
         || c.rowspan != 1
         || c.blocks.len() != 1
-        || (!styled_table(t) && !styled_cell(c))
+        || (!styled_table(t) && !styled_cell_surface(c))
     {
         return None;
     }
@@ -387,7 +415,7 @@ fn write_cta(
     if let Some(bg) = surface {
         css_color(html, "color", readable_color(bg, None))?;
     }
-    css_padding(
+    css_cell_padding(
         html,
         c.padding.or(Some(Insets {
             top: 6,
@@ -395,6 +423,8 @@ fn write_cta(
             bottom: 6,
             left: 12,
         })),
+        c.room_below,
+        6,
     )?;
     css_lines(html, t.lines, Sides::default(), t.outline, surface)?;
     css_lines(html, c.lines, c.border, false, surface)?;
@@ -533,7 +563,7 @@ fn append_paper(
                             if simple {
                                 html.push_str("flex:1 1 160px;min-width:0;");
                             }
-                            cell_css(html, cell, table_paper, false)?;
+                            cell_css(html, cell, table_paper, false, 0)?;
                             html.push_str("\">");
                         }
                         append_paper(
@@ -605,7 +635,7 @@ fn append_paper(
                         if cell.header && cell.background.is_none() && table_paper.is_some() {
                             html.push_str("background-color:transparent;");
                         }
-                        cell_css(html, cell, table_paper, table.columns <= 4)?;
+                        cell_css(html, cell, table_paper, table.columns <= 4, 4)?;
                         html.push('"');
                     }
                     html.push('>');
@@ -1210,6 +1240,80 @@ mod tests {
         // Do not introduce a new aligned paragraph splitting a typed
         // beside run; inline-run fidelity is separate from this change.
         assert!(html.starts_with("<a href=") && html.contains("beside text"));
+    }
+
+    #[test]
+    fn retained_cell_footer_spacer_keeps_bounded_room_and_other_padding() {
+        // Two exact patterns from MailCraft's two_column_tests: a collapsed
+        // nested spacer row is retained as Cell.room_below, even when the
+        // enclosing cell does not explicitly specify padding.
+        for (opening, wanted_padding) in [
+            ("<table cellpadding='0'>", Some(0)),
+            ("<table bgcolor='#eeeeee'>", None),
+        ] {
+            let raw = format!(concat!(
+                "Subject: Spacer\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+                "{opening}<tr><td>Example Ltd",
+                "<table><tr><td style='padding:10px 0 20px;font-size:1px;line-height:1px'>&nbsp;</td></tr></table>",
+                "</td><td>B</td></tr></table>"
+            ), opening = opening);
+            let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+            let table = letter.blocks.iter().find_map(|b| match &b.kind {
+                BlockKind::Table(t) => Some(t),
+                _ => None,
+            }).expect("MailCraft retains the two-column structure");
+            let first = &table.rows[0].cells[0];
+            assert_eq!(first.room_below, 30);
+            assert_eq!(first.padding.map(|p| p.bottom), wanted_padding);
+            let expected = if first.padding.is_none() && !table.layout { 34 } else { 30 };
+            let html = rich_body(&letter).unwrap();
+            assert!(html.contains(&format!("padding-bottom:{expected}px;")));
+            assert!(html.contains("Example Ltd") && html.contains(">B<"));
+        }
+
+        let mut cell = Cell {
+            room_below: 30,
+            ..Cell::default()
+        };
+        assert!(styled_cell(&cell), "room alone needs a wrapper");
+        assert!(!styled_cell_surface(&cell), "room alone is not a CTA surface");
+        let mut html = String::new();
+        cell_css(&mut html, &cell, None, false, 0).unwrap();
+        assert_eq!(html, "padding-bottom:30px;");
+        html.clear();
+        cell_css(&mut html, &cell, None, true, 4).unwrap();
+        assert_eq!(html, "padding-bottom:34px;");
+        cell.padding = Some(Insets { top: 7, right: 9, bottom: 60, left: 11 });
+        html.clear();
+        cell_css(&mut html, &cell, None, false, 0).unwrap();
+        assert!(html.contains("padding:7px 9px 32px 11px;"));
+        assert!(html.ends_with("padding-bottom:64px;"));
+        cell.room_below = 0;
+        html.clear();
+        cell_css(&mut html, &cell, None, false, 0).unwrap();
+        assert_eq!(html, "padding:7px 9px 32px 11px;");
+    }
+
+    #[test]
+    fn local_unicode_font_names_keep_typed_order_without_css_injection() {
+        let raw = concat!(
+            "Subject: Local fonts\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p style='font-family:メイリオ, Meiryo, sans-serif'>日本語</p>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html = rich_body(&letter).unwrap();
+        assert!(html.contains("font-family:'メイリオ','meiryo',sans-serif;"));
+        assert!(html.contains("日本語"));
+
+        let mut css = String::new();
+        css_font(&mut css, "Ärger Sans,漢字-12,serif,bad;position:fixed,bad\"quote,bad'quote,bad\\escape,inherit").unwrap();
+        assert_eq!(css, "font-family:'Ärger Sans','漢字-12',serif;");
+        css.clear();
+        css_font(&mut css, &format!("{}, {},monospace", "é".repeat(32), "é".repeat(33))).unwrap();
+        assert_eq!(css, format!("font-family:'{}',monospace;", "é".repeat(32)));
+        css.clear();
+        css_font(&mut css, "a,b,c,d,e,f,g,h,i").unwrap();
+        assert_eq!(css, "font-family:'a','b','c','d','e','f','g','h';");
     }
 
     #[test]
