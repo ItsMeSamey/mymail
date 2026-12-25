@@ -54,7 +54,8 @@ internal object McpTools {
                 .put("account_id", grant.account).put("email", record.getString("user"))))
             "settings.get" -> with(context.mailSettings) {
                 JSONObject().put("previewLines", previewLines).put("senderAboveSubject", senderAboveSubject)
-                    .put("contactPicture", contactPicture).put("swipe", swipe).put("fontPercent", fontPercent)
+                    // Preserve the read-only MCP field: contact pictures are now always enabled.
+                    .put("contactPicture", true).put("swipe", swipe).put("fontPercent", fontPercent)
             }
             "navigation.open", "drafts.create", "accounts.sync" -> runBlocking(Dispatchers.Main.immediate) {
                 val ui = checkNotNull(foreground.get())
