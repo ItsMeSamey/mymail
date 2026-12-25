@@ -9,9 +9,21 @@ use std::{fmt::Write, sync::LazyLock};
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
 
+fn room_for_html(html: &str, bytes: usize) -> bool {
+    html.len().checked_add(bytes).is_some_and(|n| n <= MAX_HTML)
+}
+fn push_html(html: &mut String, text: &str) -> Option<()> {
+    if !room_for_html(html, text.len()) {
+        return None;
+    }
+    html.push_str(text);
+    Some(())
+}
+
 fn write_run(html: &mut String, text: &str, styles: [(bool, &str); 5]) -> Option<()> {
     for (enabled, name) in styles {
         if enabled {
+            if !room_for_html(html, name.len() + 2) { return None; }
             write!(html, "<{name}>").ok()?;
         }
     }
@@ -26,16 +38,14 @@ fn write_run(html: &mut String, text: &str, styles: [(bool, &str); 5]) -> Option
             b'\n' => "<br>",
             _ => continue,
         };
-        html.push_str(&text[start..i]);
-        html.push_str(entity);
-        if html.len() > MAX_HTML {
-            return None;
-        }
+        push_html(html, &text[start..i])?;
+        push_html(html, entity)?;
         start = i + 1;
     }
-    html.push_str(&text[start..]);
+    push_html(html, &text[start..])?;
     for (enabled, name) in styles.into_iter().rev() {
         if enabled {
+            if !room_for_html(html, name.len() + 3) { return None; }
             write!(html, "</{name}>").ok()?;
         }
     }
@@ -289,9 +299,15 @@ fn write_span(
     pre: bool,
     paper: Option<Rgb>,
 ) -> Option<()> {
+    if !room_for_html(html, span.text.len()) {
+        return None;
+    }
+    // Only the bounded attribute prefix is assembled separately; message
+    // text still streams directly into the checked document.
+    let mut prefix = String::new();
     if let Some(url) = url {
         write!(
-            html,
+            prefix,
             "<a href=\"{}\"{}>",
             escape(url),
             if span.bare {
@@ -311,25 +327,26 @@ fn write_span(
         || span.weight.is_some()
         || span.font.is_some();
     if styled {
-        html.push_str("<span style=\"");
+        prefix.push_str("<span style=\"");
         if let Some(bg) = span.background {
-            css_color(html, "background-color", bg)?;
+            css_color(&mut prefix, "background-color", bg)?;
         }
         if let Some(bg) = effective_paper.filter(|_| explicit_color) {
-            css_color(html, "color", readable_color(bg, span.color))?;
+            css_color(&mut prefix, "color", readable_color(bg, span.color))?;
         }
         if let Some(size) = span.size {
             let percent = (u16::from(size) * 100 / 16).clamp(70, 250);
-            write!(html, "font-size:{percent}%;").ok()?;
+            write!(prefix, "font-size:{percent}%;").ok()?;
         }
         if let Some(weight) = span.weight {
-            write!(html, "font-weight:{};", weight.clamp(100, 900)).ok()?;
+            write!(prefix, "font-weight:{};", weight.clamp(100, 900)).ok()?;
         }
         if let Some(font) = &span.font {
-            css_font(html, font)?;
+            css_font(&mut prefix, font)?;
         }
-        html.push_str("\">");
+        prefix.push_str("\">");
     }
+    push_html(html, &prefix)?;
     let styles = [
         (span.bold && span.weight.is_none(), "b"),
         (span.italic, "i"),
@@ -339,10 +356,10 @@ fn write_span(
     ];
     write_run(html, &span.text, styles)?;
     if styled {
-        html.push_str("</span>");
+        push_html(html, "</span>")?;
     }
     if url.is_some() {
-        html.push_str("</a>");
+        push_html(html, "</a>")?;
     }
     Some(())
 }
@@ -419,31 +436,38 @@ fn write_layout_cell_cta(
     paper: Option<Rgb>,
 ) -> Option<()> {
     // The caller already charged the cell, exactly as its stacked path does.
+    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    if !room_for_html(html, minimum_text) { return None; }
+    let mut head = String::new();
     *remaining = remaining.checked_sub(1 + b.spans.len())?;
     let surface = cell.background.or(paper);
-    write!(html, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
+    write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
         escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
     if simple {
-        html.push_str("flex:1 1 160px;");
+        head.push_str("flex:1 1 160px;");
     }
     // Do not duplicate the table's own frame or infer cell width from it.
     // Use the same bounded typed cell surface as the old layout path.
-    cell_css(html, cell, paper, false, 0)?;
+    cell_css(&mut head, cell, paper, false, 0)?;
     if cell.background.is_none() {
         if let Some(bg) = surface {
-            css_color(html, "color", readable_color(bg, None))?;
+            css_color(&mut head, "color", readable_color(bg, None))?;
         }
     }
     match b.line_height {
-        Some(LineHeight::Scale(n)) => write!(html, "line-height:{}%;", n.clamp(100, 250)).ok()?,
-        Some(LineHeight::Px(n)) => write!(html, "line-height:{}px;", n.clamp(10, 64)).ok()?,
+        Some(LineHeight::Scale(n)) => write!(head, "line-height:{}%;", n.clamp(100, 250)).ok()?,
+        Some(LineHeight::Px(n)) => write!(head, "line-height:{}px;", n.clamp(10, 64)).ok()?,
         None => (),
     }
-    html.push_str("\">");
+    head.push_str("\">");
+    if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
+    push_html(html, &head)?;
     for span in &b.spans {
+        if !room_for_html(html, span.text.len()) { return None; }
         write_span(html, span, None, false, surface)?;
+        if !room_for_html(html, 0) { return None; }
     }
-    html.push_str("</a>");
+    push_html(html, "</a>")?;
     Some(())
 }
 fn write_cta(
@@ -458,21 +482,24 @@ fn write_cta(
         block: b,
         url,
     } = cta;
+    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    if !room_for_html(html, minimum_text) { return None; }
+    let mut head = String::new();
     *remaining = remaining.checked_sub(1 + b.spans.len())?;
     let explicit = c.background.or(t.background);
     let surface = explicit.or(paper);
-    write!(html,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
+    write!(head,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
     // One anchor contains the entire styled target, even when text spans have
     // different emphasis. Do not emit forms, buttons, VML or nested anchors.
-    css_width(html, c.width.or(t.width))?;
+    css_width(&mut head, c.width.or(t.width))?;
     if let Some(bg) = explicit {
-        css_color(html, "background-color", bg)?;
+        css_color(&mut head, "background-color", bg)?;
     }
     if let Some(bg) = surface {
-        css_color(html, "color", readable_color(bg, None))?;
+        css_color(&mut head, "color", readable_color(bg, None))?;
     }
     css_cell_padding(
-        html,
+        &mut head,
         c.padding.or(Some(Insets {
             top: 6,
             right: 12,
@@ -482,25 +509,29 @@ fn write_cta(
         c.room_below,
         6,
     )?;
-    css_lines(html, t.lines, Sides::default(), t.outline, surface)?;
-    css_lines(html, c.lines, c.border, false, surface)?;
+    css_lines(&mut head, t.lines, Sides::default(), t.outline, surface)?;
+    css_lines(&mut head, c.lines, c.border, false, surface)?;
     if t.radius.max(c.radius) > 0 {
-        write!(html, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
+        write!(head, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
     }
     if t.inline {
         write!(
-            html,
+            head,
             "margin-left:{}px;margin-right:{}px;",
             t.box_margin[0].min(32),
             t.box_margin[1].min(32)
         )
         .ok()?;
     }
-    html.push_str("\">");
+    head.push_str("\">");
+    if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
+    push_html(html, &head)?;
     for span in &b.spans {
+        if !room_for_html(html, span.text.len()) { return None; }
         write_span(html, span, None, false, surface)?;
+        if !room_for_html(html, 0) { return None; }
     }
-    html.push_str("</a>");
+    push_html(html, "</a>")?;
     Some(())
 }
 
@@ -1125,6 +1156,32 @@ mod tests {
         append(&mut data_html, &[Block::new(BlockKind::Table(data), vec![])], &mut remaining).unwrap();
         assert!(data_html.contains("<table ") && data_html.contains("<td ") && data_html.contains("Data"));
         assert!(!data_html.contains("<a href=\"https://example.org/one\" dir="));
+    }
+
+    #[test]
+    fn cta_and_plain_tail_refuse_output_over_the_html_cap() {
+        let block = Block::new(BlockKind::Paragraph, vec![Span::linked(
+            "x".repeat(MAX_HTML + 1), "https://example.org/action")]);
+        let cell = Cell { background: Some(Rgb(0, 0, 0)), blocks: vec![block], ..Cell::default() };
+        let (b, url) = layout_cell_cta(&cell).unwrap();
+        let mut html = String::new();
+        let mut remaining = MAX_RUNS;
+        assert!(write_layout_cell_cta(&mut html, &cell, b, url, false, &mut remaining, None).is_none());
+        assert!(html.is_empty(), "oversized plain text refused before anchor emission");
+        use mailcraft_html::Row;
+        let block = Block::new(BlockKind::Table(Table {
+            layout: true, columns: 1, rows: vec![Row { cells: vec![cell] }], ..Table::default()
+        }), vec![]);
+        let button = cta(&block).unwrap();
+        assert!(write_cta(&mut html, &button, &mut remaining, None).is_none());
+        assert!(html.is_empty());
+        // Escapes can use up the remaining budget before the final plain run.
+        let mut edge = "x".repeat(MAX_HTML - 8);
+        let styles = [(false, "b"); 5];
+        assert!(write_run(&mut edge, "&<long", styles).is_none());
+        assert!(edge.len() <= MAX_HTML);
+        assert!(push_html(&mut edge, "tail").is_none());
+        assert!(edge.len() <= MAX_HTML);
     }
 
     #[test]
