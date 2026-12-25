@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <style name="Theme2.Main.DayNight" parent="Theme2.Main.Dark"/>
-    <color name="email_startup_background">@android:color/black</color>
-    <style name="Theme.Email.DayNight" parent="Theme.Email.Dark"/>
-    <style name="Theme.Email.DayNight.Dialog" parent="Theme.Email.Dark.Dialog"/>
-    <style name="Theme.Email.DayNight.Dialog.Translucent" parent="Theme.Email.Dark.Dialog.Translucent"/>
-</resources>

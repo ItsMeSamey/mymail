@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="email_route_forward_travel">32dp</dimen>
-    <dimen name="email_route_back_travel">-32dp</dimen>
-    <integer name="email_route_duration">220</integer>
-</resources>

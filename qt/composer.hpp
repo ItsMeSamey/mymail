@@ -63,7 +63,6 @@ class Composer final : public QDialog {
     }
 
     QString parentId;
-    bool sending = false;
     bool saving = false;
     bool initialReceipt = false;
 
@@ -71,7 +70,7 @@ public:
     QDialogButtonBox buttons{QDialogButtonBox::Save | QDialogButtonBox::Cancel};
 
     explicit Composer(QWidget *parent) : QDialog(parent) {
-        setWindowTitle(tr("Local draft"));
+        setWindowTitle(tr("New message"));
         setWindowModality(Qt::WindowModal);
         resize(QSize(580, 510).boundedTo(parent->screen()->availableGeometry().size() * 0.9));
         auto layout = new QVBoxLayout(this);
@@ -144,21 +143,17 @@ public:
         error.setWordWrap(true);
         layout->addWidget(&error);
         layout->addWidget(&buttons);
-        buttons.button(QDialogButtonBox::Save)->setText(tr("Save draft"));
+        buttons.button(QDialogButtonBox::Save)->setText(tr("Send…"));
         connect(&buttons, &QDialogButtonBox::rejected, this, &Composer::reject);
     }
 
-    void edit(const QJsonObject &fields, bool live = false) {
-        sending = live;
+    void edit(const QJsonObject &fields) {
         files->clear();
         attachedBytes = 0;
-        attachments->setVisible(live);
         updateFiles();
         parentId = fields.value("parent").toString();
-        setWindowTitle(live ? tr("New message") : tr("Local draft"));
         auto primary = buttons.button(QDialogButtonBox::Save);
-        primary->setText(live ? tr("Send…") : tr("Save draft"));
-        primary->setIcon(live ? QIcon::fromTheme("mail-send") : style()->standardIcon(QStyle::SP_DialogSaveButton));
+        primary->setIcon(QIcon::fromTheme("mail-send"));
         for (auto it = headers.begin(); it != headers.end(); ++it)
             it.value()->setText(fields.value(it.key()).toString());
         initialReceipt = fields["receipt"].toBool();
@@ -243,7 +238,7 @@ public:
 
     void reject() override {
         if (saving) return;
-        if ((files->count() || !changes().isEmpty()) && QMessageBox::question(this, sending ? tr("New message") : tr("Local draft"),
+        if ((files->count() || !changes().isEmpty()) && QMessageBox::question(this, tr("New message"),
             tr("Discard unsaved edits?"), QMessageBox::Discard | QMessageBox::Cancel,
             QMessageBox::Cancel) != QMessageBox::Discard) return;
         QDialog::reject();

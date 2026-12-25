@@ -1,6 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <dimen name="email_drag_elevation">5dp</dimen>
-    <integer name="email_drag_delay_ms">75</integer>
-    <integer name="email_drag_duration_ms">120</integer>
-</resources>

@@ -4,38 +4,9 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-build = "src/catalog_build.rs"
-
-[features]
-live-mail = ["io-email/maildir", "io-email/client", "dep:mailcraft-html"]
-default = ["mime-catalog"]
-mime-catalog = []
-compose-launch = ["mime-structure", "html-conversion", "charset", "mime-catalog"]
-inbox-preview = []
-mime-structure = []
-html-conversion = ["dep:mailcraft-html", "dep:html5ever", "dep:markup5ever_rcdom", "dep:ammonia", "dep:regex", "dep:url"]
-charset = ["mime-structure", "dep:encoding_rs"]
-reader-extract = ["mime-structure", "html-conversion", "charset"]
 
 [dependencies]
-base64 = { version = "=0.22.1", default-features = false }
-chrono = { version = "=0.4.46", default-features = false, features = ["alloc"] }
-# Protocol traces can include authentication and message data, even in debug builds.
-log = { version = "0.4", features = ["max_level_off"] }
-io-email = { version = "=0.1.0", default-features = false, features = ["imap"] }
-io-imap = { version = "=0.1.0", default-features = false }
-io-smtp = { version = "=0.1.0", default-features = false }
-pop3-codec = { version = "=0.3.0", default-features = false }
-mailcraft-html = { path = "../mailcraft/crates/html", optional = true }
+io-email = { version = "=0.1.0", default-features = false, features = ["imap", "maildir", "client"] }
+mailcraft-html = { path = "../mailcraft/crates/html" }
 mailcraft-mime = { path = "../mailcraft/crates/mime" }
-mailcraft-charset = { path = "../mailcraft/crates/charset" }
-mail-pii = { path = "../mail-pii", default-features = false }
-html5ever = { version = "=0.40.1", optional = true }
-markup5ever_rcdom = { version = "=0.40.1", optional = true }
-ammonia = { version = "=4.2.6", optional = true }
-regex = { version = "1", optional = true }
-url = { version = "=2.5.9", optional = true }
-encoding_rs = { version = "=0.8.42", optional = true }
-
-[lib]
-crate-type = ["rlib"]
+log = { version = "0.4", features = ["max_level_off"] }

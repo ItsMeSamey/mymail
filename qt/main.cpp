@@ -30,9 +30,10 @@ int main(int argc, char **argv) {
     window.resize(QSize(1120, 720).boundedTo(window.screen()->availableGeometry().size() * 0.92));
     window.setStyleSheet(R"(
         QToolBar { border: none; padding: 6px; spacing: 5px }
-        QToolButton { padding: 6px; border: none }
+        QToolButton { padding: 7px; border: none; border-radius: 7px }
+        QToolButton:checked { background: palette(highlight); color: palette(highlighted-text) }
         QToolButton:hover, QToolButton:focus { background: palette(midlight) }
-        QLineEdit, QComboBox { padding: 5px 8px; border: 1px solid palette(mid) }
+        QLineEdit, QComboBox { padding: 7px 10px; border-radius: 7px; background: palette(base); border: 1px solid transparent }
         QLineEdit:focus, QComboBox:focus { border-color: palette(highlight) }
         QListView { background: palette(alternate-base) }
         QListView::item { padding: 9px 12px }
@@ -44,6 +45,7 @@ int main(int argc, char **argv) {
     )");
     auto bar = window.addToolBar(QObject::tr("Mailbox"));
     bar->setMovable(false);
+    bar->setIconSize(QSize(20, 20));
     bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     auto action = [&](QString name, QStyle::StandardPixmap icon, QString label, QKeySequence key) {
         auto a = bar->addAction(QIcon::fromTheme(name, app.style()->standardIcon(icon)), label);
@@ -53,17 +55,21 @@ int main(int argc, char **argv) {
     auto back = action("go-previous", QStyle::SP_ArrowBack, QObject::tr("Messages"), QKeySequence("Alt+Left"));
     auto connectAccount = action("network-connect", QStyle::SP_DriveNetIcon, QObject::tr("Connect IMAP"), QKeySequence("Ctrl+I"));
     auto directory = action("folder-open", QStyle::SP_DirOpenIcon, QObject::tr("Open Maildir"), QKeySequence("Ctrl+M"));
-    auto open = action("document-open", QStyle::SP_DialogOpenButton, QObject::tr("Open"), QKeySequence::Open);
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     auto compose = action("mail-message-new", QStyle::SP_FileIcon, QObject::tr("Compose"), QKeySequence::New);
+    for (auto command : {connectAccount, compose}) {
+        auto button = qobject_cast<QToolButton *>(bar->widgetForAction(command));
+        button->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    }
+    auto spacer = new QWidget;
+    spacer->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+    bar->addWidget(spacer);
     auto reply = action("mail-reply-sender", QStyle::SP_ArrowBack, QObject::tr("Reply"), QKeySequence("Ctrl+R"));
     auto star = action("starred", QStyle::SP_DialogYesButton, QObject::tr("Star"), QKeySequence("Ctrl+Shift+S"));
     star->setCheckable(true);
     auto seen = action("mail-mark-unread", QStyle::SP_MessageBoxInformation, QObject::tr("Mark unread"), QKeySequence("Ctrl+U"));
     auto files = action("mail-attachment", QStyle::SP_DialogSaveButton, QObject::tr("Save attachment"), QKeySequence("Ctrl+Shift+A"));
-    auto drafts = action("mail-folder-drafts", QStyle::SP_DirIcon, QObject::tr("Drafts"), QKeySequence("Ctrl+D"));
     Composer editor(&window);
-    QMenu choices(&window);
     auto folders = new QComboBox;
     folders->setAccessibleName(QObject::tr("Folder"));
     folders->setMinimumContentsLength(8);
@@ -92,6 +98,7 @@ int main(int argc, char **argv) {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->setSpacing(0);
     auto controls = new QHBoxLayout;
+    controls->setSpacing(8);
     controls->setContentsMargins(8, 6, 8, 6);
     controls->addWidget(folders, 2);
     controls->addWidget(filter, 3);
@@ -199,14 +206,13 @@ int main(int argc, char **argv) {
     };
     auto pending = [&](bool value) {
         busy = value;
-        for (auto command : {connectAccount, directory, open}) command->setEnabled(!value);
+        for (auto command : {connectAccount, directory}) command->setEnabled(!value);
         folders->setEnabled(!value);
         rail->setAttribute(Qt::WA_TransparentForMouseEvents, value);
         filter->setEnabled(!value);
         list->setAttribute(Qt::WA_TransparentForMouseEvents, value);
         refresh->setEnabled(!value && !state.isEmpty());
         compose->setEnabled(!value);
-        drafts->setEnabled(!value && !state.isEmpty() && !state.value("live").toBool());
         auto row = activeRow();
         for (auto control : {star, seen}) {
             control->setVisible(!row.isEmpty());
@@ -217,6 +223,9 @@ int main(int argc, char **argv) {
         star->setText(row.value("star").toBool() ? QObject::tr("Remove star") : QObject::tr("Star"));
         star->setChecked(row.value("star").toBool());
         seen->setText(row.value("read").toBool() ? QObject::tr("Mark unread") : QObject::tr("Mark read"));
+        reply->setVisible(state.value("reply").toBool());
+        older->setVisible(state.value("older").toBool());
+        newer->setVisible(state.value("newer").toBool());
         reply->setEnabled(!value && state.value("reply").toBool());
         older->setEnabled(!value && state.value("older").toBool());
         newer->setEnabled(!value && state.value("newer").toBool());
@@ -232,8 +241,8 @@ int main(int argc, char **argv) {
             request["key"] = row.value("key");
             request["enabled"] = !row.value(command == "star" ? "star" : "read").toBool();
         }
-        if (command == "save" || command == "submit") {
-            request["changes"] = command == "submit" ? editor.message() : editor.changes();
+        if (command == "submit") {
+            request["changes"] = editor.message();
             editor.beginSaving();
         }
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
@@ -263,12 +272,9 @@ int main(int argc, char **argv) {
     QObject::connect(seen, &QAction::triggered, [&] { send("seen", state.value("selected")); });
     QObject::connect(compose, &QAction::triggered, [&] { send("compose"); });
     QObject::connect(reply, &QAction::triggered, [&] {
-        if (state.value("live").toBool()) editor.edit(state.value("replyFields").toObject(), true);
-        else send("reply");
+        editor.edit(state.value("replyFields").toObject());
     });
-    QObject::connect(drafts, &QAction::triggered, [&] { send("drafts"); });
     QObject::connect(&editor.buttons, &QDialogButtonBox::accepted, [&] {
-        if (!state.isEmpty() && !state.value("live").toBool()) return send("save");
         const auto address = state.value("signedIn").toString();
         if (!address.isEmpty()) {
             QMessageBox confirm(QMessageBox::Question, QObject::tr("Send message"),
@@ -332,10 +338,6 @@ int main(int argc, char **argv) {
             else send("oauth", QJsonObject{{"provider", provider.currentData().toString()}, {"user", user.text()}});
         }
         password.clear();
-    });
-    QObject::connect(open, &QAction::triggered, [&] {
-        auto path = QFileDialog::getOpenFileName(&window, QObject::tr("Open account database"));
-        if (!path.isEmpty()) send("open", {}, path);
     });
     QObject::connect(refresh, &QAction::triggered, [&] { send("refresh"); });
     QObject::connect(newer, &QAction::triggered, [&] { send("newer"); });
@@ -402,19 +404,7 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 if (result.contains("editor")) {
-                    editor.edit(result["editor"].toObject(), state.isEmpty() || state.value("live").toBool());
-                    continue;
-                }
-                if (result.contains("drafts")) {
-                    choices.clear();
-                    int index = 0;
-                    for (auto title : result["drafts"].toArray()) {
-                        auto option = choices.addAction(title.toString().replace("&", "&&"));
-                        QObject::connect(option, &QAction::triggered, [&, index] { send("resume", index); });
-                        ++index;
-                    }
-                    if (!index) window.statusBar()->showMessage(QObject::tr("No editable drafts"));
-                    else choices.popup(bar->mapToGlobal(bar->actionGeometry(drafts).bottomLeft()));
+                    editor.edit(result["editor"].toObject());
                     continue;
                 }
                 if (result["closed"].toBool()) continue;
@@ -425,14 +415,6 @@ int main(int argc, char **argv) {
                         window.statusBar()->showMessage(QObject::tr("Accepted by SMTP server"), 3500);
                     } else {
                         editor.finishSaving(result["error"].toString(QObject::tr("Delivery uncertain. Check before resending.")));
-                    }
-                    continue;
-                }
-                if (operation == "save") {
-                    editor.finishSaving(result["error"].toString());
-                    if (result["saved"].toBool()) {
-                        editor.accept();
-                        window.statusBar()->showMessage(QObject::tr("Draft saved"), 2500);
                     }
                     continue;
                 }
@@ -453,7 +435,7 @@ int main(int argc, char **argv) {
             if (changedFlag) {
                 for (auto key : {"body", "rich", "reply", "replyFields", "files"}) result[key] = state.value(key);
             }
-            const bool switched = operation == "open" || operation == "connect" || operation == "oauth-poll" || operation == "maildir";
+            const bool switched = operation == "connect" || operation == "oauth-poll" || operation == "maildir";
             if (switched) filter->clear();
             const bool samePage = !switched && state.value("rows") == result.value("rows") &&
                                   state.value("folder") == result.value("folder");
@@ -551,8 +533,8 @@ int main(int argc, char **argv) {
         if (path == "--compose") send("compose");
         else if (path.startsWith("mailto:", Qt::CaseInsensitive)) send("mailto", {}, path);
         else if (path.isEmpty()) {
-            window.statusBar()->showMessage(QObject::tr("Connect IMAP or open a Maildir or offline profile"));
-        } else send(QFileInfo(path).isDir() ? "maildir" : "open", {}, path);
+            window.statusBar()->showMessage(QObject::tr("Connect IMAP or open a Maildir"));
+        } else send("maildir", {}, path);
     });
     pending(true);
     QString program = app.applicationDirPath() + "/mymail-core";

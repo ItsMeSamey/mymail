@@ -1,0 +1,11 @@
+[workspace]
+resolver = "3"
+members = ["crates/mail-backend", "crates/mail-client"]
+exclude = ["crates/mailcraft"]
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = "s"
+strip = "symbols"
+panic = "abort"

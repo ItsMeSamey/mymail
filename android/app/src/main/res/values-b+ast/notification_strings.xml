@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="email_notification_notification_channel_messages_title">Mensaxes</string>
-    <string name="email_notification_notification_action_delete">Desaniciar</string>
-</resources>

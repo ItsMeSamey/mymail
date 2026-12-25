@@ -1,8 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:drawable="@drawable/email_launcher_plate" />
-    <item>
-        <!-- Match the adaptive mark's visible size without its 108dp overscan. -->
-        <inset android:drawable="@drawable/ic_email_launcher_foreground" android:inset="5%" />
-    </item>
-</layer-list>

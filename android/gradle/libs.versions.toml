@@ -1,0 +1,7 @@
+[versions]
+androidGradlePlugin = "9.4.0"
+gradle = "9.7.1"
+gradleSha256 = "acd53f1edaf02f1a8ff99879f8a34b302661a057d9b063ae9e35b552f804d20a"
+
+[plugins]
+android-application = { id = "com.android.application", version.ref = "androidGradlePlugin" }

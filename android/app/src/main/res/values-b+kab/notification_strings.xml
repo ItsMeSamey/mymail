@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<resources>
-    <string name="email_notification_notification_channel_messages_title">Iznan</string>
-    <string name="email_notification_notification_channel_miscellaneous_title">Ayen nniḍen</string>
-    <string name="email_notification_notification_action_reply">Tiririt</string>
-    <string name="email_notification_notification_action_delete">Kkes</string>
-    <string name="email_notification_notification_action_archive">Seɣber</string>
-    <string name="email_notification_notification_action_spam">Aspam</string>
-</resources>

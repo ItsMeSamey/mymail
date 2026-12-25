@@ -24,7 +24,6 @@ out/
 # Keystore files
 *.jks
 *.keystore
-!android/app/src/test/resources/keystore.jks
 
 # Signing files
 .signing/
@@ -44,3 +43,5 @@ captures/
 adb-screenshots/
 # Extracted eml files
 eml-files/
+
+/target/

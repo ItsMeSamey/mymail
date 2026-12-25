@@ -1,0 +1,140 @@
+//! A single session and request protocol for Kotlin and Qt.
+#[cfg(target_os = "android")]
+mod android;
+mod engine;
+mod mailto;
+use engine::{live, oauth, submission};
+use mail_backend::pimalaya::live::Account;
+use serde_json::{json, Value};
+
+fn compose_link(link: &str) -> Result<Value, &'static str> {
+    let fields = mailto::parse(link)?;
+    for header in [&fields.to, &fields.cc, &fields.bcc, &fields.subject] {
+        if header.encode_utf16().count() > 32767 {
+            return Err("Message header too long");
+        }
+    }
+    let parent = fields.in_reply_to;
+    Ok(
+        json!({"editor":{"to":fields.to,"cc":fields.cc,"bcc":fields.bcc,
+        "subject":fields.subject,"body":fields.body,"parent":parent}}),
+    )
+}
+
+#[cfg(test)]
+#[test]
+fn mailto_only_prefills_the_editor() {
+    let reply =
+        compose_link("mailto:user@example.org?subject=Hello%20there&body=A%0AB&server=ignored")
+            .unwrap();
+    assert_eq!(reply["editor"]["subject"], "Hello there");
+    assert_eq!(reply["editor"]["body"], "A\nB");
+    assert!(reply["editor"].get("server").is_none());
+    assert!(compose_link("mailto:x@example.org?subject=A%0AB").is_err());
+}
+
+#[derive(Default)]
+pub struct Client {
+    files: live::Files,
+    online: Option<Account>,
+    pending: Option<oauth::Pending>,
+    session: Option<oauth::Session>,
+}
+
+impl Client {
+    #[cfg(target_os = "android")]
+    fn credentials(&self) -> String {
+        self.session
+            .as_ref()
+            .and_then(oauth::Session::credentials)
+            .unwrap_or_default()
+    }
+
+    pub fn request(&mut self, input: &str) -> String {
+        serde_json::from_str(input)
+            .map_err(|_| "Invalid request")
+            .and_then(|request| self.dispatch(request))
+            .unwrap_or_else(|error| json!({"error": error}))
+            .to_string()
+    }
+
+    fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
+        let Self {
+            files,
+            online,
+            pending,
+            session,
+        } = self;
+        let action = request["action"].as_str().ok_or("Missing action")?;
+        if action == "logout" {
+            *self = Self::default();
+            return Ok(json!({"closed":true}));
+        }
+        if action == "oauth" {
+            let (flow, url) = oauth::Pending::begin(
+                request["id"]["provider"].as_str().unwrap_or(""),
+                request["id"]["user"].as_str().unwrap_or("").trim(),
+            )?;
+            *pending = Some(flow);
+            return Ok(json!({"authorize":url}));
+        }
+        if action == "oauth-cancel" {
+            *pending = None;
+            return Ok(json!({"closed":true}));
+        }
+        if action == "oauth-poll" || action == "restore" {
+            let mut signed = if action == "restore" {
+                oauth::Session::restore(&request["id"])?
+            } else {
+                let flow = pending.take().ok_or("Sign-in expired")?;
+                let Some(code) = flow.poll()? else {
+                    *pending = Some(flow);
+                    return Ok(json!({"waiting":true}));
+                };
+                flow.finish(code)?
+            };
+            let user = signed.user.clone();
+            let account = live::login(signed.imap, &user, signed.access()?, true)?;
+            *online = Some(account);
+            *session = Some(signed);
+            files.clear();
+        }
+        if action == "submit" {
+            if let Some(auth) = session {
+                return submission::authorized(auth, &request["changes"]);
+            }
+        }
+        // A desktop mailto launch has no active mailbox. It can prefill the
+        // editor, but never supplies a transport, login or a send command.
+        if action == "mailto" {
+            return compose_link(request["path"].as_str().ok_or("Missing address")?);
+        }
+        if online.is_none() {
+            match action {
+                "compose" => return Ok(json!({"editor":{}})),
+                "submit" => return submission::submit(&request["id"], &request["changes"]),
+                "cancel" => return Ok(json!({"closed":true})),
+                _ => {}
+            }
+        }
+        if matches!(action, "connect" | "maildir") {
+            let account = if action == "connect" {
+                live::connect(&request["id"])?
+            } else {
+                live::open(request["path"].as_str().ok_or("Choose a Maildir")?)?
+            };
+            *online = Some(account);
+            *pending = None;
+            *session = None;
+            files.clear();
+        }
+        let account = online.as_mut().ok_or("Open a mailbox")?;
+        let mut view = live::route(files, account, action, &request)?;
+        if view.get("rows").is_some() {
+            if let Some(auth) = session {
+                view["signedIn"] = json!(auth.user);
+            }
+        }
+        Ok(view)
+    }
+}

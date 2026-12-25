@@ -9,7 +9,7 @@ set(core "${CMAKE_CURRENT_BINARY_DIR}/cargo/release/mymail-core${CMAKE_EXECUTABL
 add_custom_target(mail_core ALL
     COMMAND "${CARGO}" build --locked --release --bin mymail-core
             --target-dir "${CMAKE_CURRENT_BINARY_DIR}/cargo"
-    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../crates/mail-desktop"
+    WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../crates/mail-client"
     BYPRODUCTS "${core}"
     VERBATIM)
 add_dependencies(MyMail mail_core)
@@ -19,5 +19,5 @@ add_custom_target(stage_core ALL
 install(TARGETS MyMail RUNTIME DESTINATION bin)
 install(PROGRAMS "${core}" DESTINATION bin)
 if(UNIX AND NOT APPLE)
-    install(FILES ../crates/mail-desktop/app.smallthings.email.desktop DESTINATION share/applications)
+    install(FILES ../crates/mail-client/app.smallthings.email.desktop DESTINATION share/applications)
 endif()

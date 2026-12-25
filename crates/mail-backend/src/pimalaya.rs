@@ -1,83 +1,3 @@
-//! Pimalaya owns the IMAP command and response state. The caller owns
-//! authentication, TLS and deadlines. Use a dedicated stream, since a read can
-//! contain unsolicited data beyond the tagged completion.
-use alloc::{
-    string::{String, ToString},
-    vec::Vec,
-};
-use io_email::mailbox::imap::list::ImapMailboxList;
-use io_imap::{
-    codec::fragmentizer::Fragmentizer,
-    coroutine::{ImapCoroutine, ImapCoroutineState, ImapYield},
-};
-
-/// The shared io-email model is sufficient for sign-in. A folder sync also
-/// requires the delimiter and flags which the portable mailbox type drops.
-pub fn discover(
-    detailed: bool,
-    read: impl FnMut(&mut [u8]) -> Option<usize>,
-    write: impl FnMut(&[u8]) -> Option<()>,
-) -> Option<Vec<String>> {
-    use io_imap::{rfc3501::list::ImapMailboxList as DetailedList, types::mailbox::Mailbox};
-    if !detailed {
-        drive(ImapMailboxList::new(false), read, write)?;
-        return Some(Vec::new());
-    }
-    let list = DetailedList::new("".try_into().ok()?, "*".try_into().ok()?);
-    let rows = drive(list, read, write)?;
-    let mut result = Vec::with_capacity(rows.len() * 3);
-    for (name, delimiter, attributes) in rows {
-        let name = match name {
-            Mailbox::Inbox => String::from("INBOX"),
-            Mailbox::Other(value) => core::str::from_utf8(value.inner().as_ref())
-                .ok()?
-                .to_string(),
-        };
-        if name.is_empty() || name.chars().any(char::is_control) {
-            return None;
-        }
-        result.push(name);
-        result.push(delimiter.map(|d| d.inner().to_string()).unwrap_or_default());
-        result.push(
-            attributes
-                .iter()
-                .map(ToString::to_string)
-                .collect::<Vec<_>>()
-                .join(" "),
-        );
-    }
-    Some(result)
-}
-
-fn drive<T, E>(
-    mut list: impl ImapCoroutine<Yield = ImapYield, Return = Result<T, E>>,
-    mut read: impl FnMut(&mut [u8]) -> Option<usize>,
-    mut write: impl FnMut(&[u8]) -> Option<()>,
-) -> Option<T> {
-    let mut parser = Fragmentizer::new(256 * 1024);
-    let mut block = [0u8; 8192];
-    let mut pending: Option<usize> = None;
-    let mut remaining = 4 * 1024 * 1024usize;
-    loop {
-        match list.resume(&mut parser, pending.take().map(|n| &block[..n])) {
-            ImapCoroutineState::Complete(result) => return result.ok(),
-            ImapCoroutineState::Yielded(ImapYield::WantsWrite(bytes)) => write(&bytes)?,
-            ImapCoroutineState::Yielded(ImapYield::WantsRead) => {
-                let n = read(&mut block)?;
-                if n == 0 {
-                    return None;
-                }
-                remaining = remaining.checked_sub(n)?;
-                if n > block.len() {
-                    return None;
-                }
-                pending = Some(n);
-            }
-        }
-    }
-}
-
-#[cfg(feature = "live-mail")]
 pub mod live {
     use crate::mail_file::{Letter, MAX_BYTES};
     use alloc::{string::String, vec::Vec};
@@ -98,14 +18,14 @@ pub mod live {
         pub folder: usize,
         pub rows: Vec<Envelope>,
         page: u32,
-        local: bool,
+        local: Option<std::path::PathBuf>,
     }
 
     impl Account {
         pub fn maildir(root: &Path) -> Result<Self, &'static str> {
             let root = root.canonicalize().map_err(|_| "Cannot open Maildir")?;
             let client = EmailClientStd::new().with_maildir(MaildirClient::new(root.as_path()));
-            let mut account = Self::new(client, true)?;
+            let mut account = Self::new(client, Some(root.clone()))?;
             // io-email lists filesystem paths but accepts *relative* mailbox names.
             account.folders.retain_mut(|folder| {
                 let Ok(path) = Path::new(&folder.id).strip_prefix(&root) else {
@@ -154,10 +74,10 @@ pub mod live {
             } else {
                 imap.inner.login(user, secret, Default::default())
             }.map_err(|_| "IMAP sign-in failed")?;
-            Self::new(EmailClientStd::new().with_imap(imap), false)?.start()
+            Self::new(EmailClientStd::new().with_imap(imap), None)?.start()
         }
 
-        fn new(mut client: EmailClientStd, local: bool) -> Result<Self, &'static str> {
+        fn new(mut client: EmailClientStd, local: Option<std::path::PathBuf>) -> Result<Self, &'static str> {
             let folders = client
                 .list_mailboxes(false)
                 .map_err(|_| "Cannot list folders")?;
@@ -195,7 +115,7 @@ pub mod live {
             if page > 1 && rows.is_empty() {
                 return Err("No older messages");
             }
-            if !self.local {
+            if self.local.is_none() {
                 rows.sort_by_key(|row| core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
             }
             // The session belongs to this account. UID FETCH and STORE can
@@ -250,6 +170,17 @@ pub mod live {
                 return Ok(());
             }
             let folder = &mut self.folders[self.folder];
+            // io-maildir ignores flag changes in new/. Claim the delivery
+            // without replacing another file before asking it to store flags.
+            if let Some(root) = &self.local {
+                let dir = root.join(&folder.id);
+                let new = dir.join("new").join(&row.id);
+                if new.is_file() {
+                    let cur = dir.join("cur").join(format!("{}:2,", row.id));
+                    std::fs::hard_link(&new, &cur).map_err(|_| "Could not claim new message")?;
+                    std::fs::remove_file(new).map_err(|_| "Could not finish moving message")?;
+                }
+            }
             let op = if enabled { FlagOp::Add } else { FlagOp::Remove };
             self.client
                 .store_flags(&folder.id, &[row.id.as_str()], core::slice::from_ref(&flag), op)
@@ -286,46 +217,5 @@ pub mod live {
             }
             Ok(letter)
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use core::cell::RefCell;
-
-    fn listing(status: &str) -> Option<Vec<String>> {
-        let response = RefCell::new(Vec::new());
-        discover(
-            true,
-            |out| {
-                let mut response = response.borrow_mut();
-                let count = response.len().min(3);
-                out[..count].copy_from_slice(&response[..count]);
-                response.drain(..count);
-                Some(count)
-            },
-            |request| {
-                let tag = core::str::from_utf8(request)
-                    .ok()?
-                    .split_ascii_whitespace()
-                    .next()?;
-                *response.borrow_mut() = alloc::format!(
-                "* LIST (\\Noselect) \"/\" Parent\r\n* LIST () NIL INBOX\r\n{tag} {status} done\r\n"
-            )
-                .into_bytes();
-                Some(())
-            },
-        )
-    }
-
-    #[test]
-    fn fragmented_list_preserves_hierarchy_and_rejects_partial_failure() {
-        assert_eq!(
-            listing("OK").unwrap(),
-            ["Parent", "/", "\\Noselect", "INBOX", "", ""]
-        );
-        assert!(listing("NO").is_none());
-        assert!(discover(false, |_| Some(0), |_| Some(())).is_none());
     }
 }

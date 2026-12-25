@@ -1,0 +1,28 @@
+[package]
+name = "mail-client"
+version = "0.1.0"
+edition = "2021"
+license = "Apache-2.0"
+publish = false
+default-run = "mymail-core"
+
+[[bin]]
+name = "mymail-core"
+path = "src/main.rs"
+
+[dependencies]
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+webpki-roots = "1"
+oauth2 = { version = "=5.0.0", default-features = false, features = ["ureq"] }
+tiny_http = "=0.12.0"
+base64 = { version = "=0.22.1" }
+lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+serde_json = { version = "=1.0.157" }
+mail-backend = { path = "../mail-backend" }
+mailcraft-html = { path = "../mailcraft/crates/html" }
+
+[target.'cfg(target_os = "android")'.dependencies]
+jni = "0.21"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
