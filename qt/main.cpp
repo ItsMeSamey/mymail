@@ -432,12 +432,13 @@ int main(int argc, char **argv) {
     readerLayout->setContentsMargins(0, 0, 0, 0);
     readerLayout->setSpacing(0);
     auto details = new MessageDetails;
-    std::function<void()> forwardRefresh, formatRefresh;
+    std::function<void()> forwardRefresh, formatRefresh, printRefresh;
     details->watchReaderWindow(&window);
-    QObject::connect(pages, &QStackedWidget::currentChanged, details, [pages, split, details, &forwardRefresh, &formatRefresh] {
+    QObject::connect(pages, &QStackedWidget::currentChanged, details, [pages, split, details, &forwardRefresh, &formatRefresh, &printRefresh] {
         if (pages->currentWidget() != split) details->retireView();
         if (forwardRefresh) forwardRefresh();
         if (formatRefresh) formatRefresh();
+        if (printRefresh) printRefresh();
     });
     readerLayout->addWidget(details);
     readerLayout->addWidget(reader, 1);
@@ -475,6 +476,7 @@ int main(int argc, char **argv) {
         if (restore) split->setSizes(preferred);
         if (forwardRefresh) forwardRefresh();
         if (formatRefresh) formatRefresh();
+        if (printRefresh) printRefresh();
         if (focusReader) reader->setFocus();
         if (focusFeed) list->setFocus();
         if (focusRail) rail->setFocus();
@@ -627,6 +629,11 @@ int main(int argc, char **argv) {
         format->setEnabled(!value && canFormat);
         format->setText(plainMode ? QObject::tr("Show HTML") : QObject::tr("Show plain text"));
     };
+    auto updatePrint = [&](bool readerSelected, bool value) {
+        const bool visible = readerSelected && MailDetails::readerVisible(*pages, *split, *readerPane);
+        print->setVisible(visible);
+        print->setEnabled(!value && visible && reader->printReady());
+    };
     auto pending = [&](bool value) {
         busy = value;
         for (auto command : {connectAccount, directory, preferences}) command->setEnabled(!value);
@@ -649,8 +656,7 @@ int main(int argc, char **argv) {
         const auto current = folderName(state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject());
         copyTo->setVisible(refile->isVisible());
         copyTo->setEnabled(!value && copyTo->isVisible());
-        print->setVisible(readerSelected);
-        print->setEnabled(!value && readerSelected);
+        updatePrint(readerSelected, value);
         archive->setVisible(hasSelection && !archives.contains(current) && !destination(archives).isEmpty());
         spam->setVisible(hasSelection && !junk.contains(current) && !destination(junk).isEmpty());
         archive->setEnabled(!value && archive->isVisible());
@@ -689,6 +695,8 @@ int main(int argc, char **argv) {
     auto readerSelectionMatches = [&] { return MailSelection::matchesReader(MailSelection::rows(*list, state), activeRow()); };
     forwardRefresh = [&] { updateForwardAttachment(readerSelectionMatches(),busy); };
     formatRefresh = [&] { updateFormat(readerSelectionMatches(), busy); };
+    printRefresh = [&] { updatePrint(readerSelectionMatches(), busy); };
+    reader->onPrintReadinessChanged = printRefresh;
     QObject::connect(list, &QListWidget::itemSelectionChanged, [&] {
         if (core.state() == QProcess::Running) pending(busy);
     });
@@ -996,14 +1004,26 @@ int main(int argc, char **argv) {
         }
     });
     QObject::connect(print, &QAction::triggered, [&] {
-        if (reader->document()->isEmpty() || busy || !readerSelectionMatches()) return;
+        if (busy || !visibleReaderSelected()) return;
+        const auto document = reader->capturePrint();
+        if (!document) {
+            window.statusBar()->showMessage(QObject::tr("Message is still rendering. Try printing again shortly."), 3500);
+            return;
+        }
         const auto origin = state;
+        const auto epoch = mailboxEpoch;
+        const auto viewEpoch = details->viewEpoch();
         QPrinter printer(QPrinter::HighResolution);
         printer.setDocName(activeRow().value("subject").toString().simplified());
         QPrintDialog dialog(&printer, &window);
-        dialog.setOption(QAbstractPrintDialog::PrintSelection, reader->textCursor().hasSelection());
-        if (dialog.exec() == QDialog::Accepted && origin == state && !busy && readerSelectionMatches())
-            reader->print(&printer);
+        dialog.setOption(QAbstractPrintDialog::PrintSelection, document->hasSelection());
+        if (dialog.exec() != QDialog::Accepted) return;
+        if (origin != state || epoch != mailboxEpoch || viewEpoch != details->viewEpoch() ||
+            busy || !visibleReaderSelected() || !reader->admitsPrint(*document)) {
+            window.statusBar()->showMessage(QObject::tr("Message or selection changed. Review it and print again."), 5000);
+            return;
+        }
+        reader->print(&printer);
     });
     auto transferMessage = [&](QAction *command) {
         const auto selected = MailSelection::rows(*list, state);
@@ -1727,6 +1747,8 @@ int main(int argc, char **argv) {
     settings->onListChange = {};
     forwardRefresh = {};
     formatRefresh = {};
+    reader->onPrintReadinessChanged = {};
+    printRefresh = {};
     QObject::disconnect(widthConnection);
     if (imageJob) {
         imageJob->disconnect();

@@ -2,6 +2,8 @@
 #include <QtWidgets>
 #include <atomic>
 #include <memory>
+#include <optional>
+#include <functional>
 
 // Do not fall back to QTextDocument's filesystem, resource or URL providers.
 // A valid empty value also stops fallback to the application's default provider.
@@ -85,7 +87,12 @@ class MessageReader final : public QTextBrowser {
             }
             return doc;
         };
-        if (!async) return install(build().release(), preserveScroll);
+        if (!async) {
+            install(build().release(), preserveScroll);
+            if (onPrintReadinessChanged) onPrintReadinessChanged();
+            return;
+        }
+        if (onPrintReadinessChanged) onPrintReadinessChanged();
         viewport()->update();
         auto gui = thread();
         // Only the worker touches this document until it has been moved to the UI thread.
@@ -99,11 +106,36 @@ class MessageReader final : public QTextBrowser {
                 if (id != revision) return;
                 preparing = false;
                 install(doc.release(), preserveScroll);
+                if (onPrintReadinessChanged) onPrintReadinessChanged();
             }, Qt::QueuedConnection);
         });
     }
 
 public:
+    struct PrintDocument {
+        QPointer<QTextDocument> document;
+        quint64 generation;
+        int anchor, position;
+        bool hasSelection() const { return anchor != position; }
+    };
+
+    // The reader can replace its QTextDocument without changing the admitted
+    // message JSON (for example, when cached images finish rendering).
+    // Never print a different document/cursor than the dialog admitted.
+    std::function<void()> onPrintReadinessChanged;
+    bool printReady() const { return !preparing && !document()->isEmpty(); }
+    std::optional<PrintDocument> capturePrint() const {
+        if (!printReady()) return std::nullopt;
+        const auto cursor = textCursor();
+        return PrintDocument{document(), revision.load(), cursor.anchor(), cursor.position()};
+    }
+    bool admitsPrint(const PrintDocument &origin) const {
+        if (!printReady() || !origin.document || origin.document.data() != document() ||
+            origin.generation != revision.load()) return false;
+        const auto cursor = textCursor();
+        return cursor.anchor() == origin.anchor && cursor.position() == origin.position;
+    }
+
     MessageReader() {
         parser.setMaxThreadCount(1);
         setDocument(new PassiveDocument(this));
