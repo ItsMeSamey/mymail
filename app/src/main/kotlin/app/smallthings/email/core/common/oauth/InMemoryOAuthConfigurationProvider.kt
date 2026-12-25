@@ -18,3 +18,20 @@ internal class InMemoryOAuthConfigurationProvider(
         return hostnameMapping[hostname.lowercase()]
     }
 }
+
+data class OAuthConfiguration(
+    val clientId: String,
+    val scopes: List<String>,
+    val authorizationEndpoint: String,
+    val tokenEndpoint: String,
+    val redirectUri: String,
+    val issuer: String = "",
+)
+
+fun interface OAuthConfigurationFactory {
+    fun createConfigurations(): Map<List<String>, OAuthConfiguration>
+}
+
+fun interface OAuthConfigurationProvider {
+    fun getConfiguration(hostname: String): OAuthConfiguration?
+}

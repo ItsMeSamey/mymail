@@ -1,6 +1,7 @@
 package app.smallthings.email.legacy.mail.server
 
 import app.smallthings.email.legacy.mail.ServerSettings
+import app.smallthings.email.legacy.mail.oauth.AuthStateStorage
 import java.io.IOException
 import java.security.cert.X509Certificate
 
@@ -57,4 +58,14 @@ sealed interface ServerSettingsValidationResult {
      * An unknown error occurred while checking the server settings.
      */
     data class UnknownError(val exception: Exception) : ServerSettingsValidationResult
+}
+
+/**
+ * Validate [ServerSettings] by trying to connect to the server and log in.
+ */
+fun interface ServerSettingsValidator {
+    fun checkServerSettings(
+        serverSettings: ServerSettings,
+        authStateStorage: AuthStateStorage?,
+    ): ServerSettingsValidationResult
 }

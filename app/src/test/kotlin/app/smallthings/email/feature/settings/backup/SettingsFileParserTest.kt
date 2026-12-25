@@ -1,22 +1,44 @@
 package app.smallthings.email.legacy.preferences
 
-import assertk.all
-import assertk.assertThat
-import assertk.assertions.containsExactly
-import assertk.assertions.extracting
-import assertk.assertions.hasSize
-import assertk.assertions.index
-import assertk.assertions.isEqualTo
-import assertk.assertions.isNotNull
-import assertk.assertions.isNull
-import assertk.assertions.prop
+import android.content.Context
+import app.smallthings.email.core.android.testing.RobolectricTest
+import app.smallthings.email.core.preference.storage.InMemoryStorage
+import app.smallthings.email.core.preference.storage.Storage
+import app.smallthings.email.core.preference.storage.StorageUpdater
+import app.smallthings.email.legacy.preferences.LegacyMailStoragePersister.StoragePersistOperations
 import app.smallthings.email.legacy.preferences.SettingsFile.Account
 import app.smallthings.email.legacy.preferences.SettingsFile.Identity
 import app.smallthings.email.legacy.preferences.SettingsFile.Server
+import app.smallthings.email.legacy.storage.LegacyMailRobolectricTest
+import assertk.all
+import assertk.assertFailure
+import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.containsExactly
+import assertk.assertions.containsOnly
+import assertk.assertions.extracting
+import assertk.assertions.hasSize
+import assertk.assertions.index
+import assertk.assertions.isEmpty
+import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNotNull
+import assertk.assertions.isNull
+import assertk.assertions.isSameInstanceAs
+import assertk.assertions.isTrue
+import assertk.assertions.prop
 import java.util.UUID
-import app.smallthings.email.core.android.testing.RobolectricTest
+import java.util.function.Consumer
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.junit.Test
+import org.mockito.kotlin.any
+import org.mockito.kotlin.doAnswer
+import org.mockito.kotlin.doThrow
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.stubbing
+import org.mockito.kotlin.verify
+import org.mockito.kotlin.verifyNoMoreInteractions
+import org.robolectric.RuntimeEnvironment
 
 class SettingsFileParserTest : RobolectricTest() {
     private val parser = SettingsFileParser()
@@ -224,5 +246,253 @@ class SettingsFileParserTest : RobolectricTest() {
         assertThat(grouped.keys.toList()).isEqualTo(listOf("-1", "2"))
         assertThat(grouped.getValue("-1").single().key).isEqualTo("replyTo")
         assertThat(grouped.getValue("2").map { it.value }).isEqualTo(listOf("first", "second"))
+    }
+}
+
+class DefaultStorageEditorTest : LegacyMailRobolectricTest() {
+
+    private val logger = TestLogger()
+    private val storage: Storage =
+        InMemoryStorage(mapOf("storage-key" to "storage-value"), logger)
+    private val storageUpdater = TestStorageUpdater(storage)
+    private val storagePersister = mock<LegacyMailStoragePersister>()
+    private val storagePersisterOps = mock<StoragePersistOperations>()
+    private val editor = LegacyMailStorageEditor(storageUpdater, storagePersister, logger)
+
+    private val workingMap = mutableMapOf<String, String>()
+
+    private val newValues: Map<String, String>
+        get() = storageUpdater.newStorage!!.getAll()
+
+    @Test
+    fun commit_exception() {
+        stubbing(storagePersister) {
+            on { applyEdits(any(), any(), any()) } doThrow RuntimeException()
+        }
+
+        val success = editor.commit()
+
+        assertThat(success).isFalse()
+    }
+
+    @Test
+    fun commit_trivial() {
+        prepareStoragePersisterMock()
+
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(storage.getAll())
+
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putBoolean() {
+        prepareStoragePersisterMock()
+
+        editor.putBoolean("x", true)
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value", "x" to "true"))
+        verify(storagePersisterOps).put("x", "true")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putInt() {
+        prepareStoragePersisterMock()
+
+        editor.putInt("x", 123)
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value", "x" to "123"))
+        verify(storagePersisterOps).put("x", "123")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putLong() {
+        prepareStoragePersisterMock()
+
+        editor.putLong("x", 1234)
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value", "x" to "1234"))
+        verify(storagePersisterOps).put("x", "1234")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putString() {
+        prepareStoragePersisterMock()
+
+        editor.putString("x", "y")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value", "x" to "y"))
+        verify(storagePersisterOps).put("x", "y")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putString_duplicateSame() {
+        prepareStoragePersisterMock()
+
+        editor.putString("storage-key", "storage-value")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value"))
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putString_duplicateOther() {
+        prepareStoragePersisterMock()
+
+        editor.putString("storage-key", "other-value")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "other-value"))
+        verify(storagePersisterOps).put("storage-key", "other-value")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun putString_removedDuplicate() {
+        prepareStoragePersisterMock()
+
+        editor.remove("storage-key")
+        editor.putString("storage-key", "storage-value")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value"))
+        verify(storagePersisterOps).remove("storage-key")
+        verify(storagePersisterOps).put("storage-key", "storage-value")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun `remove key that doesn't exist`() {
+        prepareStoragePersisterMock()
+
+        editor.remove("x")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEqualTo(mapOf("storage-key" to "storage-value"))
+        verify(storagePersisterOps).remove("x")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    @Test
+    fun remove() {
+        prepareStoragePersisterMock()
+
+        editor.remove("storage-key")
+        val success = editor.commit()
+
+        assertThat(success).isTrue()
+        assertThat(newValues).isEmpty()
+        verify(storagePersisterOps).remove("storage-key")
+        verifyNoMoreInteractions(storagePersisterOps)
+    }
+
+    private fun prepareStoragePersisterMock() {
+        stubbing(storagePersisterOps) {
+            on { put(any(), any()) } doAnswer {
+                val key = it.getArgument<String>(0)
+                val value = it.getArgument<String>(1)
+                workingMap[key] = value
+            }
+
+            on { remove(any()) } doAnswer {
+                val key = it.getArgument<String>(0)
+                workingMap.remove(key)
+                return@doAnswer
+            }
+        }
+
+        stubbing(storagePersister) {
+            on { applyEdits(any(), any(), any()) }.thenCallRealMethod()
+            on { doInTransaction(any(), any()) } doAnswer {
+                workingMap.putAll(it.getArgument<Map<String, String>>(0))
+                it.getArgument<Consumer<StoragePersistOperations>>(1).accept(storagePersisterOps)
+                workingMap.toMap()
+            }
+        }
+    }
+}
+
+class TestStorageUpdater(private val currentStorage: Storage) : StorageUpdater {
+    var newStorage: Storage? = null
+
+    override fun updateStorage(updater: (currentStorage: Storage) -> Storage) {
+        newStorage = updater(currentStorage)
+    }
+}
+
+class StoragePersisterTest : LegacyMailRobolectricTest() {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val storagePersister = LegacyMailStoragePersister(context, TestLogger())
+
+    @Test
+    fun transaction_copiesPriorBeforePersistWithoutWritingIt() {
+        val prior = mutableMapOf("old" to "value")
+        val published = storagePersister.doInTransaction(prior) { ops ->
+            prior["late"] = "different"
+            ops.put("new", "write")
+        }
+        assertThat(published).containsOnly("old" to "value", "new" to "write")
+        assertThat(storagePersister.loadValues().getAll()).containsOnly("new" to "write")
+    }
+
+    @Test
+    fun transaction_publishesOnlyAfterCommit() {
+        val published = storagePersister.doInTransaction(emptyMap()) { ops ->
+            ops.put("accountUuids", "test-account")
+        }
+        assertThat(storagePersister.loadValues().getAll()).isEqualTo(published)
+    }
+
+    @Test
+    fun transaction_rollsBackWithOriginalException() {
+        val boom = Exception("boom")
+        assertFailure {
+            storagePersister.doInTransaction(emptyMap()) { ops ->
+                ops.put("x", "y")
+                throw boom
+            }
+        }.isSameInstanceAs(boom)
+        assertThat(storagePersister.loadValues().getAll()).isEmpty()
+    }
+
+    @Test
+    fun transaction_remove() {
+        val published = storagePersister.doInTransaction(mapOf("x" to "y")) { ops -> ops.remove("x") }
+        assertThat(published).isEmpty()
+        assertThat(storagePersister.loadValues().getAll()).isEmpty()
+    }
+
+    @Test
+    fun transaction_preserveRamEntryWithoutPersistingIt() {
+        val published = storagePersister.doInTransaction(mapOf("x" to "y")) {}
+        assertThat(published).contains(key = "x", value = "y")
+        assertThat(storagePersister.loadValues().getAll()).isEmpty()
+    }
+
+    @Test
+    fun forcedRestoreAfterDuplicateDeletesKeepsTheReplacement() {
+        val original = storagePersister.applyEdits(emptyMap(), emptyList(), mapOf("x" to "same"))
+        val restored = storagePersister.applyEdits(original, listOf("x", "x"), mapOf("x" to "same", "y" to "new"))
+        assertThat(restored).containsOnly("x" to "same", "y" to "new")
+        assertThat(storagePersister.loadValues().getAll()).isEqualTo(restored)
     }
 }

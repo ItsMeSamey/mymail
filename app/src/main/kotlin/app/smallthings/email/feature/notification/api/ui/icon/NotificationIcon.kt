@@ -1,6 +1,5 @@
 package app.smallthings.email.feature.notification.api.ui.icon
 
-
 /**
  * Represents the icon to be displayed for a notification.
  *
@@ -22,3 +21,14 @@ data class NotificationIcon(
         }
     }
 }
+
+/**
+ * Represents a set of icons specifically designed for notifications within the application.
+ *
+ * This object serves as a namespace for various notification icons, allowing for easy access
+ * and organization of these visual assets. Each property within this object is expected to
+ * represent a specific notification icon.
+ */
+internal object NotificationIcons
+
+typealias SystemNotificationIcon = Int

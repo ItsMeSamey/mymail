@@ -1,6 +1,7 @@
 package app.smallthings.email.compat.autodiscovery.service
 
 import app.smallthings.email.compat.autodiscovery.api.AuthenticationType.PasswordCleartext
+import app.smallthings.email.compat.autodiscovery.api.AutoDiscovery
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult.NoUsableSettingsFound
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryRunnable
@@ -8,6 +9,9 @@ import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity.StartTL
 import app.smallthings.email.compat.autodiscovery.api.ConnectionSecurity.TLS
 import app.smallthings.email.compat.autodiscovery.api.ImapServerSettings
 import app.smallthings.email.compat.autodiscovery.api.SmtpServerSettings
+import app.smallthings.email.core.common.mail.EmailAddress
+import app.smallthings.email.core.common.net.toHostname
+import app.smallthings.email.core.common.net.toPort
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
@@ -19,8 +23,6 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.test.StandardTestDispatcher
 import kotlinx.coroutines.test.runTest
-import app.smallthings.email.core.common.net.toHostname
-import app.smallthings.email.core.common.net.toPort
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class PriorityParallelRunnerTest {
@@ -233,5 +235,27 @@ class PriorityParallelRunnerTest {
             isTrusted = true,
             source = "result 2",
         )
+    }
+}
+
+class RealAutoDiscoveryRegistryTest {
+
+    @Test
+    fun `getAutoDiscoveries should return given discoveries`() {
+        val autoDiscoveries = listOf(
+            TestAutoDiscovery(),
+            TestAutoDiscovery(),
+        )
+        val testSubject = RealAutoDiscoveryRegistry(autoDiscoveries)
+
+        val result = testSubject.getAutoDiscoveries()
+
+        assertThat(result).isEqualTo(autoDiscoveries)
+    }
+
+    private class TestAutoDiscovery : AutoDiscovery {
+        override fun initDiscovery(email: EmailAddress): List<AutoDiscoveryRunnable> {
+            return emptyList()
+        }
     }
 }

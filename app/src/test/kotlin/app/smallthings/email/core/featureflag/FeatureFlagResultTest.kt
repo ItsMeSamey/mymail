@@ -158,3 +158,6 @@ class FeatureFlagResultTest {
         assertThat(FeatureFlagResult.Unavailable.isDisabledOrUnavailable()).isEqualTo(true)
     }
 }
+
+@JvmInline
+internal value class TestingFeatureFlagKey(override val key: String) : FeatureFlagKey

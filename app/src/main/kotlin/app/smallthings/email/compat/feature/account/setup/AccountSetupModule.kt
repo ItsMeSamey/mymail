@@ -1,10 +1,13 @@
 package app.smallthings.email.compat.feature.account.setup
 
+import android.content.Context
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscovery
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryRegistry
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryService
 import app.smallthings.email.compat.autodiscovery.service.RealAutoDiscoveryRegistry
 import app.smallthings.email.compat.autodiscovery.service.RealAutoDiscoveryService
+import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.common.featureAccountCommonModule
 import app.smallthings.email.compat.feature.account.oauth.featureAccountOAuthModule
 import app.smallthings.email.compat.feature.account.server.settings.featureAccountServerSettingsModule
@@ -20,11 +23,10 @@ import app.smallthings.email.compat.feature.account.setup.ui.options.display.Dis
 import app.smallthings.email.compat.feature.account.setup.ui.options.display.DisplayOptionsViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.options.sync.SyncOptionsViewModel
 import app.smallthings.email.compat.feature.account.setup.ui.specialfolders.SpecialFoldersViewModel
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.legacy.mail.folders.FolderFetcher
 import app.smallthings.email.legacy.mail.store.imap.ImapFolderFetcher
 import okhttp3.OkHttpClient
-import android.content.Context
-import app.smallthings.email.android.R
 import org.koin.core.module.Module
 import org.koin.core.module.dsl.viewModel
 import org.koin.core.qualifier.named
@@ -120,5 +122,21 @@ val featureAccountSetupModule: Module = module {
             createAccount = get(),
             accountStateRepository = get(),
         )
+    }
+}
+
+interface AccountSetupExternalContract {
+
+    fun interface AccountCreator {
+        suspend fun createAccount(account: Account): AccountCreatorResult
+
+        sealed interface AccountCreatorResult {
+            data class Success(val accountId: AccountId) : AccountCreatorResult
+            data class Error(val message: String) : AccountCreatorResult
+        }
+    }
+
+    fun interface AccountOwnerNameProvider {
+        suspend fun getOwnerName(): String?
     }
 }

@@ -1,23 +1,27 @@
 package app.smallthings.email.core.ui.navigation
 
-import android.graphics.Canvas
 import android.app.Application
 import android.content.Context
 import android.content.ContextWrapper
+import android.graphics.Canvas
+import android.net.Uri
 import android.os.Bundle
 import android.os.Parcelable
 import android.util.SparseArray
 import android.view.View
 import android.widget.FrameLayout
-import androidx.activity.ComponentActivity
 import androidx.activity.BackEventCompat
+import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
+import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.lifecycle.HasDefaultViewModelProviderFactory
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.LifecycleRegistry
+import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
 import androidx.lifecycle.SavedStateViewModelFactory
+import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.ViewModelStore
@@ -27,9 +31,6 @@ import androidx.lifecycle.setViewTreeLifecycleOwner
 import androidx.lifecycle.setViewTreeViewModelStoreOwner
 import androidx.lifecycle.viewmodel.CreationExtras
 import androidx.lifecycle.viewmodel.MutableCreationExtras
-import androidx.lifecycle.SAVED_STATE_REGISTRY_OWNER_KEY
-import androidx.lifecycle.VIEW_MODEL_STORE_OWNER_KEY
-import androidx.lifecycle.DEFAULT_ARGS_KEY
 import androidx.savedstate.SavedStateRegistry
 import androidx.savedstate.SavedStateRegistryController
 import androidx.savedstate.SavedStateRegistryOwner
@@ -414,5 +415,77 @@ public class NativeNavigationHost(
         is ComponentActivity -> this
         is ContextWrapper -> if (baseContext === this) null else baseContext.findActivity()
         else -> null
+    }
+}
+
+/** The arguments and lifetime of a single retained screen. */
+public class NativeRouteScope internal constructor(
+    public val context: Context,
+    public val lifecycleOwner: LifecycleOwner,
+    public val viewModelStoreOwner: ViewModelStoreOwner,
+    public val savedStateRegistryOwner: SavedStateRegistryOwner,
+    public val arguments: Bundle,
+    public val route: String,
+    public val pathSegments: List<String>,
+    private val onNavigate: (String) -> Unit,
+    private val onBack: () -> Unit,
+) {
+    public fun navigate(route: String): Unit = onNavigate(route)
+    public fun navigate(route: Route): Unit = onNavigate(route.route())
+    public fun back(): Unit = onBack()
+}
+
+/** Deep-link matching uses complete URI segments, never a textual prefix alone. */
+public class NativeRouteRegistry {
+    internal data class Destination(
+        val baseUri: Uri,
+        val argumentNames: List<String>,
+        val content: (NativeRouteScope) -> View,
+    )
+    internal data class Match(
+        val destination: Destination,
+        val arguments: Bundle,
+        val pathSegments: List<String>,
+    )
+    private val destinations: MutableList<Destination> = mutableListOf()
+
+    public fun register(
+        basePath: String,
+        argumentNames: List<String> = emptyList(),
+        content: (NativeRouteScope) -> View,
+    ) {
+        require(basePath.isNotBlank()) { "A destination requires a route." }
+        val uri = Uri.parse(basePath)
+        require(destinations.none { it.baseUri == uri }) { "Duplicate destination: $basePath" }
+        require(argumentNames.distinct().size == argumentNames.size) { "Duplicate argument names." }
+        destinations += Destination(uri, argumentNames.toList(), content)
+    }
+
+    /** Tests availability without constructing a screen or invoking its content callback. */
+    public fun canResolve(route: String): Boolean = try {
+        resolve(route)
+        true
+    } catch (_: IllegalArgumentException) {
+        false
+    }
+
+    internal fun resolve(route: String): Match {
+        val uri = Uri.parse(route)
+        val candidates = destinations.filter { destination ->
+            val base = destination.baseUri
+            base.scheme == uri.scheme && base.authority == uri.authority &&
+                uri.pathSegments.take(base.pathSegments.size) == base.pathSegments &&
+                uri.pathSegments.size >= base.pathSegments.size + destination.argumentNames.size
+        }
+        val destination = candidates.maxByOrNull { it.baseUri.pathSegments.size }
+            ?: throw IllegalArgumentException("No native destination matches the supplied route.")
+        val tail = uri.pathSegments.drop(destination.baseUri.pathSegments.size)
+        val arguments = Bundle()
+        uri.queryParameterNames.forEach { name ->
+            arguments.putString(name, uri.getQueryParameter(name))
+            arguments.putStringArrayList("__query_$name", ArrayList(uri.getQueryParameters(name)))
+        }
+        destination.argumentNames.forEachIndexed { index, name -> arguments.putString(name, tail[index]) }
+        return Match(destination, arguments, tail)
     }
 }

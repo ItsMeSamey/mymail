@@ -1,14 +1,20 @@
 package app.smallthings.email.feature.search.legacy.serialization
 
-import kotlin.text.Charsets
-import kotlinx.serialization.json.Json
-import kotlinx.serialization.modules.SerializersModule
 import app.smallthings.email.feature.mail.folder.FolderRole
 import app.smallthings.email.feature.search.legacy.LocalMessageSearch
 import app.smallthings.email.feature.search.legacy.LocalMessageSearchType
 import app.smallthings.email.feature.search.legacy.UnifiedFolderSelection
 import app.smallthings.email.feature.search.legacy.api.MessageSearchField
 import app.smallthings.email.feature.search.legacy.api.SearchField
+import kotlin.text.Charsets
+import kotlinx.serialization.KSerializer
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.modules.SerializersModule
 
 /**
  * Provides a JSON configuration for serializing and deserializing [LocalMessageSearch] objects.
@@ -58,5 +64,25 @@ object LocalMessageSearchSerializer {
         if (hasIntegrateCondition && type !is LocalMessageSearchType.Unified) {
             type = LocalMessageSearchType.Unified(UnifiedFolderSelection.Special(FolderRole.INBOX))
         }
+    }
+}
+
+/**
+ * A serializer for [SearchField] that specifically handles [MessageSearchField].
+ * This serializer is used to convert [MessageSearchField] to and from its string representation.
+ */
+object MessageSearchFieldAsSearchFieldSerializer : KSerializer<SearchField> {
+    override val descriptor: SerialDescriptor =
+        PrimitiveSerialDescriptor("SearchField", PrimitiveKind.STRING)
+
+    override fun serialize(encoder: Encoder, value: SearchField) {
+        val enumValue = value as? MessageSearchField
+            ?: throw IllegalArgumentException("Only MessageSearchField is supported")
+        encoder.encodeString(enumValue.name)
+    }
+
+    override fun deserialize(decoder: Decoder): SearchField {
+        val name = decoder.decodeString()
+        return MessageSearchField.valueOf(name)
     }
 }

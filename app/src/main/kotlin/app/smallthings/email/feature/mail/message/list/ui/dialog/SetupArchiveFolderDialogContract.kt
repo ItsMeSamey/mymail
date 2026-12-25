@@ -1,10 +1,10 @@
 package app.smallthings.email.feature.mail.message.list.ui.dialog
 
-import app.smallthings.email.piisafe.annotation.PiiSafe
-
+import androidx.fragment.app.FragmentManager
 import app.smallthings.email.core.ui.contract.mvi.BaseViewModel
 import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
 import app.smallthings.email.feature.mail.folder.api.RemoteFolder
+import app.smallthings.email.piisafe.annotation.PiiSafe
 
 sealed interface SetupArchiveFolderDialogContract {
     abstract class ViewModel(
@@ -58,4 +58,12 @@ sealed interface SetupArchiveFolderDialogContract {
     sealed interface Effect {
         data object DismissDialog : Effect
     }
+}
+
+interface SetupArchiveFolderDialogFragmentFactory {
+    companion object {
+        const val RESULT_CODE_DISMISS_REQUEST_KEY = "SetupArchiveFolderDialogFragmentFactory_dialog_dismiss"
+    }
+
+    fun show(accountUuid: String, fragmentManager: FragmentManager)
 }

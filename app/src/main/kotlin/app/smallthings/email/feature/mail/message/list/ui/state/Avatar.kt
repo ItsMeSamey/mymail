@@ -1,6 +1,7 @@
 package app.smallthings.email.feature.mail.message.list.ui.state
 
 import android.widget.ImageView
+import androidx.annotation.ColorInt
 import androidx.annotation.DrawableRes
 import com.bumptech.glide.RequestManager
 import com.bumptech.glide.request.target.Target
@@ -35,3 +36,14 @@ sealed interface Avatar {
      */
     data class Icon(@DrawableRes val drawableRes: Int) : Avatar
 }
+
+/** Platform text and image payload; the Rust row projection owns presentation roles. */
+data class MessageItemUi(
+    val sender: CharSequence,
+    val subject: String,
+    val excerpt: String,
+    val formattedReceivedAt: String,
+    val threadCount: Int = 0,
+    val avatar: Avatar? = null,
+    @ColorInt val contactColor: Int? = null,
+)

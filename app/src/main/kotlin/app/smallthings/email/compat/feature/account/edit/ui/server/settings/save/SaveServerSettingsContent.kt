@@ -1,22 +1,23 @@
 package app.smallthings.email.compat.feature.account.edit.ui.server.settings.save
 
-import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
-import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import android.content.Context
 import android.content.res.Configuration
 import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import androidx.appcompat.R as AppCompatR
 import androidx.lifecycle.LifecycleOwner
 import app.smallthings.email.android.R
-import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
-import androidx.appcompat.R as AppCompatR
-import org.smallthingz.ui.NativeSemanticPalette
+import app.smallthings.email.compat.feature.account.common.ui.AccountStatusContentKey
+import app.smallthings.email.compat.feature.account.common.ui.NativeAccountStatusContent
 import app.smallthings.email.compat.feature.account.common.ui.bindAccountStatusTypography
-import org.smallthingz.ui.NativeRichTextView
-import org.smallthingz.ui.NativeSurfaceMaterial
+import app.smallthings.email.core.ui.contract.mvi.UnidirectionalViewModel
+import app.smallthings.email.core.ui.theme.api.NativeIndeterminateProgressView
 import kotlin.math.roundToInt
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
 
 /** Retained loading/error content. Updating state does not recreate the screen or restart saving. */
 internal class SaveServerSettingsContent(context: Context, lifecycleOwner: LifecycleOwner) : FrameLayout(context) {
@@ -81,3 +82,33 @@ internal class SaveServerSettingsContent(context: Context, lifecycleOwner: Lifec
 
 internal fun saveStatusContentKey(state: SaveServerSettingsContract.State) =
     AccountStatusContentKey(state.isLoading, state.error)
+
+interface SaveServerSettingsContract {
+
+    interface ViewModel : UnidirectionalViewModel<State, Event, Effect> {
+        val isIncoming: Boolean
+    }
+
+    data class State(
+        val error: Failure? = null,
+        val isLoading: Boolean = true,
+    )
+
+    sealed interface Event {
+        data object SaveServerSettings : Event
+        data object OnBackClicked : Event
+    }
+
+    sealed interface Effect {
+        data object NavigateNext : Effect
+        data object NavigateBack : Effect
+    }
+
+    sealed interface Failure {
+        data object MailboxChangeRequiresNewAccount : Failure
+
+        data class SaveServerSettingsFailed(
+            val message: String,
+        ) : Failure
+    }
+}

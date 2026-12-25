@@ -2,14 +2,10 @@
 // Modified from SmallThingz/native-ui-components 7344e44. Dialog behavior now runs in Kotlin.
 package app.smallthings.email.core.ui.dialog
 
-import smallthingz.ui.geometry.roundedGroupContains
-import android.content.Context
-import android.content.res.Configuration
-import android.view.View
-import android.widget.FrameLayout
-import org.smallthingz.ui.NativeInspection
 import android.animation.ValueAnimator
+import android.content.Context
 import android.content.res.ColorStateList
+import android.content.res.Configuration
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
@@ -23,10 +19,19 @@ import android.os.Build
 import android.provider.Settings
 import android.util.TypedValue
 import android.view.Gravity
+import android.view.View
 import android.view.ViewGroup
 import android.widget.Button
-import org.smallthingz.ui.NativeSurfaceMaterial
+import android.widget.FrameLayout
+import androidx.appcompat.R as AppCompatR
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import app.smallthings.email.compat.core.android.common.activity.findActivity
+import app.smallthings.email.core.ui.theme.api.ReverbSheetWindowOwner
 import kotlin.math.roundToInt
+import org.smallthingz.ui.NativeInspection
+import org.smallthingz.ui.NativeSurfaceMaterial
+import smallthingz.ui.geometry.roundedGroupContains
 
 /** Paints one joined surface around the framework's independently actionable, shaped labels. */
 internal class InspectionActionSurface(private val row: ViewGroup, private val buttons: List<Button>, private val destructiveIndex: Int = -1) {
@@ -208,6 +213,43 @@ internal class InspectionMaterialFrame private constructor(
         ): InspectionActionRow {
             val frame = InspectionMaterialFrame(context, buttons, windowDark, destructiveIndex)
             return InspectionActionRow(context, buttons, scene, frame, frame::containsPoint)
+        }
+    }
+}
+
+/** Binds the Outbox decision to the original resumed fragment view. */
+internal object PortableActionDialog {
+    fun show(anchor: View, lifecycle: Lifecycle, title: String, message: String,
+        dismiss: String, confirm: String?, selected: () -> Unit) {
+        val activity = anchor.context.findActivity() ?: return
+        if (!lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED) || !anchor.isAttachedToWindow) return
+        val owner = PortableDialogWindow(anchor.context, activity.window, title, message, dismiss, confirm,
+            AppCompatR.attr.isLightTheme, dismissBeforeDecision = true, takeover = (activity as? ReverbSheetWindowOwner)?.sheetWindowListener,
+        ) { decision ->
+            if (decision == SheetDecision.PRIMARY && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) selected()
+        }
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> owner.setOwnerResumed(true)
+                Lifecycle.Event.ON_PAUSE, Lifecycle.Event.ON_DESTROY -> {
+                    owner.setOwnerResumed(false)
+                    owner.dialog.dismiss()
+                }
+                else -> Unit
+            }
+        }
+        fun release() {
+            lifecycle.removeObserver(observer)
+            owner.close()
+        }
+        owner.dialog.setOnDismissListener { release() }
+        try {
+            lifecycle.addObserver(observer)
+            owner.dialog.show()
+        } catch (failure: RuntimeException) {
+            owner.dialog.dismiss()
+            release()
+            throw failure
         }
     }
 }

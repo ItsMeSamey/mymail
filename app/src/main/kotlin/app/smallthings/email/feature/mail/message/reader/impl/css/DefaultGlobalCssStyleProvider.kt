@@ -4,6 +4,7 @@ import app.smallthings.email.android.feature.mail.message.reader.api.css.Default
 import app.smallthings.email.core.common.mail.html.HtmlSettings
 import app.smallthings.email.feature.mail.message.reader.api.css.CssClassNameProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.CssStyleProvider
+import app.smallthings.email.feature.mail.message.reader.api.css.GeneratedMessageCssStyleProvider
 import app.smallthings.email.feature.mail.message.reader.api.css.GlobalCssStyleProvider
 import app.smallthings.email.legacy.message.html.MessageHtmlThemeSlot
 
@@ -28,5 +29,19 @@ internal class LegacyGlobalCssStyleProvider(useDarkMode: Boolean) : GlobalCssSty
         override fun create(htmlSettings: HtmlSettings): CssStyleProvider = LegacyGlobalCssStyleProvider(
             useDarkMode = htmlSettings.useDarkMode,
         )
+    }
+}
+
+internal class GeneratedMessageCss(
+    cssClassNameProvider: CssClassNameProvider,
+) : GeneratedMessageCssStyleProvider {
+
+    override val style: String = (cssClassNameProvider as? DefaultCssClassNameProvider)?.generatedStyle
+        ?: MessageHtmlThemeSlot.generatedStyle(cssClassNameProvider)
+
+    class Factory(
+        private val cssClassNameProvider: CssClassNameProvider,
+    ) : GeneratedMessageCssStyleProvider.Factory {
+        override fun create(htmlSettings: HtmlSettings) = GeneratedMessageCss(cssClassNameProvider)
     }
 }

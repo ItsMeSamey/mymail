@@ -1,5 +1,6 @@
 package app.smallthings.email.core.preference.display
 
+import app.smallthings.email.core.preference.PreferenceManager
 import app.smallthings.email.core.preference.display.coreSettings.DisplayCoreSettings
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettings
 import app.smallthings.email.core.preference.display.miscSettings.DisplayMiscSettings
@@ -11,3 +12,5 @@ data class DisplaySettings(
     val visualSettings: DisplayVisualSettings = DisplayVisualSettings(),
     val miscSettings: DisplayMiscSettings = DisplayMiscSettings(),
 )
+
+interface DisplaySettingsPreferenceManager : PreferenceManager<DisplaySettings>

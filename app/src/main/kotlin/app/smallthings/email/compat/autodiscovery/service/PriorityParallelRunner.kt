@@ -1,11 +1,19 @@
 package app.smallthings.email.compat.autodiscovery.service
 
+import app.smallthings.email.compat.autodiscovery.api.AutoDiscovery
+import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryRegistry
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult.NetworkError
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult.NoUsableSettingsFound
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult.Settings
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult.UnexpectedException
 import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryRunnable
+import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryService
+import app.smallthings.email.compat.autodiscovery.autoconfig.AutoconfigUrlConfig
+import app.smallthings.email.compat.autodiscovery.autoconfig.createIspDbAutoconfigDiscovery
+import app.smallthings.email.compat.autodiscovery.autoconfig.createMxLookupAutoconfigDiscovery
+import app.smallthings.email.compat.autodiscovery.autoconfig.createProviderAutoconfigDiscovery
+import app.smallthings.email.core.common.mail.EmailAddress
 import kotlin.coroutines.cancellation.CancellationException
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineStart.LAZY
@@ -13,6 +21,7 @@ import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.supervisorScope
+import okhttp3.OkHttpClient
 
 /**
  * Runs a list of [AutoDiscoveryRunnable]s with descending priority in parallel and returns the result with the highest
@@ -69,5 +78,53 @@ internal class PriorityParallelRunner(
         for (deferred in this) {
             deferred.cancel()
         }
+    }
+}
+
+class RealAutoDiscoveryRegistry(
+    private val autoDiscoveries: List<AutoDiscovery> = emptyList(),
+) : AutoDiscoveryRegistry {
+
+    override fun getAutoDiscoveries(): List<AutoDiscovery> = autoDiscoveries
+
+    companion object {
+        private val defaultAutoconfigUrlConfig = AutoconfigUrlConfig(
+            httpsOnly = false,
+            includeEmailAddress = false,
+        )
+
+        fun createDefaultAutoDiscoveries(
+            okHttpClient: OkHttpClient,
+            autoconfigUrlConfig: AutoconfigUrlConfig = defaultAutoconfigUrlConfig,
+        ): List<AutoDiscovery> {
+            return listOf(
+                createProviderAutoconfigDiscovery(
+                    okHttpClient = okHttpClient,
+                    config = autoconfigUrlConfig,
+                ),
+                createIspDbAutoconfigDiscovery(
+                    okHttpClient = okHttpClient,
+                ),
+                createMxLookupAutoconfigDiscovery(
+                    okHttpClient = okHttpClient,
+                    config = autoconfigUrlConfig,
+                ),
+            )
+        }
+    }
+}
+
+/**
+ * Uses Email's Autoconfig mechanism to find mail server settings for a given email address.
+ */
+class RealAutoDiscoveryService(
+    private val autoDiscoveryRegistry: AutoDiscoveryRegistry,
+) : AutoDiscoveryService {
+
+    override suspend fun discover(email: EmailAddress): AutoDiscoveryResult {
+        val runner = PriorityParallelRunner(
+            runnables = autoDiscoveryRegistry.getAutoDiscoveries().flatMap { it.initDiscovery(email) },
+        )
+        return runner.run()
     }
 }

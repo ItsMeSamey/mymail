@@ -5,3 +5,13 @@ enum class MessageReaderAction {
     Reply,
     ReplyAll,
 }
+
+data class ReplyActions(
+    val defaultAction: ReplyAction?,
+    val additionalActions: List<ReplyAction> = emptyList(),
+)
+
+enum class ReplyAction {
+    REPLY,
+    REPLY_ALL,
+}

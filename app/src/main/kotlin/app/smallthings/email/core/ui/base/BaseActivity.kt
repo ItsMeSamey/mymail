@@ -1,13 +1,14 @@
 package app.smallthings.email.legacy.ui.base
 
-import app.smallthings.email.android.R
-
+import android.content.Context
 import android.content.res.Configuration
 import android.graphics.Color
 import android.os.Build
 import android.os.Bundle
+import android.util.AttributeSet
 import android.view.View
 import android.view.ViewGroup
+import android.widget.LinearLayout
 import androidx.activity.SystemBarStyle
 import androidx.activity.enableEdgeToEdge
 import androidx.annotation.LayoutRes
@@ -21,9 +22,11 @@ import androidx.core.view.WindowInsetsCompat.Type.ime
 import androidx.core.view.WindowInsetsCompat.Type.systemBars
 import androidx.core.view.children
 import androidx.core.view.updatePadding
-import app.smallthings.email.legacy.controller.push.PushController
-import kotlin.math.max
+import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.theme.manager.ThemeManager
+import app.smallthings.email.legacy.controller.push.PushController
+import app.smallthings.email.legacy.ui.base.toolbar.MailToolbarBackdrop
+import kotlin.math.max
 import org.koin.android.ext.android.inject
 import org.smallthingz.ui.NativeSurfaceMaterial
 import org.smallthingz.ui.NativeWindowBackdrop
@@ -183,4 +186,28 @@ abstract class BaseActivity(
 enum class ThemeType {
     DEFAULT,
     DIALOG,
+}
+
+/** Fixed toolbar host. The activity owns system-bar padding; content is laid out explicitly below it. */
+class NativeMailAppBar @JvmOverloads constructor(
+    context: Context,
+    attrs: AttributeSet? = null,
+) : LinearLayout(context, attrs) {
+    init { orientation = VERTICAL }
+    private val backdrop = MailToolbarBackdrop(this)
+
+    override fun onAttachedToWindow() {
+        super.onAttachedToWindow()
+        backdrop.bind()
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        backdrop.bind()
+    }
+
+    override fun onDetachedFromWindow() {
+        backdrop.settle()
+        super.onDetachedFromWindow()
+    }
 }

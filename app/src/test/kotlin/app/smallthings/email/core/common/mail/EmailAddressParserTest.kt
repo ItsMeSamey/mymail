@@ -1,14 +1,5 @@
 package app.smallthings.email.core.common.mail
 
-import assertk.all
-import assertk.assertFailure
-import assertk.assertThat
-import assertk.assertions.contains
-import assertk.assertions.hasMessage
-import assertk.assertions.isEqualTo
-import assertk.assertions.isInstanceOf
-import assertk.assertions.prop
-import kotlin.test.Test
 import app.smallthings.email.core.common.mail.EmailAddressParserError.AddressLiteralsNotSupported
 import app.smallthings.email.core.common.mail.EmailAddressParserError.EmptyLocalPart
 import app.smallthings.email.core.common.mail.EmailAddressParserError.ExpectedEndOfInput
@@ -21,6 +12,15 @@ import app.smallthings.email.core.common.mail.EmailAddressParserError.LocalPartR
 import app.smallthings.email.core.common.mail.EmailAddressParserError.QuotedStringInLocalPart
 import app.smallthings.email.core.common.mail.EmailAddressParserError.TotalLengthExceeded
 import app.smallthings.email.core.common.mail.EmailAddressParserError.UnexpectedCharacter
+import assertk.all
+import assertk.assertFailure
+import assertk.assertThat
+import assertk.assertions.contains
+import assertk.assertions.hasMessage
+import assertk.assertions.isEqualTo
+import assertk.assertions.isInstanceOf
+import assertk.assertions.prop
+import kotlin.test.Test
 
 class EmailAddressParserTest {
     @Test
@@ -317,5 +317,24 @@ class EmailAddressParserTest {
             isEmptyLocalPartAllowed,
         )
         return EmailAddress.parse(address, config)
+    }
+}
+
+class EmailDomainTest {
+    @Test
+    fun `simple domain`() {
+        val domain = EmailDomain("DOMAIN.example")
+
+        assertThat(domain.value).isEqualTo("DOMAIN.example")
+        assertThat(domain.normalized).isEqualTo("domain.example")
+        assertThat(domain.toString()).isEqualTo("DOMAIN.example")
+    }
+
+    @Test
+    fun `equals() does case-insensitive comparison`() {
+        val domain1 = EmailDomain("domain.example")
+        val domain2 = EmailDomain("DOMAIN.example")
+
+        assertThat(domain2).isEqualTo(domain1)
     }
 }

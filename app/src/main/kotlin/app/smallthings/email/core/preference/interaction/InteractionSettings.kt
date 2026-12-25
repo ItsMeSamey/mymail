@@ -2,6 +2,7 @@ package app.smallthings.email.core.preference.interaction
 
 import app.smallthings.email.core.common.action.SwipeAction
 import app.smallthings.email.core.common.action.SwipeActions
+import app.smallthings.email.core.preference.PreferenceManager
 
 val INTERACTION_SETTINGS_DEFAULT_MESSAGE_VIEW_POST_REMOVE_NAVIGATION = PostRemoveNavigation.ReturnToMessageList.name
 val INTERACTION_SETTINGS_DEFAULT_MESSAGE_VIEW_POST_MARK_AS_UNREAD_NAVIGATION =
@@ -57,4 +58,25 @@ enum class PostRemoveNavigation {
 enum class PostMarkAsUnreadNavigation {
     StayOnCurrentMessage,
     ReturnToMessageList,
+}
+
+enum class InteractionSettingKey(val value: String) {
+
+    UseVolumeKeysForNavigation("useVolumeKeysForNavigation"),
+    MessageViewPostDeleteAction("messageViewPostDeleteAction"),
+    SwipeActionLeft("swipeLeftAction"),
+    SwipeActionRight("swipeRightAction"),
+    ConfirmDelete("confirmDelete"),
+    ConfirmDiscardMessage("confirmDiscardMessage"),
+    ConfirmDeleteStarred("confirmDeleteStarred"),
+    ConfirmSpam("confirmSpam"),
+    ConfirmDeleteFromNotification("confirmDeleteFromNotification"),
+    ConfirmMarkAllRead("confirmMarkAllRead"),
+    MessageViewPostMarkAsRead("messageViewPostMarkAsReadAction"),
+    ReaderReplyForwardMode("readerReplyForwardMode"),
+}
+
+interface InteractionSettingsPreferenceManager : PreferenceManager<InteractionSettings> {
+    /** Update only the requested choice if its journal snapshot still represents the displayed value. */
+    fun updateChoice(key: InteractionSettingKey, update: (InteractionSettings) -> InteractionSettings)
 }

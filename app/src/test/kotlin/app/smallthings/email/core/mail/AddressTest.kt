@@ -1,17 +1,19 @@
 package app.smallthings.email.legacy.mail
 
+import app.smallthings.email.legacy.logging.Log
+import app.smallthings.email.legacy.mail.Address.Companion.parse
+import app.smallthings.email.legacy.mail.Address.Companion.quoteString
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
 import assertk.assertions.isNotEqualTo
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
-import app.smallthings.email.legacy.mail.Address.Companion.parse
-import app.smallthings.email.legacy.mail.Address.Companion.quoteString
+import java.security.SecureRandom
 import net.thunderbird.components.core.logging.testing.TestLogger
-import app.smallthings.email.legacy.logging.Log
 import org.junit.Before
 import org.junit.Test
+import org.mockito.kotlin.mock
 
 class AddressTest {
 
@@ -312,5 +314,39 @@ class AddressTest {
 
         // Assert
         assertThat(address.address).isEqualTo("oops@example.com")
+    }
+}
+
+class BoundaryGeneratorTest {
+    @Test
+    fun `generateBoundary() with all zeros`() {
+        val random = createRandom(0)
+        val boundaryGenerator = BoundaryGenerator(random)
+
+        val result = boundaryGenerator.generateBoundary()
+
+        assertThat(result).isEqualTo("----000000000000000000000000000000")
+    }
+
+    @Test
+    fun generateBoundary() {
+        val seed = IntRange(0, 28).toList().toIntArray()
+
+        val random = createRandom(*seed, 35)
+
+        val boundaryGenerator = BoundaryGenerator(random)
+
+        val result = boundaryGenerator.generateBoundary()
+
+        assertThat(result).isEqualTo("----0123456789ABCDEFGHIJKLMNOPQRSZ")
+    }
+
+    private fun createRandom(vararg values: Int): SecureRandom {
+        return mock {
+            var ongoingStubbing = on { nextInt(36) }
+            for (value in values) {
+                ongoingStubbing = ongoingStubbing.thenReturn(value)
+            }
+        }
     }
 }

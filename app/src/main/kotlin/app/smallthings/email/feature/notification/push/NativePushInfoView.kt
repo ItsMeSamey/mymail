@@ -2,19 +2,23 @@ package app.smallthings.email.legacy.ui.push
 
 import android.content.Context
 import android.content.res.Configuration
+import android.os.Bundle
 import android.util.AttributeSet
 import android.view.Gravity
+import android.view.MenuItem
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import androidx.appcompat.R as AppCompatR
+import androidx.fragment.app.commit
+import app.smallthings.email.android.R
 import app.smallthings.email.core.ui.nativeui.MailParagraph
 import app.smallthings.email.core.ui.nativeui.MailParagraphRole
 import app.smallthings.email.core.ui.nativeui.mailParagraphColors
-import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.core.ui.theme.api.nativePageBackground
-import androidx.appcompat.R as AppCompatR
-import app.smallthings.email.android.R
-import org.smallthingz.ui.settingsGroupBackground
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
+import app.smallthings.email.legacy.ui.base.BaseActivity
 import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.settingsGroupBackground
 
 /** Retained native presentation; the fragment owns the notification and push actions. */
 class NativePushInfoView @JvmOverloads constructor(
@@ -124,4 +128,29 @@ class NativePushInfoView @JvmOverloads constructor(
     }
 
     private fun dp(value: Int): Int = (value * resources.displayMetrics.density + 0.5f).toInt()
+}
+
+class PushInfoActivity : BaseActivity() {
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        setTitle(R.string.push_info_title)
+        setLayout(R.layout.activity_push_info)
+        supportActionBar!!.setDisplayHomeAsUpEnabled(true)
+        supportActionBar!!.setHomeAsUpIndicator(R.drawable.ic_close)
+
+        if (savedInstanceState == null) {
+            supportFragmentManager.commit {
+                add(R.id.content_container, PushInfoFragment())
+            }
+        }
+    }
+
+    override fun onOptionsItemSelected(item: MenuItem): Boolean {
+        return if (item.itemId == android.R.id.home) {
+            finish()
+            true
+        } else {
+            super.onOptionsItemSelected(item)
+        }
+    }
 }

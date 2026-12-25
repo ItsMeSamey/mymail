@@ -2,10 +2,26 @@ package app.smallthings.email.compat.html.cleaner
 
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
+import assertk.assertions.isNull
+import assertk.assertions.isTrue
+import java.io.ByteArrayOutputStream
+import java.io.DataOutputStream
+import java.io.File
+import java.io.IOException
+import java.nio.file.Files
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.zip.GZIPOutputStream
 import org.jsoup.Jsoup
 import org.jsoup.nodes.Document
 import org.junit.Assert.assertEquals
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import org.mockito.kotlin.mock
+import org.mockito.kotlin.whenever
 
 class HtmlSanitizerTest {
     private val htmlSanitizer = HtmlSanitizer
@@ -748,4 +764,212 @@ class HtmlSanitizerTest {
     private fun String.trimLineBreaks() = replace("\n", "")
 
     private fun String.compactHtml() = lines().joinToString(separator = "") { it.trim() }
+}
+
+class PortableFilesTest {
+    @Test fun persistedMemberRetainsBothOriginalMembersAndRetiresWithFileEpoch() {
+        val dir = Files.createTempDirectory("synthetic-portable-file").toFile()
+        try {
+            val files = ProjectionFiles(dir, 65536, 4096) {}
+            val owner = ReaderHtmlCache.ProjectionOwner(1,"account",2,3,"uid",4,100,true)
+            val style = ReaderHtmlCache.ProjectionStyle(false,false,1,2,3,4,"quote","canvas")
+            val a = ProjectionRecord.address(owner,style,"signed source",10)
+            val c = ProjectionRecord.Address(a.fileName,ByteArray(32){10})
+            val p=ReaderHtmlCache.ProjectionResult("projected",false)
+            val h=ReaderHtmlCache.ProjectionResult("sanitized",false)
+            val legacy=ProjectionRecord.combine(checkNotNull(ProjectionRecord.encode(a,p)),checkNotNull(ProjectionRecord.encode(c,h)))
+            val epoch=files.epoch
+            check(files.write(epoch,a,legacy,true){true})
+            val disk=dir.listFiles()!!.single()
+            check(disk.name == a.fileName + ".ahead")
+            val restarted=ProjectionFiles(dir,65536,4096){}
+            check(restarted.read(restarted.epoch,a)==p && restarted.read(restarted.epoch,c,true)==h)
+            val changed=ProjectionRecord.address(owner,style.copy(dark=true),"signed source",10)
+            check(restarted.read(restarted.epoch, changed) == null)
+            files.trim(8192)
+            val freshEpoch = files.epoch
+            val b = ProjectionRecord.address(owner.copy(id = 5), style, "second", 10)
+            val bRecord = checkNotNull(ProjectionRecord.encode(b, p))
+            check(files.write(freshEpoch, b, bRecord) { true })
+            check(files.read(freshEpoch, a) == p && files.read(freshEpoch, b) == p)
+            check(files.read(epoch, a) == null)
+            val edited = ProjectionRecord.address(owner, style, "edited", 10)
+            check(files.write(freshEpoch, edited, checkNotNull(ProjectionRecord.encode(edited, p))) { true })
+            check(files.read(freshEpoch, edited) == p && files.read(freshEpoch, a) == null)
+            val third = ProjectionRecord.address(owner.copy(id = 6), style, "third", 10)
+            check(files.write(freshEpoch, third, checkNotNull(ProjectionRecord.encode(third, p))) { true })
+            check(files.read(freshEpoch, third) == p && dir.listFiles()!!.size == 2)
+            files.remove()
+            check(files.read(freshEpoch, third) == null && files.bytes() == 0L)
+        } finally {dir.deleteRecursively()}
+    }
+}
+
+class ProjectionPurgeTest {
+    @get:Rule val temp = TemporaryFolder()
+
+    private val budget = 64L * 1024
+    private val style = ReaderHtmlCache.ProjectionStyle(false, false, 1, 2, 3, 4, "quote", "canvas")
+    private val result = ReaderHtmlCache.ProjectionResult("synthetic", false)
+    private fun key(account: String): ProjectionRecord.Address {
+        val owner = ReaderHtmlCache.ProjectionOwner(1, account, 2, 3, "uid", 4, 100, true)
+        return ProjectionRecord.address(owner, style, "source", 9)
+    }
+    private fun packed(address: ProjectionRecord.Address) = checkNotNull(ProjectionRecord.encode(address, result))
+
+    @Test fun purgeRevokesAlreadyOpenedRecordsAndPreviouslyAdmittedWrites() {
+        for (mode in listOf("clear", "account", "orphan", "disable")) {
+            val files = ProjectionFiles(temp.newFolder(mode), budget, 4096) {}
+            val address = key("A")
+            val other = key("B")
+            val epoch = files.epoch
+            check(files.write(epoch, address, packed(address)) { true })
+            check(files.write(epoch, other, packed(other)) { true })
+            files.removeMissingAccounts(setOf(ProjectionRecord.accountPrefix("A"), ProjectionRecord.accountPrefix("B")))
+            assertThat(files.epoch).isEqualTo(epoch)
+            val opened = CountDownLatch(1)
+            val encoded = CountDownLatch(1)
+            val finish = CountDownLatch(1)
+            val blocked = mock<ProjectionRecord.Address>()
+            whenever(blocked.fileName).thenReturn(address.fileName)
+            whenever(blocked.signature).thenAnswer {
+                // The production decoder has opened and read this file's gzip header and signature.
+                opened.countDown()
+                check(finish.await(15, TimeUnit.SECONDS))
+                address.signature
+            }
+            val workers = Executors.newFixedThreadPool(2)
+            try {
+                val reader = workers.submit<ReaderHtmlCache.ProjectionResult?> { files.read(epoch, blocked) }
+                val writer = workers.submit<Boolean> {
+                    val bytes = packed(address)
+                    encoded.countDown()
+                    check(finish.await(15, TimeUnit.SECONDS))
+                    files.write(epoch, address, bytes) { true }
+                }
+                check(opened.await(15, TimeUnit.SECONDS) && encoded.await(15, TimeUnit.SECONDS))
+                when (mode) {
+                    "clear" -> files.remove()
+                    "account" -> files.remove(ProjectionRecord.accountPrefix("A"))
+                    "orphan" -> files.removeMissingAccounts(setOf(ProjectionRecord.accountPrefix("B")))
+                    "disable" -> {
+                        files.trim(0)
+                        files.trim(budget)
+                    }
+                }
+                finish.countDown()
+                assertThat(reader.get(15, TimeUnit.SECONDS)).isNull()
+                assertThat(writer.get(15, TimeUnit.SECONDS)).isFalse()
+                assertThat(files.read(files.epoch, address)).isNull()
+                if (mode == "account" || mode == "orphan") {
+                    assertThat(files.read(files.epoch, other)).isEqualTo(result)
+                }
+                assertThat(files.write(files.epoch, other, packed(other)) { true }).isTrue()
+            } finally {
+                finish.countDown()
+                workers.shutdownNow()
+            }
+        }
+    }
+
+    @Test fun unsuccessfulDeletionAlsoFencesThePreviousTicket() {
+        val directory = temp.newFolder()
+        val files = ProjectionFiles(directory, budget, 4096) {}
+        val address = key("A")
+        val epoch = files.epoch
+        check(files.write(epoch, address, packed(address)) { true })
+        val entry = File(directory, address.fileName)
+        check(entry.delete() && entry.mkdir())
+        File(entry, "occupant").writeText("synthetic")
+        val failure = runCatching { files.remove() }.exceptionOrNull()
+        assertThat(failure is IOException).isTrue()
+        assertThat(files.write(epoch, address, packed(address)) { true }).isFalse()
+    }
+
+    @Test fun cancellationDuringProjectedEncodingSkipsCanonicalEncodingAndPreservesExistingRecord() {
+        val cache = RenderedMessageCache
+        val files = ProjectionFiles(temp.newFolder(), budget, 4096) {}
+        val backendField = cache.javaClass.getDeclaredField("backend").apply { isAccessible = true }
+        val previousBackend = backendField.get(cache)
+        val constructor = backendField.type.declaredConstructors.single().apply { isAccessible = true }
+        try {
+            backendField.set(cache, constructor.newInstance(files, 9L, { budget }))
+            val owner = ReaderHtmlCache.ProjectionOwner(
+                ReaderHtmlCache.shared.currentProjectionEpoch(), "A", 2, 3, "uid", 4, 100, true,
+            )
+            val ticket = checkNotNull(cache.ticket(owner, style, "source"))
+            check(cache.storeAhead(ticket, result, null, "") { true })
+            var eligible = true
+            val first = mock<ProjectionRecord.Address>()
+            whenever(first.fileName).thenReturn(ticket.address.fileName)
+            whenever(first.signature).thenAnswer {
+                // The first gzip is writing its header. Deterministically interrupt this preparation.
+                eligible = false
+                ticket.address.signature
+            }
+            val interruptible = RenderedMessageCache.Ticket(first, ticket.epoch, ticket.selectionEpoch, ticket.revisionEpoch)
+            val second = mock<ProjectionRecord.Address>()
+            whenever(second.fileName).thenReturn(ticket.address.fileName)
+            whenever(second.signature).thenAnswer { error("Cancelled canonical compression started") }
+            val replacement = ReaderHtmlCache.ProjectionResult("replacement", false)
+            assertThat(cache.storeAhead(interruptible, replacement, second, "canonical") { eligible }).isFalse()
+            assertThat(eligible).isFalse()
+            assertThat(cache.read(ticket)).isEqualTo(result)
+        } finally {
+            backendField.set(cache, previousBackend)
+        }
+    }
+}
+
+class ProjectionRecordInteropTest {
+    private val key = ProjectionRecord.Address("fixture", ByteArray(32) { it.toByte() })
+
+    private fun legacy(bytes: ByteArray, span: Int, declared: Int = bytes.size): ByteArray {
+        val buffer = ByteArrayOutputStream()
+        DataOutputStream(GZIPOutputStream(buffer)).use {
+            it.writeInt(1)
+            it.write(key.signature)
+            it.writeByte(span)
+            it.writeInt(declared)
+            it.write(bytes)
+        }
+        return buffer.toByteArray()
+    }
+
+    @Test fun platformFramingAndIndependentMemberBoundaries() {
+        val text = "hello\u0000\uD83C\uDF0A"
+        val result = ReaderHtmlCache.ProjectionResult(text, true)
+        val first = legacy(text.encodeToByteArray(), 1)
+        val second = legacy("second".encodeToByteArray(), 0)
+        val old = ByteArrayOutputStream().also { bytes ->
+            DataOutputStream(bytes).use {
+                it.writeInt(0x52434e32)
+                it.writeInt(first.size)
+                it.write(first)
+                it.write(second)
+            }
+        }.toByteArray()
+        check(checkNotNull(ProjectionRecord.encode(key, result)).contentEquals(first))
+        check(ProjectionRecord.combine(first, second).contentEquals(old))
+        // Legacy RCW1 records prefix both HTML members with an optional layout.
+        val replaced = byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 4) + old
+        check(ProjectionRecord.decode(replaced.inputStream(), key) == result)
+        check(ProjectionRecord.decode(replaced.inputStream(), key, true)?.html == "second")
+        val truncated = replaced.copyOf(9 + 8 + first.size)
+        check(ProjectionRecord.decode(truncated.inputStream(), key) == result)
+        check(ProjectionRecord.decode(truncated.inputStream(), key, true) == null)
+    }
+
+    @Test fun invalidAndTrailingDataMissWithoutLossyConversion() {
+        fun decode(bytes: ByteArray) = ProjectionRecord.decode(bytes.inputStream(), key)
+        check(decode(legacy(byteArrayOf(), 255)) == ReaderHtmlCache.ProjectionResult("", true))
+        check(decode(legacy(byteArrayOf(1), 0, 0)) == null)
+        check(decode(legacy(byteArrayOf(1), 0, 2)) == null)
+        check(decode(legacy(byteArrayOf(-1), 0)) == null)
+        check(decode(legacy(ByteArray(320 * 1024 + 1) { 65 }, 0)) == null)
+        val first = legacy(byteArrayOf(42), 0)
+        val stored = byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 1) + first
+        for (n in 0..9) check(decode(stored.copyOf(n)) == null)
+        check(decode(byteArrayOf(82, 67, 87, 49, 0, 0, 0, 1, 2) + stored) == null)
+    }
 }

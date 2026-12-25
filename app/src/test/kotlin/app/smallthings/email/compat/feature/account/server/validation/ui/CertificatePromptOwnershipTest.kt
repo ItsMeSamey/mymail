@@ -6,6 +6,9 @@ import app.smallthings.email.compat.feature.account.server.certificate.domain.en
 import app.smallthings.email.compat.feature.account.server.certificate.domain.entity.ServerCertificateError
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorContract.Event
 import app.smallthings.email.compat.feature.account.server.certificate.ui.ServerCertificateErrorViewModel
+import app.smallthings.email.compat.feature.account.server.validation.ui.ServerValidationContract.State
+import assertk.assertThat
+import assertk.assertions.isEqualTo
 import java.io.IOException
 import java.security.cert.X509Certificate
 import kotlinx.coroutines.Dispatchers
@@ -93,5 +96,22 @@ class CertificatePromptOwnershipTest {
         assertEquals(false, subject.state.value.hasCertificateSaveError)
         assertEquals(null, repository.getCertificateError())
         assertEquals(List(2) { Triple(target.hostname, target.port, leaf) }, writes)
+    }
+}
+
+class ServerValidationStateTest {
+
+    @Test
+    fun `should set default values`() {
+        val state = State()
+
+        assertThat(state).isEqualTo(
+            State(
+                serverSettings = null,
+                isSuccess = false,
+                error = null,
+                isLoading = false,
+            ),
+        )
     }
 }

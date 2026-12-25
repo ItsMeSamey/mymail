@@ -1,13 +1,14 @@
 package app.smallthings.email.feature.account.storage.mapper
 
+import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
+import app.smallthings.email.feature.account.avatar.Avatar
+import app.smallthings.email.feature.account.storage.mapper.AvatarDataMapper
+import app.smallthings.email.feature.account.storage.profile.AvatarDto
+import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import assertk.assertThat
 import assertk.assertions.isEqualTo
 import assertk.assertions.isNull
 import kotlin.test.Test
-import app.smallthings.email.account.fake.FakeAccountData.ACCOUNT_ID
-import app.smallthings.email.feature.account.avatar.Avatar
-import app.smallthings.email.feature.account.storage.profile.AvatarDto
-import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 
 class DefaultAccountAvatarDataMapperTest {
 
@@ -152,4 +153,13 @@ class DefaultAccountAvatarDataMapperTest {
             ),
         )
     }
+}
+
+class FakeAvatarDataMapper(
+    private val dto: AvatarDto,
+    private val domain: Avatar,
+) : AvatarDataMapper {
+    override fun toDomain(dto: AvatarDto): Avatar = domain
+
+    override fun toDto(domain: Avatar): AvatarDto = dto
 }

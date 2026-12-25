@@ -1,16 +1,27 @@
 package app.smallthings.email.app.common.feature.mail
 
-import app.smallthings.email.legacy.mail.AuthType
-import app.smallthings.email.legacy.mail.ConnectionSecurity
-import app.smallthings.email.legacy.mail.ServerSettings
 import app.smallthings.email.account.fake.FakeAccountData
+import app.smallthings.email.backend.api.folder.RemoteFolderCreationOutcome
+import app.smallthings.email.backend.api.folder.RemoteFolderCreator
+import app.smallthings.email.backend.imap.ImapRemoteFolderCreatorFactory
 import app.smallthings.email.core.android.account.DeletePolicy
 import app.smallthings.email.core.android.account.Identity
 import app.smallthings.email.core.android.account.LegacyAccount
+import app.smallthings.email.core.android.account.fake.FakeLegacyAccountManager
 import app.smallthings.email.core.common.mail.Protocols
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.storage.profile.AvatarDto
 import app.smallthings.email.feature.account.storage.profile.AvatarTypeDto
 import app.smallthings.email.feature.account.storage.profile.ProfileDto
+import app.smallthings.email.legacy.mail.AuthType
+import app.smallthings.email.legacy.mail.ConnectionSecurity
+import app.smallthings.email.legacy.mail.ServerSettings
+import assertk.assertThat
+import assertk.assertions.isNotSameInstanceAs
+import assertk.assertions.isSameInstanceAs
+import kotlin.test.Test
+import kotlinx.coroutines.test.runTest
+import net.thunderbird.components.core.outcome.Outcome
 
 object FakeData {
     val legacyAccount = LegacyAccount(
@@ -52,4 +63,63 @@ object FakeData {
             clientCertificateAlias = null,
         ),
     )
+}
+
+class FakeImapRemoteFolderCreatorFactory : ImapRemoteFolderCreatorFactory {
+
+    var lastAccountId: AccountId? = null
+
+    override suspend fun create(accountId: AccountId): RemoteFolderCreator {
+        lastAccountId = accountId
+
+        return object : RemoteFolderCreator {
+            override suspend fun create(
+                folderServerId: app.smallthings.email.feature.mail.folder.api.FolderServerId,
+                mustCreate: Boolean,
+                folderType: app.smallthings.email.feature.mail.folder.FolderType,
+            ) = Outcome.success(RemoteFolderCreationOutcome.Success.AlreadyExists)
+        }
+    }
+}
+
+class RemoteFolderCreatorResolverTest {
+
+    private val accountManager = FakeLegacyAccountManager()
+
+    private val imapFactory = FakeImapRemoteFolderCreatorFactory()
+
+    private val router = RemoteFolderCreatorResolver(
+        accountManager = accountManager,
+        imapFactory = imapFactory,
+    )
+
+    @Test
+    fun `when account is IMAP then delegate to imapFactory`() = runTest {
+        // Arrange
+        val account = FakeData.legacyAccount.copy(
+            incomingServerSettings = FakeData.legacyAccount.incomingServerSettings.copy(type = Protocols.IMAP),
+        )
+        accountManager.create(account)
+
+        // Act
+        val result = router.create(account.id)
+
+        // Assert
+        assertThat(result).isNotSameInstanceAs(NoOpRemoteFolderCreator)
+    }
+
+    @Test
+    fun `when account is POP3 then return NoOp`() = runTest {
+        // Arrange
+        val account = FakeData.legacyAccount.copy(
+            incomingServerSettings = FakeData.legacyAccount.incomingServerSettings.copy(type = Protocols.POP3),
+        )
+        accountManager.create(account)
+
+        // Act
+        val result = router.create(account.id)
+
+        // Assert
+        assertThat(result).isSameInstanceAs(NoOpRemoteFolderCreator)
+    }
 }

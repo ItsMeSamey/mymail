@@ -4,6 +4,12 @@ import android.app.AlarmManager
 import android.content.Context
 import android.os.Build
 import android.provider.Settings
+import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.feature.mail.folder.api.data.repository.PushFolderTrackingRepository
+import app.smallthings.email.feature.mail.folder.api.data.repository.PushFoldersQueryRepository
+import app.smallthings.email.legacy.backend.BackendManager
+import app.smallthings.email.legacy.controller.MessagingController
+import net.thunderbird.components.core.logging.Logger
 
 /**
  * Checks whether the app can schedule exact alarms.
@@ -47,4 +53,40 @@ internal fun AlarmPermissionManager(context: Context, alarmManager: AlarmManager
  */
 internal fun interface AlarmPermissionListener {
     fun onAlarmPermissionGranted()
+}
+
+internal class AccountPushControllerFactory(
+    private val backendManager: BackendManager,
+    private val messagingController: MessagingController,
+    private val pushFolderTrackingRepository: PushFolderTrackingRepository,
+    private val pushFoldersQueryRepository: PushFoldersQueryRepository,
+    private val logger: Logger,
+) {
+    fun create(accountId: AccountId): AccountPushController {
+        return AccountPushController(
+            backendManager,
+            pushFoldersQueryRepository,
+            backendPusherCallback = AccountBackendPusherCallback(
+                messagingController = messagingController,
+                pushFolderTrackingRepository = pushFolderTrackingRepository,
+                accountId = accountId,
+                logger = logger,
+            ),
+            accountId = accountId,
+            logger = logger,
+        )
+    }
+}
+
+/**
+ * On Android versions prior to 12 there's no permission to limit an app's ability to schedule exact alarms.
+ */
+internal class AlarmPermissionManagerApi21 : AlarmPermissionManager {
+    override fun canScheduleExactAlarms(): Boolean {
+        return true
+    }
+
+    override fun registerListener(listener: AlarmPermissionListener) = Unit
+
+    override fun unregisterListener() = Unit
 }

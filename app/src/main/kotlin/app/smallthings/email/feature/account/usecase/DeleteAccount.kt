@@ -8,3 +8,10 @@ import app.smallthings.email.feature.account.AccountId
 fun interface DeleteAccount {
     suspend operator fun invoke(accountId: AccountId)
 }
+
+/**
+ * Returns the default account id.
+ */
+fun interface GetDefaultAccountId {
+    operator fun invoke(): AccountId?
+}

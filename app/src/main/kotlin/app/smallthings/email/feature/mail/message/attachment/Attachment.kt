@@ -184,3 +184,5 @@ class Attachment(
             )
     }
 }
+
+data class InlineAttachment(val contentId: String, val attachment: Attachment)

@@ -1,7 +1,10 @@
 package app.smallthings.email.feature.mail.message.list.internal
 
+import app.smallthings.email.core.android.account.LegacyAccountManager
+import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.mail.message.list.LocalDeleteOperationDecider
 import app.smallthings.email.feature.mail.message.list.LocalMessageUidPrefixProvider
+import app.smallthings.email.feature.mail.message.list.deletesImmediatelyFrom
 import app.smallthings.email.feature.mail.message.list.domain.DomainContract
 import app.smallthings.email.feature.mail.message.list.internal.domain.usecase.BuildSwipeActions
 import app.smallthings.email.feature.mail.message.list.internal.domain.usecase.CreateArchiveFolder
@@ -55,4 +58,17 @@ val featureMessageListModule = module {
         )
     }
     single<LocalMessageUidPrefixProvider> { DefaultLocalMessageUidPrefixProvider() }
+}
+
+internal class DefaultLocalDeleteOperationDecider(
+    private val accountManager: LegacyAccountManager,
+) : LocalDeleteOperationDecider {
+    override fun isDeleteImmediately(
+        accountId: AccountId,
+        folderId: Long,
+    ): Boolean {
+        val account = accountManager.findById(accountId) ?: error("Account not found $accountId")
+
+        return account.deletesImmediatelyFrom(folderId)
+    }
 }

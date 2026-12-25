@@ -42,3 +42,5 @@ internal val NotificationActionIcons.DisablePushAction: NotificationIcon
     get() = NotificationIcon(
         systemNotificationIcon = R.drawable.ic_settings,
     )
+
+internal object NotificationActionIcons

@@ -31,3 +31,79 @@ class Config(
      */
     fun copy(): Config = Config(entries.toMutableMap())
 }
+
+/**
+ * A definition of how to manage a configuration for specific type.
+ *
+ * The id of the configuration is used as a unique identifier to distinguish it from other configurations and
+ * is used by the [app.smallthings.email.core.configstore.backend.ConfigBackendProvider] to retrieve the correct
+ * configuration backend.
+ *
+ * This allows configurations to selectively share a backend, which can be useful for performance or organizational
+ * purposes.
+ * It also allows for the creation of multiple configurations that can be managed independently, even if they share
+ * the same backend.
+ *
+ * @param T The type of the configuration object.
+ *
+ */
+interface ConfigDefinition<T> {
+
+    /**
+     * The version of the configuration.
+     */
+    val version: Int
+
+    /**
+     * The id of the configuration.
+     *
+     * It is used by the [app.smallthings.email.core.configstore.backend.ConfigBackendProvider] to retrieve the correct
+     * configuration backend.
+     */
+    val id: ConfigId
+
+    /**
+     * The mapper used to convert between the configuration object and its representation in the config store.
+     */
+    val mapper: ConfigMapper<T>
+
+    /**
+     * The default value for the configuration.
+     */
+    val defaultValue: T
+
+    /**
+     * The list of keys that define the configuration.
+     *
+     * These keys are used to store and retrieve values in the configuration store.
+     */
+    val keys: List<ConfigKey<*>>
+
+    /**
+     * The migration strategy for the configuration.
+     */
+    val migration: ConfigMigration
+}
+
+/**
+ * Interface for mapping configuration objects to a [Config] representation and vice versa.
+ *
+ * @param T The type of the configuration object.
+ */
+interface ConfigMapper<T> {
+    /**
+     * Maps a configuration object to a [Config] representation.
+     *
+     * @param obj The configuration object to map.
+     * @return The [Config] representation of the configuration.
+     */
+    fun toConfig(obj: T): Config
+
+    /**
+     * Maps a string representation back to a configuration object.
+     *
+     * @param config The [Config] to map from.
+     * @return The configuration object.
+     */
+    fun fromConfig(config: Config): T?
+}

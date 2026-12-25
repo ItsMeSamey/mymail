@@ -2,7 +2,13 @@ package app.smallthings.email.compat.feature.account.setup.domain
 
 import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.compat.autodiscovery.api.AuthenticationType
+import app.smallthings.email.compat.autodiscovery.api.AutoDiscoveryResult
+import app.smallthings.email.compat.feature.account.common.domain.AccountDomainContract.ServerOperation
+import app.smallthings.email.compat.feature.account.common.domain.entity.AccountState
+import app.smallthings.email.compat.feature.account.common.domain.entity.SpecialFolderOptions
+import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator.AccountCreatorResult
 import app.smallthings.email.core.common.oauth.OAuthConfigurationProvider
+import app.smallthings.email.core.validation.ValidationOutcome
 
 // Entries and actions are in the wire order of the mail_account_setup_policy_v1 table.
 internal enum class SetupEvent {
@@ -62,5 +68,38 @@ internal object AccountSetupPolicy {
         }
         if (facts and OAUTH != 0 && registrations.getConfiguration(host) != null) facts = facts or REGISTERED
         return facts
+    }
+}
+
+interface DomainContract {
+
+    interface UseCase {
+        fun interface GetAutoDiscovery {
+            suspend fun execute(emailAddress: String): AutoDiscoveryResult
+        }
+
+        fun interface CreateAccount {
+            suspend fun execute(accountState: AccountState): AccountCreatorResult
+        }
+
+        fun interface ValidateConfigurationApproval {
+            fun execute(isApproved: Boolean?, isAutoDiscoveryTrusted: Boolean?): ValidationOutcome
+        }
+
+        fun interface ValidateAccountName {
+            fun execute(accountName: String): ValidationOutcome
+        }
+
+        fun interface ValidateDisplayName {
+            fun execute(displayName: String): ValidationOutcome
+        }
+
+        fun interface ValidateEmailSignature {
+            fun execute(emailSignature: String): ValidationOutcome
+        }
+
+        fun interface GetSpecialFolderOptions {
+            suspend fun loadFor(accountState: AccountState, operation: ServerOperation): SpecialFolderOptions
+        }
     }
 }

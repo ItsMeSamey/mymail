@@ -14,3 +14,14 @@ class SaveIncomingServerSettingsViewModel(
     saveServerSettings = saveServerSettings,
     initialState = initialState,
 )
+
+class SaveOutgoingServerSettingsViewModel(
+    accountId: AccountId,
+    saveServerSettings: UseCase.SaveServerSettings,
+    initialState: State = State(),
+) : BaseSaveServerSettingsViewModel(
+    accountId = accountId,
+    isIncoming = false,
+    saveServerSettings = saveServerSettings,
+    initialState = initialState,
+)

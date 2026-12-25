@@ -3,10 +3,12 @@ package app.smallthings.email.legacy.storage.notifications
 import android.database.sqlite.SQLiteDatabase
 import app.smallthings.email.backend.ThreadHeaderBackend
 import app.smallthings.email.feature.account.AccountId
+import app.smallthings.email.legacy.mailstore.LocalStoreProvider
 import app.smallthings.email.legacy.mailstore.LockableDatabase
 import app.smallthings.email.legacy.notification.NotificationPublication
 import app.smallthings.email.legacy.notification.NotificationStore
 import app.smallthings.email.legacy.notification.NotificationStoreOperation
+import app.smallthings.email.legacy.notification.NotificationStoreProvider
 import app.smallthings.email.legacy.notification.RemovalPlan
 
 internal class LegacyMailNotificationStore(
@@ -87,5 +89,13 @@ internal class LegacyMailNotificationStore(
         }
         if (publish) NotificationPublication.committed(changed)
         return true
+    }
+}
+
+class LegacyMailNotificationStoreProvider(private val localStoreProvider: LocalStoreProvider) : NotificationStoreProvider {
+    override fun getNotificationStore(accountId: AccountId): NotificationStore {
+        val localStore = localStoreProvider.getInstance(accountId)
+        check(localStore.accountId == accountId)
+        return LegacyMailNotificationStore(accountId, localStore.database, localStore::notifyChange)
     }
 }

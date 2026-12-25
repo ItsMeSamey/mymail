@@ -1,5 +1,6 @@
 package app.smallthings.email.core.common.net.tls
 
+import java.security.cert.CertificateException
 import java.security.cert.X509Certificate
 import okio.ByteString
 import okio.ByteString.Companion.decodeHex
@@ -34,3 +35,5 @@ object CertificateBlocklist {
         "ec4ffa1ad0ac88081314b7aaffef6a91f97cd57291bb5ba686c5415f5eb4f6b6".decodeHex(),
     )
 }
+
+class CompromisedCertificateException : CertificateException()

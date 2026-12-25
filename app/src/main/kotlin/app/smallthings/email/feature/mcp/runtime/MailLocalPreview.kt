@@ -1,18 +1,37 @@
 package app.smallthings.email.feature.mcp.runtime
 
+import android.content.Context
+import androidx.work.CoroutineWorker
+import androidx.work.WorkerParameters
+import app.smallthings.email.feature.mcp.android.McpEndpoint
+import app.smallthings.email.feature.mcp.api.McpAppNavigation
+import app.smallthings.email.feature.mcp.api.McpAppNavigationException
+import app.smallthings.email.feature.mcp.api.McpAppSettings
+import app.smallthings.email.feature.mcp.api.McpPreparedNavigation
+import app.smallthings.email.feature.mcp.api.McpSettingException
+import app.smallthings.email.feature.mcp.backend.MailAccount
 import app.smallthings.email.feature.mcp.backend.MailAddress
+import app.smallthings.email.feature.mcp.backend.MailAttachment
 import app.smallthings.email.feature.mcp.backend.MailAttachmentEdit
 import app.smallthings.email.feature.mcp.backend.MailBackendException
+import app.smallthings.email.feature.mcp.backend.MailFolder
 import app.smallthings.email.feature.mcp.backend.MailKey
 import app.smallthings.email.feature.mcp.backend.MailMutation
+import app.smallthings.email.feature.mcp.backend.MailMutationReceipt
+import app.smallthings.email.feature.mcp.backend.MailSummary
+import app.smallthings.email.feature.mcp.backend.MailTextPages
 import app.smallthings.email.feature.mcp.backend.PreparedMailOperation
 import app.smallthings.email.feature.mcp.policy.Capability
 import app.smallthings.email.feature.mcp.protocol.McpJson
+import app.smallthings.email.feature.mcp.protocol.McpWire
 import app.smallthings.email.feature.mcp.tools.MailCommand
 import app.smallthings.email.feature.mcp.ui.McpLocalPreview
 import app.smallthings.email.feature.mcp.ui.McpUiAttachment
 import app.smallthings.email.feature.mcp.ui.McpUiOperationKind
 import java.security.MessageDigest
+import java.util.Locale
+import kotlinx.coroutines.CancellationException
+import org.koin.mp.KoinPlatform
 
 internal class MailPreviewLabels(
     accounts: Map<String, String>,
@@ -199,4 +218,275 @@ internal object MailLocalPreview {
         value.name?.takeIf { it.isNotBlank() }?.let { it + " <" + value.email + ">" } ?: value.email
 
     private fun invalid(): Nothing = throw MailBackendException("invalid_prepared_operation")
+}
+
+/** Leaves room for the coordinator's durable operation/status wrapper, without duplicating mail text. */
+internal class MailResultBudget(private val payloadBytes: Int = 10 * 1024) {
+    init { require(payloadBytes in 256..10 * 1024) }
+
+    fun fits(payload: Map<String, Any?>) = remaining(payload, measureWire = false) >= 0
+
+    /** Bytes for escaped text and its numeric cursor. The probe already includes "" and one digit. */
+    fun prefixRoom(probe: Map<String, Any?>) = remaining(probe, measureWire = true) + 1
+
+    private fun remaining(payload: Map<String, Any?>, measureWire: Boolean): Int {
+        val room = payloadBytes - McpJson.encode(payload).toByteArray(Charsets.UTF_8).size
+        if (room < 0) return -1
+        val wrapped = mapOf(
+            "operation_id" to "o".repeat(128),
+            "request_id" to "r".repeat(128),
+            "status" to "succeeded",
+            "result" to payload,
+        )
+        return try {
+            // Every character of this otherwise valid 128-byte JSON-RPC id needs six escaped bytes.
+            val wire = McpWire.response("\u0000".repeat(128), McpWire.toolResult("Email operation completed.", wrapped))
+            if (measureWire) minOf(room, McpJson.RESPONSE_BYTES - wire.toByteArray(Charsets.UTF_8).size) else room
+        } catch (_: IllegalArgumentException) {
+            -1
+        }
+    }
+
+    fun requireFits(payload: Map<String, Any?>): Map<String, Any?> {
+        if (!fits(payload)) throw MailBackendException("result_too_large")
+        return payload
+    }
+}
+
+/** Pure result pagination. A nonempty page always advances its cursor. */
+internal class MailReadPager(private val budget: MailResultBudget) {
+    fun <T> indexed(
+        records: List<T>,
+        offset: Int,
+        limit: Int,
+        value: (T) -> Map<String, Any?>,
+        payload: (List<Map<String, Any?>>, Int?) -> Map<String, Any?>,
+    ): Map<String, Any?> {
+        if (offset < 0 || limit !in 1..25) throw MailBackendException("invalid_page")
+        val selected = mutableListOf<Map<String, Any?>>()
+        val end = minOf(records.size.toLong(), offset.toLong() + limit).toInt()
+        var cursor = offset
+        while (cursor < end) {
+            val candidate = selected + value(records[cursor])
+            val next = (cursor + 1).takeIf { it < records.size }
+            if (!budget.fits(payload(candidate, next))) {
+                if (selected.isEmpty()) throw MailBackendException("result_too_large")
+                break
+            }
+            selected += candidate.last()
+            cursor++
+        }
+        return budget.requireFits(payload(selected, cursor.takeIf { it < records.size }))
+    }
+
+    fun body(
+        text: String,
+        bodyOffset: Int,
+        nextBodyOffset: Int?,
+        attachments: List<MailAttachment>,
+        attachmentOffset: Int,
+        attachmentLimit: Int,
+        fixed: Map<String, Any?>,
+    ): Map<String, Any?> {
+        if (bodyOffset < 0 || attachmentOffset < 0 || attachmentLimit !in 1..25) {
+            throw MailBackendException("invalid_page")
+        }
+        try {
+            McpJson.validUnicode(text)
+        } catch (_: IllegalArgumentException) {
+            throw MailBackendException("invalid_mail_content")
+        }
+        val points = text.codePointCount(0, text.length)
+        val endOffset = bodyOffset.toLong() + points
+        if (endOffset > Int.MAX_VALUE || (nextBodyOffset != null && nextBodyOffset.toLong() != endOffset) ||
+            (points == 0 && nextBodyOffset != null)
+        ) throw MailBackendException("invalid_backend_page")
+        fun payload(body: String, next: Int?, rows: List<Map<String, Any?>>, cursor: Int?) =
+            fixed + mapOf("body" to body, "next_body_offset" to next,
+                "attachments" to rows, "next_attachment_offset" to cursor)
+        val minimum = if (points <= 1 || attachmentOffset >= attachments.size) text
+            else text.substring(0, text.offsetByCodePoints(0, 1))
+        val minimumNext = if (points <= 1) nextBodyOffset else bodyOffset + 1
+        val selected = mutableListOf<Map<String, Any?>>()
+        var attachmentCursor = attachmentOffset
+        val attachmentEnd = minOf(attachments.size.toLong(), attachmentOffset.toLong() + attachmentLimit).toInt()
+        while (attachmentCursor < attachmentEnd) {
+            val candidate = selected + MailResultJson.attachment(attachments[attachmentCursor], attachmentCursor)
+            val next = (attachmentCursor + 1).takeIf { it < attachments.size }
+            if (!budget.fits(payload(minimum, minimumNext, candidate, next)) &&
+                !budget.fits(payload(text, nextBodyOffset, candidate, next))
+            ) {
+                if (selected.isEmpty()) throw MailBackendException("result_too_large")
+                break
+            }
+            selected += candidate.last()
+            attachmentCursor++
+        }
+        val nextAttachment = attachmentCursor.takeIf { it < attachments.size }
+        // The final null cursor can make the complete body smaller than a truncated page.
+        val whole = payload(text, nextBodyOffset, selected, nextAttachment)
+        if (budget.fits(whole)) return whole
+        if (points < 2) throw MailBackendException("result_too_large")
+        val room = budget.prefixRoom(payload("", 0, selected, nextAttachment))
+        if (room < 2) throw MailBackendException("result_too_large")
+        val page = MailTextPages.jsonPrefix(text, bodyOffset, room)
+        return budget.requireFits(payload(page.text, page.nextOffset, selected, nextAttachment))
+    }
+}
+
+internal object MailResultJson {
+    fun key(value: MailKey): Map<String, Any?> = mapOf(
+        "account_id" to value.accountId,
+        "folder_id" to value.folderId.toString(),
+        "message_id" to value.messageId.toString(),
+    )
+
+    fun address(value: MailAddress): Map<String, Any?> = buildMap {
+        put("email", value.email)
+        // The input contract uses an optional string, not an explicit null display name.
+        if (value.name != null) put("name", value.name)
+    }
+
+    fun addresses(values: List<MailAddress>): List<Map<String, Any?>> = values.map(::address)
+
+    fun account(value: MailAccount): Map<String, Any?> = mapOf(
+        "account_id" to value.id, "name" to value.name, "email" to value.email,
+        "identities" to value.identities.map { identity ->
+            address(identity.address) + ("identity_index" to identity.index)
+        },
+    )
+
+    fun folder(value: MailFolder): Map<String, Any?> = mapOf(
+        "folder_id" to value.id.toString(), "name" to value.name,
+        "type" to value.type.lowercase(Locale.ROOT), "unread" to value.unread,
+        "configured_roles" to value.configuredRoles, "is_local_only" to value.isLocalOnly,
+        "can_delete_immediately" to value.canDeleteImmediately,
+    )
+
+    fun summary(value: MailSummary): Map<String, Any?> = key(value.key) + mapOf(
+        "subject" to value.subject, "from" to addresses(value.from), "to" to addresses(value.to),
+        "date_ms" to value.date, "read" to value.read, "starred" to value.starred,
+        "has_attachments" to value.hasAttachments,
+    )
+
+    fun attachment(value: MailAttachment, index: Int): Map<String, Any?> = buildMap {
+        put("index", index)
+        if (value.name != null) put("name", value.name)
+        put("content_type", value.contentType)
+        put("size_bytes", value.size)
+        if (value.sha256 != null) put("sha256", value.sha256)
+    }
+
+    fun receipt(value: MailMutationReceipt): Map<String, Any?> = buildMap {
+        put("status", value.status)
+        if (value.message != null) put("message", key(value.message))
+        if (value.version != null) put("version", value.version)
+        value.matches?.let { matches ->
+            put("account_id", matches.accountId)
+            put("folder_id", matches.folderId.toString())
+            put("cached_message_ids", matches.cachedMessageIds.map(Long::toString))
+            put("matched_count", matches.matchedCount)
+            put("unresolved_in_slice", matches.unresolvedInSlice)
+            put("truncated", matches.truncated)
+        }
+        if (value.outboxMessageId != null) put("outbox_message_id", value.outboxMessageId.toString())
+    }
+}
+
+/** The owner resolves each typed target. No caller-controlled intents or preference-store access. */
+internal class McpApplicationTools(
+    private val settings: McpAppSettings,
+    private val navigation: McpAppNavigation,
+    val heldFolders: McpHeldFolderTools? = null,
+) {
+    private val budget = MailResultBudget()
+
+    suspend fun prepareNavigation(command: MailCommand.Application): McpPreparedNavigation? {
+        return try {
+            when (val action = command.action) {
+                is MailCommand.AppAction.Open ->
+                    navigation.prepare(action.screen, command.accountId, action.folderId, action.messageId)
+                is MailCommand.AppAction.SetReaderFormat ->
+                    navigation.prepareReaderFormat(action.key.accountId, action.key.folderId, action.key.messageId, action.format)
+                else -> null
+            }
+        } catch (failure: McpAppNavigationException) {
+            throw MailBackendException(failure.code)
+        }
+    }
+
+    fun fingerprint(command: MailCommand.Application, prepared: McpPreparedNavigation?): String {
+        val digest = MessageDigest.getInstance("SHA-256")
+        digest.update(command.canonicalCommand.toByteArray(Charsets.UTF_8))
+        if (prepared != null) {
+            digest.update(0.toByte())
+            digest.update(prepared.revision.toByteArray(Charsets.UTF_8))
+        }
+        return digest.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private inline fun <T> setting(action: () -> T): T = try {
+        action()
+    } catch (failure: McpSettingException) {
+        throw MailBackendException(failure.reason.wireName)
+    } catch (_: IllegalArgumentException) {
+        throw MailBackendException("invalid_setting")
+    }
+
+    suspend fun read(command: MailCommand.Application): Map<String, Any?> {
+        val result: Map<String, Any?> = when (val action = command.action) {
+            is MailCommand.AppAction.Keys -> {
+                val all = setting { settings.keys(command.accountId) }.distinct().sorted()
+                val page = all.drop(action.offset).take(action.limit)
+                val next = action.offset.toLong() + page.size
+                mapOf("keys" to page, "next_offset" to next.takeIf { it < all.size })
+            }
+            is MailCommand.AppAction.Describe -> {
+                val definition = setting { settings.describe(command.accountId, action.key) }
+                buildMap {
+                    put("key", action.key)
+                    put("scope", if (command.accountId == null) "application" else "account")
+                    put("type", definition.kind.wireName)
+                    put("writable", definition.writable)
+                    definition.description?.let { put("description", it) }
+                    definition.choices?.let { put("choices", it) }
+                    definition.range?.let {
+                        put("minimum", it.first)
+                        put("maximum", it.last)
+                    }
+                    definition.maxLength?.let { put("max_length", it) }
+                }
+            }
+            is MailCommand.AppAction.Get -> mapOf("key" to action.key, "value" to setting { settings.read(command.accountId, action.key) })
+            else -> throw MailBackendException("invalid_read")
+        }
+        return budget.requireFits(result)
+    }
+
+    fun write(command: MailCommand.Application, commit: (() -> String) -> String): Map<String, Any?> {
+        val action = command.action as? MailCommand.AppAction.Set ?: throw MailBackendException("invalid_operation")
+        val value = setting { settings.write(command.accountId, action.key, action.value, commit) }
+        return budget.requireFits(mapOf("key" to action.key, "value" to value, "delivery" to "accepted"))
+    }
+}
+
+/** Default WorkManager constructor; persisted mail operations must never be automatically retried. */
+class McpOperationWorker(context: Context, parameters: WorkerParameters) : CoroutineWorker(context, parameters) {
+    override suspend fun doWork(): Result {
+        val id = inputData.getString(OPERATION_ID)?.takeIf { Regex("[0-9a-f]{64}").matches(it) }
+            ?: return Result.failure()
+        return try {
+            KoinPlatform.getKoin().get<McpEndpoint>().runOperation(id)
+            Result.success()
+        } catch (failure: CancellationException) {
+            throw failure
+        } catch (_: Exception) {
+            // STARTED recovery is UNKNOWN. READY can be reconciled on the next explicit provider use.
+            Result.failure()
+        }
+    }
+
+    companion object {
+        internal const val OPERATION_ID = "operation_id"
+    }
 }

@@ -1,6 +1,12 @@
 package app.smallthings.email.legacy.mail.ssl
 
+import app.smallthings.email.core.common.exception.MessagingException
 import app.smallthings.email.legacy.mail.CertificateChainException
+import java.io.File
+import java.io.IOException
+import java.net.Socket
+import java.security.KeyManagementException
+import java.security.NoSuchAlgorithmException
 import java.security.cert.X509Certificate
 
 /**
@@ -20,4 +26,18 @@ object CertificateChainExtractor {
             else -> findCertificateChainException(cause)
         }
     }
+}
+
+fun interface KeyStoreDirectoryProvider {
+    fun getDirectory(): File
+}
+
+interface TrustedSocketFactory {
+    @Throws(
+        NoSuchAlgorithmException::class,
+        KeyManagementException::class,
+        MessagingException::class,
+        IOException::class,
+    )
+    fun createSocket(socket: Socket?, host: String, port: Int, clientCertificateAlias: String?): Socket
 }

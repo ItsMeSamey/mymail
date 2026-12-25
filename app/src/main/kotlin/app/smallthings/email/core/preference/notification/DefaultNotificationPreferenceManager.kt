@@ -1,5 +1,18 @@
 package app.smallthings.email.core.preference.notification
 
+import app.smallthings.email.core.common.notification.NotificationActionTokens
+import app.smallthings.email.core.preference.FixedSettingsPolicy
+import app.smallthings.email.core.preference.PendingPreferenceWrites
+import app.smallthings.email.core.preference.PreferenceChangeBroker
+import app.smallthings.email.core.preference.PreferenceChangeSubscriber
+import app.smallthings.email.core.preference.PreferenceManager
+import app.smallthings.email.core.preference.PreferencePort
+import app.smallthings.email.core.preference.PreferenceScope
+import app.smallthings.email.core.preference.storage.Storage
+import app.smallthings.email.core.preference.storage.StorageEditor
+import app.smallthings.email.core.preference.storage.StorageProvider
+import app.smallthings.email.core.preference.storage.getEnumOrDefault
+import app.smallthings.email.core.preference.storage.putEnum
 import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -7,18 +20,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableStateFlow
 import net.thunderbird.components.core.logging.Logger
-import app.smallthings.email.core.common.notification.NotificationActionTokens
-import app.smallthings.email.core.preference.FixedSettingsPolicy
-import app.smallthings.email.core.preference.PreferencePort
-import app.smallthings.email.core.preference.PreferenceChangeBroker
-import app.smallthings.email.core.preference.PreferenceChangeSubscriber
-import app.smallthings.email.core.preference.PreferenceScope
-import app.smallthings.email.core.preference.PendingPreferenceWrites
-import app.smallthings.email.core.preference.storage.Storage
-import app.smallthings.email.core.preference.storage.StorageEditor
-import app.smallthings.email.core.preference.storage.StorageProvider
-import app.smallthings.email.core.preference.storage.getEnumOrDefault
-import app.smallthings.email.core.preference.storage.putEnum
 
 class DefaultNotificationPreferenceManager(
     logger: Logger,
@@ -135,3 +136,18 @@ class DefaultNotificationPreferenceManager(
 
     override fun receive(scope: PreferenceScope) = port.receive(scope)
 }
+
+enum class NotificationSettingKey(val value: String) {
+
+    QuietTimeEnds("quietTimeEnds"),
+    QuietTimeStarts("quietTimeStarts"),
+    QuietTimeEnabled("quietTimeEnabled"),
+    NotificationDuringQuietTimeEnabled("notificationDuringQuietTimeEnabled"),
+    MessageActionsOrder("messageActionsOrder"),
+    MessageActionsCutoff("messageActionsCutoff"),
+    IsSummaryDeleteActionEnabled("isSummaryDeleteActionEnabled"),
+    NotificationQuickDeleteBehaviour("notificationQuickDelete"),
+    LockScreenNotificationVisibility("lockScreenNotificationVisibility"),
+    ShowContactPictureInNotification("showContactPictureInNotification"),
+}
+interface NotificationPreferenceManager : PreferenceManager<NotificationPreference>

@@ -1,5 +1,8 @@
 package app.smallthings.email.core.file.command
 
+import app.smallthings.email.core.file.FileOperationError
+import app.smallthings.email.core.file.FileSystemManager
+import app.smallthings.email.core.file.WriteMode
 import com.eygraber.uri.Uri
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.currentCoroutineContext
@@ -8,10 +11,8 @@ import kotlinx.io.Buffer
 import kotlinx.io.IOException
 import kotlinx.io.RawSink
 import kotlinx.io.RawSource
+import kotlinx.io.files.FileNotFoundException
 import net.thunderbird.components.core.outcome.Outcome
-import app.smallthings.email.core.file.FileOperationError
-import app.smallthings.email.core.file.FileSystemManager
-import app.smallthings.email.core.file.WriteMode
 
 /**
  * Copies data from [sourceUri] to [destinationUri] using buffered I/O.
@@ -124,4 +125,53 @@ internal class CopyCommand(
     private companion object {
         const val BUFFER_SIZE = 8_192L
     }
+}
+
+/**
+ * Creates the directory at [dirUri], including any missing parent directories.
+ */
+internal class CreateDirectoriesCommand(
+    private val dirUri: Uri,
+) : FileCommand<Unit> {
+    override suspend fun invoke(fs: FileSystemManager): Outcome<Unit, FileOperationError> {
+        return try {
+            fs.createDirectories(dirUri)
+            Outcome.Success(Unit)
+        } catch (e: IOException) {
+            Outcome.Failure(
+                error = FileOperationError.Unavailable(dirUri, e.message ?: "Unable to create directory: $dirUri"),
+                cause = e,
+            )
+        }
+    }
+}
+
+/**
+ * Deletes the file at the given [uri].
+ */
+class DeleteCommand(
+    private val uri: Uri,
+) : FileCommand<Unit> {
+    override suspend fun invoke(fs: FileSystemManager): Outcome<Unit, FileOperationError> {
+        return try {
+            fs.delete(uri)
+            Outcome.Success(Unit)
+        } catch (_: FileNotFoundException) {
+            Outcome.Success(Unit)
+        } catch (e: IOException) {
+            Outcome.Failure(
+                error = FileOperationError.Unavailable(uri, e.message ?: "Unable to delete file at: $uri"),
+                cause = e,
+            )
+        }
+    }
+}
+
+/**
+ * A command that performs a file operation using the provided [FileSystemManager].
+ *
+ * @param T The type of the result produced by the command.
+ */
+internal fun interface FileCommand<T> {
+    suspend operator fun invoke(fs: FileSystemManager): Outcome<T, FileOperationError>
 }

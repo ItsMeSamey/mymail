@@ -1,6 +1,12 @@
 package app.smallthings.email.legacy.preferences
 
+import android.content.Context
+import android.content.ContextWrapper
+import android.database.DatabaseErrorHandler
+import android.database.sqlite.SQLiteDatabase
+import android.database.sqlite.SQLiteDatabaseCorruptException
 import app.smallthings.email.compat.legacy.di.DI.get
+import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.PreferenceChangePublisher
 import app.smallthings.email.core.preference.PreferenceScope
 import app.smallthings.email.core.preference.display.inboxSettings.DisplayInboxSettingsPreferenceManager
@@ -14,21 +20,34 @@ import app.smallthings.email.core.preference.storage.StorageProvider
 import app.smallthings.email.legacy.LegacyMail
 import app.smallthings.email.legacy.LegacyMailRobolectricTest
 import app.smallthings.email.legacy.account.storageBackedImportAccountModule
+import app.smallthings.email.legacy.storage.RobolectricTest
+import assertk.assertFailure
 import assertk.assertThat
 import assertk.assertions.isEmpty
 import assertk.assertions.isEqualTo
 import assertk.assertions.isFalse
+import assertk.assertions.isInstanceOf
 import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import java.io.ByteArrayOutputStream
+import kotlin.test.assertFailsWith
 import kotlinx.coroutines.test.runTest
+import net.thunderbird.components.core.logging.testing.TestLogger
 import org.jdom2.input.SAXBuilder
 import org.junit.Before
 import org.junit.Test
 import org.koin.core.context.loadKoinModules
+import org.mockito.kotlin.any
+import org.mockito.kotlin.inOrder
 import org.mockito.kotlin.mock
+import org.mockito.kotlin.never
+import org.mockito.kotlin.verify
 import org.mockito.kotlin.whenever
 import org.robolectric.RuntimeEnvironment
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.ConscryptMode
+import org.robolectric.annotation.GraphicsMode
+import org.robolectric.annotation.SQLiteMode
 
 class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
     @Before
@@ -330,4 +349,213 @@ class InteractionSettingsBackupTest : LegacyMailRobolectricTest() {
         "readerReplyForwardMode" to ReaderReplyForwardMode.TapPrimaryHoldAlternate.name,
         "isThreadedViewEnabled" to "false",
     )
+}
+
+@Config(sdk = [28])
+@GraphicsMode(GraphicsMode.Mode.LEGACY)
+@SQLiteMode(SQLiteMode.Mode.LEGACY)
+@ConscryptMode(ConscryptMode.Mode.OFF)
+class PreferencesDatabaseBootstrapTest : RobolectricTest() {
+    private val context: Context = RuntimeEnvironment.getApplication()
+    private val persister = LegacyMailStoragePersister(context, TestLogger())
+
+    @Test
+    fun `fresh database creates the current empty schema directly`() {
+        assertThat(persister.loadValues().getAll()).isEmpty()
+
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            assertThat(db.version).isEqualTo(32)
+            db.rawQuery("PRAGMA table_info(preferences_storage)", null).use { cursor ->
+                val columns = buildList {
+                    while (cursor.moveToNext()) add(cursor.getString(cursor.getColumnIndexOrThrow("name")))
+                }
+                assertThat(columns).isEqualTo(listOf("primkey", "value"))
+            }
+        }
+    }
+
+    @Test
+    fun `current database reopens without rewriting account or OAuth values`() {
+        seedDatabase(version = 32)
+
+        repeat(2) {
+            assertThat(persister.loadValues().getAll()).isEqualTo(EXISTING_VALUES)
+        }
+        assertDatabaseUnchanged(version = 32)
+    }
+
+    @Test
+    fun `historic schema is rejected without migrating or deleting values`() {
+        seedDatabase(version = 31)
+
+        assertFailsWith<IllegalStateException> { persister.loadValues() }
+
+        assertDatabaseUnchanged(version = 31)
+    }
+
+    @Test
+    fun `newer schema is rejected without downgrading or deleting values`() {
+        seedDatabase(version = 33)
+
+        assertFailsWith<IllegalStateException> { persister.loadValues() }
+
+        assertDatabaseUnchanged(version = 33)
+    }
+
+    @Test
+    fun `unversioned existing table is not dropped during initialization`() {
+        seedDatabase(version = 0)
+
+        assertFailsWith<IllegalStateException> { persister.loadValues() }
+
+        assertDatabaseUnchanged(version = 0)
+    }
+
+    @Test
+    fun `unversioned unrelated table is preserved without adding preferences schema`() {
+        assertUnversionedTablePreserved("other_table")
+    }
+
+    @Test
+    fun `sqlitex table is not mistaken for a reserved sqlite underscore object`() {
+        assertUnversionedTablePreserved("sqlitex")
+    }
+
+    @Test
+    fun `registered corruption callback fails without deleting the database`() {
+        seedDatabase(version = 32)
+        var registeredHandler: DatabaseErrorHandler? = null
+        val capturingContext = object : ContextWrapper(context) {
+            override fun openOrCreateDatabase(
+                name: String,
+                mode: Int,
+                factory: SQLiteDatabase.CursorFactory?,
+                errorHandler: DatabaseErrorHandler?,
+            ): SQLiteDatabase {
+                registeredHandler = errorHandler
+                return super.openOrCreateDatabase(name, mode, factory, errorHandler)
+            }
+        }
+        LegacyMailStoragePersister(capturingContext, TestLogger()).loadValues()
+        val handler = checkNotNull(registeredHandler)
+
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            assertFailsWith<SQLiteDatabaseCorruptException> { handler.onCorruption(db) }
+        }
+
+        assertDatabaseUnchanged(version = 32)
+    }
+
+    private fun assertUnversionedTablePreserved(table: String) {
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL("CREATE TABLE $table (value TEXT)")
+            db.execSQL("INSERT INTO $table (value) VALUES (?)", arrayOf("synthetic-value"))
+            db.version = 0
+        }
+
+        assertFailsWith<IllegalStateException> { persister.loadValues() }
+
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            assertThat(db.version).isEqualTo(0)
+            db.rawQuery("SELECT value FROM $table", null).use { cursor ->
+                assertThat(cursor.count).isEqualTo(1)
+                check(cursor.moveToFirst())
+                assertThat(cursor.getString(0)).isEqualTo("synthetic-value")
+            }
+            db.rawQuery("SELECT name FROM sqlite_master WHERE name = 'preferences_storage'", null).use { cursor ->
+                assertThat(cursor.count).isEqualTo(0)
+            }
+        }
+    }
+
+    private fun seedDatabase(version: Int) {
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            db.execSQL(
+                "CREATE TABLE preferences_storage (primkey TEXT PRIMARY KEY ON CONFLICT REPLACE, value TEXT)",
+            )
+            EXISTING_VALUES.forEach { (key, value) ->
+                db.execSQL("INSERT INTO preferences_storage (primkey, value) VALUES (?, ?)", arrayOf(key, value))
+            }
+            db.version = version
+        }
+    }
+
+    private fun assertDatabaseUnchanged(version: Int) {
+        context.openOrCreateDatabase(DATABASE_NAME, Context.MODE_PRIVATE, null).use { db ->
+            assertThat(db.version).isEqualTo(version)
+            db.rawQuery("SELECT primkey, value FROM preferences_storage", null).use { cursor ->
+                val values = buildMap {
+                    while (cursor.moveToNext()) put(cursor.getString(0), cursor.getString(1))
+                }
+                assertThat(values).isEqualTo(EXISTING_VALUES)
+            }
+        }
+    }
+
+    companion object {
+        private const val DATABASE_NAME = "preferences_storage"
+        private val EXISTING_VALUES = mapOf(
+            "accountUuids" to "synthetic-account",
+            "synthetic-account.oAuthState" to "synthetic-authorization-state",
+            "synthetic-account.clientIdPresetKey" to "thunderbird_desktop",
+            "animations" to "false",
+        )
+    }
+}
+
+class SettingsImporterPrivacyInitializationTest : LegacyMailRobolectricTest() {
+    private val accountManager = mock<LegacyAccountManager>()
+    private val generalSettingsWriter = mock<GeneralSettingsWriter>()
+    private val accountSettingsWriter = AccountSettingsWriter(
+        accountManager = accountManager,
+        importedAccountPublisher = mock(),
+        localFoldersCreator = mock(),
+        clock = mock(),
+        avatarImageRepository = mock(),
+        context = mock(),
+    )
+
+    @Test
+    fun `existing accounts are initialized before global settings are written`() = runTest {
+        whenever(accountManager.findAll()).thenReturn(emptyList())
+        whenever(generalSettingsWriter.write(any())).thenReturn(true)
+
+        importer().importSettings(globalSettingsInput(), globalSettings = true, accountUuids = emptyList())
+
+        inOrder(accountManager, generalSettingsWriter) {
+            verify(accountManager).findAll()
+            verify(generalSettingsWriter).write(any())
+        }
+    }
+
+    @Test
+    fun `failed privacy initialization aborts import before any global write`() = runTest {
+        whenever(accountManager.findAll()).thenThrow(IllegalStateException("Synthetic storage failure"))
+
+        assertFailure {
+            importer().importSettings(globalSettingsInput(), globalSettings = true, accountUuids = emptyList())
+        }.isInstanceOf<SettingsImportExportException>()
+
+        verify(generalSettingsWriter, never()).write(any())
+    }
+
+    private fun importer() = SettingsImporter(
+        settingsFileParser = get(),
+        generalSettingsValidator = get(),
+        accountSettingsValidator = get(),
+        generalSettingsUpgrader = get(),
+        accountSettingsUpgrader = get(),
+        generalSettingsWriter = generalSettingsWriter,
+        accountSettingsWriter = accountSettingsWriter,
+    )
+
+    private fun globalSettingsInput() = """
+        <k9settings format="1" version="114">
+          <global>
+            <value key="hideUserAgent">false</value>
+            <value key="hideTimeZone">false</value>
+            <value key="client_id_preset_key">email_mobile</value>
+          </global>
+        </k9settings>
+    """.trimIndent().byteInputStream()
 }

@@ -5,12 +5,15 @@ import android.net.Uri
 import androidx.core.net.toUri
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.AuthorizationIntentResult
 import app.smallthings.email.compat.feature.account.oauth.domain.entity.AuthorizationResult
+import app.smallthings.email.core.common.oauth.OAuthConfiguration
 import assertk.all
 import assertk.assertThat
 import assertk.assertions.isEqualTo
+import assertk.assertions.isFalse
 import assertk.assertions.isNotEmpty
 import assertk.assertions.isNotNull
 import assertk.assertions.isNull
+import assertk.assertions.isTrue
 import assertk.assertions.prop
 import kotlinx.coroutines.test.runTest
 import net.openid.appauth.AuthState
@@ -24,7 +27,6 @@ import net.openid.appauth.GrantTypeValues
 import net.openid.appauth.ResponseTypeValues
 import net.openid.appauth.TokenRequest
 import net.openid.appauth.TokenResponse
-import app.smallthings.email.core.common.oauth.OAuthConfiguration
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.mockito.kotlin.any
@@ -256,5 +258,45 @@ class AuthorizationRepositoryTest {
         val authorizationResponse = AuthorizationResponse.Builder(authorizationRequest)
             .setAuthorizationCode("authorizationCode")
             .build()
+    }
+}
+
+@RunWith(RobolectricTestRunner::class)
+class AuthorizationStateRepositoryTest {
+
+    @Test
+    fun `should return false with unauthorized auth state`() = runTest {
+        val authState = AuthState()
+        val authorizationState = authState.toAuthorizationState()
+        val testSubject = AuthorizationStateRepository()
+
+        val result = testSubject.isAuthorized(authorizationState)
+
+        assertThat(result).isFalse()
+    }
+
+    @Test
+    fun `should return true with authorized auth state`() = runTest {
+        val authState = AuthState()
+        val clientId = "clientId"
+        val configuration = AuthorizationServiceConfiguration(
+            Uri.parse("https://example.com"),
+            Uri.parse("https://example.com"),
+        )
+        val tokenRequest = TokenRequest.Builder(configuration, clientId)
+            .setGrantType(TokenRequest.GRANT_TYPE_PASSWORD)
+            .build()
+        val tokenResponse = TokenResponse.Builder(tokenRequest)
+            .setAccessToken("accessToken")
+            .setIdToken("idToken")
+            .build()
+        authState.update(tokenResponse, null)
+        val authorizationState = authState.toAuthorizationState()
+
+        val testSubject = AuthorizationStateRepository()
+
+        val result = testSubject.isAuthorized(authorizationState)
+
+        assertThat(result).isTrue()
     }
 }

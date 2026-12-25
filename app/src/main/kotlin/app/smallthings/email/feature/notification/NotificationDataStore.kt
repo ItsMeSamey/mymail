@@ -1,9 +1,15 @@
 package app.smallthings.email.legacy.notification
 
+import android.app.Notification
+import androidx.core.app.NotificationCompat
 import app.smallthings.email.backend.MailNativeLibrary
 import app.smallthings.email.compat.legacy.message.controller.MessageReference
+import app.smallthings.email.core.android.account.LegacyAccount
 import app.smallthings.email.core.android.account.LegacyAccountManager
 import app.smallthings.email.core.preference.LockScreenNotificationVisibility
+import app.smallthings.email.core.preference.NotificationQuickDelete
+import app.smallthings.email.core.preference.interaction.InteractionSettingsPreferenceManager
+import app.smallthings.email.core.preference.notification.NotificationPreferenceManager
 import app.smallthings.email.feature.account.AccountId
 
 internal val MAX_NUMBER_OF_NEW_MESSAGE_NOTIFICATIONS: Int get() = NotificationIds.maxActive
@@ -268,4 +274,167 @@ internal class NotificationDataStore(
         const val NEW_ID = -2
         const val REUSE_ID = -3
     }
+}
+
+internal class ServerErrorNotificationController(
+    private val notificationHelper: NotificationHelper,
+    private val actionCreator: NotificationActionCreator,
+    private val resourceProvider: NotificationResourceProvider,
+    private val accountManager: LegacyAccountManager,
+    private val notificationIdRegistry: AccountNotificationIdRegistry,
+) {
+    fun showCertificateErrorNotification(accountId: AccountId, incoming: Boolean) {
+        val account = accountManager.findById(accountId) ?: return
+
+        val id = notificationIdRegistry.getOrAllocate(accountId, certificateKind(incoming)).value
+        post(
+            account, incoming, id,
+            title = resourceProvider.certificateErrorTitle(account.profile.name),
+            text = resourceProvider.certificateErrorBody(),
+            publicTitle = resourceProvider.certificateErrorTitle(),
+        )
+    }
+
+    fun showAuthenticationErrorNotification(accountId: AccountId, incoming: Boolean) {
+        val account = accountManager.findById(accountId) ?: return
+        val id = notificationIdRegistry.getOrAllocate(accountId, authenticationKind(incoming)).value
+        val title = resourceProvider.authenticationErrorTitle()
+        post(account, incoming, id, title, resourceProvider.authenticationErrorBody(account.profile.name), publicTitle = title)
+    }
+
+    fun clearCertificateErrorNotifications(accountId: AccountId, incoming: Boolean) {
+        clear(accountId, certificateKind(incoming))
+    }
+
+    fun clearAuthenticationErrorNotification(accountId: AccountId, incoming: Boolean) {
+        clear(accountId, authenticationKind(incoming))
+    }
+
+    private fun certificateKind(incoming: Boolean) =
+        if (incoming) AccountNotificationKind.CertificateErrorIncoming else AccountNotificationKind.CertificateErrorOutgoing
+
+    private fun authenticationKind(incoming: Boolean) =
+        if (incoming) AccountNotificationKind.AuthenticationErrorIncoming else AccountNotificationKind.AuthenticationErrorOutgoing
+
+    private fun clear(accountId: AccountId, kind: AccountNotificationKind) {
+        val id = notificationIdRegistry.getOrAllocate(accountId, kind).value
+        notificationHelper.getNotificationManager().cancel(id)
+    }
+
+    private fun post(
+        account: LegacyAccount,
+        incoming: Boolean,
+        notificationId: Int,
+        title: String,
+        text: String,
+        publicTitle: String,
+    ) {
+        val editServerSettingsPendingIntent = if (incoming) {
+            actionCreator.getEditIncomingServerSettingsIntent(account)
+        } else {
+            actionCreator.getEditOutgoingServerSettingsIntent(account)
+        }
+
+        val notificationBuilder = notificationHelper
+            .createNotificationBuilder(
+                account.id,
+                NotificationChannelManager.ChannelType.MISCELLANEOUS,
+                account.messagesNotificationChannelVersion,
+            )
+            .setSmallIcon(resourceProvider.iconWarning)
+            .setColor(account.profile.color)
+            .setWhen(System.currentTimeMillis())
+            .setAutoCancel(true)
+            .setTicker(title)
+            .setContentTitle(title)
+            .setContentText(text)
+            .setContentIntent(editServerSettingsPendingIntent)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setPublicVersion(createLockScreenNotification(account, publicTitle))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setErrorAppearance()
+
+        notificationHelper.notify(notificationId, notificationBuilder.build())
+    }
+
+    private fun createLockScreenNotification(account: LegacyAccount, title: String): Notification {
+        return notificationHelper
+            .createNotificationBuilder(
+                account.id,
+                NotificationChannelManager.ChannelType.MISCELLANEOUS,
+                account.messagesNotificationChannelVersion,
+            )
+            .setSmallIcon(resourceProvider.iconWarning)
+            .setColor(account.profile.color)
+            .setWhen(System.currentTimeMillis())
+            .setContentTitle(title)
+            .build()
+    }
+}
+
+internal class SingleMessageNotificationDataCreator(
+    private val interactionPreferences: InteractionSettingsPreferenceManager,
+    private val notificationPreference: NotificationPreferenceManager,
+    private val accountManager: LegacyAccountManager,
+    private val notificationIdRegistry: AccountNotificationIdRegistry,
+) {
+
+    private val interactionSettings get() = interactionPreferences.getConfig()
+    private val notificationSettings get() = notificationPreference.getConfig()
+
+    fun createSingleNotificationData(
+        accountId: AccountId,
+        notificationId: Int,
+        content: NotificationContent,
+        timestamp: Long,
+        addLockScreenNotification: Boolean,
+    ): SingleNotificationData {
+        val account = accountManager.findById(accountId)
+            ?: throw IllegalArgumentException("Account not found")
+
+        val plan = actionPlan(account)
+        return SingleNotificationData(
+            notificationId = notificationId,
+            isSilent = true,
+            timestamp = timestamp,
+            content = content,
+            actionPlan = plan,
+            addLockScreenNotification = addLockScreenNotification,
+        )
+    }
+
+    fun createSummarySingleNotificationData(
+        data: NotificationData,
+        timestamp: Long,
+        silent: Boolean,
+    ): SummarySingleNotificationData {
+        val plan = actionPlan(data.account)
+        return SummarySingleNotificationData(
+            SingleNotificationData(
+                notificationId = getNotificationId(data.account.id),
+                isSilent = silent,
+                timestamp = timestamp,
+                content = data.activeNotifications.first().content,
+                actionPlan = plan,
+                addLockScreenNotification = false,
+            ),
+        )
+    }
+
+    private fun actionPlan(account: LegacyAccount): NotificationActionPlan {
+        val notification = notificationSettings
+        val interaction = interactionSettings
+        return NotificationActionPlan.single(
+            order = notification.messageActionsOrder,
+            cutoff = notification.messageActionsCutoff,
+            hasArchive = account.hasArchiveFolder(),
+            hasSpam = account.hasSpamFolder(),
+            phoneDelete = notification.notificationQuickDeleteBehaviour != NotificationQuickDelete.NEVER,
+            confirmDelete = interaction.isConfirmDeleteFromNotification,
+            confirmSpam = interaction.isConfirmSpam,
+        )
+    }
+
+    private fun getNotificationId(accountId: AccountId) = notificationIdRegistry
+        .getOrAllocate(accountId, AccountNotificationKind.NewMailSummary).value
 }

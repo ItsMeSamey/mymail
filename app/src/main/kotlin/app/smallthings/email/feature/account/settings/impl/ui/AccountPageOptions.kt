@@ -1,12 +1,20 @@
 package app.smallthings.email.feature.account.settings.impl.ui
 
+import android.content.Context
+import android.view.View
+import android.widget.EditText
 import app.smallthings.email.android.R
 import app.smallthings.email.core.common.resources.StringsResourceManager
 import app.smallthings.email.core.ui.setting.SettingValue.Select.SelectOption
+import app.smallthings.email.core.ui.theme.api.nativeReaderPalette
+import app.smallthings.email.core.ui.theme.api.nativeSemanticPalette
+import app.smallthings.email.core.ui.theme.api.nativeThemeIsDark
 import app.smallthings.email.feature.account.settings.impl.domain.AccountSettingsDomainContract.AccountSettingError
 import app.smallthings.email.legacy.ui.settings.general.SettingsSearchNative
 import kotlinx.collections.immutable.toImmutableList
 import net.thunderbird.components.core.logging.Logger
+import org.smallthingz.ui.MailFormEditor
+import org.smallthingz.ui.MailFormGroup
 
 /** Static pages only; the localized label is read lazily for the current locale. */
 internal class AccountPageOptions private constructor(
@@ -59,5 +67,25 @@ internal fun Logger.accountPageError(tag: String, failure: AccountSettingError) 
         is AccountSettingError.NotFound -> error(tag = tag, message = { failure.message })
         is AccountSettingError.StorageError -> error(tag = tag, message = { failure.message })
         is AccountSettingError.UnsupportedFormat -> error(tag = tag, message = { failure.message })
+    }
+}
+
+internal class AccountProfileField @JvmOverloads constructor(context: Context, label: String, editorId: Int = View.generateViewId()) {
+    val editor = EditText(context).apply { id = editorId }
+    val view = MailFormEditor(context, label, editor,
+        R.style.TextAppearance_Email_BodySmall, R.style.TextAppearance_Email_BodyLarge)
+}
+
+internal class AccountProfileFields(context: Context, private vararg val fields: AccountProfileField) {
+    val view = MailFormGroup(context).apply {
+        fields.forEach { addView(it.view) }
+    }
+
+    fun bindAppearance() {
+        val context = view.context
+        val reader = context.nativeReaderPalette()
+        val errorInk = context.nativeSemanticPalette().error
+        view.bindPalette(reader, context.nativeThemeIsDark())
+        fields.forEach { it.view.bindPalette(reader, errorInk) }
     }
 }

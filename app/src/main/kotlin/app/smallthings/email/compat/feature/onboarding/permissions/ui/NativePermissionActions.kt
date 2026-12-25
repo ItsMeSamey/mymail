@@ -7,14 +7,26 @@ import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
 import android.widget.FrameLayout
+import android.widget.ImageView
+import androidx.appcompat.R as AppCompatR
 import androidx.lifecycle.DefaultLifecycleObserver
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleOwner
 import androidx.lifecycle.findViewTreeLifecycleOwner
+import app.smallthings.email.android.R
 import app.smallthings.email.compat.feature.account.common.ui.AccountFrames
-import app.smallthings.email.compat.feature.account.common.ui.AndroidAccountFrameClock
 import app.smallthings.email.compat.feature.account.common.ui.AccountStatusMotion.Scalar
+import app.smallthings.email.compat.feature.account.common.ui.AndroidAccountFrameClock
+import app.smallthings.email.compat.feature.account.common.ui.bindAccountStatusTypography
+import app.smallthings.email.compat.feature.onboarding.permissions.ui.PermissionsContract.UiPermissionState
+import kotlin.math.roundToInt
 import kotlin.math.roundToLong
+import org.smallthingz.ui.MaterialActionButton
+import org.smallthingz.ui.NativeReaderPalette
+import org.smallthingz.ui.NativeRichTextView
+import org.smallthingz.ui.NativeSemanticPalette
+import org.smallthingz.ui.NativeSurfaceMaterial
+import org.smallthingz.ui.SettingsActionRow
 
 /** Retains both native footer controls; only the current action owns input during a crossfade. */
 internal class NativePermissionActions(context: Context, next: View, skip: View) :
@@ -240,5 +252,104 @@ private class ActionGate(context: Context, private val action: View) : FrameLayo
         val handled = super.dispatchKeyEvent(event)
         if (event.action == KeyEvent.ACTION_UP) key = null
         return handled
+    }
+}
+
+/** The row only renders platform permission state supplied by the retained ViewModel. */
+internal class PermissionBox(
+    private val context: Context,
+    private val style: PermissionStyle,
+    private val title: Int,
+    private val description: Int,
+    icon: Int,
+    private val action: () -> Unit,
+) : AutoCloseable {
+    private var closed = false
+    private var state = UiPermissionState.Unknown
+    private val trailing = ImageView(context).apply {
+        importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+    }
+    private val glyph = context.getDrawable(icon)?.mutate()
+    val view = SettingsActionRow(context, AppCompatR.attr.isLightTheme).apply {
+        setAccessory(trailing, FrameLayout.LayoutParams(style.dp(24), style.dp(24)))
+    }
+
+    fun bind(next: UiPermissionState) {
+        state = next
+        val granted = next == UiPermissionState.Granted
+        trailing.setImageResource(if (granted) R.drawable.onboarding_permissions_check
+            else R.drawable.onboarding_permissions_request)
+        trailing.setColorFilter(if (granted) style.colors.primary else style.colors.onSurfaceVariant)
+        val status = context.getString(if (granted) R.string.onboarding_permissions_status_allowed
+            else if (next == UiPermissionState.Denied) R.string.onboarding_permissions_status_not_allowed
+            else R.string.onboarding_permissions_status_optional)
+        val label = context.getString(title)
+        val summary = context.getString(description)
+        view.bind(label, summary, glyph, if (!closed && !granted) action else null)
+        view.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+        view.contentDescription = "$label, $summary"
+        androidx.core.view.ViewCompat.setScreenReaderFocusable(view, true)
+        androidx.core.view.ViewCompat.setStateDescription(view, status)
+        if (!granted && !closed) {
+            androidx.core.view.ViewCompat.replaceAccessibilityAction(view,
+                androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat.ACTION_CLICK,
+                context.getString(R.string.onboarding_permissions_allow_button)) { _, _ ->
+                view.performClick()
+            }
+        } else {
+            androidx.core.view.ViewCompat.removeAccessibilityAction(view, android.view.accessibility.AccessibilityNodeInfo.ACTION_CLICK)
+        }
+
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        view.cancelPendingInputEvents()
+        bind(state)
+    }
+}
+
+/** One appearance per retained page; colors can be rebound without replacing controls. */
+internal class PermissionStyle(private val context: Context) : AutoCloseable {
+    val dark get() = NativeSurfaceMaterial.isDark(context, AppCompatR.attr.isLightTheme)
+    val palette get() = NativeReaderPalette.resolve(context, dark)
+    val colors get() = NativeSemanticPalette.resolve(context, dark)
+    private val labels = mutableListOf<NativeRichTextView>()
+    private val buttons = mutableListOf<Pair<MaterialActionButton, String>>()
+    private var closed = false
+
+    fun dp(value: Number) = (value.toFloat() * context.resources.displayMetrics.density).roundToInt()
+
+    fun heading(value: String) = NativeRichTextView(context).apply {
+        text = value
+        isAccessibilityHeading = true
+        labels += this
+    }
+
+    fun button(label: String, filled: Boolean, action: () -> Unit) = MaterialActionButton(
+        context = context,
+        role = if (filled) MaterialActionButton.Role.FOOTER_CONTINUE else MaterialActionButton.Role.FOOTER_BACK,
+        onActivate = action,
+    ).apply {
+        bind(label, true, dark)
+        buttons += this to label
+    }
+
+    fun refresh() {
+        if (closed) return
+        labels.forEach { label ->
+            label.bindAccountStatusTypography()
+            label.setTextColor(colors.onSurface)
+        }
+        buttons.forEach { (button, label) ->
+            button.bind(label, true, dark)
+        }
+    }
+
+    override fun close() {
+        if (closed) return
+        closed = true
+        buttons.forEach { (button, _) -> button.close() }
     }
 }

@@ -8,9 +8,13 @@ import app.smallthings.email.compat.feature.account.common.domain.entity.Account
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator
 import app.smallthings.email.compat.feature.account.setup.AccountSetupExternalContract.AccountCreator.AccountCreatorResult
 import app.smallthings.email.compat.feature.account.setup.domain.DomainContract.UseCase
-import java.util.UUID
+import app.smallthings.email.core.validation.ValidationError
+import app.smallthings.email.core.validation.ValidationOutcome
+import app.smallthings.email.core.validation.ValidationSuccess
 import app.smallthings.email.feature.account.AccountId
 import app.smallthings.email.feature.account.AccountIdFactory
+import java.util.UUID
+import net.thunderbird.components.core.outcome.Outcome
 
 class CreateAccount(
     private val accountCreator: AccountCreator,
@@ -51,5 +55,23 @@ class CreateAccount(
             checkFrequencyInMinutes = syncOptions.checkFrequencyInMinutes,
             showNotification = syncOptions.showNotification,
         )
+    }
+}
+
+class ValidateConfigurationApproval : UseCase.ValidateConfigurationApproval {
+    override fun execute(isApproved: Boolean?, isAutoDiscoveryTrusted: Boolean?): ValidationOutcome {
+        return if (isApproved == null && isAutoDiscoveryTrusted == null) {
+            ValidationSuccess
+        } else if (isAutoDiscoveryTrusted == true) {
+            ValidationSuccess
+        } else if (isApproved == true) {
+            ValidationSuccess
+        } else {
+            Outcome.Failure(ValidateConfigurationApprovalError.ApprovalRequired)
+        }
+    }
+
+    sealed interface ValidateConfigurationApprovalError : ValidationError {
+        data object ApprovalRequired : ValidateConfigurationApprovalError
     }
 }

@@ -1,5 +1,7 @@
 package app.smallthings.email.legacy.mail.transport.smtp
 
+import app.smallthings.email.legacy.mail.filter.PeekableInputStream
+import app.smallthings.email.legacy.mail.testing.crlf
 import assertk.all
 import assertk.assertFailure
 import assertk.assertThat
@@ -16,8 +18,6 @@ import assertk.assertions.isNull
 import assertk.assertions.isTrue
 import assertk.assertions.key
 import assertk.assertions.prop
-import app.smallthings.email.legacy.mail.filter.PeekableInputStream
-import app.smallthings.email.legacy.mail.testing.crlf
 import org.junit.Test
 
 class SmtpResponseParserTest {
@@ -836,3 +836,17 @@ class SmtpResponseParserTest {
         return PeekableInputStream((this.trimIndent().crlf() + "\r\n").byteInputStream())
     }
 }
+
+class TestSmtpLogger(override val isRawProtocolLoggingEnabled: Boolean = true) : SmtpLogger {
+    val logEntries = mutableListOf<LogEntry>()
+
+    override fun log(throwable: Throwable?, message: String, vararg args: Any?) {
+        val formattedMessage = String.format(message, *args)
+        logEntries.add(LogEntry(throwable, formattedMessage))
+    }
+}
+
+data class LogEntry(
+    val throwable: Throwable?,
+    val message: String,
+)
