@@ -1,4 +1,4 @@
-// Negative-only release preflight: rustc --edition=2021 scripts/mail-source-origin.rs
+// Negative-only release preflight: rustc --edition=2021 tools/mail-source-origin.rs
 // mail-source-origin REPO FULL_COMMIT [MANAGED_INPUT_WITNESS]
 // Witness: "mail-managed-inputs-v1<TAB>FULL_COMMIT", then one or more
 // "java|kotlin<TAB>path" lines from actual compiler inputs; not an attestation.

@@ -3,7 +3,7 @@
 Maintained repository commands are implemented in the locked Rust `mail-tools` CLI:
 
 ```sh
-cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- <command> [arguments]
+cargo run --locked --manifest-path tools/mail-tools/Cargo.toml -- <command> [arguments]
 ```
 
 Commands: `locales`, `imports`, `notices`, `apk-size`, `verify-compression`,
@@ -20,7 +20,7 @@ command can have side effects; compilation does not authorize those operations.
 Regression source is tested with:
 
 ```sh
-cargo test --locked --manifest-path scripts/mail-tools/Cargo.toml
+cargo test --locked --manifest-path tools/mail-tools/Cargo.toml
 cargo test --locked --manifest-path crates/android-runtime/producer/Cargo.toml
 ```
 

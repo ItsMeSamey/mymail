@@ -54,7 +54,7 @@ fn category(relative: &Path) -> Option<&'static str> {
     if first == "crates" {
         return Some("production");
     }
-    if first == "tools" {
+    if first == "tools" && matches!(parts.get(1).copied(), Some("qa" | "reader-qa")) {
         return Some("instrumentation");
     }
     if let Some(pos) = parts.iter().position(|part| *part == "src") {
@@ -67,7 +67,7 @@ fn category(relative: &Path) -> Option<&'static str> {
         }
         return Some("production");
     }
-    if matches!(first, "gradle" | "config" | "scripts" | "third_party") {
+    if matches!(first, "gradle" | "config" | "tools" | "third_party") {
         return (extension != "md").then_some("build_config");
     }
     if BUILD_NAMES.contains(&last)

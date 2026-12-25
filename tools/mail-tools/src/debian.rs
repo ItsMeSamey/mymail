@@ -340,7 +340,7 @@ pub fn run_os(args: &[OsString]) -> Result<()> {
         "--no-daemon", "--max-workers=1", "--no-parallel", "--console=plain", "--no-configuration-cache",
         "-Dorg.gradle.unsafe.isolated-projects=false", "-Dorg.gradle.isolated-projects=false",
         "-Pkotlin.compiler.execution.strategy=in-process", "-PbuildOptimizedDelivery=true",
-        "-I", "scripts/runtime-notices.init.gradle", "-PemailNoticeVariant=fossDelivery",
+        "-I", "tools/runtime-notices.init.gradle", "-PemailNoticeVariant=fossDelivery",
     ].into_iter().map(OsString::from).collect();
     let cache = root.join(".gradle");
     if cache.is_symlink() && cache.is_dir() {

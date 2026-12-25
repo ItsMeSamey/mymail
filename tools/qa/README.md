@@ -3,7 +3,7 @@
 From the Mail checkout, run:
 
 ```sh
-cargo run --locked --manifest-path scripts/mail-tools/Cargo.toml -- qa-prepare ../mail-native-qa
+cargo run --locked --manifest-path tools/mail-tools/Cargo.toml -- qa-prepare ../mail-native-qa
 cd ../mail-native-qa
 ./gradlew :app:assembleFossDebug :app:assembleFossDebugAndroidTest
 ```

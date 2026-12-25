@@ -399,7 +399,7 @@ androidComponents {
             })
             nativeResourceKeep.set(layout.projectDirectory.file("src/main/res/raw/app_smallthings_email_native_routes_keep.xml"))
             textSymbols.set(layout.buildDirectory.dir("outputs/private-text-symbols/${variant.name}"))
-            val tools = isolated.rootProject.projectDirectory.dir("scripts/mail-tools")
+            val tools = isolated.rootProject.projectDirectory.dir("tools/mail-tools")
             producerManifest.set(tools.file("Cargo.toml"))
             producerSources.from(fileTree(tools) { include("Cargo.toml", "Cargo.lock", "src/**") })
             producerTarget.set(layout.buildDirectory.dir("intermediates/mail-delivery-producer/${variant.name}/cargo"))

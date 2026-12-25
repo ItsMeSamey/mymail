@@ -59,7 +59,7 @@ pub fn run(args: &[String]) -> Result<()> {
     let temp = tempfile::tempdir()?;
     let temp = temp.path();
     let tool = temp.join(format!("tool{}", env::consts::EXE_SUFFIX));
-    let source = repo_root().join("scripts/mail-source-origin.rs");
+    let source = repo_root().join("tools/mail-source-origin.rs");
     let status = Command::new("rustc")
         .arg("--edition=2021")
         .arg(source)

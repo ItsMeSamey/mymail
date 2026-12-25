@@ -3,7 +3,7 @@ abstract class MailDistributionDirectory extends Exec {
 }
 
 def root = isolated.rootProject.projectDirectory
-def generator = root.dir('scripts/distribution-inputs')
+def generator = root.dir('tools/distribution-inputs')
 def cargo = providers.environmentVariable('CARGO').orElse('cargo')
 def renderer = root.dir('crates/mail-renderer')
 def offline = gradle.startParameter.offline

@@ -1,6 +1,6 @@
 // Android consumes only the generated key enum and pre-resolved baseline data.
 def root = isolated.rootProject.projectDirectory
-def src = root.dir('scripts/featureflags')
+def src = root.dir('tools/featureflags')
 def config = root.dir('config/featureflag')
 def schema = config.file('email_mobile_featureflag.schema.json').asFile
 def catalog = config.file('email_mobile_featureflag.catalog.json').asFile
