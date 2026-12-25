@@ -31,6 +31,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private var polling = false
     var reading = false
     var filter = ""
+    var searching = false
+    val activeUser get() = active?.label("user").orEmpty()
     var draft: JSONObject? = null
     var download: ByteArray? = null
     var started = false

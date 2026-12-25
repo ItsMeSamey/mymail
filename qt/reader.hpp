@@ -46,12 +46,32 @@ public:
     void display(const QJsonObject &state) {
         const auto rich = state.value("rich").toString();
         if (!rich.isEmpty()) setHtml(rich);
-        else setPlainText(state.value("body").toString());
+        else {
+            const auto body = state.value("body").toString();
+            setPlainText(body);
+            if (!body.isEmpty()) {
+                QTextCursor title(document());
+                title.select(QTextCursor::BlockUnderCursor);
+                QTextCharFormat heading;
+                heading.setFontWeight(QFont::DemiBold);
+                heading.setProperty(QTextFormat::FontSizeAdjustment, 1);
+                title.mergeCharFormat(heading);
+            }
+        }
         moveCursor(QTextCursor::Start);
     }
 
     QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
 
 protected:
+    void paintEvent(QPaintEvent *event) override {
+        QTextBrowser::paintEvent(event);
+        if (!document()->isEmpty()) return;
+        QPainter painter(viewport());
+        painter.setPen(palette().color(QPalette::PlaceholderText));
+        painter.drawText(viewport()->rect().adjusted(12, 0, -12, 0),
+            Qt::AlignCenter | Qt::TextWordWrap, tr("Select a message"));
+    }
+
     void doSetSource(const QUrl &, QTextDocument::ResourceType) override {}
 };

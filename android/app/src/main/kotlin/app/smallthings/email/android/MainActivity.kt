@@ -12,9 +12,6 @@ import android.util.Base64
 import android.view.Gravity
 import android.view.View
 import android.view.ViewGroup
-import android.webkit.WebResourceRequest
-import android.webkit.WebView
-import android.webkit.WebViewClient
 import android.widget.*
 import androidx.activity.addCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -42,7 +39,8 @@ import smallthingz.ui.common.CredentialFieldGroup
 import smallthingz.ui.common.CredentialFieldSpec
 import smallthingz.ui.common.CredentialFieldState
 import smallthingz.ui.common.CredentialKeyboard
-import smallthingz.ui.components.NativeColorScheme
+import smallthingz.ui.components.NativeUiAppearance
+import smallthingz.ui.components.NativeForeground
 import smallthingz.ui.components.NativeGroupLayout
 import smallthingz.ui.icons.MaterialRoundedIcon as Glyph
 import smallthingz.ui.icons.MaterialRoundedIconDrawable
@@ -56,7 +54,7 @@ class MainActivity : AppCompatActivity() {
     internal val model by viewModels<MailModel>()
     internal val dark get() = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == Configuration.UI_MODE_NIGHT_YES
     internal val controls by lazy { ControlTheme.resolve(this, dark).withColorScheme(palette) }
-    internal val palette by lazy { NativeColorScheme.resolve(this, dark) }
+    internal val palette by lazy { NativeUiAppearance.Default.resolveColorScheme(this, dark) }
     internal fun dp(n: Int) = (n * resources.displayMetrics.density + .5f).toInt()
     internal fun column() = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
     internal fun field(label: String, secret: Boolean = false) = EditText(this).apply {
@@ -67,7 +65,9 @@ class MainActivity : AppCompatActivity() {
     }
     private fun glyph(icon: Glyph, color: Int = palette.onSurfaceVariant) = MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, color)
     private val root by lazy { column() }
-    private val toolbar by lazy { MaterialToolbar(this) }
+    private val toolbar by lazy { layoutInflater.inflate(R.layout.message_list_toolbar, root, false) as MaterialToolbar }
+    private val heading by lazy { toolbar.findViewById<TextView>(R.id.toolbarTitle) }
+    private val subtitle by lazy { toolbar.findViewById<TextView>(R.id.toolbarSubtitle) }
     private val progress by lazy { ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true } }
     private val search by lazy { field("Search this page").apply {
         background = null
@@ -78,7 +78,7 @@ class MainActivity : AppCompatActivity() {
         imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
     } }
     private val searchBar by lazy { NativeGroupLayout(this, 26f).apply {
-        setPaletteImmediately(palette.surfaceContainerHigh, android.graphics.Color.TRANSPARENT)
+        NativeForeground.bindGroup(this, palette.pageControls)
         addRow(search, NativeGroupLayout.LayoutParams(-1, dp(48)))
     } }
     private val list by lazy { ListView(this).apply { divider = null; isVerticalScrollBarEnabled = false } }
@@ -86,13 +86,17 @@ class MainActivity : AppCompatActivity() {
     private val empty by lazy { column().apply { gravity = Gravity.CENTER } }
     private val compose by lazy { FloatingActionButton(this) }
     private val rows = Messages()
-    private var web: WebView? = null
-    private var rendered: Pair<String, String>? = null
+    private var web: MessageReader? = null
     private var authorizing = false
     private var pendingName = ""
     internal var editor: Composer? = null
     private val back by lazy {
         onBackPressedDispatcher.addCallback(this, false) {
+            if (!model.reading && rows.selection.isEmpty()) {
+                model.searching = false
+                search.setText("")
+                ViewCompat.getWindowInsetsController(search)?.hide(WindowInsetsCompat.Type.ime())
+            }
             model.reading = false
             rows.selection.clear()
             render()
@@ -124,11 +128,12 @@ class MainActivity : AppCompatActivity() {
     override fun onCreate(state: Bundle?) {
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(state)
-        toolbar.setBackgroundColor(palette.surface)
-        toolbar.setTitleTextColor(palette.onSurface)
-        toolbar.setTitleTextAppearance(this, com.google.android.material.R.style.TextAppearance_Material3_TitleLarge)
+        toolbar.setBackgroundColor(android.graphics.Color.TRANSPARENT)
+        heading.setTextColor(palette.onSurface)
+        subtitle.setTextColor(palette.onSurfaceVariant)
         progress.indeterminateTintList = ColorStateList.valueOf(palette.primary)
-        root.setBackgroundColor(palette.surface)
+        window.setBackgroundDrawable(NativeUiAppearance.Default.backdrops.windowBackground(palette))
+        root.background = NativeUiAppearance.Default.backdrops.pageBackground(palette)
         root.addView(toolbar)
         root.addView(progress, -1, dp(3))
         root.addView(searchBar, LinearLayout.LayoutParams(-1, -2).apply { setMargins(dp(12),0,dp(12),dp(8)) })
@@ -168,7 +173,8 @@ class MainActivity : AppCompatActivity() {
                     progress.visibility = if (busy) View.VISIBLE else View.INVISIBLE
                     list.isEnabled = !busy
                     compose.isEnabled = !busy
-                    if (!busy) { authorizing = false; editor?.enable(); render() }
+                    if (!busy) { authorizing = false; editor?.enable() }
+                    if (!busy || !model.page.value.has("folders")) render()
                 } }
                 launch { for (event in model.events) handle(event) }
             }
@@ -214,9 +220,12 @@ class MainActivity : AppCompatActivity() {
         val row = page.optJSONArray("rows")?.optJSONObject(page.optInt("selected",-1))
         val reading = model.reading && row != null
         val selecting = rows.selection.isNotEmpty()
-        back.isEnabled = reading || selecting
+        back.isEnabled = reading || selecting || model.searching
+        subtitle.text = model.activeUser
+        subtitle.isVisible = !reading && !selecting && folder != null && subtitle.text.isNotBlank()
+        heading.isVisible = !reading
         toolbar.menu.clear()
-        toolbar.title = if (reading) "" else folder?.label("name") ?: "MyMail"
+        heading.text = if (reading) "" else folder?.label("name") ?: "MyMail"
         toolbar.navigationIcon = null
         fun action(title: String, symbol: Glyph? = null, handler: () -> Unit) {
             toolbar.menu.add(title).apply {
@@ -243,7 +252,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (selecting) {
             val entries = page.getJSONArray("rows").objects().filter { it.getInt("id") in rows.selection }
-            toolbar.title = entries.size.toString()
+            heading.text = entries.size.toString()
             toolbar.setNavigationIcon(glyph(Glyph.Close))
             toolbar.navigationContentDescription = "Clear selection"
             toolbar.setNavigationOnClickListener { rows.clearSelection() }
@@ -285,6 +294,21 @@ class MainActivity : AppCompatActivity() {
             if (folder != null) {
                 toolbar.setNavigationIcon(glyph(Glyph.Folder))
                 toolbar.navigationContentDescription = "Folders"
+                toolbar.menu.add("Search").apply {
+                    setIcon(R.drawable.ic_search)
+                    iconTintList = ColorStateList.valueOf(palette.onSurfaceVariant)
+                    setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM)
+                    setOnMenuItemClickListener {
+                        if (model.searching) back.handleOnBackPressed()
+                        else {
+                            model.searching = true
+                            render()
+                            search.requestFocus()
+                            ViewCompat.getWindowInsetsController(search)?.show(WindowInsetsCompat.Type.ime())
+                        }
+                        true
+                    }
+                }
                 toolbar.setNavigationOnClickListener {
                     choose("Folders", folders.map { it.label("name") + it.optInt("unread").takeIf { n -> n > 0 }?.let { n -> "  ($n)" }.orEmpty() }) {
                         list.setSelection(0)
@@ -306,9 +330,10 @@ class MainActivity : AppCompatActivity() {
         }
         web?.isVisible = reading
         list.isVisible = !reading && folder != null
-        searchBar.isVisible = list.isVisible && !selecting
-        compose.isVisible = !reading && !selecting
-        empty.isVisible = !reading && (folder == null || rows.items.isEmpty())
+        searchBar.isVisible = list.isVisible && !selecting && model.searching
+        val restoring = folder == null && model.busy.value && !authorizing
+        compose.isVisible = !restoring && !reading && !selecting
+        empty.isVisible = !restoring && !reading && (folder == null || rows.items.isEmpty())
         if (empty.isVisible) {
             empty.removeAllViews()
             if (folder == null) {
@@ -326,48 +351,13 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun reader(): WebView = web ?: WebView(this).apply {
-            visibility = View.GONE
-            isVerticalScrollBarEnabled = false
-            setBackgroundColor(palette.surface)
-            settings.apply {
-                javaScriptEnabled = false
-                blockNetworkLoads = true
-                allowFileAccess = false
-                allowContentAccess = false
-                domStorageEnabled = false
-                setBuiltInZoomControls(true)
-                displayZoomControls = false
-                textZoom = (resources.configuration.fontScale * 100).toInt()
-            }
-            webViewClient = object : WebViewClient() {
-                override fun shouldOverrideUrlLoading(view: WebView, request: WebResourceRequest): Boolean {
-                    if (request.hasGesture() && request.url.scheme in listOf("http", "https")) {
-                        MaterialAlertDialogBuilder(this@MainActivity).setMessage(request.url.toString())
-                            .setNegativeButton("Cancel", null).setPositiveButton("Open") { _, _ ->
-                                runCatching { startActivity(Intent(Intent.ACTION_VIEW, request.url)) }
-                            }.show()
-                    }
-                    return true
-                }
-            }
-            content.addView(this)
-            web = this
-        }
-
-    private fun display(page: JSONObject) {
-        val body = page.label("rich") to page.label("body")
-        if (rendered == body) return
-        val view = reader()
-        fun color(value: Int) = "#%06x".format(value and 0xffffff)
-        val html = body.first.ifEmpty { "<div style='white-space:pre-wrap'>" + TextUtils.htmlEncode(body.second) + "</div>" }
-        val document = """<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
-          <meta http-equiv="Content-Security-Policy" content="default-src 'none';style-src 'unsafe-inline'">
-          <style>body{background:${color(palette.surface)};color:${color(palette.onSurface)};font:17px/1.5 sans-serif;
-          margin:16px;overflow-wrap:anywhere}a{color:${color(palette.primary)}}table{max-width:100%;border-collapse:collapse}td,th{padding:5px 9px;text-align:start}th{background:${color(palette.surfaceContainerHigh)}}</style>$html"""
-        view.loadDataWithBaseURL(null, document, "text/html", "utf-8", null)
-        rendered = body
+    private fun reader() = web ?: MessageReader(this).also {
+        it.isVisible = false
+        content.addView(it)
+        web = it
     }
+
+    private fun display(page: JSONObject) = reader().display(page)
 
     internal fun choose(title: String, names: List<String>, onPick: (Int) -> Unit) {
         MaterialAlertDialogBuilder(this).setTitle(title).setItems(names.toTypedArray()) { _, i -> onPick(i) }.show()
@@ -449,31 +439,39 @@ class MainActivity : AppCompatActivity() {
             return holder.group
         }
 
+        private val surfaces by lazy {
+            palette.pageControls
+        }
+        private fun monogram(fill: Int, ink: Int) = smallthingz.ui.components.NativeBadgeStyle(
+            surface = smallthingz.ui.components.NativeSurfaceStyle(fill, cornerRadiusDp = 20f),
+            contentColor = ink, textStyle = smallthingz.ui.components.NativeTextStyle(17f, weight = 600),
+            singleLine = true,
+        )
+        private val avatars by lazy {
+            listOf(monogram(palette.tertiaryContainer, palette.onTertiaryContainer),
+                monogram(palette.primaryContainer, palette.onPrimaryContainer),
+                monogram(palette.secondaryContainer, palette.onSecondaryContainer))
+        }
+        private val check by lazy { monogram(palette.primary, palette.onPrimary) }
+
         private inner class InboxRow {
-            private fun label(size: Float) = TextView(this@MainActivity).apply {
-                textSize = size
+            private fun label(size: Float) = smallthingz.ui.components.NativeText(
+                this@MainActivity, surfaces, smallthingz.ui.components.NativeTextStyle(size, size + 4f)
+            ).apply {
                 maxLines = 1
                 ellipsize = TextUtils.TruncateAt.END
-                setTextColor(palette.onSurface)
             }
 
-            private val initial = label(17f).apply {
-                gravity = Gravity.CENTER
-                importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                background = android.graphics.drawable.GradientDrawable().apply {
-                    shape = android.graphics.drawable.GradientDrawable.OVAL
-                }
+            private val initial = smallthingz.ui.components.NativeBadge(this@MainActivity, surfaces, avatars.first()).apply {
                 setOnClickListener { toggle(messageId) }
                 isFocusable = false
             }
             private val subject = label(16f)
-            private val sender = label(14f)
             private val preview = label(14f).apply { maxLines = 2 }
             private val date = label(12f).apply { maxEms = 6; gravity = Gravity.END }
             private var messageId = -1
-            private val star = TextView(this@MainActivity).apply {
-                textSize = 23f
-                gravity = Gravity.CENTER
+            private val star = ImageButton(this@MainActivity).apply {
+                scaleType = ImageView.ScaleType.CENTER
                 isFocusable = false
                 val ripple = android.util.TypedValue()
                 context.theme.resolveAttribute(android.R.attr.selectableItemBackgroundBorderless, ripple, true)
@@ -482,6 +480,7 @@ class MainActivity : AppCompatActivity() {
             }
             val group = smallthingz.ui.components.NativeGroupLayout(this@MainActivity).apply {
                 tag = this@InboxRow
+                smallthingz.ui.components.NativeForeground.bindGroup(this, surfaces)
                 val row = LinearLayout(context).apply {
                     gravity = Gravity.CENTER_VERTICAL
                     setPaddingRelative(dp(16), dp(4), dp(8), dp(4))
@@ -489,7 +488,6 @@ class MainActivity : AppCompatActivity() {
                     addView(column().apply {
                         setPaddingRelative(0, dp(4), dp(6), dp(4))
                         addView(subject)
-                        addView(sender)
                         addView(preview)
                     }, LinearLayout.LayoutParams(0, -2, 1f))
                     addView(column().apply {
@@ -551,40 +549,35 @@ class MainActivity : AppCompatActivity() {
                 group.isSelected = selected
                 group.setPaletteImmediately(when {
                     selected -> palette.secondaryContainer
-                    read -> palette.surfaceContainerLow
+                    read -> android.graphics.Color.TRANSPARENT
                     else -> palette.surfaceContainerHigh
                 }, 0)
                 val name = item.label("sender").trim().ifBlank { "Unknown sender" }
-                val (fill, ink) = when {
-                    selected -> palette.primary to palette.onPrimary
-                    name.hashCode().mod(3) == 0 -> palette.tertiaryContainer to palette.onTertiaryContainer
-                    name.hashCode().mod(3) == 1 -> palette.primaryContainer to palette.onPrimaryContainer
-                    else -> palette.secondaryContainer to palette.onSecondaryContainer
-                }
-                (initial.background as android.graphics.drawable.GradientDrawable).setColor(fill)
-                initial.setTextColor(ink)
+                initial.applyStyle(if (selected) check else avatars[name.hashCode().mod(avatars.size)])
                 initial.isVisible = resources.configuration.run { screenWidthDp >= 320 * fontScale.coerceAtLeast(1f) }
-                initial.text = if (selected) "✓" else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase()
+                initial.setContent(null, if (selected) "✓" else name.substring(0, name.offsetByCodePoints(0, 1)).uppercase())
                 val tone = if (selected) palette.onSecondaryContainer else palette.onSurface
                 val detail = if (selected) tone else palette.onSurfaceVariant
                 val weight = if (read) Typeface.NORMAL else Typeface.BOLD
                 val thread = item.label("thread")
                 val nested = thread.isNotEmpty() && items.getOrNull(position - 1)?.label("thread") == thread
                 subject.text = (if (nested) "↳ " else "") + item.label("subject").ifBlank { "(No subject)" }
+                subject.contentDescription = if (read) null else "Unread, " + subject.text
                 subject.setTypeface(null, weight)
                 subject.setTextColor(tone)
-                sender.text = name
-                sender.setTypeface(null, weight)
-                sender.setTextColor(if (read) detail else tone)
-                preview.text = item.label("preview").trim()
-                preview.isVisible = preview.text.isNotEmpty()
-                preview.setTextColor(detail)
+                val excerpt = item.label("preview").trim()
+                preview.text = android.text.SpannableStringBuilder(name).apply {
+                    if (!read) setSpan(android.text.style.StyleSpan(Typeface.BOLD), 0, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                    if (excerpt.isNotEmpty()) append(" – $excerpt", android.text.style.ForegroundColorSpan(detail), android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+                }
+                preview.setTextColor(if (read) detail else tone)
                 date.isVisible = !item.isNull("date")
                 if (date.isVisible) date.text = timestamp(item.getLong("date"))
+                date.setTypeface(null, weight)
                 date.setTextColor(if (read || selected) detail else palette.primary)
                 star.contentDescription = if (starred) "Remove star" else "Star"
-                star.text = if (starred) "★" else "☆"
-                star.setTextColor(if (starred) palette.primary else palette.onSurfaceVariant)
+                star.setImageResource(if (starred) R.drawable.message_list_star_filled else R.drawable.message_list_star)
+                star.setColorFilter(if (starred) palette.primary else detail)
             }
         }
     }

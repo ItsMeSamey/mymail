@@ -43,7 +43,7 @@ class MessageRow final : public QStyledItemDelegate {
 public:
     using QStyledItemDelegate::QStyledItemDelegate;
     QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &) const override {
-        return {0, 4 * o.fontMetrics.height()};
+        return {0, 5 * o.fontMetrics.lineSpacing() + 4};
     }
     void paint(QPainter *p, const QStyleOptionViewItem &option, const QModelIndex &index) const override {
         auto o = option;
@@ -56,15 +56,16 @@ public:
         o.widget->style()->drawControl(QStyle::CE_ItemViewItem, &o, p, o.widget);
         p->save();
         p->setClipRect(o.rect);
-        const int h = option.fontMetrics.height();
-        auto area = o.rect.adjusted(h, 0, -h, 0);
+        const int h = option.fontMetrics.lineSpacing();
+        auto area = o.rect.adjusted(h, h/2, -h, -h/2);
         const bool selected = o.state & QStyle::State_Selected;
         const auto ink = o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
         const auto muted = o.palette.color(selected ? QPalette::HighlightedText : QPalette::PlaceholderText);
         auto visual = [&](QRect r) { return QStyle::visualRect(o.direction, o.rect, r); };
         p->setFont(o.font);
-        if (area.width() >= 16*h) {
-            const QRect avatar = visual({area.left(), area.top()+h, 2*h, 2*h});
+        if (preview.isEmpty()) area.translate(0, h);
+        if (area.width() >= 15*h) {
+            const QRect avatar = visual({area.left(), area.top(), 2*h, 2*h});
             p->setRenderHint(QPainter::Antialiasing);
             p->setPen(Qt::NoPen);
             p->setBrush(o.palette.brush(selected ? QPalette::Base : QPalette::Highlight));
@@ -78,13 +79,26 @@ public:
             p->drawText(visual(box), Qt::AlignVCenter | Qt::AlignLeading,
                         p->fontMetrics().elidedText(text, Qt::ElideRight, box.width()));
         };
-        if (!preview.isEmpty()) area.adjust(0, -h/2, 0, -h/2);
-        int space = stamp.isEmpty() ? 0 : qMin(area.width()/3, option.fontMetrics.horizontalAdvance(stamp)+2);
-        line(area.adjusted(0, 0, -space-h/2, -h-2), subject, ink);
+        auto row = [&](int n) { return QRect(area.left(), area.top()+n*(h+1), area.width(), h+1); };
+        const int space = stamp.isEmpty() ? 0 : qMin(area.width()/3, option.fontMetrics.horizontalAdvance(stamp)+2);
+        line(row(0).adjusted(0, 0, -space-h/2, 0), sender, ink);
         p->setFont(option.font);
-        if (space) line(area.adjusted(area.width()-space, 0, 0, -h-2), stamp, muted);
-        line(area.adjusted(0,h+2,0,0), sender, ink);
-        if (!preview.isEmpty()) line(area.adjusted(0,2*h+4,0,h), preview, muted);
+        if (space) line(row(0).adjusted(area.width()-space, 0, 0, 0), stamp, muted);
+        line(row(1), subject, ink);
+        if (!preview.isEmpty() && area.width() > 0) {
+            QTextLayout text(preview, option.font);
+            QTextOption wrap;
+            wrap.setWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+            text.setTextOption(wrap);
+            text.beginLayout();
+            auto first = text.createLine();
+            if (first.isValid()) {
+                first.setLineWidth(area.width());
+                line(row(2), preview.left(first.textLength()).trimmed(), muted);
+                line(row(3), preview.mid(first.textLength()).trimmed(), muted);
+            }
+            text.endLayout();
+        }
         p->restore();
     }
 };
@@ -117,9 +131,11 @@ int main(int argc, char **argv) {
     window.setWindowTitle("MyMail");
     window.setWindowIcon(QIcon::fromTheme("internet-mail"));
     window.resize(QSize(1120, 720).boundedTo(window.screen()->availableGeometry().size() * 0.92));
+    const int unit = window.fontMetrics().height();
     auto bar = window.addToolBar(QObject::tr("Mailbox"));
     bar->setMovable(false);
-    bar->setIconSize(QSize(20, 20));
+    bar->setIconSize(QSize(unit + 4, unit + 4));
+    bar->setContentsMargins(8, 4, 8, 4);
     bar->setToolButtonStyle(Qt::ToolButtonIconOnly);
     auto action = [&](QString name, QStyle::StandardPixmap icon, QString label, QKeySequence key) {
         auto a = bar->addAction(QIcon::fromTheme(name, app.style()->standardIcon(icon)), label);
@@ -182,7 +198,8 @@ int main(int argc, char **argv) {
     start->addWidget(title);
     for (auto command : {connectAccount, directory, compose}) {
         auto button = new QPushButton(command->text());
-        button->setMinimumSize(14*window.fontMetrics().height(), 2*window.fontMetrics().height()+8);
+        button->setIcon(command->icon());
+        button->setMinimumSize(14*unit, 2*unit+8);
         button->setFlat(command != connectAccount);
         button->setDefault(command == connectAccount);
         button->setEnabled(command->isEnabled());
@@ -196,14 +213,31 @@ int main(int argc, char **argv) {
     pages->addWidget(split);
     bar->hide();
     bar->setContextMenuPolicy(Qt::PreventContextMenu);
+    auto sidebar = new QWidget;
+    sidebar->setAutoFillBackground(true);
+    sidebar->setBackgroundRole(QPalette::AlternateBase);
+    auto sideLayout = new QVBoxLayout(sidebar);
+    sideLayout->setContentsMargins(8, 8, 8, 8);
+    sideLayout->setSpacing(6);
+    auto heading = new QLabel(QObject::tr("Folders"));
+    auto headingFont = window.font();
+    headingFont.setWeight(QFont::DemiBold);
+    heading->setFont(headingFont);
+    heading->setContentsMargins(8, 0, 0, 0);
+    heading->setMinimumHeight(2 * unit);
+    sideLayout->addWidget(heading);
     auto rail = new QListView;
+    sideLayout->addWidget(rail);
+    rail->viewport()->setBackgroundRole(QPalette::AlternateBase);
+    rail->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
+    rail->setMouseTracking(true);
     rail->setAccessibleName(QObject::tr("Folders"));
     rail->setModel(folders->model());
     rail->setEditTriggers(QAbstractItemView::NoEditTriggers);
     rail->setFrameShape(QFrame::NoFrame);
     rail->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
-    rail->setMinimumWidth(76);
-    rail->setIconSize(QSize(20, 20));
+    rail->setMinimumWidth(7 * unit);
+    rail->setIconSize(QSize(unit + 2, unit + 2));
     rail->setSpacing(3);
     rail->setTextElideMode(Qt::ElideRight);
     auto feed = new QWidget;
@@ -212,7 +246,11 @@ int main(int argc, char **argv) {
     layout->setSpacing(0);
     auto controls = new QHBoxLayout;
     controls->setSpacing(8);
-    controls->setContentsMargins(8, 6, 8, 6);
+    controls->setContentsMargins(8, 8, 8, 8);
+    filter->setMinimumHeight(2 * unit);
+    folders->setMinimumHeight(2 * unit);
+    if (QIcon::hasThemeIcon("edit-find"))
+        filter->addAction(QIcon::fromTheme("edit-find"), QLineEdit::LeadingPosition);
     controls->addWidget(folders, 2);
     controls->addWidget(filter, 3);
     layout->addLayout(controls);
@@ -227,22 +265,21 @@ int main(int argc, char **argv) {
     list->setItemDelegate(new MessageRow(list));
     auto reader = new MessageReader;
     reader->setReadOnly(true);
-    reader->setPlaceholderText(QObject::tr("Select a message"));
     reader->setAccessibleName(QObject::tr("Message"));
     reader->setFrameShape(QFrame::NoFrame);
-    reader->document()->setDocumentMargin(18);
+    reader->document()->setDocumentMargin(1.4 * unit);
     reader->setTabChangesFocus(true);
     reader->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
     layout->addWidget(list);
-    split->addWidget(rail);
+    split->addWidget(sidebar);
     split->addWidget(feed);
     split->addWidget(reader);
     split->setChildrenCollapsible(false);
-    split->setHandleWidth(6);
+    split->setHandleWidth(4);
     split->setStretchFactor(2, 1);
     feed->setMinimumWidth(210);
     reader->setMinimumWidth(240);
-    QList<int> preferred{180, 340, 580};
+    QList<int> preferred{13 * unit, 25 * unit, 36 * unit};
     bool compact = false;
     bool reading = false;
     auto adjust = [&] {
@@ -259,7 +296,7 @@ int main(int argc, char **argv) {
         const bool focusFeed = compact && !reading && (reader->hasFocus() || rail->hasFocus());
         const bool focusRail = restore && folders->hasFocus();
         back->setVisible(showReader);
-        rail->setVisible(!compact);
+        sidebar->setVisible(!compact);
         folders->setVisible(compact);
         feed->setVisible(!showReader);
         reader->setVisible(!compact || reading);
@@ -612,10 +649,15 @@ int main(int argc, char **argv) {
                 if (folder["unread"].toInteger()) label += QString("   %1").arg(folder["unread"].toInteger());
                 if (folder["stars"].toInteger()) label += QString("   ★ %1").arg(folder["stars"].toInteger());
                 if (rebuildFolders) {
-                    auto icon = QIcon::fromTheme("folder", app.style()->standardIcon(QStyle::SP_DirIcon));
+                    const auto name = folder["name"].toString().toLower();
+                    const auto symbol = name == "inbox" ? "mail-folder-inbox" :
+                        name == "drafts" ? "mail-folder-drafts" : name == "sent" ? "mail-folder-sent" :
+                        name == "trash" ? "user-trash" : name == "junk" ? "mail-mark-junk" : "folder";
+                    const auto icon = QIcon::fromTheme(symbol, QIcon::fromTheme("folder", app.style()->standardIcon(QStyle::SP_DirIcon)));
                     folders->addItem(icon, label, folder["id"].toInteger());
                     folders->setItemData(folderIndex, label.toHtmlEscaped().prepend("<qt>").append("</qt>"), Qt::ToolTipRole);
                     folders->setItemData(folderIndex, label, Qt::AccessibleTextRole);
+                    folders->setItemData(folderIndex, QSize(7 * unit, 2 * unit), Qt::SizeHintRole);
                 }
                 if (folder.value("id") == state.value("folder")) {
                     folders->setCurrentIndex(folderIndex);
@@ -648,7 +690,7 @@ int main(int argc, char **argv) {
                     item->setData(Qt::UserRole + 2, subject);
                     item->setData(Qt::UserRole + 3, stamp);
                     item->setData(Qt::UserRole + 4, row["preview"].toString());
-                    const QString title = sender + "\n" + subject + "\n" + stamp;
+                    const QString title = sender + "\n" + subject + "\n" + stamp + "\n" + row["preview"].toString();
                     item->setText(title);
                     QString announcement = row["read"].toBool(true) ? QString() : QObject::tr("Unread, ");
                     if (row["star"].toBool()) announcement += QObject::tr("Starred, ");
@@ -661,7 +703,7 @@ int main(int argc, char **argv) {
                 }
                 if (row.value("id") == state.value("selected")) list->setCurrentItem(item);
             }
-            if ((operation == "read" || changedFlag) && !samePage) {
+            if ((operation == "read" || changedFlag || result["warmed"].toBool()) && !samePage) {
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 list->verticalScrollBar()->setValue(feedOffset);
             }
