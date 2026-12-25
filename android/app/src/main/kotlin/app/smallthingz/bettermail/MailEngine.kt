@@ -5,6 +5,7 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -39,6 +40,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     var reading = false
     var filter = ""
     var searching = false
+    val activeHost get() = active?.label("host").orEmpty()
+    val activeOAuth get() = active?.has("refresh") == true
     val activeUser get() = active?.label("user").orEmpty()
     var draft: JSONObject? = null
     var download: ByteArray? = null
@@ -49,25 +52,37 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         started = true
         viewModelScope.launch {
             busy.value = true
-            runCatching { withContext(MailEngine.worker) { vault.accounts() } }
+            runCatching { withContext(MailEngine.worker) { vault.accounts().let { accounts ->
+                val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
+                if (!hint.isFile || hint.length() > 320) return@let accounts
+                val address = hint.readText().trim()
+                if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) return@let accounts
+                val updated = if (accounts.any { it.label("user").equals(address, true) }) accounts else
+                    accounts + JSONObject().put("user", address).put("host", "outlook.office365.com").put("pending", "microsoft")
+                vault.save(updated)
+                hint.delete()
+                updated
+            } } }
                 .onSuccess { update(it) }
                 .onFailure { error("Could not unlock saved accounts") }
-            if (records.isEmpty() || link != null) cache()
+            if (records.all { it.has("pending") } || link != null) cache()
             busy.value = false
             when {
                 link != null -> send("mailto", path = link)
-                records.isNotEmpty() -> signIn(0)
+                records.isNotEmpty() && !records.first().has("pending") -> signIn(0)
             }
         }
     }
 
     private fun update(items: List<JSONObject>) {
         records = items
-        accounts.value = items.map { it.getString("user") + " · " + it.getString("host") }
+        accounts.value = items.map { it.getString("user") + " · " + if (it.has("pending")) "Sign in" else it.getString("host") }
     }
 
     fun signIn(index: Int) {
-        records.getOrNull(index)?.let { send("cache", it) }
+        val item = records.getOrNull(index) ?: return
+        if (item.has("pending")) send("oauth", identity(item).put("provider", item.getString("pending")))
+        else send("cache", item)
     }
 
     fun forget(index: Int) {
@@ -77,6 +92,11 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             busy.value = true
             try {
+                withContext(Dispatchers.IO) {
+                    val context = getApplication<Application>()
+                    val grants = app.smallthingz.bettermail.mcp.Pairing
+                    grants.revokeAccount(context, app.smallthingz.bettermail.mcp.McpTools.accountId(record))
+                }
                 val result = call(JSONObject().put("action", "forget-cache").put("id", identity(record)))
                 check(!result.has("error"))
                 if (record === active) {
@@ -93,6 +113,21 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     fun error(message: String) { events.trySend(JSONObject().put("error", message)) }
     fun stopPolling() { polling = false }
+    fun saveOutgoing(settings: JSONObject) {
+        val current = active ?: return
+        if (busy.value || activeOAuth) return
+        val updated = JSONObject(current.toString()).put("smtp", settings)
+        viewModelScope.launch {
+            busy.value = true
+            try {
+                val next = records.map { if (it === current) updated else it }
+                withContext(MailEngine.worker) { vault.save(next) }
+                active = updated
+                update(next)
+            } catch (_: Exception) { error("Could not save outgoing server") }
+            finally { busy.value = false }
+        }
+    }
     fun outgoing() = active?.optJSONObject("smtp")
 
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null) {

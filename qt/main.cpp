@@ -160,11 +160,43 @@ class MailSplitter final : public QSplitter {
     QSplitterHandle *createHandle() override { return new Handle(this); }
 };
 
+// Render the same envelope as the launcher, including on desktops without KDE SVG recoloring.
+class MailLogo final : public QLabel {
+public:
+    MailLogo() { updateIcon(); }
+protected:
+    void changeEvent(QEvent *event) override {
+        QLabel::changeEvent(event);
+        if (event->type() == QEvent::PaletteChange || event->type() == QEvent::FontChange)
+            updateIcon();
+    }
+private:
+    void updateIcon() {
+        QFile source(":/launcher.svg");
+        source.open(QIODevice::ReadOnly);
+        auto svg = source.readAll();
+        svg.replace("class=\"ColorScheme-Background\" fill=\"currentColor\"", "fill=\"" + palette().window().color().name().toLatin1() + "\"")
+           .replace("class=\"ColorScheme-Highlight\" fill=\"currentColor\"", "fill=\"" + palette().highlight().color().name().toLatin1() + "\"")
+           .replace("class=\"ColorScheme-Text\" fill=\"currentColor\"", "fill=\"" + palette().windowText().color().name().toLatin1() + "\"");
+        QBuffer buffer(&svg);
+        buffer.open(QIODevice::ReadOnly);
+        QImageReader reader(&buffer, "svg");
+        reader.setScaledSize(QSize(512, 512));
+        auto image = reader.read();
+        QIcon icon;
+        if (image.isNull()) icon = QIcon::fromTheme("mail-client");
+        else for (int size : {16, 24, 32, 48, 64, 128, 256, 512})
+            icon.addPixmap(QPixmap::fromImage(image.scaled(size, size, Qt::KeepAspectRatio, Qt::SmoothTransformation)));
+        QApplication::setWindowIcon(icon);
+        const int side = 4 * fontMetrics().height();
+        setPixmap(icon.pixmap(QSize(side, side), devicePixelRatioF()));
+    }
+};
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("BetterMail");
     app.setDesktopFileName("smallthingz.bettermail");
-    app.setWindowIcon(QIcon(":/launcher.svg"));
 #ifdef HAVE_KCOLORSCHEME
     followDesktop(app);
 #endif
@@ -227,8 +259,7 @@ int main(int argc, char **argv) {
     auto start = new QVBoxLayout(welcome);
     start->setSpacing(window.fontMetrics().height());
     start->addStretch();
-    auto logo = new QLabel;
-    logo->setPixmap(app.windowIcon().pixmap(QSize(4*unit, 4*unit), window.devicePixelRatioF()));
+    auto logo = new MailLogo;
     start->addWidget(logo, 0, Qt::AlignHCenter);
     auto title = new QLabel(app.applicationName());
     auto font = window.font();

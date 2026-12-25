@@ -14,6 +14,7 @@ val visualTest = providers.gradleProperty("visualTest").orNull == "true"
 val unsigned = providers.gradleProperty("unsignedDebug").orNull == "true"
 val optimize = providers.gradleProperty("optimizeDebug").orNull == "true"
 android {
+    buildFeatures { aidl = true }
     namespace = "app.smallthingz.bettermail"
     compileSdk = 37
     ndkVersion = "29.0.14206865"

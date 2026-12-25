@@ -42,7 +42,7 @@ After listing a page, the engine can fetch up to 12 small messages in one IMAP B
 
 BetterMail opens live IMAP accounts over TLS. Desktop also opens local Maildir folders. Android stores accounts in an encrypted vault backed by Android Keystore. Fresh installs require sign-in. Existing migrated accounts keep their OAuth registration.
 
-Old databases stay on disk. This version does not import mail caches, settings or drafts. Background sync, POP3, OpenPGP, MCP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
+Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP connections require explicit per-account approval. Paired clients can browse cached folders, messages and attachments and read display preferences. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → MCP connections. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
 
 ## Verification
 

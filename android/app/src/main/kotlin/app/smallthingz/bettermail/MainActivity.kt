@@ -70,6 +70,7 @@ class MainActivity : AppCompatActivity() {
     private fun glyph(icon: Glyph, color: Int = palette.onSurfaceVariant) = MaterialRoundedIconDrawable(icon, resources.displayMetrics.density, color)
     private val root by lazy { column() }
     private val toolbar by lazy { NativeMailToolbar(this) }
+    private val drawer by lazy { smallthingz.ui.email.NativeMailDrawer(toolbar) }
     private val progress by lazy { ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply { isIndeterminate = true } }
     private val search by lazy { NativeSearchView(this).apply {
         queryHint = "Search this page"
@@ -127,6 +128,7 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(state: Bundle?) {
+        delegate.localNightMode = mailSettings.nightMode
         DynamicColors.applyToActivityIfAvailable(this)
         super.onCreate(state)
         progress.indeterminateTintList = ColorStateList.valueOf(palette.primary)
@@ -217,13 +219,13 @@ class MainActivity : AppCompatActivity() {
         val selecting = rows.selection.isNotEmpty()
         back.isEnabled = reading || selecting || model.searching
         toolbar.menu.clear()
-        toolbar.setFolderClickListener(null)
+        if (reading || selecting || folder == null) drawer.bind(null, null)
         toolbar.setHeadingView(if (reading) reader().senderHeading else null)
         toolbar.setHeading(folder?.label("name") ?: "BetterMail", model.activeUser.takeIf { folder != null })
         var actionId = 100
         toolbar.navigationIcon = null
         fun action(title: String, symbol: Glyph? = null, handler: () -> Unit) {
-            toolbar.menu.add(0, when (title) { "Accounts" -> MailUi.id.home_settings; "Select all" -> MailUi.id.select_all; else -> actionId++ }, 0, title).apply {
+            toolbar.menu.add(0, when (title) { "Settings" -> MailUi.id.home_settings; "Select all" -> MailUi.id.select_all; else -> actionId++ }, 0, title).apply {
                 if (symbol != null) { setIcon(glyph(symbol)); setShowAsAction(android.view.MenuItem.SHOW_AS_ACTION_IF_ROOM) }
                 setOnMenuItemClickListener { if (!model.busy.value || authorizing) handler(); true }
             }
@@ -305,12 +307,18 @@ class MainActivity : AppCompatActivity() {
                         }
                     })
                 }
-                toolbar.setFolderClickListener {
-                    choose("Folders", folders.map { it.label("name") + it.optInt("unread").takeIf { n -> n > 0 }?.let { n -> "  ($n)" }.orEmpty() }) {
-                        list.setSelection(0)
-                        model.send("folder", it)
+                val chooseFolder: () -> Unit = {
+                    if (!model.busy.value) drawer.folders(folders.map { it.label("name") },
+                        page.getInt("folder"), { folders[it].optInt("unread") }) { index ->
+                        val live = model.page.value
+                        if (!model.busy.value && live.opt("folder") == page.opt("folder") &&
+                            live.optJSONArray("folders")?.optJSONObject(index)?.opt("key") == folders[index].opt("key")) {
+                            list.setSelection(0)
+                            model.send("folder", index)
+                        }
                     }
                 }
+                drawer.bind(model.activeUser, chooseFolder.takeIf { folders.size > 1 })
                 val stars = page.getJSONArray("rows").objects().filter { it.optBoolean("star") }
                 if (stars.isNotEmpty()) action("Starred on page (${stars.size})") {
                     choose("Starred", stars.map { it.label("subject").ifBlank { "(No subject)" } }) { model.send("read", stars[it].getInt("id")) }
@@ -320,7 +328,7 @@ class MainActivity : AppCompatActivity() {
                 if (page.optBoolean("older")) action("Older") { model.send("older") }
             }
             if (authorizing) action("Cancel sign-in", Glyph.Close) { model.stopPolling() }
-            else if (folder != null) action("Accounts", Glyph.Settings) { accounts() }
+            else if (folder != null) action("Settings", Glyph.Settings) { settings() }
             if (search.query.toString() != model.filter) search.setQuery(model.filter, false)
             filter()
         }
@@ -373,19 +381,25 @@ class MainActivity : AppCompatActivity() {
         MaterialAlertDialogBuilder(this).setTitle(title).setItems(names.toTypedArray()) { _, i -> onPick(i) }.show()
     }
 
-    private fun accounts() {
+    internal fun accounts() {
+        if (model.busy.value) return
         val labels = model.accounts.value
         if (labels.isEmpty()) return signIn()
-        choose("Accounts", labels + listOf("Add account", "Forget account")) { i ->
-            when (i) {
-                labels.size -> signIn()
-                labels.size + 1 -> choose("Forget account", labels) { index ->
-                    MaterialAlertDialogBuilder(this).setMessage("Forget ${labels[index]}?")
-                        .setNegativeButton("Cancel", null).setPositiveButton("Forget") { _, _ -> model.forget(index) }.show()
-                }
-                else -> model.signIn(i)
-            }
+        val selected = labels.indexOfFirst { it.substringBefore(" · ") == model.activeUser }
+        val inbox = model.page.value.optJSONArray("folders")?.objects()?.firstOrNull {
+            it.label("name").equals("Inbox", ignoreCase = true)
         }
+        fun valid() = !model.busy.value && model.accounts.value == labels
+        drawer.accounts(labels, selected, inbox?.optInt("unread") ?: 0,
+            add = { if (valid()) signIn() },
+            forget = {
+                if (valid()) choose("Forget account", labels) { index ->
+                    MaterialAlertDialogBuilder(this).setMessage("Forget ${labels[index]}?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Forget") { _, _ -> if (valid()) model.forget(index) }.show()
+                }
+            },
+            select = { if (valid()) { list.setSelection(0); model.signIn(it) } })
     }
 
     private enum class Login { USER, HOST, PASSWORD }
@@ -454,6 +468,8 @@ class MainActivity : AppCompatActivity() {
                 onSelect = ::toggle,
                 onStar = { model.send("star", it) },
                 onSeen = { model.send("seen", it) },
+                showAvatar = mailSettings.contactPicture, senderFirst = mailSettings.senderAboveSubject,
+                previewLines = mailSettings.previewLines, swipe = mailSettings.swipe,
             )
             val item = items[position]
             val message = NativeMessageItemView.Message(
@@ -467,7 +483,19 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    override fun onResume() {
+        super.onResume()
+        app.smallthingz.bettermail.mcp.McpTools.foreground = java.lang.ref.WeakReference(this)
+    }
+
+    override fun onPause() {
+        if (app.smallthingz.bettermail.mcp.McpTools.foreground.get() === this)
+            app.smallthingz.bettermail.mcp.McpTools.foreground.clear()
+        super.onPause()
+    }
+
     override fun onStop() {
+        drawer.close()
         editor?.retain()
         super.onStop()
     }

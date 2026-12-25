@@ -12,7 +12,7 @@ import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
 import javax.crypto.spec.GCMParameterSpec
 
-/** Android-only storage. Called exclusively on the mail worker. */
+/** Android-only storage. Writes are serialized on the mail worker. */
 internal class Credentials(context: Context) {
     private val store = context.getSharedPreferences("bettermail.accounts", Context.MODE_PRIVATE)
     private val alias = "BetterMail.Login.v1"

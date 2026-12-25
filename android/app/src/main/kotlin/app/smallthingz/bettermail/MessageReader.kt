@@ -118,7 +118,7 @@ internal class MessageReader(private val ui: MainActivity) : FrameLayout(ui) {
             domStorageEnabled = false
             builtInZoomControls = true
             displayZoomControls = false
-            textZoom = (resources.configuration.fontScale * 100).toInt()
+            textZoom = (resources.configuration.fontScale * ui.mailSettings.fontPercent).toInt()
         }
         setOnScrollChangeListener { _, _, y, _, _ -> header.translationY = -y.toFloat() }
         webViewClient = object : WebViewClient() {
