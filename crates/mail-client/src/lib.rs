@@ -59,15 +59,21 @@ impl Client {
     }
 
     pub fn request(&mut self, input: &str) -> String {
-        self.finish_read();
+        self.request_value(input).to_string()
+    }
+
+    fn request_value(&mut self, input: &str) -> Value {
         serde_json::from_str(input)
             .map_err(|_| "Invalid request")
             .and_then(|request| self.dispatch(request))
             .unwrap_or_else(|error| json!({"error": error}))
-            .to_string()
     }
 
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
+        if request["action"] == "unified" {
+            return cache::unified(&request);
+        }
+        self.finish_read();
         let Self {
             files,
             cache,

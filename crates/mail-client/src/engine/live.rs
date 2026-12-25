@@ -196,8 +196,8 @@ pub(crate) fn display(
     }
 
     view["files"] = json!(files);
-    view["body"] = json!(body);
-    view["rich"] = json!(rich);
+    view["body"] = Value::String(body);
+    view["rich"] = rich.map_or(Value::Null, Value::String);
     view["reply"] = json!(!reply.is_null());
     view["replyFields"] = reply;
 }

@@ -4,7 +4,7 @@ use alloc::{string::String, sync::Arc};
 
 pub use mailcraft_html::{escape, grid, Align, Block, BlockKind, Marker};
 
-pub const MAX_BYTES: usize = 8 * 1024 * 1024;
+pub const MAX_BYTES: usize = 32 * 1024 * 1024;
 
 #[derive(Clone)]
 pub struct Letter {
@@ -62,7 +62,16 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         _ => None,
     };
     let subject = line(&message.subject);
-    let text = message.body.text;
+    // Mailcraft's text projection ends at MAX_INPUT. Convert oversized HTML
+    // to inert text through the end instead of showing only its prefix.
+    let text = match message.body.html.as_deref() {
+        Some(source) if source.len() > mailcraft_html::MAX_INPUT => {
+            let mut full = mail_parser::decoders::html::html_to_text(source);
+            full.shrink_to_fit();
+            if full.trim().is_empty() { message.body.text } else { full }
+        }
+        _ => message.body.text,
+    };
     let blocks = message
         .body
         .html

@@ -1,5 +1,8 @@
 //! Private per-account snapshots. Never serialize requests, credentials or transport state.
-use mail_backend::{mail_file::Letter, pimalaya::live::Account};
+use mail_backend::{
+    mail_file::{Letter, MAX_BYTES},
+    pimalaya::live::Account,
+};
 use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
@@ -38,7 +41,10 @@ pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
 }
 
 pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
-    if bytes.len() > LIMIT {
+    write_limited(path, bytes, LIMIT)
+}
+fn write_limited(path: &Path, bytes: &[u8], limit: usize) -> io::Result<()> {
+    if bytes.len() > limit {
         return Err(io::ErrorKind::InvalidData.into());
     }
     let tmp = path.with_extension(format!("tmp-{}", std::process::id()));
@@ -60,8 +66,11 @@ pub(crate) fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
+    read_limited(path, LIMIT)
+}
+fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let meta = path.symlink_metadata().ok()?;
-    if !meta.is_file() || meta.len() > LIMIT as u64 {
+    if !meta.is_file() || meta.len() > limit as u64 {
         return None;
     }
     fs::read(path).ok()
@@ -118,13 +127,81 @@ fn trim(dir: &Path) -> io::Result<()> {
         } else {
             bytes += size;
             bodies += 1;
-            bodies > 256 || bytes > 48 * 1024 * 1024
+            bodies > 256 || bytes > 96 * 1024 * 1024
         };
         if expired {
             let _ = fs::remove_file(path);
         }
     }
     Ok(())
+}
+
+fn cache_root(request: &Value) -> Result<PathBuf, &'static str> {
+    let path = Path::new(request["path"].as_str().ok_or("Missing cache location")?);
+    if !path.is_absolute() {
+        return Err("Invalid cache location");
+    }
+    Ok(path.join("bettermail-v1"))
+}
+
+fn snapshot(dir: &Path, id: &Value, inbox: bool) -> Option<Value> {
+    let mut page = json_file(&dir.join("page"))?;
+    if page["owner"] != *id || !page["rows"].is_array() || !page["folders"].is_array() {
+        return None;
+    }
+    if inbox {
+        let folders = page["folders"].take();
+        let index = folders.as_array()?.iter().position(|f| {
+            f["name"]
+                .as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("inbox"))
+        })?;
+        if page["folder"] != index || page["number"].as_u64().unwrap_or(1) != 1 {
+            let folder = folders[index]["key"].as_str()?;
+            page = json_file(&page_file(dir, folder, 1))?;
+            let old = page["folder"].as_u64()? as usize;
+            if page["owner"] != *id
+                || page["number"] != 1
+                || page["folders"][old]["key"] != folder
+                || !page["rows"].is_array()
+            {
+                return None;
+            }
+        }
+        page["folders"] = folders;
+        page["folder"] = json!(index);
+    }
+    Some(page)
+}
+
+pub fn unified(request: &Value) -> Result<Value, &'static str> {
+    let root = cache_root(request)?;
+    let accounts = request["id"].as_array().ok_or("Missing accounts")?;
+    let mut rows = Vec::new();
+    for (index, record) in accounts.iter().enumerate() {
+        let Some(id) = account(record) else { continue };
+        let Some(mut page) = snapshot(&root.join(key(&id)), &id, true) else {
+            continue;
+        };
+        let folder = page["folder"].take();
+        if let Value::Array(mut source) = page["rows"].take() {
+            source.retain(|row| row["id"].is_u64() && row["key"].is_string());
+            for row in &mut source {
+                row["sourceId"] = row["id"].take();
+                row["folder"] = folder.clone();
+                row["accountIndex"] = json!(index);
+            }
+            rows.append(&mut source);
+        }
+    }
+    rows.sort_by_key(|row| std::cmp::Reverse(row["date"].as_i64()));
+    for (id, row) in rows.iter_mut().enumerate() {
+        row["id"] = json!(id);
+    }
+    let unread = rows.iter().filter(|row| row["read"] == false).count();
+    let mut result = json!({"unified":true,"folders":[],"unread":unread});
+    result["rows"] = Value::Array(rows);
+    Ok(result)
 }
 
 #[derive(Default)]
@@ -154,11 +231,7 @@ impl Cache {
     }
 
     pub fn open(&mut self, request: &Value) -> Result<Value, &'static str> {
-        let path = Path::new(request["path"].as_str().ok_or("Missing cache location")?);
-        if !path.is_absolute() {
-            return Err("Invalid cache location");
-        }
-        let root = path.join("bettermail-v1");
+        let root = cache_root(request)?;
         private_dir(&root).map_err(|_| "Cache unavailable")?;
         self.close();
         self.root = Some(root.clone());
@@ -169,10 +242,12 @@ impl Cache {
         };
         if let Some(id) = id {
             self.bind(id);
-            let page = self.dir.as_ref().and_then(|d| json_file(&d.join("page")));
-            if let Some(page) = page.filter(|p| {
-                p["owner"] == self.id && p["rows"].is_array() && p["folders"].is_array()
-            }) {
+            let inbox = request["changes"]["inbox"] == true;
+            if let Some(page) = self
+                .dir
+                .as_ref()
+                .and_then(|dir| snapshot(dir, &self.id, inbox))
+            {
                 self.page = Some(page.clone());
                 return Ok(page);
             }
@@ -252,8 +327,8 @@ impl Cache {
                         .map(|(_, raw)| raw.as_slice())
                 }) {
                     let file = dir.join(&doc);
-                    if !file.exists() && raw.len() <= LIMIT {
-                        write(&file, raw)?;
+                    if !file.exists() && raw.len() <= MAX_BYTES {
+                        write_limited(&file, raw, MAX_BYTES)?;
                         added = true;
                     }
                 }
@@ -290,11 +365,11 @@ impl Cache {
             &row.message_id,
             row.size,
         ));
-        let raw = read(&dir.join(doc))?;
+        let raw = read_limited(&dir.join(doc), MAX_BYTES)?;
         if raw.len() as u64 != row.size {
             return None;
         }
-        account.decode(i, &raw).ok()
+        account.decode(i, raw).ok()
     }
 
     pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter), &'static str> {
@@ -311,7 +386,8 @@ impl Cache {
             .as_str()
             .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(STALE)?;
-        let raw = read(&self.dir.as_ref().ok_or(STALE)?.join(doc)).ok_or(MISS)?;
+        let raw =
+            read_limited(&self.dir.as_ref().ok_or(STALE)?.join(doc), MAX_BYTES).ok_or(MISS)?;
         if row["bytes"].as_u64() != Some(raw.len() as u64) {
             return Err(STALE);
         }
@@ -417,7 +493,20 @@ fn offline_restart_and_forget() {
         fs::create_dir_all(source.join(part)).unwrap();
         fs::create_dir_all(source.join("Archive").join(part)).unwrap();
     }
-    fs::write(source.join("new/1800000001.local"),format!("Subject: Sample\r\nFrom: demo@example.org\r\nMessage-ID: <1@example.org>\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Private body</p><!--{}-->", "x".repeat(2*1024*1024))).unwrap();
+    // A large inline image followed by text beyond the rich renderer's input limit,
+    // and a separate 10 MiB base64 attachment. Stream the fixture to avoid large copies.
+    let mut eml = fs::File::create(source.join("new/1800000001.local")).unwrap();
+    eml.write_all(b"Subject: Sample\r\nFrom: demo@example.org\r\nMessage-ID: <1@example.org>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=big\r\n\r\n--big\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Private body</p><img src=\"data:image/png;base64,").unwrap();
+    for _ in 0..10240 {
+        eml.write_all(&[b'A'; 1024]).unwrap();
+    }
+    eml.write_all(b"\"><p>Footer beyond limit</p>\r\n--big\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=sample.bin\r\nContent-Transfer-Encoding: base64\r\n\r\n").unwrap();
+    let chunk = ("A".repeat(76) + "\r\n").repeat(256);
+    for _ in 0..720 {
+        eml.write_all(chunk.as_bytes()).unwrap();
+    }
+    eml.write_all(b"--big--\r\n").unwrap();
+    drop(eml);
     for i in 0..51 {
         fs::write(source.join(format!("Archive/new/1800000{i:03}.local")),format!("Subject: Archive {i}\r\nFrom: demo@example.org\r\nMessage-ID: <{i}@example.org>\r\n\r\nArchived")).unwrap();
     }
@@ -459,10 +548,13 @@ fn offline_restart_and_forget() {
     let mut stale = read.clone();
     stale["key"] = json!("other");
     assert!(call(&mut client, stale)["error"].is_string());
-    assert!(call(&mut client, read)["body"]
+    let reopened = call(&mut client, read);
+    assert!(reopened["body"]
         .as_str()
         .unwrap()
-        .contains("Private body"));
+        .contains("Footer beyond limit"));
+    assert_eq!(reopened["files"][0]["name"], "sample.bin");
+    assert_eq!(reopened["files"][0]["size"], 57 * 256 * 720);
     let mut other = init.clone();
     other["id"] = json!({"host":"maildir","user":"other"});
     assert_eq!(call(&mut client, other)["empty"], true);
@@ -471,5 +563,55 @@ fn offline_restart_and_forget() {
         json!({"action":"forget-cache","id":{"host":"maildir","user":source}}),
     );
     assert_eq!(call(&mut client, init)["empty"], true);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
+fn unified_routes_same_uid_across_accounts_without_switching() {
+    let root = std::env::temp_dir().join(format!("bettermail-unified-{}", std::process::id()));
+    let mut client = crate::Client::default();
+    let cache = json!({"action":"cache","path":root});
+    client.dispatch(cache.clone()).unwrap();
+    let mut ids = vec![json!({"host":"maildir","user":"missing"})];
+    for day in 1..=2 {
+        let mail = root.join(format!("mail{day}"));
+        for part in ["new", "cur", "tmp"] {
+            fs::create_dir_all(mail.join(part)).unwrap();
+            fs::create_dir_all(mail.join("Archive").join(part)).unwrap();
+        }
+        fs::write(mail.join("new/1800000001.local"),format!("Subject: Mail {day}\r\nFrom: demo@example.org\r\nDate: {day} Jan 2026 10:00:00 +0000\r\nMessage-ID: <{day}@example.org>\r\n\r\nBody")).unwrap();
+        let page = client
+            .dispatch(json!({"action":"maildir","path":mail}))
+            .unwrap();
+        let archive = page["folders"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|f| f["name"] == "Archive")
+            .unwrap();
+        client
+            .dispatch(json!({"action":"folder","id":archive["id"]}))
+            .unwrap();
+        ids.push(json!({"host":"maildir","user":mail}));
+    }
+    let all = client
+        .dispatch(json!({"action":"unified","path":root,"id":ids}))
+        .unwrap();
+    assert_eq!(all["unread"], 2);
+    assert_eq!(all["rows"][0]["accountIndex"], 2);
+    assert_eq!(all["rows"][1]["accountIndex"], 1);
+    let active = client.dispatch(json!({"action":"refresh"})).unwrap();
+    assert_eq!(active["rows"], json!([]));
+    for (i, row) in all["rows"].as_array().unwrap().iter().enumerate() {
+        let mut request = cache.clone();
+        request["id"] = ids[row["accountIndex"].as_u64().unwrap() as usize].clone();
+        request["changes"] = json!({"inbox":true});
+        let page = client.dispatch(request).unwrap();
+        assert_eq!(row["id"], i);
+        assert_eq!(row["sourceId"], 0);
+        assert_eq!(row["folder"], page["folder"]);
+        assert_eq!(row["key"], page["rows"][0]["key"]);
+        assert_eq!(row["subject"], page["rows"][0]["subject"]);
+    }
     fs::remove_dir_all(root).unwrap();
 }

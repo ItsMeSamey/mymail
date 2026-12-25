@@ -77,3 +77,31 @@ dependencies {
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("com.google.android.material:material:1.13.0")
 }
+
+// Run on every variant, including direct assemble invocations that skip Android lint.
+val checkKotlinUi = tasks.register("checkKotlinUi") {
+    group = "verification"
+    val sources = fileTree("src") {
+        include("**/*.kt", "**/*.java", "**/res/layout*/**/*.xml")
+        exclude("test*/**", "androidTest/**")
+    }
+    inputs.files(sources)
+    doLast {
+        val generic = Regex("""\b(?:MaterialAlertDialogBuilder|AlertDialog|BottomSheetDialog(?:Fragment)?|DialogFragment|Toast|Snackbar|PopupMenu|PopupWindow|ProgressDialog|android\.R\.layout|androidx\.compose)\b|\b(?:Dialog|Button|ImageButton|TextView|EditText|CheckBox|RadioButton|Switch|Spinner|ProgressBar|SeekBar|SwitchCompat|FloatingActionButton|MaterialButton|TextInputLayout|TextInputEditText|MaterialSwitch)\s*\(""")
+        val faults = mutableListOf<String>()
+        for (source in sources) {
+            if (source.extension == "xml") faults.add("${source.name} uses an XML layout")
+            else source.readLines().forEachIndexed { i, line ->
+                if (!line.trimStart().startsWith("//")) generic.find(line)?.let {
+                    faults.add("${source.name}:${i + 1} uses ${it.value}")
+                }
+            }
+        }
+        check(faults.isEmpty()) {
+            "Unthemed UI is forbidden. Use SmallThingz/kotlin-ui.\n" + faults.joinToString("\n")
+        }
+    }
+}
+tasks.matching { it.name in setOf("preBuild", "check", "lint") }.configureEach {
+    dependsOn(checkKotlinUi)
+}

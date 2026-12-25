@@ -193,6 +193,46 @@ private:
     }
 };
 
+static QIcon accountAvatar(const QString &email) {
+    // Match NativeMailDrawer's Kotlin String.hashCode over normalized UTF-16.
+    static constexpr struct { QRgb fill, ink; } tones[] = {
+        {0xffD4E6FF, 0xff204E82},
+        {0xffD0EFEA, 0xff145A53},
+        {0xffFBE2CB, 0xff7C421C},
+        {0xffE6DEFA, 0xff513B82},
+        {0xffF9DCE5, 0xff80314F},
+        {0xffD9EDD1, 0xff335F2A},
+        {0xffF7E9BE, 0xff675011},
+        {0xffD3EDF9, 0xff1B546D},
+        {0xffF3DEF7, 0xff6B3872},
+        {0xffFADDD6, 0xff843E30},
+        {0xffE4E6FB, 0xff3D4682},
+        {0xffDCE9DF, 0xff345942},
+    };
+    const auto key = email.trimmed().toLower();
+    quint32 hash = 0;
+    for (QChar c : key) hash = 31u * hash + c.unicode();
+    const auto tone = tones[(hash & 0x7fffffffu) % std::size(tones)];
+    QTextBoundaryFinder letters(QTextBoundaryFinder::Grapheme, key);
+    letters.toNextBoundary();
+    const auto initials = key.left(letters.toNextBoundary()).toUpper();
+    QPixmap pixmap(96, 96);
+    pixmap.fill(Qt::transparent);
+    QPainter painter(&pixmap);
+    painter.setRenderHint(QPainter::Antialiasing);
+    painter.setPen(QPen(QColor::fromRgba((tone.ink & 0xffffffu) | 0x28000000u), 3));
+    painter.setBrush(QColor::fromRgb(tone.fill));
+    painter.drawEllipse(QRectF(1.5, 1.5, 93, 93));
+    auto font = QApplication::font();
+    font.setPixelSize(38);
+    font.setWeight(QFont::Medium);
+    painter.setFont(font);
+    painter.setPen(QColor::fromRgb(tone.ink));
+    painter.drawText(pixmap.rect(), Qt::AlignCenter, initials);
+    painter.end();
+    return QIcon(pixmap);
+}
+
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("BetterMail");
@@ -216,6 +256,8 @@ int main(int argc, char **argv) {
     };
     auto back = action("go-previous", QStyle::SP_ArrowBack, QObject::tr("Messages"), QKeySequence("Alt+Left"));
     auto connectAccount = action("network-connect", QStyle::SP_DriveNetIcon, QObject::tr("Connect IMAP"), QKeySequence("Ctrl+I"));
+    const auto connectIcon = connectAccount->icon();
+    QString pendingAddress;
     auto directory = action("folder-open", QStyle::SP_DirOpenIcon, QObject::tr("Open Maildir"), QKeySequence("Ctrl+M"));
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     auto compose = action("mail-message-new", QStyle::SP_FileIcon, QObject::tr("Compose"), QKeySequence::New);
@@ -434,11 +476,8 @@ int main(int argc, char **argv) {
             if (enabled && missing)
                 window.statusBar()->showMessage(QObject::tr("Some images could not be loaded."), 3500);
             // Keep the source tokens in state for retries and flag-only updates.
-            if (!html.isEmpty() && (enabled || html.contains("data:image/"))) {
-                const auto offset = reader->verticalScrollBar()->value();
-                reader->setHtml(html);
-                reader->verticalScrollBar()->setValue(offset);
-            }
+            if (html.count("data:image/") > state.value("rich").toString().count("data:image/"))
+                reader->showImages(html);
         };
         QObject::connect(job, &QProcess::finished, job, finish);
         QObject::connect(job, &QProcess::errorOccurred, job, [finish](QProcess::ProcessError error) {
@@ -685,6 +724,7 @@ int main(int argc, char **argv) {
                 login = record;
                 if (!remember.isChecked()) login.remove("password");
 #endif
+                pendingAddress = record.value("user").toString();
                 send("connect", record);
             }
             else send("oauth", QJsonObject{{"provider", provider.currentData().toString()}, {"user", user.text()}});
@@ -824,6 +864,14 @@ int main(int argc, char **argv) {
                 for (auto key : {"body", "rich", "reply", "replyFields", "files"}) result[key] = state.value(key);
             }
             const bool switched = operation == "connect" || operation == "oauth-poll" || operation == "maildir";
+            if (switched || operation == "cache") {
+                const auto owner = result.value("owner").toArray();
+                const auto address = operation == "connect" ? pendingAddress
+                    : owner.at(0).toString() == "maildir" ? QString()
+                    : result.value("signedIn").toString(owner.at(1).toString());
+                connectAccount->setIcon(address.isEmpty() ? connectIcon : accountAvatar(address));
+                connectAccount->setToolTip(address.isEmpty() ? connectAccount->text() : address);
+            }
             if (switched) filter->clear();
             const bool samePage = !switched && state.value("rows") == result.value("rows") &&
                                   state.value("folder") == result.value("folder");

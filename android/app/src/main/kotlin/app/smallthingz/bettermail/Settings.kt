@@ -6,7 +6,14 @@ import android.view.View
 import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import android.widget.FrameLayout
+import smallthingz.ui.common.DropdownContent
+import smallthingz.ui.common.DropdownField
+import smallthingz.ui.common.DropdownGroup
+import smallthingz.ui.common.DropdownSelectionPolicy
+import smallthingz.ui.common.DropdownDismissPolicy
+import smallthingz.ui.common.ToggleRow
+import smallthingz.ui.common.ToggleState
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -46,15 +53,23 @@ private class SettingsBody(context: Context) : LinearLayout(context), NativeAndr
 
 internal fun MainActivity.settings() = settingsSheet(false)
 
-private fun MainActivity.settingsSheet(display: Boolean) {
+internal fun MainActivity.settingsSheet(display: Boolean, connectionRows: List<ConnectionRow>? = null) {
     val prefs = mailSettings
     val appearance = NativeUiAppearance.Default
     val density = Density(this)
     val resolver = createFontFamilyResolver(this)
     val colors = palette
     lateinit var sheet: NativeActionSheet
+    val spacing = appearance.settingsSelectors.retentionSection
+    val style = appearance.actionSheetStyle(density, resolver, colors)
+    val title = when {
+        display -> "Display and gestures"
+        connectionRows != null -> "Connections"
+        else -> "Settings"
+    }
     sheet = NativeActionSheet.create(window.decorView,
-        appearance.actionSheetStyle(density, resolver, colors), if (display) "Display" else "Settings", { sheet.dismiss() })
+        style.copy(recipe = style.recipe.copy(horizontalPaddingDp = spacing.sideInsetDp.toFloat())),
+        title, { sheet.dismiss() })
     sheet.setAnimateCloseButton(true)
     val body = SettingsBody(sheet.context)
     val input = NativeAndroidInteropNode(body, body.nativeInteropRequests)
@@ -66,43 +81,39 @@ private fun MainActivity.settingsSheet(display: Boolean) {
         body.addView(it, -1, -2)
     }
     fun NativeGroupLayout.row(view: View) {
-        val divider = childCount > 0
+        view.filterTouchesWhenObscured = true
+        val divider = pointerContent.childCount > 0
         addRow(view, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = divider })
     }
     fun NativeGroupLayout.setting() = NativeSettingsRow(sheet.context, colors.settingsControls).also { row(it) }
     fun NativeGroupLayout.toggle(title: String, key: String, initial: Boolean) {
-        val label = NativeText(sheet.context, colors.settingsControls).apply { text = title }
-        lateinit var control: NativeToggleRow
-        control = NativeToggleRow(sheet.context, label, null, NativeMaterialSwitchView(sheet.context, colors),
-            onChanged = { value ->
-                if (sheet.acceptsContentActions) {
-                    prefs.set(key, value)
-                    changed = true
-                    control.bindToggle(value, true, colors)
-                }
-            })
-        control.bindToggle(initial, true, colors)
-        cleanup += control
-        row(control)
-    }
-    fun NativeGroupLayout.choice(title: String, key: String, initial: Int, options: List<Int>, suffix: String = "") {
-        val control = setting()
-        val labels = options.map { "$it$suffix" }.toTypedArray()
-        fun bind(value: Int) {
-            control.bind(title, value = "$value$suffix") {
-                if (sheet.acceptsContentActions) MaterialAlertDialogBuilder(this@settingsSheet)
-                    .setTitle(title).setSingleChoiceItems(labels, options.indexOf(value)) { dialog, index ->
-                        val selected = options[index]
-                        if (selected != value) {
-                            prefs.set(key, selected)
-                            changed = true
-                            bind(selected)
-                        }
-                        dialog.dismiss()
-                    }.show()
+        val state = ToggleState(title, initial, true)
+        lateinit var control: ToggleRow
+        control = ToggleRow(sheet.context, state, controls) { value ->
+            if (sheet.acceptsContentActions) {
+                prefs.set(key, value)
+                changed = true
+                control.bind(state.copy(checked = value), controls)
             }
         }
-        bind(initial)
+        cleanup += control
+        row(control.view)
+    }
+    val dropdowns by lazy {
+        DropdownGroup(controls, { sheet.window?.findViewById<FrameLayout>(android.R.id.content) },
+            { sheet.acceptsContentActions }, DropdownSelectionPolicy.EXPLICIT, DropdownDismissPolicy.CANCEL)
+            .also { cleanup += it }
+    }
+    fun NativeGroupLayout.choice(title: String, key: String, initial: Int, options: List<Int>, suffix: String = "") {
+        val content = DropdownContent(title, initial, options) { "$it$suffix" }
+        lateinit var field: DropdownField<Int>
+        field = dropdowns.field(sheet.context, content) { selected ->
+            prefs.set(key, selected)
+            changed = true
+            field.bind(content.copy(selected = selected))
+        }
+        cleanup += field
+        row(field.view)
     }
     var route: (() -> Unit)? = null
     fun open(action: () -> Unit) {
@@ -110,7 +121,17 @@ private fun MainActivity.settingsSheet(display: Boolean) {
             sheet.requestAnimatedDismiss(onHidden = { route = action; sheet.dismiss() }, onInterrupted = {})
         }
     }
-    if (display) {
+    if (connectionRows != null) {
+        val group = group()
+        connectionRows.forEach { item ->
+            val row = group.setting()
+            val action = item.action
+            if (action == null) row.bind(item.title, item.detail)
+            else row.bind(item.title, item.detail) {
+                if (row.isAttachedToWindow && row.isShown && row.hasWindowFocus()) open(action)
+            }
+        }
+    } else if (display) {
         val initial = when (prefs.nightMode) {
             AppCompatDelegate.MODE_NIGHT_NO -> NativeThemeMode.LIGHT
             AppCompatDelegate.MODE_NIGHT_YES -> NativeThemeMode.DARK
@@ -141,15 +162,18 @@ private fun MainActivity.settingsSheet(display: Boolean) {
         cleanup += theme
     } else {
         val general = group()
-        general.setting().bind("Accounts", detail = model.activeUser) { open { accounts() } }
-        general.setting().bind("Sending and receiving") { open { serverSettings() } }
+        val unified = model.page.value.optBoolean("unified")
+        general.setting().bind("Accounts", detail = if (unified) "Unified Inbox" else model.activeUser) {
+            open { accounts() }
+        }
+        if (!unified) general.setting().bind("Sending and receiving") { open { serverSettings() } }
         general.setting().bind("Display and gestures") { open { settingsSheet(true) } }
-        general.setting().bind("MCP connections") { open { connections() } }
+        general.setting().bind("Connections", detail = "MCP") { open { connections() } }
         val storage = group()
-        (storage.layoutParams as LinearLayout.LayoutParams).topMargin = dp(12)
-        if (model.activeUser.isNotEmpty()) storage.setting().bind("Sync now") {
+        (storage.layoutParams as LinearLayout.LayoutParams).topMargin = dp(spacing.stackedGapDp)
+        if (unified || model.activeUser.isNotEmpty()) storage.setting().bind(if (unified) "Sync all accounts" else "Sync now") {
             if (sheet.acceptsContentActions && !model.busy.value) {
-                model.send("refresh")
+                refresh()
                 sheet.requestAnimatedDismiss()
             }
         }
@@ -163,6 +187,18 @@ private fun MainActivity.settingsSheet(display: Boolean) {
             usage.bind("Cached mail and images", value = Formatter.formatFileSize(this@settingsSheet, total))
         }
         cleanup += AutoCloseable { measure.cancel() }
+        val labels = model.accounts.value
+        if (labels.isNotEmpty()) storage.setting().bind("Forget account") {
+            open {
+                choose("Forget account", labels) { index ->
+                    MailSheet(this).setMessage("Forget ${labels[index]}?")
+                        .setNegativeButton("Cancel", null)
+                        .setPositiveButton("Forget") { _, _ ->
+                            if (!model.busy.value && model.accounts.value == labels) model.forget(index)
+                        }.show()
+                }
+            }
+        }
     }
     sheet.setOnDismissListener {
         input.close()

@@ -1,5 +1,7 @@
 #pragma once
 #include <QtWidgets>
+#include <atomic>
+#include <memory>
 
 // Do not fall back to QTextDocument's filesystem, resource or URL providers.
 // A valid empty value also stops fallback to the application's default provider.
@@ -32,8 +34,77 @@ protected:
 };
 
 class MessageReader final : public QTextBrowser {
+    QThreadPool parser;
+    std::atomic_uint64_t revision{0};
+    QString renderedImages;
+    bool preparing = false;
+
+    void install(PassiveDocument *next, bool preserveScroll) {
+        const int offset = preserveScroll ? verticalScrollBar()->value() : 0;
+        QPointer<QTextDocument> old(document());
+        next->setParent(this);
+        setDocument(next);
+        if (old && old->parent() == this) old->deleteLater();
+        if (offset) verticalScrollBar()->setValue(offset);
+    }
+
+    void prepare(QString text, bool html, bool preserveScroll) {
+        const auto id = ++revision;
+        parser.clear();
+        const auto margin = document()->documentMargin();
+        const auto face = font();
+        const auto options = document()->defaultTextOption();
+        const auto width = viewport()->width();
+        const bool async = text.size() > (html ? 8192 : 32768) || (html && text.contains("data:image/"));
+        preparing = async;
+        if (async && !preserveScroll && !document()->isEmpty()) {
+            auto blank = new PassiveDocument(this);
+            blank->setDocumentMargin(margin);
+            blank->setDefaultTextOption(options);
+            install(blank, false);
+        }
+        auto build = [=] {
+            auto doc = std::make_unique<PassiveDocument>(nullptr);
+            doc->setUndoRedoEnabled(false);
+            doc->setDefaultFont(face);
+            doc->setDefaultTextOption(options);
+            doc->setDocumentMargin(margin);
+            doc->setTextWidth(width);
+            if (html) doc->setHtml(text);
+            else {
+                doc->setPlainText(text);
+                if (!text.isEmpty()) {
+                    QTextCursor title(doc.get());
+                    title.select(QTextCursor::BlockUnderCursor);
+                    QTextCharFormat heading;
+                    heading.setFontWeight(QFont::DemiBold);
+                    heading.setProperty(QTextFormat::FontSizeAdjustment, 1);
+                    title.mergeCharFormat(heading);
+                }
+            }
+            return doc;
+        };
+        if (!async) return install(build().release(), preserveScroll);
+        viewport()->update();
+        auto gui = thread();
+        // Only the worker touches this document until it has been moved to the UI thread.
+        parser.start([this, gui, id, build, preserveScroll] {
+            auto doc = build();
+            if (id != revision) return;
+            (void)doc->size(); // Resolve text layout and embedded rasters off the UI thread.
+            if (id != revision) return;
+            doc->moveToThread(gui);
+            QMetaObject::invokeMethod(this, [this, id, preserveScroll, doc = std::move(doc)]() mutable {
+                if (id != revision) return;
+                preparing = false;
+                install(doc.release(), preserveScroll);
+            }, Qt::QueuedConnection);
+        });
+    }
+
 public:
     MessageReader() {
+        parser.setMaxThreadCount(1);
         setDocument(new PassiveDocument(this));
         setOpenLinks(false);
         setOpenExternalLinks(false);
@@ -63,22 +134,23 @@ public:
         });
     }
 
+    ~MessageReader() override {
+        ++revision;
+        parser.clear();
+        parser.waitForDone();
+    }
+
     void display(const QJsonObject &state) {
+        renderedImages.clear();
         const auto rich = state.value("rich").toString();
-        if (!rich.isEmpty()) setHtml(rich);
-        else {
-            const auto body = state.value("body").toString();
-            setPlainText(body);
-            if (!body.isEmpty()) {
-                QTextCursor title(document());
-                title.select(QTextCursor::BlockUnderCursor);
-                QTextCharFormat heading;
-                heading.setFontWeight(QFont::DemiBold);
-                heading.setProperty(QTextFormat::FontSizeAdjustment, 1);
-                title.mergeCharFormat(heading);
-            }
-        }
-        moveCursor(QTextCursor::Start);
+        if (!rich.isEmpty()) prepare(rich, true, false);
+        else prepare(state.value("body").toString(), false, false);
+    }
+
+    void showImages(const QString &html) {
+        if (html == renderedImages) return;
+        renderedImages = html;
+        prepare(html, true, true);
     }
 
     QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
@@ -86,7 +158,7 @@ public:
 protected:
     void paintEvent(QPaintEvent *event) override {
         QTextBrowser::paintEvent(event);
-        if (!document()->isEmpty()) return;
+        if (preparing || !document()->isEmpty()) return;
         QPainter painter(viewport());
         painter.setPen(palette().color(QPalette::PlaceholderText));
         painter.drawText(viewport()->rect().adjusted(12, 0, -12, 0),

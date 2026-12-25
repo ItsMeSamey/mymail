@@ -876,6 +876,7 @@ dependencies = [
  "io-email",
  "io-imap",
  "log",
+ "mail-parser",
  "mailcraft-html",
  "mailcraft-mime",
 ]

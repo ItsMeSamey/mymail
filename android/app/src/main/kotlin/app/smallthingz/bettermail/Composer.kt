@@ -15,13 +15,15 @@ import smallthingz.ui.common.CredentialFieldState
 import smallthingz.ui.common.CredentialKeyboard
 import android.widget.*
 import androidx.lifecycle.lifecycleScope
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import smallthingz.ui.mail.MailComposerFields
+import smallthingz.ui.components.NativeSettingsRow
+import smallthingz.ui.components.NativeText
+import smallthingz.ui.components.NativeTextRole
 
 internal class Composer(private val ui: MainActivity, private val draft: JSONObject) : DefaultLifecycleObserver {
     private enum class Login(val key: String, val label: String) {
@@ -31,15 +33,9 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
     private val model = ui.model
     private val fields = MailComposerFields(ui, ui.controls, "Subject")
     private val subject = fields.subjectEditor
-    private val body = EditText(ui).apply {
-        hint = "Message"
+    private val body = ui.field("Message", multiline = true).apply {
         minLines = 4
-        gravity = android.view.Gravity.TOP
-        background = null
-        setPadding(ui.dp(12), ui.dp(16), ui.dp(12), ui.dp(12))
-        setTextColor(ui.palette.onSurface)
-        setHintTextColor(ui.palette.onSurfaceVariant)
-        isSaveEnabled = false
+        gravity = android.view.Gravity.TOP or android.view.Gravity.START
     }
     private val recipients = listOf("to" to "To", "cc" to "Cc", "bcc" to "Bcc", "replyTo" to "Reply to")
         .associate { (key, label) -> key to ui.field(label) }
@@ -49,11 +45,10 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
         receipt = receipt.copy(checked = checked, enabled = enabled)
         toggle.bind(receipt, ui.controls)
     }
-    private var popup: android.app.Dialog? = null
+    private var popup: MailSheet? = null
     private val attachments = draft.optJSONArray("attachments") ?: JSONArray()
     private val fileRows = ui.column()
-    private val dialog = MaterialAlertDialogBuilder(ui).setTitle("New message").setPositiveButton("Send…", null)
-        .setNegativeButton("Cancel", null).setNeutralButton("Attach", null).create()
+    private val dialog = MailSheet(ui).setTitle("New message")
 
     init {
         model.draft = draft
@@ -62,22 +57,15 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
         val expanded = extra.keys.any { draft.label(it).isNotBlank() } || draft.optBoolean("expanded")
         for ((key, field) in recipients) {
             field.setText(draft.label(key))
-            field.inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_EMAIL_ADDRESS
-            field.background = null
-            field.setTextColor(ui.palette.onSurface)
-            field.setHintTextColor(ui.palette.onSurfaceVariant)
-            field.setPadding(ui.dp(12), 0, ui.dp(12), 0)
-            field.minimumHeight = ui.dp(48)
             if (key != "to") {
                 field.visibility = if (expanded) View.VISIBLE else View.GONE
                 fields.addRecipientRow(field, LinearLayout.LayoutParams(-1, -2))
             } else {
                 val line = LinearLayout(ui)
                 line.addView(field, LinearLayout.LayoutParams(0, -2, 1f))
-                if (!expanded) line.addView(TextView(ui).apply {
+                if (!expanded) line.addView(NativeText(ui, ui.palette.settingsControls, role = NativeTextRole.ACCENT).apply {
                     text = "Cc / Bcc"
                     contentDescription = "Show Cc, Bcc and reply address"
-                    setTextColor(ui.palette.primary)
                     gravity = android.view.Gravity.CENTER
                     minimumHeight = ui.dp(48)
                     setPadding(ui.dp(8), 0, ui.dp(12), 0)
@@ -95,23 +83,21 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
         body.setText(draft.label("body"))
         showFiles()
         val column = ui.column().apply {
-            setPadding(ui.dp(18), 0, ui.dp(18), 0)
             addView(fields.view)
             addView(body)
             addView(toggle.view)
+            addView(NativeSettingsRow(ui, ui.palette.settingsControls).apply {
+                bind("Attach file") { if (!model.busy.value) ui.pickFile() }
+            })
             addView(fileRows)
         }
-        dialog.setView(ScrollView(ui).apply { addView(column) })
-        dialog.setCancelable(false)
-        dialog.show()
-        dialog.getButton(-1).setOnClickListener { confirm() }
-        dialog.getButton(-2).setOnClickListener {
+        dialog.setView(column).submit("Send…") { if (!model.busy.value) confirm() }.guardDraft {
+            if (model.busy.value) return@guardDraft
             if (body.text.isEmpty() && subject.text.isEmpty() &&
                     attachments.length() == 0 && recipients.values.all { it.text.isEmpty() }) close()
-            else popup = MaterialAlertDialogBuilder(ui).setMessage("Discard this message?")
+            else popup = MailSheet(ui).setMessage("Discard this message?")
                 .setNegativeButton("Keep editing", null).setPositiveButton("Discard") { _, _ -> close() }.show()
-        }
-        dialog.getButton(-3).setOnClickListener { ui.pickFile() }
+        }.show()
         if (model.busy.value) enable(false)
     }
 
@@ -130,9 +116,10 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
     private fun showFiles() {
         fileRows.removeAllViews()
         attachments.objects().forEachIndexed { index, file ->
-            fileRows.addView(Button(ui).apply {
-                text = "Remove " + file.getString("name")
-                setOnClickListener { attachments.remove(index); showFiles() }
+            fileRows.addView(NativeSettingsRow(ui, ui.palette.settingsControls).apply {
+                bind(file.getString("name"), value = "Remove") {
+                    if (!model.busy.value) { attachments.remove(index); showFiles() }
+                }
             })
         }
     }
@@ -171,7 +158,7 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
     private fun confirm() {
         val signed = model.page.value.label("signedIn")
         val saved = model.outgoing()
-        val builder = MaterialAlertDialogBuilder(ui).setTitle("Send message").setNegativeButton("Cancel", null)
+        val builder = MailSheet(ui).setTitle("Send message").setNegativeButton("Cancel", null)
         val login = saved ?: JSONObject()
         var group: CredentialFieldGroup<Login>? = null
         if (signed.isNotEmpty() || saved != null) {
@@ -183,10 +170,7 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
             val credentials = CredentialFieldGroup(ui, ui.controls, specs) { id, text -> login.put(id.key, text) }
             group = credentials
             credentials.bind(Login.entries.map { CredentialFieldState(it, "") })
-            builder.setView(ScrollView(ui).apply {
-                setPadding(ui.dp(20), 0, ui.dp(20), 0)
-                addView(credentials.view)
-            })
+            builder.setView(credentials.view)
         }
         popup = builder.setOnDismissListener { group?.close() }.setPositiveButton("Send") { _, _ ->
             if (!model.busy.value) {
@@ -208,7 +192,7 @@ internal class Composer(private val ui: MainActivity, private val draft: JSONObj
 
     fun failure(message: String) {
         enable()
-        popup = MaterialAlertDialogBuilder(ui).setMessage(message).setPositiveButton("OK", null).show()
+        popup = MailSheet(ui).setMessage(message).setPositiveButton("OK", null).show()
     }
 
     fun close() {

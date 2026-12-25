@@ -14,6 +14,27 @@ pub mod live {
     const PAGE: u32 = 50;
     const CACHE_BUDGET: usize = 4 * 1024 * 1024;
 
+    const PEEK: u32 = 16 * 1024;
+    struct Preview {
+        text: String,
+        thread: Option<String>,
+        complete: Option<Vec<u8>>,
+    }
+
+    fn snippet(raw: &[u8], size: u64, expected: Option<&str>) -> Option<Preview> {
+        if raw.len() > PEEK as usize || raw.len() as u64 > size { return None; }
+        let msg = mail_parser::MessageParser::default().parse(raw)?;
+        if expected.is_some_and(|id| msg.message_id() != Some(id)) { return None; }
+        let thread = msg.references().as_text_list().or_else(|| msg.in_reply_to().as_text_list())
+            .and_then(|list| list.first()).map(|id| id.to_string());
+        let text = match msg.text_part(0).map(|part| &part.body) {
+            Some(mail_parser::PartType::Html(html)) => mailcraft_html::preview(html, 180),
+            Some(mail_parser::PartType::Text(text)) => mailcraft_html::text_preview(text, 180),
+            _ => String::new(),
+        };
+        Some(Preview { text, thread, complete: (raw.len() as u64 == size).then(|| raw.to_vec()) })
+    }
+
     struct Cached {
         folder: usize,
         uid: String,
@@ -76,6 +97,7 @@ pub mod live {
         pub rows: Vec<Envelope>,
         pub page: u32,
         cache: std::collections::VecDeque<Cached>,
+        previews: std::collections::BTreeMap<String, Preview>,
         pub disk_only: Option<(usize, Vec<u8>)>,
         pending_seen: Option<usize>,
         local: Option<std::path::PathBuf>,
@@ -148,6 +170,7 @@ pub mod live {
                 rows: Vec::new(),
                 page: 1,
                 cache: Default::default(),
+                previews: Default::default(),
                 disk_only: None,
                 pending_seen: None,
                 local,
@@ -188,6 +211,7 @@ pub mod live {
             }
             // Without a Message-ID, only reuse a UID within this selection.
             self.cache.retain(|entry| entry.identified);
+            self.previews.clear();
             self.disk_only = None;
             self.rows = rows;
             self.page = page;
@@ -229,18 +253,16 @@ pub mod live {
         pub fn warm(&mut self) {
             use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
             let Some(imap) = self.client.imap.as_mut() else { return };
-            let mut remaining = 768 * 1024;
             let ids: Vec<_> = self.rows.iter().take(12).filter(|r| {
-                if r.size == 0 || r.size > remaining || r.size > 192 * 1024 ||
+                if r.size == 0 || self.previews.contains_key(&r.id) ||
                     self.cache.iter().any(|c| c.folder == self.folder && c.uid == r.id && c.size == r.size &&
                         r.message_id.as_ref().is_some_and(|id| *id == c.letter.message_id)) { return false; }
-                remaining -= r.size;
                 true
             }).map(|r| r.id.as_str()).collect();
             if ids.is_empty() { return; }
             let Ok(set) = io_email::imap::convert::parse_uids(&ids) else { return };
             let names = Names::MessageDataItemNames(vec![Name::Uid, Name::BodyExt {
-                section: None, partial: None, peek: true,
+                section: None, partial: Some((0, PEEK.try_into().unwrap())), peek: true,
             }]);
             let Ok(data) = imap.inner.fetch(set, names, true) else { return };
             for record in data.into_values() {
@@ -248,13 +270,15 @@ pub mod live {
                 for item in record.into_inner() {
                     match item {
                         Item::Uid(id) => uid = Some(id.to_string()),
-                        Item::BodyExt { data, .. } => body = data.0,
+                        Item::BodyExt { data, origin: Some(0) | None, section: None } => body = data.0,
                         _ => (),
                     }
                 }
                 if let (Some(id), Some(raw)) = (uid, body) {
-                    if let Some(index) = self.rows.iter().take(12).position(|r| r.id == id && r.size == raw.as_ref().len() as u64) {
-                        let _ = self.decode(index, raw.as_ref());
+                    if let Some(row) = self.rows.iter().take(12).find(|r| r.id == id) {
+                        if let Some(preview) = snippet(raw.as_ref(), row.size, row.message_id.as_deref()) {
+                            self.previews.insert(id, preview);
+                        }
                     }
                 }
             }
@@ -264,14 +288,14 @@ pub mod live {
             let row = self.rows.get(index)?;
             self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
                 row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
-                .map(|c| c.raw.as_slice())
+                .map(|c| c.raw.as_slice()).or_else(|| self.previews.get(&row.id)?.complete.as_deref())
         }
 
         pub fn thread(&self, index: usize) -> Option<&str> {
             let row = &self.rows[index];
             self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
                 row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
-                .map(|c| c.letter.thread.as_str()).or(row.message_id.as_deref()).filter(|id| !id.is_empty())
+                .map(|c| c.letter.thread.as_str()).or_else(|| self.previews.get(&row.id)?.thread.as_deref()).or(row.message_id.as_deref()).filter(|id| !id.is_empty())
         }
 
         pub fn preview(&self, index: usize) -> String {
@@ -279,7 +303,8 @@ pub mod live {
             self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id &&
                 c.size == row.size && row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
                 .map(|c| c.letter.text.chars().take(180).collect::<String>()
-                    .split_whitespace().collect::<Vec<_>>().join(" ")).unwrap_or_default()
+                    .split_whitespace().collect::<Vec<_>>().join(" "))
+                .or_else(|| self.previews.get(&row.id).map(|p|p.text.clone())).unwrap_or_default()
         }
 
         pub fn batch(&mut self, keys: &[&str], action: &str, target: Option<usize>) -> Result<(), &'static str> {
@@ -399,7 +424,7 @@ pub mod live {
         pub fn read(&mut self, index: usize) -> Result<Letter, &'static str> {
             let row = self.rows.get(index).ok_or("Message unavailable")?;
             if row.size > MAX_BYTES as u64 {
-                return Err("Message exceeds 8 MiB");
+                return Err("Message exceeds 32 MiB");
             }
             if let Some(pos) = self.cache.iter().position(|entry| {
                 self.local.is_none() &&
@@ -410,16 +435,20 @@ pub mod live {
                 self.cache.push_front(hit);
                 return Ok(self.cache[0].letter.clone());
             }
+            if let Some(raw) = self.previews.get_mut(&row.id).and_then(|p| p.complete.take()) {
+                return self.decode(index, raw);
+            }
             let bytes = self
                 .client
                 .get_message(&self.folders[self.folder].id, &row.id)
                 .map_err(|_| "Cannot read message")?;
-            self.decode(index, &bytes)
+            self.decode(index, bytes)
         }
 
-        pub fn decode(&mut self, index: usize, bytes: &[u8]) -> Result<Letter, &'static str> {
+        pub fn decode(&mut self, index: usize, bytes: Vec<u8>) -> Result<Letter, &'static str> {
             let row = &self.rows[index];
-            let letter = crate::mail_file::read(bytes).ok_or("Cannot display message")?;
+            if bytes.len() > MAX_BYTES { return Err("Message exceeds 32 MiB"); }
+            let letter = crate::mail_file::read(&bytes).ok_or("Cannot display message")?;
             if row
                 .message_id
                 .as_ref()
@@ -427,26 +456,36 @@ pub mod live {
             {
                 return Err("Message changed. Refresh the mailbox.");
             }
-            if bytes.len() <= CACHE_BUDGET {
-                self.cache.retain(|c| c.folder != self.folder || c.uid != row.id);
-                // Reserve the renderer’s maximum memoized HTML length.
-                let cost = bytes.len() + letter.text.capacity() + tree_cost(&letter.blocks) + 64 * 1024;
-                if cost > CACHE_BUDGET {
-                    // Hand off the raw MIME even when the rendered tree cannot fit in RAM.
-                    self.disk_only = Some((index, bytes.to_vec()));
-                } else {
-                    let mut used = self.cache.iter().map(|entry| entry.cost).sum::<usize>();
-                    while self.cache.len() >= 12 || used + cost > CACHE_BUDGET {
-                        used -= self.cache.pop_back().unwrap().cost;
-                    }
-                    self.cache.push_front(Cached {
-                        folder: self.folder, uid: row.id.clone(), size: row.size,
-                        identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
-                        cost, letter: letter.clone(), raw: bytes.to_vec(),
-                    });
-                }
+            self.cache.retain(|c| c.folder != self.folder || c.uid != row.id);
+            // Transfer ownership of large MIME directly to the disk cache. Account for
+            // both attachment buffers and wire bytes when keeping a decoded letter.
+            let base = bytes.len() + letter.text.capacity() + 64 * 1024
+                + letter.attachments.iter().map(|part| part.data.capacity()).sum::<usize>();
+            let cost = if base > CACHE_BUDGET { base } else { base + tree_cost(&letter.blocks) };
+            if cost > CACHE_BUDGET {
+                self.disk_only = Some((index, bytes));
+                return Ok(letter);
             }
+            let mut used = self.cache.iter().map(|entry| entry.cost).sum::<usize>();
+            while self.cache.len() >= 12 || used + cost > CACHE_BUDGET {
+                used -= self.cache.pop_back().unwrap().cost;
+            }
+            self.cache.push_front(Cached {
+                folder: self.folder, uid: row.id.clone(), size: row.size,
+                identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
+                cost, letter: letter.clone(), raw: bytes,
+            });
             Ok(letter)
         }
+    }
+
+    #[test]
+    fn partial_preview_never_becomes_a_message() {
+        let raw = b"Message-ID: <m@example.org>\r\nReferences: <root@example.org>\r\nContent-Type: multipart/mixed; boundary=part\r\n\r\n--part\r\nContent-Type: text/html\r\n\r\n<p>Read &amp; reply</p>\r\n--part\r\nContent-Disposition: attachment; filename=file.bin\r\nContent-Type: application/octet-stream\r\n\r\nFILE";
+        let preview = snippet(raw, 20_000_000, Some("m@example.org")).unwrap();
+        assert_eq!(preview.text, "Read & reply");
+        assert_eq!(preview.thread.as_deref(), Some("root@example.org"));
+        assert!(preview.complete.is_none());
+        assert!(snippet(raw, 20_000_000, Some("stale@example.org")).is_none());
     }
 }

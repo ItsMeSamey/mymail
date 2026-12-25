@@ -1,8 +1,6 @@
 package app.smallthingz.bettermail
 
 import android.util.Patterns
-import android.widget.ScrollView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import org.json.JSONObject
 import smallthingz.ui.common.CredentialFieldGroup
 import smallthingz.ui.common.CredentialFieldSpec
@@ -28,16 +26,12 @@ internal fun MainActivity.serverSettings() {
     val recipe = NativeUiAppearance.Default.groupSurfaces.settingsGroup
     val group = recipe.create(this)
     recipe.bind(group, palette)
-    val dialog = MaterialAlertDialogBuilder(this).setTitle("Sending and receiving")
-        .setView(ScrollView(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            isVerticalScrollBarEnabled = false
-            addView(group)
-        }).setPositiveButton("Done", null).create()
+    val dialog = MailSheet(this).setTitle("Sending and receiving")
+        .setView(group).setPositiveButton("Done", null)
     fun row(title: String, detail: String, edit: (() -> Unit)? = null) {
         val row = NativeSettingsRow(this, palette.settingsControls)
         row.bind(title, detail, onClick = edit)
-        val divider = group.childCount > 0
+        val divider = group.pointerContent.childCount > 0
         group.addRow(row, NativeGroupLayout.LayoutParams(-1, -2).apply { dividerTop = divider })
     }
     fun edit(sending: Boolean): (() -> Unit)? {
@@ -93,21 +87,16 @@ private fun MainActivity.editServer(sending: Boolean, user: String, host: String
         return fields.none { it.error != null }
     }
     bind(false)
-    val dialog = MaterialAlertDialogBuilder(this)
+    val dialog = MailSheet(this)
         .setTitle(if (sending) "SMTP · TLS · 465" else "IMAP · TLS · 993")
-        .setView(ScrollView(this).apply {
-            setPadding(dp(20), dp(8), dp(20), 0)
-            isVerticalScrollBarEnabled = false
-            addView(form.view)
-        }).setNegativeButton("Cancel", null)
-        .setPositiveButton(if (sending) "Save" else "Connect", null).show()
+        .setView(form.view).setNegativeButton("Cancel", null)
     dialog.setOnDismissListener { form.close(); values.clear() }
-    dialog.getButton(-1).setOnClickListener {
-        if (model.busy.value || !bind(true)) return@setOnClickListener
+    dialog.submit(if (sending) "Save" else "Connect") {
+        if (model.busy.value || !bind(true)) return@submit
         if (model.activeUser != user || model.activeHost != host || model.activeOAuth) {
             dialog.dismiss()
             notice("Account changed. Reopen settings.")
-            return@setOnClickListener
+            return@submit
         }
         val (server, username) = identity()
         val login = JSONObject().put("host", server).put("user", username)
@@ -118,5 +107,5 @@ private fun MainActivity.editServer(sending: Boolean, user: String, host: String
             model.send("connect", login)
         }
         dialog.dismiss()
-    }
+    }.show()
 }
