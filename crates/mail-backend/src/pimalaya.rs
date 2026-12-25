@@ -54,6 +54,11 @@ pub mod live {
         for block in blocks {
             cost += size_of_val(block.spans.as_slice());
             cost += block.spans.iter().map(|s| s.text.capacity()).sum::<usize>();
+            // CID data shares an attachment Arc already charged below.
+            // Data-URI buffers are additional retained compressed bytes.
+            if let mailcraft_html::BlockKind::Image { src, data: Some(picture), .. } = &block.kind {
+                if src.starts_with("data:") { cost += picture.0.capacity(); }
+            }
             if let mailcraft_html::BlockKind::Table(table) = &block.kind {
                 cost += size_of_val(table.rows.as_slice());
                 for row in &table.rows {
