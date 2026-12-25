@@ -6,6 +6,10 @@ import androidx.lifecycle.viewModelScope
 import java.util.concurrent.Executors
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -17,6 +21,9 @@ import org.json.JSONObject
 internal object MailEngine {
     init { System.loadLibrary("mail_client") }
     val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
+    // Worker-confined native ownership, set *before* a blocking OAuth poll.
+    // Kotlin may cancel its continuation after Rust installed the account.
+    val unconfirmedOAuth = OAuthNativeReceipt()
     @JvmStatic external fun request(input: String): String
     @JvmStatic external fun page(input: String, payloads: Array<ByteArray?>): String
     @JvmStatic external fun finishRead(): Boolean
@@ -108,6 +115,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private var records = listOf<JSONObject>()
     private var active: JSONObject? = null
     private var polling = false
+    private var oauthLease: OAuthLeaseRegistry.Lease? = null
+    val signInInProgress get() = polling
     var reading = false
         set(value) { if (field != value) { field = value; ++readerEpoch } }
     var filter = ""
@@ -355,7 +364,22 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun error(message: String) { events.trySend(JSONObject().put("error", message)) }
-    fun stopPolling() { polling = false }
+    fun stopPolling() {
+        polling = false
+        oauthLease?.let {
+            if (OAuthForeground.leases.isCommitted(it)) {
+                error("Sign-in already completed. Finishing account setup.")
+            } else OAuthForeground.cancel(getApplication<Application>(), it)
+        }
+    }
+    fun stopPolling(id: String) {
+        if (oauthLease?.id == id) stopPolling()
+    }
+    override fun onCleared() {
+        polling = false
+        oauthLease?.let { OAuthForeground.cancel(getApplication<Application>(), it) }
+        super.onCleared()
+    }
     var settingsIndex = -1
     class AccountSettings(val user: String, val host: String, val automatic: Boolean, val pending: Boolean, val outgoing: JSONObject?)
     fun settingsAccount() = records.getOrNull(settingsIndex)?.let {
@@ -479,6 +503,16 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             else -> OperationKind.MUTATION
         })
         viewModelScope.launch {
+            val lease = if (action == "oauth") OAuthForeground.leases.admit() else null
+            if (action == "oauth" && lease == null) {
+                finishOperation()
+                error("Previous sign-in is still closing. Try again.")
+                return@launch
+            }
+            if (lease != null) oauthLease = lease
+            val priorRecord = if (lease != null) active else null
+            val priorIdentity = priorRecord?.let(::identity)
+            var terminalOAuth = false
             try {
                 val routed = current.optBoolean("unified") && action in listOf("read", "seen", "star")
                 if (routed) {
@@ -538,14 +572,34 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         .put("folder", reply.getInt("folder")))
                 }
                 if (reply.has("authorize")) {
+                    val signIn = checkNotNull(lease)
                     polling = true
-                    events.send(reply)
-                    do {
+                    // The visible Activity promotes the same-process short
+                    // service before opening the browser. No URL is sent to it.
+                    events.send(reply.put("oauthLease", signIn.id))
+                    val ready = withTimeoutOrNull(10_000L) { signIn.promoted.await() } == true
+                    if (!ready) OAuthForeground.cancel(getApplication<Application>(), signIn)
+                    while (ready && polling && OAuthForeground.leases.active(signIn)) {
                         delay(450)
-                        reply = call(JSONObject().put("action", if (polling) "oauth-poll" else "oauth-cancel"))
-                    } while (reply.optBoolean("waiting"))
+                        if (!polling || !OAuthForeground.leases.active(signIn)) break
+                        reply = call(JSONObject().put("action", "oauth-poll"), signIn)
+                        if (!reply.optBoolean("waiting")) {
+                            terminalOAuth = true
+                            break
+                        }
+                    }
+                    if (!terminalOAuth || !polling || !OAuthForeground.leases.active(signIn)) {
+                        // Cancellation wins even if the native token exchange
+                        // completed during the final in-flight poll. Do not
+                        // save that sign-in or leave its account active.
+                        // The worker marker, not a returned JSON receipt,
+                        // determines whether the native account needs rollback.
+                        reply = JSONObject().put("error", if (!ready)
+                            "Could not keep sign-in active. Try again."
+                            else "Sign-in cancelled or timed out. Try again.")
+                    }
                     polling = false
-                }
+                } else if (lease != null) terminalOAuth = true
                 if (reply.has("rows")) {
                     if (routed) fromUnified = true
                     if (reading && action == "star" && current.optInt("selected", -1) == id) {
@@ -562,15 +616,42 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         fromUnified = false
                         if (!unifiedCompose) preference.edit().putBoolean("unified", false).apply()
                         val login = when {
-                            action == "oauth" -> credentials()
+                            action == "oauth" -> {
+                                val login = credentials()
+                                if (lease == null || login == null || !OAuthForeground.leases.commitResult(lease)) {
+                                    error("Sign-in cancelled or unavailable. Try again.")
+                                    return@launch
+                                }
+                                login
+                            }
                             action == "cache" && record.has("refresh") && reply.optBoolean("live") -> credentials() ?: record
                             else -> record
                         }
-                        active = login
-                        if (login != null && records.firstOrNull() !== login && (!unifiedCompose || login !== record)) {
-                            save(listOf(login) + records.filterNot {
-                                it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
-                            })
+                        if (action == "oauth") {
+                            val owner = checkNotNull(lease)
+                            val admittedLogin = checkNotNull(login)
+                            val items = listOf(admittedLogin) + records.filterNot {
+                                it === id || (it.optString("user") == admittedLogin.optString("user") &&
+                                    it.optString("host") == admittedLogin.optString("host"))
+                            }
+                            // Admission is already explicit. Vault persistence
+                            // and exact native confirmation are one worker
+                            // transaction even if the Activity/model clears.
+                            // Failure leaves the marker for prior-owner rollback.
+                            withContext(NonCancellable + MailEngine.worker) {
+                                check(OAuthForeground.leases.isCommitted(owner))
+                                MailEngine.unconfirmedOAuth.persistAndConfirm(owner) { vault.save(items) }
+                            }
+                            update(items)
+                            active = admittedLogin
+                            adoptCounts(reply)
+                        } else {
+                            active = login
+                            if (login != null && records.firstOrNull() !== login && (!unifiedCompose || login !== record)) {
+                                save(listOf(login) + records.filterNot {
+                                    it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
+                                })
+                            }
                         }
                     } else if (action == "maildir") active = null
                     if (reply.optBoolean("cached") && active?.has("refresh") == true) reply.put("signedIn", activeUser)
@@ -588,10 +669,72 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     events.send(reply)
                     if (action == "submit" && page.value.optBoolean("live")) renewCredentials()
                 }
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (_: Exception) {
                 error(if (action == "submit") "Delivery uncertain. Check Sent before resending." else "Mail operation failed")
             }
-            finally { finishOperation() }
+            finally {
+                var safeToDrain = true
+                if (lease != null) {
+                    // Even when the ViewModel is cleared, keep the opaque lease
+                    // until the same serialized native listener is retired.
+                    // Do not let a stale cancel reach a later OAuth attempt.
+                    polling = false
+                    withContext(NonCancellable) {
+                        var restored: JSONObject? = null
+                        val cleaned = withContext(MailEngine.worker) {
+                            if (!OAuthForeground.leases.owns(lease)) false
+                            else {
+                                val cancelled = terminalOAuth || runCatching {
+                                    call(JSONObject().put("action", "oauth-cancel")).optBoolean("closed")
+                                }.getOrDefault(false)
+                                if (!MailEngine.unconfirmedOAuth.owns(lease)) cancelled
+                                else {
+                                    // No newer cache/account operation has
+                                    // superseded this native outcome. Restore
+                                    // only the exact prior admitted cache owner
+                                    // (or explicit no owner) before release.
+                                    restored = runCatching {
+                                        call(JSONObject().put("action", "cache").put("path", directory)
+                                            .put("id", priorIdentity ?: false))
+                                    }.getOrNull()
+                                    // The cache action closes native online/
+                                    // session before reading metadata. If its
+                                    // response cannot be read, close explicitly.
+                                    val closed = !MailEngine.unconfirmedOAuth.owns(lease) || runCatching {
+                                        call(JSONObject().put("action", "logout")).optBoolean("closed")
+                                    }.getOrDefault(false)
+                                    closed
+                                }
+                            }
+                        }
+                        if (cleaned) {
+                            OAuthForeground.finish(getApplication<Application>(), lease)
+                            if (oauthLease === lease) oauthLease = null
+                            if (restored != null && viewModelScope.coroutineContext[Job]?.isActive == true) {
+                                active = priorRecord
+                                page.value = restored!!.takeIf { it.has("rows") || it.optBoolean("empty") } ?: JSONObject()
+                                reading = false
+                            }
+                        } else {
+                            // Fail closed rather than allow a newer OAuth
+                            // lease atop an unverified native pending/account.
+                            safeToDrain = false
+                            OAuthForeground.stopProtection(getApplication<Application>(), lease)
+                            if (viewModelScope.coroutineContext[Job]?.isActive == true) {
+                                page.value = JSONObject()
+                                reading = false
+                                error("Sign-in cleanup failed. Reopen BetterMail before trying again.")
+                            }
+                        }
+                    }
+                }
+                if (!safeToDrain) deferredNavigation.take()?.let {
+                    error("${it.label} not opened: sign-in cleanup failed. Reopen BetterMail.")
+                }
+                finishOperation(drain = safeToDrain && viewModelScope.coroutineContext[Job]?.isActive == true)
+            }
         }
     }
 
@@ -655,21 +798,31 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun call(input: JSONObject): JSONObject {
+    private suspend fun call(input: JSONObject, pollLease: OAuthLeaseRegistry.Lease? = null): JSONObject {
         val action = input.optString("action")
         if (action in listOf("connect", "restore", "oauth-poll", "refresh") ||
             action == "resume" && (input.isNull("changes") || input.optJSONObject("changes")?.optString("action") == "refresh"))
             input.put("accountCounts", true)
         val result = withContext(MailEngine.worker) {
             if (action == "cache") input.put("dataAnchor", directory).put("dataPath", directory)
+            if (pollLease != null) {
+                check(action == "oauth-poll" && OAuthForeground.leases.owns(pollLease))
+                MailEngine.unconfirmedOAuth.begin(pollLease)
+            }
             val payloads = arrayOfNulls<ByteArray>(3)
             JSONObject(MailEngine.page(input.toString(), payloads)).apply {
+                // Exact worker-owned native OAuth receipt; keep uncertain
+                // installation until persisted or superseded by native close.
+                if (action == "cache" || action == "logout" && optBoolean("closed") ||
+                    action in listOf("connect", "maildir", "resume", "restore") && has("rows"))
+                    MailEngine.unconfirmedOAuth.superseded()
+                if (pollLease != null) MailEngine.unconfirmedOAuth.completed(pollLease, has("rows"))
                 payloads[0]?.let { put("body", it.decodeToString()) }
                 payloads[1]?.let { put("rich", it.decodeToString()) }
                 payloads[2]?.let { put("data", it.decodeToString()) }
             }
         }
-        adoptCounts(result)
+        if (pollLease == null) adoptCounts(result)
         return result
     }
 }

@@ -1,5 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
     <!-- Optional, explicit user opt-in for self-hosted mail servers on a LAN. -->
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
@@ -22,6 +23,8 @@
             android:exported="false" android:grantUriPermissions="true">
             <meta-data android:name="android.support.FILE_PROVIDER_PATHS" android:resource="@xml/attachments"/>
         </provider>
+        <service android:name=".OAuthForegroundService" android:exported="false"
+            android:foregroundServiceType="shortService" android:stopWithTask="false"/>
         <service android:name=".mcp.McpProviderService" android:exported="true">
             <meta-data android:name="app.smallthingz.mcp.android.v1.ACCESS_CONTROL_VERSION" android:value="2"/>
             <intent-filter>
