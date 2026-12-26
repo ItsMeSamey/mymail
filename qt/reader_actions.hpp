@@ -263,13 +263,20 @@ inline QVector<Registered> registerTables(QTextDocument &doc,const Plan &plan) {
     return registered;
 }
 inline void style(const QVector<Registered> &actions,qreal contentWidth,QColor fallback) {
-    const auto available=qMax<qreal>(1,contentWidth-2);
     for(const auto &a:actions){
         if(!a.table)continue;
         const auto &s=a.spec;
         auto format=a.table->format();
-        const auto type=s.percent?QTextLength::PercentageLength:QTextLength::FixedLength;
-        const auto width=s.percent?qreal(s.width):qMin<qreal>(s.width,available);
+        // Qt 6.12 places the styled cell frame after its left padding but
+        // keeps the imported percentage width. Resolve width against the
+        // current content area, reserving both horizontal native cell
+        // insets and two rounding pixels. A fixed-size action stays fixed
+        // unless the available content width constrains it.
+        const auto pad=[&](int i){return qreal(qMax(s.padding[i],i%2?8:4));};
+        const auto available=qMax<qreal>(1,contentWidth-pad(1)-pad(3)-s.borders[1].width-s.borders[3].width-2);
+        const auto intended=s.percent?qMax<qreal>(1,contentWidth*s.width/100):qreal(s.width);
+        const auto width=qMin(intended,available);
+        constexpr auto type=QTextLength::FixedLength;
         if(format.width().type()!=type||!qFuzzyCompare(format.width().rawValue(),width)||format.leftMargin()!=0||format.rightMargin()!=0||format.cellSpacing()!=0||format.cellPadding()!=0){
             format.setWidth(QTextLength(type,width));format.setCellSpacing(0);format.setCellPadding(0);
             format.setLeftMargin(0);format.setRightMargin(0);
@@ -279,7 +286,6 @@ inline void style(const QVector<Registered> &actions,qreal contentWidth,QColor f
         auto next=cf;
         // At least one native padding pixel, even if a filled/outlined
         // sender cell omitted explicit padding; never lose click affordance.
-        const auto pad=[&](int i){return qreal(qMax(s.padding[i],i%2?8:4));};
         next.setTopPadding(pad(0));next.setRightPadding(pad(1));next.setBottomPadding(pad(2));next.setLeftPadding(pad(3));
         if(s.background.isValid())next.setBackground(s.background);
         const auto brush=[&](int i){return QBrush(s.borders[i].color.isValid()?s.borders[i].color:(s.foreground.isValid()?s.foreground:fallback));};
