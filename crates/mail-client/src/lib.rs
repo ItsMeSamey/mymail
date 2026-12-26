@@ -12,6 +12,7 @@ mod drafts;
 mod engine;
 mod images;
 mod mailto;
+mod provider_identity;
 use engine::{live, oauth, submission};
 use mail_backend::pimalaya::live::Account;
 use serde_json::{json, Value};
@@ -167,6 +168,10 @@ pub struct Client {
     online: Option<Account>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
+    // No credential or identity proof can be supplied through dispatch.
+    // Only the future verified local provider adapter may populate this
+    // worker-owned, generation-pinned receipt.
+    provider_identity: provider_identity::Slot,
 }
 
 impl Client {
@@ -176,6 +181,43 @@ impl Client {
             .as_ref()
             .and_then(oauth::Session::credentials)
             .unwrap_or_default()
+    }
+
+    // Worker-local integration seam. An authenticated provider session is
+    // necessary but not itself stable provider-identity evidence. The
+    // mailbox must also still be the exact current admitted Cache owner.
+    fn provider_mailbox(&self) -> Option<provider_identity::Mailbox> {
+        let auth = self.session.as_ref()?;
+        if self.online.is_none() || !self.cache.admits_provider_account(auth.imap, &auth.user) {
+            return None;
+        }
+        provider_identity::Mailbox::new(auth.imap, &auth.user)
+    }
+
+    // A future locally authorized provider identity probe takes one ticket
+    // after the real mailbox login. These are private worker methods, not
+    // actions exposed to Qt/Kotlin, a peer, or any JSON request.
+    fn capture_provider_identity(&mut self, profile: provider_identity::Profile)
+        -> Result<provider_identity::Ticket, &'static str> {
+        let mailbox = self.provider_mailbox().ok_or("Verified mailbox unavailable")?;
+        self.provider_identity.capture(mailbox, profile)
+    }
+
+    // verified fields must come from the provider-specific adapter AFTER
+    // validating the provider's issuer, audience/client, identity and
+    // consent at the local device. This slot only verifies local ownership
+    // and shape; no current adapter claims that provenance.
+    fn admit_provider_identity(&mut self, ticket: provider_identity::Ticket,
+        profile:&provider_identity::Profile, verified:provider_identity::VerifiedFields)
+        -> Result<(), &'static str> {
+        let mailbox = self.provider_mailbox().ok_or("Verified mailbox unavailable")?;
+        self.provider_identity.admit(ticket, &mailbox, profile, verified)
+    }
+
+    fn current_provider_identity(&self, profile:&provider_identity::Profile,
+        consent:std::num::NonZeroU64) -> Option<&provider_identity::Receipt> {
+        let mailbox=self.provider_mailbox()?;
+        self.provider_identity.current(&mailbox, profile, consent)
     }
 
     // Called on the same worker after handing the document to the UI.
@@ -235,6 +277,11 @@ impl Client {
             let (anchor, root, owner) = self.cache.draft_context(&request)?;
             return drafts::route(&mut self.draft_init, &anchor, &root, owner, &request);
         }
+        // Retire before any account-bound I/O or pending seen finalization.
+        // Even a failed replacement cannot leave an old sync approval live.
+        if provider_identity::retires_account(request["action"].as_str()) {
+            self.provider_identity.retire();
+        }
         self.finish_read();
         let Self {
             files,
@@ -242,6 +289,7 @@ impl Client {
             online,
             pending,
             session,
+            provider_identity,
             ..
         } = self;
         let action = request["action"].as_str().ok_or("Missing action")?;
@@ -318,6 +366,9 @@ impl Client {
                     *pending = Some(flow);
                     return Ok(json!({"waiting":true}));
                 };
+                // Waiting polls are not account changes. An actual completed
+                // authorization is, even when the email text is unchanged.
+                provider_identity.retire();
                 flow.finish(code)?
             };
             let user = signed.user.clone();

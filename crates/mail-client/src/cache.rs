@@ -355,6 +355,12 @@ impl Cache {
         self.id.get(1).and_then(Value::as_str).unwrap_or_default()
     }
 
+    /// Internal owner check for the provider identity actor. No record,
+    /// credential or filesystem path is returned; no cache read or write.
+    pub(crate) fn admits_provider_account(&self, host:&str,user:&str)->bool{
+        self.dir.is_some() && self.id==identity(host,user)
+    }
+
     pub(crate) fn draft_owner(&self)->Option<Value>{
         if self.draft_root.is_none() || self.draft_anchor.is_none(){return None;}
         Some(json!({"host":self.id.get(0)?.as_str()?,"user":self.id.get(1)?.as_str()?}))
