@@ -488,7 +488,8 @@ fn write_cta(
     *remaining = remaining.checked_sub(1 + b.spans.len())?;
     let explicit = c.background.or(t.background);
     let surface = explicit.or(paper);
-    write!(head,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
+    write!(head, "<a href=\"{}\"{} style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",
+        escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
     // One anchor contains the entire styled target, even when text spans have
     // different emphasis. Do not emit forms, buttons, VML or nested anchors.
     css_width(&mut head, c.width.or(t.width))?;
@@ -513,6 +514,13 @@ fn write_cta(
     css_lines(&mut head, c.lines, c.border, false, surface)?;
     if t.radius.max(c.radius) > 0 {
         write!(head, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
+    }
+    // The linked paragraph's direction and bounded line-height are part of
+    // MailCraft's typed box, just as for adjacent layout-cell actions.
+    match b.line_height {
+        Some(LineHeight::Scale(n)) => write!(head, "line-height:{}%;", n.clamp(100, 250)).ok()?,
+        Some(LineHeight::Px(n)) => write!(head, "line-height:{}px;", n.clamp(10, 64)).ok()?,
+        None => (),
     }
     if t.inline {
         write!(
@@ -1083,6 +1091,56 @@ mod tests {
             assert!(html.contains(marker), "{marker}: {html}");
         }
         assert!(!html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn single_cell_cta_preserves_typed_direction_and_line_height() {
+        use mailcraft_html::Row;
+        let url = "https://example.org/action";
+        for (rtl, height, expected) in [
+            (true, Some(LineHeight::Scale(135)), Some("line-height:135%;")),
+            (true, Some(LineHeight::Px(24)), Some("line-height:24px;")),
+            (false, None, None),
+            (false, Some(LineHeight::Scale(900)), Some("line-height:250%;")),
+            (false, Some(LineHeight::Px(200)), Some("line-height:64px;")),
+        ] {
+            let mut emphasis = Span::linked(" 42", url);
+            emphasis.bold = true;
+            let mut linked = Block::new(BlockKind::Paragraph, vec![
+                Span::linked(if rtl { "מוצר" } else { "Product" }, url), emphasis,
+            ]);
+            linked.rtl = rtl;
+            linked.align = if rtl { Align::Right } else { Align::Left };
+            linked.line_height = height;
+            let table = Table {
+                layout: true,
+                columns: 1,
+                rows: vec![Row { cells: vec![Cell {
+                    background: Some(Rgb(0, 65, 217)),
+                    padding: Some(Insets { top: 10, right: 12, bottom: 10, left: 12 }),
+                    blocks: vec![linked],
+                    ..Cell::default()
+                }] }],
+                ..Table::default()
+            };
+            let block = Block::new(BlockKind::Table(table), vec![]);
+            assert!(cta(&block).is_some(), "fixture must take the single-cell action path");
+            let mut html = String::new();
+            let mut remaining = MAX_RUNS;
+            append(&mut html, &[block], &mut remaining).unwrap();
+            let anchor = html.split_once("<a href=\"https://example.org/action\"").unwrap().1;
+            let (head, text) = anchor.split_once('>').unwrap();
+            assert_eq!(head.contains(" dir=\"rtl\""), rtl);
+            assert!(head.contains(if rtl { "text-align:right;" } else { "text-align:left;" }));
+            match expected {
+                Some(value) => assert!(head.contains(value), "{value}: {head}"),
+                None => assert!(!head.contains("line-height:")),
+            }
+            assert!(head.contains("background-color:#0041d9;") && head.contains("padding:10px 12px 10px 12px;"));
+            assert!(text.contains("<b> 42</b>"));
+            assert_eq!(html.matches("<a ").count(), 1);
+            assert!(!html.contains("<button") && !html.contains("<form"));
+        }
     }
 
     #[test]
