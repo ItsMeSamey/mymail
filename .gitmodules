@@ -1,6 +1,6 @@
 [submodule "third_party/kotlin-ui"]
 	path = android/kotlin-ui
-	url = https://github.com/SmallThingz/kotlin-ui.git
+	url = https://github.com/SmallThingz/ui.git
 [submodule "native/mailcraft"]
 	path = crates/mailcraft
 	url = https://github.com/UCSLabs/mailcraft.git
