@@ -427,6 +427,10 @@ int main(int argc, char **argv) {
         return QJsonObject{{"action", "maildir"}, {"path", launch}};
     };
     bool busy = false;
+    std::optional<MailSelection::LocalControlScope> localControls;
+    const auto localControlsAvailable = [&](bool value) {
+        return MailSelection::localControlsAvailable(value, localControls, operation, state, mailboxEpoch);
+    };
     MailPreview::Warm warmPreview;
     QTimer poll;
     poll.setSingleShot(true);
@@ -483,13 +487,15 @@ int main(int argc, char **argv) {
     auto updatePrint = [&](bool readerSelected, bool value) {
         const bool visible = readerSelected && MailDetails::readerVisible(*pages, *split, *readerPane);
         print->setVisible(visible);
-        print->setEnabled(!value && visible && reader->printReady());
+        print->setEnabled(localControlsAvailable(value) && visible && reader->printReady());
     };
     auto pending = [&](bool value) {
+        if (value && !busy) localControls = MailSelection::captureLocalControls(operation, state, mailboxEpoch);
+        else if (!value) localControls.reset();
         busy = value;
         const bool localPresentation = MailSelection::mailboxPresentationAvailable(value, operation, state);
         for (auto command : {connectAccount, directory}) command->setEnabled(!value);
-        preferences->setEnabled(localPresentation);
+        preferences->setEnabled(localControlsAvailable(value));
         folders->setEnabled(!value);
         rail->setAttribute(Qt::WA_TransparentForMouseEvents, value);
         filter->setEnabled(localPresentation);
@@ -869,7 +875,7 @@ int main(int argc, char **argv) {
         }
     });
     QObject::connect(print, &QAction::triggered, [&] {
-        if (busy || !visibleReaderSelected()) return;
+        if (!localControlsAvailable(busy) || !visibleReaderSelected()) return;
         const auto document = reader->capturePrint();
         if (!document) {
             window.statusBar()->showMessage(QObject::tr("Message is still rendering. Try printing again shortly."), 3500);
@@ -884,7 +890,7 @@ int main(int argc, char **argv) {
         dialog.setOption(QAbstractPrintDialog::PrintSelection, document->hasSelection());
         if (dialog.exec() != QDialog::Accepted) return;
         if (origin != state || epoch != mailboxEpoch || viewEpoch != details->viewEpoch() ||
-            busy || !visibleReaderSelected() || !reader->admitsPrint(*document)) {
+            !localControlsAvailable(busy) || !visibleReaderSelected() || !reader->admitsPrint(*document)) {
             window.statusBar()->showMessage(QObject::tr("Message or selection changed. Review it and print again."), 5000);
             return;
         }

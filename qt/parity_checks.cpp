@@ -42,6 +42,31 @@ static int refreshNavigationChecks() {
         MailSelection::preserveVisibleSelection("refresh",false,false,before,otherOwner) ||
         MailSelection::preserveVisibleSelection("refresh",false,false,before,otherFolder) ||
         MailSelection::preserveVisibleSelection("read",false,false,before,after)) return 97;
+    // Preferences and printing are local. No additional transport command
+    // may be admitted; old filter/selection/navigation policy stays exact.
+    for (const auto &command : {QString("refresh"), QString("star"), QString("seen"), QString("batch")}) {
+        const auto controls = MailSelection::captureLocalControls(command, before, 7);
+        const auto local = [&](const QJsonObject &page, quint64 epoch = 7) {
+            return MailSelection::localControlsAvailable(true, controls, command, page, epoch);
+        };
+        if (!controls || !local(before) || !local(after) || local(otherOwner) || local(otherFolder) ||
+            local(after,8) || local(QJsonObject{}) ||
+            MailSelection::localControlsAvailable(true,controls,"read",after,7)) return 99;
+    }
+    for (const auto &command : {QString("read"), QString("cache"), QString("connect"), QString("oauth"),
+                               QString("folder"), QString("attachment"), QString("submit"), QString("older")}) {
+        if (MailSelection::captureLocalControls(command,before,7) ||
+            MailSelection::localControlsAvailable(true,std::nullopt,command,before,7) ||
+            !MailSelection::localControlsAvailable(false,std::nullopt,command,before,7)) return 99;
+    }
+    auto noOwner=before; noOwner.remove("owner");
+    auto noFolder=before; noFolder.remove("folders");
+    auto duplicate=before; duplicate["folders"]=QJsonArray{
+        QJsonObject{{"id",0},{"key","inbox"}}, QJsonObject{{"id",0},{"key","inbox"}}};
+    if (MailSelection::captureLocalControls("refresh",noOwner,7) ||
+        MailSelection::captureLocalControls("refresh",noFolder,7) ||
+        MailSelection::captureLocalControls("refresh",duplicate,7)) return 99;
+    std::puts("DESKTOP_LOCAL_CONTROLS_BUSY_SCOPE_PASS");
     const MailSelection::RefreshReadReceipt receipt{before,"first",7};
     const auto admit=[&](const QJsonObject &page,const MailSelection::Rows &rows,quint64 epoch=7,bool visible=true,bool busy=false) {
         return MailSelection::admitRefreshRead(receipt,page,rows,epoch,visible,busy);

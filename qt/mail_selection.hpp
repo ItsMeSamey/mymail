@@ -107,6 +107,44 @@ inline bool preserveVisibleSelection(const QString &operation, bool warmed, bool
     return (warmed || operation == "refresh") && !switched && sameScope(before, after);
 }
 
+// A backend mutation owns commands, not already-rendered local controls.
+// Only these exact stable-mailbox operations may retain a local presentation
+// receipt. Store minimal identity fields, not the message rows or body.
+struct LocalControlScope {
+    QString operation;
+    QJsonValue owner, signedIn, folder, folderKey;
+    quint64 epoch;
+};
+inline std::optional<LocalControlScope> captureLocalControls(const QString &operation,
+    const QJsonObject &page, quint64 epoch) {
+    if (operation != "refresh" && operation != "star" && operation != "seen" && operation != "batch")
+        return std::nullopt;
+    const auto owner = page.value("owner"), signedIn = page.value("signedIn");
+    const auto folder = page.value("folder");
+    if (!page.value("rows").isArray() || !folder.isDouble() ||
+        (owner.toArray().isEmpty() && signedIn.toString().isEmpty())) return std::nullopt;
+    QJsonValue key;
+    int matches = 0;
+    for (const auto &entry : page.value("folders").toArray()) {
+        const auto row = entry.toObject();
+        if (row.value("id") != folder) continue;
+        key = row.value("key");
+        ++matches;
+    }
+    if (matches != 1 || key.isUndefined() || key.isNull() ||
+        (key.isString() && key.toString().isEmpty())) return std::nullopt;
+    return LocalControlScope{operation, owner, signedIn, folder, key, epoch};
+}
+inline bool localControlsAvailable(bool busy, const std::optional<LocalControlScope> &origin,
+    const QString &operation, const QJsonObject &page, quint64 epoch) {
+    if (!busy) return true;
+    if (!origin) return false;
+    const auto current = captureLocalControls(operation, page, epoch);
+    return current && origin->operation == current->operation && origin->epoch == current->epoch &&
+        origin->owner == current->owner && origin->signedIn == current->signedIn &&
+        origin->folder == current->folder && origin->folderKey == current->folderKey;
+}
+
 // The user may choose another message while refreshing. Never retain its
 // old row index: only a matching visible stable key in the refreshed exact
 // account/folder/epoch may become a read request.
