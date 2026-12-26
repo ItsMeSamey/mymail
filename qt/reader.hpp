@@ -1,38 +1,65 @@
 #pragma once
 #include <QtWidgets>
 #include "reader_frames.hpp"
+#include "reader_actions.hpp"
 #include <atomic>
 #include <memory>
 #include <optional>
 #include <functional>
+#include <cmath>
 
 // Do not fall back to QTextDocument's filesystem, resource or URL providers.
 // A valid empty value also stops fallback to the application's default provider.
 class PassiveDocument final : public QTextDocument {
     QVector<MailReaderFrames::Registered> presentationFrames;
+    QVector<MailReaderActions::Registered> actionFrames;
+    QColor actionFallback;
 public:
     explicit PassiveDocument(QObject *owner) : QTextDocument(owner) {}
 
+    const QVector<MailReaderActions::Registered> &readerActions() const { return actionFrames; }
+
     void resizePresentationFrames(qreal viewportWidth) {
         MailReaderFrames::resize(presentationFrames,viewportWidth-2*documentMargin());
+        MailReaderActions::style(actionFrames,viewportWidth-2*documentMargin(),actionFallback);
     }
 
-    void setTypedHtml(const QString &html) {
+    void setTypedHtml(const QString &html,QColor fallback=QColor(Qt::black)) {
         presentationFrames.clear();
-        const auto plan=MailReaderFrames::prepare(html);
-        if (plan.frames.isEmpty()) {
-            setHtml(html);
-            return;
+        actionFrames.clear();
+        actionFallback=fallback;
+        const auto frames=MailReaderFrames::prepare(html);
+        const QString &framed=frames.frames.isEmpty()?html:frames.html;
+        const auto actions=MailReaderActions::prepare(framed);
+        if(!actions.actions.isEmpty()) {
+            auto combined=frames;
+            bool compatible=frames.frames.isEmpty()||frames.tableCount==actions.originalTableOrdinals.size();
+            if(compatible) {
+                combined.tableCount=actions.tableCount;
+                for(auto &f:combined.frames) {
+                    if(f.ordinal<0||f.ordinal>=actions.originalTableOrdinals.size()){compatible=false;break;}
+                    f.ordinal=actions.originalTableOrdinals[f.ordinal];
+                }
+            }
+            if(compatible){
+                setHtml(actions.html);
+                auto registeredActions=MailReaderActions::registerTables(*this,actions);
+                auto registeredFrames=MailReaderFrames::registerTables(*this,combined);
+                if(registeredActions.size()==actions.actions.size()&&registeredFrames.size()==combined.frames.size()){
+                    actionFrames=std::move(registeredActions);
+                    presentationFrames=std::move(registeredFrames);
+                    resizePresentationFrames(textWidth());
+                    return;
+                }
+            }
+            // Do not use guessed table identity. Restore the old frame-only
+            // import (or original text), never a half-mapped action.
         }
-        setHtml(plan.html);
-        presentationFrames=MailReaderFrames::registerTables(*this,plan);
-        if (presentationFrames.size()!=plan.frames.size()) {
-            // The importer must recognize the same exact table topology.
-            // Otherwise retain the previous passive representation, never
-            // touch an unrelated user/data table by a guessed ordinal.
-            presentationFrames.clear();
-            setHtml(html);
-            return;
+        if(frames.frames.isEmpty()){setHtml(html);return;}
+        setHtml(frames.html);
+        presentationFrames=MailReaderFrames::registerTables(*this,frames);
+        if(presentationFrames.size()!=frames.frames.size()){
+            presentationFrames.clear();setHtml(html);return;
         }
         resizePresentationFrames(textWidth());
     }
@@ -67,6 +94,73 @@ class MessageReader final : public QTextBrowser {
     QString renderedImages;
     bool preparing = false;
     bool explicitPlain = false;
+    struct ActionPress {
+        QPointer<QTextDocument> document;
+        QPointer<QTextTable> table;
+        quint64 generation=0;
+        QString href;
+        QRectF rect;
+        QPoint start;
+        bool canceled=false;
+    };
+    std::optional<ActionPress> actionPress;
+
+    // Map actual native table bounds via the same QTextEdit cursor transform
+    // used by its native link hit testing (handles scroll and RTL offsets).
+    std::optional<QRectF> actionRect(QTextTable *table) const {
+        if(!table||table->document()!=document())return std::nullopt;
+        const auto cell=table->cellAt(0,0);
+        const auto cursor=cell.firstCursorPosition();
+        const auto block=cursor.block();auto *layout=block.layout();
+        auto *lay=document()->documentLayout();
+        if(!layout||!lay)return std::nullopt;
+        const auto line=layout->lineForTextPosition(cursor.position()-block.position());
+        if(!line.isValid())return std::nullopt;
+        const auto box=lay->blockBoundingRect(block);
+        const QPointF native(box.left()+line.cursorToX(cursor.position()-block.position()),box.top()+line.y());
+        const auto display=cursorRect(cursor);
+        const auto outer=MailReaderActions::outerRect(table);
+        if(!outer)return std::nullopt;
+        auto rect=outer->translated(QPointF(display.topLeft())-native);
+        if(!rect.isValid()||!std::isfinite(rect.x())||!std::isfinite(rect.y())||!std::isfinite(rect.width())||!std::isfinite(rect.height()))return std::nullopt;
+        return rect.adjusted(1,1,-1,-1); // integer cursor mapping rounds by <=1px
+    }
+    std::optional<ActionPress> paddingAction(const QPoint &p) const {
+        if(!printReady()||textCursor().hasSelection()||!anchorAt(p).isEmpty())return std::nullopt;
+        const auto *doc=dynamic_cast<const PassiveDocument *>(document());
+        if(!doc)return std::nullopt;
+        std::optional<ActionPress> result;
+        for(const auto &a:doc->readerActions()){
+            if(!a.table)continue;
+            if(auto rect=actionRect(a.table);rect&&rect->contains(p)){
+                if(result)return std::nullopt; // no overlapping targets
+                result=ActionPress{document(),a.table,revision.load(),a.spec.href,*rect,p,false};
+            }
+        }
+        return result;
+    }
+    void confirmWebAddress(const QUrl &url) {
+        if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
+            (url.scheme() != "http" && url.scheme() != "https")) return;
+        // Show the encoded destination independently of the sender's link text.
+        const auto address = url.toString(QUrl::FullyEncoded);
+        QDialog dialog(this);
+        dialog.setWindowTitle(tr("Web address"));
+        QVBoxLayout layout(&dialog);
+        QPlainTextEdit preview(address);
+        preview.setReadOnly(true);
+        preview.setAccessibleName(dialog.windowTitle());
+        preview.setWordWrapMode(QTextOption::WrapAnywhere);
+        preview.setMaximumHeight(preview.fontMetrics().lineSpacing() * 6);
+        layout.addWidget(&preview);
+        QDialogButtonBox actions(QDialogButtonBox::Cancel);
+        actions.addButton(tr("Copy link"), QDialogButtonBox::AcceptRole);
+        connect(&actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
+        connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
+        layout.addWidget(&actions);
+        if (dialog.exec() == QDialog::Accepted) QApplication::clipboard()->setText(address);
+    }
+
 
     void install(PassiveDocument *next, bool preserveScroll) {
         const int offset = preserveScroll ? verticalScrollBar()->value() : 0;
@@ -84,6 +178,7 @@ class MessageReader final : public QTextBrowser {
         const auto margin = document()->documentMargin();
         const auto face = font();
         const auto options = document()->defaultTextOption();
+        const auto actionColor=palette().color(QPalette::Text);
         const auto width = viewport()->width();
         const bool async = text.size() > (html ? 8192 : 32768) || (html && text.contains("data:image/"));
         preparing = async;
@@ -100,7 +195,7 @@ class MessageReader final : public QTextBrowser {
             doc->setDefaultTextOption(options);
             doc->setDocumentMargin(margin);
             doc->setTextWidth(width);
-            if (html) doc->setTypedHtml(text);
+            if (html) doc->setTypedHtml(text,actionColor);
             else {
                 doc->setPlainText(text);
                 if (heading && !text.isEmpty()) {
@@ -171,27 +266,9 @@ public:
         setAcceptDrops(false);
         setUndoRedoEnabled(false);
         setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
-        connect(this, &QTextBrowser::anchorClicked, this, [this](const QUrl &url) {
-            if (!url.isValid() || url.host().isEmpty() || !url.userInfo().isEmpty() ||
-                (url.scheme() != "http" && url.scheme() != "https")) return;
-            // Show the encoded destination independently of the sender's link text.
-            const auto address = url.toString(QUrl::FullyEncoded);
-            QDialog dialog(this);
-            dialog.setWindowTitle(tr("Web address"));
-            QVBoxLayout layout(&dialog);
-            QPlainTextEdit preview(address);
-            preview.setReadOnly(true);
-            preview.setAccessibleName(dialog.windowTitle());
-            preview.setWordWrapMode(QTextOption::WrapAnywhere);
-            preview.setMaximumHeight(preview.fontMetrics().lineSpacing() * 6);
-            layout.addWidget(&preview);
-            QDialogButtonBox actions(QDialogButtonBox::Cancel);
-            actions.addButton(tr("Copy link"), QDialogButtonBox::AcceptRole);
-            connect(&actions, &QDialogButtonBox::accepted, &dialog, &QDialog::accept);
-            connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-            layout.addWidget(&actions);
-            if (dialog.exec() == QDialog::Accepted) QApplication::clipboard()->setText(address);
-        });
+        connect(this, &QTextBrowser::anchorClicked, this, &MessageReader::confirmWebAddress);
+        for(auto *scroll:{horizontalScrollBar(),verticalScrollBar()})
+            connect(scroll,&QScrollBar::valueChanged,this,[this]{if(actionPress)actionPress->canceled=true;});
     }
 
     ~MessageReader() override {
@@ -229,7 +306,61 @@ public:
     QVariant loadResource(int, const QUrl &) override { return QByteArray{}; }
 
 protected:
+    void mousePressEvent(QMouseEvent *event) override {
+        if(actionPress&&event->button()!=Qt::LeftButton){actionPress->canceled=true;event->accept();return;}
+        actionPress.reset();
+        if(event->button()==Qt::LeftButton&&event->modifiers()==Qt::NoModifier&&
+           event->buttons()==Qt::LeftButton) {
+            actionPress=paddingAction(event->position().toPoint());
+            if(actionPress){event->accept();return;}
+        }
+        QTextBrowser::mousePressEvent(event);
+    }
+    void mouseMoveEvent(QMouseEvent *event) override {
+        if(actionPress) {
+            const auto p=event->position().toPoint();
+            if((p-actionPress->start).manhattanLength()>=QApplication::startDragDistance()||
+                !actionPress->rect.contains(p)||event->buttons()!=Qt::LeftButton||event->modifiers()!=Qt::NoModifier)
+                actionPress->canceled=true;
+            event->accept();return;
+        }
+        QTextBrowser::mouseMoveEvent(event);
+    }
+    void mouseReleaseEvent(QMouseEvent *event) override {
+        if(actionPress){
+            const auto press=std::exchange(actionPress,std::nullopt);
+            const auto p=event->position().toPoint();
+            // New message, document replacement, resize, scroll, a drag,
+            // selection or a different target cannot turn into navigation.
+            if(!press->canceled&&event->button()==Qt::LeftButton&&event->buttons()==Qt::NoButton&&event->modifiers()==Qt::NoModifier&&
+                (p-press->start).manhattanLength()<QApplication::startDragDistance()&&
+                press->document&&press->document==document()&&press->table&&press->generation==revision.load()){
+                auto current=paddingAction(p);
+                if(current&&current->table==press->table&&current->href==press->href&&current->rect==press->rect){
+                    event->accept();
+                    confirmWebAddress(QUrl(current->href,QUrl::StrictMode));
+                    return;
+                }
+            }
+            event->accept();return;
+        }
+        QTextBrowser::mouseReleaseEvent(event);
+    }
+    void mouseDoubleClickEvent(QMouseEvent *event) override {
+        if(actionPress){actionPress->canceled=true;event->accept();return;}
+        QTextBrowser::mouseDoubleClickEvent(event);
+    }
+    bool viewportEvent(QEvent *event) override {
+        if(actionPress&&(event->type()==QEvent::UngrabMouse||event->type()==QEvent::Leave||event->type()==QEvent::Hide))
+            actionPress->canceled=true;
+        return QTextBrowser::viewportEvent(event);
+    }
+    void focusOutEvent(QFocusEvent *event) override {
+        if(actionPress)actionPress->canceled=true;
+        QTextBrowser::focusOutEvent(event);
+    }
     void resizeEvent(QResizeEvent *event) override {
+        if(actionPress)actionPress->canceled=true;
         QTextBrowser::resizeEvent(event);
         if (auto *doc=dynamic_cast<PassiveDocument *>(document()))
             doc->resizePresentationFrames(viewport()->width());
