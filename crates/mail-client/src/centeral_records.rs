@@ -7,7 +7,7 @@ use mail_backend::mail_file::{self,Letter};
 use ring::{aead,rand::{SecureRandom,SystemRandom}};
 use serde_json::{json,Value};
 use sha2::{Digest,Sha256};
-use std::{fs::{self,File,OpenOptions},io::{self,Read,Write},os::unix::fs::{MetadataExt,OpenOptionsExt},path::{Path,PathBuf}};
+use std::{fs::{self,File,OpenOptions},io::{self,Read,Write,Seek,SeekFrom},os::unix::fs::{MetadataExt,OpenOptionsExt},path::{Path,PathBuf}};
 
 // JSON Vec<u8> in the documented IPC encoding takes at most 4 bytes per
 // element. Keep the entire sealed packet below the existing 256KiB frame.
@@ -18,6 +18,7 @@ const MAX_RECORDS:usize=32;
 const DENIED:&str="Peer mailbox grant changed";
 const INVALID:&str="Invalid peer mail record";
 const STORAGE:&str="Peer cache unavailable";
+const UNCERTAIN:&str="Peer cache durability uncertain";
 const CONFLICT:&str="Conflicting immutable peer record";
 const DOMAIN:&str="bettermail.peer-mime.v1";
 
@@ -137,20 +138,82 @@ pub(crate) enum Receipt{Cached,Unchanged}
 /// writer actor owns each cache in normal operation. The same-user directory
 /// lock and no-clobber link also serialize independent local instances.
 pub(crate) struct PeerCache{dir:PathBuf}
+#[derive(Clone,Copy,PartialEq,Eq)]
+enum CommitFault{
+    None,
+    #[cfg(test)] BeforeLink,
+    #[cfg(test)] BeforeBarrier,
+    #[cfg(test)] CorruptBeforeQualify,
+}
+impl CommitFault{
+    fn before_link(self)->bool{
+        #[cfg(test)] {self==Self::BeforeLink}
+        #[cfg(not(test))] {false}
+    }
+    fn before_barrier(self)->bool{
+        #[cfg(test)] {self==Self::BeforeBarrier}
+        #[cfg(not(test))] {false}
+    }
+}
 impl PeerCache{
     pub(crate) fn new(root:&Path)->Self{Self{dir:root.join("peer-mime-v1")}}
-    fn directory(&self,create:bool)->Result<File,&'static str>{
-        if create{crate::cache::private_dir(&self.dir).map_err(|_|STORAGE)?;}
-        open_private_directory(&self.dir)
+    // The account cache root already exists and was admitted by Cache. Pin
+    // it before touching its dedicated child; never create through a caller
+    // path, follow a child symlink, or repair an unexpected child mode.
+    fn directory(&self,create:bool)->Result<(File,File),&'static str>{
+        use std::os::unix::fs::DirBuilderExt;
+        let parent=open_private_directory(self.dir.parent().ok_or(STORAGE)?)?;
+        let path=fd_path(&parent).join("peer-mime-v1");
+        if create{
+            match fs::DirBuilder::new().mode(0o700).create(&path){
+                Ok(())=>{},
+                Err(e) if e.kind()==io::ErrorKind::AlreadyExists=>{},
+                Err(_)=>return Err(STORAGE),
+            }
+        }
+        let dir=open_private_directory(&path)?;
+        if !self.current_directory(&parent,&dir){return Err(STORAGE);}
+        Ok((parent,dir))
+    }
+    fn current_directory(&self,parent:&File,dir:&File)->bool{
+        let Some(root)=self.dir.parent()else{return false;};
+        let Ok(current_parent)=open_private_directory(root)else{return false;};
+        let Ok(current_dir)=open_private_directory(&fd_path(&current_parent).join("peer-mime-v1"))else{return false;};
+        let same=|a:&File,b:&File|private_directory_identity(a).ok().zip(private_directory_identity(b).ok())
+            .is_some_and(|(a,b)|a==b);
+        same(parent,&current_parent)&&same(dir,&current_dir)&&parent.metadata().is_ok_and(|m|m.nlink()>0)&&dir.metadata().is_ok_and(|m|m.nlink()>0)
+    }
+    // A visible exact file is not a durable receipt. Requalify existing
+    // bytes on the SAME admitted FD, then sync the child and its parent.
+    // The latter also qualifies first creation of the dedicated child.
+    // The application-owned account root is the storage anchor; this is not
+    // a cursor/ACK transaction, and never authorizes deleting local mail.
+    fn qualify(&self,parent:&File,dir:&File,path:&Path,file:&File,expected:&fs::Metadata,
+        fault:CommitFault)->Result<(),&'static str>{
+        if !self.current_directory(parent,dir)||!current_private_packet(path,file,expected){return Err(UNCERTAIN);}
+        if fault.before_barrier()||file.sync_all().is_err()
+            ||dir.sync_all().is_err()||parent.sync_all().is_err(){return Err(UNCERTAIN);}
+        if !self.current_directory(parent,dir)||!current_private_packet(path,file,expected){return Err(UNCERTAIN);}
+        Ok(())
     }
     pub(crate) fn receive(&self,grant:&MailGrant,route:&OwnDeviceRoute,event:&Value)->Result<Receipt,&'static str>{
-        let packet=session_data(grant,route,event)?;
+        self.store_packet(grant,session_data(grant,route,event)?)
+    }
+    fn store_packet(&self,grant:&MailGrant,packet:Vec<u8>)->Result<Receipt,&'static str>{
+        self.store_packet_with_fault(grant,packet,CommitFault::None)
+    }
+    fn store_packet_with_fault(&self,grant:&MailGrant,packet:Vec<u8>,fault:CommitFault)->Result<Receipt,&'static str>{
         let (id,_)=parse_record(&grant.own(),&packet)?;let key=id.key(&grant.own())?;
-        let dir=self.directory(true)?;
+        let (parent,dir)=self.directory(true)?;
         lock(&dir)?;
+        if !self.current_directory(&parent,&dir){return Err(STORAGE);}
         let path=fd_path(&dir).join(&key);
-        match private_read(&path){
-            Ok(old)=>return if old==packet{Ok(Receipt::Unchanged)}else{Err(CONFLICT)},
+        match private_read_snapshot(&path,MAX_PACKET){
+            Ok((file,old,observed))=>{
+                if old!=packet{return Err(CONFLICT);}
+                self.qualify(&parent,&dir,&path,&file,&observed,fault)?;
+                return Ok(Receipt::Unchanged);
+            }
             Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
             Err(_)=>return Err(STORAGE),
         }
@@ -163,10 +226,29 @@ impl PeerCache{
         }
         let mut random=[0;16];SystemRandom::new().fill(&mut random).map_err(|_|STORAGE)?;
         let tmp=fd_path(&dir).join(format!("tmp-{}",hash(&random)));
-        let mut file=OpenOptions::new().write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC).open(&tmp).map_err(|_|STORAGE)?;
-        let result=file.write_all(&packet).and_then(|_|{drop(file);fs::hard_link(&tmp,&path)});
-        let cleanup=fs::remove_file(&tmp);
-        result.and(cleanup).map_err(|_|STORAGE)?;
+        let mut file=OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC).open(&tmp).map_err(|_|STORAGE)?;
+        if file.write_all(&packet).and_then(|_|file.sync_all()).is_err()||fault.before_link(){
+            let _=fs::remove_file(&tmp);
+            return Err(STORAGE);
+        }
+        // Never publish through a retired directory, and never clobber an
+        // immutable name. Once the link exists, do not pretend a later
+        // barrier/cleanup error rolled it back or return a successful receipt.
+        if !self.current_directory(&parent,&dir)||fs::hard_link(&tmp,&path).is_err(){
+            let _=fs::remove_file(&tmp);
+            return Err(STORAGE);
+        }
+        if fs::remove_file(&tmp).is_err(){return Err(UNCERTAIN);}
+        // Capture the exact post-link inode, read back the bounded bytes
+        // through this SAME admitted file descriptor, then sync that exact
+        // snapshot again (the link count has changed). A length-only check
+        // cannot prove the bytes survived a same-UID external mutation.
+        #[cfg(test)]
+        if fault==CommitFault::CorruptBeforeQualify{
+            file.seek(SeekFrom::Start(0)).and_then(|_|file.write_all(&[packet[0]^1])).map_err(|_|UNCERTAIN)?;
+        }
+        let observed=verify_written_packet(&mut file,&path,&packet)?;
+        self.qualify(&parent,&dir,&path,&file,&observed,fault)?;
         Ok(Receipt::Cached)
     }
     /// Offline peer-only reader. No server fetch, flag change, live cache row
@@ -174,16 +256,27 @@ impl PeerCache{
     /// controls the filename; the peer never supplies a filesystem path.
     pub(crate) fn open_offline(&self,grant:&MailGrant,id:&RecordId)->Result<Letter,&'static str>{
         if !grant.receive{return Err(DENIED);}
-        let dir=self.directory(false)?;let packet=private_read(&fd_path(&dir).join(id.key(&grant.own())?)).map_err(|_|STORAGE)?;
+        let (parent,dir)=self.directory(false)?;
+        let packet=private_read(&fd_path(&dir).join(id.key(&grant.own())?)).map_err(|_|STORAGE)?;
+        if !self.current_directory(&parent,&dir){return Err(STORAGE);}
         let (stored,raw)=parse_record(&grant.own(),&packet)?;if &stored!=id{return Err(INVALID);}
         let mut letter=mail_file::read(raw).ok_or(INVALID)?;
         letter.reply_address=None;Ok(letter)
     }
 }
 fn open_private_directory(path:&Path)->Result<File,&'static str>{
-    let file=OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC).open(path).map_err(|_|STORAGE)?;
-    let m=file.metadata().map_err(|_|STORAGE)?;
-    if !m.is_dir()||m.uid()!=unsafe{libc::geteuid()}||m.mode()&0o7777!=0o700{return Err(STORAGE);}
+    open_private_directory_io(path).map_err(|_|STORAGE)
+}
+fn private_directory_identity(file:&File)->io::Result<(u64,u64)>{
+    let m=file.metadata()?;
+    if !m.is_dir()||m.uid()!=unsafe{libc::geteuid()}||m.mode()&0o7777!=0o700{
+        return Err(io::ErrorKind::InvalidData.into());
+    }
+    Ok((m.dev(),m.ino()))
+}
+fn open_private_directory_io(path:&Path)->io::Result<File>{
+    let file=OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC).open(path)?;
+    private_directory_identity(&file)?;
     Ok(file)
 }
 
@@ -206,17 +299,40 @@ fn lock(dir:&File)->Result<(),&'static str>{use std::os::fd::AsRawFd;
 }
 fn fd_path(dir:&File)->PathBuf{use std::os::fd::AsRawFd;PathBuf::from(format!("/proc/self/fd/{}",dir.as_raw_fd()))}
 fn private_read(path:&Path)->io::Result<Vec<u8>>{
+    private_read_snapshot(path,MAX_PACKET).map(|(_,bytes,_)|bytes)
+}
+fn current_private_packet(path:&Path,file:&File,expected:&fs::Metadata)->bool{
+    let exact=|m:&fs::Metadata|m.is_file()&&m.uid()==unsafe{libc::geteuid()}&&m.mode()&0o7777==0o600&&m.nlink()==1
+        &&m.dev()==expected.dev()&&m.ino()==expected.ino()&&m.len()==expected.len()
+        &&m.mtime()==expected.mtime()&&m.mtime_nsec()==expected.mtime_nsec()
+        &&m.ctime()==expected.ctime()&&m.ctime_nsec()==expected.ctime_nsec();
+    file.metadata().is_ok_and(|m|exact(&m))&&path.symlink_metadata().is_ok_and(|m|exact(&m))
+}
+fn private_read_snapshot(path:&Path,limit:usize)->io::Result<(File,Vec<u8>,fs::Metadata)>{
     let file=OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK|libc::O_CLOEXEC).open(path)?;
     let before=file.metadata()?;
-    if !before.is_file()||before.uid()!=unsafe{libc::geteuid()}||before.mode()&0o7777!=0o600||before.nlink()!=1||before.len()>MAX_PACKET as u64{
+    if !before.is_file()||before.uid()!=unsafe{libc::geteuid()}||before.mode()&0o7777!=0o600||before.nlink()!=1||before.len()>limit as u64{
         return Err(io::ErrorKind::InvalidData.into());
     }
     let mut bytes=Vec::with_capacity(before.len() as usize);
-    (&file).take(MAX_PACKET as u64+1).read_to_end(&mut bytes)?;
+    (&file).take(limit as u64+1).read_to_end(&mut bytes)?;
     let after=file.metadata()?;
     if bytes.len() as u64!=before.len()||after.len()!=before.len()||after.mtime()!=before.mtime()||after.mtime_nsec()!=before.mtime_nsec()||
         after.ctime()!=before.ctime()||after.ctime_nsec()!=before.ctime_nsec()||after.nlink()!=1||after.mode()&0o7777!=0o600{return Err(io::ErrorKind::InvalidData.into());}
-    Ok(bytes)
+    Ok((file,bytes,after))
+}
+fn verify_written_packet(file:&mut File,path:&Path,packet:&[u8])->Result<fs::Metadata,&'static str>{
+    if packet.is_empty()||packet.len()>MAX_PACKET{return Err(UNCERTAIN);}
+    let observed=file.metadata().map_err(|_|UNCERTAIN)?;
+    if observed.len()!=packet.len() as u64||!current_private_packet(path,file,&observed){return Err(UNCERTAIN);}
+    file.seek(SeekFrom::Start(0)).map_err(|_|UNCERTAIN)?;
+    let mut scratch=[0u8;8192];
+    for chunk in packet.chunks(scratch.len()){
+        file.read_exact(&mut scratch[..chunk.len()]).map_err(|_|UNCERTAIN)?;
+        if &scratch[..chunk.len()]!=chunk{return Err(UNCERTAIN);}
+    }
+    if file.read(&mut scratch[..1]).map_err(|_|UNCERTAIN)?!=0||!current_private_packet(path,file,&observed){return Err(UNCERTAIN);}
+    Ok(observed)
 }
 
 #[cfg(test)]
@@ -236,6 +352,53 @@ mod tests{
     }
     fn event(write:&Value)->Value{assert_eq!(write["operation"],"session_write");json!({"type":"session_data","session_id":write["session_id"],"payload":write["payload"]})}
     #[test]
+    fn immutable_peer_cache_requires_exact_durability_barrier(){
+        use std::os::unix::fs::DirBuilderExt;
+        let dest=route(false);
+        let b=grant(&dest,false,true,"synthetic@example.invalid",7,[19;32]);
+        let id=RecordId::imap("INBOX",11,123).unwrap();
+        let raw=b"From: fixture@example.invalid\r\nSubject: Durability fixture\r\n\r\nSynthetic only.";
+        let packet=record(&b.own(),&id,raw).unwrap();
+        let mut random=[0;16];SystemRandom::new().fill(&mut random).unwrap();
+        let root=std::env::temp_dir().join(format!("bettermail-peer-durability-{}",hash(&random)));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+        let _cleanup=Cleanup(root.clone());let cache=PeerCache::new(&root);
+        let file=cache.dir.join(id.key(&b.own()).unwrap());
+        assert_eq!(cache.store_packet_with_fault(&b,packet.clone(),CommitFault::BeforeLink).unwrap_err(),STORAGE);
+        assert!(!file.exists());assert_eq!(fs::read_dir(&cache.dir).unwrap().count(),0);
+        // The simulated post-link uncertainty intentionally leaves the exact
+        // immutable content visible, but never returns Cached.
+        assert_eq!(cache.store_packet_with_fault(&b,packet.clone(),CommitFault::BeforeBarrier).unwrap_err(),UNCERTAIN);
+        let old=file.metadata().unwrap();
+        assert_eq!(fs::read(&file).unwrap(),packet);
+        assert_eq!(fs::read_dir(&cache.dir).unwrap().count(),1);
+        let fresh=PeerCache::new(&root);
+        assert_eq!(fresh.store_packet_with_fault(&b,packet.clone(),CommitFault::BeforeBarrier).unwrap_err(),UNCERTAIN);
+        assert_eq!(fresh.store_packet(&b,packet.clone()).unwrap(),Receipt::Unchanged);
+        let now=file.metadata().unwrap();
+        assert_eq!((old.dev(),old.ino(),old.mtime(),old.mtime_nsec(),old.ctime(),old.ctime_nsec()),
+            (now.dev(),now.ino(),now.mtime(),now.mtime_nsec(),now.ctime(),now.ctime_nsec()));
+        let changed=record(&b.own(),&id,b"From: fixture@example.invalid\r\nSubject: Conflict\r\n\r\nDifferent.").unwrap();
+        assert_eq!(fresh.store_packet(&b,changed).unwrap_err(),CONFLICT);
+        assert_eq!(fs::read(&file).unwrap(),packet);
+        // A same-length changed byte after publish must not qualify the
+        // original packet. The existing file is retained and never clobbered.
+        let other=RecordId::imap("INBOX",11,124).unwrap();
+        let other_packet=record(&b.own(),&other,raw).unwrap();
+        let other_file=cache.dir.join(other.key(&b.own()).unwrap());
+        assert_eq!(fresh.store_packet_with_fault(&b,other_packet.clone(),CommitFault::CorruptBeforeQualify).unwrap_err(),UNCERTAIN);
+        assert_eq!(fs::metadata(&other_file).unwrap().len(),other_packet.len() as u64);
+        assert_ne!(fs::read(&other_file).unwrap(),other_packet);
+        assert_eq!(fresh.store_packet(&b,other_packet).unwrap_err(),CONFLICT);
+        // An old pinned directory is not a receipt for a replaced child.
+        let (parent,retired)=fresh.directory(false).unwrap();
+        fs::rename(&fresh.dir,root.join("retired")).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&fresh.dir).unwrap();
+        assert!(!fresh.current_directory(&parent,&retired));
+        assert!(fresh.open_offline(&b,&id).is_err());
+    }
+    #[test]
     fn two_device_encrypted_mime_cache_replay_and_offline_open(){
         let source=route(true);let dest=route(false);
         let a=grant(&source,true,false,"synthetic@example.invalid",7,[19;32]);
@@ -248,7 +411,8 @@ mod tests{
         assert!(!ciphertext.windows(raw.len()).any(|v|v==raw));
         let data=event(&serde_json::from_slice(&wire).unwrap());
         let root=std::env::temp_dir().join(format!("bettermail-peer-synthetic-{}",std::process::id()));
-        fs::DirBuilder::new().create(&root).unwrap();struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+        use std::os::unix::fs::DirBuilderExt;
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
         let _cleanup=Cleanup(root.clone());let cache=PeerCache::new(&root);
         let wrong=grant(&dest,false,true,"other@example.invalid",7,[19;32]);assert!(cache.receive(&wrong,&dest,&data).is_err());assert!(!cache.dir.exists());
         let wrong=grant(&dest,false,true,"synthetic@example.invalid",8,[19;32]);assert!(cache.receive(&wrong,&dest,&data).is_err());
