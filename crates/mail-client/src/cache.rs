@@ -7,7 +7,7 @@ use serde_json::{json, Value};
 use std::{
     fs::{self, OpenOptions},
     hash::{DefaultHasher, Hash, Hasher},
-    io::{self, Write},
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -22,20 +22,30 @@ fn key(value: impl Hash) -> String {
 }
 
 pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
-    let mut dir = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        dir.mode(0o700);
-    }
-    dir.recursive(true).create(path)?;
-    if !path.symlink_metadata()?.is_dir() {
+    let meta = match path.symlink_metadata() {
+        Ok(meta) => meta,
+        Err(e) if e.kind() == io::ErrorKind::NotFound => {
+            let mut dir = fs::DirBuilder::new();
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::DirBuilderExt;
+                dir.mode(0o700);
+            }
+            dir.recursive(true).create(path)?;
+            path.symlink_metadata()?
+        }
+        Err(e) => return Err(e),
+    };
+    if !meta.is_dir() {
         return Err(io::ErrorKind::InvalidInput.into());
     }
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        // chmod can dirty inode metadata even when the mode already agrees.
+        if meta.permissions().mode() & 0o7777 != 0o700 {
+            fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+        }
     }
     Ok(())
 }
@@ -63,6 +73,61 @@ fn write_limited(path: &Path, bytes: &[u8], limit: usize) -> io::Result<()> {
         let _ = fs::remove_file(tmp);
     }
     result
+}
+
+// Compare only the small JSON snapshots, not large cached messages. Never
+// trust a stale in-memory receipt: the cache may have been cleared or an
+// entry independently replaced while this account remains live. A failed
+// proof falls back to the same atomic replacement as before. The stack
+// scratch keeps equal snapshots from needing another page-sized allocation.
+fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
+    if bytes.len() > LIMIT {
+        return false;
+    }
+    let Ok(before) = path.symlink_metadata() else { return false; };
+    if !before.is_file() || before.len() != bytes.len() as u64 {
+        return false;
+    }
+    #[cfg(unix)]
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    #[cfg(unix)]
+    if before.permissions().mode() & 0o7777 != 0o600 {
+        return false;
+    }
+    let Ok(modified) = before.modified() else { return false; };
+    let Ok(mut file) = fs::File::open(path) else { return false; };
+    let Ok(opened) = file.metadata() else { return false; };
+    if !opened.is_file() || opened.len() != before.len() || opened.modified().ok() != Some(modified) {
+        return false;
+    }
+    #[cfg(unix)]
+    if opened.dev() != before.dev() || opened.ino() != before.ino()
+        || opened.ctime() != before.ctime() || opened.ctime_nsec() != before.ctime_nsec()
+        || opened.permissions().mode() & 0o7777 != 0o600 {
+        return false;
+    }
+    let mut scratch = [0u8; 8192];
+    for chunk in bytes.chunks(scratch.len()) {
+        if file.read_exact(&mut scratch[..chunk.len()]).is_err() || scratch[..chunk.len()] != *chunk {
+            return false;
+        }
+    }
+    if file.read(&mut scratch[..1]).ok() != Some(0) {
+        return false;
+    }
+    // A changed/replaced path is not an equality proof, even if the opened
+    // old inode still contains the requested bytes.
+    let Ok(after) = path.symlink_metadata() else { return false; };
+    if !after.is_file() || after.len() != before.len() || after.modified().ok() != Some(modified) {
+        return false;
+    }
+    #[cfg(unix)]
+    if after.dev() != before.dev() || after.ino() != before.ino()
+        || after.ctime() != before.ctime() || after.ctime_nsec() != before.ctime_nsec()
+        || after.permissions().mode() & 0o7777 != 0o600 {
+        return false;
+    }
+    true
 }
 
 pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
@@ -101,7 +166,7 @@ fn page_file(dir: &Path, folder: &str, number: u32) -> PathBuf {
 }
 
 // Trim independently so large attachments never displace lists.
-fn trim(dir: &Path) -> io::Result<()> {
+fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)?.flatten() {
         let name = entry.file_name();
@@ -109,9 +174,14 @@ fn trim(dir: &Path) -> io::Result<()> {
         let hash = name.strip_prefix('p').unwrap_or(&name);
         if hash.len() == 16 && hash.bytes().all(|b| b.is_ascii_hexdigit()) {
             if let Ok(meta) = entry.metadata() {
+                let path = entry.path();
+                // The current page used to be rewritten immediately before
+                // trimming. Pin it explicitly when a no-op save retained an
+                // older mtime (e.g. another native session visited pages).
                 entries.push((
+                    path == current_page,
                     meta.modified().ok(),
-                    entry.path(),
+                    path,
                     name.starts_with('p'),
                     meta.len(),
                 ));
@@ -120,7 +190,7 @@ fn trim(dir: &Path) -> io::Result<()> {
     }
     entries.sort_unstable();
     let (mut pages, mut bodies, mut bytes) = (0, 0, 0);
-    for (_, path, page, size) in entries.into_iter().rev() {
+    for (_, _, path, page, size) in entries.into_iter().rev() {
         let expired = if page {
             pages += 1;
             pages > 24
@@ -406,13 +476,29 @@ impl Cache {
         let bytes = serde_json::to_vec(&page)?;
         let path = page_file(dir, &account.folders[account.folder].id, account.page);
         added |= !path.exists();
-        write(&path, &bytes)?;
-        write(&dir.join("page"), &bytes)?;
+        let current = dir.join("page");
+        if matches_snapshot(&current, &bytes) {
+            // Ordinary warm/read/flag operations can produce the same page
+            // repeatedly. Keep its inode and mtime; still repair a missing,
+            // corrupted or improperly permissioned per-folder snapshot.
+            if !matches_snapshot(&path, &bytes) {
+                write(&path, &bytes)?;
+            }
+        } else {
+            // As before, a genuinely different view refreshes both copies,
+            // including the per-folder mtime used by trim's recency order.
+            write(&path, &bytes)?;
+            write(&current, &bytes)?;
+        }
         if !matches!(action, "warm" | "read" | "seen" | "star") {
-            write(&root.join("latest"), &serde_json::to_vec(&self.id)?)?;
+            let latest = root.join("latest");
+            let owner = serde_json::to_vec(&self.id)?;
+            if !matches_snapshot(&latest, &owner) {
+                write(&latest, &owner)?;
+            }
         }
         if added {
-            trim(dir)?;
+            trim(dir, &path)?;
         }
         Ok(())
     }
@@ -696,4 +782,173 @@ fn unified_routes_same_uid_across_accounts_without_switching() {
         assert_eq!(row["subject"], page["rows"][0]["subject"]);
     }
     fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(test)]
+#[test]
+fn unchanged_live_snapshots_do_not_replace_cache_files() {
+    use std::time::{Duration, UNIX_EPOCH};
+    let root = std::env::temp_dir().join(format!("bettermail-cache-idempotent-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+    let _cleanup = Cleanup(root.clone());
+    let source = root.join("mail");
+    let cache = root.join("cache");
+    for part in ["new", "cur", "tmp"] {
+        fs::create_dir_all(source.join(part)).unwrap();
+        fs::create_dir_all(source.join("Archive").join(part)).unwrap();
+    }
+    fs::write(source.join("new/1800000001.local"),
+        b"Subject: Synthetic\r\nFrom: demo@example.org\r\nMessage-ID: <idempotent@example.org>\r\n\r\nBody").unwrap();
+    let mut client = crate::Client::default();
+    client.dispatch(json!({"action":"cache","path":cache})).unwrap();
+    let page = client.dispatch(json!({"action":"maildir","path":source})).unwrap();
+    let root = cache.join("bettermail-v1");
+    let owner = identity("maildir", &source.to_string_lossy());
+    let dir = root.join(key(&owner));
+    let folder = page["folder"].as_u64().unwrap() as usize;
+    let current = dir.join("page");
+    let hashed = page_file(&dir, page["folders"][folder]["key"].as_str().unwrap(), 1);
+    let latest = root.join("latest");
+    let sentinel = UNIX_EPOCH + Duration::from_secs(1_234_567);
+    let stamp = |p: &Path| {
+        fs::File::open(p).unwrap().set_modified(sentinel).unwrap();
+        assert_eq!(p.metadata().unwrap().modified().unwrap(), sentinel);
+    };
+    let unchanged = |p: &Path| assert_eq!(p.metadata().unwrap().modified().unwrap(), sentinel);
+    for path in [&current, &hashed, &latest] { stamp(path); }
+    #[cfg(unix)]
+    let old_inodes = {
+        use std::os::unix::fs::MetadataExt;
+        [&current, &hashed, &latest].map(|path| path.metadata().unwrap().ino())
+    };
+    // Maildir warm is a no-op and refresh returns the same visible envelope.
+    // Verify the real dispatch-to-persistence path, not just helper return values.
+    for action in ["warm", "warm", "refresh"] {
+        let actual = client.dispatch(json!({"action":action})).unwrap();
+        assert_eq!(actual["rows"], page["rows"]);
+        for path in [&current, &hashed, &latest] { unchanged(path); }
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!([&current, &hashed, &latest].map(|path| path.metadata().unwrap().ino()), old_inodes);
+    }
+    let request = json!({"action":"read","id":0,"folder":folder,"key":page["rows"][0]["key"]});
+    let opened = client.dispatch(request.clone()).unwrap();
+    assert!(opened["body"].as_str().unwrap().contains("Body"));
+    let saved = json_file(&current).unwrap();
+    assert_eq!(saved["rows"][0]["read"], true);
+    assert_ne!(current.metadata().unwrap().modified().unwrap(), sentinel);
+    assert_ne!(hashed.metadata().unwrap().modified().unwrap(), sentinel);
+    unchanged(&latest);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::MetadataExt;
+        assert_ne!(current.metadata().unwrap().ino(), old_inodes[0]);
+        assert_ne!(hashed.metadata().unwrap().ino(), old_inodes[1]);
+        assert_eq!(latest.metadata().unwrap().ino(), old_inodes[2]);
+    }
+    let body = dir.join(saved["rows"][0]["doc"].as_str().unwrap());
+    let body_bytes = fs::read(&body).unwrap();
+    for path in [&current, &hashed, &body] { stamp(path); }
+    client.dispatch(request).unwrap();
+    for path in [&current, &hashed, &latest, &body] { unchanged(path); }
+    assert_eq!(fs::read(&body).unwrap(), body_bytes);
+    // A same-size but different per-folder snapshot must not be trusted. The
+    // current exact snapshot should remain untouched when only its mate is repaired.
+    let expected = fs::read(&current).unwrap();
+    fs::write(&hashed, vec![b'x'; expected.len()]).unwrap();
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    assert_eq!(fs::read(&hashed).unwrap(), expected);
+    unchanged(&current);
+    // Independent eviction must also be repaired; no in-memory 'already saved' flag.
+    fs::remove_file(&hashed).unwrap();
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    assert_eq!(fs::read(&hashed).unwrap(), expected);
+    unchanged(&current);
+    // Simulate pages added by another session before a newly cached body
+    // triggers trim. The active page must not be evicted just because it had
+    // no content changes while those other pages were saved.
+    stamp(&hashed);
+    let mut competing = Vec::new();
+    for i in 0..25u64 {
+        let page = dir.join(format!("p{i:016x}"));
+        if page == hashed { continue; }
+        competing.push(page.clone());
+        write(&page, b"other page").unwrap();
+        if competing.len() == 24 { break; }
+    }
+    trim(&dir, &hashed).unwrap();
+    assert_eq!(fs::read(&hashed).unwrap(), expected);
+    unchanged(&hashed);
+    assert_eq!(competing.iter().filter(|page| page.exists()).count(), 23);
+    for page in competing { if page.exists() { fs::remove_file(page).unwrap(); } }
+    // Navigating to a different current page still refreshes the per-folder
+    // snapshot recency, even when returning to the same bytes.
+    let archive = page["folders"].as_array().unwrap().iter().find(|f| f["name"] == "Archive").unwrap();
+    stamp(&hashed);
+    client.dispatch(json!({"action":"folder","id":archive["id"]})).unwrap();
+    client.dispatch(json!({"action":"folder","id":folder})).unwrap();
+    assert_ne!(hashed.metadata().unwrap().modified().unwrap(), sentinel);
+    unchanged(&latest);
+    // An independent native session can publish a different latest-owner
+    // marker. The first client's subsequent refresh must re-admit its own
+    // exact owner, without touching the second account's snapshots.
+    let another = source.parent().unwrap().join("mail2");
+    for part in ["new", "cur", "tmp"] { fs::create_dir_all(another.join(part)).unwrap(); }
+    let mut other = crate::Client::default();
+    other.dispatch(json!({"action":"cache","path":cache})).unwrap();
+    other.dispatch(json!({"action":"maildir","path":another})).unwrap();
+    let other_owner = identity("maildir", &another.to_string_lossy());
+    assert_eq!(json_file(&latest).unwrap(), other_owner);
+    let other_current = root.join(key(&other_owner)).join("page");
+    let other_bytes = fs::read(&other_current).unwrap();
+    stamp(&other_current);
+    client.dispatch(json!({"action":"refresh"})).unwrap();
+    assert_eq!(json_file(&latest).unwrap(), owner);
+    unchanged(&other_current);
+    assert_eq!(fs::read(&other_current).unwrap(), other_bytes);
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn cache_equality_requires_regular_private_file_and_directory_mode() {
+    use std::os::unix::fs::{symlink, MetadataExt, PermissionsExt};
+    let root = std::env::temp_dir().join(format!("bettermail-cache-privacy-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup {
+        fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); }
+    }
+    let _cleanup = Cleanup(root.clone());
+    fs::set_permissions(&root, fs::Permissions::from_mode(0o1755)).unwrap();
+    private_dir(&root).unwrap();
+    assert_eq!(root.metadata().unwrap().permissions().mode() & 0o7777, 0o700);
+    let before = root.metadata().unwrap();
+    // Cross a filesystem timestamp tick so a redundant chmod would be visible.
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    private_dir(&root).unwrap();
+    let after = root.metadata().unwrap();
+    assert_eq!((before.ctime(), before.ctime_nsec()), (after.ctime(), after.ctime_nsec()));
+    let p = root.join("snapshot");
+    let bytes = vec![b'a'; 8192 * 2 + 9];
+    write(&p, &bytes).unwrap();
+    assert!(matches_snapshot(&p, &bytes));
+    let mut wrong = bytes.clone();
+    wrong[8192] ^= 1;
+    assert!(!matches_snapshot(&p, &wrong));
+    fs::set_permissions(&p, fs::Permissions::from_mode(0o640)).unwrap();
+    assert!(!matches_snapshot(&p, &bytes));
+    write(&p, &bytes).unwrap();
+    assert!(matches_snapshot(&p, &bytes));
+    let link = root.join("linked-snapshot");
+    symlink(&p, &link).unwrap();
+    assert!(!matches_snapshot(&link, &bytes));
+    let directory_link = root.join("linked-directory");
+    symlink(&root, &directory_link).unwrap();
+    assert!(private_dir(&directory_link).is_err());
 }
