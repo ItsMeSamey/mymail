@@ -5,6 +5,7 @@ use mailcraft_html::{
     Cell, Insets, Length, Line, LineHeight, LineStyle, Rgb, Sides, Span, Table, VAlign,
 };
 use std::{fmt::Write, sync::LazyLock};
+use crate::images::{web_url, PicturePresentation};
 
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
@@ -87,14 +88,6 @@ fn readable_color(paper: Rgb, requested: Option<Rgb>) -> Rgb {
 }
 fn css_color(html: &mut String, property: &str, Rgb(r, g, b): Rgb) -> Option<()> {
     write!(html, "{property}:#{r:02x}{g:02x}{b:02x};").ok()
-}
-fn web_url(url: &str) -> Option<&str> {
-    (url.len() <= 2048
-        && url.split_once("://").is_some_and(|(scheme, _)| {
-            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
-        })
-        && mailcraft_html::is_safe_url(url))
-    .then_some(url)
 }
 fn align_name(align: Align) -> &'static str {
     match align {
@@ -553,34 +546,20 @@ fn write_picture(html: &mut String, block: &Block, aligned_line: bool) -> Option
     if matches!(width, Some(0..=1)) || matches!(height, Some(0..=1)) {
         return Some(false);
     }
+    let alt: String = block.spans.iter().flat_map(|s| s.text.chars()).take(256).collect();
+    let picture = PicturePresentation {
+        align: aligned_line.then(|| align_name(block.align)),
+        link: link.as_deref().and_then(web_url),
+        alt: &alt,
+        width: width.map(|w| w.clamp(2, 1024)),
+        max_height: if width.is_none() { height.map(|h| h.clamp(2, 1024)) } else { None },
+        padding: block.image_padding.map(|p| [p.top.min(32), p.right.min(48), p.bottom.min(32), p.left.min(48)]),
+    };
     if let Some(image) = data.as_ref().and_then(|p| crate::images::raster(p)) {
-        if aligned_line {
-            write!(html, "<p align=\"{}\" style=\"margin:0;max-width:100%;\">", align_name(block.align)).ok()?;
-        }
-        if let Some(url) = link.as_deref().and_then(web_url) {
-            write!(html, "<a href=\"{}\">", escape(url)).ok()?;
-        }
-        html.push_str(image.strip_suffix('>')?);
-        let alt: String = block.spans.iter().flat_map(|s| s.text.chars()).take(256).collect();
-        write!(html,
-            " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;",
-            escape(&alt)).ok()?;
-        if let Some(w) = width {
-            write!(html, "width:{}px;", (*w).clamp(2, 1024)).ok()?;
-        } else if let Some(h) = height {
-            write!(html, "max-height:{}px;", (*h).clamp(2, 1024)).ok()?;
-        }
-        css_padding(html, block.image_padding)?;
-        html.push_str("\">");
-        if link.as_deref().and_then(web_url).is_some() {
-            html.push_str("</a>");
-        }
-        if aligned_line {
-            html.push_str("</p>");
-        }
+        picture.write(html, &image)?;
         return Some(true);
     }
-    if let Some(marker) = crate::images::marker(src) {
+    if let Some(marker) = picture.marker(src) {
         html.push_str(&marker);
     }
     Some(false)
@@ -1713,6 +1692,48 @@ mod tests {
         let mut rendered=String::new();
         append(&mut rendered,&remote,&mut budget).unwrap();
         assert!(rendered.contains("<!--bm-image:")&&!rendered.contains("<img")&&!rendered.contains("tracker.png"));
+    }
+
+    #[test]
+    fn remote_picture_retains_exact_passive_raster_presentation() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use serde_json::json;
+        use sha2::{Digest, Sha256};
+        let src = "https://example.invalid/photo.png";
+        let mut blocks = admitted_picture_blocks(
+            "<p><a href='https://example.org/go?q=1&amp;x=2'><img src='https://example.invalid/photo.png' width='24' height='20' alt='A &quot;logo&quot;'></a></p>"
+        );
+        let block = blocks.iter_mut().find(|b| matches!(&b.kind, BlockKind::Image { .. })).unwrap();
+        block.align = Align::Right;
+        block.image_padding = Some(Insets {top: 3, right: 5, bottom: 7, left: 9});
+        let mut pending = String::new();
+        assert!(!write_picture(&mut pending, block, true).unwrap());
+        assert!(pending.starts_with("<!--bm-image:") && pending.ends_with("-->"));
+        assert!(!pending.contains("<img") && !pending.contains("example.invalid") && !pending.contains("href="));
+        let dir = std::env::temp_dir().join(format!("bm-picture-presentation-{}", std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup { fn drop(&mut self) { let _ = std::fs::remove_dir_all(&self.0); } }
+        let _cleanup = Cleanup(dir.clone());
+        let request = json!({"path": dir, "id": pending, "enabled": false});
+        let missing = crate::images::load(&request).unwrap();
+        assert_eq!(missing["html"], "");
+        assert_eq!(missing["missing"], true);
+        let path = dir.join(format!("{:x}.img", Sha256::digest(STANDARD.encode(src))));
+        let bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        crate::cache::write(&path, &bytes).unwrap();
+        let loaded = crate::images::load(&request).unwrap();
+        if let BlockKind::Image { data, .. } = &mut block.kind {
+            *data = Some(mailcraft_html::Picture(std::sync::Arc::new(bytes)));
+        }
+        let mut local = String::new();
+        assert!(write_picture(&mut local, block, true).unwrap());
+        assert_eq!(loaded["missing"], false);
+        assert_eq!(loaded["html"], local);
+        assert!(local.starts_with("<p align=\"right\" style=\"margin:0;max-width:100%;\"><a href=\"https://example.org/go?q=1&amp;x=2\"><img src=\"data:image/png;base64,"));
+        assert!(local.contains("alt=\"A &quot;logo&quot;\""));
+        assert!(local.contains("width:24px;padding:3px 5px 7px 9px;"));
+        assert!(local.ends_with("</a></p>") && !local.contains("example.invalid"));
     }
 
     #[test]

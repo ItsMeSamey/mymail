@@ -1,9 +1,11 @@
 // Only explicit user requests may contact image hosts. The document itself never has network access.
 use crate::cache;
+use mail_backend::mail_file::escape;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use std::{
+    fmt::Write,
     fs,
     io::Read,
     net::{IpAddr, ToSocketAddrs},
@@ -13,6 +15,7 @@ use std::{
 
 const MARK: &str = "<!--bm-image:";
 const MAX: usize = 2 * 1024 * 1024;
+const MAX_PRESENTATION_TOKEN: usize = 16 * 1024;
 
 fn public(ip: IpAddr) -> bool {
     match ip.to_canonical() {
@@ -41,6 +44,101 @@ fn allowed(src: &str) -> bool {
 
 pub fn marker(src: &str) -> Option<String> {
     allowed(src).then(|| format!("{MARK}{}-->", STANDARD.encode(src)))
+}
+
+pub(crate) fn web_url(url: &str) -> Option<&str> {
+    (url.len() <= 2048
+        && url.split_once("://").is_some_and(|(scheme, _)| {
+            scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http")
+        })
+        && mailcraft_html::is_safe_url(url))
+    .then_some(url)
+}
+
+// Preserve only the same bounded picture properties admitted by the
+// passive reader. No sender CSS, HTML, remote src or event handler is
+// carried in the optional marker payload. The source token remains the
+// cache identity, independent of how each occurrence is presented.
+pub(crate) struct PicturePresentation<'a> {
+    pub align: Option<&'a str>,
+    pub link: Option<&'a str>,
+    pub alt: &'a str,
+    pub width: Option<u16>,
+    pub max_height: Option<u16>,
+    pub padding: Option<[u8; 4]>,
+}
+impl<'a> PicturePresentation<'a> {
+    pub(crate) fn write(&self, html: &mut String, raster: &str) -> Option<()> {
+        let image = raster.strip_suffix('>')?;
+        let align = self.align.filter(|v| matches!(*v, "left" | "center" | "right"));
+        let link = self.link.and_then(web_url);
+        if let Some(align) = align {
+            write!(html, "<p align=\"{align}\" style=\"margin:0;max-width:100%;\">").ok()?;
+        }
+        if let Some(link) = link {
+            write!(html, "<a href=\"{}\">", escape(link)).ok()?;
+        }
+        html.push_str(image);
+        write!(html, " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;", escape(self.alt)).ok()?;
+        if let Some(w) = self.width {
+            write!(html, "width:{}px;", w.clamp(2, 1024)).ok()?;
+        } else if let Some(h) = self.max_height {
+            write!(html, "max-height:{}px;", h.clamp(2, 1024)).ok()?;
+        }
+        if let Some([top,right,bottom,left]) = self.padding {
+            write!(html, "padding:{}px {}px {}px {}px;", top.min(32), right.min(48), bottom.min(32), left.min(48)).ok()?;
+        }
+        html.push_str("\">");
+        if link.is_some() { html.push_str("</a>"); }
+        if align.is_some() { html.push_str("</p>"); }
+        Some(())
+    }
+
+    pub(crate) fn marker(&self, src: &str) -> Option<String> {
+        let mut mark = marker(src)?;
+        let data = json!([self.align, self.link.and_then(web_url), self.alt, self.width, self.max_height, self.padding]);
+        let token = STANDARD.encode(serde_json::to_vec(&data).ok()?);
+        if token.len() > MAX_PRESENTATION_TOKEN { return None; }
+        mark.truncate(mark.len() - 3);
+        mark.push(':');
+        mark.push_str(&token);
+        mark.push_str("-->");
+        Some(mark)
+    }
+
+    fn from_metadata(value: &'a Value) -> Option<Self> {
+        let fields = value.as_array()?;
+        if fields.len() != 6 { return None; }
+        let align = if fields[0].is_null() { None } else {
+            Some(fields[0].as_str().filter(|v| matches!(*v, "left" | "center" | "right"))?)
+        };
+        // A link is admitted again on reconstruction, rather than trusting
+        // encoded text as an href. Invalid targets leave a passive image.
+        let link = if fields[1].is_null() { None } else { fields[1].as_str().and_then(web_url) };
+        let alt = fields[2].as_str()?;
+        if alt.chars().take(257).count() > 256 { return None; }
+        fn dimension(v: &Value) -> Option<Option<u16>> {
+            if v.is_null() { return Some(None); }
+            Some(Some(v.as_u64()?.try_into().ok()?))
+        }
+        let width = dimension(&fields[3])?;
+        let max_height = dimension(&fields[4])?;
+        if width.is_some_and(|w| !(2..=1024).contains(&w))
+            || max_height.is_some_and(|h| !(2..=1024).contains(&h))
+            || (width.is_some() && max_height.is_some()) { return None; }
+        let padding = if fields[5].is_null() { None } else {
+            let p = fields[5].as_array()?;
+            if p.len() != 4 { return None; }
+            let mut out = [0; 4];
+            for (i, limit) in [32, 48, 32, 48].into_iter().enumerate() {
+                let n = p[i].as_u64()?;
+                if n > limit { return None; }
+                out[i] = n as u8;
+            }
+            Some(out)
+        };
+        Some(Self { align, link, alt, width, max_height, padding })
+    }
 }
 
 pub fn raster(bytes: &[u8]) -> Option<String> {
@@ -124,7 +222,19 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
         let Some((token, tail)) = chunk.split_once("-->") else {
             continue;
         };
+        let (token, encoded_presentation) = token.split_once(':')
+            .map_or((token, None), |(src, metadata)| (src, Some(metadata)));
         if i < 32 && token.len() < 5600 && html.len() < 6 * 1024 * 1024 {
+            let metadata = encoded_presentation.and_then(|encoded| {
+                if encoded.len() > MAX_PRESENTATION_TOKEN { return None; }
+                serde_json::from_slice::<Value>(&STANDARD.decode(encoded).ok()?).ok()
+            });
+            let presentation = metadata.as_ref().and_then(PicturePresentation::from_metadata);
+            if encoded_presentation.is_some() && presentation.is_none() {
+                missing = true;
+                html.push_str(tail);
+                continue;
+            }
             let path = dir.join(format!("{:x}.img", Sha256::digest(token)));
             let image = cache::read(&path)
                 .and_then(|bytes| raster(&bytes))
@@ -144,7 +254,14 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
                     Some(image)
                 });
             if let Some(image) = image {
-                html.push_str(&image)
+                if let Some(presentation) = presentation {
+                    if presentation.write(&mut html, &image).is_none() {
+                        missing = true;
+                    }
+                } else {
+                    // Existing source-only markers remain readable.
+                    html.push_str(&image)
+                }
             } else {
                 missing = true
             }
@@ -160,6 +277,45 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn remote_picture_metadata_is_bounded_rechecked_and_cache_independent() {
+        let dir = std::env::temp_dir().join(format!("bm-img-presentation-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        let _cleanup = Cleanup(dir.clone());
+        let src = "https://example.invalid/shared.png";
+        let source_token = STANDARD.encode(src);
+        let path = dir.join(format!("{:x}.img", Sha256::digest(&source_token)));
+        cache::private_dir(&dir).unwrap();
+        cache::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+        let first = PicturePresentation { align: None, link: Some("https://example.org/first"),
+            alt: r#"" onerror="unsafe"#, width: Some(23), max_height: None, padding: None };
+        let second = PicturePresentation { align: Some("center"), link: Some("https://example.org/second"),
+            alt: "different", width: None, max_height: Some(40), padding: Some([1,2,3,4]) };
+        let forged = |value: Value| format!("{MARK}{source_token}:{}-->", STANDARD.encode(serde_json::to_vec(&value).unwrap()));
+        let unsafe_link = forged(json!([null, "javascript:alert(1)", "<abc>", null, null, null]));
+        let invalid_width = forged(json!([null, null, "", 1, null, null]));
+        let invalid_align = forged(json!(["left\"><script>", null, "", null, null, null]));
+        let invalid_padding = forged(json!([null, null, "", null, null, [33,0,0,0]]));
+        let oversized = format!("{MARK}{source_token}:{}-->", "a".repeat(MAX_PRESENTATION_TOKEN+1));
+        let raw = format!("before{}{}{}{}{}{}{}{}after", first.marker(src).unwrap(),
+            second.marker(src).unwrap(), marker(src).unwrap(), unsafe_link,
+            invalid_width, invalid_align, invalid_padding, oversized);
+        let loaded = load(&json!({"path":dir, "id":raw,"enabled":false})).unwrap();
+        assert_eq!(loaded["missing"], true);
+        let html = loaded["html"].as_str().unwrap();
+        assert_eq!(html.matches("<img src=\"data:image/png;base64,").count(), 4);
+        assert_eq!(html.matches("<a href=").count(), 2);
+        assert!(html.starts_with("before<a href=\"https://example.org/first\">"));
+        assert!(html.contains("alt=\"&quot; onerror=&quot;unsafe\""));
+        assert!(html.contains("<p align=\"center\"") && html.contains("href=\"https://example.org/second\""));
+        assert!(html.contains("max-height:40px;padding:1px 2px 3px 4px;"));
+        assert!(html.contains("alt=\"&lt;abc&gt;\"") && html.ends_with("after"));
+        assert!(!html.contains("javascript:") && !html.contains("<script>") && !html.contains("example.invalid"));
+        assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
     #[test]
     fn remote_images_require_consent_and_cached_images_work_offline() {
         for s in [
