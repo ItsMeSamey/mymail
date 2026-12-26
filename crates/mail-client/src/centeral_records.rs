@@ -21,6 +21,9 @@ const STORAGE:&str="Peer cache unavailable";
 const UNCERTAIN:&str="Peer cache durability uncertain";
 const CONFLICT:&str="Conflicting immutable peer record";
 const DOMAIN:&str="bettermail.peer-mime.v1";
+const PEER_MIME_DIR:&str="peer-mime-v1";
+const OWNED_JOURNAL_DIR:&str="peer-owned-record-v1";
+mod owned_journal;
 
 fn opaque(s:&str,max:usize)->bool{!s.is_empty()&&s.len()<=max&&!s.chars().any(char::is_control)}
 fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
@@ -138,6 +141,11 @@ pub(crate) enum Receipt{Cached,Unchanged}
 /// writer actor owns each cache in normal operation. The same-user directory
 /// lock and no-clobber link also serialize independent local instances.
 pub(crate) struct PeerCache{dir:PathBuf}
+struct ImmutableWrite{
+    outcome:Receipt,
+    file:File,
+    metadata:fs::Metadata,
+}
 #[derive(Clone,Copy,PartialEq,Eq)]
 enum CommitFault{
     None,
@@ -156,14 +164,17 @@ impl CommitFault{
     }
 }
 impl PeerCache{
-    pub(crate) fn new(root:&Path)->Self{Self{dir:root.join("peer-mime-v1")}}
+    pub(crate) fn new(root:&Path)->Self{Self{dir:root.join(PEER_MIME_DIR)}}
+    fn child_name(&self)->Option<&str>{
+        self.dir.file_name()?.to_str().filter(|name|matches!(*name,PEER_MIME_DIR|OWNED_JOURNAL_DIR))
+    }
     // The account cache root already exists and was admitted by Cache. Pin
     // it before touching its dedicated child; never create through a caller
     // path, follow a child symlink, or repair an unexpected child mode.
     fn directory(&self,create:bool)->Result<(File,File),&'static str>{
         use std::os::unix::fs::DirBuilderExt;
         let parent=open_private_directory(self.dir.parent().ok_or(STORAGE)?)?;
-        let path=fd_path(&parent).join("peer-mime-v1");
+        let path=fd_path(&parent).join(self.child_name().ok_or(STORAGE)?);
         if create{
             match fs::DirBuilder::new().mode(0o700).create(&path){
                 Ok(())=>{},
@@ -178,7 +189,8 @@ impl PeerCache{
     fn current_directory(&self,parent:&File,dir:&File)->bool{
         let Some(root)=self.dir.parent()else{return false;};
         let Ok(current_parent)=open_private_directory(root)else{return false;};
-        let Ok(current_dir)=open_private_directory(&fd_path(&current_parent).join("peer-mime-v1"))else{return false;};
+        let Some(name)=self.child_name()else{return false;};
+        let Ok(current_dir)=open_private_directory(&fd_path(&current_parent).join(name))else{return false;};
         let same=|a:&File,b:&File|private_directory_identity(a).ok().zip(private_directory_identity(b).ok())
             .is_some_and(|(a,b)|a==b);
         same(parent,&current_parent)&&same(dir,&current_dir)&&parent.metadata().is_ok_and(|m|m.nlink()>0)&&dir.metadata().is_ok_and(|m|m.nlink()>0)
@@ -206,13 +218,21 @@ impl PeerCache{
         let (id,_)=parse_record(&grant.own(),&packet)?;let key=id.key(&grant.own())?;
         let (parent,dir)=self.directory(true)?;
         lock(&dir)?;
-        if !self.current_directory(&parent,&dir){return Err(STORAGE);}
-        let path=fd_path(&dir).join(&key);
-        match private_read_snapshot(&path,MAX_PACKET){
+        Ok(self.commit_immutable(&parent,&dir,&key,&packet,MAX_PACKET,MAX_RECORDS,fault)?.outcome)
+    }
+    // Caller holds the exact dedicated directory flock. Both legacy cache
+    // and owned journal use the same immutable publication/durability path.
+    // Retain the exact qualified FD for any dependent visibility receipt.
+    fn commit_immutable(&self,parent:&File,dir:&File,name:&str,packet:&[u8],limit:usize,max_entries:usize,
+        fault:CommitFault)->Result<ImmutableWrite,&'static str>{
+        if !self.current_directory(parent,dir)||packet.is_empty()||packet.len()>limit||limit>MAX_PACKET||
+            !local_file_name(name){return Err(STORAGE);}
+        let path=fd_path(dir).join(name);
+        match private_read_snapshot(&path,limit){
             Ok((file,old,observed))=>{
-                if old!=packet{return Err(CONFLICT);}
-                self.qualify(&parent,&dir,&path,&file,&observed,fault)?;
-                return Ok(Receipt::Unchanged);
+                if old.as_slice()!=packet{return Err(CONFLICT);}
+                self.qualify(parent,dir,&path,&file,&observed,fault)?;
+                return Ok(ImmutableWrite{outcome:Receipt::Unchanged,file,metadata:observed});
             }
             Err(e) if e.kind()==io::ErrorKind::NotFound=>{},
             Err(_)=>return Err(STORAGE),
@@ -221,20 +241,20 @@ impl PeerCache{
         // grow past its bounded admission budget or evict another record
         // implicitly. Private metadata-only scan happens on a new receipt.
         let mut count=0;
-        for entry in fs::read_dir(fd_path(&dir)).map_err(|_|STORAGE)?{
-            let _=entry.map_err(|_|STORAGE)?;count+=1;if count>=MAX_RECORDS{return Err(STORAGE);}
+        for entry in fs::read_dir(fd_path(dir)).map_err(|_|STORAGE)?{
+            let _=entry.map_err(|_|STORAGE)?;count+=1;if count>=max_entries{return Err(STORAGE);}
         }
         let mut random=[0;16];SystemRandom::new().fill(&mut random).map_err(|_|STORAGE)?;
-        let tmp=fd_path(&dir).join(format!("tmp-{}",hash(&random)));
+        let tmp=fd_path(dir).join(format!("tmp-{}",hash(&random)));
         let mut file=OpenOptions::new().read(true).write(true).create_new(true).mode(0o600).custom_flags(libc::O_NOFOLLOW|libc::O_CLOEXEC).open(&tmp).map_err(|_|STORAGE)?;
-        if file.write_all(&packet).and_then(|_|file.sync_all()).is_err()||fault.before_link(){
+        if file.write_all(packet).and_then(|_|file.sync_all()).is_err()||fault.before_link(){
             let _=fs::remove_file(&tmp);
             return Err(STORAGE);
         }
         // Never publish through a retired directory, and never clobber an
         // immutable name. Once the link exists, do not pretend a later
         // barrier/cleanup error rolled it back or return a successful receipt.
-        if !self.current_directory(&parent,&dir)||fs::hard_link(&tmp,&path).is_err(){
+        if !self.current_directory(parent,dir)||fs::hard_link(&tmp,&path).is_err(){
             let _=fs::remove_file(&tmp);
             return Err(STORAGE);
         }
@@ -247,9 +267,9 @@ impl PeerCache{
         if fault==CommitFault::CorruptBeforeQualify{
             file.seek(SeekFrom::Start(0)).and_then(|_|file.write_all(&[packet[0]^1])).map_err(|_|UNCERTAIN)?;
         }
-        let observed=verify_written_packet(&mut file,&path,&packet)?;
-        self.qualify(&parent,&dir,&path,&file,&observed,fault)?;
-        Ok(Receipt::Cached)
+        let observed=verify_written_packet(&mut file,&path,packet,limit)?;
+        self.qualify(parent,dir,&path,&file,&observed,fault)?;
+        Ok(ImmutableWrite{outcome:Receipt::Cached,file,metadata:observed})
     }
     /// Offline peer-only reader. No server fetch, flag change, live cache row
     /// or reply target is created. The exact local mailbox/account identity
@@ -321,8 +341,11 @@ fn private_read_snapshot(path:&Path,limit:usize)->io::Result<(File,Vec<u8>,fs::M
         after.ctime()!=before.ctime()||after.ctime_nsec()!=before.ctime_nsec()||after.nlink()!=1||after.mode()&0o7777!=0o600{return Err(io::ErrorKind::InvalidData.into());}
     Ok((file,bytes,after))
 }
-fn verify_written_packet(file:&mut File,path:&Path,packet:&[u8])->Result<fs::Metadata,&'static str>{
-    if packet.is_empty()||packet.len()>MAX_PACKET{return Err(UNCERTAIN);}
+fn local_file_name(name:&str)->bool{
+    !name.is_empty()&&name.len()<=144&&name.bytes().all(|v|v.is_ascii_digit()||(b'a'..=b'z').contains(&v)||v==b'-')
+}
+fn verify_written_packet(file:&mut File,path:&Path,packet:&[u8],limit:usize)->Result<fs::Metadata,&'static str>{
+    if packet.is_empty()||packet.len()>limit||limit>MAX_PACKET{return Err(UNCERTAIN);}
     let observed=file.metadata().map_err(|_|UNCERTAIN)?;
     if observed.len()!=packet.len() as u64||!current_private_packet(path,file,&observed){return Err(UNCERTAIN);}
     file.seek(SeekFrom::Start(0)).map_err(|_|UNCERTAIN)?;
