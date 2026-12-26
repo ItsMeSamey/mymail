@@ -20,7 +20,102 @@ static bool waitFor(const std::function<bool()> &predicate) {
     return predicate();
 }
 
+static int refreshNavigationChecks() {
+    const QJsonObject first{{"id",0},{"key","first"}};
+    const QJsonObject second{{"id",1},{"key","second"}};
+    QJsonObject before{{"owner",QJsonArray{"fixture","one"}},{"folder",0},
+        {"folders",QJsonArray{QJsonObject{{"id",0},{"key","inbox"}}}},{"rows",QJsonArray{first,second}}};
+    if (!MailSelection::mailboxPresentationAvailable(true,"refresh",before) ||
+        MailSelection::mailboxPresentationAvailable(true,"refresh",QJsonObject{}) ||
+        MailSelection::mailboxPresentationAvailable(true,"batch",before) ||
+        MailSelection::mailboxPresentationAvailable(true,"read",before) ||
+        !MailSelection::mailboxPresentationAvailable(false,"read",before)) return 97;
+    auto after = before;
+    auto movedFirst=first,movedSecond=second;
+    movedFirst["id"]=1;movedSecond["id"]=0;
+    after["rows"]=QJsonArray{movedSecond,movedFirst};
+    auto otherOwner=after;otherOwner["owner"]=QJsonArray{"fixture","two"};
+    auto otherFolder=after;otherFolder["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","other"}}};
+    if (!MailSelection::preserveVisibleSelection("refresh",false,false,before,after) ||
+        !MailSelection::preserveVisibleSelection("warm",true,false,before,after) ||
+        MailSelection::preserveVisibleSelection("refresh",false,true,before,after) ||
+        MailSelection::preserveVisibleSelection("refresh",false,false,before,otherOwner) ||
+        MailSelection::preserveVisibleSelection("refresh",false,false,before,otherFolder) ||
+        MailSelection::preserveVisibleSelection("read",false,false,before,after)) return 97;
+    const MailSelection::RefreshReadReceipt receipt{before,"first",7};
+    const auto admit=[&](const QJsonObject &page,const MailSelection::Rows &rows,quint64 epoch=7,bool visible=true,bool busy=false) {
+        return MailSelection::admitRefreshRead(receipt,page,rows,epoch,visible,busy);
+    };
+    if (admit(after,{movedFirst}) != std::optional<qint64>(1) ||
+        admit(after,{first}) || admit(after,{movedSecond}) || admit(after,{movedFirst,movedSecond}) ||
+        admit(after,{}) || admit(after,{movedFirst},8) || admit(after,{movedFirst},7,false) ||
+        admit(after,{movedFirst},7,true,true) || admit(otherOwner,{movedFirst}) ||
+        admit(otherFolder,{movedFirst})) return 97;
+    std::puts("DESKTOP_REFRESH_LOCAL_PRESENTATION_PASS");
+    return 0;
+}
+
+static int refreshVisibilityChecks() {
+    QWidget window;
+    QWidget feed(&window);
+    MailSelection::MessageList list(&feed);
+    const QJsonObject first{{"id",0},{"key","first"}}, second{{"id",1},{"key","second"}};
+    const QJsonObject page{{"rows",QJsonArray{first,second}}};
+    const MailSelection::RefreshReadReceipt queued{page,"first",7};
+    std::optional<MailSelection::RefreshReadReceipt> receipt;
+    MailSelection::RefreshReadVisibility visibility(window,list,receipt);
+    const auto actuallyVisible = [&] { return MailSelection::mailboxActuallyVisible(window,list); };
+    QObject::connect(&list,&QListWidget::itemSelectionChanged,&list,[&] {
+        MailSelection::retireDepartedRefreshRead(receipt,MailSelection::rows(list,page));
+    });
+    auto *one=new QListWidgetItem("one",&list);
+    auto *two=new QListWidgetItem("two",&list);
+    one->setData(Qt::UserRole,0); one->setData(MailSelection::StableKeyRole,"first");
+    two->setData(Qt::UserRole,1); two->setData(MailSelection::StableKeyRole,"second");
+    window.show();
+    QCoreApplication::processEvents();
+    if (!actuallyVisible()) return 98;
+    list.setCurrentItem(one);
+    receipt=queued;
+    feed.hide(); // compact reader hides its parent feed, not the stacked route
+    if (actuallyVisible() || receipt) return 98;
+    feed.show();
+    if (!actuallyVisible() || receipt) return 98;
+    receipt=queued;
+    window.hide();
+    if (actuallyVisible() || receipt) return 98;
+    window.show();
+    if (!actuallyVisible() || receipt) return 98;
+    receipt=queued;
+    list.setCurrentItem(two);
+    list.setCurrentItem(one);
+    if (receipt) return 98;
+    receipt=queued;
+    {
+        const QSignalBlocker rebuilding(&list);
+        list.clearSelection();
+        list.setCurrentItem(one,QItemSelectionModel::SelectCurrent);
+        // Internal model reconciliation must not retire a still-valid intent.
+        if (!receipt) return 98;
+    }
+    // A filter can deselect under a blocker; its explicit retirement
+    // must still discard the intent, even if the row later reappears.
+    {
+        const QSignalBlocker applyingFilter(&list);
+        one->setSelected(false);
+        one->setHidden(true);
+    }
+    MailSelection::retireDepartedRefreshRead(receipt,MailSelection::rows(list,page));
+    one->setHidden(false);
+    list.setCurrentItem(one);
+    if (receipt) return 98;
+    std::puts("DESKTOP_REFRESH_VISIBILITY_RETIREMENT_PASS");
+    return 0;
+}
+
 int main(int argc, char **argv) {
+    const bool refreshOnly = argc == 2 && QByteArray(argv[1]) == "--refresh-navigation-only";
+    if (const int rc = refreshNavigationChecks()) return rc;
     // Fixture has no permission to inspect or mutate the real app cache.
     QTemporaryDir directory;
     if (!directory.isValid()) return 1;
@@ -29,6 +124,8 @@ int main(int argc, char **argv) {
     qputenv("XDG_CONFIG_HOME", directory.filePath("config").toUtf8());
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    if (const int rc = refreshVisibilityChecks()) return rc;
+    if (refreshOnly) return 0;
     app.setOrganizationName("SmallThingz");
     app.setApplicationName("BetterMail");
     const auto cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);

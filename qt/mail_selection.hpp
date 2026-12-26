@@ -1,6 +1,7 @@
 #pragma once
 #include <QtWidgets>
 #include <algorithm>
+#include <optional>
 
 namespace MailSelection {
 constexpr int StableKeyRole = Qt::UserRole + 5;
@@ -94,6 +95,69 @@ inline bool sameScope(const QJsonObject &a, const QJsonObject &b) {
     };
     return a.value("owner") == b.value("owner") && a.value("signedIn") == b.value("signedIn") &&
         a.value("folder") == b.value("folder") && folder(a) == folder(b);
+}
+
+// A refresh waits for the mailbox transport, not local presentation.
+inline bool mailboxPresentationAvailable(bool busy, const QString &operation, const QJsonObject &page) {
+    return !busy || (operation == "refresh" && page.value("rows").isArray());
+}
+
+inline bool preserveVisibleSelection(const QString &operation, bool warmed, bool switched,
+                                      const QJsonObject &before, const QJsonObject &after) {
+    return (warmed || operation == "refresh") && !switched && sameScope(before, after);
+}
+
+// The user may choose another message while refreshing. Never retain its
+// old row index: only a matching visible stable key in the refreshed exact
+// account/folder/epoch may become a read request.
+struct RefreshReadReceipt {
+    QJsonObject origin;
+    QString key;
+    quint64 mailboxEpoch;
+};
+
+inline bool mailboxActuallyVisible(const QWidget &window, const QWidget &list) {
+    return window.isVisible() && !window.isMinimized() && list.isVisible();
+}
+
+// A newer local selection/filter departure must not be resurrected when
+// a later click-free selection change makes the old key visible again.
+inline void retireDepartedRefreshRead(std::optional<RefreshReadReceipt> &receipt, const Rows &selected) {
+    if (receipt && (selected.size() != 1 || selected.first().value("key").toString() != receipt->key))
+        receipt.reset();
+}
+
+// Hide events (including a hidden parent feed) retire the intent even if
+// the same route is shown again before the refresh response arrives.
+class RefreshReadVisibility final : public QObject {
+    QWidget &window;
+    QWidget &list;
+    std::optional<RefreshReadReceipt> &receipt;
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override {
+        if ((watched == &window || watched == &list) &&
+            (event->type() == QEvent::Hide ||
+             (watched == &window && event->type() == QEvent::WindowStateChange && window.isMinimized())))
+            receipt.reset();
+        return false;
+    }
+public:
+    RefreshReadVisibility(QWidget &window, QWidget &list, std::optional<RefreshReadReceipt> &receipt)
+        : window(window), list(list), receipt(receipt) {
+        window.installEventFilter(this);
+        list.installEventFilter(this);
+    }
+};
+
+inline std::optional<qint64> admitRefreshRead(const RefreshReadReceipt &receipt,
+    const QJsonObject &page, const Rows &selected, quint64 epoch, bool mailboxVisible, bool busy) {
+    if (busy || !mailboxVisible || receipt.mailboxEpoch != epoch || receipt.key.isEmpty() ||
+        !sameScope(receipt.origin, page) || selected.size() != 1 ||
+        selected.first().value("key").toString() != receipt.key) return std::nullopt;
+    const auto id = selected.first().value("id").toInteger(-1);
+    const auto current = page.value("rows").toArray();
+    if (id < 0 || id >= current.size() || current.at(id).toObject() != selected.first()) return std::nullopt;
+    return id;
 }
 
 // A content-only response (flags, preview text, etc.) may reuse the actual
