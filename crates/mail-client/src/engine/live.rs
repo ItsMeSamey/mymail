@@ -415,7 +415,7 @@ mod tests {
 
     #[test]
     fn responsive_source_tracks_current_original_pane_and_applied_look(){
-        let raw=br#"Subject: Responsive CTA
+        let raw=br##"Subject: Responsive CTA
 Content-Type: text/html; charset=utf-8
 
 <style>
@@ -426,7 +426,7 @@ Content-Type: text/html; charset=utf-8
 <table class="wide"><tr><td bgcolor="#004080"><a href="https://example.org/wide">Wide CTA</a></td></tr></table>
 <table class="mobile"><tr><td bgcolor="#004080"><a href="https://example.org/mobile">Mobile CTA</a></td></tr></table>
 <p class="day">Day label</p><p class="night">Night label</p>
-<script>evil()</script>"#;
+<script>evil()</script>"##;
         let letter=mail_backend::mail_file::read(raw).unwrap();
         assert!(letter.responsive);
         let default=super::super::reader::rich_body(&letter).unwrap();
