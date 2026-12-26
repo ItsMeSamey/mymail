@@ -290,6 +290,13 @@ pub(crate) fn blocks(source:&str,attachments:&[Attachment])->Vec<Block>{
     if local || mailcraft_html::has_text(&blocks){blocks}else{Vec::new()}
 }
 
+pub(crate) fn blocks_for_env(source:&str,attachments:&[Attachment],env:&mailcraft_html::Env)->Vec<Block>{
+    if source.len()>mailcraft_html::MAX_INPUT{return Vec::new();}
+    let mut blocks=mailcraft_html::parse_in(source,env).blocks;
+    let local=resolve(&mut blocks,attachments,&mut Budget::default());
+    if local || mailcraft_html::has_text(&blocks){blocks}else{Vec::new()}
+}
+
 #[cfg(test)]
 mod tests{
     use super::*;

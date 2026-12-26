@@ -17,6 +17,8 @@ pub struct Letter {
     pub text: String,
     /// Inert blocks and admitted bounded local raster bytes only. Never pass source markup.
     pub blocks: Arc<[Block]>,
+    /// The original has bounded CSS media rules; the active reader may request another look.
+    pub responsive: bool,
     /// Shared by cache hits. The reader only memoizes small documents.
     pub rendered: Arc<std::sync::OnceLock<String>>,
     pub attachments: alloc::vec::Vec<mailcraft_mime::Attachment>,
@@ -104,6 +106,60 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         return None;
     }
     let message = mailcraft_mime::parse(bytes);
+    let responsive = message.body.html.as_deref().filter(|s|s.len()<=mailcraft_html::MAX_INPUT)
+        .is_some_and(|s|!mailcraft_html::media_lists(s).is_empty());
+    read_parsed(bytes,message,None,responsive)
+}
+
+/// Only the currently admitted original owns this small verdict cache. A key describes a
+/// look, not a message identifier. The caller must separately authorize the exact original.
+#[derive(Default)]
+pub struct ResponsiveMedia {
+    lists: Option<Vec<String>>,
+}
+
+impl ResponsiveMedia {
+    fn look(lists:&[String],env:&mailcraft_html::Env)->String {
+        let default=mailcraft_html::Env::default();
+        let verdicts=mailcraft_html::media_verdicts(lists,env);
+        // At the upstream collection cap the set of lists may be incomplete. Do not
+        // claim equivalence between different widths in that conservative case.
+        if *env==default || (lists.len()<400 && !env.dark() &&
+            verdicts==mailcraft_html::media_verdicts(lists,&default)) {
+            return "default".into();
+        }
+        let mut key=String::from(if env.dark(){"dark:"}else{"light:"});
+        if lists.len()>=400 {key.push_str(&alloc::format!("{}:",env.width()));}
+        key.extend(verdicts.into_iter().map(|v|if v{'1'}else{'0'}));
+        key
+    }
+
+    /// No I/O. The host supplies the look it actually displays, so a discarded or
+    /// canceled UI response never changes the meaning of a future unchanged result.
+    pub fn project(&mut self,bytes:&[u8],width:u16,dark:bool,known:&str)
+        ->Option<(String,Option<Letter>)> {
+        if bytes.is_empty() || bytes.len()>MAX_BYTES || width==0 || width>16384 || known.len()>416{return None;}
+        let env=mailcraft_html::Env::for_pane(width as f32,dark);
+        if let Some(lists)=self.lists.as_ref(){
+            if lists.is_empty(){return None;}
+            let look=Self::look(lists,&env);
+            if look==known{return Some((look,None));}
+        }
+        let message=mailcraft_mime::parse(bytes);
+        let source=message.body.html.as_deref().filter(|s|s.len()<=mailcraft_html::MAX_INPUT)?;
+        let lists=self.lists.get_or_insert_with(||mailcraft_html::media_lists(source));
+        if lists.is_empty(){return None;}
+        let look=Self::look(lists,&env);
+        if look==known{return Some((look,None));}
+        // Reuse the original default path for its canonical look. Alternative looks
+        // go through the same typed blocks/local-raster admission, never source HTML.
+        let alternate=if look=="default"{None}else{Some(env)};
+        Some((look,Some(read_parsed(bytes,message,alternate,true)?)))
+    }
+}
+
+fn read_parsed(bytes:&[u8],message:mailcraft_mime::Message,
+    env:Option<mailcraft_html::Env>,responsive:bool)->Option<Letter> {
     let sender = match (message.from.name.is_empty(), message.from.email.is_empty()) {
         (false, false) => alloc::format!(
             "{} <{}>",
@@ -157,7 +213,10 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         .html
         .as_deref()
         .filter(|source| source.len() <= mailcraft_html::MAX_INPUT)
-        .map(|source|crate::inline_image::blocks(source,&message.attachments))
+        .map(|source|match env{
+            Some(env)=>crate::inline_image::blocks_for_env(source,&message.attachments,&env),
+            None=>crate::inline_image::blocks(source,&message.attachments),
+        })
         .unwrap_or_default();
     let empty = text.is_empty() && blocks.is_empty();
     if text.len() > MAX_BYTES
@@ -175,6 +234,7 @@ pub fn read(bytes: &[u8]) -> Option<Letter> {
         subject,
         text,
         blocks: blocks.into(),
+        responsive,
         rendered: Default::default(),
         attachments: message.attachments,
     })

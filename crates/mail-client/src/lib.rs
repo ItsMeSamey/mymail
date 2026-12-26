@@ -2,6 +2,12 @@
 #[cfg(target_os = "android")]
 mod android;
 mod cache;
+#[cfg(all(unix,not(target_os="android")))]
+mod centeral_desktop;
+#[cfg(unix)]
+mod centeral_peer_admission;
+#[cfg(unix)]
+mod centeral_records;
 mod drafts;
 mod engine;
 mod images;
@@ -81,10 +87,82 @@ fn local_drafts_require_admitted_owner_and_survive_cache_reset(){
 
 }
 
+#[cfg(test)]
+#[test]
+fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
+    use std::{fs,path::PathBuf};
+    let root=std::env::temp_dir().join(format!("bettermail-responsive-flag-{}",std::process::id()));
+    fs::create_dir(&root).unwrap();
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+    let _cleanup=Cleanup(root.clone());
+    let mail=root.join("mail");
+    for part in ["cur","new","tmp"]{fs::create_dir_all(mail.join(part)).unwrap();}
+    let raw=concat!("From: fixture@example.invalid\r\nSubject: Responsive flag\r\nMessage-ID: <flag@example.invalid>\r\n",
+        "MIME-Version: 1.0\r\nContent-Type: multipart/mixed; boundary=one\r\n\r\n",
+        "--one\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+        "<style>@media (max-width:480px){.desktop{display:none}}</style><p class='desktop'>Wide</p><p>Common</p>\r\n",
+        "--one\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=fixture.bin\r\n",
+        "Content-Transfer-Encoding: base64\r\n\r\nAAEC\r\n--one--\r\n");
+    fs::write(mail.join("new/1800000001.fixture"),raw).unwrap();
+    fs::write(mail.join("new/1800000002.fixture"),"From: fixture@example.invalid\r\nSubject: Other\r\nMessage-ID: <other@example.invalid>\r\n\r\nOther body").unwrap();
+    let cache_dir=root.join("cache");
+    let owner=json!({"host":"maildir","user":mail});
+    let init=json!({"action":"cache","path":cache_dir,"dataAnchor":root,"dataPath":root.join("data"),"id":owner});
+    let call=|c:&mut Client,req:Value|c.dispatch(req).unwrap();
+    let read_request=|page:&Value,title:&str|{
+        let row=page["rows"].as_array().unwrap().iter().find(|row|row["subject"]==title).unwrap();
+        json!({"action":"read","folder":page["folder"],"id":row["id"],"key":row["key"]})
+    };
+    let mut client=Client::default();
+    call(&mut client,init.clone());
+    let page=call(&mut client,json!({"action":"maildir","path":mail}));
+    let live_read=call(&mut client,read_request(&page,"Responsive flag"));
+    assert_eq!(live_read["responsive"],true);
+    assert!(client.finish_read());
+    drop(client);
+    let mut client=Client::default();
+    let cached=call(&mut client,init);
+    assert_eq!(cached["cached"],true);
+    let opened=call(&mut client,read_request(&cached,"Responsive flag"));
+    assert_eq!(opened["responsive"],true);
+    let original=opened["original"].clone();
+    let attachment=opened["files"][0]["id"].clone();
+    let key=opened["rows"][opened["selected"].as_u64().unwrap() as usize]["key"].clone();
+    assert!(original["id"].is_i64());
+    let mobile=json!({"action":"message-source","path":"responsive-html","id":original["id"],"width":360,"dark":false,"look":"default"});
+    let projection=call(&mut client,mobile.clone());
+    assert!(projection["rich"].as_str().unwrap().contains("Common"));
+    assert!(!projection["rich"].as_str().unwrap().contains("Wide"));
+
+    // Use a fresh local Account as the already authenticated live transport.
+    // This executes the exact cache::resume validation and live::route flag
+    // receipt used by production, without invoking its network login.
+    let mut online=live::open(mail.to_str().unwrap()).unwrap();
+    let flag=json!({"action":"star","folder":cached["folder"],"key":key,"enabled":true});
+    let admitted=client.cache.resume(&owner,&mut online,flag).unwrap();
+    let receipt=live::route(&mut client.files,&client.cache,&mut online,"star",&admitted).unwrap();
+    assert_eq!(receipt["retainedOriginal"],json!({"key":key,"id":original["id"],"size":original["size"]}));
+    assert_eq!(receipt["rows"][receipt["selected"].as_u64().unwrap() as usize]["star"],true);
+    assert_eq!(client.files.fetch(&attachment).unwrap()["data"],"AAEC");
+    assert_eq!(call(&mut client,mobile)["look"],projection["look"]);
+    let headers=call(&mut client,json!({"action":"message-source","path":"headers","id":original["id"]}));
+    assert!(headers["headers"].is_array());
+
+    let other=receipt["rows"].as_array().unwrap().iter().find(|row|row["subject"]=="Other").unwrap();
+    let changed=json!({"action":"star","folder":receipt["folder"],"id":other["id"],"key":other["key"],"enabled":true});
+    let rejected=live::route(&mut client.files,&client.cache,&mut online,"star",&changed).unwrap();
+    assert!(rejected.get("retainedOriginal").is_none());
+    assert!(client.files.fetch(&attachment).is_err());
+    assert!(client.dispatch(json!({"action":"message-source","path":"headers","id":original["id"]})).is_err());
+}
+
 #[derive(Default)]
 pub struct Client {
     files: live::Files,
     cache: cache::Cache,
+    #[cfg(all(unix,not(target_os="android")))]
+    centeral: Option<centeral_desktop::DesktopCenteral>,
     draft_init: drafts::Initializer,
     online: Option<Account>,
     pending: Option<oauth::Pending>,
@@ -121,12 +199,36 @@ impl Client {
     }
 
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
+        // Explicit read-only future Qt Centeral settings route. Never
+        // discovers or reads the local endpoint during app startup.
+        #[cfg(all(unix,not(target_os="android")))]
+        match request["action"].as_str(){
+            Some("centeral-discover")=>{
+                self.centeral=None;
+                let centeral=centeral_desktop::DesktopCenteral::discover()?;
+                let owner=centeral.owner();
+                self.centeral=Some(centeral);
+                return Ok(json!({"centeralOwner":owner}));
+            }
+            Some("centeral-devices")=>{
+                return self.centeral.as_ref().ok_or("Review the Centeral connection first.")?.own_devices(&request);
+            }
+            Some("centeral-own-session")=>{
+                return self.centeral.as_ref().ok_or("Review the Centeral connection first.")?.own_session(&request);
+            }
+            Some("centeral-disconnect")=>{
+                self.centeral=None;
+                return Ok(json!({"centeralClosed":true}));
+            }
+            _=>{}
+        }
         if request["action"] == "unified" {
             return cache::unified(&request);
         }
         if request["action"] == "message-source" {
             // Passive projection of the current admitted raw original:
             // never flush an IMAP flag, open a mailbox or fetch remotely.
+            if request["path"]=="responsive-html" {return self.files.responsive_source(&request);}
             return self.files.source(&request["id"], &request["path"]);
         }
         if matches!(request["action"].as_str(), Some("draft-list" | "draft-read" | "draft-save" | "draft-delete")) {
@@ -244,8 +346,12 @@ impl Client {
                 }
                 "read" if cache.page.is_some() => {
                     let (mut view, letter, raw) = cache.offline_read(&request)?;
+                    // offline_read already proved the exact selected folder/row
+                    // key, original size and message identity. Admit its raw
+                    // handle to the same selection ownership as a live read.
+                    let key=request["key"].as_str().ok_or("Message changed. Reopen the message.")?;
                     live::display(files, &mut view, letter, cache.mailbox_address());
-                    view["original"] = files.add_original(raw.into());
+                    view["original"] = files.add_selected_original(key,raw.into());
                     return Ok(view);
                 }
                 "attachment" if cache.page.is_some() => return files.fetch(&request["id"]),

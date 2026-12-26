@@ -193,6 +193,13 @@ fn json_file(path: &Path) -> Option<Value> {
 pub fn identity(host: &str, user: &str) -> Value {
     json!([host.trim().to_ascii_lowercase(), user.trim()])
 }
+fn document_key(owner:&Value,folder:&str,uid:&str,mid:&Option<String>,size:u64,epoch:Option<u32>)->String{
+    match epoch{
+        Some(epoch)=>key(("imap-uidvalidity-v1",owner,folder,epoch,uid,mid,size)),
+        // Preserve legacy local Maildir cache identity exactly.
+        None=>key((owner,folder,uid,mid,size)),
+    }
+}
 fn account(id: &Value) -> Option<Value> {
     let (host, user) = (id["host"].as_str()?, id["user"].as_str()?);
     (!host.trim().is_empty() && !user.trim().is_empty()).then(|| identity(host, user))
@@ -484,19 +491,15 @@ impl Cache {
 
     pub fn save(&self, account: &mut Account, view: &Value, action: &str) -> io::Result<()> {
         let disk_only = account.disk_only.take();
+        if !account.selection_valid(){return Ok(());}
         let (Some(root), Some(dir)) = (&self.root, &self.dir) else {
             return Ok(());
         };
         let mut added = false;
         let mut rows = view["rows"].clone();
         for (i, row) in account.rows.iter().enumerate() {
-            let doc = key((
-                &self.id,
-                &account.folders[account.folder].id,
-                &row.id,
-                &row.message_id,
-                row.size,
-            ));
+            let doc=document_key(&self.id,&account.folders[account.folder].id,&row.id,&row.message_id,
+                row.size,account.uid_validity());
             rows[i]["doc"] = json!(doc);
             rows[i]["mid"] = json!(row.message_id);
             rows[i]["bytes"] = json!(row.size);
@@ -515,10 +518,11 @@ impl Cache {
                 }
             }
         }
-        let page = json!({"cached":true,"live":false,"owner":self.id,"rows":rows,
+        let mut page = json!({"cached":true,"live":false,"owner":self.id,"rows":rows,
             "folders":view["folders"],"folder":view["folder"],"selected":null,"trash":view["trash"],
             "number":account.page,"accountCounts":view["accountCounts"],"older":view["older"],"newer":view["newer"],
             "body":"","rich":null,"files":[],"reply":false,"status":"Offline"});
+        if let Some(epoch)=account.uid_validity(){page["uidValidity"]=json!(epoch);}
         let bytes = serde_json::to_vec(&page)?;
         let path = page_file(dir, &account.folders[account.folder].id, account.page);
         added |= !path.exists();
@@ -550,23 +554,67 @@ impl Cache {
     }
 
     pub fn live_read(&self, account: &mut Account, i: usize) -> Option<Letter> {
+        if !account.selection_valid(){return None;}
         let dir = self.dir.as_ref()?;
         let row = account.rows.get(i)?;
         if account.cached(i).is_some() || row.message_id.as_deref().unwrap_or("").is_empty() {
             return None;
         }
-        let doc = key((
-            &self.id,
-            &account.folders[account.folder].id,
-            &row.id,
-            &row.message_id,
-            row.size,
-        ));
+        let doc=document_key(&self.id,&account.folders[account.folder].id,&row.id,&row.message_id,
+            row.size,account.uid_validity());
         let raw = read_limited(&dir.join(doc), MAX_BYTES)?;
         if raw.len() as u64 != row.size {
             return None;
         }
         account.decode(i, raw).ok()
+    }
+
+    // Internal peer integration only. No filesystem path, remote flags or
+    // live account operation can be supplied by a Centeral record or UI.
+    #[cfg(unix)]
+    fn peer_cache(&self,grant:&crate::centeral_records::MailGrant)->Result<crate::centeral_records::PeerCache,&'static str>{
+        if !grant.admits_mailbox(&self.id){return Err(STALE);}
+        Ok(crate::centeral_records::PeerCache::new(self.dir.as_ref().ok_or(MISS)?))
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn peer_receive(&self,grant:&crate::centeral_records::MailGrant,
+        route:&crate::centeral_peer_admission::OwnDeviceRoute,event:&Value)->Result<crate::centeral_records::Receipt,&'static str>{
+        // Re-admit the currently bound account for each receipt; no reusable
+        // account-directory capability crosses an account rebind.
+        self.peer_cache(grant)?.receive(grant,route,event)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn peer_open(&self,grant:&crate::centeral_records::MailGrant,
+        id:&crate::centeral_records::RecordId)->Result<Letter,&'static str>{
+        self.peer_cache(grant)?.open_offline(grant,id)
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn peer_export_cached(&self,grant:&crate::centeral_records::MailGrant,
+        route:&crate::centeral_peer_admission::OwnDeviceRoute,index:usize,folder:usize,stable:&str)->Result<Value,&'static str>{
+        // Fail before reading any record from a different admitted mailbox.
+        if !grant.admits_mailbox(&self.id){return Err(STALE);}
+        grant.admit_send(route)?;
+        let page=self.page.as_ref().ok_or(MISS)?;
+        if page["owner"]!=self.id||page["cached"]!=true||page["live"]!=false||page["folder"].as_u64()!=Some(folder as u64){return Err(STALE);}
+        let epoch=page["uidValidity"].as_u64().and_then(|v|u32::try_from(v).ok()).filter(|v|*v>0).ok_or(STALE)?;
+        let row=page["rows"].get(index).ok_or(STALE)?;
+        if row["key"].as_str()!=Some(stable){return Err(STALE);}
+        let prefix=format!("imap:{epoch}:");
+        let uid=stable.strip_prefix(&prefix).and_then(|s|s.parse::<u32>().ok()).filter(|v|*v>0).ok_or(STALE)?;
+        if stable!=format!("imap:{epoch}:{uid}"){return Err(STALE);}
+        let folder_key=page["folders"][folder]["key"].as_str().ok_or(STALE)?;
+        let id=crate::centeral_records::RecordId::imap(folder_key,epoch,uid)?;
+        let mid=match row.get("mid"){Some(Value::Null)=>None,Some(Value::String(v))=>Some(v.clone()),_=>return Err(STALE)};
+        let bytes=row["bytes"].as_u64().ok_or(STALE)?;
+        let doc=document_key(&self.id,folder_key,&uid.to_string(),&mid,bytes,Some(epoch));
+        if row["doc"].as_str()!=Some(doc.as_str()){return Err(STALE);}
+        // No arbitrary cache filename, symlink/FIFO replacement, unbounded
+        // export or stale per-folder UID namespace. No provider access.
+        let raw=crate::centeral_records::read_cached_original(self.dir.as_ref().ok_or(MISS)?,&doc,bytes,&mid)?;
+        crate::centeral_records::session_write(grant,route,&id,&raw)
     }
 
     pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
@@ -654,13 +702,15 @@ impl Cache {
                 .find(|row| row["key"] == *key)
                 .ok_or(STALE)?;
             let mid = old["mid"].as_str().filter(|s| !s.is_empty()).ok_or(STALE)?;
-            online
-                .rows
-                .iter()
-                .position(|r| {
-                    *key == r.id && r.message_id.as_deref() == Some(mid) && old["bytes"] == r.size
-                })
-                .ok_or(STALE)
+            // Old remote cache pages without UIDVALIDITY retain their
+            // offline read-only view but cannot authorize a live UID operation.
+            if let Some(epoch)=online.uid_validity(){
+                if page["uidValidity"].as_u64()!=Some(u64::from(epoch)){return Err(STALE);}
+            }
+            let requested=key.as_str().ok_or(STALE)?;
+            online.rows.iter().enumerate().position(|(i,r)|{
+                online.row_key(i).as_deref()==Some(requested) && r.message_id.as_deref()==Some(mid) && old["bytes"]==r.size
+            }).ok_or(STALE)
         };
         match action.as_str() {
             "read" | "seen" | "star" => req["id"] = json!(validate(&req["key"])?),
@@ -674,6 +724,80 @@ impl Cache {
         req["folder"] = json!(target);
         Ok(req)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn remote_document_epoch_fences_legacy_cache_and_same_record_is_idempotent(){
+    use sha2::{Digest,Sha256};
+    let owner=identity("fixture.invalid","reader");
+    let mid=Some("same@example.invalid".to_owned());
+    let first=document_key(&owner,"INBOX","7",&mid,42,Some(11));
+    assert_eq!(first,document_key(&owner,"INBOX","7",&mid,42,Some(11)));
+    assert_ne!(first,document_key(&owner,"INBOX","7",&mid,42,Some(22)));
+    assert_ne!(first,document_key(&owner,"INBOX","7",&mid,42,None));
+    assert_eq!(document_key(&owner,"local","7",&mid,42,None),key((&owner,"local","7",&mid,42u64)));
+    // Identical immutable peer bytes have one content receipt; an altered
+    // payload under the same provider identity must not be considered equal.
+    let raw=b"Subject: synthetic\r\n\r\nbody";
+    let same=b"Subject: synthetic\r\n\r\nbody";
+    let changed=b"Subject: synthetic\r\n\r\nBODY";
+    assert_eq!(Sha256::digest(raw),Sha256::digest(same));
+    assert_ne!(Sha256::digest(raw),Sha256::digest(changed));
+}
+
+#[cfg(test)]
+#[test]
+fn offline_epoch_snapshot_opens_exact_immutable_original_without_writes(){
+    use sha2::{Digest,Sha256};
+    let root=std::env::temp_dir().join(format!("bettermail-uidvalidity-offline-{}",std::process::id()));
+    fs::create_dir(&root).unwrap();
+    struct Cleanup(PathBuf);
+    impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+    let _cleanup=Cleanup(root.clone());
+    let mut cache=Cache::default();
+    let owner=identity("fixture.invalid","reader");
+    cache.open(&json!({"path":root.join("cache"),"id":{"host":"fixture.invalid","user":"reader"}})).unwrap();
+    let directory=cache.dir.clone().unwrap();
+    let raw_a=b"Subject: Same\r\nMessage-ID: <same@example.invalid>\r\nContent-Type: text/plain\r\n\r\nAAA";
+    let raw_b=b"Subject: Same\r\nMessage-ID: <same@example.invalid>\r\nContent-Type: text/plain\r\n\r\nBBB";
+    assert_eq!(raw_a.len(),raw_b.len());
+    let mid=Some(mail_backend::mail_file::read(raw_a).unwrap().message_id);
+    assert_eq!(mid,Some(mail_backend::mail_file::read(raw_b).unwrap().message_id));
+    let size=raw_a.len() as u64;
+    let first=document_key(&owner,"INBOX","7",&mid,size,Some(11));
+    let second=document_key(&owner,"INBOX","7",&mid,size,Some(22));
+    assert_ne!(first,second);
+    let first_path=directory.join(&first);
+    let second_path=directory.join(&second);
+    write_limited(&first_path,raw_a,MAX_BYTES).unwrap();
+    let snapshot=|epoch,doc:&str|json!({"owner":owner,"folder":0,"number":1,"uidValidity":epoch,
+        "rows":[{"id":0,"key":format!("imap:{epoch}:7"),"doc":doc,"mid":mid,"bytes":size}]});
+    cache.page=Some(snapshot(11,&first));
+    let request=|epoch|json!({"action":"read","folder":0,"id":0,"key":format!("imap:{epoch}:7")});
+    let before=first_path.metadata().unwrap();
+    let (_,a,bytes_a)=cache.offline_read(&request(11)).unwrap();
+    let (_,again,bytes_again)=cache.offline_read(&request(11)).unwrap();
+    assert!(a.text.contains("AAA")&&again.text.contains("AAA"));
+    assert_eq!(Sha256::digest(&bytes_a),Sha256::digest(&bytes_again));
+    assert_eq!(bytes_a,raw_a);
+    let after=first_path.metadata().unwrap();
+    assert_eq!(before.modified().unwrap(),after.modified().unwrap());
+    assert_eq!(before.len(),after.len());
+    #[cfg(unix)]{
+        use std::os::unix::fs::MetadataExt;
+        assert_eq!((before.dev(),before.ino(),before.ctime(),before.ctime_nsec()),
+            (after.dev(),after.ino(),after.ctime(),after.ctime_nsec()));
+    }
+    // Same UID, MID and size, but a new namespace and different actual body.
+    // Old offline identity must not graft the previous original.
+    write_limited(&second_path,raw_b,MAX_BYTES).unwrap();
+    cache.page=Some(snapshot(22,&second));
+    assert!(cache.offline_read(&request(11)).is_err());
+    let (_,b,bytes_b)=cache.offline_read(&request(22)).unwrap();
+    assert!(b.text.contains("BBB"));
+    assert_ne!(Sha256::digest(&bytes_a),Sha256::digest(&bytes_b));
+    assert_eq!(fs::read(first_path).unwrap(),raw_a);
 }
 
 #[cfg(test)]
@@ -1032,4 +1156,56 @@ fn cache_equality_requires_regular_private_file_and_directory_mode() {
     let directory_link = root.join("linked-directory");
     symlink(&root, &directory_link).unwrap();
     assert!(private_dir(&directory_link).is_err());
+}
+
+#[cfg(all(test,unix))]
+#[test]
+fn peer_cache_export_is_exact_bound_mailbox_epoch_and_no_server_mutation(){
+    use crate::centeral_peer_admission::{admit_own_device,ProviderOwner,Device,Session,SessionPeer,Target,Purpose,APP_ID,SYNC_PROTOCOL};
+    use crate::centeral_records::{MailGrant,RecordId,Receipt};
+    fn route(send:bool)->crate::centeral_peer_admission::OwnDeviceRoute{
+        let (local,remote)=if send{("desktop","android")}else{("android","desktop")};
+        let owner=ProviderOwner{account_public_key:"ab".repeat(32),provider_generation:format!("gen-{local}")};
+        let devices=[Device{id:local.into(),current:true,revoked:false},Device{id:remote.into(),current:false,revoked:false}];
+        let session=Session{id:"fixture".into(),owner_app:APP_ID.into(),protocol:SYNC_PROTOCOL.into(),target:Target::OwnDevice("android".into()),reliable_stream:true,open:true};
+        let peer=SessionPeer{session_id:session.id.clone(),account_public_key:owner.account_public_key.clone(),device_id:remote.into(),initiated_by_local:send};
+        admit_own_device(&owner,&owner,&devices,&session,&peer,Purpose::Sync,remote).unwrap()
+    }
+    let root=std::env::temp_dir().join(format!("bettermail-peer-bridge-{}",std::process::id()));
+    fs::create_dir(&root).unwrap();struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+    let _cleanup=Cleanup(root.clone());
+    let owner=json!({"host":"mail.example.invalid","user":"fixture@example.invalid"});
+    let mut source=Cache::default();let mut dest=Cache::default();
+    source.open(&json!({"path":root.join("a"),"id":owner})).unwrap();
+    dest.open(&json!({"path":root.join("b"),"id":owner})).unwrap();
+    let raw=b"From: sender@example.invalid\r\nTo: fixture@example.invalid\r\nSubject: Cache bound fixture\r\nMessage-ID: <fixture@example.invalid>\r\n\r\nOffline, never from a server.";
+    let letter=mail_backend::mail_file::read(raw).unwrap();
+    let doc=document_key(&source.id,"INBOX","7",&Some(letter.message_id.clone()),raw.len() as u64,Some(9));
+    let source_file=source.dir.as_ref().unwrap().join(&doc);write_limited(&source_file,raw,MAX_BYTES).unwrap();
+    source.page=Some(json!({"cached":true,"live":false,"owner":source.id,"folder":0,"uidValidity":9,"folders":[{"key":"INBOX"}],"rows":[{"key":"imap:9:7","doc":doc,"bytes":raw.len(),"mid":letter.message_id}]}));
+    let a=route(true);let b=route(false);
+    let src=MailGrant::established(&a.account_public_key,&a.provider_generation,&a.local_device,&a.remote_device,"mail.example.invalid","fixture@example.invalid",3,true,false,&[22;32]).unwrap();
+    let dst=MailGrant::established(&b.account_public_key,&b.provider_generation,&b.local_device,&b.remote_device,"mail.example.invalid","fixture@example.invalid",3,false,true,&[22;32]).unwrap();
+    assert!(source.peer_export_cached(&src,&a,0,0,"imap:8:7").is_err());
+    assert!(source.peer_export_cached(&src,&a,0,1,"imap:9:7").is_err());
+    assert!(source.peer_export_cached(&src,&a,1,0,"imap:9:7").is_err());
+    let previous=source.page.as_ref().unwrap().clone();source.page.as_mut().unwrap()["owner"]=json!(["mail.example.invalid","other@example.invalid"]);
+    assert!(source.peer_export_cached(&src,&a,0,0,"imap:9:7").is_err());source.page=Some(previous);
+    let original=source.page.as_ref().unwrap().clone();source.page.as_mut().unwrap()["rows"][0]["doc"]=json!("abcdef0123456789");
+    assert!(source.peer_export_cached(&src,&a,0,0,"imap:9:7").is_err());source.page=Some(original);
+    // Exact owner source path changed into a symlink; must never follow it.
+    let retained=source_file.with_extension("fixture-retained");fs::rename(&source_file,&retained).unwrap();
+    std::os::unix::fs::symlink(&retained,&source_file).unwrap();assert!(source.peer_export_cached(&src,&a,0,0,"imap:9:7").is_err());
+    fs::remove_file(&source_file).unwrap();fs::rename(retained,&source_file).unwrap();
+    let before=source_file.metadata().unwrap();
+    let packet=source.peer_export_cached(&src,&a,0,0,"imap:9:7").unwrap();
+    let event=json!({"type":"session_data","session_id":packet["session_id"],"payload":packet["payload"]});
+    let id=RecordId::imap("INBOX",9,7).unwrap();
+    assert_eq!(dest.peer_receive(&dst,&b,&event).unwrap(),Receipt::Cached);
+    assert_eq!(dest.peer_receive(&dst,&b,&event).unwrap(),Receipt::Unchanged);
+    assert!(dest.page.is_none()); // no provider listing/flags grafted from peer
+    assert_eq!(dest.peer_open(&dst,&id).unwrap().subject,"Cache bound fixture");
+    dest.bind(identity("mail.example.invalid","wrong@example.invalid"));assert!(dest.peer_receive(&dst,&b,&event).is_err());assert!(dest.peer_open(&dst,&id).is_err());
+    use std::os::unix::fs::MetadataExt;let after=source_file.metadata().unwrap();
+    assert_eq!((before.ino(),before.mtime(),before.mtime_nsec(),before.ctime(),before.ctime_nsec()),(after.ino(),after.mtime(),after.mtime_nsec(),after.ctime(),after.ctime_nsec()));
 }

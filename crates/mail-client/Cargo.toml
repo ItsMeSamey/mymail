@@ -12,6 +12,8 @@ path = "src/main.rs"
 
 [dependencies]
 sha2 = "0.10"
+# Already locked via rustls; standard app-level peer AEAD, no new archive.
+ring = "=0.17.14"
 url = "2"
 ureq = { version = "2.12", default-features = false, features = ["tls"] }
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }

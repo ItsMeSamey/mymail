@@ -39,6 +39,7 @@ pub mod live {
     struct Cached {
         folder: usize,
         uid: String,
+        uid_validity: Option<u32>,
         size: u64,
         identified: bool,
         cost: usize,
@@ -240,6 +241,110 @@ pub mod live {
         assert!(!declared_starred(&[custom]));
     }
 
+    // io-email's list_envelopes internally SELECTs and FETCHes but discards
+    // SelectData.uid_validity. Use the exact same two round trips and the
+    // dependency's public envelope decoder; retain the selected UID namespace.
+    fn remote_page(imap:&mut ImapClientStd,folder:&str,page:u32)->Result<(u32,Vec<Envelope>),&'static str>{
+        use io_email::envelope::imap::diff::{envelope_from_items,new_message_item_names};
+        use io_imap::types::fetch::MessageDataItem as Item;
+        let mailbox=io_email::imap::convert::parse_mailbox(folder).map_err(|_|"Folder unavailable")?;
+        let selected=imap.inner.select(mailbox).map_err(|_|"Cannot load messages")?;
+        let epoch=selected.uid_validity.ok_or("Mailbox identity unavailable. Refresh the mailbox.")?.get();
+        let exists=selected.exists.ok_or("Cannot load messages")?;
+        let skip=page.max(1).saturating_sub(1).saturating_mul(PAGE);
+        if skip>=exists{return Ok((epoch,Vec::new()));}
+        let end=exists-skip;
+        let start=end.saturating_sub(PAGE-1).max(1);
+        let window=format!("{start}:{end}");
+        let set=window.as_str().try_into().map_err(|_|"Cannot load messages")?;
+        let data=imap.inner.fetch(set,new_message_item_names(),false).map_err(|_|"Cannot load messages")?;
+        let mut seen=std::collections::BTreeSet::new();
+        let mut rows=Vec::new();
+        for (seq,items) in data.into_iter().rev(){
+            // Ignore unsolicited FETCH updates outside the requested page.
+            if !(start..=end).contains(&seq.get()){continue;}
+            let items=items.into_inner();
+            let mut uids=items.iter().filter_map(|item|match item{Item::Uid(uid)=>Some(uid.get()),_=>None});
+            let uid=uids.next().ok_or("Mailbox returned a message without a UID")?;
+            if uids.next().is_some()||!seen.insert(uid)||
+                items.iter().filter(|item|matches!(item,Item::Rfc822Size(_))).count()!=1{
+                return Err("Mailbox returned an ambiguous message identity");
+            }
+            let row=envelope_from_items(items);
+            // The dependency otherwise permits a sequence fallback. Never
+            // expose an unproven ordinal as a UID in a read or mutation.
+            if row.id!=uid.to_string(){return Err("Mailbox returned an ambiguous message identity");}
+            rows.push(row);
+        }
+        Ok((epoch,rows))
+    }
+
+    #[cfg(test)]
+    #[test]
+    fn selected_uidvalidity_and_fetch_are_one_pair_without_ordinal_fallback(){
+        use std::{collections::VecDeque,io, sync::{Arc,Mutex}};
+        struct Script{input:VecDeque<u8>,pending:Vec<u8>,epoch:Option<u32>,uid_case:u8,commands:Arc<Mutex<Vec<String>>>}
+        impl Read for Script{
+            fn read(&mut self,out:&mut[u8])->io::Result<usize>{
+                let n=out.len().min(self.input.len());
+                for b in &mut out[..n]{*b=self.input.pop_front().unwrap();}
+                Ok(n)
+            }
+        }
+        impl Write for Script{
+            fn write(&mut self,bytes:&[u8])->io::Result<usize>{
+                self.pending.extend_from_slice(bytes);
+                while let Some(end)=self.pending.windows(2).position(|v|v==b"\r\n"){
+                    let command:Vec<_>=self.pending.drain(..end+2).collect();
+                    let line=std::str::from_utf8(&command).unwrap().trim_end();
+                    let (tag,body)=line.split_once(' ').unwrap();
+                    let upper=body.to_ascii_uppercase();
+                    self.commands.lock().unwrap().push(upper.clone());
+                    let response=if upper.starts_with("SELECT "){
+                        let epoch=self.epoch.map(|v|format!("* OK [UIDVALIDITY {v}] epoch\r\n")).unwrap_or_default();
+                        format!("* 1 EXISTS\r\n{epoch}{tag} OK selected\r\n")
+                    }else if upper.starts_with("FETCH "){
+                        let uid=match self.uid_case{1=>"UID 7 UID 8 ",2=>"",_=>"UID 7 "};
+                        format!("* 1 FETCH ({uid}FLAGS () RFC822.SIZE 42)\r\n{tag} OK fetched\r\n")
+                    }else{panic!("unexpected synthetic command")};
+                    self.input.extend(response.bytes());
+                }
+                Ok(bytes.len())
+            }
+            fn flush(&mut self)->io::Result<()>{Ok(())}
+        }
+        let run=|epoch:Option<u32>,uid_case|{
+            let commands=Arc::new(Mutex::new(Vec::new()));
+            let stream=Script{input:VecDeque::new(),pending:Vec::new(),epoch,uid_case,commands:commands.clone()};
+            let mut imap=ImapClientStd::new(stream);
+            let result=remote_page(&mut imap,"INBOX",1);
+            let commands=commands.lock().unwrap();
+            assert_eq!(commands.len(),if epoch.is_some(){2}else{1});
+            assert!(commands[0].starts_with("SELECT "));
+            if epoch.is_some(){assert!(commands[1].starts_with("FETCH ")&&commands[1].contains("UID")&&commands[1].contains("RFC822.SIZE"));}
+            result
+        };
+        let (first,old)=run(Some(11),0).unwrap();
+        let (second,new)=run(Some(22),0).unwrap();
+        assert_eq!(old[0].id,"7");assert_eq!(new[0].id,"7");
+        assert_eq!(stable_key(false,Some(first),&old[0].id).as_deref(),Some("imap:11:7"));
+        assert_eq!(stable_key(false,Some(second),&new[0].id).as_deref(),Some("imap:22:7"));
+        assert_ne!(stable_key(false,Some(first),&old[0].id),stable_key(false,Some(second),&new[0].id));
+        assert!(run(Some(11),1).is_err());
+        assert!(run(Some(11),2).is_err());
+        assert!(run(None,0).is_err());
+        assert!(stable_key(false,None,"7").is_none());
+        assert!(stable_key(false,Some(11),"0").is_none());
+        assert_eq!(stable_key(true,None,"local:fixture").as_deref(),Some("local:fixture"));
+    }
+
+    fn stable_key(local:bool,epoch:Option<u32>,uid:&str)->Option<String>{
+        if local{return Some(uid.to_owned());}
+        let epoch=epoch.filter(|v|*v!=0)?;
+        let parsed=uid.parse::<core::num::NonZeroU32>().ok()?.get();
+        (uid==parsed.to_string()).then(||format!("imap:{epoch}:{parsed}"))
+    }
+
     pub struct Account {
         client: EmailClientStd,
         pub folders: Vec<Mailbox>,
@@ -247,6 +352,9 @@ pub mod live {
         pub rows: Vec<Envelope>,
         pub page: u32,
         pub counts: AccountCounts,
+        // Validity is from the exact SELECT preceding the visible FETCH.
+        uid_validity: Option<u32>,
+        imap_selection_valid: bool,
         starred_mailbox: Option<String>,
         cache: std::collections::VecDeque<Cached>,
         previews: std::collections::BTreeMap<String, Preview>,
@@ -341,6 +449,8 @@ pub mod live {
                 rows: Vec::new(),
                 page: 1,
                 counts: AccountCounts::default(),
+                uid_validity: None,
+                imap_selection_valid: false,
                 starred_mailbox,
                 cache: Default::default(),
                 previews: Default::default(),
@@ -362,34 +472,46 @@ pub mod live {
 
         pub fn load(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
             let target = self.folders.get(folder).ok_or("Folder unavailable")?;
-            // Listing selects its target mailbox. If it fails after SELECT, the
-            // old page remains visible and must explicitly reselect its folder.
-            if let Some(imap) = &mut self.client.imap {
-                imap.auto_select = true;
+            // Never use a stale page to issue a UID FETCH/STORE after a
+            // failed SELECT/FETCH. A new successful page must own the epoch.
+            let (epoch,mut rows)=if let Some(imap)=&mut self.client.imap{
+                self.imap_selection_valid=false;
+                imap.auto_select=true;
+                let (epoch,rows)=remote_page(imap,&target.id,page)?;
+                (Some(epoch),rows)
+            }else{
+                (None,self.client.list_envelopes(&target.id,Some(page),Some(PAGE),false)
+                    .map_err(|_|"Cannot load messages")?)
+            };
+            if page > 1 && rows.is_empty() {return Err("No older messages");}
+            if self.local.is_none(){
+                rows.sort_by_key(|row|core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
             }
-            let mut rows = self
-                .client
-                .list_envelopes(&target.id, Some(page), Some(PAGE), false)
-                .map_err(|_| "Cannot load messages")?;
-            if page > 1 && rows.is_empty() {
-                return Err("No older messages");
-            }
-            if self.local.is_none() {
-                rows.sort_by_key(|row| core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
-            }
-            // The session belongs to this account. UID FETCH and STORE can
-            // now reuse the selection until the next folder/page request.
-            if let Some(imap) = &mut self.client.imap {
-                imap.auto_select = false;
-            }
-            // Without a Message-ID, only reuse a UID within this selection.
-            self.cache.retain(|entry| entry.identified);
+            if let Some(imap)=&mut self.client.imap{imap.auto_select=false;}
+            self.uid_validity=epoch;
+            self.imap_selection_valid=epoch.is_some();
+            // Same UID/MID/size in a different UIDVALIDITY is not the same
+            // message. Preserve other-folder entries only until their own
+            // exact next SELECT, and keep the existing no-MID reuse policy.
+            self.cache.retain(|entry|entry.identified&&
+                (entry.folder!=folder||entry.uid_validity==epoch));
             self.previews.clear();
             self.disk_only = None;
             self.rows = rows;
             self.page = page;
             self.folder = folder;
             Ok(())
+        }
+
+        pub fn selection_valid(&self)->bool{
+            self.local.is_some() || (self.imap_selection_valid&&self.uid_validity.is_some())
+        }
+        pub fn uid_validity(&self)->Option<u32>{self.uid_validity}
+        pub fn row_key(&self,index:usize)->Option<String>{
+            stable_key(self.local.is_some(),self.uid_validity,&self.rows.get(index)?.id)
+        }
+        fn require_selection(&self)->Result<(),&'static str>{
+            if self.selection_valid(){Ok(())}else{Err("Mailbox selection changed. Refresh the mailbox.")}
         }
 
         pub fn select(&mut self, folder: usize) -> Result<(), &'static str> {
@@ -447,11 +569,12 @@ pub mod live {
         // One bounded UID FETCH for the visible portion of the page. PEEK
         // preserves unread state. Never associate a response by sequence order.
         pub fn warm(&mut self) {
+            if !self.selection_valid(){return;}
             use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
             let Some(imap) = self.client.imap.as_mut() else { return };
             let ids: Vec<_> = self.rows.iter().take(12).filter(|r| {
                 if r.size == 0 || self.previews.contains_key(&r.id) ||
-                    self.cache.iter().any(|c| c.folder == self.folder && c.uid == r.id && c.size == r.size &&
+                    self.cache.iter().any(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == r.id && c.size == r.size &&
                         r.message_id.as_ref().is_some_and(|id| *id == c.letter.message_id)) { return false; }
                 true
             }).map(|r| r.id.as_str()).collect();
@@ -482,7 +605,7 @@ pub mod live {
 
         fn cached_message(&self, index: usize) -> Option<&Cached> {
             let row = self.rows.get(index)?;
-            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id && c.size == row.size &&
                 row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
         }
 
@@ -499,14 +622,14 @@ pub mod live {
 
         pub fn thread(&self, index: usize) -> Option<&str> {
             let row = &self.rows[index];
-            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id && c.size == row.size &&
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id && c.size == row.size &&
                 row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
                 .map(|c| c.letter.thread.as_str()).or_else(|| self.previews.get(&row.id)?.thread.as_deref()).or(row.message_id.as_deref()).filter(|id| !id.is_empty())
         }
 
         pub fn preview(&self, index: usize) -> String {
             let row = &self.rows[index];
-            self.cache.iter().find(|c| c.folder == self.folder && c.uid == row.id &&
+            self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id &&
                 c.size == row.size && row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
                 .map(|c| c.letter.text.chars().take(180).collect::<String>()
                     .split_whitespace().collect::<Vec<_>>().join(" "))
@@ -514,6 +637,7 @@ pub mod live {
         }
 
         pub fn batch(&mut self, keys: &[&str], action: &str, target: Option<usize>) -> Result<(), &'static str> {
+            self.require_selection()?;
             if keys.is_empty() || keys.len() > self.rows.len() ||
                 keys.iter().any(|key| !self.rows.iter().any(|row| row.id == *key)) {
                 return Err("Selection changed");
@@ -580,6 +704,7 @@ pub mod live {
         }
 
         fn set_flag(&mut self, index: usize, kind: IanaFlag, enabled: bool) -> Result<(), &'static str> {
+            self.require_selection()?;
             let row = self.rows.get_mut(index).ok_or("Message unavailable")?;
             if row.id.is_empty() {
                 return Err("Missing message ID");
@@ -618,6 +743,7 @@ pub mod live {
         }
 
         pub fn queue_seen(&mut self, index: usize) -> Result<(), &'static str> {
+            self.require_selection()?;
             if self.local.is_some() { return self.set_seen(index, true); }
             if !self.rows[index].flags.iter().any(|f| f.is_seen()) {
                 self.pending_seen = Some(index);
@@ -633,13 +759,14 @@ pub mod live {
         }
 
         pub fn read(&mut self, index: usize) -> Result<Letter, &'static str> {
+            self.require_selection()?;
             let row = self.rows.get(index).ok_or("Message unavailable")?;
             if row.size > MAX_BYTES as u64 {
                 return Err("Message exceeds 32 MiB");
             }
             if let Some(pos) = self.cache.iter().position(|entry| {
                 self.local.is_none() &&
-                entry.folder == self.folder && entry.uid == row.id && entry.size == row.size
+                entry.folder == self.folder && entry.uid_validity==self.uid_validity && entry.uid == row.id && entry.size == row.size
                     && row.message_id.as_ref().is_none_or(|id| *id == entry.letter.message_id)
             }) {
                 let hit = self.cache.remove(pos).unwrap();
@@ -657,6 +784,7 @@ pub mod live {
         }
 
         pub fn decode(&mut self, index: usize, bytes: Vec<u8>) -> Result<Letter, &'static str> {
+            self.require_selection()?;
             let row = &self.rows[index];
             if bytes.len() > MAX_BYTES { return Err("Message exceeds 32 MiB"); }
             let letter = crate::mail_file::read(&bytes).ok_or("Cannot display message")?;
@@ -682,7 +810,7 @@ pub mod live {
                 used -= self.cache.pop_back().unwrap().cost;
             }
             self.cache.push_front(Cached {
-                folder: self.folder, uid: row.id.clone(), size: row.size,
+                folder: self.folder, uid: row.id.clone(), uid_validity:self.uid_validity, size: row.size,
                 identified: row.message_id.as_ref().is_some_and(|id| !id.is_empty()),
                 cost, letter: letter.clone(), raw: Arc::new(bytes),
             });

@@ -116,6 +116,20 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private val vault = Credentials(app)
     private val directory = app.filesDir.absolutePath
 
+    // Explicit future Centeral settings action only. No Provider connection
+    // on app start, no permission prompt or credential/mail operation here.
+    internal suspend fun discoverCenteralOwner(approvedSigner:String):CenteralOwner=withContext(Dispatchers.IO){
+        CenteralReadClient(AndroidCenteralProvider(getApplication<Application>(),approvedSigner)).discover()
+    }
+    internal suspend fun centeralOwnDevices(approvedSigner:String,owner:CenteralOwner):List<CenteralDevice> =withContext(Dispatchers.IO){
+        CenteralReadClient(AndroidCenteralProvider(getApplication<Application>(),approvedSigner)).bind(owner).devices()
+    }
+    internal suspend fun verifyCenteralOwnSession(approvedSigner:String,owner:CenteralOwner,session:String,
+        remoteDevice:String,purpose:CenteralPurpose):CenteralOwnRoute=withContext(Dispatchers.IO){
+        CenteralReadClient(AndroidCenteralProvider(getApplication<Application>(),approvedSigner)).bind(owner)
+            .verifyOwnSession(session,remoteDevice,purpose)
+    }
+
     private fun identity(record: JSONObject) = JSONObject()
         .put("host", record.getString("host")).put("user", record.getString("user"))
 
@@ -625,13 +639,30 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 } else if (lease != null) terminalOAuth = true
                 if (reply.has("rows")) {
                     if (routed) fromUnified = true
-                    if (reading && action == "star" && current.optInt("selected", -1) == id) {
-                        for (key in listOf("body", "rich", "headers", "files", "original", "reply", "replyFields", "replyAllFields")) reply.put(key, current.opt(key))
-                    }
                     // The core receipt remains authoritative; do not reopen a
                     // reader after the user navigated to settings or closed it.
                     val readerStillOwned = sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)
-                    if (readerStillOwned) reading = action == "read" || (reading && action == "star") || (action == "batch" && !reply.isNull("selected"))
+                    fun selectedKey(view:JSONObject):String? = view.optJSONArray("rows")
+                        ?.optJSONObject(view.optInt("selected",-1))?.opt("key") as? String
+                    fun exactLong(value:Any?):Long?=when(value){
+                        is Int->value.toLong()
+                        is Long->value
+                        else->null
+                    }
+                    val oldOriginal=current.optJSONObject("original")
+                    val nativeOriginal=reply.optJSONObject("retainedOriginal")
+                    val requestedKey=request.opt("key") as? String
+                    val retainedFlagReader = reading && action=="star" && current.optInt("selected",-1)==id &&
+                        retainFlagReader(admittedRefreshScope,scope(reply),page.value,readerStillOwned,
+                            selectedKey(current),requestedKey,selectedKey(reply)) &&
+                        sameRetainedFlagOriginal(exactLong(oldOriginal?.opt("id")),exactLong(oldOriginal?.opt("size")),
+                            exactLong(nativeOriginal?.opt("id")),exactLong(nativeOriginal?.opt("size")),
+                            requestedKey,nativeOriginal?.opt("key") as? String)
+                    if(retainedFlagReader){
+                        for(key in listOf("body","rich","headers","files","original","reply","replyFields","replyAllFields","responsive"))
+                            reply.put(key,current.opt(key))
+                    }
+                    if (readerStillOwned) reading = action == "read" || retainedFlagReader || (action == "batch" && !reply.isNull("selected"))
                     else if (action != "star") reading = false
                     if (action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
                     if (action in listOf("cache", "oauth", "connect")) {

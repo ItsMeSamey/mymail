@@ -78,3 +78,22 @@ internal class MailRefreshSelectionReceipt<T : Any> {
     fun origin(target: T, current: T, currentRoute: Long): T? =
         from?.get()?.takeIf { target === current && to?.get() === target && route == currentRoute }
 }
+
+/** Only a successful flag response for the exact admitted visible original row
+ * may carry forward the host-retained presentation/source receipt. Index alone
+ * cannot prove a mailbox, folder or message identity. */
+internal fun retainFlagReader(
+    source:MailNavigationScope,target:MailNavigationScope,current:Any,readerUnchanged:Boolean,
+    selectedKey:String?,requestedKey:String?,replyKey:String?,
+):Boolean = readerUnchanged && source.snapshot===current && source.snapshot!==target.snapshot &&
+    !source.unified && !target.unified && source.owner!=null && source.folderKey!=null &&
+    source.sameFolder(target) && selectedKey!=null && selectedKey.isNotEmpty() &&
+    selectedKey==requestedKey && selectedKey==replyKey
+
+/** Native flag receipt must prove the exact original still exists in Files.
+ * Never copy source/attachment handles from a merely matching row. */
+internal fun sameRetainedFlagOriginal(
+    oldId:Long?,oldBytes:Long?,nativeId:Long?,nativeBytes:Long?,requestKey:String?,nativeKey:String?
+):Boolean = oldId!=null && oldId>0 && oldId==nativeId &&
+    oldBytes!=null && oldBytes in 1L..(32L*1024*1024) && oldBytes==nativeBytes &&
+    !requestKey.isNullOrEmpty() && requestKey==nativeKey

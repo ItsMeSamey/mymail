@@ -892,6 +892,7 @@ dependencies = [
  "mail-backend",
  "mailcraft-html",
  "oauth2",
+ "ring",
  "rustls",
  "serde_json",
  "sha2",

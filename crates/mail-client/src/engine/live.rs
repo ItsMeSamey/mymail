@@ -42,6 +42,7 @@ pub(crate) struct Files {
     parts: std::collections::BTreeMap<i64, std::sync::Arc<Vec<u8>>>,
     original:Option<i64>,
     selected_key:Option<String>,
+    responsive:mail_backend::mail_file::ResponsiveMedia,
 }
 
 impl Files {
@@ -49,6 +50,7 @@ impl Files {
         self.parts.clear();
         self.original=None;
         self.selected_key=None;
+        self.responsive=Default::default();
     }
 
     pub(crate) fn add(&mut self, name: &str, data: std::sync::Arc<Vec<u8>>) -> Value {
@@ -61,13 +63,31 @@ impl Files {
     pub(crate) fn add_original(&mut self,data:std::sync::Arc<Vec<u8>>)->Value{
         let metadata=self.add("message.eml",data);
         self.original=metadata["id"].as_i64();
+        self.selected_key=None;
+        self.responsive=Default::default();
         metadata
     }
 
+    pub(crate) fn add_selected_original(&mut self,key:&str,data:std::sync::Arc<Vec<u8>>)->Value{
+        let original=self.add_original(data);
+        self.selected_key=Some(key.to_owned());
+        original
+    }
+
     // Account and folder transitions clear all handles. Within the admitted
-    // folder, a flag-only view can retain handles only for the same row key.
-    fn retain_flag_selection(&mut self,key:&str){
-        if self.selected_key.as_deref()!=Some(key){self.clear();}
+    // folder, a flag-only view can retain handles only for the same row key
+    // and a still-owned original. Return an actual native receipt, never
+    // let a host infer source-handle survival from the selected row alone.
+    fn retain_flag_selection(&mut self,key:&str)->Option<Value>{
+        if self.selected_key.as_deref()==Some(key) {
+            if let Some(id)=self.original {
+                if let Some(data)=self.parts.get(&id) {
+                    return Some(json!({"key":key,"id":id,"size":data.len()}));
+                }
+            }
+        }
+        self.clear();
+        None
     }
 
     pub(crate) fn source(&self,id:&Value,kind:&Value)->Result<Value,&'static str>{
@@ -97,6 +117,27 @@ impl Files {
         }
     }
 
+    pub(crate) fn responsive_source(&mut self,request:&Value)->Result<Value,&'static str>{
+        let key=request["id"].as_i64().filter(|v|Some(*v)==self.original)
+            .ok_or("Message changed. Reopen the message.")?;
+        let data=self.parts.get(&key).ok_or("Message changed. Reopen the message.")?;
+        let width=request["width"].as_u64().and_then(|v|u16::try_from(v).ok())
+            .filter(|v|(1..=16384).contains(v)).ok_or("Invalid reader width")?;
+        let dark=request["dark"].as_bool().ok_or("Invalid reader theme")?;
+        let known=request["look"].as_str().ok_or("Invalid reader look")?;
+        let (look,letter)=self.responsive.project(data,width,dark,known)
+            .ok_or("Responsive message unavailable")?;
+        let Some(letter)=letter else {return Ok(json!({"id":key,"look":look,"unchanged":true}));};
+        let rich=super::reader::rich_body(&letter);
+        // A nondefault look that intentionally hides every element must not fall
+        // back to the default theme's text. A separate plain-text action remains.
+        let body=if rich.is_none(){
+            if look=="default"{format!("{}\n{}\n\n{}",letter.subject,letter.sender,letter.text)}
+            else{format!("{}\n{}\n\nNo visible content at this window size or theme.",letter.subject,letter.sender)}
+        }else{String::new()};
+        Ok(json!({"id":key,"look":look,"unchanged":false,"body":body,"rich":rich}))
+    }
+
     pub(crate) fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
         let data = id
             .as_i64()
@@ -121,8 +162,12 @@ pub(crate) fn route(
     };
     let mut opened = None;
     let mut selected = None;
+    let mut retained_original=None;
 
     let mut status = "";
+    if matches!(action,"read"|"seen"|"star"|"batch"|"warm")&&!account.selection_valid(){
+        return Err("Mailbox selection changed. Refresh the mailbox.");
+    }
 
     match action {
         "connect" | "maildir" | "oauth-poll" | "restore" | "resume" => (),
@@ -139,9 +184,15 @@ pub(crate) fn route(
                 .iter()
                 .map(|v| v.as_str().ok_or("Invalid selection"))
                 .collect::<Result<Vec<_>, _>>()?;
+            // Host keys are opaque and epoch-scoped for IMAP. Resolve each
+            // exactly against the current selected page before issuing UIDs.
+            let raw_keys=keys.iter().map(|key|account.rows.iter().enumerate().find_map(|(i,row)|
+                (account.row_key(i).as_deref()==Some(*key)).then(||row.id.clone())).ok_or("Selection changed"))
+                .collect::<Result<Vec<_>,_>>()?;
+            let raw_keys=raw_keys.iter().map(String::as_str).collect::<Vec<_>>();
             let operation = request["path"].as_str().ok_or("Missing action")?;
             account.batch(
-                &keys,
+                &raw_keys,
                 operation,
                 request["changes"]["destination"]
                     .as_u64()
@@ -155,8 +206,8 @@ pub(crate) fn route(
         "newer" | "older" => account.turn(action == "older")?,
         "seen" | "star" if request["folder"].as_u64() == Some(account.folder as u64) => {
             let id = index()?;
-            let row = account.rows.get(id).ok_or("Message unavailable")?;
-            if request["key"].as_str() != Some(row.id.as_str()) {
+            let row_key=account.row_key(id).ok_or("Message unavailable")?;
+            if request["key"].as_str()!=Some(row_key.as_str()) {
                 return Err("Message changed. Refresh the mailbox.");
             }
             let enabled = request["enabled"].as_bool().ok_or("Missing flag value")?;
@@ -165,14 +216,14 @@ pub(crate) fn route(
             } else {
                 account.set_starred(id, enabled)?;
             }
-            selection.retain_flag_selection(request["key"].as_str().unwrap());
+            retained_original=selection.retain_flag_selection(request["key"].as_str().unwrap());
             selected = Some(id);
         }
         "read" if request["folder"].as_u64() == Some(account.folder as u64) => {
             let id = index()?;
-            if request
-                .get("key")
-                .is_some_and(|key| account.rows.get(id).is_none_or(|r| *key != r.id))
+            let current_key=account.row_key(id).ok_or("Message unavailable")?;
+            if (account.uid_validity().is_some() || request.get("key").is_some()) &&
+                request["key"].as_str()!=Some(current_key.as_str())
             {
                 return Err("Message changed. Refresh the mailbox.");
             }
@@ -201,20 +252,24 @@ pub(crate) fn route(
         .enumerate()
         .map(|(id, f)| json!({"id":id,"key":f.id,"name":f.name,"unread":f.unread}))
         .collect();
-    let rows:Vec<_>=account.rows.iter().enumerate().map(|(id,row)|{
+    let rows=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
-        json!({"id":id,"key":row.id,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
-            "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())})
-    }).collect();
+        let key=account.row_key(id).ok_or("Mailbox returned an ambiguous message identity")?;
+        Ok(json!({"id":id,"key":key,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
+            "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())}))
+    }).collect::<Result<Vec<_>,&'static str>>()?;
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
         "body":"","rich":null,"number":account.page,"accountCounts":{"scope":"inbox-and-declared-starred","unread":counts.unread,"starred":counts.starred,"observedAtMillis":counts.observed_millis},"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
+    if let Some(epoch)=account.uid_validity(){view["uidValidity"]=json!(epoch);}
     if let Some(letter) = opened {
         display(selection, &mut view, letter, cache.mailbox_address());
-        if let Some(raw) = selected.and_then(|id| account.original(id)) {
-            view["original"] = selection.add_original(raw);
-            selection.selected_key = selected.and_then(|id| account.rows.get(id)).map(|row|row.id.clone());
+        if let Some(id)=selected {
+            if let (Some(raw),Some(key))=(account.original(id),account.row_key(id)){
+                view["original"]=selection.add_selected_original(&key,raw);
+            }
         }
     }
+    if let Some(receipt)=retained_original{view["retainedOriginal"]=receipt;}
     Ok(view)
 }
 
@@ -276,6 +331,7 @@ pub(crate) fn display(
     view["files"] = json!(files);
     view["body"] = Value::String(body);
     view["rich"] = rich.map_or(Value::Null, Value::String);
+    view["responsive"]=json!(letter.responsive);
     view["reply"] = json!(!reply.is_null());
     view["replyFields"] = reply;
 }
@@ -355,6 +411,52 @@ mod tests {
         assert_ne!(later["id"],original["id"]);
         assert!(files.source(&original["id"],&serde_json::json!("headers")).is_err());
         assert!(files.source(&later["id"],&serde_json::json!("headers")).is_ok());
+    }
+
+    #[test]
+    fn responsive_source_tracks_current_original_pane_and_applied_look(){
+        let raw=br#"Subject: Responsive CTA
+Content-Type: text/html; charset=utf-8
+
+<style>
+.mobile,.night{display:none}
+@media (max-width:480px){.wide{display:none}.mobile{display:block}}
+@media (prefers-color-scheme:dark){.day{display:none}.night{display:block}}
+</style>
+<table class="wide"><tr><td bgcolor="#004080"><a href="https://example.org/wide">Wide CTA</a></td></tr></table>
+<table class="mobile"><tr><td bgcolor="#004080"><a href="https://example.org/mobile">Mobile CTA</a></td></tr></table>
+<p class="day">Day label</p><p class="night">Night label</p>
+<script>evil()</script>"#;
+        let letter=mail_backend::mail_file::read(raw).unwrap();
+        assert!(letter.responsive);
+        let default=super::super::reader::rich_body(&letter).unwrap();
+        assert!(default.contains("Wide CTA") && default.contains("Day label"));
+        assert!(!default.contains("Mobile CTA") && !default.contains("Night label"));
+        let mut files=super::Files::default();
+        let attachment=files.add("message.eml",raw.to_vec().into());
+        let original=files.add_original(raw.to_vec().into());
+        let request=|id:&serde_json::Value,width,dark,look:&str|serde_json::json!({"id":id,"width":width,"dark":dark,"look":look});
+        assert!(files.responsive_source(&request(&attachment["id"],360,false,"default")).is_err());
+        let mobile=files.responsive_source(&request(&original["id"],360,false,"default")).unwrap();
+        let rich=mobile["rich"].as_str().unwrap();
+        assert!(rich.contains("Mobile CTA") && rich.contains("Day label") && rich.contains("https://example.org/mobile"));
+        assert!(!rich.contains("Wide CTA") && !rich.contains("Night label") && !rich.contains("evil()"));
+        let look=mobile["look"].as_str().unwrap();
+        assert!(files.responsive_source(&request(&original["id"],420,false,look)).unwrap()["unchanged"]==true);
+        // The UI may have discarded a result in transit: no false server-side memoization.
+        assert!(files.responsive_source(&request(&original["id"],420,false,"default")).unwrap()["unchanged"]==false);
+        let dark=files.responsive_source(&request(&original["id"],420,true,look)).unwrap();
+        let rich=dark["rich"].as_str().unwrap();
+        assert!(rich.contains("Mobile CTA") && rich.contains("Night label"));
+        assert!(!rich.contains("Day label") && !rich.contains("Wide CTA"));
+        let wide=files.responsive_source(&request(&original["id"],1000,true,dark["look"].as_str().unwrap())).unwrap();
+        let rich=wide["rich"].as_str().unwrap();
+        assert!(rich.contains("Wide CTA") && rich.contains("Night label") && !rich.contains("Mobile CTA"));
+        let restore=files.responsive_source(&request(&original["id"],1280,false,wide["look"].as_str().unwrap())).unwrap();
+        assert_eq!(restore["rich"].as_str().unwrap(),default);
+        assert!(files.responsive_source(&request(&original["id"],0,false,"default")).is_err());
+        files.clear();
+        assert!(files.responsive_source(&request(&original["id"],360,false,"default")).is_err());
     }
 
     #[test]

@@ -1,0 +1,144 @@
+package app.smallthingz.bettermail
+
+import android.content.Context
+import android.content.pm.PackageManager
+import android.net.Uri
+import android.os.Bundle
+import kotlinx.coroutines.CancellationException
+import org.json.JSONArray
+import org.json.JSONException
+import org.json.JSONObject
+import java.security.MessageDigest
+
+/** Independent implementation of documented Centeral Binder request contract.
+ * Only owner-pinned reads are implemented; no GPL SDK link or secret payload. */
+internal class AndroidCenteralProvider(
+    context:Context,private val approvedSignerSha256:String,
+):CenteralReadTransport{
+    private val app=context.applicationContext
+    init{
+        centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)
+        centeralRequire(centeralAccount(approvedSignerSha256),CenteralFailureKind.Permission)
+    }
+
+    private fun verifyProvider(){
+        centeralRequire(app.checkSelfPermission(PERMISSION)==PackageManager.PERMISSION_GRANTED,CenteralFailureKind.Permission)
+        val info=app.packageManager.resolveContentProvider(AUTHORITY,0)
+            ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
+        centeralRequire(info.packageName==PROVIDER_PACKAGE&&info.exported&&info.enabled&&info.applicationInfo.enabled&&
+            info.readPermission==PERMISSION&&info.writePermission==PERMISSION,CenteralFailureKind.Permission)
+        centeralRequire(currentSigner(app)==approvedSignerSha256,CenteralFailureKind.OwnerChanged)
+    }
+
+    private fun call(operation:String,owner:CenteralOwner?=null,sessionId:String?=null):JSONObject{
+        // No arbitrary JSON/operation forwarding: only fixed harmless reads.
+        centeralRequire(operation in READS)
+        centeralRequire((owner==null)==(operation=="get_identity"))
+        centeralRequire((sessionId!=null)==(operation in SESSION_READS))
+        sessionId?.let{centeralRequire(centeralOpaque(it))}
+        val request=JSONObject().put("operation",operation)
+        if(sessionId!=null)request.put("session_id",sessionId)
+        val method=if(owner==null) "request" else "request_for_owner"
+        val extras=Bundle().apply{
+            putString("app_id",APP_ID)
+            putString("request",request.toString())
+            if(owner!=null){
+                putString("expected_account",owner.account)
+                putString("expected_provider_generation",owner.generation)
+            }
+        }
+        try{
+            verifyProvider()
+            val response=app.contentResolver.call(URI,method,null,extras)?.getString("response")
+                ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+            centeralRequire(response.length<=MAX_RESPONSE)
+            val value=JSONObject(response)
+            if(value.opt("result")=="error"){
+                val code=value.optJSONObject("data")?.opt("code") as? String
+                throw CenteralFailure(when(code){
+                    "account_changed","provider_changed"->CenteralFailureKind.OwnerChanged
+                    "permission_denied"->CenteralFailureKind.Permission
+                    "not_found"->CenteralFailureKind.Unavailable
+                    else->CenteralFailureKind.Rejected
+                })
+            }
+            // The successful Provider itself must return this generation.
+            // Never infer it from the request or retry against a new owner.
+            val generation=string(value,"provider_generation")
+            centeralRequire(centeralOpaque(generation))
+            if(owner!=null)centeralRequire(generation==owner.generation,CenteralFailureKind.OwnerChanged)
+            // Recheck exact package/signer after the Binder transaction too.
+            verifyProvider()
+            return value
+        }catch(cancelled:CancellationException){throw cancelled}
+        catch(failure:CenteralFailure){throw failure}
+        catch(_:SecurityException){throw CenteralFailure(CenteralFailureKind.Permission)}
+        catch(_:JSONException){throw CenteralFailure(CenteralFailureKind.InvalidResponse)}
+        catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Unavailable)}
+    }
+
+    private fun data(result:JSONObject,type:String):Any{
+        centeralRequire(result.opt("result")==type)
+        return result.opt("data") ?: throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    }
+    private fun objectData(result:JSONObject,type:String):JSONObject=
+        data(result,type) as? JSONObject ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun string(objectValue:JSONObject,key:String):String=
+        objectValue.opt(key) as? String ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun bool(objectValue:JSONObject,key:String):Boolean=
+        objectValue.opt(key) as? Boolean ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun <T> owned(result:JSONObject,value:T)=CenteralOwned(string(result,"provider_generation"),value)
+
+    override fun identity():CenteralOwner{
+        val response=call("get_identity")
+        return CenteralOwner(string(objectData(response,"identity"),"public_key"),
+            string(response,"provider_generation")).validated()
+    }
+    override fun devices(owner:CenteralOwner):CenteralOwned<List<CenteralDevice>>{
+        val response=call("list_devices",owner)
+        val rows=data(response,"devices") as? JSONArray ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+        centeralRequire(rows.length()<=256)
+        val devices=List(rows.length()){index->
+            val row=rows.optJSONObject(index) ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+            CenteralDevice(string(row,"id"),string(row,"name"),string(row,"platform"),bool(row,"current"),bool(row,"revoked"))
+        }
+        return owned(response,devices)
+    }
+    override fun session(owner:CenteralOwner,id:String):CenteralOwned<CenteralSession>{
+        val response=call("get_session",owner,id)
+        val state=objectData(response,"session")
+        val target=state.optJSONObject("target") ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+        val own=if(target.opt("type")=="device")string(target,"device_id") else null
+        return owned(response,CenteralSession(string(state,"id"),string(state,"owner_app"),own,
+            string(state,"protocol"),string(state,"transport")=="reliable_stream",string(state,"status")=="open"))
+    }
+    override fun sessionPeer(owner:CenteralOwner,id:String):CenteralOwned<CenteralSessionPeer>{
+        val response=call("get_session_peer",owner,id)
+        val peer=objectData(response,"session_peer")
+        return owned(response,CenteralSessionPeer(string(peer,"session_id"),string(peer,"account_public_key"),
+            string(peer,"device_id"),bool(peer,"initiated_by_local")))
+    }
+
+    companion object{
+        private const val APP_ID="app.smallthingz.bettermail"
+        private const val PROVIDER_PACKAGE="com.smallthingz.centeral"
+        private const val AUTHORITY=PROVIDER_PACKAGE+".ipc"
+        internal const val PERMISSION=PROVIDER_PACKAGE+".permission.USE_PROVIDER"
+        private val URI=Uri.parse("content://"+AUTHORITY)
+        private val READS=setOf("get_identity","list_devices","get_session","get_session_peer")
+        private val SESSION_READS=setOf("get_session","get_session_peer")
+        private const val MAX_RESPONSE=262144
+        /** UI may present this public certificate digest for explicit review.
+         * It neither grants the dangerous permission nor calls the Provider.
+         * Only a single currently installed signer is accepted; no automatic
+         * trust-on-first-use or silent signer replacement. */
+        fun currentSigner(context:Context):String{
+            val info=try{context.packageManager.getPackageInfo(PROVIDER_PACKAGE,PackageManager.GET_SIGNING_CERTIFICATES)}
+                catch(_:PackageManager.NameNotFoundException){throw CenteralFailure(CenteralFailureKind.Unavailable)}
+            val signers=info.signingInfo?.apkContentsSigners
+            centeralRequire(signers!=null&&signers.size==1,CenteralFailureKind.Permission)
+            val digest=MessageDigest.getInstance("SHA-256").digest(requireNotNull(signers)[0].toByteArray())
+            return digest.joinToString(""){(it.toInt() and 255).toString(16).padStart(2,'0')}
+        }
+    }
+}
