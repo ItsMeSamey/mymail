@@ -353,13 +353,14 @@ mod tests {
         // Forged metadata must not create a newline in the link, either.
         let hostile = json!([null, "https://example.org/\r\ninjected", "second\r\nline", null, 25, null]);
         let second = format!("{MARK}{source_token}:{}-->", STANDARD.encode(serde_json::to_vec(&hostile).unwrap()));
-        let input = format!("{}\n{second}", first.marker(source).unwrap());
+        // Payload.prepare appends a delimiter after every marker, including the last.
+        let input = format!("{}\n{second}\n", first.marker(source).unwrap());
         let loaded = load(&json!({"path":dir, "id":input, "enabled":false})).unwrap();
         assert_eq!(loaded["missing"], false);
         let html = loaded["html"].as_str().unwrap();
-        assert_eq!(html.bytes().filter(|&b| b == b'\n').count(), 1);
-        assert!(!html.contains('\r'));
-        let slots: Vec<_> = html.split('\n').collect();
+        assert_eq!(html.bytes().filter(|&b| b == b'\n').count(), 2);
+        assert!(html.ends_with('\n') && !html.contains('\r'));
+        let slots: Vec<_> = html.split_terminator('\n').collect();
         assert_eq!(slots.len(), 2);
         let mut embedded = String::new();
         first.write(&mut embedded, &raster(bytes).unwrap()).unwrap();
