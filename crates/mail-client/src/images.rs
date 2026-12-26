@@ -1,6 +1,5 @@
 // Only explicit user requests may contact image hosts. The document itself never has network access.
 use crate::cache;
-use mail_backend::mail_file::escape;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -55,6 +54,23 @@ pub(crate) fn web_url(url: &str) -> Option<&str> {
     .then_some(url)
 }
 
+// Image responses on Android are line-framed. Preserve attribute text
+// without allowing even an encoded marker's CR/LF to create a new slot.
+fn picture_attribute(html: &mut String, text: &str) {
+    for c in text.chars() {
+        match c {
+            '&' => html.push_str("&amp;"),
+            '<' => html.push_str("&lt;"),
+            '>' => html.push_str("&gt;"),
+            '"' => html.push_str("&quot;"),
+            '\'' => html.push_str("&#39;"),
+            '\r' => html.push_str("&#13;"),
+            '\n' => html.push_str("&#10;"),
+            c => html.push(c),
+        }
+    }
+}
+
 // Preserve only the same bounded picture properties admitted by the
 // passive reader. No sender CSS, HTML, remote src or event handler is
 // carried in the optional marker payload. The source token remains the
@@ -76,10 +92,14 @@ impl<'a> PicturePresentation<'a> {
             write!(html, "<p align=\"{align}\" style=\"margin:0;max-width:100%;\">").ok()?;
         }
         if let Some(link) = link {
-            write!(html, "<a href=\"{}\">", escape(link)).ok()?;
+            html.push_str("<a href=\"");
+            picture_attribute(html, link);
+            html.push_str("\">");
         }
         html.push_str(image);
-        write!(html, " alt=\"{}\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;", escape(self.alt)).ok()?;
+        html.push_str(" alt=\"");
+        picture_attribute(html, self.alt);
+        html.push_str("\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;");
         if let Some(w) = self.width {
             write!(html, "width:{}px;", w.clamp(2, 1024)).ok()?;
         } else if let Some(h) = self.max_height {
@@ -314,6 +334,41 @@ mod tests {
         assert!(html.contains("alt=\"&lt;abc&gt;\"") && html.ends_with("after"));
         assert!(!html.contains("javascript:") && !html.contains("<script>") && !html.contains("example.invalid"));
         assert_eq!(fs::read_dir(&dir).unwrap().count(), 1);
+    }
+
+    #[test]
+    fn remote_picture_attributes_cannot_split_android_image_slots() {
+        let dir = std::env::temp_dir().join(format!("bm-img-slot-framing-{}", std::process::id()));
+        fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+        let _cleanup = Cleanup(dir.clone());
+        let source = "https://example.invalid/slots.png";
+        let source_token = STANDARD.encode(source);
+        let bytes = b"\x89PNG\r\n\x1a\n";
+        cache::private_dir(&dir).unwrap();
+        cache::write(&dir.join(format!("{:x}.img", Sha256::digest(&source_token))), bytes).unwrap();
+        let first = PicturePresentation { align: None, link: Some("https://example.org/first"),
+            alt: "one\r\ntwo\n\"<>&", width: Some(34), max_height: None, padding: None };
+        // Forged metadata must not create a newline in the link, either.
+        let hostile = json!([null, "https://example.org/\r\ninjected", "second\r\nline", null, 25, null]);
+        let second = format!("{MARK}{source_token}:{}-->", STANDARD.encode(serde_json::to_vec(&hostile).unwrap()));
+        let input = format!("{}\n{second}", first.marker(source).unwrap());
+        let loaded = load(&json!({"path":dir, "id":input, "enabled":false})).unwrap();
+        assert_eq!(loaded["missing"], false);
+        let html = loaded["html"].as_str().unwrap();
+        assert_eq!(html.bytes().filter(|&b| b == b'\n').count(), 1);
+        assert!(!html.contains('\r'));
+        let slots: Vec<_> = html.split('\n').collect();
+        assert_eq!(slots.len(), 2);
+        let mut embedded = String::new();
+        first.write(&mut embedded, &raster(bytes).unwrap()).unwrap();
+        assert_eq!(slots[0], embedded);
+        assert!(slots[0].starts_with("<a href=\"https://example.org/first\"><img"));
+        assert!(slots[0].contains("alt=\"one&#13;&#10;two&#10;&quot;&lt;&gt;&amp;\""));
+        assert!(slots[1].starts_with("<img") && !slots[1].contains("href="));
+        assert!(slots[1].contains("alt=\"second&#13;&#10;line\""));
+        assert!(slots[1].contains("max-height:25px;") && !slots[1].contains("injected"));
     }
 
     #[test]
