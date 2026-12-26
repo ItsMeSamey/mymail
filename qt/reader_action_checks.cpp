@@ -102,7 +102,12 @@ static QVector<Hit> inspect(MessageReader &reader) {
         const auto blockBox=lay->blockBoundingRect(block);
         const QPointF origin(blockBox.left()+line.cursorToX(cursor.position()-block.position()),blockBox.top()+line.y());
         const QPointF delta=QPointF(reader.cursorRect(cursor).topLeft())-origin;
-        const QRectF native=lay->frameBoundingRect(a.table);
+        const QRectF raw=lay->frameBoundingRect(a.table);
+        const auto outer=MailReaderActions::outerRect(a.table);
+        std::printf("READER_CTA_OUTER_RECT href=%s raw=%.2f,%.2f,%.2f,%.2f first=%.2f,%.2f nativeValid=%d collapse=%d\n",
+            qPrintable(h.href),double(raw.x()),double(raw.y()),double(raw.width()),double(raw.height()),double(blockBox.x()),double(blockBox.y()),bool(outer),a.table->format().borderCollapse());
+        if(!outer)return fail("native-outer-origin");
+        const QRectF native=*outer;
         const QRectF viewport=native.translated(delta);
         std::printf("READER_CTA_NATIVE_BOUNDS href=%s native=%.2f,%.2f,%.2f,%.2f viewport=%.2f,%.2f,%.2f,%.2f delta=%.2f,%.2f\n",qPrintable(h.href),double(native.x()),double(native.y()),double(native.width()),double(native.height()),double(viewport.x()),double(viewport.y()),double(viewport.width()),double(viewport.height()),double(delta.x()),double(delta.y()));
         if(native.width()<40||native.height()<23||native.left()<0||native.right()>size.width()+1||native.bottom()>size.height()+1)return fail("native-frame-bounds");

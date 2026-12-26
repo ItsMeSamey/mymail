@@ -2,6 +2,7 @@
 #include <QtWidgets>
 #include <array>
 #include <optional>
+#include <cmath>
 
 // ONLY receives the Rust reader's rebuilt passive HTML. Sender markup is
 // never passed here. Still require its exact typed button grammar, an
@@ -261,6 +262,43 @@ inline QVector<Registered> registerTables(QTextDocument &doc,const Plan &plan) {
         registered.push_back({table,spec});
     }
     return registered;
+}
+// Only for an exact registered one-cell CTA. Qt's document layout
+// (observed 6.12) computes frameBoundingRect from firstPosition(), i.e.
+// first-cell content origin including top/left padding/border, but returns
+// the full frame size. That offsets the supposed outer box from actual
+// paint. Compare the first block's layout origin as an additional fence;
+// if another importer/layout returns actual outer origin already, keep it.
+// Never infer a hit region for unknown native geometry.
+inline std::optional<QRectF> outerRect(QTextTable *table) {
+    if(!table||table->rows()!=1||table->columns()!=1||!table->childFrames().isEmpty())return std::nullopt;
+    auto *doc=table->document();
+    auto *lay=doc?doc->documentLayout():nullptr;
+    if(!lay)return std::nullopt;
+    const auto tf=table->format();
+    if(tf.leftMargin()!=0||tf.rightMargin()!=0||tf.topMargin()!=0||tf.bottomMargin()!=0||tf.cellSpacing()!=0||tf.cellPadding()!=0)return std::nullopt;
+    const auto cell=table->cellAt(0,0);
+    if(!cell.isValid()||cell.rowSpan()!=1||cell.columnSpan()!=1)return std::nullopt;
+    const auto cf=cell.format().toTableCellFormat();
+    if(!cf.isValid())return std::nullopt;
+    const auto block=cell.firstCursorPosition().block();
+    if(!block.isValid()||!block.layout())return std::nullopt;
+    const auto raw=lay->frameBoundingRect(table),first=lay->blockBoundingRect(block);
+    const auto finite=[](const QRectF &r){return r.isValid()&&std::isfinite(r.x())&&std::isfinite(r.y())&&std::isfinite(r.width())&&std::isfinite(r.height());};
+    if(!finite(raw)||!finite(first))return std::nullopt;
+    const qreal factor=tf.borderCollapse()?qreal(.5):qreal(1);
+    const QPointF inset(cf.leftPadding()+factor*cf.leftBorder(),cf.topPadding()+factor*cf.topBorder());
+    if(!std::isfinite(inset.x())||!std::isfinite(inset.y())||inset.x()<0||inset.y()<0)return std::nullopt;
+    const auto close=[](QPointF a,QPointF b){return qAbs(a.x()-b.x())<=qreal(1)&&qAbs(a.y()-b.y())<=qreal(1);};
+    QRectF outer=raw;
+    if(close(first.topLeft(),raw.topLeft()+inset)) {
+        // Native layout already reported the outer origin.
+    }else if(close(first.topLeft(),raw.topLeft())) {
+        outer.translate(-inset);
+    }else return std::nullopt;
+    const auto size=doc->size();
+    if(!finite(outer)||!std::isfinite(size.width())||!std::isfinite(size.height())||outer.left()<0||outer.top()<0||outer.right()>size.width()+1||outer.bottom()>size.height()+1)return std::nullopt;
+    return outer;
 }
 inline void style(const QVector<Registered> &actions,qreal contentWidth,QColor fallback) {
     for(const auto &a:actions){

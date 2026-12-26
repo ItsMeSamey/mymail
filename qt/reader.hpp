@@ -119,7 +119,9 @@ class MessageReader final : public QTextBrowser {
         const auto box=lay->blockBoundingRect(block);
         const QPointF native(box.left()+line.cursorToX(cursor.position()-block.position()),box.top()+line.y());
         const auto display=cursorRect(cursor);
-        auto rect=lay->frameBoundingRect(table).translated(QPointF(display.topLeft())-native);
+        const auto outer=MailReaderActions::outerRect(table);
+        if(!outer)return std::nullopt;
+        auto rect=outer->translated(QPointF(display.topLeft())-native);
         if(!rect.isValid()||!std::isfinite(rect.x())||!std::isfinite(rect.y())||!std::isfinite(rect.width())||!std::isfinite(rect.height()))return std::nullopt;
         return rect.adjusted(1,1,-1,-1); // integer cursor mapping rounds by <=1px
     }
