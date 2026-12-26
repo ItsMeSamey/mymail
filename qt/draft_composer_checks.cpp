@@ -61,39 +61,19 @@ static int attachmentInputChecks() {
     QCoreApplication::processEvents();
     using MailComposerInput::OfferKind;
     const auto exactUri=QUrl::fromLocalFile(dir.filePath("second.txt")).toEncoded();
-    RawUriMime rawLocal("# comment
-"+exactUri+"
-");
+    RawUriMime rawLocal("# comment\n"+exactUri+"\n");
     if (MailComposerInput::offer(&rawLocal).kind!=OfferKind::Files ||
         MailComposerInput::offer(&rawLocal).paths!=QStringList{dir.filePath("second.txt")}) return 91;
-    RawUriMime localhost("file://localhost"+QUrl::fromLocalFile(dir.filePath("second.txt")).path(QUrl::FullyEncoded).toLatin1()+"
-");
+    RawUriMime localhost("file://localhost"+QUrl::fromLocalFile(dir.filePath("second.txt")).path(QUrl::FullyEncoded).toLatin1()+"\n");
     if (MailComposerInput::offer(&localhost).kind!=OfferKind::Files) return 91;
-    RawUriMime remoteRaw("https://example.invalid/a%2f?q=x
-");
+    RawUriMime remoteRaw("https://example.invalid/a%2f?q=x\n");
     if (MailComposerInput::offer(&remoteRaw).kind!=OfferKind::Text) return 91;
     const std::vector<QByteArray> invalid={
-        "file://localhost:/tmp/x
-","file://%6cocalhost/tmp/x
-","file://user@localhost/tmp/x
-",
-        "file://host/tmp/x
-","file:///tmp/%GG
-","file:///tmp/%FF
-","file:///tmp/%00
-",
-        "file:///tmp/x?
-","file:///tmp/x#
-","file:relative
-","file:////server/x
-",
-        "file:///tmp/x
-junk
-","https://example.invalid/%GG
-",
-        exactUri+"
-https://example.invalid/
-"};
+        "file://localhost:/tmp/x\n","file://%6cocalhost/tmp/x\n","file://user@localhost/tmp/x\n",
+        "file://host/tmp/x\n","file:///tmp/%GG\n","file:///tmp/%FF\n","file:///tmp/%00\n",
+        "file:///tmp/x?\n","file:///tmp/x#\n","file:relative\n","file:////server/x\n",
+        "file:///tmp/x\njunk\n","https://example.invalid/%GG\n",
+        exactUri+"\nhttps://example.invalid/\n"};
     for (const auto &bytes:invalid) {
         RawUriMime raw(bytes);
         if (raw.data("text/uri-list")!=bytes || MailComposerInput::offer(&raw).kind!=OfferKind::InvalidFiles ||
