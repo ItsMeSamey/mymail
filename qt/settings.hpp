@@ -1,6 +1,6 @@
 #pragma once
 #include <QtWidgets>
-#include "list_presentation.hpp"
+#include <smallthingz/bettermail/list_presentation.hpp>
 #include "cache_presentation.hpp"
 #include <atomic>
 #include <memory>

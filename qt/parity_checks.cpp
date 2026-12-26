@@ -4,7 +4,7 @@
 #include "mail_selection.hpp"
 #include "details.hpp"
 #include "settings.hpp"
-#include "desktop_layout.hpp"
+#include <smallthingz/bettermail/desktop_layout.hpp>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
 #include <QtTest/QtTest>
