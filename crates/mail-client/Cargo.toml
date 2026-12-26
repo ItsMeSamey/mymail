@@ -24,6 +24,11 @@ serde_json = { version = "=1.0.157" }
 mail-backend = { path = "../mail-backend" }
 mailcraft-html = { path = "../mailcraft/crates/html" }
 
+# Already pinned transitively in Cargo.lock; used for Unix ownership checks
+# and non-following, nonblocking cache file opens.
+[target.'cfg(unix)'.dependencies]
+libc = "=0.2.191"
+
 [target.'cfg(target_os = "android")'.dependencies]
 jni = "0.21"
 

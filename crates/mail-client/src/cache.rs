@@ -21,6 +21,44 @@ fn key(value: impl Hash) -> String {
     format!("{:016x}", h.finish())
 }
 
+#[cfg(unix)]
+fn effective_uid() -> u32 {
+    // SAFETY: geteuid takes no arguments, accesses no pointers and has no
+    // side effects. Do not infer ownership from a mutable environment variable.
+    unsafe { libc::geteuid() as u32 }
+}
+
+#[cfg(unix)]
+fn directory_needs_mode_repair(meta: &fs::Metadata, uid: u32) -> io::Result<bool> {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    // The old unconditional chmod also required ownership. Skipping it for
+    // an already-0700 directory must not turn a foreign directory into an
+    // admitted cache root merely because its permission bits look private.
+    if meta.uid() != uid {
+        return Err(io::ErrorKind::PermissionDenied.into());
+    }
+    Ok(meta.permissions().mode() & 0o7777 != 0o700)
+}
+
+#[cfg(unix)]
+fn private_snapshot_metadata(meta: &fs::Metadata, uid: u32) -> bool {
+    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    meta.is_file() && meta.uid() == uid && meta.permissions().mode() & 0o7777 == 0o600
+}
+
+// A previously checked path may have become a FIFO or a symbolic link
+// before open. A cache comparison must not block or follow that replacement.
+fn open_snapshot(path: &Path) -> io::Result<fs::File> {
+    let mut opts = OpenOptions::new();
+    opts.read(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY);
+    }
+    opts.open(path)
+}
+
 pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
     let meta = match path.symlink_metadata() {
         Ok(meta) => meta,
@@ -41,10 +79,16 @@ pub(crate) fn private_dir(path: &Path) -> io::Result<()> {
     }
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt;
+        use std::os::unix::fs::{MetadataExt, PermissionsExt};
+        let uid = effective_uid();
         // chmod can dirty inode metadata even when the mode already agrees.
-        if meta.permissions().mode() & 0o7777 != 0o700 {
+        if directory_needs_mode_repair(&meta, uid)? {
             fs::set_permissions(path, fs::Permissions::from_mode(0o700))?;
+            let repaired = path.symlink_metadata()?;
+            if !repaired.is_dir() || repaired.dev() != meta.dev() || repaired.ino() != meta.ino()
+                || directory_needs_mode_repair(&repaired, uid)? {
+                return Err(io::ErrorKind::InvalidInput.into());
+            }
         }
     }
     Ok(())
@@ -89,13 +133,15 @@ fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
         return false;
     }
     #[cfg(unix)]
-    use std::os::unix::fs::{MetadataExt, PermissionsExt};
+    use std::os::unix::fs::MetadataExt;
     #[cfg(unix)]
-    if before.permissions().mode() & 0o7777 != 0o600 {
+    let uid = effective_uid();
+    #[cfg(unix)]
+    if !private_snapshot_metadata(&before, uid) {
         return false;
     }
     let Ok(modified) = before.modified() else { return false; };
-    let Ok(mut file) = fs::File::open(path) else { return false; };
+    let Ok(mut file) = open_snapshot(path) else { return false; };
     let Ok(opened) = file.metadata() else { return false; };
     if !opened.is_file() || opened.len() != before.len() || opened.modified().ok() != Some(modified) {
         return false;
@@ -103,7 +149,7 @@ fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
     #[cfg(unix)]
     if opened.dev() != before.dev() || opened.ino() != before.ino()
         || opened.ctime() != before.ctime() || opened.ctime_nsec() != before.ctime_nsec()
-        || opened.permissions().mode() & 0o7777 != 0o600 {
+        || !private_snapshot_metadata(&opened, uid) {
         return false;
     }
     let mut scratch = [0u8; 8192];
@@ -124,7 +170,7 @@ fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
     #[cfg(unix)]
     if after.dev() != before.dev() || after.ino() != before.ino()
         || after.ctime() != before.ctime() || after.ctime_nsec() != before.ctime_nsec()
-        || after.permissions().mode() & 0o7777 != 0o600 {
+        || !private_snapshot_metadata(&after, uid) {
         return false;
     }
     true
@@ -928,16 +974,31 @@ fn cache_equality_requires_regular_private_file_and_directory_mode() {
     fs::set_permissions(&root, fs::Permissions::from_mode(0o1755)).unwrap();
     private_dir(&root).unwrap();
     assert_eq!(root.metadata().unwrap().permissions().mode() & 0o7777, 0o700);
+    let uid = effective_uid();
+    let foreign_uid = uid ^ 1;
     let before = root.metadata().unwrap();
+    assert_eq!(before.uid(), uid);
+    assert!(!directory_needs_mode_repair(&before, uid).unwrap());
+    // Inject a distinct effective UID into the exact production policy; no
+    // privileged chown or real foreign-owned path is needed to exercise it.
+    assert_eq!(directory_needs_mode_repair(&before, foreign_uid).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
     // Cross a filesystem timestamp tick so a redundant chmod would be visible.
     std::thread::sleep(std::time::Duration::from_millis(20));
     private_dir(&root).unwrap();
     let after = root.metadata().unwrap();
     assert_eq!((before.ctime(), before.ctime_nsec()), (after.ctime(), after.ctime_nsec()));
+    // Repair an owned inaccessible mode, not merely a readable 0755 mode.
+    fs::set_permissions(&root, fs::Permissions::from_mode(0)).unwrap();
+    assert_eq!(directory_needs_mode_repair(&root.symlink_metadata().unwrap(), foreign_uid).unwrap_err().kind(), io::ErrorKind::PermissionDenied);
+    private_dir(&root).unwrap();
+    assert!(!directory_needs_mode_repair(&root.symlink_metadata().unwrap(), uid).unwrap());
     let p = root.join("snapshot");
     let bytes = vec![b'a'; 8192 * 2 + 9];
     write(&p, &bytes).unwrap();
     assert!(matches_snapshot(&p, &bytes));
+    let meta = p.symlink_metadata().unwrap();
+    assert!(private_snapshot_metadata(&meta, uid));
+    assert!(!private_snapshot_metadata(&meta, foreign_uid));
     let mut wrong = bytes.clone();
     wrong[8192] ^= 1;
     assert!(!matches_snapshot(&p, &wrong));
@@ -948,6 +1009,26 @@ fn cache_equality_requires_regular_private_file_and_directory_mode() {
     let link = root.join("linked-snapshot");
     symlink(&p, &link).unwrap();
     assert!(!matches_snapshot(&link, &bytes));
+    // Deterministically simulate replacements between metadata proof and
+    // open. The guarded open must reject a symlink and must not block on
+    // a FIFO without a writer; the descriptor metadata admits neither.
+    let race = root.join("snapshot-race");
+    write(&race, &bytes).unwrap();
+    assert!(private_snapshot_metadata(&race.symlink_metadata().unwrap(), uid));
+    fs::remove_file(&race).unwrap();
+    symlink(&p, &race).unwrap();
+    assert!(open_snapshot(&race).is_err());
+    fs::remove_file(&race).unwrap();
+    use std::{ffi::CString, os::unix::{ffi::OsStrExt, fs::FileTypeExt}};
+    let fifo = CString::new(race.as_os_str().as_bytes()).unwrap();
+    // SAFETY: fifo is a live NUL-terminated path in this private fixture.
+    assert_eq!(unsafe { libc::mkfifo(fifo.as_ptr(), 0o600) }, 0);
+    let fd = open_snapshot(&race).unwrap();
+    let fifo_meta = fd.metadata().unwrap();
+    assert!(fifo_meta.file_type().is_fifo());
+    assert!(!private_snapshot_metadata(&fifo_meta, uid));
+    drop(fd);
+    assert!(!matches_snapshot(&race, &[]));
     let directory_link = root.join("linked-directory");
     symlink(&root, &directory_link).unwrap();
     assert!(private_dir(&directory_link).is_err());

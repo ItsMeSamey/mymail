@@ -888,6 +888,7 @@ dependencies = [
  "base64 0.22.1",
  "jni",
  "lettre",
+ "libc",
  "mail-backend",
  "mailcraft-html",
  "oauth2",
