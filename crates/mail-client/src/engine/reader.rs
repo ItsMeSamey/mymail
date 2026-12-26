@@ -9,9 +9,21 @@ use std::{fmt::Write, sync::LazyLock};
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
 
+fn room_for_html(html: &str, bytes: usize) -> bool {
+    html.len().checked_add(bytes).is_some_and(|n| n <= MAX_HTML)
+}
+fn push_html(html: &mut String, text: &str) -> Option<()> {
+    if !room_for_html(html, text.len()) {
+        return None;
+    }
+    html.push_str(text);
+    Some(())
+}
+
 fn write_run(html: &mut String, text: &str, styles: [(bool, &str); 5]) -> Option<()> {
     for (enabled, name) in styles {
         if enabled {
+            if !room_for_html(html, name.len() + 2) { return None; }
             write!(html, "<{name}>").ok()?;
         }
     }
@@ -26,16 +38,14 @@ fn write_run(html: &mut String, text: &str, styles: [(bool, &str); 5]) -> Option
             b'\n' => "<br>",
             _ => continue,
         };
-        html.push_str(&text[start..i]);
-        html.push_str(entity);
-        if html.len() > MAX_HTML {
-            return None;
-        }
+        push_html(html, &text[start..i])?;
+        push_html(html, entity)?;
         start = i + 1;
     }
-    html.push_str(&text[start..]);
+    push_html(html, &text[start..])?;
     for (enabled, name) in styles.into_iter().rev() {
         if enabled {
+            if !room_for_html(html, name.len() + 3) { return None; }
             write!(html, "</{name}>").ok()?;
         }
     }
@@ -289,9 +299,15 @@ fn write_span(
     pre: bool,
     paper: Option<Rgb>,
 ) -> Option<()> {
+    if !room_for_html(html, span.text.len()) {
+        return None;
+    }
+    // Only the bounded attribute prefix is assembled separately; message
+    // text still streams directly into the checked document.
+    let mut prefix = String::new();
     if let Some(url) = url {
         write!(
-            html,
+            prefix,
             "<a href=\"{}\"{}>",
             escape(url),
             if span.bare {
@@ -311,25 +327,26 @@ fn write_span(
         || span.weight.is_some()
         || span.font.is_some();
     if styled {
-        html.push_str("<span style=\"");
+        prefix.push_str("<span style=\"");
         if let Some(bg) = span.background {
-            css_color(html, "background-color", bg)?;
+            css_color(&mut prefix, "background-color", bg)?;
         }
         if let Some(bg) = effective_paper.filter(|_| explicit_color) {
-            css_color(html, "color", readable_color(bg, span.color))?;
+            css_color(&mut prefix, "color", readable_color(bg, span.color))?;
         }
         if let Some(size) = span.size {
             let percent = (u16::from(size) * 100 / 16).clamp(70, 250);
-            write!(html, "font-size:{percent}%;").ok()?;
+            write!(prefix, "font-size:{percent}%;").ok()?;
         }
         if let Some(weight) = span.weight {
-            write!(html, "font-weight:{};", weight.clamp(100, 900)).ok()?;
+            write!(prefix, "font-weight:{};", weight.clamp(100, 900)).ok()?;
         }
         if let Some(font) = &span.font {
-            css_font(html, font)?;
+            css_font(&mut prefix, font)?;
         }
-        html.push_str("\">");
+        prefix.push_str("\">");
     }
+    push_html(html, &prefix)?;
     let styles = [
         (span.bold && span.weight.is_none(), "b"),
         (span.italic, "i"),
@@ -339,10 +356,10 @@ fn write_span(
     ];
     write_run(html, &span.text, styles)?;
     if styled {
-        html.push_str("</span>");
+        push_html(html, "</span>")?;
     }
     if url.is_some() {
-        html.push_str("</a>");
+        push_html(html, "</a>")?;
     }
     Some(())
 }
@@ -352,22 +369,11 @@ struct Cta<'a> {
     block: &'a Block,
     url: &'a str,
 }
-fn cta(block: &Block) -> Option<Cta<'_>> {
-    let BlockKind::Table(t) = &block.kind else {
-        return None;
-    };
-    if !t.layout || t.columns != 1 || t.rows.len() != 1 || t.rows[0].cells.len() != 1 {
-        return None;
-    }
-    let c = &t.rows[0].cells[0];
-    if c.held
-        || c.spacer
-        || c.header
-        || c.colspan != 1
-        || c.rowspan != 1
-        || c.blocks.len() != 1
-        || (!styled_table(t) && !styled_cell_surface(c))
-    {
+// A box is a passive clickable action only when all of its visible text
+// belongs to one admitted web destination. Never infer a link for unrelated
+// labels, quoted content, held/spacer/header cells or spanning cells.
+fn linked_cta_cell(c: &Cell) -> Option<(&Block, &str)> {
+    if c.held || c.spacer || c.header || c.colspan != 1 || c.rowspan != 1 || c.blocks.len() != 1 {
         return None;
     }
     let b = &c.blocks[0];
@@ -383,12 +389,86 @@ fn cta(block: &Block) -> Option<Cta<'_>> {
     {
         return None;
     }
+    Some((b, url))
+}
+
+fn cta(block: &Block) -> Option<Cta<'_>> {
+    let BlockKind::Table(t) = &block.kind else {
+        return None;
+    };
+    if !t.layout || t.columns != 1 || t.rows.len() != 1 || t.rows[0].cells.len() != 1 {
+        return None;
+    }
+    let c = &t.rows[0].cells[0];
+    if !styled_table(t) && !styled_cell_surface(c) {
+        return None;
+    }
+    let (b, url) = linked_cta_cell(c)?;
     Some(Cta {
         table: t,
         cell: c,
         block: b,
         url,
     })
+}
+
+// Template newsletters commonly encode adjacent Yes/No or primary/secondary
+// actions as styled cells in the same presentation table. These are not
+// separate 1x1 tables. Keep the original cell/flex geometry, but let the
+// actual passive anchor own its whole typed surface rather than just words.
+// A bare alignment, width or footer spacer alone does not create a button.
+fn layout_cell_cta(c: &Cell) -> Option<(&Block, &str)> {
+    if !(c.background.is_some() || c.padding.is_some() || c.radius > 0
+        || c.border.any() || c.lines.iter().any(|line| line.is_set()))
+    {
+        return None;
+    }
+    linked_cta_cell(c)
+}
+
+fn write_layout_cell_cta(
+    html: &mut String,
+    cell: &Cell,
+    b: &Block,
+    url: &str,
+    simple: bool,
+    remaining: &mut usize,
+    paper: Option<Rgb>,
+) -> Option<()> {
+    // The caller already charged the cell, exactly as its stacked path does.
+    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    if !room_for_html(html, minimum_text) { return None; }
+    let mut head = String::new();
+    *remaining = remaining.checked_sub(1 + b.spans.len())?;
+    let surface = cell.background.or(paper);
+    write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
+        escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
+    if simple {
+        head.push_str("flex:1 1 160px;");
+    }
+    // Do not duplicate the table's own frame or infer cell width from it.
+    // Use the same bounded typed cell surface as the old layout path.
+    cell_css(&mut head, cell, paper, false, 0)?;
+    if cell.background.is_none() {
+        if let Some(bg) = surface {
+            css_color(&mut head, "color", readable_color(bg, None))?;
+        }
+    }
+    match b.line_height {
+        Some(LineHeight::Scale(n)) => write!(head, "line-height:{}%;", n.clamp(100, 250)).ok()?,
+        Some(LineHeight::Px(n)) => write!(head, "line-height:{}px;", n.clamp(10, 64)).ok()?,
+        None => (),
+    }
+    head.push_str("\">");
+    if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
+    push_html(html, &head)?;
+    for span in &b.spans {
+        if !room_for_html(html, span.text.len()) { return None; }
+        write_span(html, span, None, false, surface)?;
+        if !room_for_html(html, 0) { return None; }
+    }
+    push_html(html, "</a>")?;
+    Some(())
 }
 fn write_cta(
     html: &mut String,
@@ -402,21 +482,24 @@ fn write_cta(
         block: b,
         url,
     } = cta;
+    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    if !room_for_html(html, minimum_text) { return None; }
+    let mut head = String::new();
     *remaining = remaining.checked_sub(1 + b.spans.len())?;
     let explicit = c.background.or(t.background);
     let surface = explicit.or(paper);
-    write!(html,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
+    write!(head,"<a href=\"{}\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",escape(url),align_name(b.align)).ok()?;
     // One anchor contains the entire styled target, even when text spans have
     // different emphasis. Do not emit forms, buttons, VML or nested anchors.
-    css_width(html, c.width.or(t.width))?;
+    css_width(&mut head, c.width.or(t.width))?;
     if let Some(bg) = explicit {
-        css_color(html, "background-color", bg)?;
+        css_color(&mut head, "background-color", bg)?;
     }
     if let Some(bg) = surface {
-        css_color(html, "color", readable_color(bg, None))?;
+        css_color(&mut head, "color", readable_color(bg, None))?;
     }
     css_cell_padding(
-        html,
+        &mut head,
         c.padding.or(Some(Insets {
             top: 6,
             right: 12,
@@ -426,25 +509,29 @@ fn write_cta(
         c.room_below,
         6,
     )?;
-    css_lines(html, t.lines, Sides::default(), t.outline, surface)?;
-    css_lines(html, c.lines, c.border, false, surface)?;
+    css_lines(&mut head, t.lines, Sides::default(), t.outline, surface)?;
+    css_lines(&mut head, c.lines, c.border, false, surface)?;
     if t.radius.max(c.radius) > 0 {
-        write!(html, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
+        write!(head, "border-radius:{}px;", t.radius.max(c.radius).min(24)).ok()?;
     }
     if t.inline {
         write!(
-            html,
+            head,
             "margin-left:{}px;margin-right:{}px;",
             t.box_margin[0].min(32),
             t.box_margin[1].min(32)
         )
         .ok()?;
     }
-    html.push_str("\">");
+    head.push_str("\">");
+    if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
+    push_html(html, &head)?;
     for span in &b.spans {
+        if !room_for_html(html, span.text.len()) { return None; }
         write_span(html, span, None, false, surface)?;
+        if !room_for_html(html, 0) { return None; }
     }
-    html.push_str("</a>");
+    push_html(html, "</a>")?;
     Some(())
 }
 
@@ -680,6 +767,12 @@ fn append_paper(
                     }
                     for cell in row.cells.iter().filter(|cell| !cell.held) {
                         *remaining = remaining.checked_sub(1)?;
+                        if table.layout {
+                            if let Some((button, url)) = layout_cell_cta(cell) {
+                                write_layout_cell_cta(html, cell, button, url, simple, remaining, table_paper)?;
+                                continue;
+                            }
+                        }
                         let wrap = styled_cell(cell) || simple;
                         if wrap {
                             html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
@@ -990,6 +1083,105 @@ mod tests {
             assert!(html.contains(marker), "{marker}: {html}");
         }
         assert!(!html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn adjacent_presentation_table_buttons_keep_whole_distinct_clickable_surfaces() {
+        // Same shape as MailCraft's actual filled/outlined two-cell CTA contract.
+        let raw = concat!(
+            "Subject: Choose\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<table><tr><td bgcolor='#1a73e8'><a href='https://example.org/y' style='color:#fff'>Yes</a></td><td width=8>&nbsp;</td>",
+            "<td style='border:1px solid #ccc'><a href='https://example.org/n'>No</a></td></tr></table>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let table = letter.blocks.iter().find_map(|block| match &block.kind {
+            BlockKind::Table(t) if t.layout && t.columns == 2 => Some(t),
+            _ => None,
+        }).expect("MailCraft retains the two action cells in one layout table");
+        assert!(table.rows[0].cells.iter().all(|c| layout_cell_cta(c).is_some()));
+        let html = rich_body(&letter).unwrap();
+        let yes = html.split_once("<a href=\"https://example.org/y\"").unwrap().1.split_once("</a>").unwrap().0;
+        let no = html.split_once("<a href=\"https://example.org/n\"").unwrap().1.split_once("</a>").unwrap().0;
+        assert_eq!(html.matches("href=\"https://example.org/y\"").count(), 1);
+        assert_eq!(html.matches("href=\"https://example.org/n\"").count(), 1);
+        assert!(yes.contains("display:block") && yes.contains("flex:1 1 160px;") && yes.contains("background-color:#1a73e8"));
+        assert!(yes.contains("Yes") && !yes.contains("<a "));
+        assert!(no.contains("display:block") && no.contains("border-top:1px solid") && no.contains("No"));
+        assert!(html.contains("display:flex;flex-wrap:wrap") && !html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn layout_cell_action_admission_does_not_promote_mixed_unsafe_or_data_cells() {
+        use mailcraft_html::Row;
+        let url = "https://example.org/one";
+        let mut emphasis = Span::linked(" label", url);
+        emphasis.bold = true;
+        let mut block = Block::new(BlockKind::Paragraph, vec![Span::linked("Link", url), emphasis]);
+        block.rtl = true;
+        block.line_height = Some(LineHeight::Scale(135));
+        let valid = Cell {
+            background: Some(Rgb(10, 30, 80)),
+            padding: Some(Insets { top: 8, right: 12, bottom: 8, left: 12 }),
+            blocks: vec![block],
+            ..Cell::default()
+        };
+        let mut html = String::new();
+        let (b, link) = layout_cell_cta(&valid).unwrap();
+        let mut remaining = MAX_RUNS;
+        write_layout_cell_cta(&mut html, &valid, b, link, false, &mut remaining, None).unwrap();
+        assert!(html.contains("dir=\"rtl\"") && html.contains("line-height:135%;") && !html.contains("flex:"));
+        assert!(html.contains("padding:8px 12px 8px 12px;") && html.contains("<b> label</b>"));
+        assert_eq!(html.matches("<a ").count(), 1);
+        assert!(layout_cell_cta(&Cell { background: None, padding: None, ..valid.clone() }).is_none());
+        assert!(layout_cell_cta(&Cell { header: true, ..valid.clone() }).is_none());
+        assert!(layout_cell_cta(&Cell { rowspan: 2, ..valid.clone() }).is_none());
+        let mut mixed = valid.clone();
+        mixed.blocks[0].spans.push(Span::plain("Unlinked text"));
+        assert!(layout_cell_cta(&mixed).is_none());
+        mixed.blocks[0].spans[2] = Span::linked("Other", "https://example.org/two");
+        assert!(layout_cell_cta(&mixed).is_none());
+        let mut unsafe_cell = valid.clone();
+        unsafe_cell.blocks[0].spans[0].link = Some("javascript:alert(1)".into());
+        assert!(layout_cell_cta(&unsafe_cell).is_none());
+        let data = Table {
+            columns: 2,
+            rows: vec![Row { cells: vec![valid.clone(), Cell {
+                blocks: vec![Block::new(BlockKind::Paragraph, vec![Span::plain("Data")])],
+                ..Cell::default()
+            }] }],
+            ..Table::default()
+        };
+        let mut data_html = String::new();
+        let mut remaining = MAX_RUNS;
+        append(&mut data_html, &[Block::new(BlockKind::Table(data), vec![])], &mut remaining).unwrap();
+        assert!(data_html.contains("<table ") && data_html.contains("<td ") && data_html.contains("Data"));
+        assert!(!data_html.contains("<a href=\"https://example.org/one\" dir="));
+    }
+
+    #[test]
+    fn cta_and_plain_tail_refuse_output_over_the_html_cap() {
+        let block = Block::new(BlockKind::Paragraph, vec![Span::linked(
+            "x".repeat(MAX_HTML + 1), "https://example.org/action")]);
+        let cell = Cell { background: Some(Rgb(0, 0, 0)), blocks: vec![block], ..Cell::default() };
+        let (b, url) = layout_cell_cta(&cell).unwrap();
+        let mut html = String::new();
+        let mut remaining = MAX_RUNS;
+        assert!(write_layout_cell_cta(&mut html, &cell, b, url, false, &mut remaining, None).is_none());
+        assert!(html.is_empty(), "oversized plain text refused before anchor emission");
+        use mailcraft_html::Row;
+        let block = Block::new(BlockKind::Table(Table {
+            layout: true, columns: 1, rows: vec![Row { cells: vec![cell] }], ..Table::default()
+        }), vec![]);
+        let button = cta(&block).unwrap();
+        assert!(write_cta(&mut html, &button, &mut remaining, None).is_none());
+        assert!(html.is_empty());
+        // Escapes can use up the remaining budget before the final plain run.
+        let mut edge = "x".repeat(MAX_HTML - 8);
+        let styles = [(false, "b"); 5];
+        assert!(write_run(&mut edge, "&<long", styles).is_none());
+        assert!(edge.len() <= MAX_HTML);
+        assert!(push_html(&mut edge, "tail").is_none());
+        assert!(edge.len() <= MAX_HTML);
     }
 
     #[test]
