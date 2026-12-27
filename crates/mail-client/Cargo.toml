@@ -22,6 +22,7 @@ oauth2 = { version = "=5.0.0", default-features = false, features = ["ureq"] }
 tiny_http = "=0.12.0"
 base64 = { version = "=0.22.1" }
 lettre = { version = "=0.11.26", default-features = false, features = ["builder", "smtp-transport", "rustls-tls"] }
+serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = { version = "=1.0.157" }
 mail-backend = { path = "../mail-backend" }
 mailcraft-html = { path = "../mailcraft/crates/html" }
