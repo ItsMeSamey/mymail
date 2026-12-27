@@ -814,6 +814,47 @@ int main(int argc, char **argv) {
         return nav->isVisible() && compact->isHidden() && theme->isVisible()
             && !names->isVisible() && !storage->isVisible();
     })) return 40;
+    // A selectable plain address must wrap itself, not expand the entire
+    // scroll page or hide the content under a zero-width size policy.
+    auto *address = settings.findChild<QTextEdit *>("mailCurrentAccount");
+    auto *generalPage = qobject_cast<QScrollArea *>(sections->widget(0));
+    if (!address || !generalPage || !address->isReadOnly() || !address->tabChangesFocus()) return 51;
+    const QString longAddress = QString(64, 'a') + "@" + QString(55, 'b') + "." +
+                                QString(60, 'c') + "." + QString(60, 'd') + ".com";
+    const QString shortAddress = "fixture@example.invalid";
+    const auto addressFont = settings.font();
+    for (const auto fontScale : {1.0, 1.5}) {
+        auto testFont = addressFont;
+        if (testFont.pointSizeF() > 0) testFont.setPointSizeF(testFont.pointSizeF() * fontScale);
+        else testFont.setPixelSize(qMax(1, int(testFont.pixelSize() * fontScale)));
+        settings.setFont(testFont);
+        for (const auto &text : {longAddress, shortAddress}) {
+            settings.openFor(text);
+            for (int width : {1040, 360, 250}) {
+                settings.resize(width, 340);
+                if (!waitFor([&] {
+                    return address->isVisible() && address->width() > 0 &&
+                        generalPage->horizontalScrollBar()->maximum() == 0 &&
+                        address->horizontalScrollBar()->maximum() == 0 &&
+                        address->verticalScrollBar()->maximum() == 0 &&
+                        address->document()->size().width() <= address->viewport()->width() + 0.01 &&
+                        address->document()->size().height() <= address->viewport()->height() + 0.01;
+                })) return 51;
+                address->selectAll();
+                address->copy();
+                if (address->toPlainText() != text || address->textCursor().selectedText() != text ||
+                    QApplication::clipboard()->text() != text) return 51;
+            }
+        }
+    }
+    address->setFocus();
+    if (!waitFor([&] { return address->hasFocus(); })) return 51;
+    QTest::keyClick(address, Qt::Key_Tab);
+    if (!waitFor([&] { return !address->hasFocus(); })) return 51;
+    settings.setFont(addressFont);
+    settings.openFor("Fixture");
+    settings.resize(1040, 620);
+    std::puts("SETTINGS_ADDRESS_WRAP PASS");
     // The persisted app codes delegate to the shared mode controller; native
     // palette updates while forced must become the next System base.
     using smallthingz::ThemeMode;

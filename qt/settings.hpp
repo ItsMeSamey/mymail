@@ -3,6 +3,7 @@
 #include <smallthingz/desktop_ui.hpp>
 #include <smallthingz/bettermail/list_presentation.hpp>
 #include "cache_presentation.hpp"
+#include <smallthingz/wrapped_selectable_text.hpp>
 #include <atomic>
 #include <memory>
 #include <limits>
@@ -77,7 +78,7 @@ class MailSettings final : public QWidget {
         QWidget::resizeEvent(event);
         adaptNavigation();
     }
-    QLabel *account = new QLabel;
+    smallthingz::WrappedSelectableText *account = new smallthingz::WrappedSelectableText;
     QLabel *storage = new QLabel;
     std::array<QLabel *, MailCachePresentation::Count> categories{
         new QLabel, new QLabel, new QLabel, new QLabel
@@ -272,12 +273,10 @@ public:
         };
         auto general = addPage(General);
         auto form = group(general, tr("Account"));
-        account->setTextFormat(Qt::PlainText);
-        account->setTextInteractionFlags(Qt::TextSelectableByMouse | Qt::TextSelectableByKeyboard);
-        account->setWordWrap(true);
-        account->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Preferred);
+        account->setObjectName("mailCurrentAccount");
+        account->setAccessibleName(tr("Current account"));
         form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
-        form->addRow(tr("Current account"), account);
+        form->addRow(account);
         form = group(general, tr("Appearance"));
         theme->setObjectName("mailTheme");
         theme->addItems({tr("System"), tr("Light"), tr("Dark")});
@@ -363,7 +362,7 @@ public:
     }
 
     void openFor(const QString &address) {
-        account->setText(address);
+        account->setPlainText(address);
         if (selectedSection == Storage) refreshStorage();
         sectionScrolls[selectedSection]->verticalScrollBar()->setValue(0);
         adaptNavigation();
