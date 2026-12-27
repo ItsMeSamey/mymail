@@ -11,10 +11,10 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 /** Independent implementation of documented Centeral Binder request contract.
- * Only owner-pinned reads are implemented; no GPL SDK link or secret payload. */
+ * Owner-pinned reads and typed metadata control only; no GPL SDK link or secret payload. */
 internal class AndroidCenteralProvider(
     context:Context,private val approvedSignerSha256:String,
-):CenteralReadTransport{
+):CenteralEnrollmentTransport{
     private val app=context.applicationContext
     init{
         centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)
@@ -38,20 +38,7 @@ internal class AndroidCenteralProvider(
         sessionId?.let{centeralRequire(centeralOpaque(it))}
         val request=JSONObject().put("operation",operation)
         if(sessionId!=null)request.put("session_id",sessionId)
-        val method=if(owner==null) "request" else "request_for_owner"
-        val extras=Bundle().apply{
-            putString("app_id",APP_ID)
-            putString("request",request.toString())
-            if(owner!=null){
-                putString("expected_account",owner.account)
-                putString("expected_provider_generation",owner.generation)
-            }
-        }
-        try{
-            verifyProvider()
-            val response=app.contentResolver.call(URI,method,null,extras)?.getString("response")
-                ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
-            centeralRequire(response.length<=MAX_RESPONSE)
+        return providerCall(request.toString(),owner){ response ->
             val value=JSONObject(response)
             if(value.opt("result")=="error"){
                 val code=value.optJSONObject("data")?.opt("code") as? String
@@ -62,11 +49,34 @@ internal class AndroidCenteralProvider(
                     else->CenteralFailureKind.Rejected
                 })
             }
-            // The successful Provider itself must return this generation.
-            // Never infer it from the request or retry against a new owner.
             val generation=string(value,"provider_generation")
             centeralRequire(centeralOpaque(generation))
             if(owner!=null)centeralRequire(generation==owner.generation,CenteralFailureKind.OwnerChanged)
+            value
+        }
+    }
+
+    /** The one existing signer/permission-verified Binder channel. The raw
+     * method is private; callers can issue only fixed reads or sealed typed
+     * enrollment-control commands, never arbitrary JSON or record payloads. */
+    private fun <T> providerCall(request:String,owner:CenteralOwner?,decode:(String)->T):T{
+        val method=if(owner==null) "request" else "request_for_owner"
+        val extras=Bundle().apply{
+            putString("app_id",APP_ID)
+            putString("request",request)
+            if(owner!=null){
+                putString("expected_account",owner.account)
+                putString("expected_provider_generation",owner.generation)
+            }
+        }
+        try{
+            verifyProvider()
+            val response=app.contentResolver.call(URI,method,null,extras)?.getString("response")
+                ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+            centeralRequire(response.length<=MAX_RESPONSE)
+            // Both decoders check the actual response generation. Never
+            // infer it from the request or retry against a new owner.
+            val value=decode(response)
             // Recheck exact package/signer after the Binder transaction too.
             verifyProvider()
             return value
@@ -75,6 +85,12 @@ internal class AndroidCenteralProvider(
         catch(_:SecurityException){throw CenteralFailure(CenteralFailureKind.Permission)}
         catch(_:JSONException){throw CenteralFailure(CenteralFailureKind.InvalidResponse)}
         catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Unavailable)}
+    }
+
+    override fun enrollment(owner:CenteralOwner,command:CenteralEnrollmentCommand):CenteralOwned<CenteralEnrollmentReply>{
+        owner.validated()
+        centeralRequire(centeralAccount(owner.generation),CenteralFailureKind.OwnerChanged)
+        return providerCall(CenteralEnrollmentWire.encode(command),owner){ CenteralEnrollmentWire.decode(it,owner) }
     }
 
     private fun data(result:JSONObject,type:String):Any{
