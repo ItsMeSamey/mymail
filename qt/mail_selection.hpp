@@ -145,6 +145,67 @@ inline bool localControlsAvailable(bool busy, const std::optional<LocalControlSc
         origin->folder == current->folder && origin->folderKey == current->folderKey;
 }
 
+// A folder click during refresh carries only stable folder identity, never
+// the old numeric target index. Require exact unique target key and ID.
+struct RefreshFolderReceipt {
+    LocalControlScope scope;
+    QString key;
+};
+inline std::optional<qint64> uniqueFolderId(const QJsonArray &folders, const QString &key) {
+    if (key.isEmpty()) return std::nullopt;
+    std::optional<qint64> id;
+    for (const auto &entry : folders) {
+        const auto row = entry.toObject();
+        if (row.value("key").toString() != key) continue;
+        const auto value = row.value("id");
+        const auto candidate = value.toInteger(-1);
+        if (id || candidate < 0 || !value.isDouble() || value != QJsonValue(candidate)) return std::nullopt;
+        id = candidate;
+    }
+    if (!id) return std::nullopt;
+    int matches = 0;
+    for (const auto &entry : folders)
+        if (entry.toObject().value("id") == QJsonValue(*id)) ++matches;
+    return matches == 1 ? id : std::nullopt;
+}
+inline std::optional<RefreshFolderReceipt> captureRefreshFolder(const QJsonObject &page,
+    qint64 target, quint64 epoch) {
+    const auto scope = captureLocalControls("refresh", page, epoch);
+    if (!scope || target < 0 || QJsonValue(target) == scope->folder) return std::nullopt;
+    const auto folders = page.value("folders").toArray();
+    for (const auto &entry : folders) {
+        const auto row = entry.toObject();
+        if (row.value("id") != QJsonValue(target)) continue;
+        const auto key = row.value("key").toString();
+        if (uniqueFolderId(folders, key) != std::optional<qint64>(target)) return std::nullopt;
+        return RefreshFolderReceipt{*scope, key};
+    }
+    return std::nullopt;
+}
+inline std::optional<qint64> admitRefreshFolder(const RefreshFolderReceipt &receipt,
+    const QJsonObject &page, quint64 epoch, bool mailboxVisible, bool busy) {
+    if (busy || !mailboxVisible ||
+        !localControlsAvailable(true, std::optional<LocalControlScope>{receipt.scope}, "refresh", page, epoch))
+        return std::nullopt;
+    const auto target = uniqueFolderId(page.value("folders").toArray(), receipt.key);
+    if (!target || QJsonValue(*target) == page.value("folder")) return std::nullopt;
+    return target;
+}
+
+// Keep the actual current folder selected while a different folder is only
+// queued. Do not block the rail selection model: the view needs its signals
+// to repaint the previous and restored highlights. Navigation uses explicit
+// clicked/activated signals, not passive selection changes.
+inline void restoreFolderSelection(QComboBox &folders, QListView &rail, qint64 current) {
+    const QSignalBlocker comboUpdate(&folders);
+    for (int i = 0; i < folders.count(); ++i) {
+        if (folders.itemData(i).toLongLong() != current) continue;
+        folders.setCurrentIndex(i);
+        rail.setCurrentIndex(folders.model()->index(i, 0));
+        return;
+    }
+}
+
 // One explicit flag target from a visible, online OAuth mailbox refresh.
 struct RefreshFlagReceipt {
     LocalControlScope scope;
@@ -220,6 +281,7 @@ class RefreshReadVisibility final : public QObject {
     QWidget &list;
     std::optional<RefreshReadReceipt> &receipt;
     std::optional<RefreshFlagReceipt> *flag;
+    std::optional<RefreshFolderReceipt> *folder;
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
         if ((watched == &window || watched == &list) &&
@@ -227,13 +289,15 @@ protected:
              (watched == &window && event->type() == QEvent::WindowStateChange && window.isMinimized()))) {
             receipt.reset();
             if (flag) flag->reset();
+            if (folder) folder->reset();
         }
         return false;
     }
 public:
     RefreshReadVisibility(QWidget &window, QWidget &list, std::optional<RefreshReadReceipt> &receipt,
-                          std::optional<RefreshFlagReceipt> *flag = nullptr)
-        : window(window), list(list), receipt(receipt), flag(flag) {
+                          std::optional<RefreshFlagReceipt> *flag = nullptr,
+                          std::optional<RefreshFolderReceipt> *folder = nullptr)
+        : window(window), list(list), receipt(receipt), flag(flag), folder(folder) {
         window.installEventFilter(this);
         list.installEventFilter(this);
     }

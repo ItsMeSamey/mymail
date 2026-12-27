@@ -108,6 +108,38 @@ static int refreshNavigationChecks() {
     const auto seen=MailSelection::captureRefreshFlag(online,{first},7,false);
     if (!unstar || MailSelection::refreshFlagAction(*unstar)!="unstar" ||
         !seen || MailSelection::refreshFlagAction(*seen)!="read") return 98;
+    auto folderPage=online;
+    folderPage["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},
+        QJsonObject{{"id",1},{"key","drafts"}}, QJsonObject{{"id",2},{"key","sent"}}};
+    const auto folderChoice=MailSelection::captureRefreshFolder(folderPage,1,7);
+    const auto latest=MailSelection::captureRefreshFolder(folderPage,2,7);
+    auto folderReply=folderPage;
+    folderReply["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},
+        QJsonObject{{"id",1},{"key","sent"}}, QJsonObject{{"id",2},{"key","drafts"}}};
+    if (!folderChoice || !latest || MailSelection::captureRefreshFolder(folderPage,0,7) ||
+        MailSelection::captureRefreshFolder(folderPage,99,7) ||
+        MailSelection::admitRefreshFolder(*folderChoice,folderReply,7,true,false)!=std::optional<qint64>(2) ||
+        MailSelection::admitRefreshFolder(*latest,folderReply,7,true,false)!=std::optional<qint64>(1) ||
+        MailSelection::admitRefreshFolder(*folderChoice,folderReply,8,true,false) ||
+        MailSelection::admitRefreshFolder(*folderChoice,folderReply,7,false,false) ||
+        MailSelection::admitRefreshFolder(*folderChoice,folderReply,7,true,true)) return 96;
+    auto malformed=folderReply;
+    auto reject=[&] { return !MailSelection::admitRefreshFolder(*folderChoice,malformed,7,true,false); };
+    malformed["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},QJsonObject{{"id",1},{"key","sent"}}};
+    if (!reject()) return 96;
+    malformed["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},QJsonObject{{"id",1},{"key","drafts"}},QJsonObject{{"id",2},{"key","drafts"}}};
+    if (!reject() || MailSelection::captureRefreshFolder(malformed,1,7)) return 96;
+    malformed["folders"]=QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},QJsonObject{{"id",1},{"key","drafts"}},QJsonObject{{"id",1},{"key","sent"}}};
+    if (!reject() || MailSelection::captureRefreshFolder(malformed,1,7)) return 96;
+    malformed=folderReply;malformed["owner"]=otherOwner["owner"];
+    if (!reject()) return 96;
+    malformed=folderReply;malformed["signedIn"]="different";
+    if (!reject()) return 96;
+    malformed=folderReply;malformed["folder"]=1;
+    if (!reject()) return 96;
+    malformed=folderReply;malformed["folders"]=otherFolder["folders"];
+    if (!reject()) return 96;
+    std::puts("DESKTOP_DEFERRED_REFRESH_FOLDER_SCOPE_PASS");
     std::puts("DESKTOP_DEFERRED_REFRESH_FLAG_SCOPE_PASS");
     std::puts("DESKTOP_REFRESH_LOCAL_PRESENTATION_PASS");
     return 0;
@@ -122,7 +154,8 @@ static int refreshVisibilityChecks() {
     const MailSelection::RefreshReadReceipt queued{page,"first",7};
     std::optional<MailSelection::RefreshReadReceipt> receipt;
     std::optional<MailSelection::RefreshFlagReceipt> flag;
-    MailSelection::RefreshReadVisibility visibility(window,list,receipt,&flag);
+    std::optional<MailSelection::RefreshFolderReceipt> folder;
+    MailSelection::RefreshReadVisibility visibility(window,list,receipt,&flag,&folder);
     const auto actuallyVisible = [&] { return MailSelection::mailboxActuallyVisible(window,list); };
     QObject::connect(&list,&QListWidget::itemSelectionChanged,&list,[&] {
         MailSelection::retireDepartedRefreshRead(receipt,MailSelection::rows(list,page));
@@ -138,15 +171,17 @@ static int refreshVisibilityChecks() {
     receipt=queued;
     flag=MailSelection::RefreshFlagReceipt{MailSelection::LocalControlScope{"refresh",{},{},{},{},7},
         QSet<QString>{"first"},true,true};
+    folder=MailSelection::RefreshFolderReceipt{MailSelection::LocalControlScope{"refresh",{},{},{},{},7},"drafts"};
     feed.hide(); // compact reader hides its parent feed, not the stacked route
-    if (actuallyVisible() || receipt || flag) return 98;
+    if (actuallyVisible() || receipt || flag || folder) return 98;
     feed.show();
-    if (!actuallyVisible() || receipt || flag) return 98;
+    if (!actuallyVisible() || receipt || flag || folder) return 98;
     receipt=queued;
+    folder=MailSelection::RefreshFolderReceipt{MailSelection::LocalControlScope{"refresh",{},{},{},{},7},"drafts"};
     window.hide();
-    if (actuallyVisible() || receipt) return 98;
+    if (actuallyVisible() || receipt || folder) return 98;
     window.show();
-    if (!actuallyVisible() || receipt) return 98;
+    if (!actuallyVisible() || receipt || folder) return 98;
     receipt=queued;
     list.setCurrentItem(two);
     list.setCurrentItem(one);
@@ -174,6 +209,57 @@ static int refreshVisibilityChecks() {
     return 0;
 }
 
+static int refreshFolderWidgetChecks() {
+    QWidget window;
+    auto *layout=new QVBoxLayout(&window);
+    QComboBox folders;
+    QListView rail;
+    for (int i=0;i<3;++i) folders.addItem(QStringLiteral("Folder %1").arg(i),i);
+    rail.setModel(folders.model());
+    layout->addWidget(&folders);
+    layout->addWidget(&rail);
+    window.resize(240,240);
+    const QJsonObject page{{"owner",QJsonArray{"synthetic","one"}},{"folder",0},
+        {"folders",QJsonArray{QJsonObject{{"id",0},{"key","inbox"}},
+            QJsonObject{{"id",1},{"key","drafts"}},QJsonObject{{"id",2},{"key","sent"}}}},
+        {"rows",QJsonArray{}}};
+    std::optional<MailSelection::RefreshFolderReceipt> queued;
+    int restoreNotices=0, explicitActivations=0;
+    QObject::connect(rail.selectionModel(),&QItemSelectionModel::currentChanged,&rail,
+        [&](const QModelIndex &current,const QModelIndex &previous) {
+            if (current.row()==0 && previous.isValid() && previous.row()!=0) ++restoreNotices;
+        });
+    auto select=[&](int row) {
+        ++explicitActivations;
+        MailSelection::restoreFolderSelection(folders,rail,0);
+        if (row==0) queued.reset();
+        else queued=MailSelection::captureRefreshFolder(page,folders.itemData(row).toLongLong(),7);
+    };
+    QObject::connect(&rail,&QListView::clicked,&rail,[&](const QModelIndex &index){select(index.row());});
+    QObject::connect(&rail,&QListView::activated,&rail,[&](const QModelIndex &index){select(index.row());});
+    QObject::connect(&folders,&QComboBox::activated,&folders,select);
+    window.show();rail.setFocus();
+    MailSelection::restoreFolderSelection(folders,rail,0);
+    QCoreApplication::processEvents();
+    auto truthful=[&] {
+        const auto selected=rail.selectionModel()->selectedIndexes();
+        return folders.currentIndex()==0 && rail.currentIndex().row()==0 && selected.size()==1 && selected.first().row()==0;
+    };
+    // Explicit mouse activation restores both current selection and view repaint notification.
+    QTest::mouseClick(rail.viewport(),Qt::LeftButton,Qt::NoModifier,rail.visualRect(folders.model()->index(2,0)).center());
+    if (!queued || queued->key!="sent" || !truthful() || restoreNotices<1 || explicitActivations<1) return 96;
+    const int beforeKey=explicitActivations, beforeRestore=restoreNotices;
+    QTest::keyClick(&rail,Qt::Key_Down);
+    if (explicitActivations!=beforeKey || rail.currentIndex().row()!=1) return 96;
+    QTest::keyClick(&rail,Qt::Key_Return);
+    if (!queued || queued->key!="drafts" || !truthful() || restoreNotices<=beforeRestore || explicitActivations<=beforeKey) return 96;
+    // Click actual current folder to cancel, with no false selected target.
+    QTest::mouseClick(rail.viewport(),Qt::LeftButton,Qt::NoModifier,rail.visualRect(folders.model()->index(0,0)).center());
+    if (queued || !truthful()) return 96;
+    std::puts("DESKTOP_DEFERRED_REFRESH_FOLDER_WIDGET_PASS");
+    return 0;
+}
+
 int main(int argc, char **argv) {
     const bool refreshOnly = argc == 2 && QByteArray(argv[1]) == "--refresh-navigation-only";
     if (const int rc = refreshNavigationChecks()) return rc;
@@ -189,6 +275,7 @@ int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     if (const int rc = refreshVisibilityChecks()) return rc;
+    if (const int rc = refreshFolderWidgetChecks()) return rc;
     if (refreshOnly) return 0;
     app.setOrganizationName("SmallThingz");
     app.setApplicationName("BetterMail");
