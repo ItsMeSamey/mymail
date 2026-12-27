@@ -1,6 +1,6 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=19
+pkgrel=20
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'

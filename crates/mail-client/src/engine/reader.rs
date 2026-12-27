@@ -6,7 +6,7 @@ use mailcraft_html::{
 };
 use std::{fmt::Write, sync::LazyLock};
 use crate::images::{web_url, PicturePresentation};
-use mail_backend::passive_action::linked_alt_is_owned;
+use mail_backend::passive_action::{linked_picture_label, LinkedPictureLabel, NEUTRAL_LINKED_PICTURE_LABEL};
 
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
@@ -600,13 +600,20 @@ fn write_picture_with_outer_action(
         return Some(false);
     }
     let alt: String = block.spans.iter().flat_map(|s| s.text.chars()).take(256).collect();
+    let action_link = if inside_action { None } else { link.as_deref().and_then(web_url) };
+    let fallback_label = linked_picture_label(&block.spans, action_link, src, *width, *height);
+    let display_alt = if fallback_label == Some(LinkedPictureLabel::Neutral) {
+        NEUTRAL_LINKED_PICTURE_LABEL
+    } else {
+        &alt
+    };
     let picture = PicturePresentation {
         align: aligned_line.then(|| align_name(block.align)),
         // The enclosing action already owns this exact destination. Do not
         // nest a second anchor, including when a consented image later
         // replaces its inert marker.
-        link: if inside_action { None } else { link.as_deref().and_then(web_url) },
-        alt: &alt,
+        link: action_link,
+        alt: display_alt,
         width: width.map(|w| w.clamp(2, 1024)),
         max_height: if width.is_none() { height.map(|h| h.clamp(2, 1024)) } else { None },
         padding: block.image_padding.map(|p| [p.top.min(32), p.right.min(48), p.bottom.min(32), p.left.min(48)]),
@@ -620,10 +627,11 @@ fn write_picture_with_outer_action(
         // A linked image with no admitted raster still has a readable
         // action. An enclosing CTA already owns its link; the picture's
         // link is None there, so no nested/duplicate anchor is introduced.
-        // Only consume a complete, same-owner alt. A malformed typed
+        // Only consume a complete, same-owner alt or an explicitly sized
+        // label-less offered picture. A malformed typed
         // image whose spans name a different destination, or whose alt
         // exceeds the picture metadata budget, retains the old span path.
-        if linked_alt_is_owned(&block.spans, picture.link) {
+        if fallback_label.is_some() {
             if let Some(fallback) = picture.linked_fallback() {
                 push_html(html, &fallback)?;
                 // The fallback consumed this picture's alt spans and link.
@@ -1332,6 +1340,69 @@ mod tests {
             assert_ne!(look,"default");
             assert!(rich_body(&letter.unwrap()).is_none(),"responsive {bad}");
         }
+    }
+
+    #[test]
+    fn explicitly_sized_label_less_image_action_is_visible_before_consent() {
+        let picture = "<a href='https://example.invalid/open' aria-label='Sender label'><img src='https://example.invalid/button.png' width='120' height='40'></a>";
+        let raw = |body: &str| format!("Subject: Action\r\nContent-Type: text/html; charset=utf-8\r\n\r\n{body}");
+        // A message containing only the image still has a meaningful safe action.
+        // Aria-label is not available in the typed representation: the neutral
+        // action is explicitly ours, never presented as the sender's wording.
+        for body in [picture.to_string(), format!("<p>Before</p>{picture}<p>After</p>")] {
+            let letter = mail_backend::mail_file::read(raw(&body).as_bytes()).unwrap();
+            let html = rich_body(&letter).unwrap();
+            assert_eq!(html.matches("href=\"https://example.invalid/open\"").count(),1);
+            assert_eq!(html.matches(">Open linked image</a>").count(),1);
+            assert_eq!(html.matches("<!--bm-link-fallback-->").count(),1);
+            assert!(!html.contains("Sender label") && !html.contains("<img src="));
+        }
+        // Refuse hidden, tracking-dimension, unknown-size, unlinked and unsafe
+        // actions, even if other visible text would keep the HTML reader alive.
+        let hidden = format!("<div style='display:none'>{picture}</div>");
+        let cases = [hidden, picture.replace("width='120'", "width='2'"),
+            picture.replace("height='40'", "height='2'"), picture.replace(" height='40'", ""),
+            picture.replace("https://example.invalid/open", "javascript:alert(1)"),
+            "<img src='https://example.invalid/button.png' width='120' height='40'>".to_string()];
+        for refused in cases {
+            let letter=mail_backend::mail_file::read(raw(&format!("<p>Before</p>{refused}<p>After</p>")).as_bytes()).unwrap();
+            let html=rich_body(&letter).unwrap();
+            assert!(!html.contains("Open linked image") && !html.contains("<!--bm-link-fallback-->"));
+        }
+        let real = picture.replace("height='40'", "height='40' alt='Real alt'");
+        let letter=mail_backend::mail_file::read(raw(&real).as_bytes()).unwrap();
+        let html=rich_body(&letter).unwrap();
+        assert!(html.contains(">Real alt</a>") && !html.contains("Open linked image"));
+    }
+
+    #[test]
+    fn neutral_image_action_retires_only_after_exact_cached_raster() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use sha2::{Digest, Sha256};
+        use serde_json::json;
+        let source="https://example.invalid/button.png";
+        let raw=format!("Subject: Action\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<p>Before</p><a href='https://example.invalid/open'><img src='{source}' width='120' height='40'></a><p>After</p>");
+        let letter=mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html=rich_body(&letter).unwrap();
+        let dir=std::env::temp_dir().join(format!("bm-neutral-linked-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup { fn drop(&mut self) { let _=std::fs::remove_dir_all(&self.0); } }
+        let _cleanup=Cleanup(dir.clone());
+        let request=json!({"path":dir,"id":html,"enabled":false});
+        let missing=crate::images::load(&request).unwrap();
+        assert_eq!(missing["missing"],true);
+        assert!(missing["html"].as_str().unwrap().contains(">Open linked image</a>"));
+        let path=dir.join(format!("{:x}.img",Sha256::digest(STANDARD.encode(source))));
+        let png=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
+        crate::cache::write(&path,&png).unwrap();
+        let loaded=crate::images::load(&request).unwrap();
+        let actual=loaded["html"].as_str().unwrap();
+        assert_eq!(loaded["missing"],false);
+        assert_eq!(actual.matches("href=\"https://example.invalid/open\"").count(),1);
+        assert!(actual.contains("alt=\"Open linked image\"") && actual.contains("<img src=\"data:image/png;base64,"));
+        assert!(!actual.contains(">Open linked image</a>") && !actual.contains("bm-link-fallback"));
+        assert!(actual.contains("Before") && actual.contains("After"));
     }
 
     #[test]

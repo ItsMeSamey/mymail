@@ -280,7 +280,7 @@ fn resolve(blocks:&mut [Block],attachments:&[Attachment],budget:&mut Budget)->bo
 }
 
 // Previously a body containing only remote pictures was discarded even
-// if its typed linked alt was a meaningful, independently safe action.
+// if its typed linked picture was an independently safe action.
 // Keep just those offered non-tracking linked labels in an image-only
 // body. Do not make unlinked, held, tiny or unsafe remote pictures visible,
 // and never change the local-raster or ordinary text-body paths.
@@ -288,7 +288,7 @@ fn retain_linked_actions(blocks: &mut Vec<Block>) {
     blocks.retain_mut(|b| match &mut b.kind {
         BlockKind::Image { src, width, height, link, .. } =>
             mailcraft_html::is_offered(src, *width, *height)
-                && crate::passive_action::linked_alt_is_owned(&b.spans, link.as_deref()),
+                && crate::passive_action::linked_picture_label(&b.spans, link.as_deref(), src, *width, *height).is_some(),
         BlockKind::Table(t) => {
             let mut visible = false;
             for row in &mut t.rows {

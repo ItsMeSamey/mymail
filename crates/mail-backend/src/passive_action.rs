@@ -11,22 +11,55 @@ pub fn web_url(url: &str) -> Option<&str> {
     .then_some(url)
 }
 
-/// A picture's alt may replace its otherwise unavailable raster only when
-/// it is a complete bounded label owned by the same safe action. This
-/// check does not allocate, load a URL, or admit a remote raster.
-pub fn linked_alt_is_owned(spans: &[Span], link: Option<&str>) -> bool {
-    let Some(link) = link.and_then(web_url) else { return false; };
+/// A bounded, same-owner picture action can use its complete real alt or,
+/// for an explicitly sized offered picture with no label at all, a neutral
+/// action label. Do not infer the sender's intended wording or expose
+/// unknown-size/tiny pixels as links. No URL is fetched by this check.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum LinkedPictureLabel { Alt, Neutral }
+
+pub const NEUTRAL_LINKED_PICTURE_LABEL: &str = "Open linked image";
+
+pub fn linked_picture_label(spans: &[Span], link: Option<&str>, src: &str,
+                            width: Option<u16>, height: Option<u16>) -> Option<LinkedPictureLabel> {
+    let link = link.and_then(web_url)?;
     let mut chars = 0;
     let mut meaningful = false;
     for span in spans {
         if span.link.as_deref().is_some_and(|other| other != link) {
-            return false;
+            return None;
         }
         for c in span.text.chars() {
             chars += 1;
-            if chars > 256 { return false; }
+            if chars > 256 { return None; }
             meaningful |= !c.is_whitespace();
         }
     }
-    meaningful
+    if meaningful {
+        return Some(LinkedPictureLabel::Alt);
+    }
+    // Both declared dimensions must satisfy the existing MailCraft visible
+    // picture contract. A blank unknown-size or tiny image is not an action.
+    (width.is_some() && height.is_some() && mailcraft_html::is_offered(src, width, height))
+        .then_some(LinkedPictureLabel::Neutral)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn neutral_label_requires_known_offered_geometry_and_same_safe_owner() {
+        let url = "https://example.invalid/open";
+        let src = "https://example.invalid/button.png";
+        assert_eq!(linked_picture_label(&[], Some(url), src, Some(120), Some(40)), Some(LinkedPictureLabel::Neutral));
+        assert_eq!(linked_picture_label(&[Span::linked("Actual label", url)], Some(url), src, Some(120), None), Some(LinkedPictureLabel::Alt));
+        for (w,h) in [(Some(120),None),(None,None),(Some(2),Some(40)),(Some(120),Some(2))] {
+            assert_eq!(linked_picture_label(&[], Some(url), src, w, h), None);
+        }
+        assert_eq!(linked_picture_label(&[Span::linked(" ", "https://example.invalid/other")], Some(url), src, Some(120), Some(40)), None);
+        assert_eq!(linked_picture_label(&[], Some("javascript:alert(1)"), src, Some(120), Some(40)), None);
+        assert_eq!(linked_picture_label(&[], None, src, Some(120), Some(40)), None);
+        assert_eq!(linked_picture_label(&[], Some(url), "cid:local", Some(120), Some(40)), None);
+    }
 }
