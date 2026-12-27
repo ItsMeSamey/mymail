@@ -1,5 +1,6 @@
 #pragma once
 #include <QtWidgets>
+#include <smallthingz/desktop_ui.hpp>
 #include <smallthingz/bettermail/list_presentation.hpp>
 #include "cache_presentation.hpp"
 #include <atomic>
@@ -9,8 +10,7 @@
 
 class MailSettings final : public QWidget {
     QSettings prefs{"SmallThingz", "BetterMail"};
-    QPalette desktop = QApplication::palette();
-    bool applying = false;
+    smallthingz::DesktopUi &desktopUi;
     enum Section { General, MessageList, Storage };
     QListWidget *navigation = new QListWidget;
     QComboBox *compactNavigation = new QComboBox;
@@ -158,25 +158,9 @@ class MailSettings final : public QWidget {
     }
 
     void applyTheme() {
-        auto palette = desktop;
-        const int mode = theme->currentIndex();
-        const bool dark = palette.color(QPalette::Window).lightness() < 128;
-        if (mode && (mode == 2) != dark) {
-            // Retain desktop accent, contrast and translucency across both variants.
-            for (auto group : {QPalette::Active, QPalette::Inactive, QPalette::Disabled}) {
-                for (int i = 0; i < QPalette::NColorRoles; ++i) {
-                    const auto role = QPalette::ColorRole(i);
-                    if (role == QPalette::NoRole || role == QPalette::Highlight || role == QPalette::HighlightedText)
-                        continue;
-                    auto color = desktop.color(group, role).toHsl();
-                    color.setHsl(color.hslHue(), color.hslSaturation(), 255 - color.lightness(), color.alpha());
-                    palette.setColor(group, role, color);
-                }
-            }
-        }
-        QScopedValueRollback<bool> guard(applying, true);
-        QApplication::setPalette(palette);
-        QToolTip::setPalette(palette);
+        using smallthingz::ThemeMode;
+        desktopUi.setThemeMode(theme->currentIndex() == 1 ? ThemeMode::Light :
+                               theme->currentIndex() == 2 ? ThemeMode::Dark : ThemeMode::System);
     }
 
     void changeEvent(QEvent *event) override {
@@ -186,8 +170,6 @@ class MailSettings final : public QWidget {
             measureNavigation();
             adaptNavigation();
         }
-        if (!applying && event->type() == QEvent::ApplicationPaletteChange && !theme->currentIndex())
-            desktop = QApplication::palette();
     }
 
     void hideEvent(QHideEvent *event) override {
@@ -217,7 +199,7 @@ public:
     // them; avatar-only changes repaint. No mailbox reload is needed.
     std::function<void(bool relabel, bool relayout)> onListChange;
 
-    MailSettings() {
+    explicit MailSettings(smallthingz::DesktopUi &ui) : desktopUi(ui) {
         const int unit = fontMetrics().height();
         auto outer = new QVBoxLayout(this);
         outer->setContentsMargins(unit / 2, unit / 2, unit / 2, unit / 2);
@@ -369,21 +351,15 @@ public:
         });
         navigationReady = true;
         adaptNavigation();
-        if (theme->currentIndex()) applyTheme();
+        applyTheme();
     }
 
-    QPalette desktopPalette() const { return desktop; }
     int previewLines() const { return lines->value(); }
     bool senderFirst() const { return sender->isChecked(); }
     bool avatars() const { return pictures->isChecked(); }
     bool correspondentNames() const { return names->isChecked(); }
     MailListPresentation::DateMode dateMode() const {
         return static_cast<MailListPresentation::DateMode>(dateFormat->currentIndex());
-    }
-
-    void setDesktopPalette(const QPalette &palette) {
-        desktop = palette;
-        applyTheme();
     }
 
     void openFor(const QString &address) {

@@ -1,5 +1,6 @@
 // Focused offline synthetic Qt parity fixture. Compile/link only Qt6Widgets
-// when explicitly admitted; not part of the production/default CMake build.
+// when explicitly admitted; include both pinned native/applications/bettermail/include
+// and qt/include. Not part of the production/default CMake build.
 #include "attachments.hpp"
 #include "mail_selection.hpp"
 #include "details.hpp"
@@ -182,12 +183,16 @@ int main(int argc, char **argv) {
     qputenv("HOME", directory.path().toUtf8());
     qputenv("XDG_CACHE_HOME", directory.filePath("cache").toUtf8());
     qputenv("XDG_CONFIG_HOME", directory.filePath("config").toUtf8());
+    qputenv("XDG_CONFIG_DIRS", directory.filePath("system-config").toUtf8());
+    qputenv("XDG_CURRENT_DESKTOP", "synthetic");
+    qputenv("QT_QPA_PLATFORMTHEME", "");
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
     if (const int rc = refreshVisibilityChecks()) return rc;
     if (refreshOnly) return 0;
     app.setOrganizationName("SmallThingz");
     app.setApplicationName("BetterMail");
+    smallthingz::DesktopUi desktopUi(app);
     const auto cache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
     if (!cache.startsWith(directory.path() + '/') || !QDir().mkpath(cache)) return 2;
     auto write = [](const QString &path, const QByteArray &bytes) {
@@ -698,7 +703,7 @@ int main(int argc, char **argv) {
             compactReading(false, nullptr, &feed, &folders, &readerPane, true)) return 41;
     }
     std::puts("DESKTOP_COMPACT_FOCUS_INTENT PASS");
-    MailSettings settings;
+    MailSettings settings(desktopUi);
     settings.resize(1040, 620);
     settings.show();
     // Offscreen show alone does not establish an active top-level window.
@@ -722,6 +727,32 @@ int main(int argc, char **argv) {
         return nav->isVisible() && compact->isHidden() && theme->isVisible()
             && !names->isVisible() && !storage->isVisible();
     })) return 40;
+    // The persisted app codes delegate to the shared mode controller; native
+    // palette updates while forced must become the next System base.
+    using smallthingz::ThemeMode;
+    const auto initialPalette = app.palette();
+    auto systemPalette = initialPalette;
+    systemPalette.setColor(QPalette::Window, QColor(32, 48, 64));
+    const auto highlight = systemPalette.color(QPalette::Highlight);
+    app.setPalette(systemPalette);
+    theme->setCurrentIndex(1);
+    if (desktopUi.themeMode() != ThemeMode::Light ||
+        app.palette().color(QPalette::Window).lightness() < 128 ||
+        app.palette().color(QPalette::Highlight) != highlight) return 50;
+    auto changedNative = systemPalette;
+    changedNative.setColor(QPalette::Window, QColor(40, 52, 64));
+    app.setPalette(changedNative);
+    if (app.palette().color(QPalette::Window).lightness() < 128) return 50;
+    theme->setCurrentIndex(2);
+    if (desktopUi.themeMode() != ThemeMode::Dark ||
+        app.palette().color(QPalette::Window) != QColor(40, 52, 64)) return 50;
+    theme->setCurrentIndex(0);
+    if (desktopUi.themeMode() != ThemeMode::System ||
+        app.palette().color(QPalette::Window) != QColor(40, 52, 64) ||
+        QSettings("SmallThingz", "BetterMail").value("theme").toInt() != 0) return 50;
+    std::puts("BETTERMAIL_SHARED_THEME_LIVE_PASS");
+    // Restore the fixture's initial platform colors before unrelated tests.
+    app.setPalette(initialPalette);
     // The desktop rail stays available at a medium width that still fits
     // a readable form, and is measured again for a live larger UI font.
     const auto originalFont = settings.font();
