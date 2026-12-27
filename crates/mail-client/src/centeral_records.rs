@@ -24,6 +24,8 @@ const DOMAIN:&str="bettermail.peer-mime.v1";
 const PEER_MIME_DIR:&str="peer-mime-v1";
 const OWNED_JOURNAL_DIR:&str="peer-owned-record-v1";
 mod owned_journal;
+const OWNED_CONTROL_DIR:&str="peer-owned-control-v1";
+mod owned_control_journal;
 
 fn opaque(s:&str,max:usize)->bool{!s.is_empty()&&s.len()<=max&&!s.chars().any(char::is_control)}
 fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
@@ -166,7 +168,7 @@ impl CommitFault{
 impl PeerCache{
     pub(crate) fn new(root:&Path)->Self{Self{dir:root.join(PEER_MIME_DIR)}}
     fn child_name(&self)->Option<&str>{
-        self.dir.file_name()?.to_str().filter(|name|matches!(*name,PEER_MIME_DIR|OWNED_JOURNAL_DIR))
+        self.dir.file_name()?.to_str().filter(|name|matches!(*name,PEER_MIME_DIR|OWNED_JOURNAL_DIR|OWNED_CONTROL_DIR))
     }
     // The account cache root already exists and was admitted by Cache. Pin
     // it before touching its dedicated child; never create through a caller
