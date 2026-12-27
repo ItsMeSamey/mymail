@@ -76,6 +76,38 @@ static int refreshNavigationChecks() {
         admit(after,{}) || admit(after,{movedFirst},8) || admit(after,{movedFirst},7,false) ||
         admit(after,{movedFirst},7,true,true) || admit(otherOwner,{movedFirst}) ||
         admit(otherFolder,{movedFirst})) return 97;
+    auto online = before; online["signedIn"]="synthetic";
+    auto reordered=after;reordered["signedIn"]="synthetic";
+    movedFirst["star"]=true;
+    reordered["rows"]=QJsonArray{movedSecond,movedFirst};
+    const auto flag=MailSelection::captureRefreshFlag(online,{first,second},7,true);
+    if (!flag || MailSelection::refreshFlagAction(*flag)!="star" ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{movedSecond,movedFirst},7,true,false)!=
+            std::optional<QJsonArray>{QJsonArray{"second","first"}} ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{first,second},7,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{movedFirst},7,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{movedSecond,movedFirst},8,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{movedSecond,movedFirst},7,false,false) ||
+        MailSelection::admitRefreshFlag(*flag,reordered,{movedSecond,movedFirst},7,true,true) ||
+        MailSelection::captureRefreshFlag(before,{first},7,true) ||
+        MailSelection::captureRefreshFlag(online,{first,first},7,true)) return 98;
+    auto cached=reordered;cached["cached"]=true;
+    auto changed=reordered;changed["signedIn"]="different";
+    auto changedOwner=reordered;changedOwner["owner"]=otherOwner["owner"];
+    auto changedFolder=reordered;changedFolder["folders"]=otherFolder["folders"];
+    if (MailSelection::admitRefreshFlag(*flag,cached,{movedSecond,movedFirst},7,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,changed,{movedSecond,movedFirst},7,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,changedOwner,{movedSecond,movedFirst},7,true,false) ||
+        MailSelection::admitRefreshFlag(*flag,changedFolder,{movedSecond,movedFirst},7,true,false)) return 98;
+    auto retired=flag;
+    MailSelection::retireDepartedRefreshFlag(retired,{movedFirst});
+    MailSelection::retireDepartedRefreshFlag(retired,{movedSecond,movedFirst});
+    if (retired) return 98;
+    const auto unstar=MailSelection::captureRefreshFlag(reordered,{movedFirst},7,true);
+    const auto seen=MailSelection::captureRefreshFlag(online,{first},7,false);
+    if (!unstar || MailSelection::refreshFlagAction(*unstar)!="unstar" ||
+        !seen || MailSelection::refreshFlagAction(*seen)!="read") return 98;
+    std::puts("DESKTOP_DEFERRED_REFRESH_FLAG_SCOPE_PASS");
     std::puts("DESKTOP_REFRESH_LOCAL_PRESENTATION_PASS");
     return 0;
 }
@@ -88,7 +120,8 @@ static int refreshVisibilityChecks() {
     const QJsonObject page{{"rows",QJsonArray{first,second}}};
     const MailSelection::RefreshReadReceipt queued{page,"first",7};
     std::optional<MailSelection::RefreshReadReceipt> receipt;
-    MailSelection::RefreshReadVisibility visibility(window,list,receipt);
+    std::optional<MailSelection::RefreshFlagReceipt> flag;
+    MailSelection::RefreshReadVisibility visibility(window,list,receipt,&flag);
     const auto actuallyVisible = [&] { return MailSelection::mailboxActuallyVisible(window,list); };
     QObject::connect(&list,&QListWidget::itemSelectionChanged,&list,[&] {
         MailSelection::retireDepartedRefreshRead(receipt,MailSelection::rows(list,page));
@@ -102,10 +135,12 @@ static int refreshVisibilityChecks() {
     if (!actuallyVisible()) return 98;
     list.setCurrentItem(one);
     receipt=queued;
+    flag=MailSelection::RefreshFlagReceipt{MailSelection::LocalControlScope{"refresh",{},{},{},{},7},
+        QSet<QString>{"first"},true,true};
     feed.hide(); // compact reader hides its parent feed, not the stacked route
-    if (actuallyVisible() || receipt) return 98;
+    if (actuallyVisible() || receipt || flag) return 98;
     feed.show();
-    if (!actuallyVisible() || receipt) return 98;
+    if (!actuallyVisible() || receipt || flag) return 98;
     receipt=queued;
     window.hide();
     if (actuallyVisible() || receipt) return 98;

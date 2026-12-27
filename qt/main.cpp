@@ -350,12 +350,17 @@ int main(int argc, char **argv) {
     bool plainMode = false;
     quint64 mailboxEpoch = 0; // Account/folder replacement may return an identical-looking page.
     std::optional<MailSelection::RefreshReadReceipt> refreshRead;
-    MailSelection::RefreshReadVisibility refreshVisibility(window, *list, refreshRead);
+    std::optional<MailSelection::RefreshFlagReceipt> refreshFlag;
+    MailSelection::RefreshReadVisibility refreshVisibility(window, *list, refreshRead, &refreshFlag);
     const auto mailboxVisible = [&] {
         return pages->currentWidget() == split && MailSelection::mailboxActuallyVisible(window, *list);
     };
     const auto retireDepartedRead = [&] {
-        if (refreshRead) MailSelection::retireDepartedRefreshRead(refreshRead, MailSelection::rows(*list, state));
+        if (refreshRead || refreshFlag) {
+            const auto selected = MailSelection::rows(*list, state);
+            MailSelection::retireDepartedRefreshRead(refreshRead, selected);
+            MailSelection::retireDepartedRefreshFlag(refreshFlag, selected);
+        }
     };
     QPointer<QWidget> previousFocus;
     QObject::connect(preferences, &QAction::triggered, [&] {
@@ -491,7 +496,7 @@ int main(int argc, char **argv) {
     };
     auto pending = [&](bool value) {
         if (value && !busy) localControls = MailSelection::captureLocalControls(operation, state, mailboxEpoch);
-        else if (!value) localControls.reset();
+        else if (!value) { localControls.reset(); refreshFlag.reset(); }
         busy = value;
         const bool localPresentation = MailSelection::mailboxPresentationAvailable(value, operation, state);
         for (auto command : {connectAccount, directory}) command->setEnabled(!value);
@@ -507,9 +512,11 @@ int main(int argc, char **argv) {
         const auto selected = MailSelection::rows(*list, state);
         const bool hasSelection = !selected.isEmpty();
         const bool readerSelected = MailSelection::matchesReader(selected, activeRow());
+        const bool queueFlag = value && operation == "refresh" && localControlsAvailable(value) &&
+            mailboxVisible() && !refreshFlag && MailSelection::refreshFlagAvailable(state, selected);
         for (auto control : {star, seen}) {
             control->setVisible(hasSelection);
-            control->setEnabled(!value && hasSelection);
+            control->setEnabled(hasSelection && (!value || queueFlag));
         }
         refile->setVisible(hasSelection && state.value("folders").toArray().size() > 1);
         const auto current = folderName(state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject());
@@ -549,7 +556,8 @@ int main(int argc, char **argv) {
         reply->setEnabled(!value && reply->isVisible());
         older->setEnabled(!value && state.value("older").toBool());
         newer->setEnabled(!value && state.value("newer").toBool());
-        if (value) window.statusBar()->showMessage(QObject::tr("Loading…"));
+        if (value) window.statusBar()->showMessage(refreshFlag ?
+            QObject::tr("Refreshing… flag change queued.") : QObject::tr("Loading…"));
     };
     auto readerSelectionMatches = [&] { return MailSelection::matchesReader(MailSelection::rows(*list, state), activeRow()); };
     forwardRefresh = [&] { updateForwardAttachment(readerSelectionMatches(),busy); };
@@ -624,8 +632,8 @@ int main(int argc, char **argv) {
     struct BatchReceipt { QJsonObject page; QJsonArray keys; quint64 epoch; };
     std::optional<BatchReceipt> batchReceipt;
     // Leaving the mailbox or compact reader cancels an outstanding click.
-    QObject::connect(pages, &QStackedWidget::currentChanged, [&] { refreshRead.reset(); });
-    QObject::connect(back, &QAction::triggered, [&] { refreshRead.reset(); });
+    QObject::connect(pages, &QStackedWidget::currentChanged, [&] { refreshRead.reset(); refreshFlag.reset(); });
+    QObject::connect(back, &QAction::triggered, [&] { refreshRead.reset(); refreshFlag.reset(); });
     std::optional<MailDetails::HeaderReceipt> headerReceipt, forwardReceipt, formatReceipt;
     auto send = [&](QString command, QJsonValue id = QJsonValue(), QString path = QString(), QJsonArray batchKeys = {}) {
         if (busy || core.state() != QProcess::Running ||
@@ -633,6 +641,7 @@ int main(int argc, char **argv) {
             (command == "batch" && (batchKeys.isEmpty() || batchKeys != MailSelection::keys(MailSelection::rows(*list, state))))) return;
         operation = command;
         refreshRead.reset();
+        refreshFlag.reset();
         if (command == "batch") batchReceipt = BatchReceipt{state, batchKeys, mailboxEpoch};
         else batchReceipt.reset();
         if (command != "message-source" || path != "headers") headerReceipt.reset();
@@ -948,7 +957,18 @@ int main(int argc, char **argv) {
         QObject::connect(command, &QAction::triggered, [&, command] { transferMessage(command); });
     auto flagSelected = [&](bool markStarred) {
         const auto selected = MailSelection::rows(*list, state);
-        if (busy || selected.isEmpty()) return;
+        if (selected.isEmpty()) return;
+        if (busy) {
+            if (operation != "refresh" || !localControlsAvailable(busy) || !mailboxVisible() ||
+                refreshFlag || core.state() != QProcess::Running) return;
+            auto queued = MailSelection::captureRefreshFlag(state, selected, mailboxEpoch, markStarred);
+            if (!queued) return;
+            // Latest explicit local intent wins: flag replaces queued read.
+            refreshRead.reset();
+            refreshFlag = std::move(queued);
+            pending(busy);
+            return;
+        }
         const auto role = markStarred ? QString("star") : QString("read");
         const bool enabled = !MailSelection::allFlagged(selected, role);
         if (MailSelection::matchesReader(selected, activeRow())) {
@@ -1099,6 +1119,11 @@ int main(int argc, char **argv) {
         if (busy) {
             if (core.state() == QProcess::Running && MailSelection::mailboxPresentationAvailable(busy, operation, state) &&
                 mailboxVisible()) {
+                // A newer explicit read supersedes an unsubmitted flag.
+                if (refreshFlag) {
+                    refreshFlag.reset();
+                    pending(busy);
+                }
                 refreshRead = MailSelection::RefreshReadReceipt{state, selected.first().value("key").toString(), mailboxEpoch};
                 window.statusBar()->showMessage(QObject::tr("Refreshing… selected message will open when ready."));
             }
@@ -1379,7 +1404,7 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (!result.contains("rows")) {
-                if (responseOperation == "refresh") refreshRead.reset();
+                if (responseOperation == "refresh") { refreshRead.reset(); refreshFlag.reset(); }
                 pending(false);
                 window.statusBar()->clearMessage();
                 if (result.contains("editor")) {
@@ -1433,6 +1458,7 @@ int main(int argc, char **argv) {
             if (responseOperation == "batch" && !result["warmed"].toBool()) batchReceipt.reset();
             const bool explicitRefresh = responseOperation == "refresh" && !result.value("warmed").toBool();
             const auto queuedRead = explicitRefresh ? std::exchange(refreshRead, std::nullopt) : std::nullopt;
+            const auto queuedFlag = explicitRefresh ? std::exchange(refreshFlag, std::nullopt) : std::nullopt;
             const bool changedFlag = responseOperation == "seen" || responseOperation == "star";
             if (changedFlag) {
                 for (auto key : {"body", "rich", "headers", "reply", "replyFields", "replyAllFields", "files", "original"}) result[key] = state.value(key);
@@ -1565,7 +1591,14 @@ int main(int argc, char **argv) {
             // The refresh reply is fully installed; resolve the latest
             // admitted click using the new page's exact current stable key.
             // No queued command crosses an account/folder or hidden selection.
-            if (queuedRead && result.value("error").toString().isEmpty()) {
+            if (queuedFlag) {
+                const auto keys = result.value("error").toString().isEmpty() ?
+                    MailSelection::admitRefreshFlag(*queuedFlag, state, MailSelection::rows(*list, state),
+                        mailboxEpoch, mailboxVisible(), busy) : std::nullopt;
+                if (keys && core.state() == QProcess::Running)
+                    send("batch", {}, MailSelection::refreshFlagAction(*queuedFlag), *keys);
+                else window.statusBar()->showMessage(QObject::tr("Flag change canceled. Select the messages again."), 3500);
+            } else if (queuedRead && result.value("error").toString().isEmpty()) {
                 const auto id = MailSelection::admitRefreshRead(*queuedRead, state, MailSelection::rows(*list, state),
                     mailboxEpoch, mailboxVisible(), busy);
                 if (id) send("read", QJsonValue(*id));
@@ -1588,6 +1621,7 @@ int main(int argc, char **argv) {
     auto stopped = [&](const QString &message) {
         warmPreview.stop();
         refreshRead.reset();
+        refreshFlag.reset();
         batchReceipt.reset();
         headerReceipt.reset();
         forwardReceipt.reset();

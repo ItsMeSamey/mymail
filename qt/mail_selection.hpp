@@ -145,6 +145,54 @@ inline bool localControlsAvailable(bool busy, const std::optional<LocalControlSc
         origin->folder == current->folder && origin->folderKey == current->folderKey;
 }
 
+// One explicit flag target from a visible, online OAuth mailbox refresh.
+struct RefreshFlagReceipt {
+    LocalControlScope scope;
+    QSet<QString> keys;
+    bool star, enabled;
+};
+inline QSet<QString> flagKeys(const Rows &selected) {
+    QSet<QString> result;
+    if (selected.isEmpty() || selected.size() > 64) return {};
+    for (const auto &row : selected) {
+        const auto key = row.value("key").toString();
+        if (key.isEmpty() || result.contains(key)) return {};
+        result.insert(key);
+    }
+    return result;
+}
+inline bool refreshFlagAvailable(const QJsonObject &page, const Rows &selected) {
+    return !page.value("cached").toBool() && !page.value("signedIn").toString().isEmpty() &&
+        !flagKeys(selected).isEmpty();
+}
+inline std::optional<RefreshFlagReceipt> captureRefreshFlag(const QJsonObject &page,
+    const Rows &selected, quint64 epoch, bool star) {
+    if (!refreshFlagAvailable(page, selected)) return std::nullopt;
+    const auto scope = captureLocalControls("refresh", page, epoch);
+    if (!scope) return std::nullopt;
+    return RefreshFlagReceipt{*scope, flagKeys(selected), star,
+        !allFlagged(selected, star ? QString("star") : QString("read"))};
+}
+inline void retireDepartedRefreshFlag(std::optional<RefreshFlagReceipt> &receipt, const Rows &selected) {
+    if (receipt && receipt->keys != flagKeys(selected)) receipt.reset();
+}
+inline std::optional<QJsonArray> admitRefreshFlag(const RefreshFlagReceipt &receipt,
+    const QJsonObject &page, const Rows &selected, quint64 epoch, bool mailboxVisible, bool busy) {
+    if (busy || !mailboxVisible || !refreshFlagAvailable(page, selected) ||
+        receipt.keys != flagKeys(selected) ||
+        !localControlsAvailable(true, std::optional<LocalControlScope>{receipt.scope}, "refresh", page, epoch))
+        return std::nullopt;
+    const auto current = page.value("rows").toArray();
+    for (const auto &row : selected) {
+        const auto id = row.value("id").toInteger(-1);
+        if (id < 0 || id >= current.size() || current.at(id).toObject() != row) return std::nullopt;
+    }
+    return keys(selected); // Exact current order for existing batch command.
+}
+inline QString refreshFlagAction(const RefreshFlagReceipt &r) {
+    return r.star ? (r.enabled ? "star" : "unstar") : (r.enabled ? "read" : "unread");
+}
+
 // The user may choose another message while refreshing. Never retain its
 // old row index: only a matching visible stable key in the refreshed exact
 // account/folder/epoch may become a read request.
@@ -171,17 +219,21 @@ class RefreshReadVisibility final : public QObject {
     QWidget &window;
     QWidget &list;
     std::optional<RefreshReadReceipt> &receipt;
+    std::optional<RefreshFlagReceipt> *flag;
 protected:
     bool eventFilter(QObject *watched, QEvent *event) override {
         if ((watched == &window || watched == &list) &&
             (event->type() == QEvent::Hide ||
-             (watched == &window && event->type() == QEvent::WindowStateChange && window.isMinimized())))
+             (watched == &window && event->type() == QEvent::WindowStateChange && window.isMinimized()))) {
             receipt.reset();
+            if (flag) flag->reset();
+        }
         return false;
     }
 public:
-    RefreshReadVisibility(QWidget &window, QWidget &list, std::optional<RefreshReadReceipt> &receipt)
-        : window(window), list(list), receipt(receipt) {
+    RefreshReadVisibility(QWidget &window, QWidget &list, std::optional<RefreshReadReceipt> &receipt,
+                          std::optional<RefreshFlagReceipt> *flag = nullptr)
+        : window(window), list(list), receipt(receipt), flag(flag) {
         window.installEventFilter(this);
         list.installEventFilter(this);
     }
