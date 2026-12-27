@@ -363,8 +363,150 @@ static bool checkNaturalRtlAuto(MessageReader &reader,DialogReceipt &dialogs) {
     std::puts("READER_CTA_UNMARKED_RTL_AUTO_PASS");
     return true;
 }
+// Exact passive picture grammar, matching the Rust PicturePresentation output.
+// No real mail, no remote source, no clipboard/external navigation.
+static bool checkUnavailableLinkedImages(MessageReader &reader, DialogReceipt &dialogs) {
+    const QString good=QStringLiteral("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==");
+    const QString bad=QStringLiteral("iVBORw0KGgo="); // signature only, no decodable pixels
+    auto picture=[](const QString &src,const QString &alt) {
+        return QStringLiteral("<img src=\"data:image/png;base64,%1\" alt=\"%2\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;width:120px;\">").arg(src,alt);
+    };
+    auto linked=[&](const QString &href,const QString &src,const QString &label) {
+        return QStringLiteral("<a href=\"%1\">%2</a>").arg(href,picture(src,label));
+    };
+    const QString first=QStringLiteral("https://example.invalid/broken");
+    const QString second=QStringLiteral("https://example.invalid/valid");
+    const QString third=QStringLiteral("https://example.invalid/another");
+    // Independently registered text-only actions must keep their actual native
+    // table identity and href while an earlier picture is replaced by text.
+    const QString buttonUrl=QStringLiteral("https://example.invalid/painted");
+    const QString button=QStringLiteral("<a href=\"https://example.invalid/painted\" style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:left;text-decoration:none;width:200px;max-width:100%;background-color:#0041d9;color:#ffffff;padding:10px 12px 10px 12px;\">Actual action</a>");
+    const QString rich=QStringLiteral("<p>Before</p><p>")+linked(first,bad,QStringLiteral("Open &amp; review"))+
+        QStringLiteral("</p><p>")+linked(second,good,QStringLiteral("Valid picture"))+
+        QStringLiteral("</p><p>")+linked(third,bad,QStringLiteral("Second label"))+
+        QStringLiteral("</p><p>")+picture(bad,QStringLiteral("Not an action"))+
+        QStringLiteral("</p>")+button+QStringLiteral("<p>After</p>");
+    reader.display(QJsonObject{{"rich",rich}});
+    if(!ready(reader)) return false;
+    auto *doc=reader.document();
+    const auto visible=doc->toPlainText();
+    std::printf("READER_LINKED_IMAGE_LABEL_COUNTS broken=%lld second=%lld valid=%lld unlinked=%lld\n",
+        static_cast<long long>(visible.count("Open & review")),static_cast<long long>(visible.count("Second label")),
+        static_cast<long long>(visible.count("Valid picture")),static_cast<long long>(visible.count("Not an action")));
+    if(visible.count("Open & review")!=1 || visible.count("Second label")!=1 ||
+       visible.contains("Valid picture") || visible.contains("Not an action") ||
+       !visible.contains("Before") || !visible.contains("After")) return false;
+    bool validImage=false,unlinked=false;
+    QImage validCached,missingCached;
+    QUrl validUrl,missingUrl;
+    for(auto block=doc->begin();block.isValid();block=block.next()){
+        for(auto it=block.begin();!it.atEnd();++it){
+            auto part=it.fragment();
+            if(!part.isValid()||!part.charFormat().isImageFormat())continue;
+            auto format=part.charFormat().toImageFormat();
+            const auto imageAlt=format.stringProperty(QTextFormat::ImageAltText);
+            if(imageAlt=="Valid picture"&&format.anchorHref()==second){
+                validUrl=QUrl(format.name());
+                validCached=doc->resource(QTextDocument::ImageResource,validUrl).value<QImage>();
+                if(validCached.size()!=QSize(4,4))return false;
+                validImage=true;
+            }
+            if(imageAlt=="Not an action"&&!format.isAnchor()){
+                missingUrl=QUrl(format.name());
+                missingCached=doc->resource(QTextDocument::ImageResource,missingUrl).value<QImage>();
+                const QImage stock(QStringLiteral(":/qt-project.org/styles/commonstyle/images/file-16.png"));
+                if(missingCached.isNull()||stock.isNull()||missingCached!=stock)return false;
+                unlinked=true;
+            }
+        }
+    }
+    if(!validImage||!unlinked)return false;
+    auto *passive=dynamic_cast<PassiveDocument *>(doc);
+    if(!passive||passive->readerActions().size()!=1)return false;
+    const auto &action=passive->readerActions().front();
+    QPointer<QTextTable> table=action.table;
+    if(!table||table->document()!=doc||action.spec.href!=buttonUrl)return false;
+    const auto actual=inspect(reader);
+    if(actual.size()!=1||actual.front().href!=buttonUrl)return false;
+    const auto actionCount=dialogs.urls.size();
+    click(reader,actual.front().inset);click(reader,actual.front().glyph);
+    if(dialogs.urls.size()!=actionCount+2||dialogs.urls[actionCount]!=buttonUrl||
+       dialogs.urls.back()!=buttonUrl||table!=action.table)return false;
+    for(const auto &target: {std::pair{QStringLiteral("Open & review"),first},
+                              std::pair{QStringLiteral("Second label"),third}}){
+        auto cursor=doc->find(target.first);
+        if(cursor.isNull()||!cursor.hasSelection())return false;
+        // Exact link identity and actual native hit testing, not just toPlainText.
+        cursor.setPosition(cursor.selectionStart());
+        QPoint hit;
+        for(int n=0;n<target.first.size();++n){
+            auto next=cursor;next.movePosition(QTextCursor::NextCharacter);
+            const auto a=reader.cursorRect(cursor),b=reader.cursorRect(next);
+            const QPoint p((a.left()+b.left())/2,a.center().y());
+            if(reader.anchorAt(p)==target.second){hit=p;break;}
+            cursor=next;
+        }
+        if(hit.isNull())return false;
+        const auto before=dialogs.urls.size();click(reader,hit);
+        if(dialogs.urls.size()!=before+1||dialogs.urls.back()!=target.second)return false;
+    }
+    // The native action's existing registered table survives later relayout.
+    reader.resize(360,720);pump();
+    if(!table||table!=action.table||table->document()!=doc||action.spec.href!=buttonUrl)return false;
+    // Loading both resources after actual paint/relayout must retrieve the
+    // same decoded data and the stock missing-image object, not decode again.
+    const auto stable=[&](const QUrl &url,const QImage &image) {
+        const auto cached=doc->resource(QTextDocument::ImageResource,url).value<QImage>();
+        return !cached.isNull()&&cached.cacheKey()==image.cacheKey();
+    };
+    if(!stable(validUrl,validCached)||!stable(missingUrl,missingCached))return false;
+    std::puts("READER_LINKED_IMAGE_RESOURCE_CACHE_PASS");
+
+    // A real synthetic wide image decoded in a narrow reader should not
+    // become a permanently low-resolution cached result when it is widened.
+    QImage pixels(640, 8, QImage::Format_RGB32);
+    for(int x=0;x<pixels.width();++x)
+        for(int y=0;y<pixels.height();++y)
+            pixels.setPixelColor(x,y,x%2?QColor(Qt::white):QColor(Qt::black));
+    QByteArray encoded;
+    QBuffer buffer(&encoded);
+    if(!buffer.open(QIODevice::WriteOnly)||!pixels.save(&buffer,"PNG"))return false;
+    const QString data=QStringLiteral("data:image/png;base64,")+QString::fromLatin1(encoded.toBase64());
+    const QUrl url(data);
+    PassiveDocument sizing(nullptr);
+    sizing.setUndoRedoEnabled(false);
+    sizing.setTextWidth(240);
+    sizing.setTypedHtml(QStringLiteral("<p><img src=\"%1\" alt=\"Wide synthetic picture\" style=\"box-sizing:border-box;max-width:100%;height:auto;vertical-align:middle;\"></p>").arg(data));
+    auto narrow=sizing.resource(QTextDocument::ImageResource,url).value<QImage>();
+    if(narrow.width()!=240)return false;
+    sizing.setTextWidth(760);
+    auto wide=sizing.resource(QTextDocument::ImageResource,url).value<QImage>();
+    if(wide.size()!=pixels.size()||wide.pixelColor(0,0)!=pixels.pixelColor(0,0)||
+       wide.pixelColor(1,0)!=pixels.pixelColor(1,0))return false;
+    auto reused=sizing.resource(QTextDocument::ImageResource,url).value<QImage>();
+    if(reused.cacheKey()!=wide.cacheKey())return false;
+    std::puts("READER_LINKED_IMAGE_RESIZE_FIDELITY_PASS");
+
+    // Exercise the actual production admission predicate, including exact
+    // boundary, over-budget and unstable-resolution cases, without huge
+    // images or on-disk allocation fixtures.
+    using MailReaderRasterCache::canRetain;
+    const auto bound=MailReaderRasterCache::MaxBytes;
+    if(!canRetain(0,bound,true)||!canRetain(bound-1,1,true)||
+       canRetain(bound-1,2,true)||canRetain(bound,1,true)||
+       canRetain(bound+1,0,true)||canRetain(0,1,false)||
+       canRetain(0,~quint64(0),true))return false;
+    std::puts("READER_LINKED_IMAGE_CACHE_BUDGET_PASS");
+    std::puts("READER_LINKED_IMAGE_NATIVE_FALLBACK_PASS");
+    return true;
+}
 int main(int argc,char **argv) {
     QApplication app(argc,argv);
+    if(argc==2&&QString::fromLocal8Bit(argv[1])=="--linked-image-fallback-only") {
+        DialogReceipt dialogs;
+        MessageReader reader;reader.resize(760,720);reader.show();reader.activateWindow();pump();
+        return checkUnavailableLinkedImages(reader,dialogs)?0:12;
+    }
     if(argc==2&&QString::fromLocal8Bit(argv[1])=="--adjacent-only") {
         DialogReceipt dialogs;
         MessageReader reader;reader.resize(760,720);reader.show();reader.activateWindow();pump();

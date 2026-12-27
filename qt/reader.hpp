@@ -8,12 +8,89 @@
 #include <functional>
 #include <cmath>
 
+namespace MailReaderRasterCache {
+inline constexpr quint64 MaxBytes=16 * 1024 * 1024;
+inline constexpr bool canRetain(quint64 used, quint64 bytes, bool stableResolution) {
+    return stableResolution && used <= MaxBytes && bytes <= MaxBytes - used;
+}
+}
+
 // Do not fall back to QTextDocument's filesystem, resource or URL providers.
 // A valid empty value also stops fallback to the application's default provider.
 class PassiveDocument final : public QTextDocument {
     QVector<MailReaderFrames::Registered> presentationFrames;
     QVector<MailReaderActions::Registered> actionFrames;
     QColor actionFallback;
+    // A stock missing-image placeholder is a real QImage for native layout,
+    // so remember which exact admitted URIs produced it, not another raster.
+    QSet<QUrl> unavailableRasters;
+    QImage missingRaster;
+    quint64 cachedRasterBytes=0;
+
+    // Qt's native decoder is authoritative for the pixels it will paint. Rust's
+    // typed image projection preserves a bounded alt even when a cached raster
+    // replaced its textual fallback, but a matching file signature alone is
+    // not a successful decode. Restore the admitted label to the *same* web
+    // anchor only when this document cannot load that local raster. This runs
+    // on the existing image-document worker, before the document is installed.
+    // Within the document's bounded image cache budget the successful native
+    // decode is reused by later layout and paint. No separate decoder or cache.
+    void restoreUnavailableLinkedImages() {
+        struct Missing {
+            int position;
+            QString alt;
+            QTextCharFormat format;
+        };
+        QVector<Missing> missing;
+        for (auto block = begin(); block.isValid(); block = block.next()) {
+            for (auto i = block.begin(); !i.atEnd(); ++i) {
+                const auto fragment = i.fragment();
+                if (!fragment.isValid()) continue;
+                const auto format = fragment.charFormat();
+                if (!format.isImageFormat() || !format.isAnchor()) continue;
+                const auto image = format.toImageFormat();
+                const auto alt = image.stringProperty(QTextFormat::ImageAltText);
+                if (alt.size() > 512 || alt.trimmed().isEmpty()) continue;
+                const auto href = format.anchorHref();
+                const auto url = QUrl(href, QUrl::StrictMode);
+                if (href.toUtf8().size() > 2048 || !url.isValid() || url.host().isEmpty() ||
+                    !url.userInfo().isEmpty() || (url.scheme() != "http" && url.scheme() != "https"))
+                    continue;
+                const auto source = image.name();
+                if (!(source.startsWith("data:image/png;base64,") ||
+                      source.startsWith("data:image/jpeg;base64,") ||
+                      source.startsWith("data:image/gif;base64,") ||
+                      source.startsWith("data:image/webp;base64,"))) continue;
+                // The normal document resource loader enforces the existing
+                // format, encoded-size and pixel limits. Never try the network,
+                // an alternate provider or an unlinked/unknown image here.
+                const QUrl key(source, QUrl::StrictMode);
+                const auto decoded = resource(ImageResource, key);
+                if (!unavailableRasters.contains(key) && !decoded.value<QImage>().isNull())
+                    continue;
+                QTextCharFormat link = format;
+                link.setObjectType(QTextFormat::NoObject);
+                for (const int property : {QTextFormat::ObjectIndex, QTextFormat::ImageName,
+                         QTextFormat::ImageTitle, QTextFormat::ImageAltText, QTextFormat::ImageWidth,
+                         QTextFormat::ImageHeight, QTextFormat::ImageQuality, QTextFormat::ImageMaxWidth})
+                    link.clearProperty(property);
+                // A plain text fragment (not new HTML) cannot smuggle attributes.
+                // Normalise the alt's whitespace as an ordinary HTML label.
+                const auto text = alt.simplified();
+                for (int n = 0; n < fragment.length(); ++n)
+                    missing.push_back({fragment.position() + n, text, link});
+            }
+        }
+        // Replacing a non-renderable object by its label changes document
+        // positions. Walk back-to-front so every original occurrence is exact.
+        for (auto i = missing.crbegin(); i != missing.crend(); ++i) {
+            QTextCursor cursor(this);
+            cursor.setPosition(i->position);
+            cursor.movePosition(QTextCursor::NextCharacter, QTextCursor::KeepAnchor);
+            if (cursor.selectedText() == QString(QChar::ObjectReplacementCharacter))
+                cursor.insertText(i->alt, i->format);
+        }
+    }
 public:
     explicit PassiveDocument(QObject *owner) : QTextDocument(owner) {}
 
@@ -28,6 +105,7 @@ public:
         presentationFrames.clear();
         actionFrames.clear();
         actionFallback=fallback;
+        const bool localImages=html.contains("data:image/");
         const auto frames=MailReaderFrames::prepare(html);
         const QString &framed=frames.frames.isEmpty()?html:frames.html;
         const auto actions=MailReaderActions::prepare(framed);
@@ -48,6 +126,7 @@ public:
                 if(registeredActions.size()==actions.actions.size()&&registeredFrames.size()==combined.frames.size()){
                     actionFrames=std::move(registeredActions);
                     presentationFrames=std::move(registeredFrames);
+                    if(localImages)restoreUnavailableLinkedImages();
                     resizePresentationFrames(textWidth());
                     return;
                 }
@@ -55,12 +134,13 @@ public:
             // Do not use guessed table identity. Restore the old frame-only
             // import (or original text), never a half-mapped action.
         }
-        if(frames.frames.isEmpty()){setHtml(html);return;}
+        if(frames.frames.isEmpty()){setHtml(html);if(localImages)restoreUnavailableLinkedImages();return;}
         setHtml(frames.html);
         presentationFrames=MailReaderFrames::registerTables(*this,frames);
         if(presentationFrames.size()!=frames.frames.size()){
-            presentationFrames.clear();setHtml(html);return;
+            presentationFrames.clear();setHtml(html);if(localImages)restoreUnavailableLinkedImages();return;
         }
+        if(localImages)restoreUnavailableLinkedImages();
         resizePresentationFrames(textWidth());
     }
 
@@ -75,16 +155,60 @@ protected:
         const auto format = header.sliced(11).chopped(7);
         if (format != "png" && format != "jpeg" && format != "gif" && format != "webp")
             return QByteArray{};
+        // The overriding loader must explicitly populate the document cache:
+        // QTextDocument::resource() does not cache this return automatically.
+        // Keep the same stock Qt missing-image picture for failed data rasters;
+        // returning an empty byte array makes QTextImageHandler repeatedly try
+        // to decode it/fall back to a file name. A null QImage would bypass the
+        // placeholder's useful dimensions and paint. No additional image cache.
+        const auto cacheRaster = [this, &url](QImage decoded, bool stableResolution) -> QVariant {
+            if (decoded.isNull()) {
+                unavailableRasters.insert(url);
+                if (missingRaster.isNull()) {
+                    static const QImage placeholder(QStringLiteral(":/qt-project.org/styles/commonstyle/images/file-16.png"));
+                    missingRaster = placeholder;
+                    // The Qt resource normally exists. If a platform omits
+                    // it, provide a tiny local glyph with valid dimensions
+                    // instead of a null image or another resource lookup.
+                    if (missingRaster.isNull()) {
+                        missingRaster = QImage(16, 16, QImage::Format_ARGB32_Premultiplied);
+                        missingRaster.fill(Qt::transparent);
+                        QPainter painter(&missingRaster);
+                        painter.setPen(actionFallback.isValid() ? actionFallback : QColor(Qt::gray));
+                        painter.drawRect(1, 1, 13, 13);
+                        painter.drawLine(4, 4, 11, 11);
+                        painter.drawLine(11, 4, 4, 11);
+                    }
+                }
+                decoded = missingRaster;
+                addResource(ImageResource, url, decoded);
+            } else {
+                const auto bytes = quint64(decoded.sizeInBytes());
+                // Do not retain every decompressed picture in a large mail.
+                // Over-budget pictures still use the same transient decode
+                // and render at the existing size/quality.
+                if (MailReaderRasterCache::canRetain(cachedRasterBytes,bytes,stableResolution)) {
+                    addResource(ImageResource, url, decoded);
+                    cachedRasterBytes += bytes;
+                }
+            }
+            return decoded;
+        };
         auto bytes = QByteArray::fromBase64(uri.mid(comma + 1), QByteArray::AbortOnBase64DecodingErrors);
         QBuffer buffer(&bytes);
         buffer.open(QIODevice::ReadOnly);
         QImageReader image(&buffer, format);
         image.setAutoDetectImageFormat(false);
         const auto size = image.size();
-        if (size.isEmpty() || qint64(size.width()) * size.height() > 8000000) return QByteArray{};
-        const int width = qBound(240, int(textWidth() - 2 * documentMargin()), 1200);
+        if (size.isEmpty() || qint64(size.width()) * size.height() > 8000000) return cacheRaster({}, false);
+        constexpr int maxDecodeWidth=1200;
+        const int width = qBound(240, int(textWidth() - 2 * documentMargin()), maxDecodeWidth);
         if (size.width() > width) image.setScaledSize(size.scaled(width, size.height(), Qt::KeepAspectRatio));
-        return image.read();
+        // A narrow document must not permanently cache a downsampled image
+        // and then upscale it when the reader widens. Cache an intrinsic
+        // decode or the existing maximum-resolution decode; smaller scaled
+        // images retain the old transient, viewport-aware path.
+        return cacheRaster(image.read(), size.width() <= width || width == maxDecodeWidth);
     }
 };
 
