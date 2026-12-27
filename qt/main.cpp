@@ -9,7 +9,7 @@
 #include "details.hpp"
 #include "settings.hpp"
 #include <smallthingz/bettermail/desktop_layout.hpp>
-#include "reader.hpp"
+#include <smallthingz/bettermail/reader.hpp>
 #include <QSaveFile>
 #include <QPrintDialog>
 #include <QPrinter>

@@ -1,6 +1,6 @@
 // Focused actual Qt reader projection fixture; synthetic source only.
 #include "details.hpp"
-#include "reader.hpp"
+#include <smallthingz/bettermail/reader.hpp>
 #include <cstdio>
 int main(int argc, char **argv) {
     QApplication app(argc, argv);

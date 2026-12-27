@@ -1,6 +1,6 @@
 // Focused native reader ownership test. A fake modal dialog, no physical
 // printer, spooler, real account, network or mail.
-#include "reader.hpp"
+#include <smallthingz/bettermail/reader.hpp>
 #include <cstdio>
 
 static bool waitReady(MessageReader &reader) {
