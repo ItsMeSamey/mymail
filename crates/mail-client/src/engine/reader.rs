@@ -362,34 +362,85 @@ struct Cta<'a> {
     block: &'a Block,
     url: &'a str,
 }
-// A box is a passive clickable action only when all of its visible text
-// belongs to one admitted web destination. Never infer a link for unrelated
-// labels, quoted content, held/spacer/header cells or spanning cells.
+// A box is a passive clickable action only when every child belongs to one
+// admitted web destination. MailCraft splits a label around a picture into
+// multiple blocks; that must not split the button into unrelated hit targets.
+// Require real linked text; image-only, mixed, quoted, held and spanning
+// cells retain their existing ordinary rendering.
 fn linked_cta_cell(c: &Cell) -> Option<(&Block, &str)> {
-    if c.held || c.spacer || c.header || c.colspan != 1 || c.rowspan != 1 || c.blocks.len() != 1 {
+    if c.held || c.spacer || c.header || c.colspan != 1 || c.rowspan != 1 {
         return None;
     }
-    let b = &c.blocks[0];
-    if !matches!(&b.kind, BlockKind::Paragraph | BlockKind::Heading(_))
-        || b.quote != 0
-        || b.spans.is_empty()
-    {
-        return None;
-    }
+    let b = c.blocks.iter().find(|b|
+        matches!(&b.kind, BlockKind::Paragraph | BlockKind::Heading(_))
+    )?;
     let url = web_url(b.spans.first()?.link.as_deref()?)?;
-    if !b.spans.iter().all(|s| s.link.as_deref() == Some(url))
-        || b.spans.iter().all(|s| s.text.trim().is_empty())
-    {
-        return None;
+    let mut visible_label = false;
+    for child in &c.blocks {
+        if child.quote != 0 || child.in_item || child.align != b.align || child.rtl != b.rtl
+            || (c.blocks.len() > 1 && child.inset != [0, 0])
+        {
+            return None;
+        }
+        match &child.kind {
+            BlockKind::Paragraph | BlockKind::Heading(_) => {
+                if child.line_height != b.line_height || child.spans.is_empty()
+                    || !child.spans.iter().all(|s| s.link.as_deref() == Some(url))
+                {
+                    return None;
+                }
+                visible_label |= child.spans.iter().any(|s| !s.text.trim().is_empty());
+            }
+            BlockKind::Image { link, width, height, .. } => {
+                // The picture's own link is authoritative for its alt text.
+                // A conflicting alt span or tracking-sized image does not
+                // qualify, and a missing picture link is never inferred.
+                if link.as_deref() != Some(url)
+                    || matches!(width, Some(0..=1)) || matches!(height, Some(0..=1))
+                    || !child.spans.iter().all(|s| s.link.as_deref().is_none_or(|v| v == url))
+                {
+                    return None;
+                }
+            }
+            _ => return None,
+        }
     }
-    Some((b, url))
+    visible_label.then_some((b, url))
+}
+
+fn cta_content_cost(cell: &Cell) -> Option<(usize, usize)> {
+    cell.blocks.iter().try_fold((0usize, 0usize), |(text, runs), block| {
+        let text = block.spans.iter().try_fold(text, |n, span| n.checked_add(span.text.len()))?;
+        Some((text, runs.checked_add(1usize.checked_add(block.spans.len())?)?))
+    })
+}
+
+fn write_cta_content(html: &mut String, cell: &Cell, paper: Option<Rgb>) -> Option<()> {
+    for (i, block) in cell.blocks.iter().enumerate() {
+        if i != 0 {
+            // MailCraft moves the spaces around pictures into the block
+            // relationship; separate lines are not concatenated either.
+            push_html(html, if block.beside { " " } else { "<br>" })?;
+        }
+        if !write_picture_with_outer_action(html, block, false, true)? {
+            for span in &block.spans {
+                if !room_for_html(html, span.text.len()) { return None; }
+                write_span(html, span, None, false, paper)?;
+                if !room_for_html(html, 0) { return None; }
+            }
+        }
+        if !room_for_html(html, 0) { return None; }
+    }
+    Some(())
 }
 
 fn cta(block: &Block) -> Option<Cta<'_>> {
     let BlockKind::Table(t) = &block.kind else {
         return None;
     };
-    if !t.layout || t.columns != 1 || t.rows.len() != 1 || t.rows[0].cells.len() != 1 {
+    if block.quote != 0 || block.in_item || !t.layout || t.columns != 1
+        || t.rows.len() != 1 || t.rows[0].cells.len() != 1
+    {
         return None;
     }
     let c = &t.rows[0].cells[0];
@@ -429,10 +480,10 @@ fn write_layout_cell_cta(
     paper: Option<Rgb>,
 ) -> Option<()> {
     // The caller already charged the cell, exactly as its stacked path does.
-    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    let (minimum_text, runs) = cta_content_cost(cell)?;
     if !room_for_html(html, minimum_text) { return None; }
     let mut head = String::new();
-    *remaining = remaining.checked_sub(1 + b.spans.len())?;
+    *remaining = remaining.checked_sub(runs)?;
     let surface = cell.background.or(paper);
     write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
         escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
@@ -455,11 +506,7 @@ fn write_layout_cell_cta(
     head.push_str("\">");
     if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
     push_html(html, &head)?;
-    for span in &b.spans {
-        if !room_for_html(html, span.text.len()) { return None; }
-        write_span(html, span, None, false, surface)?;
-        if !room_for_html(html, 0) { return None; }
-    }
+    write_cta_content(html, cell, surface)?;
     push_html(html, "</a>")?;
     Some(())
 }
@@ -475,10 +522,10 @@ fn write_cta(
         block: b,
         url,
     } = cta;
-    let minimum_text = b.spans.iter().try_fold(0usize, |n, span| n.checked_add(span.text.len()))?;
+    let (minimum_text, runs) = cta_content_cost(c)?;
     if !room_for_html(html, minimum_text) { return None; }
     let mut head = String::new();
-    *remaining = remaining.checked_sub(1 + b.spans.len())?;
+    *remaining = remaining.checked_sub(runs)?;
     let explicit = c.background.or(t.background);
     let surface = explicit.or(paper);
     write!(head, "<a href=\"{}\"{} style=\"display:inline-block;box-sizing:border-box;max-width:100%;vertical-align:middle;white-space:normal;overflow-wrap:anywhere;text-align:{};text-decoration:none;",
@@ -527,11 +574,7 @@ fn write_cta(
     head.push_str("\">");
     if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
     push_html(html, &head)?;
-    for span in &b.spans {
-        if !room_for_html(html, span.text.len()) { return None; }
-        write_span(html, span, None, false, surface)?;
-        if !room_for_html(html, 0) { return None; }
-    }
+    write_cta_content(html, c, surface)?;
     push_html(html, "</a>")?;
     Some(())
 }
@@ -540,6 +583,15 @@ fn write_cta(
 // paragraph or on a line of its own. Only the explicit local raster and
 // the existing host-consent marker can appear; no raw source is embedded.
 fn write_picture(html: &mut String, block: &Block, aligned_line: bool) -> Option<bool> {
+    write_picture_with_outer_action(html, block, aligned_line, false)
+}
+
+fn write_picture_with_outer_action(
+    html: &mut String,
+    block: &Block,
+    aligned_line: bool,
+    inside_action: bool,
+) -> Option<bool> {
     let BlockKind::Image { src, data, width, height, link } = &block.kind else {
         return Some(false);
     };
@@ -549,7 +601,10 @@ fn write_picture(html: &mut String, block: &Block, aligned_line: bool) -> Option
     let alt: String = block.spans.iter().flat_map(|s| s.text.chars()).take(256).collect();
     let picture = PicturePresentation {
         align: aligned_line.then(|| align_name(block.align)),
-        link: link.as_deref().and_then(web_url),
+        // The enclosing action already owns this exact destination. Do not
+        // nest a second anchor, including when a consented image later
+        // replaces its inert marker.
+        link: if inside_action { None } else { link.as_deref().and_then(web_url) },
         alt: &alt,
         width: width.map(|w| w.clamp(2, 1024)),
         max_height: if width.is_none() { height.map(|h| h.clamp(2, 1024)) } else { None },
@@ -754,7 +809,7 @@ fn append_paper(
                     }
                     for cell in row.cells.iter().filter(|cell| !cell.held) {
                         *remaining = remaining.checked_sub(1)?;
-                        if table.layout {
+                        if table.layout && block.quote == 0 && !block.in_item {
                             if let Some((button, url)) = layout_cell_cta(cell) {
                                 write_layout_cell_cta(html, cell, button, url, simple, remaining, table_paper)?;
                                 continue;
@@ -1070,6 +1125,144 @@ mod tests {
             assert!(html.contains(marker), "{marker}: {html}");
         }
         assert!(!html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn multi_child_cta_owns_local_picture_and_label_without_nested_links() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        use mailcraft_html::Row;
+        let url = "https://example.org/report";
+        let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
+        let mut icon = Block::new(
+            BlockKind::Image {
+                src: "cid:report".into(),
+                width: Some(24),
+                height: Some(24),
+                link: Some(url.into()),
+                data: Some(mailcraft_html::Picture(std::sync::Arc::new(png))),
+            },
+            vec![Span::plain("Report icon")],
+        );
+        icon.beside = true;
+        let cell = Cell {
+            background: Some(Rgb(0, 65, 217)),
+            padding: Some(Insets { top: 8, right: 12, bottom: 8, left: 12 }),
+            blocks: vec![
+                Block::new(BlockKind::Paragraph, vec![Span::linked("Open", url)]),
+                icon,
+                Block::new(BlockKind::Paragraph, vec![Span::linked("report", url)]),
+            ],
+            ..Cell::default()
+        };
+        let table = |row: Vec<Cell>| Table {
+            layout: true,
+            columns: row.len() as u16,
+            rows: vec![Row { cells: row }],
+            ..Table::default()
+        };
+        let block = Block::new(BlockKind::Table(table(vec![cell.clone()])), vec![]);
+        assert!(cta(&block).is_some());
+        let (text, runs) = cta_content_cost(&cell).unwrap();
+        assert_eq!((text, runs), (21, 6));
+        let mut html = String::new();
+        let mut budget = runs;
+        assert!(append(&mut html, &[block.clone()], &mut budget).is_none());
+        html.clear();
+        budget = runs + 1;
+        append(&mut html, &[block], &mut budget).unwrap();
+        assert_eq!(budget, 0);
+        assert_eq!(html.matches("<a ").count(), 1);
+        assert_eq!(html.matches("</a>").count(), 1);
+        for marker in [
+            "href=\"https://example.org/report\"",
+            "background-color:#0041d9;",
+            "padding:8px 12px 8px 12px;",
+            "Open <img src=\"data:image/png;base64,",
+            "alt=\"Report icon\"",
+            "<br>report</a>",
+        ] {
+            assert!(html.contains(marker), "{marker}: {html}");
+        }
+        assert!(!html.contains("cid:report"));
+
+        // The same admission and single-anchor content path is used when
+        // two presentation cells hold different actions.
+        let second_url = "https://example.org/other";
+        let second = Cell {
+            background: Some(Rgb(245, 245, 245)),
+            blocks: vec![Block::new(BlockKind::Paragraph, vec![Span::linked("Other", second_url)])],
+            ..Cell::default()
+        };
+        html.clear();
+        budget = MAX_RUNS;
+        append(&mut html, &[Block::new(BlockKind::Table(table(vec![cell.clone(), second])), vec![])], &mut budget).unwrap();
+        assert_eq!(html.matches("<a ").count(), 2);
+        assert_eq!(html.matches("</a>").count(), 2);
+        assert_eq!(html.matches(url).count(), 1);
+        assert_eq!(html.matches(second_url).count(), 1);
+        assert!(html.contains("display:flex;flex-wrap:wrap"));
+
+        // A picture or a later text run must not borrow the other
+        // destination just because the cell looks like a button.
+        let mut mixed = cell.clone();
+        if let BlockKind::Image { link, .. } = &mut mixed.blocks[1].kind {
+            *link = Some(second_url.into());
+        }
+        assert!(linked_cta_cell(&mixed).is_none());
+        mixed = cell.clone();
+        mixed.blocks[1].spans[0].link = Some(second_url.into());
+        assert!(linked_cta_cell(&mixed).is_none());
+        mixed = cell.clone();
+        mixed.blocks[2].spans[0].link = None;
+        assert!(linked_cta_cell(&mixed).is_none());
+        mixed = cell.clone();
+        mixed.blocks[2].spans[0].link = Some("javascript:alert(1)".into());
+        assert!(linked_cta_cell(&mixed).is_none());
+        mixed = cell.clone();
+        mixed.blocks[2].quote = 1;
+        assert!(linked_cta_cell(&mixed).is_none());
+        if let BlockKind::Image { width, .. } = &mut mixed.blocks[1].kind {
+            *width = Some(1);
+        }
+        mixed.blocks[2].quote = 0;
+        assert!(linked_cta_cell(&mixed).is_none());
+        assert!(linked_cta_cell(&Cell { held: true, ..cell.clone() }).is_none());
+        assert!(linked_cta_cell(&Cell { rowspan: 2, ..cell.clone() }).is_none());
+        assert!(linked_cta_cell(&Cell { colspan: 2, ..cell.clone() }).is_none());
+        let mut quoted = Block::new(BlockKind::Table(table(vec![cell])), vec![]);
+        quoted.quote = 1;
+        assert!(cta(&quoted).is_none());
+    }
+
+    #[test]
+    fn reader_parses_picture_label_action_and_keeps_remote_source_inert() {
+        use base64::{Engine, engine::general_purpose::STANDARD};
+        let raw = concat!(
+            "Subject: Your report\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<a href='https://example.org/report' style='display:block;background:#0041d9;color:#fff;",
+            "padding:10px 12px;border-radius:6px'>Open <img src='https://assets.example.org/icon.png'",
+            " width='24' height='24' alt='Icon'> report</a>",
+            "<table border='1'><tr><th>Item</th><th>State</th></tr>",
+            "<tr><td>Report</td><td>Ready</td></tr></table>",
+            "<script>alert(1)</script><a href='javascript:alert(2)'>unsafe label</a>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let action = letter.blocks.iter().find_map(cta).expect("MailCraft retains the styled linked box");
+        assert!(action.cell.blocks.len() > 1, "fixture must exercise the multi-child action path");
+        let html = rich_body(&letter).unwrap();
+        assert_eq!(html.matches("href=\"https://example.org/report\"").count(), 1);
+        let anchor = html.split_once("<a href=\"https://example.org/report\"").unwrap().1
+            .split_once("</a>").unwrap().0;
+        assert!(anchor.contains("Open") && anchor.contains("report") && anchor.contains("Icon"));
+        assert!(anchor.contains("background-color:#0041d9;") && anchor.contains("padding:10px 12px 10px 12px;"));
+        assert!(!anchor.contains("<a ") && !html.contains("assets.example.org") && !html.contains("<img src="));
+        assert!(!html.contains("javascript:") && !html.contains("<script"));
+        assert!(html.contains("<table ") && html.contains("<th ") && html.contains("Ready"));
+        let marker = anchor.split_once("<!--bm-image:").unwrap().1.split_once("-->").unwrap().0;
+        let (_, presentation) = marker.split_once(':').unwrap();
+        let fields: serde_json::Value = serde_json::from_slice(&STANDARD.decode(presentation).unwrap()).unwrap();
+        assert!(fields[1].is_null(), "consented replacement must not add a nested anchor");
+        assert_eq!(fields[2], "Icon");
     }
 
     #[test]
