@@ -10,11 +10,13 @@
 // A renderer that cannot verify the projection keeps the old passive HTML.
 namespace MailReaderActions {
 struct Border { int width=0; QTextFrameFormat::BorderStyle style=QTextFrameFormat::BorderStyle_None; QColor color; };
+struct LineHeight { int value; QTextBlockFormat::LineHeightTypes type; };
 struct Spec {
     qsizetype ordinal=-1;
     QString href,label;
     int width=100;
     bool percent=true,rtl=false;
+    std::optional<LineHeight> lineHeight;
     Qt::Alignment alignment=Qt::AlignLeft;
     QColor background,foreground;
     std::array<int,4> padding{6,12,6,12}; // native touchable minimum when sender omitted padding
@@ -78,7 +80,6 @@ inline std::optional<Spec> opening(QStringView tag,qsizetype ordinal) {
     constexpr QStringView cell(u"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:");
     const bool single=rest.startsWith(one);
     if(!single&&!rest.startsWith(cell))return std::nullopt;
-    if(single&&spec.rtl)return std::nullopt; // absent in single writer
     rest=rest.sliced(single?one.size():cell.size());
     const auto alignEnd=rest.indexOf(u';');
     if(alignEnd<0)return std::nullopt;
@@ -135,7 +136,12 @@ inline std::optional<Spec> opening(QStringView tag,qsizetype ordinal) {
         }else if(prop==u"vertical-align"){
             if(single||(val!=u"top"&&val!=u"middle"&&val!=u"bottom"))return std::nullopt;
         }else if(prop==u"line-height"){
-            if(single||!(val.endsWith(u"%")?number(val,100,250,u"%"):number(val,10,64,u"px")))return std::nullopt;
+            const bool proportional=val.endsWith(u"%");
+            auto n=proportional?number(val,100,250,u"%"):number(val,10,64,u"px");
+            if(!n)return std::nullopt;
+            // A CSS pixel line-height is a typographic minimum in the
+            // native reader: larger glyphs must remain selectable/readable.
+            spec.lineHeight=LineHeight{*n,proportional?QTextBlockFormat::ProportionalHeight:QTextBlockFormat::MinimumHeight};
         }else return std::nullopt;
     }
     if(!surface|| (single&&flex))return std::nullopt;
@@ -217,7 +223,10 @@ inline Plan prepare(const QString &input) {
                         const auto align=spec->alignment==Qt::AlignHCenter?"center":spec->alignment==Qt::AlignRight?"right":"left";
                         const auto width=QString::number(spec->width)+(spec->percent?"%":"");
                         plan.html+=text.sliced(last,pos-last);
-                        plan.html+=QStringLiteral("<table width=\"%1\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"%2\"%3><a href=\"%4\" style=\"text-decoration:none;%5\">").arg(width,align,spec->rtl?" dir=\"rtl\"":"",rawHref.toString(),spec->foreground.isValid()?QStringLiteral("color:%1;").arg(spec->foreground.name()):QString{});
+                        // QTextDocument's imported td direction can leak
+                        // into the following native cell. Keep direction in
+                        // the typed Spec and apply it only after registration.
+                        plan.html+=QStringLiteral("<table width=\"%1\" cellspacing=\"0\" cellpadding=\"0\"><tr><td align=\"%2\"><a href=\"%3\" style=\"text-decoration:none;%4\">").arg(width,align,rawHref.toString(),spec->foreground.isValid()?QStringLiteral("color:%1;").arg(spec->foreground.name()):QString{});
                         plan.html+=body;
                         plan.html+=QStringLiteral("</a></td></tr></table>");
                         plan.actions.push_back(*spec);if(plan.actions.size()>64)return {};
@@ -331,6 +340,18 @@ inline void style(const QVector<Registered> &actions,qreal contentWidth,QColor f
         next.setTopBorderStyle(s.borders[0].style);next.setRightBorderStyle(s.borders[1].style);next.setBottomBorderStyle(s.borders[2].style);next.setLeftBorderStyle(s.borders[3].style);
         next.setTopBorderBrush(brush(0));next.setRightBorderBrush(brush(1));next.setBottomBorderBrush(brush(2));next.setLeftBorderBrush(brush(3));
         if(next!=cf)cell.setFormat(next);
+        // Only registered exact action tables get native type formatting.
+        // The Rust writer emits dir=rtl or no direction attribute (not
+        // explicit LTR). Auto preserves Unicode bidi for unmarked text
+        // instead of carrying another cell's RTL state or forcing LTR.
+        const auto direction=s.rtl?Qt::RightToLeft:Qt::LayoutDirectionAuto;
+        for(auto it=cell.begin();!it.atEnd();++it){
+            const auto block=it.currentBlock();if(!block.isValid())continue;
+            auto current=block.blockFormat(),wanted=current;
+            wanted.setLayoutDirection(direction);
+            if(s.lineHeight)wanted.setLineHeight(s.lineHeight->value,s.lineHeight->type);
+            if(wanted!=current)QTextCursor(block).setBlockFormat(wanted);
+        }
     }
 }
 } // namespace MailReaderActions
