@@ -4,7 +4,7 @@ use mail_backend::mail_file::{Align, Block, BlockKind, Letter, Marker, escape, g
 use mailcraft_html::{
     Cell, Insets, Length, Line, LineHeight, LineStyle, Rgb, Sides, Span, Table, VAlign,
 };
-use std::{fmt::Write, sync::LazyLock};
+use std::{fmt::Write, sync::{Arc, LazyLock}};
 use crate::images::{web_url, PicturePresentation};
 use mail_backend::passive_action::{linked_picture_label, LinkedPictureLabel, NEUTRAL_LINKED_PICTURE_LABEL};
 
@@ -305,13 +305,20 @@ fn write_span(
     pre: bool,
     paper: Option<Rgb>,
 ) -> Option<()> {
+    write_span_run(html, span, url, pre, paper, true)
+}
+
+fn write_span_run(
+    html: &mut String, span: &Span, url: Option<&str>, pre: bool,
+    paper: Option<Rgb>, wrap_link: bool,
+) -> Option<()> {
     if !room_for_html(html, span.text.len()) {
         return None;
     }
     // Only the bounded attribute prefix is assembled separately; message
     // text still streams directly into the checked document.
     let mut prefix = String::new();
-    if let Some(url) = url {
+    if let Some(url) = url.filter(|_| wrap_link) {
         write!(
             prefix,
             "<a href=\"{}\"{}>",
@@ -364,11 +371,54 @@ fn write_span(
     if styled {
         push_html(html, "</span>")?;
     }
-    if url.is_some() {
+    if wrap_link && url.is_some() {
         push_html(html, "</a>")?;
     }
     Some(())
 }
+
+// MailCraft clones one Arc for the runs of a single admitted authored link.
+// Do not infer ownership from equal URL text. Its parser may already have
+// coalesced identical-format adjacent authored links, which cannot be split here.
+fn same_anchor(owner: &Arc<str>, other: Option<&Arc<str>>) -> bool {
+    other.is_some_and(|other| Arc::ptr_eq(owner, other))
+}
+
+fn write_inline_spans(
+    html: &mut String, spans: &[Span], image_link: Option<&str>,
+    pre: bool, paper: Option<Rgb>,
+) -> Option<()> {
+    let mut index = 0;
+    while let Some(span) = spans.get(index) {
+        let explicit = span.link.as_ref();
+        let url = explicit.map(|link| link.as_ref()).or(image_link).and_then(web_url);
+        let mut end = index + 1;
+        if let (Some(owner), Some(_)) = (explicit, url) {
+            while spans.get(end).is_some_and(|next|
+                next.bare == span.bare && same_anchor(owner, next.link.as_ref()))
+            {
+                end += 1;
+            }
+        }
+        if end == index + 1 {
+            write_span(html, span, url, pre, paper)?;
+        } else {
+            let url = url?;
+            let mut prefix = String::new();
+            write!(prefix, "<a href=\"{}\"{}>", escape(url),
+                if span.bare { " style=\"text-decoration:none\"" } else { "" }).ok()?;
+            push_html(html, &prefix)?;
+            for run in &spans[index..end] {
+                // Keep the admitted-link color witness even without a nested anchor.
+                write_span_run(html, run, Some(url), pre, paper, false)?;
+            }
+            push_html(html, "</a>")?;
+        }
+        index = end;
+    }
+    Some(())
+}
+
 struct Cta<'a> {
     table: &'a Table,
     cell: &'a Cell,
@@ -387,7 +437,8 @@ fn linked_cta_cell(c: &Cell) -> Option<(&Block, &str)> {
     let b = c.blocks.iter().find(|b|
         matches!(&b.kind, BlockKind::Paragraph | BlockKind::Heading(_))
     )?;
-    let url = web_url(b.spans.first()?.link.as_deref()?)?;
+    let owner = b.spans.first()?.link.as_ref()?;
+    let url = web_url(owner.as_ref())?;
     let mut visible_label = false;
     for child in &c.blocks {
         if child.quote != 0 || child.in_item || child.align != b.align || child.rtl != b.rtl
@@ -398,7 +449,7 @@ fn linked_cta_cell(c: &Cell) -> Option<(&Block, &str)> {
         match &child.kind {
             BlockKind::Paragraph | BlockKind::Heading(_) => {
                 if child.line_height != b.line_height || child.spans.is_empty()
-                    || !child.spans.iter().all(|s| s.link.as_deref() == Some(url))
+                    || !child.spans.iter().all(|s| same_anchor(owner, s.link.as_ref()))
                 {
                     return None;
                 }
@@ -408,9 +459,9 @@ fn linked_cta_cell(c: &Cell) -> Option<(&Block, &str)> {
                 // The picture's own link is authoritative for its alt text.
                 // A conflicting alt span or tracking-sized image does not
                 // qualify, and a missing picture link is never inferred.
-                if link.as_deref() != Some(url)
+                if !same_anchor(owner, link.as_ref())
                     || matches!(width, Some(0..=1)) || matches!(height, Some(0..=1))
-                    || !child.spans.iter().all(|s| s.link.as_deref().is_none_or(|v| v == url))
+                    || !child.spans.iter().all(|s| s.link.is_none() || same_anchor(owner, s.link.as_ref()))
                 {
                     return None;
                 }
@@ -716,11 +767,7 @@ fn write_beside_picture_run(
                 BlockKind::Image { link, .. } => link.as_deref(),
                 _ => None,
             };
-            for span in &block.spans {
-                if html.len() > MAX_HTML { return None; }
-                let url = span.link.as_deref().or(image_link).and_then(web_url);
-                write_span(html, span, url, false, paper)?;
-            }
+            write_inline_spans(html, &block.spans, image_link, false, paper)?;
         }
         if html.len() > MAX_HTML { return None; }
     }
@@ -1044,23 +1091,12 @@ fn append_paper(
                 Marker::None => (),
             }
         }
-        for span in &block.spans {
-            if html.len() > MAX_HTML {
-                return None;
-            }
-            let image_link = match &block.kind {
-                BlockKind::Image { link, .. } => link.as_deref(),
-                _ => None,
-            };
-            let url = span.link.as_deref().or(image_link).and_then(web_url);
-            write_span(
-                html,
-                span,
-                url,
-                matches!(&block.kind, BlockKind::Preformatted),
-                paper,
-            )?;
-        }
+        let image_link = match &block.kind {
+            BlockKind::Image { link, .. } => link.as_deref(),
+            _ => None,
+        };
+        write_inline_spans(html, &block.spans, image_link,
+            matches!(&block.kind, BlockKind::Preformatted), paper)?;
         write!(html, "</{tag}>").ok()?;
         if block.quote > 0 {
             html.push_str("</blockquote>");
@@ -1135,6 +1171,43 @@ mod tests {
     }
 
     #[test]
+    fn plain_authored_link_runs_group_without_merging_distinct_owners() {
+        let raw = concat!(
+            "Subject: Action\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p><a href='https://example.invalid/go'>Open <b>now</b></a>",
+            "<a href='https://example.invalid/go'><i>Separate</i></a>",
+            "<a href='javascript:alert(1)'>Inert</a></p>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let paragraph = letter.blocks.iter().find(|b| b.spans.iter().any(|s| s.text.contains("Open"))).unwrap();
+        let links: Vec<_> = paragraph.spans.iter().filter_map(|s| s.link.as_ref()).collect();
+        assert_eq!(links.len(), 3);
+        assert!(Arc::ptr_eq(links[0], links[1]) && !Arc::ptr_eq(links[1], links[2]));
+        let html = rich_body(&letter).unwrap();
+        assert_eq!(html.matches("href=\"https://example.invalid/go\"").count(), 2);
+        assert!(html.contains("Open <b>now</b></a>") && html.contains("<i>Separate</i></a>"));
+        assert!(html.contains("Inert") && !html.contains("javascript:") && !html.contains("<form") && !html.contains("<button"));
+    }
+
+    #[test]
+    fn grouped_inline_runs_keep_link_contrast_escape_and_bare_boundary() {
+        let owner: Arc<str> = Arc::from("https://example.invalid/go?a=1&b=2");
+        let mut a = Span::linked("A<&", owner.clone());
+        let mut b = Span::linked("B", owner.clone());
+        b.bold = true;
+        a.color = Some(Rgb(0, 0, 0));
+        let mut html = String::new();
+        write_inline_spans(&mut html, &[a.clone(), b.clone()], None, false, Some(Rgb(0, 0, 0))).unwrap();
+        assert_eq!(html.matches("<a ").count(), 1);
+        assert!(html.contains("a=1&amp;b=2") && html.contains("A&lt;&amp;") && html.contains("<b>B</b>"));
+        assert_eq!(html.matches("color:#ffffff;").count(), 2);
+        b.bare = true;
+        html.clear();
+        write_inline_spans(&mut html, &[a,b], None, false, None).unwrap();
+        assert_eq!(html.matches("<a ").count(), 2);
+    }
+
+    #[test]
     fn transactional_cta_retains_one_safe_clickable_box_and_visible_text() {
         let raw = concat!(
             "Subject: Parcel ready\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
@@ -1168,13 +1241,14 @@ mod tests {
         use base64::{Engine, engine::general_purpose::STANDARD};
         use mailcraft_html::Row;
         let url = "https://example.org/report";
+        let owner: Arc<str> = Arc::from(url);
         let png = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
         let mut icon = Block::new(
             BlockKind::Image {
                 src: "cid:report".into(),
                 width: Some(24),
                 height: Some(24),
-                link: Some(url.into()),
+                link: Some(owner.clone()),
                 data: Some(mailcraft_html::Picture(std::sync::Arc::new(png))),
             },
             vec![Span::plain("Report icon")],
@@ -1184,9 +1258,9 @@ mod tests {
             background: Some(Rgb(0, 65, 217)),
             padding: Some(Insets { top: 8, right: 12, bottom: 8, left: 12 }),
             blocks: vec![
-                Block::new(BlockKind::Paragraph, vec![Span::linked("Open", url)]),
+                Block::new(BlockKind::Paragraph, vec![Span::linked("Open", owner.clone())]),
                 icon,
-                Block::new(BlockKind::Paragraph, vec![Span::linked("report", url)]),
+                Block::new(BlockKind::Paragraph, vec![Span::linked("report", owner.clone())]),
             ],
             ..Cell::default()
         };
@@ -1421,7 +1495,7 @@ mod tests {
     #[test]
     fn single_cell_cta_preserves_typed_direction_and_line_height() {
         use mailcraft_html::Row;
-        let url = "https://example.org/action";
+        let owner: Arc<str> = Arc::from("https://example.org/action");
         for (rtl, height, expected) in [
             (true, Some(LineHeight::Scale(135)), Some("line-height:135%;")),
             (true, Some(LineHeight::Px(24)), Some("line-height:24px;")),
@@ -1429,10 +1503,10 @@ mod tests {
             (false, Some(LineHeight::Scale(900)), Some("line-height:250%;")),
             (false, Some(LineHeight::Px(200)), Some("line-height:64px;")),
         ] {
-            let mut emphasis = Span::linked(" 42", url);
+            let mut emphasis = Span::linked(" 42", owner.clone());
             emphasis.bold = true;
             let mut linked = Block::new(BlockKind::Paragraph, vec![
-                Span::linked(if rtl { "מוצר" } else { "Product" }, url), emphasis,
+                Span::linked(if rtl { "מוצר" } else { "Product" }, owner.clone()), emphasis,
             ]);
             linked.rtl = rtl;
             linked.align = if rtl { Align::Right } else { Align::Left };
@@ -1559,10 +1633,10 @@ mod tests {
     #[test]
     fn layout_cell_action_admission_does_not_promote_mixed_unsafe_or_data_cells() {
         use mailcraft_html::Row;
-        let url = "https://example.org/one";
-        let mut emphasis = Span::linked(" label", url);
+        let owner: Arc<str> = Arc::from("https://example.org/one");
+        let mut emphasis = Span::linked(" label", owner.clone());
         emphasis.bold = true;
-        let mut block = Block::new(BlockKind::Paragraph, vec![Span::linked("Link", url), emphasis]);
+        let mut block = Block::new(BlockKind::Paragraph, vec![Span::linked("Link", owner.clone()), emphasis]);
         block.rtl = true;
         block.line_height = Some(LineHeight::Scale(135));
         let valid = Cell {
@@ -1581,6 +1655,16 @@ mod tests {
         assert!(layout_cell_cta(&Cell { background: None, padding: None, ..valid.clone() }).is_none());
         assert!(layout_cell_cta(&Cell { header: true, ..valid.clone() }).is_none());
         assert!(layout_cell_cta(&Cell { rowspan: 2, ..valid.clone() }).is_none());
+        let mut distinct = valid.clone();
+        distinct.blocks[0].spans[1].link = Some(Arc::from("https://example.org/one"));
+        assert!(layout_cell_cta(&distinct).is_none(), "distinct authored links sharing a URL");
+        assert!(cta(&Block::new(BlockKind::Table(Table {
+            layout: true, columns: 1, rows: vec![Row { cells: vec![distinct.clone()] }],
+            ..Table::default()
+        }), vec![])).is_none());
+        let mut independent = String::new();
+        write_inline_spans(&mut independent, &distinct.blocks[0].spans, None, false, None).unwrap();
+        assert_eq!(independent.matches("href=\"https://example.org/one\"").count(), 2);
         let mut mixed = valid.clone();
         mixed.blocks[0].spans.push(Span::plain("Unlinked text"));
         assert!(layout_cell_cta(&mixed).is_none());
