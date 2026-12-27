@@ -197,6 +197,18 @@ fn styled_cell_surface(c: &Cell) -> bool {
 fn styled_cell(c: &Cell) -> bool {
     c.room_below > 0 || styled_cell_surface(c)
 }
+// A simple presentation row may carry distinct pixel widths, e.g. an icon
+// column or a narrower secondary action. Keep those typed widths as flex
+// bases without growing them into equal columns; the parent's wrapping and
+// the cells' max-width still admit a stack in a narrower reader. Relative
+// widths need a row-wide gap budget and keep the existing default for now.
+fn css_simple_cell_flex(html: &mut String, width: Option<Length>) -> Option<()> {
+    match width {
+        Some(Length::Px(n)) => write!(html, "flex:0 1 {}px;", n.clamp(1, 640)).ok()?,
+        _ => html.push_str("flex:1 1 160px;"),
+    }
+    Some(())
+}
 fn table_css(html: &mut String, t: &Table, paper: Option<Rgb>, width: bool) -> Option<()> {
     if let Some(bg) = t.background {
         css_color(html, "background-color", bg)?;
@@ -489,7 +501,7 @@ fn write_layout_cell_cta(
     write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
         escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
     if simple {
-        head.push_str("flex:1 1 160px;");
+        css_simple_cell_flex(&mut head, cell.width)?;
     }
     // Do not duplicate the table's own frame or infer cell width from it.
     // Use the same bounded typed cell surface as the old layout path.
@@ -842,7 +854,8 @@ fn append_paper(
                         if wrap {
                             html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
                             if simple {
-                                html.push_str("flex:1 1 160px;min-width:0;");
+                                css_simple_cell_flex(html, cell.width)?;
+                                html.push_str("min-width:0;");
                             }
                             cell_css(html, cell, table_paper, false, 0)?;
                             html.push_str("\">");
@@ -1478,6 +1491,69 @@ mod tests {
         assert!(yes.contains("Yes") && !yes.contains("<a "));
         assert!(no.contains("display:block") && no.contains("border-top:1px solid") && no.contains("No"));
         assert!(html.contains("display:flex;flex-wrap:wrap") && !html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn simple_presentation_rows_retain_pixel_widths_in_cells_and_passive_actions() {
+        use mailcraft_html::Row;
+        let raw = concat!(
+            "Subject: Layout\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<table role='presentation' width='400' cellspacing='6'><tr>",
+            "<td width='185' style='padding:4px'>First column</td>",
+            "<td width='99' bgcolor='#1a73e8'><a href='https://example.org/next'>Next</a></td>",
+            "</tr></table>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let row = letter.blocks.iter().find_map(|block| match &block.kind {
+            BlockKind::Table(t) if t.layout && t.columns == 2 => t.rows.first(),
+            _ => None,
+        }).expect("the parser retains the presentation row");
+        assert_eq!(row.cells[0].width, Some(Length::Px(185)));
+        assert_eq!(row.cells[1].width, Some(Length::Px(99)));
+        assert!(layout_cell_cta(&row.cells[1]).is_some());
+        let html = rich_body(&letter).unwrap();
+        assert!(html.contains("display:flex;flex-wrap:wrap;gap:6px"));
+        assert!(html.contains("max-width:100%;flex:0 1 185px;min-width:0;"));
+        let action = html.split_once("<a href=\"https://example.org/next\"").unwrap().1
+            .split_once("</a>").unwrap().0;
+        assert!(action.contains("max-width:100%;min-width:0;"));
+        assert!(action.contains("flex:0 1 99px;"));
+        assert!(action.contains("Next"));
+        assert_eq!(html.matches("href=\"https://example.org/next\"").count(), 1);
+        assert!(!html.contains("<button") && !html.contains("<form"));
+        assert!(!html.contains("flex:1 1 160px;"));
+        assert!(html.find("First column").unwrap() < html.find("Next").unwrap());
+
+        // The same typed row restricts geometry without relying on parsing
+        // heuristics. A hostile oversized width is no larger than the other
+        // reader width cap; an explicit relative width keeps the old behavior.
+        let paragraph = |name: &str| Block::new(BlockKind::Paragraph, vec![Span::plain(name)]);
+        let make = |width| Cell {
+            width,
+            blocks: vec![paragraph("ordinary")],
+            ..Cell::default()
+        };
+        let action = Cell {
+            width: Some(Length::Px(u16::MAX)),
+            background: Some(Rgb(10, 30, 80)),
+            blocks: vec![Block::new(BlockKind::Paragraph, vec![
+                Span::linked("Action", "https://example.org/action"),
+            ])],
+            ..Cell::default()
+        };
+        let table = Table {
+            layout: true,
+            columns: 3,
+            rows: vec![Row { cells: vec![make(None), make(Some(Length::Percent(30))), action] }],
+            ..Table::default()
+        };
+        let mut typed = String::new();
+        let mut remaining = MAX_RUNS;
+        append(&mut typed, &[Block::new(BlockKind::Table(table), vec![])], &mut remaining).unwrap();
+        assert_eq!(typed.matches("flex:1 1 160px;").count(), 2);
+        assert!(typed.contains("flex:0 1 640px;"));
+        assert!(!typed.contains("65535px") && !typed.contains("width:30%"));
+        assert_eq!(typed.matches("href=\"https://example.org/action\"").count(), 1);
     }
 
     #[test]
