@@ -6,6 +6,7 @@ use mailcraft_html::{
 };
 use std::{fmt::Write, sync::LazyLock};
 use crate::images::{web_url, PicturePresentation};
+use mail_backend::passive_action::linked_alt_is_owned;
 
 const MAX_HTML: usize = 4 * 1024 * 1024;
 const MAX_RUNS: usize = 16_384;
@@ -615,7 +616,21 @@ fn write_picture_with_outer_action(
         return Some(true);
     }
     if let Some(marker) = picture.marker(src) {
-        html.push_str(&marker);
+        push_html(html, &marker)?;
+        // A linked image with no admitted raster still has a readable
+        // action. An enclosing CTA already owns its link; the picture's
+        // link is None there, so no nested/duplicate anchor is introduced.
+        // Only consume a complete, same-owner alt. A malformed typed
+        // image whose spans name a different destination, or whose alt
+        // exceeds the picture metadata budget, retains the old span path.
+        if linked_alt_is_owned(&block.spans, picture.link) {
+            if let Some(fallback) = picture.linked_fallback() {
+                push_html(html, &fallback)?;
+                // The fallback consumed this picture's alt spans and link.
+                // Do not let append_paper/beside emit the same action again.
+                return Some(true);
+            }
+        }
     }
     Some(false)
 }
@@ -1266,6 +1281,60 @@ mod tests {
     }
 
     #[test]
+    fn remote_image_only_action_has_visible_passive_link_before_consent() {
+        let raw = concat!(
+            "Subject: Image action\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<p><a href='https://example.org/action'><img src='https://assets.example.org/button.png' alt='Open &amp; review' width='120'></a></p>",
+            "<p><a href='javascript:alert(1)'><img src='https://assets.example.org/other.png' alt='Unsafe target' width='120'></a></p>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let html = rich_body(&letter).unwrap();
+        assert!(html.contains("<!--bm-link-fallback-->"));
+        assert!(html.contains("<a href=\"https://example.org/action\">Open &amp; review</a>"));
+        assert_eq!(html.matches("href=\"https://example.org/action\"").count(),1);
+        assert_eq!(html.matches("<!--bm-link-fallback-->").count(),1);
+        assert!(!html.contains("assets.example.org") && !html.contains("<img src=") && !html.contains("javascript:"));
+        assert!(!html.contains("Unsafe target"),"unqualified picture must not be promoted with the link");
+    }
+
+    #[test]
+    fn image_only_linked_action_gate_is_same_in_responsive_look() {
+        let valid="<a class='action' href='https://example.org/go'><img src='https://assets.example.org/button.png' width='120' alt='Open invoice'></a>";
+        let unlinked="<img src='https://assets.example.org/other.png' width='120' alt='Unlinked'>";
+        let unsafe_action="<a href='javascript:alert(1)'><img src='https://assets.example.org/other2.png' width='120' alt='Unsafe'></a>";
+        let tiny="<a href='https://example.org/tiny'><img src='https://assets.example.org/tiny.png' width='2' alt='Tracking'></a>";
+        let blank="<a href='https://example.org/blank'><img src='https://assets.example.org/blank.png' width='120' alt='   '></a>";
+        let hidden=format!("<div style='display:none'>{valid}</div>");
+        let long=format!("<a href='https://example.org/long'><img src='https://assets.example.org/long.png' width='120' alt='{}'></a>","x".repeat(257));
+        let combined=format!("{valid}{unlinked}{unsafe_action}{tiny}{blank}");
+        let raw=|html:&str|format!("Subject: Action\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<style>@media (max-width:400px) {{ .action {{ color:#0041d9; }} }}</style>{html}");
+        let raw_combined=raw(&combined);
+        let initial=mail_backend::mail_file::read(raw_combined.as_bytes()).unwrap();
+        let mut media=mail_backend::mail_file::ResponsiveMedia::default();
+        let (look,letter)=media.project(raw_combined.as_bytes(),320,true,"").unwrap();
+        assert_ne!(look,"default","fixture must exercise alternate blocks_for_env");
+        for letter in [initial,letter.unwrap()] {
+            let html=rich_body(&letter).unwrap();
+            assert_eq!(html.matches("<!--bm-link-fallback-->").count(),1);
+            assert_eq!(html.matches("href=\"https://example.org/go\"").count(),1);
+            assert!(html.contains(">Open invoice</a>"));
+            assert!(!html.contains("assets.example.org")&&!html.contains("<img src="));
+            for refused in ["Unlinked","Unsafe","Tracking","https://example.org/blank"] {
+                assert!(!html.contains(refused),"{refused}");
+            }
+        }
+        for bad in [unlinked,unsafe_action,tiny,blank,hidden.as_str(),long.as_str()] {
+            let raw_bad=raw(bad);
+            let initial=mail_backend::mail_file::read(raw_bad.as_bytes()).unwrap();
+            assert!(rich_body(&initial).is_none(),"default {bad}");
+            let mut media=mail_backend::mail_file::ResponsiveMedia::default();
+            let (look,letter)=media.project(raw_bad.as_bytes(),320,true,"").unwrap();
+            assert_ne!(look,"default");
+            assert!(rich_body(&letter.unwrap()).is_none(),"responsive {bad}");
+        }
+    }
+
+    #[test]
     fn single_cell_cta_preserves_typed_direction_and_line_height() {
         use mailcraft_html::Row;
         let url = "https://example.org/action";
@@ -1859,6 +1928,68 @@ mod tests {
     }
 
     #[test]
+    fn beside_invalid_local_raster_with_remote_marker_consumes_one_linked_fallback() {
+        use base64::{engine::general_purpose::STANDARD, Engine};
+        use sha2::{Digest, Sha256};
+        use serde_json::json;
+        let mut blocks = admitted_picture_blocks(
+            "<p>Before <a href='https://example.org/logo'><img src='cid:logo' width='24' height='24' alt='Logo'></a> After</p>"
+        );
+        let source = "https://example.invalid/logo.png";
+        let image = blocks.iter_mut().find(|b| matches!(&b.kind,BlockKind::Image{..})).unwrap();
+        if let BlockKind::Image { src, data, .. } = &mut image.kind {
+            *src = source.into();
+            *data = Some(mailcraft_html::Picture(std::sync::Arc::new(b"invalid raster".to_vec())));
+        }
+        assert_eq!(beside_picture_run(&blocks,0).map(|r|r.len()),Some(3),
+            "exercise the actual beside writer's fallback branch");
+        let mut html=String::new();
+        let mut budget=MAX_RUNS;
+        append(&mut html,&blocks,&mut budget).unwrap();
+        assert_eq!(html.matches("href=\"https://example.org/logo\"").count(),1);
+        assert_eq!(html.matches(">Logo</a>").count(),1);
+        assert!(html.contains("Before ")&&html.ends_with(" After</p>"));
+        assert!(!html.contains("<img")&&!html.contains("example.invalid"));
+        let dir=std::env::temp_dir().join(format!("bm-beside-linked-fallback-{}",std::process::id()));
+        std::fs::create_dir(&dir).unwrap();
+        struct Cleanup(std::path::PathBuf);
+        impl Drop for Cleanup {fn drop(&mut self){let _=std::fs::remove_dir_all(&self.0);}}
+        let _cleanup=Cleanup(dir.clone());
+        let request=json!({"path":dir,"id":html,"enabled":false});
+        let missing=crate::images::load(&request).unwrap();
+        assert_eq!(missing["missing"],true);
+        let absent=missing["html"].as_str().unwrap();
+        assert_eq!(absent.matches("href=\"https://example.org/logo\"").count(),1);
+        assert!(absent.contains(">Logo</a>"));
+        let path=dir.join(format!("{:x}.img",Sha256::digest(STANDARD.encode(source))));
+        let png=STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
+        crate::cache::write(&path,&png).unwrap();
+        let loaded=crate::images::load(&request).unwrap();
+        let actual=loaded["html"].as_str().unwrap();
+        assert_eq!(loaded["missing"],false);
+        assert_eq!(actual.matches("href=\"https://example.org/logo\"").count(),1);
+        assert!(actual.contains("<img src=\"data:image/png;base64,")&&actual.ends_with(" After</p>"));
+        assert!(!actual.contains(">Logo</a>")&&!actual.contains("bm-link-fallback"));
+    }
+
+    #[test]
+    fn paired_link_fallback_does_not_consume_mismatched_or_truncated_alt_spans() {
+        let blocks=admitted_picture_blocks(
+            "<p><a href='https://example.org/logo'><img src='https://example.invalid/logo.png' width='24' alt='Logo'></a></p>"
+        );
+        let source=blocks.iter().find(|b|matches!(&b.kind,BlockKind::Image{..})).unwrap().clone();
+        let mut mixed=source.clone();
+        mixed.spans[0].link=Some("https://example.org/other".into());
+        let mut long=source;
+        long.spans[0].text="x".repeat(257);
+        for block in [&mixed,&long] {
+            let mut html=String::new();
+            assert!(!write_picture(&mut html,block,false).unwrap());
+            assert!(html.starts_with("<!--bm-image:")&&!html.contains("bm-link-fallback"));
+        }
+    }
+
+    #[test]
     fn typed_beside_picture_rtl_and_admission_fences_are_passive() {
         let mut blocks = admitted_picture_blocks("<p dir='rtl'><img src='cid:logo' width='20' height='20'> שלום</p>");
         assert_eq!(beside_picture_run(&blocks,0).map(|r| r.len()),Some(2));
@@ -1900,9 +2031,12 @@ mod tests {
         block.align = Align::Right;
         block.image_padding = Some(Insets {top: 3, right: 5, bottom: 7, left: 9});
         let mut pending = String::new();
-        assert!(!write_picture(&mut pending, block, true).unwrap());
-        assert!(pending.starts_with("<!--bm-image:") && pending.ends_with("-->"));
-        assert!(!pending.contains("<img") && !pending.contains("example.invalid") && !pending.contains("href="));
+        assert!(write_picture(&mut pending, block, true).unwrap());
+        assert!(pending.starts_with("<!--bm-image:") && pending.ends_with("<!--/bm-link-fallback-->"));
+        assert!(!pending.contains("<img") && !pending.contains("example.invalid"));
+        assert_eq!(pending.matches("href=\"https://example.org/go?q=1&amp;x=2\"").count(),1);
+        let fallback = pending.split_once("-->").unwrap().1;
+        assert!(fallback.contains(">A &quot;logo&quot;</a>"));
         let dir = std::env::temp_dir().join(format!("bm-picture-presentation-{}", std::process::id()));
         std::fs::create_dir(&dir).unwrap();
         struct Cleanup(std::path::PathBuf);
@@ -1910,10 +2044,10 @@ mod tests {
         let _cleanup = Cleanup(dir.clone());
         let request = json!({"path": dir, "id": pending, "enabled": false});
         let missing = crate::images::load(&request).unwrap();
-        assert_eq!(missing["html"], "");
+        assert_eq!(missing["html"], fallback);
         assert_eq!(missing["missing"], true);
         let path = dir.join(format!("{:x}.img", Sha256::digest(STANDARD.encode(src))));
-        let bytes = b"\x89PNG\r\n\x1a\n".to_vec();
+        let bytes = STANDARD.decode("iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGMQaPgARwzEcQBiUhgBrsojNwAAAABJRU5ErkJggg==").unwrap();
         crate::cache::write(&path, &bytes).unwrap();
         let loaded = crate::images::load(&request).unwrap();
         if let BlockKind::Image { data, .. } = &mut block.kind {
@@ -1923,6 +2057,8 @@ mod tests {
         assert!(write_picture(&mut local, block, true).unwrap());
         assert_eq!(loaded["missing"], false);
         assert_eq!(loaded["html"], local);
+        assert_eq!(local.matches("href=\"https://example.org/go?q=1&amp;x=2\"").count(),1);
+        assert!(!local.contains("bm-link-fallback"));
         assert!(local.starts_with("<p align=\"right\" style=\"margin:0;max-width:100%;\"><a href=\"https://example.org/go?q=1&amp;x=2\"><img src=\"data:image/png;base64,"));
         assert!(local.contains("alt=\"A &quot;logo&quot;\""));
         assert!(local.contains("width:24px;padding:3px 5px 7px 9px;"));

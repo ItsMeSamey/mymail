@@ -279,6 +279,33 @@ fn resolve(blocks:&mut [Block],attachments:&[Attachment],budget:&mut Budget)->bo
     visible
 }
 
+// Previously a body containing only remote pictures was discarded even
+// if its typed linked alt was a meaningful, independently safe action.
+// Keep just those offered non-tracking linked labels in an image-only
+// body. Do not make unlinked, held, tiny or unsafe remote pictures visible,
+// and never change the local-raster or ordinary text-body paths.
+fn retain_linked_actions(blocks: &mut Vec<Block>) {
+    blocks.retain_mut(|b| match &mut b.kind {
+        BlockKind::Image { src, width, height, link, .. } =>
+            mailcraft_html::is_offered(src, *width, *height)
+                && crate::passive_action::linked_alt_is_owned(&b.spans, link.as_deref()),
+        BlockKind::Table(t) => {
+            let mut visible = false;
+            for row in &mut t.rows {
+                for cell in &mut row.cells {
+                    if cell.held { cell.blocks.clear(); }
+                    else {
+                        retain_linked_actions(&mut cell.blocks);
+                        visible |= !cell.blocks.is_empty();
+                    }
+                }
+            }
+            visible
+        }
+        _ => false,
+    });
+}
+
 pub(crate) fn blocks(source:&str,attachments:&[Attachment])->Vec<Block>{
     // Existing total admitted HTML input cap stays in mail_file::read.
     // parse() only decodes data URI to bytes, not image pixels. Invoke it
@@ -287,14 +314,16 @@ pub(crate) fn blocks(source:&str,attachments:&[Attachment])->Vec<Block>{
     let mut blocks=mailcraft_html::parse_text(source);
     if has_data(&blocks){blocks=mailcraft_html::parse(source);}
     let local=resolve(&mut blocks,attachments,&mut Budget::default());
-    if local || mailcraft_html::has_text(&blocks){blocks}else{Vec::new()}
+    if !local && !mailcraft_html::has_text(&blocks){retain_linked_actions(&mut blocks);}
+    blocks
 }
 
 pub(crate) fn blocks_for_env(source:&str,attachments:&[Attachment],env:&mailcraft_html::Env)->Vec<Block>{
     if source.len()>mailcraft_html::MAX_INPUT{return Vec::new();}
     let mut blocks=mailcraft_html::parse_in(source,env).blocks;
     let local=resolve(&mut blocks,attachments,&mut Budget::default());
-    if local || mailcraft_html::has_text(&blocks){blocks}else{Vec::new()}
+    if !local && !mailcraft_html::has_text(&blocks){retain_linked_actions(&mut blocks);}
+    blocks
 }
 
 #[cfg(test)]
@@ -408,6 +437,32 @@ mod tests{
         let mut budget=Budget{bytes:MAX_BYTES-PNG.len()+1,..Budget::default()};
         assert!(budget.admit("image/png",Picture(Arc::new(PNG.to_vec()))).is_none());
     }
+    #[test]
+    fn image_only_retains_just_safe_offered_linked_alt_in_both_looks() {
+        let valid="<a href='https://example.org/go'><img src='https://assets.example.org/button.png' width='120' alt='Open invoice'></a>";
+        let unrelated="<img src='https://assets.example.org/other.png' width='120' alt='unlinked'>";
+        let unsafe_action="<a href='javascript:alert(1)'><img src='https://assets.example.org/other2.png' width='120' alt='unsafe'></a>";
+        let tiny="<a href='https://example.org/tiny'><img src='https://assets.example.org/tiny.png' width='2' alt='tracking'></a>";
+        let blank="<a href='https://example.org/blank'><img src='https://assets.example.org/blank.png' width='120' alt='   '></a>";
+        let hidden=format!("<div style='display:none'>{valid}</div>");
+        let long=format!("<a href='https://example.org/long'><img src='https://assets.example.org/long.png' width='120' alt='{}'></a>","x".repeat(257));
+        let combined=format!("{valid}{unrelated}{unsafe_action}{tiny}{blank}");
+        let env=mailcraft_html::Env::for_pane(320.0,true);
+        for typed in [blocks(&combined,&[]),blocks_for_env(&combined,&[],&env)] {
+            let offered=mailcraft_html::images(&typed);
+            let links:Vec<_>=offered.iter().filter_map(|b|match &b.kind{
+                BlockKind::Image{link,..}=>link.as_deref(),_=>None,
+            }).collect();
+            assert_eq!(links,["https://example.org/go"]);
+            assert_eq!(offered.len(),1);
+            assert!(pictures(&typed).is_empty(),"remote action never admits a raster");
+        }
+        for bad in [unrelated,unsafe_action,tiny,blank,hidden.as_str(),long.as_str()]{
+            assert!(blocks(bad,&[]).is_empty(),"{bad}");
+            assert!(blocks_for_env(bad,&[],&env).is_empty(),"{bad}");
+        }
+    }
+
     #[test]
     fn image_only_mime_and_data_uri_preserve_local_body_without_network(){
         let mime=format!("Subject: Fixture\r\nMIME-Version: 1.0\r\nContent-Type: multipart/related; boundary=parts\r\n\r\n--parts\r\nContent-Type: text/html\r\n\r\n<img src='cid:logo@fixture.invalid'>\r\n--parts\r\nContent-Type: image/png\r\nContent-ID: <logo@fixture.invalid>\r\nContent-Transfer-Encoding: base64\r\n\r\n{PNG64}\r\n--parts--\r\n");
