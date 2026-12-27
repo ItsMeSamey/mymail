@@ -158,9 +158,55 @@ pub(super) struct Reservation{cursor:Cursor,deadline:Instant}
 // One serialized app account actor owns this store and its volatile last
 // confirmed cursor. Separate store lifetimes must explicitly recover the
 // exact durable row; no read or recovery reconstructs a Reservation.
-pub(super) struct OwnedControlJournal{files:PeerCache,confirmed:Option<Cursor>}
+pub(super) struct OwnedControlJournal{
+    files:PeerCache,anchor_path:PathBuf,configured_anchor:File,root_anchor:File,confirmed:Option<Cursor>,
+}
+/// Open only the configured existing anchor and its exact descendants;
+/// no creation, no followed symlink components below the platform anchor.
+fn anchored_data_root(anchor:&Path,root:&Path)->Result<(File,File),&'static str>{
+    if !anchor.is_absolute()||!root.is_absolute()||
+        anchor.components().any(|p|matches!(p,std::path::Component::ParentDir)){return Err(STORAGE);}
+    let relative=root.strip_prefix(anchor).map_err(|_|STORAGE)?;
+    fn open_dir(path:&Path)->Result<File,&'static str>{
+        let file=OpenOptions::new().read(true).custom_flags(libc::O_DIRECTORY|libc::O_NOFOLLOW|libc::O_CLOEXEC)
+            .open(path).map_err(|_|STORAGE)?;
+        let m=file.metadata().map_err(|_|STORAGE)?;
+        if !m.is_dir()||m.uid()!=unsafe{libc::geteuid()}||m.mode()&0o022!=0||m.nlink()==0{return Err(STORAGE);}
+        Ok(file)
+    }
+    let anchor_file=open_dir(anchor)?;
+    let mut data=anchor_file.try_clone().map_err(|_|STORAGE)?;
+    for part in relative.components(){
+        let std::path::Component::Normal(name)=part else{return Err(STORAGE);};
+        data=open_dir(&fd_path(&data).join(name))?;
+    }
+    private_directory_identity(&data).map_err(|_|STORAGE)?;
+    Ok((anchor_file,data))
+}
+fn same_open_directory(a:&File,b:&File)->bool{
+    let stamp=|f:&File|f.metadata().ok().filter(|m|m.is_dir()&&m.uid()==unsafe{libc::geteuid()}&&m.mode()&0o022==0&&m.nlink()>0)
+        .map(|m|(m.dev(),m.ino()));
+    stamp(a).zip(stamp(b)).is_some_and(|(a,b)|a==b)
+}
 impl OwnedControlJournal{
-    pub(super) fn new(root:&Path)->Self{Self{files:PeerCache{dir:root.join(OWNED_CONTROL_DIR)},confirmed:None}}
+    // Durable, existing app-data directory, not an evictable cache root.
+    // Pin both configured anchor and exact root for the actor lifetime.
+    pub(super) fn new_anchored(anchor:&Path,root:&Path)->Result<Self,&'static str>{
+        let (configured_anchor,root_anchor)=anchored_data_root(anchor,root)?;
+        Ok(Self{files:PeerCache{dir:root.join(OWNED_CONTROL_DIR)},anchor_path:anchor.into(),configured_anchor,root_anchor,confirmed:None})
+    }
+    #[cfg(test)]
+    fn new(root:&Path)->Result<Self,&'static str>{Self::new_anchored(root,root)}
+    pub(super) fn root_current(&self)->bool{
+        let Some(root)=self.files.dir.parent()else{return false;};
+        anchored_data_root(&self.anchor_path,root).is_ok_and(|(a,r)|
+            same_open_directory(&self.configured_anchor,&a)&&same_open_directory(&self.root_anchor,&r)&&
+            private_directory_identity(&self.root_anchor).is_ok())
+    }
+    fn directory(&self,create:bool)->Result<(File,File),&'static str>{
+        if !self.root_current(){return Err(STORAGE);}
+        self.files.directory_pinned(create,Some(&self.root_anchor))
+    }
     // Dedicated namespace only, bounded globally. Unknown/corrupt/legacy
     // rows and orphan names fail closed, not silently skipped or evicted.
     fn scan(&self,dir:&File)->Result<BTreeMap<String,Vec<Cursor>>,&'static str>{
@@ -197,10 +243,12 @@ impl OwnedControlJournal{
     fn qualify_cursor(&self,parent:&File,dir:&File,c:&Cursor)->Result<(),&'static str>{
         let path=fd_path(dir).join(c.row.name()?);let (file,b,meta)=private_read_snapshot(&path,LIMIT).map_err(|_|UNCERTAIN)?;
         if hash(&b)!=c.sha||b!=c.row.bytes()?||meta.dev()!=c.dev||meta.ino()!=c.ino{return Err(UNCERTAIN);}
-        self.files.qualify(parent,dir,&path,&file,&meta,CommitFault::None)
+        self.files.qualify(parent,dir,&path,&file,&meta,CommitFault::None)?;
+        if !self.root_current(){return Err(UNCERTAIN);}
+        Ok(())
     }
     fn check(&self,parent:&File,dir:&File,expected:Option<&Cursor>,scope:&Scope,all:&BTreeMap<String,Vec<Cursor>>)->Result<(),&'static str>{
-        if !self.files.current_directory(parent,dir){return Err(STORAGE);}
+        if !self.root_current()||!self.files.current_directory(parent,dir){return Err(STORAGE);}
         if Self::current(all,scope)?!=expected{return Err(CONFLICT);}
         if let Some(c)=expected{
             if self.confirmed.as_ref()!=Some(c){return Err(UNCERTAIN);}
@@ -209,22 +257,26 @@ impl OwnedControlJournal{
         Ok(())
     }
     fn append(&mut self,parent:&File,dir:&File,row:Row,fault:CommitFault)->Result<Cursor,&'static str>{
+        if !self.root_current(){return Err(STORAGE);}
         let name=row.name()?;let b=row.bytes()?;self.confirmed=None;
         let w=self.files.commit_immutable(parent,dir,&name,&b,LIMIT,CAP,fault)?;
-        if w.outcome!=Receipt::Cached{return Err(UNCERTAIN);}
+        if w.outcome!=Receipt::Cached||!self.root_current(){return Err(UNCERTAIN);}
         let c=Cursor{row,sha:hash(&b),dev:w.metadata.dev(),ino:w.metadata.ino()};
         self.confirmed=Some(c.clone());Ok(c)
     }
     /// Explicit recovery only. A row observed from disk is not a live
     /// reservation: recovery confirms bytes, not user approval or remote state.
     fn observe(&self,scope:&Scope)->Result<Option<Cursor>,&'static str>{
-        let (parent,dir)=self.files.directory(false)?;lock(&dir)?;
-        if !self.files.current_directory(&parent,&dir){return Err(STORAGE);}
-        Ok(Self::current(&self.scan(&dir)?,scope)?.cloned())
+        let (parent,dir)=self.directory(false)?;lock(&dir)?;
+        if !self.root_current()||!self.files.current_directory(&parent,&dir){return Err(STORAGE);}
+        let all=self.scan(&dir)?;
+        if !self.root_current(){return Err(UNCERTAIN);}
+        Ok(Self::current(&all,scope)?.cloned())
     }
     fn recover_exact(&mut self,scope:&Scope,expected:&Cursor)->Result<(),&'static str>{
-        self.confirmed=None;let (parent,dir)=self.files.directory(false)?;lock(&dir)?;
+        self.confirmed=None;let (parent,dir)=self.directory(false)?;lock(&dir)?;
         let all=self.scan(&dir)?;
+        if !self.root_current(){return Err(STORAGE);}
         if Self::current(&all,scope)?!=Some(expected){return Err(CONFLICT);}
         self.qualify_cursor(&parent,&dir,expected)?;
         self.confirmed=Some(expected.clone());Ok(())
@@ -238,7 +290,7 @@ impl OwnedControlJournal{
         if Instant::now()>=deadline||!row.follows(expected.map(|c|&c.row)){return Err(DENIED);}
         // No storage created for invalid/expired request; an expected row
         // must exist already. Fresh absence is verified under the child lock.
-        let (parent,dir)=self.files.directory(expected.is_none())?;lock(&dir)?;
+        let (parent,dir)=self.directory(expected.is_none())?;lock(&dir)?;
         let all=self.scan(&dir)?;self.check(&parent,&dir,expected,&row.review.scope,&all)?;
         if all.values().flatten().any(|c|c.row.state==State::Pending&&c.row.decision.same_operation(&row.decision)){return Err(CONFLICT);}
         // Admission reserves room for both finish and irrevocable local
@@ -260,7 +312,7 @@ impl OwnedControlJournal{
         if now()>=claimed.deadline||!claimed.cursor.row.decision.matches_receipt(&receipt){return Err(UNCERTAIN);}
         let mut row=claimed.cursor.row.clone();row.revision=row.revision.checked_add(1).ok_or(CONFLICT)?;
         row.state=State::Confirmed;row.receipt=Some(receipt);
-        let (parent,dir)=self.files.directory(false)?;lock(&dir)?;
+        let (parent,dir)=self.directory(false)?;lock(&dir)?;
         let all=self.scan(&dir)?;self.check(&parent,&dir,Some(&claimed.cursor),&row.review.scope,&all)?;
         if now()>=claimed.deadline||!row.follows(Some(&claimed.cursor.row)){return Err(UNCERTAIN);}
         let result=self.append(&parent,&dir,row,CommitFault::None)?;
@@ -278,7 +330,7 @@ impl OwnedControlJournal{
     fn revoke(&mut self,expected:&Cursor)->Result<Cursor,&'static str>{
         let mut row=expected.row.clone();row.revision=row.revision.checked_add(1).ok_or(CONFLICT)?;row.state=State::Revoked;
         if !row.follows(Some(&expected.row)){return Err(DENIED);}
-        let (parent,dir)=self.files.directory(false)?;lock(&dir)?;
+        let (parent,dir)=self.directory(false)?;lock(&dir)?;
         let all=self.scan(&dir)?;self.check(&parent,&dir,Some(expected),&row.review.scope,&all)?;
         self.append(&parent,&dir,row,CommitFault::None)
     }
@@ -313,7 +365,7 @@ mod tests{
     fn deadline()->Instant{Instant::now()+Duration::from_secs(30)}
     #[test]
     fn typed_control_exact_claim_finish_revoke_and_nonreused_operation(){
-        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0);
+        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0).unwrap();
         let d=offer(1,1);let s=d.review.scope.clone();let reply=receipt(&d.decision);
         assert!(j.reserve(None,offer(1,1),Instant::now()).is_err());assert!(!j.files.dir.exists());
         let claim=j.reserve(None,d,deadline()).unwrap();
@@ -335,7 +387,7 @@ mod tests{
     }
     #[test]
     fn android_policy_must_be_present_and_live_and_finish_expiry_is_uncertain(){
-        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0);
+        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0).unwrap();
         let d=offer(1,1);let s=d.review.scope.clone();
         let original=serde_json::to_value(&d.decision).unwrap();
         for invalid in [None,Some(json!(null)),Some(json!(0)),Some(json!(i64::MAX as u64+1))]{
@@ -362,13 +414,13 @@ mod tests{
     }
     #[test]
     fn typed_control_uncertain_visible_requires_explicit_recovery_and_no_rearm(){
-        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0);
+        let t=Temp::new();let mut j=OwnedControlJournal::new(&t.0).unwrap();
         let d=offer(1,1);let s=d.review.scope.clone();
         assert!(j.reserve_with_fault(None,d,deadline(),CommitFault::BeforeBarrier).is_err());
         let observed=j.observe(&s).unwrap().unwrap();
         assert!(j.revoke(&observed).is_err());
         let path=j.files.dir.join(observed.row.name().unwrap());let prior=fs::read(&path).unwrap();
-        let mut fresh=OwnedControlJournal::new(&t.0);
+        let mut fresh=OwnedControlJournal::new(&t.0).unwrap();
         assert!(fresh.revoke(&observed).is_err());
         assert!(fresh.reserve(None,offer(2,2),deadline()).is_err());
         fresh.recover_exact(&s,&observed).unwrap(); // confirms storage, not remote state
@@ -377,5 +429,28 @@ mod tests{
         assert_eq!(fs::read(&path).unwrap(),prior);
         assert!(fresh.reserve(Some(&retired),offer(1,2),deadline()).is_err());
         assert!(fresh.reserve(Some(&retired),offer(2,2),deadline()).is_ok());
+    }
+
+    #[test]
+    fn typed_control_root_replacement_and_symlink_fail_closed(){
+        let t=Temp::new();let root=t.0.join("data");let retired=t.0.join("retired");
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        let mut j=OwnedControlJournal::new_anchored(&t.0,&root).unwrap();
+        let d=offer(1,1);let scope=d.review.scope.clone();
+        let claim=j.reserve(None,d,deadline()).unwrap();
+        let name=claim.cursor.row.name().unwrap();
+        let saved=fs::read(root.join(OWNED_CONTROL_DIR).join(&name)).unwrap();
+        fs::rename(&root,&retired).unwrap();
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        assert!(!j.root_current());
+        assert!(j.observe(&scope).is_err());
+        assert!(j.reserve(None,offer(2,2),deadline()).is_err());
+        assert!(j.revoke(&claim.cursor).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(),0);
+        assert_eq!(fs::read(retired.join(OWNED_CONTROL_DIR).join(&name)).unwrap(),saved);
+        let alias=t.0.join("alias");
+        std::os::unix::fs::symlink(&retired,&alias).unwrap();
+        assert!(OwnedControlJournal::new_anchored(&t.0,&alias).is_err());
+        assert!(!alias.join("unexpected").exists());
     }
 }

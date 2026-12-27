@@ -220,6 +220,23 @@ impl Client {
         self.provider_identity.current(&mailbox, profile, consent)
     }
 
+    // Internal synchronous enrollment review ownership only. The actual
+    // local provider verifier must already have admitted this exact receipt;
+    // a cached mail page, unverified identity or UID alone cannot anchor it.
+    // No public JSON action, consent mint, IPC or app key is enabled.
+    #[cfg(unix)]
+    fn current_control_review_owner(&self,profile:&provider_identity::Profile,consent:std::num::NonZeroU64)
+        ->Result<centeral_records::ControlReviewOwner<'_>,&'static str>{
+        let receipt=self.current_provider_identity(profile,consent).ok_or("Verified provider identity unavailable")?;
+        let auth=self.session.as_ref().ok_or("Verified mailbox unavailable")?;
+        let account=self.online.as_ref().ok_or("Verified mailbox unavailable")?;
+        if !account.selection_valid(){return Err("Current mailbox changed");}
+        let folder=&account.folders.get(account.folder).ok_or("Current mailbox changed")?.id;
+        let uid_validity=account.uid_validity().filter(|n|*n>0).ok_or("Current mailbox changed")?;
+        let (anchor,root)=self.cache.control_data_root(auth.imap,&auth.user).ok_or("Durable review storage unavailable")?;
+        centeral_records::ControlReviewOwner::new(receipt,folder,uid_validity,anchor,root)
+    }
+
     // Called on the same worker after handing the document to the UI.
     pub fn finish_read(&mut self) -> bool {
         self.online.as_mut().is_none_or(|a| a.finish_read().is_ok())

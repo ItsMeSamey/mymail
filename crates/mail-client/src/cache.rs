@@ -361,6 +361,23 @@ impl Cache {
         self.dir.is_some() && self.id==identity(host,user)
     }
 
+    /// Exact current account and the separate app-configured durable data
+    /// root. Never place irreversible enrollment tombstones in the evictable
+    /// CacheLocation or an account directory removed by forget-cache.
+    /// Read-only; the real control store pins the root before any transaction.
+    #[cfg(unix)]
+    pub(crate) fn control_data_root(&self,host:&str,user:&str)->Option<(&Path,&Path)>{
+        if !self.admits_provider_account(host,user){return None;}
+        let cache=self.root.as_deref()?;
+        let anchor=self.draft_anchor.as_deref()?;
+        let drafts=self.draft_root.as_deref()?;
+        if drafts.file_name()?.to_str()!=Some("bettermail-drafts-v1"){return None;}
+        let data=drafts.parent()?;
+        if !data.starts_with(anchor)||data.starts_with(cache){return None;}
+        super::drafts::validate_chain(anchor,&data.join(crate::centeral_records::OWNED_CONTROL_DIR)).ok()?;
+        Some((anchor,data))
+    }
+
     pub(crate) fn draft_owner(&self)->Option<Value>{
         if self.draft_root.is_none() || self.draft_anchor.is_none(){return None;}
         Some(json!({"host":self.id.get(0)?.as_str()?,"user":self.id.get(1)?.as_str()?}))

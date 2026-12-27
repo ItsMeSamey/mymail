@@ -24,8 +24,33 @@ const DOMAIN:&str="bettermail.peer-mime.v1";
 const PEER_MIME_DIR:&str="peer-mime-v1";
 const OWNED_JOURNAL_DIR:&str="peer-owned-record-v1";
 mod owned_journal;
-const OWNED_CONTROL_DIR:&str="peer-owned-control-v1";
+pub(crate) const OWNED_CONTROL_DIR:&str="peer-owned-control-v1";
 mod owned_control_journal;
+
+/// A synchronous, worker-owned local review anchor, not a data grant.
+/// The receipt and folder are borrowed from the actual current Client;
+/// account/provider replacement cannot mutate that Client while held.
+/// The store pins the separate durable app-data root, without writes.
+/// No app-local numeric registry/approval, ReviewedDecision mint, key,
+/// network, Provider operation, or public request is exposed here.
+pub(crate) struct ControlReviewOwner<'a>{
+    receipt:&'a crate::provider_identity::Receipt,
+    folder:&'a str,uid_validity:u32,
+    _journal:owned_control_journal::OwnedControlJournal,
+}
+impl<'a> ControlReviewOwner<'a>{
+    pub(crate) fn new(receipt:&'a crate::provider_identity::Receipt,folder:&'a str,uid_validity:u32,
+        data_anchor:&Path,data_root:&Path)->Result<Self,&'static str>{
+        if uid_validity==0||!opaque(folder,512){return Err(DENIED);}
+        Ok(Self{receipt,folder,uid_validity,_journal:owned_control_journal::OwnedControlJournal::new_anchored(data_anchor,data_root)?})
+    }
+    // Future actor must retain exact ownership, not compare email or
+    // provider principal alone across distinct Client/receipt instances.
+    pub(crate) fn matches(&self,receipt:&crate::provider_identity::Receipt,folder:&str,uid_validity:u32)->bool{
+        std::ptr::eq(self.receipt,receipt)&&self.folder==folder&&self.uid_validity==uid_validity&&self._journal.root_current()
+    }
+}
+
 
 fn opaque(s:&str,max:usize)->bool{!s.is_empty()&&s.len()<=max&&!s.chars().any(char::is_control)}
 fn hash(bytes:&[u8])->String{format!("{:x}",Sha256::digest(bytes))}
@@ -174,8 +199,17 @@ impl PeerCache{
     // it before touching its dedicated child; never create through a caller
     // path, follow a child symlink, or repair an unexpected child mode.
     fn directory(&self,create:bool)->Result<(File,File),&'static str>{
+        self.directory_pinned(create,None)
+    }
+    // For the durable control actor, prevent even first-child creation
+    // under a replacement root. Existing cache/read paths remain unchanged.
+    fn directory_pinned(&self,create:bool,expected_parent:Option<&File>)->Result<(File,File),&'static str>{
         use std::os::unix::fs::DirBuilderExt;
         let parent=open_private_directory(self.dir.parent().ok_or(STORAGE)?)?;
+        if let Some(expected)=expected_parent{
+            if private_directory_identity(expected).ok().zip(private_directory_identity(&parent).ok())
+                .is_none_or(|(a,b)|a!=b)||!expected.metadata().is_ok_and(|m|m.nlink()>0){return Err(STORAGE);}
+        }
         let path=fd_path(&parent).join(self.child_name().ok_or(STORAGE)?);
         if create{
             match fs::DirBuilder::new().mode(0o700).create(&path){
@@ -461,5 +495,39 @@ mod tests{
         let other=grant(&dest,false,true,"other@example.invalid",7,[19;32]);
         let misplaced=cache.dir.join(id.key(&other.own()).unwrap());
         fs::copy(&file,misplaced).unwrap();assert!(restarted.open_offline(&other,&id).is_err());
+    }
+}
+
+#[cfg(test)]
+mod control_review_owner_tests{
+    use super::*;
+    use crate::provider_identity::{Mailbox,Profile,Provider,Slot,VerifiedFields};
+    use std::{num::NonZeroU64,os::unix::fs::DirBuilderExt};
+    #[test]
+    fn review_owner_requires_exact_verified_receipt_folder_and_uidvalidity(){
+        let mut random=[0;16];SystemRandom::new().fill(&mut random).unwrap();
+        let root=std::env::temp_dir().join(format!("bettermail-review-owner-{}",hash(&random)));
+        fs::DirBuilder::new().mode(0o700).create(&root).unwrap();
+        struct Cleanup(PathBuf);impl Drop for Cleanup{fn drop(&mut self){let _=fs::remove_dir_all(&self.0);}}
+        let _cleanup=Cleanup(root.clone());
+        let mailbox=Mailbox::new("mail.example.invalid","fixture@example.invalid").unwrap();
+        let consent=NonZeroU64::new(4).unwrap();let profile=Profile::new(Provider::Google,"fixture",consent).unwrap();
+        let verified=||VerifiedFields::Google{issuer:"https://accounts.google.com".into(),subject:"fixture".into(),
+            mailbox:mailbox.clone(),profile:profile.clone(),consent};
+        let mut first=Slot::default();let mut second=Slot::default();
+        let ticket=first.capture(mailbox.clone(),profile.clone()).unwrap();
+        first.admit(ticket,&mailbox,&profile,verified()).unwrap();
+        let ticket=second.capture(mailbox.clone(),profile.clone()).unwrap();
+        second.admit(ticket,&mailbox,&profile,verified()).unwrap();
+        let receipt=first.current(&mailbox,&profile,consent).unwrap();
+        let other=second.current(&mailbox,&profile,consent).unwrap();
+        let owner=ControlReviewOwner::new(receipt,"INBOX",11,&root,&root).unwrap();
+        assert!(owner.matches(receipt,"INBOX",11));
+        assert!(!owner.matches(receipt,"INBOX",12));assert!(!owner.matches(receipt,"Other",11));
+        assert!(!owner.matches(other,"INBOX",11)); // same synthetic principal, different receipt
+        assert!(ControlReviewOwner::new(receipt,"INBOX",0,&root,&root).is_err());
+        assert_eq!(fs::read_dir(&root).unwrap().count(),0);
+        drop(owner);first.retire();
+        assert!(first.current(&mailbox,&profile,consent).is_none());
     }
 }
