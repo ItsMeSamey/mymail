@@ -34,8 +34,6 @@ cd android
 
 Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Version 0.1.0 keeps Android version code 5. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
-## Mailbox defaults
-
 ## Credential files
 
 Android Settings can export and import saved IMAP passwords and OAuth refresh
@@ -55,15 +53,26 @@ secrets to anyone who can read the file.
 To move an existing Android sign-in to desktop, select **Sync credentials with
 Centeral** in Android Settings. BetterMail shows the installed Centeral signer
 and asks for a sync passphrase. The encrypted account file is stored in an
-account-only Centeral key-value resource. On desktop, select **Import credentials
-from Centeral** and enter that passphrase. The desktop then tries the saved
+account-only Centeral key-value resource. Centeral may ask you to approve
+registration and read/write access for BetterMail. On desktop, open **Import
+credentials** on the welcome screen or **Credentials** in the mailbox toolbar.
+Select **Import credentials from Centeral** and enter the same passphrase. The desktop then tries the saved
 password or provider refresh token. Android republishes changed credentials
 after account saves. Desktop republishes changed credentials when KWallet holds
 the sync passphrase. Both apps can also import from Centeral explicitly.
 If Centeral is unavailable during an Android account save, BetterMail retries
 publishing when the app starts again. The desktop shows a sync error when its
-publish fails. Centeral's per-key last-writer-wins order applies when both
-devices change the same OAuth credential at once.
+publish fails. Use **Sync current credentials with Centeral** to retry.
+
+Update both apps together. Android writes the existing `vault-v1` key. Desktop
+writes `vault-desktop-v1`. Both read both keys. Each account has a revision,
+starting at zero for older files. Higher revisions win. Android wins ties,
+including removals. Concurrent edits to different accounts survive either write
+order. Two devices on the same platform still share one key and use Centeral's
+last-writer-wins rule. A provider can reject a rotated token even if its
+revision wins. Each encrypted snapshot is limited to 32 KiB and 64 accounts.
+
+## Mailbox defaults
 
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 

@@ -11,39 +11,43 @@ import org.json.JSONObject
 import java.security.MessageDigest
 
 /** Independent implementation of documented Centeral Binder request contract.
- * Owner-pinned reads and typed metadata control only; no GPL SDK link or secret payload. */
+ * Owner-pinned requests, including encrypted snapshots for the account-only resource. */
 internal class AndroidCenteralProvider(
     context:Context,private val approvedSignerSha256:String,
 ):CenteralEnrollmentTransport{
-    fun publishCredentials(owner:CenteralOwner, encrypted:ByteArray){
-        centeralRequire(encrypted.size in 50..32768)
-        fun command(request:JSONObject,expected:String){
+    private fun command(owner:CenteralOwner,request:JSONObject,expected:String){
             providerCall(request.toString(),owner){response->
                 val reply=JSONObject(response)
                 centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
                 centeralRequire(reply.optString("result")==expected,CenteralFailureKind.Rejected)
             }
         }
-        command(JSONObject().put("operation","register_app").put("display_name","BetterMail")
+    fun registerCredentials(owner: CenteralOwner) {
+        command(owner,JSONObject().put("operation","register_app").put("display_name","BetterMail")
             .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")
-        command(JSONObject().put("operation","register_resource")
+        command(owner,JSONObject().put("operation","register_resource")
             .put("id","account-only-v1:bettermail-credentials")
             .put("display_name","BetterMail encrypted credentials")
             .put("kind","key_value")
             .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")),"resource")
+    }
+
+    fun publishCredentials(owner:CenteralOwner, encrypted:ByteArray){
+        centeralRequire(encrypted.size in 50..32768 && encrypted.take(5).toByteArray().contentEquals("BMCR1".toByteArray()))
         val bytes=JSONArray()
         encrypted.forEach{bytes.put(it.toInt() and 255)}
-        command(JSONObject().put("operation","kv_put")
+        command(owner,JSONObject().put("operation","kv_put")
             .put("resource_id","account-only-v1:bettermail-credentials")
             .put("key","vault-v1").put("value",bytes),"applied")
     }
-    fun readCredentials(owner:CenteralOwner):ByteArray = providerCall(
+    fun readCredentials(owner:CenteralOwner, desktop:Boolean):ByteArray? = providerCall(
         JSONObject().put("operation","kv_get")
             .put("resource_id","account-only-v1:bettermail-credentials")
-            .put("key","vault-v1").toString(),owner){response->
+            .put("key",if(desktop) "vault-desktop-v1" else "vault-v1").toString(),owner){response->
         val reply=JSONObject(response)
         centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
         centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
+        if (reply.opt("data") === JSONObject.NULL) return@providerCall null
         val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
         centeralRequire(values.length() in 50..32768)
         ByteArray(values.length()){index->
@@ -94,8 +98,8 @@ internal class AndroidCenteralProvider(
     }
 
     /** The one existing signer/permission-verified Binder channel. The raw
-     * method is private; callers can issue only fixed reads or sealed typed
-     * enrollment-control commands, never arbitrary JSON or record payloads. */
+     * method is private; callers can issue fixed reads, enrollment controls,
+     * and encrypted credential sync commands. */
     private fun <T> providerCall(request:String,owner:CenteralOwner?,decode:(String)->T):T{
         val method=if(owner==null) "request" else "request_for_owner"
         val extras=Bundle().apply{

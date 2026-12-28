@@ -170,6 +170,8 @@ pub struct Client {
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
     manual_login: Option<Value>,
+    #[cfg(all(unix,not(target_os="android")))]
+    sync_origin: Option<Value>,
     // Credential file actions never populate this provider identity receipt.
     // Only the verified local provider adapter may populate it.
     provider_identity: provider_identity::Slot,
@@ -283,32 +285,37 @@ impl Client {
                 .ok_or("Missing sync passphrase")?;
             let record=self.portable_current()?;
             let provider=centeral_desktop::DesktopCenteral::discover()?;
-            let mut accounts=credential_portability::decrypt(&provider.credential_file()?,passphrase)?;
-            accounts.retain(|old|old["host"]!=record["host"]||old["user"]!=record["user"]);
-            accounts.push(record);
-            let file=credential_portability::encrypt(&accounts,passphrase)?;
-            provider.publish_credentials(&file)?;
-            return Ok(json!({"synced":true}));
+            let automatic = request["automatic"] == true;
+            if automatic && request["account"] != "" && request["account"] != provider.owner()["account"] {
+                return Err("Centeral account changed. Review sync settings.");
+            }
+            provider.update_credentials(record.clone(), passphrase, automatic, self.sync_origin.as_ref())?;
+            self.sync_origin = Some(record);
+            return Ok(json!({"synced":true,"account":provider.owner()["account"]}));
         }
-        if request["action"] == "credential-file-decrypt" {
+        if matches!(request["action"].as_str(), Some("credential-file-decrypt" | "credential-file-import")) {
             use base64::Engine;
             let encoded = request["data"].as_str().ok_or("Missing credential file")?;
             if encoded.len() > 350_000 { return Err("Credential file too large"); }
             let file = base64::engine::general_purpose::STANDARD.decode(encoded)
                 .map_err(|_| "Invalid credential file")?;
+            if request["action"] == "credential-file-import" {
+                return Ok(json!({"accounts":credential_portability::import(&file)?}));
+            }
             let passphrase = request["passphrase"].as_str().ok_or("Missing passphrase")?;
             return Ok(json!({"accounts":credential_portability::decrypt(&file, passphrase)?}));
         }
-        // Explicit read-only future Qt Centeral settings route. Never
-        // discovers or reads the local endpoint during app startup.
+        // Credential imports use a fresh endpoint and never replace an enrollment receipt.
         #[cfg(all(unix,not(target_os="android")))]
         match request["action"].as_str(){
             Some("centeral-credential-import")=>{
                 let provider=centeral_desktop::DesktopCenteral::discover()?;
-                let file=provider.credential_file()?;
+                if request["automatic"] == true && request["account"] != "" && request["account"] != provider.owner()["account"] {
+                    return Err("Centeral account changed. Review sync settings.");
+                }
                 let passphrase=request["passphrase"].as_str().ok_or("Missing passphrase")?;
-                let accounts=credential_portability::decrypt(&file,passphrase)?;
-                return Ok(json!({"accounts":accounts}));
+                let accounts=provider.credential_snapshot(passphrase)?.accounts();
+                return Ok(json!({"accounts":accounts,"account":provider.owner()["account"]}));
             }
             Some("centeral-discover")=>{
                 self.centeral=None;
@@ -366,6 +373,8 @@ impl Client {
             if action == "forget-cache" && !cache.forget(&request["id"])? {
                 return Ok(json!({"closed":true}));
             }
+            #[cfg(all(unix,not(target_os="android")))]
+            { self.sync_origin = None; }
             *online = None;
             *session = None;
             *manual_login = None;
@@ -408,6 +417,8 @@ impl Client {
             view["previews"] = json!(next["action"] == "resume");
             let _ = cache.save(&mut account, &view, "resume");
             *online = Some(account);
+            #[cfg(all(unix,not(target_os="android")))]
+            { self.sync_origin = Some(record.clone()); }
             *session = signed;
             *manual_login = if session.is_none() { Some(record.clone()) } else { None };
             *pending = None;
@@ -449,13 +460,24 @@ impl Client {
             let account = live::login(signed.imap, &user, signed.access()?, true)?;
             cache.bind(cache::identity(signed.imap, &user));
             *online = Some(account);
+            #[cfg(all(unix,not(target_os="android")))]
+            { self.sync_origin = (action == "restore").then(||request["id"].clone()); }
             *session = Some(signed);
             *manual_login = None;
             files.clear();
         }
         if action == "submit" {
             if let Some(auth) = session {
-                return submission::authorized(auth, &request["changes"]);
+                #[cfg(all(unix,not(target_os="android")))]
+                let before = auth.credentials();
+                let submitted = submission::authorized(auth, &request["changes"]);
+                #[cfg(all(unix,not(target_os="android")))]
+                if let Some(record) = auth.credentials().filter(|v| Some(v) != before.as_ref()) {
+                    let mut result = submitted.unwrap_or_else(|error| json!({"error":error}));
+                    result["credential"] = serde_json::from_str(&record).unwrap_or(Value::Null);
+                    return Ok(result);
+                }
+                return submitted;
             }
         }
         // A desktop mailto launch has no active mailbox. It can prefill the
@@ -504,6 +526,8 @@ impl Client {
             *online = Some(account);
             *pending = None;
             *session = None;
+            #[cfg(all(unix,not(target_os="android")))]
+            { self.sync_origin = None; }
             *manual_login = if action == "connect" { Some(request["id"].clone()) } else { None };
             files.clear();
         }

@@ -1,6 +1,7 @@
-//! Small independent read-only Centeral desktop IPC client for Linux/Unix.
+//! Small independent Centeral desktop IPC client for Linux/Unix.
 //! Uses documented 4-byte framing and current-user local endpoint only.
 //! Never follows replacement endpoints or emits endpoint capability in replies.
+use crate::credential_portability::sync::{self, Snapshot};
 use crate::centeral_peer_admission::{admit_own_device,ProviderOwner,Device,Session,SessionPeer,Target,Purpose,APP_ID};
 use serde_json::{json,Value};
 use std::{env,fs::{File,OpenOptions},io::{Read,Write},net::{Ipv4Addr,SocketAddr,TcpStream},
@@ -207,29 +208,54 @@ fn same_session_snapshot(first:&Session,first_peer:&SessionPeer,next:&Session,ne
 /// a hash of it. A subsequent explicit discovery creates a new receipt.
 pub(crate) struct DesktopCenteral{endpoint:Endpoint,owner:ProviderOwner}
 impl DesktopCenteral{
-    pub(crate) fn publish_credentials(&self,file:&[u8])->Result<(),&'static str>{
-        if file.len()<50||file.len()>32768||!file.starts_with(b"BMCR1"){return Err(BAD);}
+    fn register_credentials(&self)->Result<(),&'static str>{
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         data(&self.endpoint.request_json(json!({"operation":"register_app",
             "display_name":"BetterMail","protocols":["bettermail.sync.v1","bettermail.auth.v1"]}))?,"app")?;
         data(&self.endpoint.request_json(json!({"operation":"register_resource",
             "id":"account-only-v1:bettermail-credentials","display_name":"BetterMail encrypted credentials",
             "kind":"key_value","metadata":{"centeral.access_scope":"account_only_v1"}}))?,"resource")?;
+        Ok(())
+    }
+    fn publish_credentials(&self,file:&[u8])->Result<(),&'static str>{
+        if file.len()<50||file.len()>32768||!file.starts_with(b"BMCR1"){return Err(BAD);}
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         let reply=self.endpoint.request_json(json!({"operation":"kv_put",
-            "resource_id":"account-only-v1:bettermail-credentials","key":"vault-v1","value":file}))?;
+            "resource_id":"account-only-v1:bettermail-credentials","key":sync::DESKTOP,"value":file}))?;
         if reply["result"]!="applied" {return Err(BAD);}
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         Ok(())
     }
-    pub(crate) fn credential_file(&self)->Result<Vec<u8>,&'static str>{
+    fn credential_file(&self,key:&str)->Result<Option<Vec<u8>>,&'static str>{
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         let response=self.endpoint.request_json(json!({"operation":"kv_get",
-            "resource_id":"account-only-v1:bettermail-credentials","key":"vault-v1"}))?;
+            "resource_id":"account-only-v1:bettermail-credentials","key":key}))?;
         let value=data(&response,"value")?;
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        if value.is_null(){return Ok(None);}
         let bytes:Vec<u8>=serde_json::from_value(value.clone()).map_err(|_|BAD)?;
         if bytes.len()<50||bytes.len()>32768||!bytes.starts_with(b"BMCR1"){return Err(BAD);}
-        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
-        Ok(bytes)
+        Ok(Some(bytes))
+    }
+    pub(crate) fn credential_snapshot(&self,phrase:&str)->Result<Snapshot,&'static str>{
+        Snapshot::read(self.credential_file(sync::ANDROID)?.as_deref(),
+            self.credential_file(sync::DESKTOP)?.as_deref(),phrase)
+    }
+    pub(crate) fn update_credentials(&self,record:Value,phrase:&str,automatic:bool,origin:Option<&Value>)->Result<(),&'static str>{
+        // Serialize the desktop read/merge/write even when two windows run separate cores.
+        let lock_path=endpoint_path().ok_or(UNAVAILABLE)?.with_file_name("bettermail-sync.lock");
+        let lock=OpenOptions::new().write(true).create(true).truncate(false).mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(lock_path).map_err(|_|UNAVAILABLE)?;
+        if unsafe{libc::flock(lock.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}!=0 {
+            return Err("Another BetterMail window is syncing. Retry sync.");
+        }
+        if !automatic { self.register_credentials()?; }
+        let snapshot=self.credential_snapshot(phrase)?;
+        if automatic { snapshot.check_origin(&record,origin)?; }
+        if let Some(file)=snapshot.update(record,phrase)? {
+            self.publish_credentials(&file)?;
+        }
+        Ok(())
     }
     pub(crate) fn discover()->Result<Self,&'static str>{
         let endpoint=Endpoint::load(&endpoint_path().ok_or(UNAVAILABLE)?)?;
@@ -291,7 +317,7 @@ mod tests{
         let expected=file.clone();
         let account=owner.clone();
         let server=std::thread::spawn(move||{
-            for operation in ["get_identity","register_app","register_resource","kv_put",
+            for operation in ["get_identity","register_app","register_resource","get_identity","kv_put",
                 "get_identity","get_identity","kv_get","get_identity"] {
                 let (mut socket,_)=listener.accept().unwrap();
                 let request:Value=serde_json::from_slice(&read_frame(&mut socket).unwrap()).unwrap();
@@ -309,6 +335,7 @@ mod tests{
                         json!({"result":"resource","data":{}})
                     },
                     "kv_put"=>{
+                        assert_eq!(body["key"],sync::DESKTOP);
                         assert_eq!(body["value"],json!(expected.clone()));
                         json!({"result":"applied"})
                     },
@@ -319,8 +346,9 @@ mod tests{
         });
         let provider=DesktopCenteral{endpoint:Endpoint{port,token:"cd".repeat(32)},
             owner:ProviderOwner{account_public_key:owner,provider_generation:"test".into()}};
+        provider.register_credentials().unwrap();
         provider.publish_credentials(&file).unwrap();
-        assert_eq!(provider.credential_file().unwrap(),file);
+        assert_eq!(provider.credential_file(sync::DESKTOP).unwrap(),Some(file));
         server.join().unwrap();
     }
     #[test]

@@ -32,30 +32,71 @@ internal object MailEngine {
 }
 
 internal class MailModel(app: Application) : AndroidViewModel(app) {
-    suspend fun publishCredentialsToCenteral(passphrase:String,approvedSigner:String) = withContext(MailEngine.worker) {
-        publishCredentialsOnWorker(passphrase,approvedSigner)
-        vault.saveSyncSettings(passphrase,approvedSigner)
-        vault.setSyncPending(false)
+    private suspend fun credentialOperation(work: () -> List<JSONObject>) {
+        check(!mailBusy())
+        beginOperation(OperationKind.MUTATION)
+        try {
+            withContext(NonCancellable) {
+                val next = withContext(MailEngine.worker) { work() }
+                active = active?.let { old -> next.firstOrNull { owner(it) == owner(old) } }
+                update(next)
+            }
+        } finally { finishOperation() }
     }
-    private fun publishCredentialsOnWorker(passphrase:String,signer:String){
-        val context=getApplication<Application>()
-        val records=vault.accounts().filter{it.has("refresh")||it.has("password")}
-        val raw=JSONObject().put("format","bettermail-credentials").put("version",1)
-            .put("accounts",JSONArray(records)).toString().toByteArray(Charsets.UTF_8)
-        val encrypted=CredentialFileCrypto.encrypt(raw,passphrase)
-        require(encrypted.size<=32768) { "Too many credentials for Centeral sync" }
-        val provider=AndroidCenteralProvider(context,signer)
-        val owner=CenteralReadClient(provider).discover()
-        provider.publishCredentials(owner,encrypted)
+
+    suspend fun publishCredentialsToCenteral(passphrase: String, approvedSigner: String) = credentialOperation {
+        val local = vault.accounts()
+        val prior = vault.syncSettings()
+        val settings = Credentials.SyncSettings(passphrase, approvedSigner)
+        if (prior != null && prior.signer == approvedSigner && prior.pending.isNotEmpty()) {
+            settings.account = prior.account
+            settings.pending.addAll(prior.pending)
+        } else {
+            settings.pending.addAll(CredentialSnapshot.saved(local).keys)
+        }
+        syncOnWorker(settings, local, publish = true, register = true)
     }
-    private fun commitAccountsOnWorker(items:List<JSONObject>){
-        vault.save(items)
-        runCatching { vault.syncSettings()?.let { (passphrase,signer) ->
-            vault.setSyncPending(true)
-            publishCredentialsOnWorker(passphrase,signer)
-            vault.setSyncPending(false)
-        } }.onFailure { android.util.Log.w("BetterMail", "Centeral credential sync pending") }
+
+    private fun syncOnWorker(settings: Credentials.SyncSettings, local: List<JSONObject>,
+                             publish: Boolean, register: Boolean = false, includeLocal: Boolean = false): List<JSONObject> {
+        val context = getApplication<Application>()
+        val provider = AndroidCenteralProvider(context, settings.signer)
+        val owner = CenteralReadClient(provider).discover()
+        centeralRequire(settings.account.isEmpty() || settings.account == owner.account, CenteralFailureKind.OwnerChanged)
+        if (register) provider.registerCredentials(owner)
+        fun read(desktop: Boolean) = provider.readCredentials(owner, desktop)?.let {
+            CredentialFileCrypto.decrypt(it, settings.passphrase)
+        }
+        val android = read(false)
+        val desktop = read(true)
+        // An empty response after an owner change or replication delay is not permission to initialize.
+        centeralRequire(register || android != null || desktop != null, CenteralFailureKind.Unavailable)
+        val snapshot = CredentialSnapshot(android, desktop)
+        if (includeLocal) settings.pending.addAll(snapshot.missing(local))
+        if (publish || settings.pending.isNotEmpty()) {
+            val bytes = snapshot.publish(local, settings.pending)
+            if (android == null || !android.contentEquals(bytes))
+                provider.publishCredentials(owner, CredentialFileCrypto.encrypt(bytes, settings.passphrase))
+            settings.pending.clear()
+        }
+        settings.account = owner.account
+        val next = if (publish && !register) local else snapshot.merge(local)
+        vault.save(next, settings)
+        app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context, next)
+        return next
     }
+
+    private fun commitAccountsOnWorker(items: List<JSONObject>) {
+        val settings = runCatching { vault.syncSettings() }.getOrNull()
+        if (settings != null) settings.pending.addAll(CredentialSnapshot.changed(vault.accounts(), items))
+        // Persist the dirty owners in the same encrypted preferences transaction as the accounts.
+        vault.save(items, settings)
+        if (settings != null && settings.pending.isNotEmpty()) {
+            runCatching { syncOnWorker(settings, items, publish = true) }
+                .onFailure { android.util.Log.w("BetterMail", "Centeral credential sync pending") }
+        }
+    }
+
     suspend fun exportCredentials(uri: android.net.Uri, passphrase: String? = null) = withContext(MailEngine.worker) {
         val entries = vault.accounts().filter { it.has("password") || it.has("refresh") }
         val document = JSONObject().put("format", "bettermail-credentials").put("version", 1)
@@ -65,54 +106,34 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(output) }
     }
 
-    suspend fun importCredentials(uri: android.net.Uri, passphrase: String? = null) {
-        val next = withContext(MailEngine.worker) {
-            val input = getApplication<Application>().contentResolver.openInputStream(uri)!!.use {
-                val out = java.io.ByteArrayOutputStream()
-                val buffer = ByteArray(8192)
-                while (out.size() <= 256 * 1024 + 64) {
-                    val n = it.read(buffer)
-                    if (n < 0) break
-                    out.write(buffer, 0, n)
-                }
-                out.toByteArray()
+    suspend fun importCredentials(uri: android.net.Uri, passphrase: String? = null) = credentialOperation {
+        val input = getApplication<Application>().contentResolver.openInputStream(uri)!!.use {
+            val out = java.io.ByteArrayOutputStream()
+            val buffer = ByteArray(8192)
+            while (out.size() <= 256 * 1024 + 49) {
+                val n = it.read(buffer)
+                if (n < 0) break
+                out.write(buffer, 0, n)
             }
-            importCredentialBytesOnWorker(if (passphrase == null) input else CredentialFileCrypto.decrypt(input, passphrase))
+            out.toByteArray()
         }
-        update(next)
+        val bytes = if (passphrase == null) input else CredentialFileCrypto.decrypt(input, passphrase)
+        val next = CredentialSnapshot.importFile(bytes, vault.accounts())
+        commitAccountsOnWorker(next)
+        app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), next)
+        next
     }
-    suspend fun importCredentialsFromCenteral(passphrase:String,approvedSigner:String){
-        val next=withContext(MailEngine.worker){
-            val context=getApplication<Application>()
-            val provider=AndroidCenteralProvider(context,approvedSigner)
-            val owner=CenteralReadClient(provider).discover()
-            val encrypted=provider.readCredentials(owner)
-            val imported=importCredentialBytesOnWorker(CredentialFileCrypto.decrypt(encrypted,passphrase),false)
-            vault.saveSyncSettings(passphrase,approvedSigner)
-            vault.setSyncPending(true)
-            publishCredentialsOnWorker(passphrase,approvedSigner)
-            vault.setSyncPending(false)
-            imported
+
+    suspend fun importCredentialsFromCenteral(passphrase: String, approvedSigner: String) = credentialOperation {
+        val local = vault.accounts()
+        val prior = vault.syncSettings()
+        val settings = Credentials.SyncSettings(passphrase, approvedSigner)
+        if (prior != null && prior.pending.isNotEmpty()) {
+            centeralRequire(prior.signer == approvedSigner, CenteralFailureKind.OwnerChanged)
+            settings.account = prior.account
+            settings.pending.addAll(prior.pending)
         }
-        update(next)
-    }
-    private fun importCredentialBytesOnWorker(bytes:ByteArray,publish:Boolean=true):List<JSONObject>{
-            require(bytes.size <= 256 * 1024) { "Credential file too large" }
-            val document = JSONObject(String(bytes, Charsets.UTF_8))
-            require(document.optString("format") == "bettermail-credentials" && document.optInt("version") == 1)
-            val values = document.getJSONArray("accounts")
-            require(values.length() <= 64)
-            val imported = List(values.length()) { values.getJSONObject(it) }
-            imported.forEach {
-                require(it.optString("host").isNotBlank() && it.optString("user").isNotBlank())
-                require(if (it.has("refresh")) it.optString("clientId").isNotBlank() && it.optString("refresh").isNotBlank()
-                    else it.optString("password").isNotBlank())
-            }
-            val importedByAccount = imported.associateBy { it.optString("host") to it.optString("user") }
-            val result = vault.accounts().filter { (it.optString("host") to it.optString("user")) !in importedByAccount } + importedByAccount.values
-            if(publish)commitAccountsOnWorker(result) else vault.save(result)
-            app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), result)
-            return result
+        syncOnWorker(settings, local, publish = false, includeLocal = true)
     }
 
     val page = MutableStateFlow(JSONObject())
@@ -439,19 +460,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             var ready = -1
             var prepared = false
             try {
-                runCatching { withContext(MailEngine.worker) { vault.accounts().let { _ ->
-                runCatching { vault.syncSettings()?.let { (passphrase,signer) ->
-                    if(vault.syncPending()) {
-                        publishCredentialsOnWorker(passphrase,signer)
-                        vault.setSyncPending(false)
-                        return@let
+                runCatching { withContext(MailEngine.worker) { vault.accounts().let { local ->
+                val current = runCatching {
+                    vault.syncSettings()?.let { settings ->
+                        syncOnWorker(settings, local, publish = false)
                     }
-                    val context=getApplication<Application>()
-                    val provider=AndroidCenteralProvider(context,signer)
-                    val owner=CenteralReadClient(provider).discover()
-                    importCredentialBytesOnWorker(CredentialFileCrypto.decrypt(provider.readCredentials(owner),passphrase),false)
-                } }
-                val current=vault.accounts()
+                }.getOrNull() ?: local
                 val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
                 if (!hint.isFile || hint.length() > 320) return@let current
                 val address = hint.readText().trim()

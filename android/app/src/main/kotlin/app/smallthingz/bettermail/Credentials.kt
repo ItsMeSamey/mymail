@@ -37,32 +37,43 @@ internal class Credentials(context: Context) {
         return List(entries.length()) { entries.getJSONObject(it) }
     }
 
-    fun save(entries: List<JSONObject>) {
+    private fun seal(bytes: ByteArray): String {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.ENCRYPT_MODE, key)
         check(cipher.iv.size == 12)
-        val bytes = cipher.iv + cipher.doFinal(JSONArray(entries).toString().toByteArray())
-        check(store.edit().putString("vault", Base64.encodeToString(bytes, Base64.NO_WRAP)).commit())
+        return Base64.encodeToString(cipher.iv + cipher.doFinal(bytes), Base64.NO_WRAP)
     }
 
-    fun syncSettings():Pair<String,String>? {
-        val raw=store.getString("centeral-sync-v1",null) ?:return null
-        val data=Base64.decode(raw,Base64.NO_WRAP)
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.DECRYPT_MODE,key,GCMParameterSpec(128,data,0,12))
-        val value=JSONObject(String(cipher.doFinal(data,12,data.size-12),Charsets.UTF_8))
-        return value.getString("passphrase") to value.getString("signer")
+    fun save(entries: List<JSONObject>, settings: SyncSettings? = null) {
+        val edit = store.edit().putString("vault", seal(JSONArray(entries).toString().toByteArray()))
+        if (settings != null) {
+            val pending = JSONArray()
+            settings.pending.forEach { (host, user) -> pending.put(JSONArray().put(host).put(user)) }
+            val data = JSONObject().put("passphrase", settings.passphrase).put("signer", settings.signer)
+                .put("account", settings.account).put("pending", pending)
+            edit.putString("centeral-sync-v1", seal(data.toString().toByteArray())).remove("centeral-sync-pending")
+        }
+        check(edit.commit())
     }
 
-    fun saveSyncSettings(passphrase:String,signer:String){
-        val cipher=Cipher.getInstance("AES/GCM/NoPadding")
-        cipher.init(Cipher.ENCRYPT_MODE,key)
-        val data=cipher.iv+cipher.doFinal(JSONObject().put("passphrase",passphrase)
-            .put("signer",signer).toString().toByteArray(Charsets.UTF_8))
-        check(store.edit().putString("centeral-sync-v1",Base64.encodeToString(data,Base64.NO_WRAP)).commit())
-    }
-    fun syncPending()=store.getBoolean("centeral-sync-pending",false)
-    fun setSyncPending(pending:Boolean){
-        check(store.edit().putBoolean("centeral-sync-pending",pending).commit())
+    class SyncSettings(val passphrase: String, val signer: String, var account: String = "",
+                       val pending: MutableSet<CredentialId> = mutableSetOf())
+
+    fun syncSettings(): SyncSettings? {
+        val raw = store.getString("centeral-sync-v1", null) ?: return null
+        val data = Base64.decode(raw, Base64.NO_WRAP)
+        val cipher = Cipher.getInstance("AES/GCM/NoPadding")
+        cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
+        val value = JSONObject(String(cipher.doFinal(data, 12, data.size - 12), Charsets.UTF_8))
+        val settings = SyncSettings(value.getString("passphrase"), value.getString("signer"), value.optString("account"))
+        value.optJSONArray("pending")?.let { rows ->
+            for (i in 0 until rows.length()) {
+                val pair = rows.getJSONArray(i)
+                settings.pending.add(pair.getString(0) to pair.getString(1))
+            }
+        }
+        if (store.getBoolean("centeral-sync-pending", false))
+            settings.pending.addAll(CredentialSnapshot.saved(accounts()).keys)
+        return settings
     }
 }
