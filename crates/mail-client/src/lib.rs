@@ -2,6 +2,8 @@
 #[cfg(target_os = "android")]
 mod android;
 mod cache;
+#[cfg(not(target_os = "android"))]
+mod logins;
 #[cfg(all(unix,not(target_os="android")))]
 mod centeral_desktop;
 #[cfg(unix)]
@@ -168,6 +170,8 @@ pub struct Client {
     online: Option<Account>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
+    #[cfg(not(target_os = "android"))]
+    remember: bool,
     // No credential or identity proof can be supplied through dispatch.
     // Only the future verified local provider adapter may populate this
     // worker-owned, generation-pinned receipt.
@@ -249,7 +253,12 @@ impl Client {
     fn request_value(&mut self, input: &str) -> Value {
         let mut view=serde_json::from_str(input)
             .map_err(|_| "Invalid request")
-            .and_then(|request| self.dispatch(request))
+            .and_then(|request| {
+                #[cfg(target_os = "android")]
+                return self.dispatch(request);
+                #[cfg(not(target_os = "android"))]
+                self.desktop_request(request)
+            })
             .unwrap_or_else(|error| json!({"error": error}));
         if view["unified"]!=true && (view.get("rows").is_some() || view.get("editor").is_some() || view["empty"]==true) {
             if let Some(owner)=self.cache.draft_owner(){view["draftOwner"]=owner;}

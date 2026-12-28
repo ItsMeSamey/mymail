@@ -15,7 +15,7 @@ Android settings include theme, display, swipe actions, connections and individu
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch). The Arch package also uses `kwallet` for optional password storage.
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch).
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -38,7 +38,7 @@ Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bette
 
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
-On restart, BetterMail opens the last cached mailbox page locally. Use Refresh to sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
+On restart, BetterMail opens the last cached mailbox page locally. Desktop reconnects the last cached mailbox when a saved login is available. The foreground mailbox list refreshes every minute while live and idle. Use Refresh for an immediate sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
 
 After listing a page, the engine requests the first 16 KiB of up to 12 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
 
@@ -58,4 +58,4 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
-Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop OAuth sessions last for the current process. On systems with KWallet, **Save in KWallet** remembers a manual IMAP app password. Maildir opens in place. Attachment saves default to the system Downloads directory.
+Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop **Remember on this device** saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. BetterMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Sign in with the option cleared to remove that account’s saved login. Android and desktop sign in separately. Maildir opens in place. Attachment saves default to the system Downloads directory.

@@ -518,7 +518,11 @@ pub mod live {
             self.load(folder, 1)
         }
         pub fn refresh(&mut self) -> Result<(), &'static str> {
-            self.load(self.folder, self.page)
+            match self.load(self.folder, self.page) {
+                // Deletions on another device may remove the entire last page.
+                Err("No older messages") => self.load(self.folder, 1),
+                result => result,
+            }
         }
         /// Explicit Android account-open/refresh only: at most two scalar
         /// STATUS requests, no mailbox SELECT, UID SEARCH, folder scan or polling.

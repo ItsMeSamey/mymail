@@ -167,7 +167,6 @@ fn exchange(request: HttpRequest) -> std::result::Result<HttpResponse, ExchangeE
 }
 
 impl Session {
-    #[cfg(target_os = "android")]
     pub fn credentials(&self) -> Option<String> {
         Some(serde_json::json!({"user":self.user, "host":self.imap,
             "clientId":self.client.client_id().as_str(), "refresh":self.token.refresh_token()?.secret()}).to_string())
@@ -488,6 +487,10 @@ fn loopback_token_exchange_and_safe_errors() {
     }
     let mut session = run(200, r#"{"access_token":"mock","refresh_token":"mock-refresh","expires_in":3600,"token_type":"Bearer"}"#).unwrap();
     assert!(session.access().unwrap() == "mock");
+    let saved: serde_json::Value = serde_json::from_str(&session.credentials().unwrap()).unwrap();
+    assert_eq!(saved["refresh"], "mock-refresh");
+    assert_eq!(saved.as_object().unwrap().len(), 4);
+    assert!(saved.get("access_token").is_none());
     assert_eq!(
         run(
             400,

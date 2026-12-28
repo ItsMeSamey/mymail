@@ -15,45 +15,6 @@
 #include <QPrinter>
 #include <QStandardPaths>
 #include <limits>
-#ifdef HAVE_KWALLET
-#include <KWallet>
-#include <QCryptographicHash>
-
-// Unlock only for a requested reconnect or after a successful manual sign-in.
-static void accountWallet(QWidget *window, QJsonArray owner, QJsonObject login,
-                          std::function<void(QJsonObject)> done) {
-    using KWallet::Wallet;
-    const QString folder = "smallthingz.bettermail";
-    const auto key = QString::fromLatin1(QCryptographicHash::hash(
-        QJsonDocument(owner).toJson(QJsonDocument::Compact), QCryptographicHash::Sha256).toHex());
-    const auto name = Wallet::NetworkWallet();
-    const bool save = login.contains("password");
-    if (!save && Wallet::keyDoesNotExist(name, folder, key)) return done(login);
-    auto wallet = Wallet::openWallet(name, window->winId(), Wallet::Asynchronous);
-    if (!wallet) return done({});
-    wallet->setParent(window);
-    QObject::connect(wallet, &Wallet::walletOpened, window, [=](bool opened) {
-        wallet->deleteLater();
-        if (!opened || !(wallet->setFolder(folder) ||
-            (save && wallet->createFolder(folder) && wallet->setFolder(folder)))) return done({});
-        if (save) {
-            const auto record = QString::fromUtf8(QJsonDocument(login).toJson(QJsonDocument::Compact));
-            return done(wallet->writePassword(key, record) == 0 ? login : QJsonObject{});
-        }
-        if (!login.isEmpty()) {
-            if (wallet->removeEntry(key) != 0) return done({});
-            return done(login);
-        }
-        QString record;
-        if (wallet->readPassword(key, record) != 0) return done({});
-        const auto saved = QJsonDocument::fromJson(record.toUtf8()).object();
-        // Never combine a password with host or username supplied by the cache.
-        if (owner != QJsonArray{saved.value("host"), saved.value("user")} ||
-            !saved.value("password").isString()) return done({});
-        done(saved);
-    });
-}
-#endif
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
     app.setApplicationName("BetterMail");
@@ -403,7 +364,8 @@ int main(int argc, char **argv) {
     };
     QObject::connect(images, &QAction::triggered, [&] { loadImages(true); });
     QString operation;
-    QJsonObject login, offlineRead;
+    QJsonObject offlineRead;
+    bool remember = true;
     const auto launch = app.arguments().value(1);
     auto launchRequest = [&] {
         if (launch == "--compose") return QJsonObject{{"action", "compose"}};
@@ -425,7 +387,7 @@ int main(int argc, char **argv) {
     auto continueLogin = [&](const QString &command) {
         operation = command;
         cancelLogin->setEnabled(false);
-        core.write(QJsonDocument(QJsonObject{{"action", command}}).toJson(QJsonDocument::Compact) + '\n');
+        core.write(QJsonDocument(QJsonObject{{"action", command}, {"remember", remember}}).toJson(QJsonDocument::Compact) + '\n');
     };
     QObject::connect(&poll, &QTimer::timeout, [&] { continueLogin("oauth-poll"); });
     QObject::connect(cancelLogin, &QPushButton::clicked, [&] {
@@ -594,21 +556,7 @@ int main(int argc, char **argv) {
             if (request.value("action") != "read") directory->trigger();
             return;
         }
-        auto reconnect = [&, request](QJsonObject saved) {
-            if (core.state() != QProcess::Running) return;
-            if (saved.isEmpty()) {
-                pending(false);
-                window.statusBar()->showMessage(QObject::tr("Offline. Choose Connect account to sign in."));
-                if (request.value("action") != "read") connectAccount->trigger();
-                return;
-            }
-            writeRequest({{"action", "resume"}, {"id", saved}, {"changes", request}});
-        };
-#ifdef HAVE_KWALLET
-        accountWallet(&window, owner, {}, reconnect);
-#else
-        reconnect({});
-#endif
+        writeRequest({{"action", "resume"}, {"savedLogin", true}, {"changes", request}});
     };
     DraftStorageStartup draftStorage;
     struct BatchReceipt { QJsonObject page; QJsonArray keys; quint64 epoch; };
@@ -632,6 +580,7 @@ int main(int argc, char **argv) {
         if (command != "message-source" || path != "plain") formatReceipt.reset();
         pending(true);
         QJsonObject request{{"action", command}, {"id", id}, {"path", path}, {"folder", state.value("folder")}};
+        if (command == "connect") request["remember"] = remember;
         if (command == "cache") draftStorage.applyFirstCache(request);
         if (command == "read") {
             request["key"] = state.value("rows").toArray().at(id.toInt()).toObject().value("key");
@@ -1031,11 +980,10 @@ int main(int argc, char **argv) {
         QLabel identity;
         identity.setBuddy(&user);
         form.addRow(&identity, &user);
+        QCheckBox staySignedIn(QObject::tr("Remember on this device"));
+        staySignedIn.setChecked(true);
+        form.addRow(&staySignedIn);
         form.addRow(QObject::tr("App password"), &password);
-#ifdef HAVE_KWALLET
-        QCheckBox remember(QObject::tr("Save in KWallet"));
-        form.addRow(&remember);
-#endif
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         auto submit = buttons.button(QDialogButtonBox::Ok);
         auto manual = [&] { return provider.currentData().toString() == "manual"; };
@@ -1046,9 +994,6 @@ int main(int argc, char **argv) {
         auto mode = [&] {
             form.setRowVisible(&host, manual());
             form.setRowVisible(&password, manual());
-#ifdef HAVE_KWALLET
-            form.setRowVisible(&remember, manual());
-#endif
             identity.setText(manual() ? QObject::tr("Username") : QObject::tr("Email"));
             submit->setText(manual() ? QObject::tr("Connect") : QObject::tr("Sign in"));
             password.clear();
@@ -1063,13 +1008,10 @@ int main(int argc, char **argv) {
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         mode();
         if (dialog.exec() == QDialog::Accepted) {
+            remember = staySignedIn.isChecked();
             if (manual()) {
                 QJsonObject record{{"host", host.text().trimmed().toLower()}, {"user", user.text().trimmed()},
                                    {"password", password.text()}};
-#ifdef HAVE_KWALLET
-                login = record;
-                if (!remember.isChecked()) login.remove("password");
-#endif
                 pendingAddress = record.value("user").toString();
                 send("connect", record);
             }
@@ -1077,6 +1019,13 @@ int main(int argc, char **argv) {
         }
         password.clear();
     });
+    QTimer mailboxSync;
+    QObject::connect(&mailboxSync, &QTimer::timeout, &window, [&] {
+        if (!busy && !reading && window.isActiveWindow() && mailboxVisible() &&
+            state.value("live").toBool() && list->selectedItems().isEmpty())
+            send("refresh");
+    });
+    mailboxSync.start(60000);
     QObject::connect(refresh, &QAction::triggered, [&] { send("refresh"); });
     QObject::connect(newer, &QAction::triggered, [&] { send("newer"); });
     QObject::connect(older, &QAction::triggered, [&] { send("older"); });
@@ -1201,19 +1150,6 @@ int main(int argc, char **argv) {
                     continue;
                 }
             }
-#ifdef HAVE_KWALLET
-            if (responseOperation == "connect" && !login.isEmpty()) {
-                const auto record = std::exchange(login, QJsonObject{});
-                if (result.value("live").toBool()) {
-                    accountWallet(&window, {record.value("host"), record.value("user")}, record,
-                        [&, save = record.contains("password")](QJsonObject stored) {
-                            if (stored.isEmpty())
-                                window.statusBar()->showMessage(save ? QObject::tr("KWallet could not save this login.")
-                                    : QObject::tr("Could not remove saved login. Check KWallet."));
-                        });
-                }
-            }
-#endif
             if (responseOperation == "message-source" && forwardReceipt) {
                 const auto receipt = std::exchange(forwardReceipt,std::nullopt);
                 const auto fields = MailDetails::admitsHeaders(*receipt,state,mailboxEpoch,details->viewEpoch(),visibleReaderSelected())
@@ -1508,6 +1444,12 @@ int main(int argc, char **argv) {
                 state.value("original") != result.value("original"))
                 details->bind(result, accountAddress);
             state = result;
+            if (responseOperation == "cache" && result.value("savedLogin").toBool()) {
+                const auto before = state;
+                QTimer::singleShot(0, &window, [&, before] {
+                    if (!busy && state == before && !reading) send("refresh");
+                });
+            }
             if (result["previews"].toBool()) {
                 QTimer::singleShot(220, &window, [&] {
                     if (core.state() != QProcess::Running ||
@@ -1617,8 +1559,8 @@ int main(int argc, char **argv) {
                     mailboxEpoch, mailboxVisible(), busy);
                 if (id) send("read", QJsonValue(*id));
             }
-#ifdef HAVE_KWALLET
-            if (responseOperation == "read" && state.value("cached").toBool() && !activeRow().value("read").toBool(true)
+
+            if (responseOperation == "read" && state.value("savedLogin").toBool() && !activeRow().value("read").toBool(true)
                 && state.value("owner").toArray().at(0).toString() != "maildir") {
                 const auto before = state;
                 QTimer::singleShot(350, &window, [&, before] {
@@ -1629,7 +1571,6 @@ int main(int argc, char **argv) {
                             {"key",activeRow().value("key")}});
                 });
             }
-#endif
         }
     });
     auto stopped = [&](const QString &message) {
@@ -1649,7 +1590,6 @@ int main(int argc, char **argv) {
         draftRequestOwner = {};
         draftRequestReceipt = {};
         pendingSubmit = {};
-        login = {};
         poll.stop();
         cancelLogin->hide();
         busy = true;

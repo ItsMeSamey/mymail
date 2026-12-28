@@ -146,7 +146,7 @@ fn open_flag_refile_and_reopen() {
     assert!(call(original)["error"].is_string());
     assert!(call(attachment.clone())["error"].is_string());
     call(json!({"action":"star","folder":inbox,"id":0,"key":ids[0],"enabled":true}));
-    let reopened = call(open);
+    let reopened = call(open.clone());
     assert!(call(attachment)["error"].is_string());
     assert_eq!(keys(&reopened).len(), 2);
     for row in reopened["rows"].as_array().unwrap() {
@@ -161,10 +161,16 @@ fn open_flag_refile_and_reopen() {
     let moved = keys(&call(select(archive)));
     assert_eq!(moved.len(), 2);
     assert_eq!(keys(&call(refile(archive, inbox, &moved[..1]))).len(), 1);
+    let mut other = mail_client::Client::default();
+    let mut peer = |q: Value| serde_json::from_str::<Value>(&other.request(&q.to_string())).unwrap();
+    peer(open);
+    assert_eq!(keys(&peer(select(archive))).len(), 1);
     assert_eq!(
         call(json!({"action":"batch","path":"trash","folder":archive,"id":&moved[1..]}))["rows"],
         json!([])
     );
+    assert_eq!(peer(json!({"action":"refresh"}))["rows"], json!([]));
+    assert_eq!(keys(&peer(select(trash))).len(), 1);
     for id in [inbox, trash] {
         assert_eq!(keys(&call(select(id))).len(), 1);
         assert!(call(json!({"action":"read","folder":id,"id":0}))["rich"].is_string());

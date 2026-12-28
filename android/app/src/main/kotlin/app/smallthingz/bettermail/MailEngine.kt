@@ -563,17 +563,32 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     withContext(MailEngine.worker) {
                         app.smallthingz.bettermail.mcp.McpAccountDirectory.retire(getApplication<Application>(), id)
                     }
-                val routed = current.optBoolean("unified") && action in listOf("read", "seen", "star")
+                val routed = current.optBoolean("unified") && action in listOf("read", "seen", "star", "batch")
                 if (routed) {
-                    val row = current.getJSONArray("rows").getJSONObject(id as Int)
-                    val source = records[row.getInt("accountIndex")]
+                    val rows = current.getJSONArray("rows")
+                    val batch = action == "batch"
+                    val targets = if (batch) {
+                        val ids = checkNotNull(changes?.optJSONArray("unifiedIds"))
+                        val keys = id as org.json.JSONArray
+                        check(ids.length() in 1..rows.length() && keys.length() == ids.length())
+                        List(ids.length()) { i ->
+                            rows.getJSONObject(ids.getInt(i)).also { check(it.getString("key") == keys.getString(i)) }
+                        }
+                    } else listOf(rows.getJSONObject(id as Int))
+                    val row = targets.first()
+                    val account = row.getInt("accountIndex")
+                    val source = records[account]
                     val snapshot = call(JSONObject().put("action", "cache").put("path", directory)
                         .put("id", identity(source)).put("changes", JSONObject().put("inbox", true)))
-                    val index = row.getInt("sourceId")
-                    check(snapshot.getInt("folder") == row.getInt("folder") &&
-                        snapshot.getJSONArray("rows").getJSONObject(index).getString("key") == row.getString("key"))
+                    val inbox = snapshot.getInt("folder")
+                    val cached = snapshot.getJSONArray("rows")
+                    check(targets.all {
+                        it.getInt("accountIndex") == account && it.getInt("folder") == inbox &&
+                            cached.getJSONObject(it.getInt("sourceId")).getString("key") == it.getString("key")
+                    })
                     active = source
-                    request.put("folder", row.getInt("folder")).put("id", index)
+                    request.put("folder", inbox)
+                    if (batch) invalidateCounts(owner(source)) else request.put("id", row.getInt("sourceId"))
                 }
                 val offline = routed || current.optBoolean("cached")
                 var reply = when {

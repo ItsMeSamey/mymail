@@ -351,6 +351,13 @@ pub struct Cache {
 }
 
 impl Cache {
+    #[cfg(not(target_os = "android"))]
+    pub(crate) fn login_location(&self) -> Option<(PathBuf, &Value)> {
+        let path = self.draft_root.as_ref()?.with_file_name("logins-v1");
+        super::drafts::validate_chain(self.draft_anchor.as_ref()?, &path).ok()?;
+        Some((path, &self.id))
+    }
+
     pub(crate) fn mailbox_address(&self) -> &str {
         self.id.get(1).and_then(Value::as_str).unwrap_or_default()
     }
@@ -706,7 +713,10 @@ impl Cache {
         }
         let number = page_number(page, &action);
         if target != online.folder || number != online.page {
-            online.load(target, number)?;
+            match online.load(target, number) {
+                Err("No older messages") if action == "refresh" => online.load(target, 1)?,
+                result => result?,
+            }
         }
         if matches!(
             action.as_str(),
