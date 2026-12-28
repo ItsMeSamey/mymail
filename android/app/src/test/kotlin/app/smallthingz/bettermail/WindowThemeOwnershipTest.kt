@@ -5,6 +5,7 @@ import android.content.res.Configuration
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import org.junit.Assert.*
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -14,6 +15,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.text.view.ParagraphView
 import java.time.Duration
 
@@ -43,6 +45,7 @@ class WindowThemeOwnershipTest {
                 assertTrue(connect.isAttachedToWindow && compose.isAttachedToWindow)
                 assertTypography(connect, theme)
                 assertTypography(compose, theme)
+                assertModalResources(first, theme)
                 var undone = 0
                 first.notice("Synthetic feedback") { ++undone }
                 settle()
@@ -71,6 +74,7 @@ class WindowThemeOwnershipTest {
                 assertEquals(next.resources.configuration.fontScale, next.controls.textDensity.fontScale, .001f)
                 assertEquals(next.resources.displayMetrics.density, next.controls.textDensity.density, .001f)
                 assertTypography(button(next, "getCompose"), next.controls)
+                assertModalResources(next, next.controls)
                 assertEquals(1, undone)
             } finally {
                 controller.pause().stop().destroy()
@@ -79,6 +83,50 @@ class WindowThemeOwnershipTest {
             setScale.invoke(null, oldScale)
         }
     }
+    private fun assertModalResources(owner: MainActivity, theme: ControlTheme) {
+        var confirmed = 0
+        var dismissed = 0
+        val sheet = MailSheet(owner).setTitle("Synthetic choice")
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Confirm fixture") { _, _ -> ++confirmed }
+            .setOnDismissListener { ++dismissed }.show()
+        try {
+            val native = MailSheet::class.java.getDeclaredField("sheet").apply { isAccessible = true }
+                .get(sheet) as NativeActionSheet
+            assertSame(theme.textDensity, native.style.textDensity)
+            assertSame(theme.sharedFontResolver, native.style.sharedFontResolver)
+            settle()
+            val decor = requireNotNull(native.window).decorView as ViewGroup
+            val actions = descendants(decor).filterIsInstance<NativeMaterialButtonView>().toList()
+            val accept = actions.single { it.label.getText() == "Confirm fixture" }
+            val cancel = actions.single { it.label.getText() == "Cancel" }
+            assertTrue(accept.isAttachedToWindow && cancel.isAttachedToWindow)
+            assertTypography(accept, theme)
+            assertTypography(cancel, theme)
+            assertTrue(native.acceptsContentActions)
+            assertTrue(accept.performClick())
+            repeat(24) { if (native.isShowing || confirmed == 0) settle() }
+            assertEquals(1, confirmed)
+            assertEquals(1, dismissed)
+            assertFalse(native.isShowing)
+        } finally {
+            sheet.dismiss()
+        }
+
+        // Secure owner admission still protects the actual sheet window.
+        owner.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        try {
+            val secure = MailSheet(owner).setTitle("Synthetic protected sheet").setPositiveButton("Done", null).show()
+            try {
+                assertTrue(requireNotNull(secure.window).attributes.flags and WindowManager.LayoutParams.FLAG_SECURE != 0)
+            } finally {
+                secure.dismiss()
+            }
+        } finally {
+            owner.window.clearFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        }
+    }
+
     private fun settle() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(50))
 
     private fun assertWindowResources(activity: MainActivity, theme: ControlTheme) {
