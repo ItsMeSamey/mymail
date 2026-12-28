@@ -225,6 +225,22 @@ fn css_simple_cell_flex(html: &mut String, width: Option<Length>, relative_gap: 
     }
     Some(())
 }
+// CSS vertical-align has no effect on a flex item. Keep the surface and its
+// hit area stretched with the row, aligning only one normal-flow content
+// wrapper when the authored simple layout cell asks for middle or bottom.
+fn simple_cell_vertical_alignment(cell: &Cell, simple: bool) -> Option<&'static str> {
+    if !simple { return None; }
+    match cell.valign {
+        Some(VAlign::Middle) => Some("center"),
+        Some(VAlign::Bottom) => Some("flex-end"),
+        _ => None,
+    }
+}
+
+fn vertical_content_style(html: &mut String, alignment: &str) -> Option<()> {
+    write!(html, "display:flex;flex-direction:column;justify-content:{alignment};").ok()
+}
+
 fn table_css(html: &mut String, t: &Table, paper: Option<Rgb>, width: bool) -> Option<()> {
     if let Some(bg) = t.background {
         css_color(html, "background-color", bg)?;
@@ -566,8 +582,11 @@ fn write_layout_cell_cta(
     let mut head = String::new();
     *remaining = remaining.checked_sub(runs)?;
     let surface = cell.background.or(paper);
-    write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
-        escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
+    let vertical = simple_cell_vertical_alignment(cell, simple);
+    write!(head, "<a href=\"{}\"{} style=\"", escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }).ok()?;
+    if let Some(alignment) = vertical { vertical_content_style(&mut head, alignment)?; }
+    else { head.push_str("display:block;"); }
+    write!(head, "box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;", align_name(b.align)).ok()?;
     if simple {
         css_simple_cell_flex(&mut head, cell.width, relative_gap)?;
     }
@@ -587,7 +606,9 @@ fn write_layout_cell_cta(
     head.push_str("\">");
     if !room_for_html(html, head.len().checked_add(minimum_text)?) { return None; }
     push_html(html, &head)?;
+    if vertical.is_some() { push_html(html, "<div style=\"min-width:0;max-width:100%;\">")?; }
     write_cta_content(html, cell, surface)?;
+    if vertical.is_some() { push_html(html, "</div>")?; }
     push_html(html, "</a>")?;
     Some(())
 }
@@ -917,8 +938,10 @@ fn append_paper(
                             }
                         }
                         let wrap = styled_cell(cell) || simple;
+                        let vertical = simple_cell_vertical_alignment(cell, simple);
                         if wrap {
                             html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
+                            if let Some(alignment) = vertical { vertical_content_style(html, alignment)?; }
                             if simple {
                                 css_simple_cell_flex(html, cell.width, relative_gap)?;
                                 html.push_str("min-width:0;");
@@ -926,12 +949,14 @@ fn append_paper(
                             cell_css(html, cell, table_paper, false, 0)?;
                             html.push_str("\">");
                         }
+                        if vertical.is_some() { push_html(html, "<div style=\"min-width:0;max-width:100%;\">")?; }
                         append_paper(
                             html,
                             &cell.blocks,
                             remaining,
                             cell.background.or(table_paper),
                         )?;
+                        if vertical.is_some() { push_html(html, "</div>")?; }
                         if wrap {
                             html.push_str("</div>");
                         }
@@ -1715,6 +1740,59 @@ mod tests {
         let mixed = render(pct(30),Some(Length::Px(150)),pct(70));
         assert_eq!(mixed.matches("flex:1 1 160px;").count(), 2);
         assert!(mixed.contains("flex:0 1 150px;"));
+    }
+
+    #[test]
+    fn simple_presentation_vertical_alignment_keeps_outer_surfaces_and_text_flow() {
+        let raw = concat!(
+            "Subject: Align\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<table role='presentation' cellspacing='6'><tr>",
+            "<td width='33%' style='padding:4px;border:1px solid #999' valign='top'>",
+            "<p>Tall text one.</p><p>Tall text two.</p><p>Tall text three.</p><p>Tall text four.</p></td>",
+            "<td width='33%' style='padding:8px;background:#eeeeee' valign='middle'>",
+            "<p>Middle <b>text</b>.</p></td>",
+            "<td width='34%' style='padding:8px;background:#1a73e8' valign='bottom'>",
+            "<a href='https://example.invalid/next'>Next <b>now</b></a></td></tr></table>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let row = letter.blocks.iter().find_map(|block| match &block.kind {
+            BlockKind::Table(t) if t.layout && t.columns == 3 => t.rows.first(),
+            _ => None,
+        }).expect("parser retains the simple presentation row");
+        assert_eq!(row.cells[0].valign, Some(VAlign::Top));
+        assert_eq!(row.cells[1].valign, Some(VAlign::Middle));
+        assert_eq!(row.cells[2].valign, Some(VAlign::Bottom));
+        assert!(layout_cell_cta(&row.cells[2]).is_some());
+        let html = rich_body(&letter).unwrap();
+        println!("BM_VALIGN={html}");
+        assert!(html.contains("display:flex;flex-direction:column;justify-content:center;"));
+        let action = html.split_once("<a href=\"https://example.invalid/next\"").unwrap().1
+            .split_once("</a>").unwrap().0;
+        assert!(action.contains("display:flex;flex-direction:column;justify-content:flex-end;"));
+        assert!(action.contains("<div style=\"min-width:0;max-width:100%;\">"));
+        assert!(html.contains("Middle ") && html.contains("<b>text</b>"));
+        assert!(action.contains("Next ") && action.contains("<b>now</b>") && !action.contains("<a "));
+        assert_eq!(html.matches("href=\"https://example.invalid/next\"").count(), 1);
+        assert_eq!(html.matches("flex-direction:column;").count(), 2);
+    }
+
+    #[test]
+    fn native_data_table_vertical_alignment_stays_on_its_cells() {
+        use mailcraft_html::Row;
+        let cell = |valign| Cell {
+            valign: Some(valign), blocks: vec![Block::new(BlockKind::Paragraph, vec![Span::plain("value")])],
+            ..Cell::default()
+        };
+        let table = Table {
+            rows: vec![Row { cells: vec![cell(VAlign::Middle), cell(VAlign::Bottom)] }],
+            columns: 2, layout: false, ..Table::default()
+        };
+        let mut html = String::new();
+        let mut remaining = MAX_RUNS;
+        append(&mut html, &[Block::new(BlockKind::Table(table), vec![])], &mut remaining).unwrap();
+        assert!(html.contains("<table ") && html.matches("<td ").count()==2);
+        assert!(html.contains("vertical-align:middle;") && html.contains("vertical-align:bottom;"));
+        assert!(!html.contains("flex-direction:column;") && !html.contains("min-width:0;max-width:100%;"));
     }
 
     #[test]
