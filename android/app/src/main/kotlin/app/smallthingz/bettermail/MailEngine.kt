@@ -165,6 +165,23 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
     }
 
+    private var credentialSyncRetryJob: Job? = null
+    private fun scheduleCredentialSyncRetry() {
+        if (credentialSyncRetryJob?.isActive == true) return
+        credentialSyncRetryJob = viewModelScope.launch {
+            var pauseMillis = 1_000L
+            while (true) {
+                delay(pauseMillis)
+                if (mailBusy()) continue
+                val failure = runCatching { synchronizeCredentials() }.exceptionOrNull()
+                if (failure == null) return@launch
+                val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
+                android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
+                pauseMillis = (pauseMillis * 2).coerceAtMost(60_000L)
+            }
+        }
+    }
+
     val page = MutableStateFlow(JSONObject())
     enum class OperationKind { IDLE, NAVIGATION, REFRESH, MUTATION }
     val busy = MutableStateFlow(false) // progress/serialization, not a UI-wide disable switch
@@ -622,13 +639,20 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             beginOperation(OperationKind.NAVIGATION)
             var ready = -1
             var prepared = false
+            var retryCredentialSync = false
             try {
                 runCatching { withContext(MailEngine.worker) { vault.accounts().let { local ->
-                val current = runCatching {
+                val current = try {
                     automaticSyncSettings(local)?.let { settings ->
                         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
                     }
-                }.getOrNull() ?: local
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (failure: Exception) {
+                    retryCredentialSync = true
+                    val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
+                    android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
+                    null
+                } ?: local
                 val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
                 if (!hint.isFile || hint.length() > 320) return@let current
                 val address = hint.readText().trim()
@@ -653,6 +677,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 ready >= 0 -> unified()
             }
             drainNavigation()
+            if (retryCredentialSync) scheduleCredentialSyncRetry()
         }
     }
 
