@@ -3,92 +3,157 @@ package app.smallthingz.bettermail.mcp
 import android.content.Context
 import android.text.Html
 import app.smallthingz.bettermail.*
-import java.lang.ref.WeakReference
-import java.util.UUID
-import kotlinx.coroutines.*
+import app.smallthingz.mcp.provider.McpCall
+import app.smallthingz.mcp.provider.McpInputs
+import app.smallthingz.mcp.provider.McpTool
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
 
 internal object McpTools {
-    var foreground = WeakReference<MainActivity>(null)
-    fun accountId(record: JSONObject) = UUID.nameUUIDFromBytes(
-        (record.getString("host") + "\u0000" + record.getString("user")).toByteArray()
-    ).toString()
+    private const val VERSION = "2" // No inherited broad/handwritten grants.
+    private fun invalid(): Nothing = throw McpTool.InvalidArguments()
+    private fun resources(context: Context) = McpAccountDirectory.resources(context)
 
-    private fun records(context: Context) = Credentials(context).accounts().filterNot { it.has("pending") }
-    fun accounts(context: Context) = records(context).associate { accountId(it) to it.getString("user") }
+    private fun granted(context: Context, call: McpCall): List<McpAccountResource> =
+        McpAccountScopes.selected(resources(context), McpAccountResource::id, call::permitsResource)
 
-    private val tools = mapOf(
-        "accounts.list" to "",
-        "folders.list" to "account_id",
-        "messages.search" to "account_id folder_id query? page? offset? limit?",
-        "messages.read" to "account_id folder_id message_id page? body_offset? body_limit?",
-        "attachments.read" to "account_id folder_id message_id attachment_id page? offset?",
-        "settings.get" to "",
-        "navigation.open" to "account_id folder_id message_id",
-        "drafts.create" to "account_id to? subject? body?",
-        "accounts.sync" to "account_id"
-    )
-    private fun catalog() = JSONObject().put("tools", JSONArray(tools.map { (name, spec) ->
-        val keys = spec.split(" ").filter { it.isNotEmpty() }
-        val properties = JSONObject()
-        for (key in keys) {
-            val field = key.removeSuffix("?")
-            val number = field in setOf("offset","limit","body_offset","body_limit","page","attachment_id")
-            properties.put(field, JSONObject().put("type", if (number) "integer" else "string"))
-        }
-        JSONObject().put("name", name).put("inputSchema", JSONObject().put("type", "object")
-            .put("properties", properties).put("required", JSONArray(keys.filterNot { it.endsWith("?") })))
-    }))
+    private fun account(context: Context, call: McpCall, id: String): McpAccountResource {
+        call.requireResource(id)
+        val match = resources(context).singleOrNull { it.id == id } ?: invalid()
+        call.requireResource(id)
+        return match
+    }
 
-    fun rpc(context: Context, grant: Grant, request: JSONObject): JSONObject {
-        check(Pairing.current(context, grant))
-        if (request.getString("method") == "tools/list") return catalog()
-        val params = request.getJSONObject("params")
-        val name = params.getString("name")
-        val args = params.optJSONObject("arguments") ?: JSONObject()
-        val record = records(context).single { accountId(it) == grant.account }
-        require(name in tools && args.optString("account_id", grant.account) == grant.account)
-        val result = when (name) {
-            "accounts.list" -> JSONObject().put("accounts", JSONArray().put(JSONObject()
-                .put("account_id", grant.account).put("email", record.getString("user"))))
-            "settings.get" -> with(context.mailSettings) {
+    private fun result(value: JSONObject) = McpTool.result(value.toString(), value)
+    private fun inputs() = McpInputs.none().string("account_id", "Approved account ID from accounts.list.")
+
+    private fun uiAccount(context: Context, activity: MainActivity, call: McpCall,
+                          id: String): McpAccountResource {
+        val account = account(context, call, id)
+        val model = activity.model
+        check(!activity.inPage && activity.hasWindowFocus() && !model.busy.value && activity.editor == null &&
+            model.activeHost == account.host && model.activeUser == account.email)
+        call.requireAccess()
+        call.requireResource(id)
+        return account
+    }
+
+    fun registered(context: Context): List<McpTool> = buildList {
+        add(McpTool.action("accounts.list", "List only the mail accounts approved for this connection.",
+            VERSION, McpInputs.none()) { call, _ ->
+            val accounts = granted(context, call)
+            val value = JSONObject().put("accounts", JSONArray(accounts.map {
+                JSONObject().put("account_id", it.id).put("email", it.email)
+            }))
+            // Do not return even metadata if an enrolled resource retired after enumeration.
+            accounts.forEach { call.requireResource(it.id) }
+            result(value)
+        })
+        add(McpTool.action("settings.get", "Read BetterMail's display preferences (not account credentials).",
+            VERSION, McpInputs.none()) { call, _ ->
+            val accounts = granted(context, call)
+            check(accounts.isNotEmpty())
+            val value = with(context.mailSettings) {
                 JSONObject().put("previewLines", previewLines).put("senderAboveSubject", senderAboveSubject)
-                    // Preserve the read-only MCP field: contact pictures are now always enabled.
                     .put("contactPicture", true).put("swipe", swipe).put("fontPercent", fontPercent)
             }
-            "navigation.open", "drafts.create", "accounts.sync" -> runBlocking(Dispatchers.Main.immediate) {
-                val ui = checkNotNull(foreground.get())
-                val model = ui.model
-                check(!ui.inPage && ui.hasWindowFocus() && !model.busy.value && ui.editor == null &&
-                    model.activeHost == record.getString("host") && model.activeUser == record.getString("user"))
-                check(Pairing.current(context, grant))
-                when (name) {
-                    "accounts.sync" -> model.send("refresh")
-                    "drafts.create" -> ui.editor = Composer(ui, JSONObject().put("to", args.label("to"))
-                        .put("subject", args.label("subject")).put("body", args.label("body")))
-                    else -> {
-                        val page = model.page.value
-                        check(page.getJSONArray("folders").getJSONObject(page.getInt("folder")).getString("key") == args.getString("folder_id"))
-                        val row = page.getJSONArray("rows").objects().single { it.getString("key") == args.getString("message_id") }
-                        model.send("read", row.getInt("id"))
-                    }
-                }
-                JSONObject().put("requested", true)
-            }
-            else -> try { cached(context, record, name, args) } finally { call("logout") }
+            accounts.forEach { call.requireResource(it.id) }
+            result(value)
+        })
+        add(cachedTool(context, "folders.list", "List cached folders of an approved account.", "account_id"))
+        add(cachedTool(context, "messages.search", "Search cached message summaries of an approved account and folder.",
+            "account_id folder_id query? page? offset? limit?"))
+        add(cachedTool(context, "messages.read", "Read cached message body and attachment metadata for an approved account.",
+            "account_id folder_id message_id page? body_offset? body_limit?"))
+        add(cachedTool(context, "attachments.read", "Read one bounded cached attachment chunk for an approved account.",
+            "account_id folder_id message_id attachment_id page? offset?"))
+        add(McpTool.ui("navigation.open", "Open an existing visible cached message in an approved account.",
+            VERSION, inputs().string("folder_id", "Folder ID.").string("message_id", "Message ID."),
+            MainActivity::class.java) { ui, call, args ->
+            val id = args.string("account_id")
+            uiAccount(context, ui, call, id)
+            val model = ui.model
+            val page = model.page.value
+            check(page.getJSONArray("folders").getJSONObject(page.getInt("folder")).getString("key") == args.string("folder_id"))
+            val row = page.getJSONArray("rows").objects().single { it.getString("key") == args.string("message_id") }
+            call.requireResource(id)
+            model.send("read", row.getInt("id"))
+            call.requireResource(id)
+            result(JSONObject().put("requested", true))
+        })
+        add(McpTool.ui("drafts.create", "Open a draft for an approved account. This never sends mail.",
+            VERSION, inputs().string("to", "Recipient (empty for none).")
+                .string("subject", "Subject (empty for none).").string("body", "Body (empty for none)."),
+            MainActivity::class.java) { ui, call, args ->
+            val id = args.string("account_id")
+            uiAccount(context, ui, call, id)
+            call.requireResource(id)
+            ui.editor = Composer(ui, JSONObject().put("to", args.string("to"))
+                .put("subject", args.string("subject")).put("body", args.string("body")))
+            call.requireResource(id)
+            result(JSONObject().put("requested", true))
+        })
+        add(McpTool.ui("accounts.sync", "Request refresh in an approved, foreground account.",
+            VERSION, inputs(), MainActivity::class.java) { ui, call, args ->
+            val id = args.string("account_id")
+            uiAccount(context, ui, call, id)
+            call.requireResource(id)
+            ui.model.send("refresh")
+            call.requireResource(id)
+            result(JSONObject().put("requested", true))
+        })
+    }
+
+    /** MCP SDK custom descriptors support optional paging fields. Validate every field
+     * before reading the account cache, rather than relying on JSON coercion. */
+    private fun cachedTool(context: Context, name: String, scope: String, spec: String): McpTool {
+        val fields = spec.split(" ").map { it.removeSuffix("?") to !it.endsWith("?") }
+        val numbers = setOf("offset", "limit", "body_offset", "body_limit", "page", "attachment_id")
+        val properties = JSONObject()
+        fields.forEach { (field, _) ->
+            val definition = JSONObject().put("type", if (field in numbers) "integer" else "string")
+            if (field in numbers) definition.put("minimum", if (field in setOf("page","limit","body_limit")) 1 else 0)
+                .put("maximum", when (field) { "page" -> 24; "limit" -> 5; "body_limit" -> 1100; else -> Int.MAX_VALUE })
+            properties.put(field, definition)
         }
-        check(Pairing.current(context, grant))
-        return JSONObject().put("structuredContent", result).put("isError", false)
-            .put("content", JSONArray().put(JSONObject().put("type", "text").put("text", result.toString())))
+        val schema = JSONObject().put("type", "object").put("properties", properties)
+            .put("required", JSONArray(fields.filter { it.second }.map { it.first }))
+            .put("additionalProperties", false)
+        val descriptor = JSONObject().put("name", name).put("description", scope).put("inputSchema", schema)
+        return McpTool(descriptor, scope, VERSION) { call, args ->
+            if (args.keys().asSequence().any { key -> fields.none { it.first == key } }) invalid()
+            fields.forEach { (field, required) ->
+                if (!args.has(field)) {
+                    if (required) invalid()
+                } else {
+                    val raw = args.opt(field)
+                    if (field in numbers) {
+                        if (raw !is Number) invalid()
+                        val n = runCatching { BigDecimal(raw.toString()).intValueExact() }.getOrNull() ?: invalid()
+                        val max = when (field) { "page" -> 24; "limit" -> 5; "body_limit" -> 1100; else -> Int.MAX_VALUE }
+                        val min = if (field in setOf("page","limit","body_limit")) 1 else 0
+                        if (n !in min..max) invalid()
+                        args.put(field, n)
+                    } else if (raw !is String || (required && raw.isEmpty())) invalid()
+                }
+            }
+            val id = args.getString("account_id")
+            val account = account(context, call, id)
+            call.requireAccess()
+            call.requireResource(id)
+            val value = try { cached(context, account, name, args) } finally { McpTools.call("logout") }
+            call.requireResource(id)
+            result(value)
+        }
     }
 
     // Keep the snapshot on this Binder worker's thread-local Rust client.
     private fun call(action: String, id: Any? = null, extra: JSONObject = JSONObject()) =
         JSONObject(MailEngine.request(extra.put("action", action).put("id", id).toString()))
 
-    private fun cached(context: Context, record: JSONObject, name: String, args: JSONObject): JSONObject {
-        val identity = JSONObject().put("host", record.getString("host")).put("user", record.getString("user"))
+    private fun cached(context: Context, account: McpAccountResource, name: String, args: JSONObject): JSONObject {
+        val identity = JSONObject().put("host", account.host).put("user", account.email)
         val snapshot = call("cache", identity, JSONObject().put("path", context.filesDir.absolutePath))
         check(snapshot.optBoolean("cached"))
         val folders = snapshot.getJSONArray("folders").objects()

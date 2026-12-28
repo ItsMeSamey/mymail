@@ -28,10 +28,11 @@ For Android, use JDK 21, Android SDK 37, NDK r29 and cargo-ndk. Set ANDROID_HOME
 ```sh
 rustup target add aarch64-linux-android
 cd android
+./sync-control.sh
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Version 0.1.0 keeps Android version code 4. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
+Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Version 0.1.0 keeps Android version code 5. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Mailbox defaults
 
@@ -45,7 +46,7 @@ After listing a page, the engine requests the first 16 KiB of up to 12 messages 
 
 BetterMail opens live IMAP accounts over TLS. Desktop also opens local Maildir folders. Android stores accounts in an encrypted vault backed by Android Keystore. Fresh installs require sign-in. Existing migrated accounts keep their OAuth registration.
 
-Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP connections require explicit per-account approval. Paired clients can browse cached folders, messages and attachments and read display preferences. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → Connections. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
+Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP uses Control’s standard consent dialog with separate, initially unchecked account and tool permissions. Only approved accounts and tools are available; no grant exposes every account implicitly. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → Connections. The previous handwritten MCP grants are not migrated; review a new request to reconnect. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
 
 ## Verification
 

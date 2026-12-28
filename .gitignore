@@ -45,3 +45,6 @@ adb-screenshots/
 eml-files/
 
 /target/
+
+# Pinned, separately fetched Control MCP SDK source (do not vendor).
+/android/control-sdk/

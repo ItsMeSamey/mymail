@@ -31,12 +31,11 @@
         </provider>
         <service android:name=".OAuthForegroundService" android:exported="false"
             android:foregroundServiceType="shortService" android:stopWithTask="false"/>
-        <service android:name=".mcp.McpProviderService" android:exported="true">
+        <service android:name=".mcp.McpProviderService" android:exported="true" android:description="@string/mcp_provider_description">
             <meta-data android:name="app.smallthingz.mcp.android.v1.ACCESS_CONTROL_VERSION" android:value="2"/>
             <intent-filter>
                 <action android:name="app.smallthingz.mcp.android.BIND_PROVIDER_V1"/>
             </intent-filter>
         </service>
-        <activity android:name=".mcp.PairActivity" android:theme="@style/PairingOverlay" android:exported="false" android:excludeFromRecents="true" android:taskAffinity=""/>
     </application>
 </manifest>

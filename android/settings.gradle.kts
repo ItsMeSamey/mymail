@@ -32,6 +32,7 @@ dependencyResolutionManagement {
 
 include(":app")
 include(":kotlin-ui")
+include(":control")
 
 check(JavaVersion.current().isCompatibleWith(JavaVersion.VERSION_21)) {
     """

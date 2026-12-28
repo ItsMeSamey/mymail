@@ -19,8 +19,8 @@ android {
         kotlin.directories.add(mailUi.resolve("kotlin").path)
         res.directories.add(mailUi.resolve("res").path)
     }
-    buildFeatures { aidl = true }
     namespace = "app.smallthingz.bettermail"
+    testOptions.unitTests.isIncludeAndroidResources = true
     compileSdk = 37
     buildToolsVersion = "37.0.0"
     ndkVersion = "29.0.14206865"
@@ -28,7 +28,7 @@ android {
         applicationId = "app.smallthingz.bettermail"
         minSdk = 28
         targetSdk = 37
-        versionCode = 4
+        versionCode = 5
         versionName = "0.1.0"
         ndk.abiFilters.addAll(abis)
     }
@@ -78,10 +78,13 @@ androidComponents.onVariants { variant ->
 
 dependencies {
     implementation(project(":kotlin-ui"))
+    implementation(project(":control"))
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.10.0")
     implementation("androidx.appcompat:appcompat:1.7.1")
     implementation("com.google.android.material:material:1.13.0")
+    testImplementation("junit:junit:4.13.2")
+    testImplementation("org.robolectric:robolectric:4.18.1")
 }
 
 // Run on every variant, including direct assemble invocations that skip Android lint.

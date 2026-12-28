@@ -326,6 +326,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 val updated = if (accounts.any { it.label("user").equals(address, true) }) accounts else
                     accounts + JSONObject().put("user", address).put("host", "outlook.office365.com").put("pending", "microsoft")
                 vault.save(updated)
+                app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), updated)
                 hint.delete()
                 updated
             } } }
@@ -368,9 +369,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 withContext(Dispatchers.IO) {
-                    val context = getApplication<Application>()
-                    val grants = app.smallthingz.bettermail.mcp.Pairing
-                    grants.revokeAccount(context, app.smallthingz.bettermail.mcp.McpTools.accountId(record))
+                    app.smallthingz.bettermail.mcp.McpAccountDirectory.retire(getApplication<Application>(), record)
                 }
                 val result = call(JSONObject().put("action", "forget-cache").put("id", identity(record)))
                 check(!result.has("error"))
@@ -379,7 +378,10 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     reading = false
                     page.value = JSONObject()
                 }
-                withContext(MailEngine.worker) { vault.save(remaining) }
+                withContext(MailEngine.worker) {
+                    vault.save(remaining)
+                    app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), remaining)
+                }
                 update(remaining)
                 if (page.value.optBoolean("unified")) page.value = merged()
             } catch (_: Exception) { error("Could not forget account") }
@@ -418,7 +420,10 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         viewModelScope.launch {
             try {
                 val next = records.map { if (it === current) updated else it }
-                withContext(MailEngine.worker) { vault.save(next) }
+                withContext(MailEngine.worker) {
+                    vault.save(next)
+                    app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), next)
+                }
                 if (active === current) active = updated
                 update(next)
             } catch (_: Exception) { error("Could not save outgoing server") }
@@ -551,6 +556,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             val priorIdentity = priorRecord?.let(::identity)
             var terminalOAuth = false
             try {
+                // Explicit sign-in can change the native account incarnation
+                // even if the subsequent vault write fails. Retire its old MCP
+                // resource before authentication, not after updating the UI.
+                if (action in listOf("connect", "oauth") && id is JSONObject)
+                    withContext(MailEngine.worker) {
+                        app.smallthingz.bettermail.mcp.McpAccountDirectory.retire(getApplication<Application>(), id)
+                    }
                 val routed = current.optBoolean("unified") && action in listOf("read", "seen", "star")
                 if (routed) {
                     val row = current.getJSONArray("rows").getJSONObject(id as Int)
@@ -694,17 +706,24 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                             // Failure leaves the marker for prior-owner rollback.
                             withContext(NonCancellable + MailEngine.worker) {
                                 check(OAuthForeground.leases.isCommitted(owner))
-                                MailEngine.unconfirmedOAuth.persistAndConfirm(owner) { vault.save(items) }
+                                MailEngine.unconfirmedOAuth.persistAndConfirm(owner) {
+                                    // The browser may return a different account from the
+                                    // originally requested owner. Retire its scope before commit.
+                                    app.smallthingz.bettermail.mcp.McpAccountDirectory.retire(getApplication<Application>(), admittedLogin)
+                                    vault.save(items)
+                                    app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), items, admittedLogin)
+                                }
                             }
                             update(items)
                             active = admittedLogin
                             adoptCounts(reply, freshLive = reply.optBoolean("live"))
                         } else {
                             active = login
-                            if (login != null && records.firstOrNull() !== login && (!unifiedCompose || login !== record)) {
+                            if (login != null && (action == "connect" ||
+                                records.firstOrNull() !== login && (!unifiedCompose || login !== record))) {
                                 save(listOf(login) + records.filterNot {
                                     it === id || (it.optString("user") == login.optString("user") && it.optString("host") == login.optString("host"))
-                                })
+                                }, if (action == "connect") login else null)
                             }
                         }
                     } else if (action == "maildir") active = null
@@ -838,9 +857,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         save(records.map { if (it === old) login else it })
     }
 
-    private suspend fun save(items: List<JSONObject>) {
+    private suspend fun save(items: List<JSONObject>, replaceMcpAccount: JSONObject? = null) {
         update(items)
-        try { withContext(MailEngine.worker) { vault.save(items) } }
+        try { withContext(MailEngine.worker) {
+            vault.save(items)
+            app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), items, replaceMcpAccount)
+        } }
         catch (_: Exception) { error("Could not save sign-in") }
     }
 

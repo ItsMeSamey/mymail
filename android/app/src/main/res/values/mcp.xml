@@ -1,0 +1,3 @@
+<resources>
+    <string name="mcp_provider_description">Access selected BetterMail accounts and individual approved tools. Read cached mail and attachments, open messages, start drafts or request sync. Cannot send or delete mail.</string>
+</resources>
