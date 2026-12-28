@@ -706,7 +706,11 @@ impl Cache {
         }
         let number = page_number(page, &action);
         if target != online.folder || number != online.page {
-            online.load(target, number)?;
+            if action == "refresh" {
+                online.refresh_page(target, number)?;
+            } else {
+                online.load(target, number)?;
+            }
         }
         if matches!(
             action.as_str(),

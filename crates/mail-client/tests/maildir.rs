@@ -172,3 +172,42 @@ fn open_flag_refile_and_reopen() {
     drop(input);
     assert!(core.wait().unwrap().success());
 }
+
+#[test]
+fn refresh_after_another_client_empties_the_last_page() {
+    let root = std::env::temp_dir().join(format!("bettermail-sync-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let _cleanup = Maildir(root.clone());
+    for folder in ["", "Trash"] {
+        for part in ["new", "cur", "tmp"] {
+            fs::create_dir_all(root.join(folder).join(part)).unwrap();
+        }
+    }
+    for i in 0..51 {
+        fs::write(root.join(format!("new/18000000{i:02}.1.local")), MESSAGE).unwrap();
+    }
+    let client = || {
+        let mut core = mail_client::Client::default();
+        move |request: Value| -> Value {
+            serde_json::from_str(&core.request(&request.to_string())).unwrap()
+        }
+    };
+    let (mut phone, mut desktop) = (client(), client());
+    let open = json!({"action":"maildir","path":root});
+    phone(open.clone());
+    desktop(open);
+    let older = json!({"action":"older"});
+    let last = phone(older.clone());
+    assert_eq!(last["rows"].as_array().unwrap().len(), 1);
+    assert_eq!(last["rows"], desktop(older.clone())["rows"]);
+    let removed = &last["rows"][0]["key"];
+    let result =
+        phone(json!({"action":"batch","path":"trash","folder":last["folder"],"id":[removed]}));
+    assert_eq!(result["rows"], json!([]));
+    let refreshed = desktop(json!({"action":"refresh"}));
+    assert_eq!(refreshed["number"], 1);
+    let rows = refreshed["rows"].as_array().unwrap();
+    assert_eq!(rows.len(), 50);
+    assert!(rows.iter().all(|row| row["key"] != *removed));
+    assert!(desktop(older)["error"].is_string());
+}
