@@ -92,7 +92,6 @@ int main(int argc, char **argv) {
     auto importEncryptedCredentials = credentialMenu->addAction(QObject::tr("Restore encrypted file"));
     auto exportCredentials = credentialMenu->addAction(QObject::tr("Save plain JSON (includes passwords)"));
     auto importCredentials = credentialMenu->addAction(QObject::tr("Restore plain JSON"));
-#ifdef HAVE_KWALLET
     bool automaticCredentialSyncStarted = false;
     quint64 accountGeneration = 0;
     QSettings syncSettings("SmallThingz", "BetterMail");
@@ -100,7 +99,6 @@ int main(int argc, char **argv) {
     QJsonArray centeralImportQueue;
     QString centeralImportOwner;
     bool centeralImportActive = false;
-#endif
     QString credentialExportPath;
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     bar->addSeparator();
@@ -675,7 +673,6 @@ int main(int argc, char **argv) {
     auto writeRequest = [&](const QJsonObject &request) {
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     };
-#ifdef HAVE_KWALLET
     QTimer syncTimer;
     syncTimer.setSingleShot(true);
     QString queuedOwner;
@@ -693,7 +690,6 @@ int main(int argc, char **argv) {
         pending(true);
         writeRequest({{"action", operation}, {"automatic", true}, {"account", queuedOwner}});
     });
-#endif
     auto resume = [&](QJsonObject request) {
         const auto owner = state.value("owner").toArray();
         if (owner.at(0).toString() == "maildir") {
@@ -770,7 +766,6 @@ int main(int argc, char **argv) {
         }
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     };
-#ifdef HAVE_KWALLET
     std::function<void()> importNextCenteralAccount;
     importNextCenteralAccount = [&] {
         if (!centeralImportActive || busy || core.state() != QProcess::Running) return;
@@ -793,7 +788,6 @@ int main(int argc, char **argv) {
             send("connect", record);
         }
     };
-#endif
     enum class DraftMode { None, List, Open, SaveClose, Discard, BeforeSend, Sent };
     DraftMode draftMode = DraftMode::None;
     QJsonObject draftRequestOwner, draftRequestReceipt;
@@ -1473,24 +1467,21 @@ int main(int argc, char **argv) {
             const auto &responseOperation = reply.operation;
             if (responseOperation == "centeral-credential-publish") {
                 pending(false);
-#ifdef HAVE_KWALLET
                 if (result.value("synced").toBool()) syncSettings.setValue(syncOwnerKey, result.value("account").toString());
                 if (centeralImportActive) QTimer::singleShot(0, &window, importNextCenteralAccount);
-#endif
                 window.statusBar()->showMessage(result.value("synced").toBool() ?
                     QObject::tr("Credentials synced with Centeral") :
                     result.value("error").toString(QObject::tr("Centeral sync failed")), 5000);
                 continue;
             }
             const auto credential = result.take("credential").toObject();
-#ifdef HAVE_KWALLET
             if (result.value("live").toBool() && (responseOperation == "connect" || responseOperation == "restore" ||
                 responseOperation == "oauth-poll" || responseOperation == "maildir")) ++accountGeneration;
             const bool imported = centeralImportActive && !centeralImportOwner.isEmpty() &&
                 (responseOperation == "connect" || responseOperation == "restore");
+#ifdef HAVE_KWALLET
             // Explicit manual logins already use the Save in KWallet checkbox below.
-            const bool rememberCredential = remember;
-            const bool storeCredential = rememberCredential && !credential.isEmpty() &&
+            const bool storeCredential = remember && !credential.isEmpty() &&
                 (result.value("live").toBool() || responseOperation == "submit");
             if (storeCredential)
                 accountWallet(&window, {credential.value("host"), credential.value("user")}, credential,
@@ -1502,6 +1493,9 @@ int main(int argc, char **argv) {
                             syncTimer.start(0);
                         }
                     });
+#else
+            const bool storeCredential = false;
+#endif
             if (!imported && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
                 auto enqueue = [&, generation = accountGeneration,
                     owner = syncSettings.value(syncOwnerKey).toString()] {
@@ -1514,7 +1508,6 @@ int main(int argc, char **argv) {
                 enqueue();
             }
             if (imported && !storeCredential) QTimer::singleShot(0, &window, importNextCenteralAccount);
-#endif
             if (responseOperation == "credential-file-export") {
                 pending(false);
                 const auto path = std::exchange(credentialExportPath, QString());
@@ -1531,7 +1524,6 @@ int main(int argc, char **argv) {
                 pending(false);
                 const auto records = result.value("accounts").toArray();
                 if (responseOperation == "centeral-credential-import") {
-#ifdef HAVE_KWALLET
                     if (records.isEmpty()) {
                         automaticCredentialSyncStarted = false;
                         window.statusBar()->showMessage(result.value("error").toString(QObject::tr("Waiting for Centeral credentials")), 2000);
@@ -1550,9 +1542,6 @@ int main(int argc, char **argv) {
                         centeralImportActive = true;
                         importNextCenteralAccount();
                     }
-#else
-                    window.statusBar()->showMessage(QObject::tr("Centeral credential import requires KWallet"), 5000);
-#endif
                     continue;
                 }
                 if (records.isEmpty()) {
@@ -1633,7 +1622,6 @@ int main(int argc, char **argv) {
                 continue;
             }
             cancelLogin->hide();
-#ifdef HAVE_KWALLET
             if (responseOperation == "cache" && !automaticCredentialSyncStarted && launch.isEmpty() &&
                 !result.value("cached").toBool() &&
                 result.value("owner").toArray().at(0).toString() != "maildir") {
@@ -1646,7 +1634,6 @@ int main(int argc, char **argv) {
                                   {"account", syncSettings.value(syncOwnerKey).toString()}});
                 });
             }
-#endif
             if (responseOperation == "cache" && !launch.isEmpty()) {
                 const auto request = launchRequest();
                 operation = request.value("action").toString();
@@ -2177,13 +2164,11 @@ int main(int argc, char **argv) {
         draftRequestOwner = {};
         draftRequestReceipt = {};
         pendingSubmit = {};
-#ifdef HAVE_KWALLET
         syncTimer.stop();
         queuedOwner.clear();
         centeralImportQueue = {};
         centeralImportOwner.clear();
         centeralImportActive = false;
-#endif
         poll.stop();
         cancelLogin->hide();
         busy = true;
