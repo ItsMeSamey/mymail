@@ -32,6 +32,89 @@ internal object MailEngine {
 }
 
 internal class MailModel(app: Application) : AndroidViewModel(app) {
+    suspend fun publishCredentialsToCenteral(passphrase:String,approvedSigner:String) = withContext(MailEngine.worker) {
+        publishCredentialsOnWorker(passphrase,approvedSigner)
+        vault.saveSyncSettings(passphrase,approvedSigner)
+        vault.setSyncPending(false)
+    }
+    private fun publishCredentialsOnWorker(passphrase:String,signer:String){
+        val context=getApplication<Application>()
+        val records=vault.accounts().filter{it.has("refresh")||it.has("password")}
+        val raw=JSONObject().put("format","bettermail-credentials").put("version",1)
+            .put("accounts",JSONArray(records)).toString().toByteArray(Charsets.UTF_8)
+        val encrypted=CredentialFileCrypto.encrypt(raw,passphrase)
+        require(encrypted.size<=32768) { "Too many credentials for Centeral sync" }
+        val provider=AndroidCenteralProvider(context,signer)
+        val owner=CenteralReadClient(provider).discover()
+        provider.publishCredentials(owner,encrypted)
+    }
+    private fun commitAccountsOnWorker(items:List<JSONObject>){
+        vault.save(items)
+        runCatching { vault.syncSettings()?.let { (passphrase,signer) ->
+            vault.setSyncPending(true)
+            publishCredentialsOnWorker(passphrase,signer)
+            vault.setSyncPending(false)
+        } }.onFailure { android.util.Log.w("BetterMail", "Centeral credential sync pending") }
+    }
+    suspend fun exportCredentials(uri: android.net.Uri, passphrase: String? = null) = withContext(MailEngine.worker) {
+        val entries = vault.accounts().filter { it.has("password") || it.has("refresh") }
+        val document = JSONObject().put("format", "bettermail-credentials").put("version", 1)
+            .put("accounts", JSONArray(entries)).toString().toByteArray(Charsets.UTF_8)
+        require(document.size <= 256 * 1024) { "Credential file too large" }
+        val output = if (passphrase == null) document else CredentialFileCrypto.encrypt(document, passphrase)
+        getApplication<Application>().contentResolver.openOutputStream(uri, "wt")!!.use { it.write(output) }
+    }
+
+    suspend fun importCredentials(uri: android.net.Uri, passphrase: String? = null) {
+        val next = withContext(MailEngine.worker) {
+            val input = getApplication<Application>().contentResolver.openInputStream(uri)!!.use {
+                val out = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                while (out.size() <= 256 * 1024 + 64) {
+                    val n = it.read(buffer)
+                    if (n < 0) break
+                    out.write(buffer, 0, n)
+                }
+                out.toByteArray()
+            }
+            importCredentialBytesOnWorker(if (passphrase == null) input else CredentialFileCrypto.decrypt(input, passphrase))
+        }
+        update(next)
+    }
+    suspend fun importCredentialsFromCenteral(passphrase:String,approvedSigner:String){
+        val next=withContext(MailEngine.worker){
+            val context=getApplication<Application>()
+            val provider=AndroidCenteralProvider(context,approvedSigner)
+            val owner=CenteralReadClient(provider).discover()
+            val encrypted=provider.readCredentials(owner)
+            val imported=importCredentialBytesOnWorker(CredentialFileCrypto.decrypt(encrypted,passphrase),false)
+            vault.saveSyncSettings(passphrase,approvedSigner)
+            vault.setSyncPending(true)
+            publishCredentialsOnWorker(passphrase,approvedSigner)
+            vault.setSyncPending(false)
+            imported
+        }
+        update(next)
+    }
+    private fun importCredentialBytesOnWorker(bytes:ByteArray,publish:Boolean=true):List<JSONObject>{
+            require(bytes.size <= 256 * 1024) { "Credential file too large" }
+            val document = JSONObject(String(bytes, Charsets.UTF_8))
+            require(document.optString("format") == "bettermail-credentials" && document.optInt("version") == 1)
+            val values = document.getJSONArray("accounts")
+            require(values.length() <= 64)
+            val imported = List(values.length()) { values.getJSONObject(it) }
+            imported.forEach {
+                require(it.optString("host").isNotBlank() && it.optString("user").isNotBlank())
+                require(if (it.has("refresh")) it.optString("clientId").isNotBlank() && it.optString("refresh").isNotBlank()
+                    else it.optString("password").isNotBlank())
+            }
+            val importedByAccount = imported.associateBy { it.optString("host") to it.optString("user") }
+            val result = vault.accounts().filter { (it.optString("host") to it.optString("user")) !in importedByAccount } + importedByAccount.values
+            if(publish)commitAccountsOnWorker(result) else vault.save(result)
+            app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), result)
+            return result
+    }
+
     val page = MutableStateFlow(JSONObject())
     enum class OperationKind { IDLE, NAVIGATION, REFRESH, MUTATION }
     val busy = MutableStateFlow(false) // progress/serialization, not a UI-wide disable switch
@@ -356,14 +439,26 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             var ready = -1
             var prepared = false
             try {
-                runCatching { withContext(MailEngine.worker) { vault.accounts().let { accounts ->
+                runCatching { withContext(MailEngine.worker) { vault.accounts().let { _ ->
+                runCatching { vault.syncSettings()?.let { (passphrase,signer) ->
+                    if(vault.syncPending()) {
+                        publishCredentialsOnWorker(passphrase,signer)
+                        vault.setSyncPending(false)
+                        return@let
+                    }
+                    val context=getApplication<Application>()
+                    val provider=AndroidCenteralProvider(context,signer)
+                    val owner=CenteralReadClient(provider).discover()
+                    importCredentialBytesOnWorker(CredentialFileCrypto.decrypt(provider.readCredentials(owner),passphrase),false)
+                } }
+                val current=vault.accounts()
                 val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
-                if (!hint.isFile || hint.length() > 320) return@let accounts
+                if (!hint.isFile || hint.length() > 320) return@let current
                 val address = hint.readText().trim()
-                if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) return@let accounts
-                val updated = if (accounts.any { it.label("user").equals(address, true) }) accounts else
-                    accounts + JSONObject().put("user", address).put("host", "outlook.office365.com").put("pending", "microsoft")
-                vault.save(updated)
+                if (!android.util.Patterns.EMAIL_ADDRESS.matcher(address).matches()) return@let current
+                val updated = if (current.any { it.label("user").equals(address, true) }) current else
+                    current + JSONObject().put("user", address).put("host", "outlook.office365.com").put("pending", "microsoft")
+                commitAccountsOnWorker(updated)
                 app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), updated)
                 hint.delete()
                 updated
@@ -417,7 +512,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     page.value = JSONObject()
                 }
                 withContext(MailEngine.worker) {
-                    vault.save(remaining)
+                    commitAccountsOnWorker(remaining)
                     app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), remaining)
                 }
                 update(remaining)
@@ -459,7 +554,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             try {
                 val next = records.map { if (it === current) updated else it }
                 withContext(MailEngine.worker) {
-                    vault.save(next)
+                    commitAccountsOnWorker(next)
                     app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), next)
                 }
                 if (active === current) active = updated
@@ -801,7 +896,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                                     // The browser may return a different account from the
                                     // originally requested owner. Retire its scope before commit.
                                     app.smallthingz.bettermail.mcp.McpAccountDirectory.retire(getApplication<Application>(), admittedLogin)
-                                    vault.save(items)
+                                    commitAccountsOnWorker(items)
                                     app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), items, admittedLogin)
                                 }
                             }
@@ -956,7 +1051,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private suspend fun save(items: List<JSONObject>, replaceMcpAccount: JSONObject? = null) {
         update(items)
         try { withContext(MailEngine.worker) {
-            vault.save(items)
+            commitAccountsOnWorker(items)
             app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), items, replaceMcpAccount)
         } }
         catch (_: Exception) { error("Could not save sign-in") }

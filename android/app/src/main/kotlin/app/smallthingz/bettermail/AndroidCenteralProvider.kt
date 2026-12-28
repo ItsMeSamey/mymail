@@ -15,6 +15,43 @@ import java.security.MessageDigest
 internal class AndroidCenteralProvider(
     context:Context,private val approvedSignerSha256:String,
 ):CenteralEnrollmentTransport{
+    fun publishCredentials(owner:CenteralOwner, encrypted:ByteArray){
+        centeralRequire(encrypted.size in 50..32768)
+        fun command(request:JSONObject,expected:String){
+            providerCall(request.toString(),owner){response->
+                val reply=JSONObject(response)
+                centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
+                centeralRequire(reply.optString("result")==expected,CenteralFailureKind.Rejected)
+            }
+        }
+        command(JSONObject().put("operation","register_app").put("display_name","BetterMail")
+            .put("protocols",JSONArray()),"app")
+        command(JSONObject().put("operation","register_resource")
+            .put("id","account-only-v1:bettermail-credentials")
+            .put("display_name","BetterMail encrypted credentials")
+            .put("kind","key_value")
+            .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")),"resource")
+        val bytes=JSONArray()
+        encrypted.forEach{bytes.put(it.toInt() and 255)}
+        command(JSONObject().put("operation","kv_put")
+            .put("resource_id","account-only-v1:bettermail-credentials")
+            .put("key","vault-v1").put("value",bytes),"applied")
+    }
+    fun readCredentials(owner:CenteralOwner):ByteArray = providerCall(
+        JSONObject().put("operation","kv_get")
+            .put("resource_id","account-only-v1:bettermail-credentials")
+            .put("key","vault-v1").toString(),owner){response->
+        val reply=JSONObject(response)
+        centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
+        centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
+        val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
+        centeralRequire(values.length() in 50..32768)
+        ByteArray(values.length()){index->
+            val number=values.getInt(index)
+            centeralRequire(number in 0..255)
+            number.toByte()
+        }.also { centeralRequire(it.copyOfRange(0,5).contentEquals("BMCR1".toByteArray())) }
+    }
     private val app=context.applicationContext
     init{
         centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)

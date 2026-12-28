@@ -2,6 +2,7 @@
 #[cfg(target_os = "android")]
 mod android;
 mod cache;
+mod credential_portability;
 #[cfg(all(unix,not(target_os="android")))]
 mod centeral_desktop;
 #[cfg(unix)]
@@ -168,13 +169,21 @@ pub struct Client {
     online: Option<Account>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
-    // No credential or identity proof can be supplied through dispatch.
-    // Only the future verified local provider adapter may populate this
-    // worker-owned, generation-pinned receipt.
+    manual_login: Option<Value>,
+    // Credential file actions never populate this provider identity receipt.
+    // Only the verified local provider adapter may populate it.
     provider_identity: provider_identity::Slot,
 }
 
 impl Client {
+    fn portable_current(&self)->Result<Value,&'static str>{
+        if let Some(session)=&self.session {
+            serde_json::from_str(&session.credentials().ok_or("No portable credential")?)
+                .map_err(|_| "Invalid credential record")
+        } else {
+            self.manual_login.clone().ok_or("No saved credential in this session")
+        }
+    }
     #[cfg(target_os = "android")]
     fn credentials(&self) -> String {
         self.session
@@ -258,10 +267,49 @@ impl Client {
     }
 
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
+        if request["action"] == "credential-file-export" {
+            use base64::Engine;
+            let record = self.portable_current()?;
+            let accounts = [record];
+            let bytes = match request["passphrase"].as_str() {
+                Some(passphrase) => credential_portability::encrypt(&accounts, passphrase)?,
+                None => credential_portability::export(&accounts)?,
+            };
+            return Ok(json!({"data":base64::engine::general_purpose::STANDARD.encode(bytes)}));
+        }
+        #[cfg(all(unix,not(target_os="android")))]
+        if request["action"] == "centeral-credential-publish" {
+            let passphrase=request["passphrase"].as_str().filter(|s|!s.is_empty()&&s.len()<=1024)
+                .ok_or("Missing sync passphrase")?;
+            let record=self.portable_current()?;
+            let provider=centeral_desktop::DesktopCenteral::discover()?;
+            let mut accounts=credential_portability::decrypt(&provider.credential_file()?,passphrase)?;
+            accounts.retain(|old|old["host"]!=record["host"]||old["user"]!=record["user"]);
+            accounts.push(record);
+            let file=credential_portability::encrypt(&accounts,passphrase)?;
+            provider.publish_credentials(&file)?;
+            return Ok(json!({"synced":true}));
+        }
+        if request["action"] == "credential-file-decrypt" {
+            use base64::Engine;
+            let encoded = request["data"].as_str().ok_or("Missing credential file")?;
+            if encoded.len() > 350_000 { return Err("Credential file too large"); }
+            let file = base64::engine::general_purpose::STANDARD.decode(encoded)
+                .map_err(|_| "Invalid credential file")?;
+            let passphrase = request["passphrase"].as_str().ok_or("Missing passphrase")?;
+            return Ok(json!({"accounts":credential_portability::decrypt(&file, passphrase)?}));
+        }
         // Explicit read-only future Qt Centeral settings route. Never
         // discovers or reads the local endpoint during app startup.
         #[cfg(all(unix,not(target_os="android")))]
         match request["action"].as_str(){
+            Some("centeral-credential-import")=>{
+                let provider=centeral_desktop::DesktopCenteral::discover()?;
+                let file=provider.credential_file()?;
+                let passphrase=request["passphrase"].as_str().ok_or("Missing passphrase")?;
+                let accounts=credential_portability::decrypt(&file,passphrase)?;
+                return Ok(json!({"accounts":accounts}));
+            }
             Some("centeral-discover")=>{
                 self.centeral=None;
                 let centeral=centeral_desktop::DesktopCenteral::discover()?;
@@ -306,6 +354,7 @@ impl Client {
             online,
             pending,
             session,
+            manual_login,
             provider_identity,
             ..
         } = self;
@@ -319,6 +368,7 @@ impl Client {
             }
             *online = None;
             *session = None;
+            *manual_login = None;
             *pending = None;
             files.clear();
             cache.close();
@@ -359,7 +409,14 @@ impl Client {
             let _ = cache.save(&mut account, &view, "resume");
             *online = Some(account);
             *session = signed;
+            *manual_login = if session.is_none() { Some(record.clone()) } else { None };
             *pending = None;
+            #[cfg(all(unix,not(target_os="android")))]
+            if let Some(auth)=session.as_ref() {
+                if let Some(record)=auth.credentials() {
+                    view["credential"]=serde_json::from_str(&record).unwrap_or(Value::Null);
+                }
+            }
             return Ok(view);
         }
         if action == "oauth" {
@@ -393,6 +450,7 @@ impl Client {
             cache.bind(cache::identity(signed.imap, &user));
             *online = Some(account);
             *session = Some(signed);
+            *manual_login = None;
             files.clear();
         }
         if action == "submit" {
@@ -446,6 +504,7 @@ impl Client {
             *online = Some(account);
             *pending = None;
             *session = None;
+            *manual_login = if action == "connect" { Some(request["id"].clone()) } else { None };
             files.clear();
         }
         let account = online.as_mut().ok_or("Open a mailbox")?;
@@ -461,8 +520,18 @@ impl Client {
         }
         if view.get("rows").is_some() {
             let _ = cache.save(account, &view, action);
+            #[cfg(all(unix,not(target_os="android")))]
+            if action=="connect" {
+                if let Some(record)=manual_login.as_ref(){view["credential"]=record.clone();}
+            }
             if let Some(auth) = session {
                 view["signedIn"] = json!(auth.user);
+                #[cfg(all(unix,not(target_os="android")))]
+                if matches!(action,"oauth-poll"|"restore"|"refresh"|"resume") {
+                    if let Some(record)=auth.credentials() {
+                        view["credential"] = serde_json::from_str(&record).unwrap_or(Value::Null);
+                    }
+                }
             }
         }
         Ok(view)

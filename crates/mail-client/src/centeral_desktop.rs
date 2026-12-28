@@ -67,9 +67,11 @@ impl Endpoint{
         Self::parse(&bytes)
     }
     fn request(&self,read:ReadOperation<'_>)->Result<Value,&'static str>{
-        let request=read.json()?;
+        self.request_json(read.json()?)
+    }
+    fn request_json(&self,request:Value)->Result<Value,&'static str>{
         let payload=serde_json::to_vec(&json!({"token":&self.token,"app_id":APP_ID,"request":request})).map_err(|_|BAD)?;
-        if payload.len()>8192{return Err(BAD);}
+        if payload.len()>160*1024{return Err(BAD);}
         let address=SocketAddr::from((Ipv4Addr::LOCALHOST,self.port));
         let deadline=Instant::now()+TIMEOUT;
         let socket=TcpStream::connect_timeout(&address,remaining(deadline,Instant::now()).map_err(|_|UNAVAILABLE)?)
@@ -205,6 +207,30 @@ fn same_session_snapshot(first:&Session,first_peer:&SessionPeer,next:&Session,ne
 /// a hash of it. A subsequent explicit discovery creates a new receipt.
 pub(crate) struct DesktopCenteral{endpoint:Endpoint,owner:ProviderOwner}
 impl DesktopCenteral{
+    pub(crate) fn publish_credentials(&self,file:&[u8])->Result<(),&'static str>{
+        if file.len()<50||file.len()>32768||!file.starts_with(b"BMCR1"){return Err(BAD);}
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        data(&self.endpoint.request_json(json!({"operation":"register_app",
+            "display_name":"BetterMail","protocols":[]}))?,"app")?;
+        data(&self.endpoint.request_json(json!({"operation":"register_resource",
+            "id":"account-only-v1:bettermail-credentials","display_name":"BetterMail encrypted credentials",
+            "kind":"key_value","metadata":{"centeral.access_scope":"account_only_v1"}}))?,"resource")?;
+        let reply=self.endpoint.request_json(json!({"operation":"kv_put",
+            "resource_id":"account-only-v1:bettermail-credentials","key":"vault-v1","value":file}))?;
+        if reply["result"]!="applied" {return Err(BAD);}
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        Ok(())
+    }
+    pub(crate) fn credential_file(&self)->Result<Vec<u8>,&'static str>{
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        let response=self.endpoint.request_json(json!({"operation":"kv_get",
+            "resource_id":"account-only-v1:bettermail-credentials","key":"vault-v1"}))?;
+        let value=data(&response,"value")?;
+        let bytes:Vec<u8>=serde_json::from_value(value.clone()).map_err(|_|BAD)?;
+        if bytes.len()<50||bytes.len()>32768||!bytes.starts_with(b"BMCR1"){return Err(BAD);}
+        if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        Ok(bytes)
+    }
     pub(crate) fn discover()->Result<Self,&'static str>{
         let endpoint=Endpoint::load(&endpoint_path().ok_or(UNAVAILABLE)?)?;
         let owner=identity(&endpoint.request(ReadOperation::Identity)?)?;
@@ -256,6 +282,44 @@ impl DesktopCenteral{
 #[cfg(test)]
 mod tests{
     use super::*;
+    #[test]
+    fn account_only_credential_resource_uses_pinned_owner(){
+        let listener=std::net::TcpListener::bind((Ipv4Addr::LOCALHOST,0)).unwrap();
+        let port=listener.local_addr().unwrap().port();
+        let owner="ab".repeat(32);
+        let file=[b"BMCR1".as_slice(),&[7u8;45]].concat();
+        let expected=file.clone();
+        let account=owner.clone();
+        let server=std::thread::spawn(move||{
+            for operation in ["get_identity","register_app","register_resource","kv_put",
+                "get_identity","get_identity","kv_get","get_identity"] {
+                let (mut socket,_)=listener.accept().unwrap();
+                let request:Value=serde_json::from_slice(&read_frame(&mut socket).unwrap()).unwrap();
+                assert_eq!(request["app_id"],APP_ID);
+                let body=&request["request"];
+                assert_eq!(body["operation"],operation);
+                let response=match operation{
+                    "get_identity"=>json!({"result":"identity","data":{"public_key":account.clone()}}),
+                    "register_app"=>json!({"result":"app","data":{}}),
+                    "register_resource"=>{
+                        assert_eq!(body["metadata"]["centeral.access_scope"],"account_only_v1");
+                        json!({"result":"resource","data":{}})
+                    },
+                    "kv_put"=>{
+                        assert_eq!(body["value"],json!(expected.clone()));
+                        json!({"result":"applied"})
+                    },
+                    _=>json!({"result":"value","data":expected.clone()}),
+                };
+                write_frame(&mut socket,response.to_string().as_bytes()).unwrap();
+            }
+        });
+        let provider=DesktopCenteral{endpoint:Endpoint{port,token:"cd".repeat(32)},
+            owner:ProviderOwner{account_public_key:owner,provider_generation:"test".into()}};
+        provider.publish_credentials(&file).unwrap();
+        assert_eq!(provider.credential_file().unwrap(),file);
+        server.join().unwrap();
+    }
     #[test]
     fn bounded_framing_and_fake_endpoint_without_connection(){
         let payload=b"{\"result\":\"pong\"}";
