@@ -36,6 +36,16 @@ fn compose_link(link: &str) -> Result<Value, &'static str> {
 
 #[cfg(test)]
 #[test]
+fn raw_attachment_requires_same_mailbox_admission_as_json() {
+    let mut client = Client::default();
+    let item = client.files.add("synthetic.bin", vec![0, 7].into());
+    let id = item["id"].as_i64().unwrap();
+    assert_eq!(client.attachment_bytes(id, 2).unwrap_err(), "Open a mailbox");
+    assert_eq!(client.request_value(&json!({"action":"attachment","id":id}).to_string())["error"], "Open a mailbox");
+}
+
+#[cfg(test)]
+#[test]
 fn mailto_only_prefills_the_editor() {
     let reply =
         compose_link("mailto:user@example.org?subject=Hello%20there&body=A%0AB&server=ignored")
@@ -123,6 +133,10 @@ fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
     let page=call(&mut client,json!({"action":"maildir","path":mail}));
     let live_read=call(&mut client,read_request(&page,"Responsive flag"));
     assert_eq!(live_read["responsive"],true);
+    let live_attachment=live_read["files"][0]["id"].as_i64().unwrap();
+    let live_original=live_read["original"]["id"].as_i64().unwrap();
+    assert_eq!(client.attachment_bytes(live_attachment,3).unwrap(), &[0,1,2]);
+    assert_eq!(client.attachment_bytes(live_original,raw.len()).unwrap(),raw.as_bytes());
     assert!(client.finish_read());
     drop(client);
     let mut client=Client::default();
@@ -157,6 +171,13 @@ fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
     assert_eq!(receipt["retainedOriginal"],json!({"key":key,"id":original["id"],"size":original["size"]}));
     assert_eq!(receipt["rows"][receipt["selected"].as_u64().unwrap() as usize]["star"],true);
     assert_eq!(client.files.fetch(&attachment).unwrap()["data"],"AAEC");
+    let attachment_id=attachment.as_i64().unwrap();
+    assert_eq!(client.attachment_bytes(attachment_id,3).unwrap(), &[0,1,2]);
+    assert!(client.attachment_bytes(attachment_id,2).is_err());
+    assert_eq!(client.attachment_bytes(original["id"].as_i64().unwrap(),raw.len()).unwrap(),raw.as_bytes());
+    let empty=client.files.add("empty.bin", Vec::new().into());
+    assert!(client.attachment_bytes(empty["id"].as_i64().unwrap(),0).unwrap().is_empty());
+    assert_eq!(client.request_value(&json!({"action":"attachment","id":attachment}).to_string())["data"],"AAEC");
     assert_eq!(call(&mut client,mobile)["look"],projection["look"]);
     let headers=call(&mut client,json!({"action":"message-source","path":"headers","id":original["id"]}));
     assert!(headers["headers"].is_array());
@@ -166,6 +187,7 @@ fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
     let rejected=live::route(&mut client.files,&client.cache,&mut online,"star",&changed).unwrap();
     assert!(rejected.get("retainedOriginal").is_none());
     assert!(client.files.fetch(&attachment).is_err());
+    assert!(client.attachment_bytes(attachment_id,3).is_err());
     assert!(client.dispatch(json!({"action":"message-source","path":"headers","id":original["id"]})).is_err());
 }
 
@@ -269,6 +291,25 @@ impl Client {
         self.request_value(input).to_string()
     }
 
+    // Preserve the attachment dispatch's existing worker-owned seen
+    // finalization and live/offline admission for both JSON and raw JNI.
+    fn admitted_attachment(&mut self, id: &Value) -> Result<&[u8], &'static str> {
+        self.finish_read();
+        if self.online.is_none() && self.cache.page.is_none() {
+            return Err("Open a mailbox");
+        }
+        self.files.fetch_raw(id)
+    }
+
+    #[cfg(any(target_os = "android", test))]
+    fn attachment_bytes(&mut self, id: i64, expected_size: usize) -> Result<&[u8], &'static str> {
+        let data = self.admitted_attachment(&json!(id))?;
+        if data.len() != expected_size {
+            return Err("Attachment size changed. Reopen the message.");
+        }
+        Ok(data)
+    }
+
     fn request_value(&mut self, input: &str) -> Value {
         let mut view=serde_json::from_str(input)
             .map_err(|_| "Invalid request")
@@ -352,6 +393,10 @@ impl Client {
         }
         if request["action"] == "unified" {
             return cache::unified(&request);
+        }
+        if request["action"] == "attachment" {
+            let data = self.admitted_attachment(&request["id"])?;
+            return Ok(live::attachment_json(&request["id"], data));
         }
         if request["action"] == "message-source" {
             // Passive projection of the current admitted raw original:
@@ -528,7 +573,6 @@ impl Client {
                     view["original"] = files.add_selected_original(key,raw.into());
                     return Ok(view);
                 }
-                "attachment" if cache.page.is_some() => return files.fetch(&request["id"]),
                 "compose" => return Ok(json!({"editor":{}})),
                 "submit" => return submission::submit(&request["id"], &request["changes"]),
                 "cancel" => return Ok(json!({"closed":true})),

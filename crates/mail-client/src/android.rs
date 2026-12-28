@@ -1,7 +1,7 @@
 //! The Kotlin worker owns the session. No native handles cross JNI.
 use jni::{
     objects::{JClass, JObjectArray, JString},
-    sys::jstring,
+    sys::{jbyteArray, jlong, jstring},
     JNIEnv,
 };
 use std::cell::RefCell;
@@ -38,6 +38,33 @@ pub extern "system" fn Java_app_smallthingz_bettermail_MailEngine_finishRead(
     _: JClass,
 ) -> jni::sys::jboolean {
     CLIENT.with(|client| client.borrow_mut().finish_read().into())
+}
+
+// Keep the existing selected-file/expected-size admission, but cross JNI
+// once with the retained raw bytes rather than a temporary Base64 payload.
+#[no_mangle]
+pub extern "system" fn Java_app_smallthingz_bettermail_MailEngine_attachmentBytes(
+    env: JNIEnv,
+    _: JClass,
+    id: jlong,
+    expected_size: jlong,
+) -> jbyteArray {
+    // JNI array lengths are signed 32-bit (jsize); reject a nonrepresentable
+    // caller length before requesting an allocation.
+    let Ok(size) = usize::try_from(expected_size) else {
+        return std::ptr::null_mut();
+    };
+    if size > i32::MAX as usize {
+        return std::ptr::null_mut();
+    }
+    CLIENT.with(|client| {
+        let mut client = client.borrow_mut();
+        let Ok(bytes) = client.attachment_bytes(id, size) else {
+            return std::ptr::null_mut();
+        };
+        env.byte_array_from_slice(bytes)
+            .map_or(std::ptr::null_mut(), |array| array.into_raw())
+    })
 }
 
 // Avoid JSON escaping, modified UTF-8 and reparsing large documents on Android.

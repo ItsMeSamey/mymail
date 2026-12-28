@@ -148,13 +148,22 @@ impl Files {
         Ok(json!({"id":key,"look":look,"unchanged":false,"body":body,"rich":rich}))
     }
 
-    pub(crate) fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
-        let data = id
-            .as_i64()
+    pub(crate) fn fetch_raw(&self, id: &Value) -> Result<&[u8], &'static str> {
+        id.as_i64()
             .and_then(|key| self.parts.get(&key))
-            .ok_or("Attachment unavailable. Reopen the message.")?;
-        Ok(json!({"id":id,"data":STANDARD.encode(data.as_slice())}))
+            .map(|data| data.as_slice())
+            .ok_or("Attachment unavailable. Reopen the message.")
     }
+
+    pub(crate) fn fetch(&self, id: &Value) -> Result<Value, &'static str> {
+        Ok(attachment_json(id, self.fetch_raw(id)?))
+    }
+}
+
+// The desktop request protocol still returns the same encoded JSON payload.
+// Android can deliver the same admitted bytes without encoding them first.
+pub(crate) fn attachment_json(id: &Value, data: &[u8]) -> Value {
+    json!({"id":id,"data":STANDARD.encode(data)})
 }
 
 pub(crate) fn route(
@@ -381,10 +390,29 @@ mod tests {
         let old = files.add("a", vec![1].into());
         assert!(old.get("data").is_none());
         assert_eq!(files.fetch(&old["id"]).unwrap()["data"], "AQ==");
+        assert_eq!(files.fetch_raw(&old["id"]).unwrap(), &[1]);
         files.clear();
         let new = files.add("a", vec![2].into());
         assert!(files.fetch(&old["id"]).is_err());
+        assert!(files.fetch_raw(&old["id"]).is_err());
         assert_eq!(files.fetch(&new["id"]).unwrap()["data"], "Ag==");
+        assert_eq!(files.fetch_raw(&new["id"]).unwrap(), &[2]);
+    }
+
+    #[test]
+    fn raw_attachment_is_the_retained_bytes_including_empty_and_large_parts() {
+        let mut files = super::Files::default();
+        let empty = files.add("empty.bin", Vec::new().into());
+        assert!(files.fetch_raw(&empty["id"]).unwrap().is_empty());
+        let data = std::sync::Arc::new(vec![0xa5; 10 * 1024 * 1024]);
+        let metadata = files.add("large.bin", data.clone());
+        let admitted = files.fetch_raw(&metadata["id"]).unwrap();
+        assert_eq!(admitted.len(), data.len());
+        assert_eq!(admitted.as_ptr(), data.as_ptr(), "no intermediate native copy");
+        assert!(files.fetch_raw(&serde_json::json!(0)).is_err());
+        assert!(files.fetch_raw(&serde_json::json!("1")).is_err());
+        files.clear();
+        assert!(files.fetch_raw(&metadata["id"]).is_err());
     }
 
     #[test]

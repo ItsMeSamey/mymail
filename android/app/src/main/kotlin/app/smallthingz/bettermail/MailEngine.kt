@@ -32,6 +32,7 @@ internal object MailEngine {
     val unconfirmedOAuth = OAuthNativeReceipt()
     @JvmStatic external fun request(input: String): String
     @JvmStatic external fun page(input: String, payloads: Array<ByteArray?>): String
+    @JvmStatic external fun attachmentBytes(id: Long, expectedSize: Long): ByteArray?
     @JvmStatic external fun finishRead(): Boolean
     @JvmStatic external fun credentials(): String
 }
@@ -540,14 +541,11 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     suspend fun attachment(part: JSONObject): ByteArray = withContext(MailEngine.worker) {
         val id = part.getLong("id")
-        val request = JSONObject().put("action", "attachment").put("id", id)
-        val payloads = arrayOfNulls<ByteArray>(3)
-        val reply = JSONObject(MailEngine.page(request.toString(), payloads))
-        check(reply.getLong("id") == id)
-        val data = payloads[2] ?: reply.getString("data").toByteArray()
-        android.util.Base64.decode(data, android.util.Base64.DEFAULT).also {
-            check(it.size.toLong() == part.getLong("size"))
-        }
+        val expected = part.getLong("size")
+        require(expected in 0..Int.MAX_VALUE.toLong())
+        checkNotNull(MailEngine.attachmentBytes(id, expected)) {
+            "Attachment unavailable. Reopen the message."
+        }.also { check(it.size.toLong() == expected) }
     }
     var route = ""
         set(value) { if (field != value) { field = value; ++routeEpoch } }
