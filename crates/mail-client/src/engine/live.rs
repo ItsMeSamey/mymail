@@ -129,11 +129,21 @@ impl Files {
             .ok_or("Responsive message unavailable")?;
         let Some(letter)=letter else {return Ok(json!({"id":key,"look":look,"unchanged":true}));};
         let rich=super::reader::rich_body(&letter);
-        // A nondefault look that intentionally hides every element must not fall
-        // back to the default theme's text. A separate plain-text action remains.
+        // A nondefault look must never fall back to the default MIME text:
+        // it can contain content deliberately hidden at this width/theme.
+        // rich_body also refuses nonempty projections that exceed its run or
+        // HTML byte budget. Do not label those as an intentional empty view.
+        // The explicit plain-text action remains available independently.
         let body=if rich.is_none(){
             if look=="default"{format!("{}\n{}\n\n{}",letter.subject,letter.sender,letter.text)}
-            else{format!("{}\n{}\n\nNo visible content at this window size or theme.",letter.subject,letter.sender)}
+            else{
+                let message=if letter.blocks.is_empty(){
+                    "No visible content at this window size or theme."
+                }else{
+                    "Formatted display limit reached. Choose Show plain text to read the message."
+                };
+                format!("{}\n{}\n\n{}",letter.subject,letter.sender,message)
+            }
         }else{String::new()};
         Ok(json!({"id":key,"look":look,"unchanged":false,"body":body,"rich":rich}))
     }
@@ -463,6 +473,44 @@ Content-Type: text/html; charset=utf-8
         assert!(files.responsive_source(&request(&original["id"],0,false,"default")).is_err());
         files.clear();
         assert!(files.responsive_source(&request(&original["id"],360,false,"default")).is_err());
+    }
+
+    #[test]
+    fn responsive_budget_refusal_is_not_an_empty_look_or_default_text(){
+        // Below MailCraft's input/block bounds, above the passive reader's
+        // run budget (paragraph + span per visible row). The default look
+        // is small; at mobile width the retained typed look is not empty.
+        let raw=format!("Subject: Responsive budget\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<style>.mobile{{display:none}} @media (max-width:480px){{.desktop{{display:none}}.mobile{{display:block}}}}</style><p class='desktop'>Default-only witness</p><div class='mobile'>{}</div>","<p>Mobile row witness</p>".repeat(9000));
+        let mut media=mail_backend::mail_file::ResponsiveMedia::default();
+        let (look,letter)=media.project(raw.as_bytes(),360,false,"default").unwrap();
+        let letter=letter.unwrap();
+        assert_ne!(look,"default");
+        assert!(mailcraft_html::has_text(&letter.blocks));
+        assert!(letter.blocks.len()>=9000,"fixture must reach the renderer's run budget");
+        assert!(super::super::reader::rich_body(&letter).is_none());
+        let mut files=super::Files::default();
+        let original=files.add_original(raw.into_bytes().into());
+        let request=|id:&serde_json::Value,width,look:&str|serde_json::json!({"id":id,"width":width,"dark":false,"look":look});
+        let mobile=files.responsive_source(&request(&original["id"],360,"default")).unwrap();
+        let body=mobile["body"].as_str().unwrap();
+        assert!(mobile["rich"].is_null());
+        assert!(body.contains("Formatted display limit reached"));
+        assert!(!body.contains("No visible content")&&!body.contains("Default-only witness"));
+        let mobile_look=mobile["look"].as_str().unwrap();
+        let restored=files.responsive_source(&request(&original["id"],1280,mobile_look)).unwrap();
+        assert!(restored["rich"].as_str().unwrap().contains("Default-only witness"));
+        assert!(!restored["rich"].as_str().unwrap().contains("Mobile row witness"));
+
+        // A genuinely empty responsive view still reports no visible content,
+        // and never substitutes the desktop-only body.
+        let hidden=b"Subject: Hidden\r\nContent-Type: text/html; charset=utf-8\r\n\r\n<style>@media (max-width:480px){.desktop{display:none}}</style><p class='desktop'>Hidden witness</p>";
+        files.clear();
+        let original=files.add_original(hidden.to_vec().into());
+        let mobile=files.responsive_source(&request(&original["id"],360,"default")).unwrap();
+        assert!(mobile["rich"].is_null());
+        let body=mobile["body"].as_str().unwrap();
+        assert!(body.contains("No visible content"));
+        assert!(!body.contains("Formatted display limit reached")&&!body.contains("Hidden witness"));
     }
 
     #[test]
