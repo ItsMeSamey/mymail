@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import org.json.JSONArray
 
 internal object MailEngine {
     init { System.loadLibrary("mail_client") }
@@ -38,6 +39,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     val mutationBusy = MutableStateFlow(false)
     private data class DeferredNavigation(val label: String, val execute: () -> Boolean)
     private val deferredNavigation = LatestMailNavigation<DeferredNavigation>()
+    private val refreshMutations = RefreshMailboxMutations()
     private var routeEpoch = 0L
     private var readerEpoch = 0L
     private val refreshSelection = MailRefreshSelectionReceipt<JSONObject>()
@@ -52,18 +54,54 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
     private fun drainNavigation() {
         if (mailBusy()) return
+        if (!refreshMutations.isEmpty) {
+            val current = page.value
+            if (!refreshMutations.mayDrain(scope(current), readerEpoch, liveMailbox(current))) {
+                refreshMutations.clear()
+                error("Queued mail actions not sent: mailbox changed. Try again.")
+            } else {
+                val mutation = refreshMutations.take()
+                if (mutation != null) {
+                    val target = mutation.resolve(messageKeys(current), folderKeys(current), current.optBoolean("trash"))
+                    if (target == null || (target >= 0 && target == current.optInt("folder", -1))) {
+                        refreshMutations.clear()
+                        error("Queued mail actions not sent: message or destination changed. Try again.")
+                    } else {
+                        val options = JSONObject()
+                        if (target >= 0) options.put("destination", target)
+                        send("batch", JSONArray(mutation.keys), mutation.operation.wire, options)
+                        return
+                    }
+                }
+            }
+        }
         val next = deferredNavigation.take() ?: return
         if (!next.execute()) error("${next.label} not opened: mailbox or settings changed. Try again.")
     }
     private fun finishOperation(drain: Boolean = true) {
+        if (operationKind.value == OperationKind.REFRESH && !refreshMutations.isEmpty) {
+            val current = page.value
+            if (!drain || !refreshMutations.authorize(scope(current),
+                    refreshSelection.origin(current, current, routeEpoch), readerEpoch, liveMailbox(current))) {
+                refreshMutations.clear()
+                error("Queued mail actions not sent: refresh did not return the same live mailbox. Try again.")
+            }
+        } else if (!drain) refreshMutations.clear()
         mutationBusy.value = false
         operationKind.value = OperationKind.IDLE
         busy.value = false
         if (drain) drainNavigation()
     }
     private fun deferNavigation(label: String, execute: () -> Boolean) {
+        // A new explicit navigation makes any not-yet-dispatched mailbox
+        // mutation stale. Never perform a hidden action later just because
+        // the old page remains visible while its network call drains.
+        val cancelledMutations = !refreshMutations.isEmpty
+        if (cancelledMutations) refreshMutations.clear()
         val replaced = deferredNavigation.offer(DeferredNavigation(label, execute))
-        error(if (replaced) "$label will replace the earlier queued navigation" else "$label queued until the current mail operation finishes")
+        error(if (cancelledMutations) "$label queued; earlier mail actions cancelled"
+            else if (replaced) "$label will replace the earlier queued navigation"
+            else "$label queued until the current mail operation finishes")
     }
     private fun conflict() = error("Another mail operation is in progress. This action was not sent; try again when it finishes.")
     val events = Channel<JSONObject>(Channel.UNLIMITED)
@@ -509,9 +547,61 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
+    private fun liveMailbox(view: JSONObject): Boolean =
+        !reading && !view.optBoolean("unified") && view.optBoolean("live") && !view.optBoolean("cached")
+
+    private fun keys(view: JSONObject, name: String): List<String?> =
+        view.optJSONArray(name)?.let { values ->
+            List(values.length()) { i -> (values.optJSONObject(i)?.opt("key") as? String)?.takeIf(String::isNotEmpty) }
+        }.orEmpty()
+    private fun messageKeys(view: JSONObject) = keys(view, "rows")
+    private fun folderKeys(view: JSONObject) = keys(view, "folders")
+
+    private fun queueRefreshMutation(action: String, id: Any?, path: String?, changes: JSONObject?): Boolean {
+        if (operationKind.value != OperationKind.REFRESH || localDraftBusy.value || deferredNavigation.hasPending) return false
+        val current = page.value
+        if (!liveMailbox(current)) return false
+        val rows = messageKeys(current)
+        val folders = folderKeys(current)
+        val mutation = when (action) {
+            "star", "seen" -> {
+                if (path != null || changes != null) return false
+                val row = current.optJSONArray("rows")?.optJSONObject(id as? Int ?: -1) ?: return false
+                val key = row.opt("key") as? String ?: return false
+                val desired = if (action == "star") {
+                    if (row.optBoolean("star")) RefreshMutation.UNSTAR else RefreshMutation.STAR
+                } else {
+                    if (row.optBoolean("read")) RefreshMutation.UNREAD else RefreshMutation.READ
+                }
+                QueuedMailboxMutation(desired, listOf(key), null)
+            }
+            "batch" -> {
+                val operation = RefreshMutation.parse(path) ?: return false
+                val items = id as? JSONArray ?: return false
+                if (changes?.keys()?.asSequence()?.any { it != "destination" && it != "next" } == true ||
+                    (changes != null && changes.has("next") && !changes.isNull("next"))) return false
+                val selected = List(items.length()) { i -> items.opt(i) as? String ?: return false }
+                val target = if (operation.needsTarget) {
+                    val index = changes?.opt("destination") as? Int ?: return false
+                    if (index == current.optInt("folder", -1)) return false
+                    folders.getOrNull(index) ?: return false
+                } else {
+                    if (changes != null && changes.has("destination") && !changes.isNull("destination")) return false
+                    null
+                }
+                QueuedMailboxMutation(operation, selected, target)
+            }
+            else -> return false
+        }
+        if (mutation.resolve(rows, folders, current.optBoolean("trash")) == null ||
+            !refreshMutations.offer(scope(current), readerEpoch, mutation)) return false
+        error("Mail action queued until refresh finishes")
+        return true
+    }
+
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null) {
         if (mailBusy()) {
-            if (!queueNavigation(action, id, path, changes)) conflict()
+            if (!queueNavigation(action, id, path, changes) && !queueRefreshMutation(action, id, path, changes)) conflict()
             return
         }
         val current = page.value
@@ -555,6 +645,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             val priorRecord = if (lease != null) active else null
             val priorIdentity = priorRecord?.let(::identity)
             var terminalOAuth = false
+            var batchLiveReply = false
             try {
                 // Explicit sign-in can change the native account incarnation
                 // even if the subsequent vault write fails. Retire its old MCP
@@ -735,6 +826,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         !reading && sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch),
                         current, reply, page.value, admittedRefreshScope, scope(reply))
                     page.value = reply
+                    batchLiveReply = action == "batch" && liveMailbox(reply)
                     if (action == "cache" && changes?.optBoolean("compose") == true)
                         events.send(JSONObject().put("editor", JSONObject().put("returnUnified", unifiedCompose)))
                     if (reply.optBoolean("previews")) warm(reply)
@@ -811,6 +903,10 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (!safeToDrain) deferredNavigation.take()?.let {
                     error("${it.label} not opened: sign-in cleanup failed. Reopen BetterMail.")
+                }
+                if (action == "batch" && !batchLiveReply && !refreshMutations.isEmpty) {
+                    refreshMutations.clear()
+                    error("Remaining queued mail actions were not sent after an uncertain operation.")
                 }
                 finishOperation(drain = safeToDrain && viewModelScope.coroutineContext[Job]?.isActive == true)
             }

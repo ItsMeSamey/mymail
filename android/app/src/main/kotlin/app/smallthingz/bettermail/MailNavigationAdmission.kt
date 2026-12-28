@@ -3,6 +3,7 @@ package app.smallthingz.bettermail
 /** Main-thread, one not-yet-started user navigation. Accepted network mutations are never queued here. */
 internal class LatestMailNavigation<T> {
     private var pending: T? = null
+    val hasPending: Boolean get() = pending != null
     fun offer(next: T): Boolean {
         val replaced = pending != null
         pending = next
