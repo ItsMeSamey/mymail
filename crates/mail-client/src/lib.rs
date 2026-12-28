@@ -3,6 +3,8 @@
 mod android;
 mod cache;
 mod credential_portability;
+#[cfg(not(target_os = "android"))]
+mod logins;
 #[cfg(all(unix,not(target_os="android")))]
 mod centeral_desktop;
 #[cfg(unix)]
@@ -142,7 +144,15 @@ fn cached_reader_flag_resume_retains_only_the_exact_native_original(){
     // receipt used by production, without invoking its network login.
     let mut online=live::open(mail.to_str().unwrap()).unwrap();
     let flag=json!({"action":"star","folder":cached["folder"],"key":key,"enabled":true});
+    online.rows.reverse();
     let admitted=client.cache.resume(&owner,&mut online,flag).unwrap();
+    assert_eq!(online.row_key(admitted["id"].as_u64().unwrap() as usize).unwrap(), key);
+    let removed = online.rows.pop().unwrap();
+    let selection = json!({"action":"batch","folder":cached["folder"],"path":"trash",
+        "id":[online.rows[0].id, removed.id]});
+    let stale = client.cache.resume(&owner, &mut online, selection).unwrap();
+    assert_eq!(stale, json!({"action":"resume","stale":true}));
+    online.rows.push(removed);
     let receipt=live::route(&mut client.files,&client.cache,&mut online,"star",&admitted).unwrap();
     assert_eq!(receipt["retainedOriginal"],json!({"key":key,"id":original["id"],"size":original["size"]}));
     assert_eq!(receipt["rows"][receipt["selected"].as_u64().unwrap() as usize]["star"],true);
@@ -174,6 +184,8 @@ pub struct Client {
     sync_origin: Option<Value>,
     // Credential file actions never populate this provider identity receipt.
     // Only the verified local provider adapter may populate it.
+    #[cfg(not(target_os = "android"))]
+    remember: bool,
     provider_identity: provider_identity::Slot,
 }
 
@@ -260,7 +272,12 @@ impl Client {
     fn request_value(&mut self, input: &str) -> Value {
         let mut view=serde_json::from_str(input)
             .map_err(|_| "Invalid request")
-            .and_then(|request| self.dispatch(request))
+            .and_then(|request| {
+                #[cfg(target_os = "android")]
+                return self.dispatch(request);
+                #[cfg(not(target_os = "android"))]
+                self.desktop_request(request)
+            })
             .unwrap_or_else(|error| json!({"error": error}));
         if view["unified"]!=true && (view.get("rows").is_some() || view.get("editor").is_some() || view["empty"]==true) {
             if let Some(owner)=self.cache.draft_owner(){view["draftOwner"]=owner;}
@@ -407,14 +424,26 @@ impl Client {
                 next["action"].as_str().unwrap(),
                 &next,
             )?;
-            cache.bind(cache::identity(
-                record["host"].as_str().unwrap_or_default(),
-                record["user"].as_str().unwrap_or_default(),
-            ));
+            if cache.page.is_some() {
+                // resume already verified the bound owner. Keep the previous page
+                // available until shifted previews have been restored.
+                cache.restore_previews(&account, &mut view);
+                cache.page = None;
+            } else {
+                cache.bind(cache::identity(
+                    record["host"].as_str().unwrap_or_default(),
+                    record["user"].as_str().unwrap_or_default(),
+                ));
+                cache.restore_previews(&account, &mut view);
+            }
             if let Some(auth) = &signed {
                 view["signedIn"] = json!(auth.user);
             }
-            view["previews"] = json!(next["action"] == "resume");
+            if next["stale"] == true {
+                view["stale"] = json!(true);
+                view["status"] = json!("Message no longer on this page.");
+            }
+            view["previews"] = json!(next["action"] == "resume" || next["action"] == "batch");
             let _ = cache.save(&mut account, &view, "resume");
             *online = Some(account);
             #[cfg(all(unix,not(target_os="android")))]
@@ -535,7 +564,7 @@ impl Client {
         let mut view = live::route(files, cache, account, action, &request)?;
         if matches!(
             action,
-            "connect" | "restore" | "oauth-poll" | "refresh" | "folder" | "newer" | "older"
+            "connect" | "restore" | "oauth-poll" | "refresh" | "folder" | "newer" | "older" | "batch"
         ) {
             view["previews"] = json!(true);
         }
@@ -543,6 +572,7 @@ impl Client {
             view["warmed"] = json!(true);
         }
         if view.get("rows").is_some() {
+            cache.restore_previews(account, &mut view);
             let _ = cache.save(account, &view, action);
             #[cfg(all(unix,not(target_os="android")))]
             if action=="connect" {

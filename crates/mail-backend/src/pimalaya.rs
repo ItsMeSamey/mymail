@@ -16,24 +16,70 @@ pub mod live {
     const CACHE_BUDGET: usize = 4 * 1024 * 1024;
 
     const PEEK: u32 = 16 * 1024;
+    const LONG_PEEK: u32 = 64 * 1024;
     struct Preview {
         text: String,
         thread: Option<String>,
         complete: Option<Vec<u8>>,
+        extended: bool,
     }
 
     fn snippet(raw: &[u8], size: u64, expected: Option<&str>) -> Option<Preview> {
-        if raw.len() > PEEK as usize || raw.len() as u64 > size { return None; }
+        if raw.len() > LONG_PEEK as usize || raw.len() as u64 > size { return None; }
         let msg = mail_parser::MessageParser::default().parse(raw)?;
         if expected.is_some_and(|id| msg.message_id() != Some(id)) { return None; }
         let thread = msg.references().as_text_list().or_else(|| msg.in_reply_to().as_text_list())
             .and_then(|list| list.first()).map(|id| id.to_string());
-        let text = match msg.text_part(0).map(|part| &part.body) {
-            Some(mail_parser::PartType::Html(html)) => mailcraft_html::preview(html, 180),
-            Some(mail_parser::PartType::Text(text)) => mailcraft_html::text_preview(text, 180),
-            _ => String::new(),
-        };
-        Some(Preview { text, thread, complete: (raw.len() as u64 == size).then(|| raw.to_vec()) })
+        let text = msg.text_bodies().chain(msg.html_bodies()).find_map(|part| {
+            let line = match &part.body {
+                mail_parser::PartType::Html(html) => mailcraft_html::preview(html, 180),
+                mail_parser::PartType::Text(text) => mailcraft_html::text_preview(text, 180),
+                _ => return None,
+            };
+            (!line.is_empty()).then_some(line)
+        }).unwrap_or_default();
+        Some(Preview { text, thread, extended: false, complete: None })
+    }
+
+    // Scan each directory once. Read only the visible page, without claiming
+    // deliveries or retaining raw bytes that could change before the user opens them.
+    fn local_previews(folder: &Path, rows: &[Envelope]) -> std::collections::BTreeMap<String, Preview> {
+        use std::fs;
+        let mut previews = std::collections::BTreeMap::new();
+        if rows.is_empty() { return previews; }
+        let wanted: std::collections::HashMap<_, _> = rows.iter().take(PAGE as usize)
+            .map(|row| (row.id.as_str(), row)).collect();
+        let mut found = std::collections::HashSet::new();
+        let mut raw = Vec::new();
+        for part in ["new", "cur"] {
+            let dir = folder.join(part);
+            if dir.canonicalize().as_ref().ok() != Some(&dir) { continue; }
+            let Ok(entries) = fs::read_dir(dir) else { continue };
+            for entry in entries.flatten() {
+                let name = entry.file_name();
+                let Some(name) = name.to_str() else { continue };
+                let id = name.rsplit_once(":2,").map_or(name, |pair| pair.0);
+                let Some(&row) = wanted.get(id) else { continue };
+                if !found.insert(row.id.as_str()) {
+                    previews.remove(id);
+                    continue;
+                }
+                if !entry.file_type().is_ok_and(|kind| kind.is_file()) { continue; }
+                let Ok(file) = fs::File::open(entry.path()) else { continue };
+                let Ok(meta) = file.metadata() else { continue };
+                if !meta.is_file() || meta.len() != row.size { continue; }
+                #[cfg(unix)] {
+                    use std::os::unix::fs::{DirEntryExt, MetadataExt};
+                    if meta.ino() != entry.ino() { continue; }
+                }
+                raw.clear();
+                if file.take(u64::from(LONG_PEEK)).read_to_end(&mut raw).is_err() { continue; }
+                if let Some(preview) = snippet(&raw, row.size, row.message_id.as_deref()) {
+                    previews.insert(row.id.clone(), preview);
+                }
+            }
+        }
+        previews
     }
 
     struct Cached {
@@ -71,6 +117,36 @@ pub mod live {
         cost
     }
 
+    // Android app storage can deny hard links. A fallback must never replace
+    // an existing delivery or remove the source after a partial copy.
+    fn link_local(source: &Path, target: &Path) -> std::io::Result<()> {
+        use std::{fs, io::ErrorKind};
+        match fs::hard_link(source, target) {
+            Err(e) if matches!(e.kind(), ErrorKind::PermissionDenied | ErrorKind::Unsupported | ErrorKind::CrossesDevices) =>
+                copy_exclusive(source, target),
+            result => result,
+        }
+    }
+
+    fn copy_exclusive(source: &Path, target: &Path) -> std::io::Result<()> {
+        use std::{fs, io};
+        if !source.symlink_metadata()?.is_file() { return Err(io::ErrorKind::InvalidInput.into()); }
+        let mut input = fs::File::open(source)?;
+        let size = input.metadata()?.len();
+        let mut options = fs::OpenOptions::new();
+        #[cfg(unix)] {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let mut output = options.create_new(true).write(true).open(target)?;
+        let result = io::copy(&mut input, &mut output).and_then(|written| {
+            if written != size { return Err(io::ErrorKind::InvalidData.into()); }
+            output.sync_all()
+        });
+        if result.is_err() { let _ = fs::remove_file(target); }
+        result
+    }
+
     fn transfer_local(from: &Path, to: &Path, keys: &[&str], copy: bool) -> std::io::Result<()> {
         use std::{fs, io::ErrorKind};
         let mut moves = std::collections::BTreeMap::new();
@@ -91,7 +167,7 @@ pub mod live {
         }
         if moves.len() != keys.len() { return Err(ErrorKind::NotFound.into()); }
         for (source, target) in moves.into_values() {
-            fs::hard_link(&source, &target)?;
+            link_local(&source, &target)?;
             if !copy { fs::remove_file(source)?; }
         }
         Ok(())
@@ -496,6 +572,17 @@ pub mod live {
                 rows.sort_by_key(|row|core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
             }
             if let Some(imap)=&mut self.client.imap{imap.auto_select=false;}
+            // A periodic refresh must not drop known previews or download the same bodies again.
+            if let Some(root) = &self.local {
+                self.previews = local_previews(&root.join(&target.id), &rows);
+            } else if epoch.is_some() && epoch == self.uid_validity && folder == self.folder {
+                self.previews.retain(|uid, _| {
+                    let Some(old) = self.rows.iter().find(|row| row.id == *uid) else { return false };
+                    rows.iter().any(|row| row.id == *uid && row.size == old.size && row.message_id == old.message_id)
+                });
+            } else {
+                self.previews.clear();
+            }
             self.uid_validity=epoch;
             self.imap_selection_valid=epoch.is_some();
             // Same UID/MID/size in a different UIDVALIDITY is not the same
@@ -503,7 +590,6 @@ pub mod live {
             // exact next SELECT, and keep the existing no-MID reuse policy.
             self.cache.retain(|entry|entry.identified&&
                 (entry.folder!=folder||entry.uid_validity==epoch));
-            self.previews.clear();
             self.disk_only = None;
             self.rows = rows;
             self.page = page;
@@ -577,13 +663,21 @@ pub mod live {
                 .filter(|&i| i != self.folder)
         }
 
-        // One bounded UID FETCH for the visible portion of the page. PEEK
-        // preserves unread state. Never associate a response by sequence order.
+        // Retry only long, blank previews (e.g. newsletters with large style sheets).
+        // PEEK preserves unread state. Never associate responses by sequence order.
         pub fn warm(&mut self) {
             if !self.selection_valid(){return;}
+            self.peek(PEEK);
+            self.peek(LONG_PEEK);
+        }
+
+        fn peek(&mut self, limit: u32) {
             use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
             let Some(imap) = self.client.imap.as_mut() else { return };
-            let ids: Vec<_> = self.rows.iter().take(12).filter(|r| {
+            let ids: Vec<_> = self.rows.iter().take(PAGE as usize).filter(|r| {
+                if limit == LONG_PEEK {
+                    return r.size > u64::from(PEEK) && self.previews.get(&r.id).is_some_and(|p| !p.extended && p.text.is_empty());
+                }
                 if r.size == 0 || self.previews.contains_key(&r.id) ||
                     self.cache.iter().any(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == r.id && c.size == r.size &&
                         r.message_id.as_ref().is_some_and(|id| *id == c.letter.message_id)) { return false; }
@@ -592,7 +686,7 @@ pub mod live {
             if ids.is_empty() { return; }
             let Ok(set) = io_email::imap::convert::parse_uids(&ids) else { return };
             let names = Names::MessageDataItemNames(vec![Name::Uid, Name::BodyExt {
-                section: None, partial: Some((0, PEEK.try_into().unwrap())), peek: true,
+                section: None, partial: Some((0, limit.try_into().unwrap())), peek: true,
             }]);
             let Ok(data) = imap.inner.fetch(set, names, true) else { return };
             for record in data.into_values() {
@@ -605,8 +699,13 @@ pub mod live {
                     }
                 }
                 if let (Some(id), Some(raw)) = (uid, body) {
-                    if let Some(row) = self.rows.iter().take(12).find(|r| r.id == id) {
-                        if let Some(preview) = snippet(raw.as_ref(), row.size, row.message_id.as_deref()) {
+                    if !ids.contains(&id.as_str()) || raw.as_ref().len() > limit as usize { continue; }
+                    if let Some(row) = self.rows.iter().take(PAGE as usize).find(|r| r.id == id) {
+                        if let Some(mut preview) = snippet(raw.as_ref(), row.size, row.message_id.as_deref()) {
+                            if raw.as_ref().len() as u64 == row.size {
+                                preview.complete = Some(raw.as_ref().to_vec());
+                            }
+                            preview.extended = limit == LONG_PEEK;
                             self.previews.insert(id, preview);
                         }
                     }
@@ -642,8 +741,8 @@ pub mod live {
             let row = &self.rows[index];
             self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id &&
                 c.size == row.size && row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
-                .map(|c| c.letter.text.chars().take(180).collect::<String>()
-                    .split_whitespace().collect::<Vec<_>>().join(" "))
+                .map(|c| mailcraft_html::text_preview(&c.letter.text, 180))
+                .filter(|line| !line.is_empty())
                 .or_else(|| self.previews.get(&row.id).map(|p|p.text.clone())).unwrap_or_default()
         }
 
@@ -679,6 +778,8 @@ pub mod live {
                 if copy { return Ok(()); }
                 self.rows.retain(|row| !keys.contains(&row.id.as_str()));
                 self.cache.retain(|c| c.folder != self.folder || !keys.contains(&c.uid.as_str()));
+                for key in keys { self.previews.remove(*key); }
+                self.disk_only = None;
             } else {
                 let kind = match action {
                     "read" | "unread" => IanaFlag::Seen,
@@ -732,7 +833,7 @@ pub mod live {
                 let new = dir.join("new").join(&row.id);
                 if new.is_file() {
                     let cur = dir.join("cur").join(format!("{}:2,", row.id));
-                    std::fs::hard_link(&new, &cur).map_err(|_| "Could not claim new message")?;
+                    link_local(&new, &cur).map_err(|_| "Could not claim new message")?;
                     std::fs::remove_file(new).map_err(|_| "Could not finish moving message")?;
                 }
             }
@@ -830,6 +931,41 @@ pub mod live {
     }
 
     #[test]
+    fn new_maildir_delivery_can_move_before_read_and_keeps_its_key() {
+        use std::fs;
+        let root = std::env::temp_dir().join(format!("bettermail-delivery-{}", std::process::id()));
+        fs::create_dir(&root).unwrap();
+        for folder in ["", "Trash", "Archive"] {
+            for dir in ["new", "cur", "tmp"] {
+                fs::create_dir_all(root.join(folder).join(dir)).unwrap();
+            }
+        }
+        let id = "1800000024.sample";
+        let raw = b"Message-ID: <test24@example.invalid>\r\nContent-Type: text/plain\r\n\r\nMeeting notes";
+        let source = root.join("new").join(id);
+        fs::write(&source, raw).unwrap();
+        let duplicate = root.join("tmp").join(id);
+        copy_exclusive(&source, &duplicate).unwrap();
+        assert!(copy_exclusive(&source, &duplicate).is_err());
+        assert_eq!(fs::read(&duplicate).unwrap(), raw);
+        let mut account = Account::maildir(&root).unwrap();
+        assert_eq!(account.row_key(0).as_deref(), Some(id));
+        assert_eq!(account.preview(0), "Meeting notes");
+        let trash = account.trash().unwrap();
+        account.batch(&[id], "trash", None).unwrap();
+        assert!(!source.exists());
+        account.select(trash).unwrap();
+        assert_eq!(account.row_key(0).as_deref(), Some(id));
+        assert_eq!(account.preview(0), "Meeting notes");
+        assert_eq!(account.read(0).unwrap().text.trim(), "Meeting notes");
+        account.set_seen(0, true).unwrap();
+        account.refresh().unwrap();
+        assert_eq!(account.row_key(0).as_deref(), Some(id));
+        assert!(account.rows[0].flags.iter().any(|flag| flag.is_seen()));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
     fn copy_preserves_maildir_source_and_flags() {
         use std::fs;
         let root = std::env::temp_dir().join(format!("bettermail-copy-{}", std::process::id()));
@@ -854,6 +990,20 @@ pub mod live {
         assert_eq!(fs::read(root.join(name)).unwrap(), raw);
         assert_eq!(fs::read(root.join("Archive").join(name)).unwrap(), raw);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn html_only_preview_has_readable_text() {
+        let raw = b"Content-Type: text/html; charset=utf-8\r\n\r\n<p>Hello inbox</p>";
+        assert!(snippet(raw, raw.len() as u64, None).unwrap().text.contains("Hello inbox"));
+    }
+
+    #[test]
+    fn long_html_after_blank_plain_part() {
+        let raw = format!("Content-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\n   \r\n--x\r\nContent-Type: text/html\r\n\r\n<style>{}</style><p>Today &amp; tomorrow</p>\r\n--x--\r\n", " ".repeat(PEEK as usize));
+        let size = raw.len() as u64;
+        assert!(snippet(&raw.as_bytes()[..PEEK as usize], size, None).unwrap().text.is_empty());
+        assert_eq!(snippet(raw.as_bytes(), size, None).unwrap().text, "Today & tomorrow");
     }
 
     #[test]

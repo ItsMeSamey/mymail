@@ -1,6 +1,6 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=26
+pkgrel=27
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'
@@ -8,7 +8,7 @@ arch=(x86_64)
 url=https://github.com/SmallThingz/bettermail
 license=(Apache-2.0)
 depends=(qt6-base qt6-svg kwallet libglvnd libgcc libstdc++ glibc hicolor-icon-theme)
-makedepends=(cargo cmake)
+makedepends=(cargo cmake kwallet)
 options=(!debug !lto !strip)
 
 build() {

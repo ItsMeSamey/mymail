@@ -86,15 +86,18 @@ inline bool allFlagged(const Rows &rows, const QString &flag) {
 }
 
 inline bool sameScope(const QJsonObject &a, const QJsonObject &b) {
-    // Online pages expose signedIn, restored pages expose owner. In either
-    // case require equality of both identities, plus the actual folder record.
+    // The cache tuple and signedIn change shape when a saved account reconnects.
+    // The draft owner carries the same host and user on both sides.
     const auto folder = [](const QJsonObject &page) {
         for (const auto &entry : page.value("folders").toArray())
             if (entry.toObject().value("id") == page.value("folder")) return entry.toObject().value("key");
         return QJsonValue();
     };
-    return a.value("owner") == b.value("owner") && a.value("signedIn") == b.value("signedIn") &&
-        a.value("folder") == b.value("folder") && folder(a) == folder(b);
+    const auto account = a.value("draftOwner").toObject();
+    const bool sameAccount = !account.value("host").toString().isEmpty() && !account.value("user").toString().isEmpty()
+        ? account == b.value("draftOwner").toObject()
+        : a.value("owner") == b.value("owner") && a.value("signedIn") == b.value("signedIn");
+    return sameAccount && a.value("folder") == b.value("folder") && folder(a) == folder(b);
 }
 
 // A refresh waits for the mailbox transport, not local presentation.
@@ -119,7 +122,11 @@ inline std::optional<LocalControlScope> captureLocalControls(const QString &oper
     const QJsonObject &page, quint64 epoch) {
     if (operation != "refresh" && operation != "star" && operation != "seen" && operation != "batch")
         return std::nullopt;
-    const auto owner = page.value("owner"), signedIn = page.value("signedIn");
+    auto owner = page.value("owner");
+    const auto draft = page.value("draftOwner").toObject();
+    if (owner.toArray().isEmpty() && !draft.value("host").toString().isEmpty() && !draft.value("user").toString().isEmpty())
+        owner = QJsonArray{draft.value("host"), draft.value("user")};
+    const auto signedIn = page.value("signedIn");
     const auto folder = page.value("folder");
     if (!page.value("rows").isArray() || !folder.isDouble() ||
         (owner.toArray().isEmpty() && signedIn.toString().isEmpty())) return std::nullopt;
@@ -132,7 +139,7 @@ inline std::optional<LocalControlScope> captureLocalControls(const QString &oper
         ++matches;
     }
     if (matches != 1 || key.isUndefined() || key.isNull() ||
-        (key.isString() && key.toString().isEmpty())) return std::nullopt;
+        (key.isString() && key.toString().isEmpty() && owner.toArray().at(0).toString() != "maildir")) return std::nullopt;
     return LocalControlScope{operation, owner, signedIn, folder, key, epoch};
 }
 inline bool localControlsAvailable(bool busy, const std::optional<LocalControlScope> &origin,
@@ -339,7 +346,7 @@ inline bool canReuseRows(const QListWidget &list, const QJsonObject &before, con
     return true;
 }
 
-// Pixel-relative anchor for an unchanged ordered model whose filter matches
+// Pixel-relative anchor for insertions, reorders and filter matches that
 // may change. A hidden/missing anchor falls back to the previous offset.
 struct ScrollAnchor {
     int row = -1;
@@ -354,6 +361,13 @@ inline ScrollAnchor captureScrollAnchor(const QListWidget &list) {
 }
 inline void restoreScrollAnchor(QListWidget &list, const ScrollAnchor &anchor, int fallback) {
     const auto *item = list.item(anchor.row);
+    if (!anchor.key.isEmpty() && (!item || item->data(StableKeyRole).toString() != anchor.key)) {
+        for (int i = 0; i < list.count(); ++i)
+            if (list.item(i)->data(StableKeyRole).toString() == anchor.key) {
+                item = list.item(i);
+                break;
+            }
+    }
     if (!item || item->isHidden() || anchor.key.isEmpty() ||
         item->data(StableKeyRole).toString() != anchor.key || list.verticalScrollMode()!=QAbstractItemView::ScrollPerPixel) {
         list.verticalScrollBar()->setValue(fallback);

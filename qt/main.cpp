@@ -81,7 +81,13 @@ int main(int argc, char **argv) {
     app.setDesktopFileName("smallthingz.bettermail");
     smallthingz::DesktopUi desktopUi(app);
     auto settings = new MailSettings(desktopUi);
-    QMainWindow window;
+    struct MailWindow : QMainWindow {
+        std::function<bool()> deferClose;
+        void closeEvent(QCloseEvent *event) override {
+            if (deferClose && deferClose()) event->ignore();
+            else QMainWindow::closeEvent(event);
+        }
+    } window;
     window.setWindowTitle("BetterMail");
     window.resize(QSize(1120, 720).boundedTo(window.screen()->availableGeometry().size() * 0.92));
     const int unit = window.fontMetrics().height();
@@ -100,17 +106,14 @@ int main(int argc, char **argv) {
     const auto connectIcon = connectAccount->icon();
     QString pendingAddress, accountAddress;
     auto directory = action("folder-open", QStyle::SP_DirOpenIcon, QObject::tr("Open Maildir"), QKeySequence("Ctrl+M"));
-    auto credentials = action("dialog-password", QStyle::SP_DialogOpenButton, QObject::tr("Credentials"), {});
-    auto credentialMenu = new QMenu(&window);
-    credentials->setMenu(credentialMenu);
-    qobject_cast<QToolButton *>(bar->widgetForAction(credentials))->setPopupMode(QToolButton::InstantPopup);
-    auto syncCredentials = credentialMenu->addAction(QObject::tr("Import credentials from Centeral"));
-    auto importCredentials = credentialMenu->addAction(QObject::tr("Import credentials (plain JSON)"));
-    auto importEncryptedCredentials = credentialMenu->addAction(QObject::tr("Import encrypted credentials"));
-    credentialMenu->addSeparator();
-    auto publishCredentials = credentialMenu->addAction(QObject::tr("Sync current credentials with Centeral"));
-    auto exportCredentials = credentialMenu->addAction(QObject::tr("Export credentials (plain JSON)"));
-    auto exportEncryptedCredentials = credentialMenu->addAction(QObject::tr("Export encrypted credentials"));
+    auto syncCredentials = settings->centeralSync;
+    auto credentialMenu = new QMenu(settings->backups);
+    settings->backups->setMenu(credentialMenu);
+    auto exportEncryptedCredentials = credentialMenu->addAction(QObject::tr("Save encrypted file"));
+    auto importEncryptedCredentials = credentialMenu->addAction(QObject::tr("Restore encrypted file"));
+    auto exportCredentials = credentialMenu->addAction(QObject::tr("Save plain JSON (includes passwords)"));
+    auto importCredentials = credentialMenu->addAction(QObject::tr("Restore plain JSON"));
+    auto publishCredentials = new QAction(QObject::tr("Set up with this device"), &window);
     QString centeralPendingPassphrase, centeralPublishPassphrase;
 #ifdef HAVE_KWALLET
     bool automaticCredentialSyncStarted = false;
@@ -174,6 +177,22 @@ int main(int argc, char **argv) {
     auto split = new smallthingz::bettermail::MailSplitter;
     auto pages = new QStackedWidget;
     window.setCentralWidget(pages);
+    auto unified = new QWidget;
+    auto unifiedLayout = new QVBoxLayout(unified);
+    auto unifiedHeading = new QLabel(QObject::tr("Unified Inbox"));
+    auto inboxHeadingFont = window.font();
+    inboxHeadingFont.setBold(true);
+    inboxHeadingFont.setPixelSize(unit + 4);
+    unifiedHeading->setFont(inboxHeadingFont);
+    unifiedLayout->addWidget(unifiedHeading);
+    auto accountPicker = new QComboBox;
+    unifiedLayout->addWidget(accountPicker);
+    auto inboxRows = new QListWidget;
+    unifiedLayout->addWidget(inboxRows);
+    auto unifiedRefresh = new QPushButton(QObject::tr("Refresh"));
+    unifiedLayout->addWidget(unifiedRefresh);
+    pages->addWidget(unified);
+    auto unifiedAction = action("mail-folder-inbox", QStyle::SP_DirHomeIcon, QObject::tr("Unified Inbox"), {});
     auto welcome = new QWidget;
     auto start = new QVBoxLayout(welcome);
     start->setSpacing(window.fontMetrics().height());
@@ -187,7 +206,7 @@ int main(int argc, char **argv) {
     title->setFont(font);
     title->setAlignment(Qt::AlignCenter);
     start->addWidget(title);
-    for (auto command : {connectAccount, credentials, directory, compose, localDrafts, preferences}) {
+    for (auto command : {connectAccount, directory, localDrafts, preferences}) {
         auto button = new QPushButton(command->text());
         button->setIcon(command->icon());
         button->setMinimumWidth(14 * unit);
@@ -200,17 +219,13 @@ int main(int argc, char **argv) {
             button->setVisible(command->isVisible());
             QObject::connect(command, &QAction::changed, button, [button, command] { button->setVisible(command->isVisible()); });
         }
-        if (command == credentials) {
-            button->setText(QObject::tr("Import credentials"));
-            auto imports = new QMenu(button);
-            imports->addActions({syncCredentials, importCredentials, importEncryptedCredentials});
-            button->setMenu(imports);
-        } else QObject::connect(button, &QPushButton::clicked, command, &QAction::trigger);
+        QObject::connect(button, &QPushButton::clicked, command, &QAction::trigger);
         welcome->addAction(command);
         start->addWidget(button, 0, Qt::AlignHCenter);
     }
     start->addStretch();
     pages->addWidget(welcome);
+    pages->setCurrentWidget(welcome);
     pages->addWidget(split);
     pages->addWidget(settings);
     bar->hide();
@@ -273,6 +288,10 @@ int main(int argc, char **argv) {
     reader->document()->setDocumentMargin(1.4 * unit);
     reader->setTabChangesFocus(true);
     reader->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+    auto activity = new QWidget;
+    activity->setFixedHeight(1);
+    activity->setBackgroundRole(QPalette::Highlight);
+    layout->addWidget(activity);
     layout->addWidget(list);
     split->addWidget(sidebar);
     split->addWidget(feed);
@@ -370,17 +389,23 @@ int main(int argc, char **argv) {
             MailSelection::retireDepartedRefreshFlag(refreshFlag, selected);
         }
     };
+    bool settingsFromUnified = false;
+    auto unifiedSettings = new QPushButton(preferences->text());
+    unifiedLayout->addWidget(unifiedSettings);
+    QObject::connect(unifiedSettings, &QPushButton::clicked, preferences, &QAction::trigger);
     QPointer<QWidget> previousFocus;
     QObject::connect(preferences, &QAction::triggered, [&] {
         if (pages->currentWidget() == settings) return;
+        settingsFromUnified = pages->currentWidget() == unified;
         previousFocus = app.focusWidget();
         bar->hide();
         pages->setCurrentWidget(settings);
-        settings->openFor(accountAddress.isEmpty() ? (state.isEmpty() ? QObject::tr("Not connected") : QObject::tr("Maildir"))
+        settings->openFor(settingsFromUnified ? QObject::tr("Unified Inbox") : accountAddress.isEmpty() ? (state.isEmpty() ? QObject::tr("Not connected") : QObject::tr("Maildir"))
                                                    : accountAddress);
     });
     QObject::connect(settings->back, &QPushButton::clicked, [&] {
-        const bool mailbox = !state.isEmpty();
+        if (settingsFromUnified) { pages->setCurrentWidget(unified); return; }
+        const bool mailbox = state.value("rows").isArray();
         pages->setCurrentWidget(mailbox ? static_cast<QWidget *>(split) : welcome);
         bar->setVisible(mailbox);
         if (mailbox) adjust(); // A refresh may have completed while settings hid the reader.
@@ -448,7 +473,8 @@ int main(int argc, char **argv) {
     };
     QObject::connect(images, &QAction::triggered, [&] { loadImages(true); });
     QString operation;
-    QJsonObject login, offlineRead;
+    QJsonObject offlineRead;
+    bool remember = true;
     const auto launch = app.arguments().value(1);
     auto launchRequest = [&] {
         if (launch == "--compose") return QJsonObject{{"action", "compose"}};
@@ -459,7 +485,7 @@ int main(int argc, char **argv) {
     bool busy = false;
     std::optional<MailSelection::LocalControlScope> localControls;
     const auto localControlsAvailable = [&](bool value) {
-        return MailSelection::localControlsAvailable(value, localControls, operation, state, mailboxEpoch);
+        return MailSelection::localControlsAvailable(value, localControls, operation == "renew" ? "refresh" : operation, state, mailboxEpoch);
     };
     MailPreview::Warm warmPreview;
     QTimer poll;
@@ -470,7 +496,7 @@ int main(int argc, char **argv) {
     auto continueLogin = [&](const QString &command) {
         operation = command;
         cancelLogin->setEnabled(false);
-        core.write(QJsonDocument(QJsonObject{{"action", command}}).toJson(QJsonDocument::Compact) + '\n');
+        core.write(QJsonDocument(QJsonObject{{"action", command}, {"remember", remember}}).toJson(QJsonDocument::Compact) + '\n');
     };
     QObject::connect(&poll, &QTimer::timeout, [&] { continueLogin("oauth-poll"); });
     QObject::connect(cancelLogin, &QPushButton::clicked, [&] {
@@ -519,22 +545,60 @@ int main(int argc, char **argv) {
         print->setVisible(visible);
         print->setEnabled(localControlsAvailable(value) && visible && reader->printReady());
     };
+    struct Move { QJsonArray keys; QString destination; quint64 epoch; bool reading; };
+    QQueue<Move> moves;
+    bool committing = false, closing = false;
+    std::optional<MailSelection::RefreshFolderReceipt> afterMoves;
+    QTimer undoTime;
+    undoTime.setSingleShot(true);
+    auto toast = new QWidget;
+    auto toastLayout = new QHBoxLayout(toast);
+    toastLayout->setContentsMargins(4, 0, 4, 0);
+    auto notice = new QLabel;
+    notice->setTextFormat(Qt::PlainText);
+    auto undo = new QPushButton(QObject::tr("Undo"));
+    auto dismiss = new QToolButton;
+    dismiss->setIcon(app.style()->standardIcon(QStyle::SP_TitleBarCloseButton));
+    dismiss->setAccessibleName(QObject::tr("Dismiss"));
+    toastLayout->addWidget(notice);
+    toastLayout->addWidget(undo);
+    toastLayout->addWidget(dismiss);
+    window.statusBar()->addPermanentWidget(toast);
+    toast->hide();
+    auto removed = [&](const QJsonValue &key) {
+        return std::any_of(moves.cbegin(), moves.cend(), [&](const Move &m) {
+            return m.epoch == mailboxEpoch && m.keys.contains(key);
+        });
+    };
+    auto hidden = [&](QListWidgetItem *item) {
+        return removed(item->data(MailSelection::StableKeyRole).toString()) ||
+            !item->text().contains(filter->text(), Qt::CaseInsensitive);
+    };
+    auto background = [&] { return operation == "refresh" || operation == "renew" || committing; };
+    std::function<void()> drainMoves;
+    QJsonArray inboxAccounts;
+    QString inboxKey;
+    int refreshAccount = -1;
     auto pending = [&](bool value) {
-        if (value && !busy) localControls = MailSelection::captureLocalControls(operation, state, mailboxEpoch);
+        unified->setEnabled(!value);
+        unifiedAction->setEnabled(!value && moves.isEmpty() && !accountAddress.isEmpty());
+        if (value && !busy) localControls = MailSelection::captureLocalControls(operation == "renew" ? "refresh" : operation, state, mailboxEpoch);
         else if (!value) { localControls.reset(); refreshFlag.reset(); refreshFolder.reset(); }
         busy = value;
-        const bool localPresentation = MailSelection::mailboxPresentationAvailable(value, operation, state);
-        for (auto command : {connectAccount, directory, credentials}) command->setEnabled(!value);
+        const bool localPresentation = committing || operation == "renew" || MailSelection::mailboxPresentationAvailable(value, operation, state);
+        activity->setAutoFillBackground(value && background());
+        if (!value && (!moves.isEmpty() || afterMoves || closing)) QTimer::singleShot(0, &window, drainMoves);
+        for (auto command : {connectAccount, directory}) command->setEnabled(!value && moves.isEmpty());
         for (auto command : {publishCredentials, exportCredentials, exportEncryptedCredentials})
             command->setEnabled(!value && state.value("live").toBool() && !accountAddress.isEmpty());
         preferences->setEnabled(localControlsAvailable(value));
-        const bool folderNavigation = !value || (operation == "refresh" && localControlsAvailable(value) && mailboxVisible());
+        const bool folderNavigation = !value || (background() && mailboxVisible());
         folders->setEnabled(folderNavigation);
         rail->setEnabled(folderNavigation);
         filter->setEnabled(localPresentation);
         list->setAttribute(Qt::WA_TransparentForMouseEvents, !localPresentation);
         refresh->setEnabled(!value && state.value("rows").isArray());
-        compose->setEnabled(!value);
+        compose->setEnabled(pages->currentWidget() == split && (localPresentation || operation == "read"));
         localDrafts->setVisible(!state.value("draftOwner").toObject().isEmpty());
         localDrafts->setEnabled(!value && localDrafts->isVisible());
         const auto selected = MailSelection::rows(*list, state);
@@ -553,11 +617,11 @@ int main(int argc, char **argv) {
         updatePrint(readerSelected, value);
         archive->setVisible(hasSelection && !archives.contains(current) && !destination(archives).isEmpty());
         spam->setVisible(hasSelection && !junk.contains(current) && !destination(junk).isEmpty());
-        archive->setEnabled(!value && archive->isVisible());
-        spam->setEnabled(!value && spam->isVisible());
+        archive->setEnabled(localPresentation && archive->isVisible());
+        spam->setEnabled(localPresentation && spam->isVisible());
         trash->setVisible(hasSelection && !bins.contains(current) && state.value("trash").toBool());
-        refile->setEnabled(!value && refile->isVisible());
-        trash->setEnabled(!value && trash->isVisible());
+        refile->setEnabled(localPresentation && refile->isVisible());
+        trash->setEnabled(localPresentation && trash->isVisible());
         original->setVisible(readerSelected && state.value("original").toObject().contains("id"));
         original->setEnabled(!value && original->isVisible());
         files->setVisible(readerSelected && !state.value("files").toArray().isEmpty());
@@ -565,7 +629,7 @@ int main(int argc, char **argv) {
         updateFormat(readerSelected, value);
         images->setEnabled(!value && readerSelected && !plainMode);
         if (plainMode) images->setVisible(false);
-        details->setEnabled(!value && readerSelected);
+        details->setEnabled(localPresentation && readerSelected);
         const bool allStarred = MailSelection::allFlagged(selected, "star");
         star->setText(allStarred ? QObject::tr("Remove star") : QObject::tr("Star"));
         star->setChecked(allStarred);
@@ -575,18 +639,16 @@ int main(int argc, char **argv) {
         replyAll->setVisible(readerSelected && !state.value("replyAllFields").toObject().isEmpty() &&
                             state.value("replyAllFields") != state.value("replyFields"));
         reply->setText(replyAll->isVisible() ? QObject::tr("Reply to sender") : QObject::tr("Reply"));
-        replyAll->setEnabled(!value && replyAll->isVisible());
+        replyAll->setEnabled(localPresentation && replyAll->isVisible());
         forward->setVisible(readerSelected);
-        forward->setEnabled(!value && readerSelected);
+        forward->setEnabled(localPresentation && readerSelected);
         updateForwardAttachment(readerSelected,value);
         older->setVisible(state.value("older").toBool());
         newer->setVisible(state.value("newer").toBool());
-        reply->setEnabled(!value && reply->isVisible());
-        older->setEnabled(!value && state.value("older").toBool());
-        newer->setEnabled(!value && state.value("newer").toBool());
-        if (value) window.statusBar()->showMessage(refreshFolder ?
-            QObject::tr("Refreshing… selected folder will open when ready.") : refreshFlag ?
-            QObject::tr("Refreshing… flag change queued.") : QObject::tr("Loading…"));
+        reply->setEnabled(localPresentation && reply->isVisible());
+        older->setEnabled(!value && moves.isEmpty() && state.value("older").toBool());
+        newer->setEnabled(!value && moves.isEmpty() && state.value("newer").toBool());
+        if (value && !background()) window.statusBar()->showMessage(QObject::tr("Loading…"));
     };
     auto readerSelectionMatches = [&] { return MailSelection::matchesReader(MailSelection::rows(*list, state), activeRow()); };
     forwardRefresh = [&] { updateForwardAttachment(readerSelectionMatches(),busy); };
@@ -598,14 +660,14 @@ int main(int argc, char **argv) {
         retireDepartedRead();
         if (core.state() == QProcess::Running) pending(busy);
     });
-    QObject::connect(filter, &QLineEdit::textChanged, [&](const QString &query) {
+    QObject::connect(filter, &QLineEdit::textChanged, [&](const QString &) {
         {
             const QSignalBlocker block(list);
             for (int i = 0; i < list->count(); ++i) {
                 auto item = list->item(i);
-                const bool hidden = !item->text().contains(query, Qt::CaseInsensitive);
-                if (hidden) item->setSelected(false);
-                item->setHidden(hidden);
+                const bool hide = hidden(item);
+                if (hide) item->setSelected(false);
+                item->setHidden(hide);
             }
         }
         retireDepartedRead();
@@ -619,10 +681,10 @@ int main(int argc, char **argv) {
             for (int i = 0; i < list->count(); ++i) {
                 auto *item = list->item(i);
                 MailListPresentation::refresh(*item, settings->correspondentNames(), settings->dateMode(),
-                    settings->senderFirst(), locale, today);
-                const bool hidden = !item->text().contains(filter->text(), Qt::CaseInsensitive);
-                if (hidden) item->setSelected(false);
-                item->setHidden(hidden);
+                    true, locale, today);
+                const bool hide = hidden(item);
+                if (hide) item->setSelected(false);
+                item->setHidden(hide);
             }
         }
         if (relabel) retireDepartedRead();
@@ -662,21 +724,19 @@ int main(int argc, char **argv) {
             if (request.value("action") != "read") directory->trigger();
             return;
         }
-        auto reconnect = [&, request](QJsonObject saved) {
-            if (core.state() != QProcess::Running) return;
-            if (saved.isEmpty()) {
-                pending(false);
-                window.statusBar()->showMessage(QObject::tr("Offline. Choose Connect account to sign in."));
-                if (request.value("action") != "read") connectAccount->trigger();
-                return;
-            }
-            writeRequest({{"action", "resume"}, {"id", saved}, {"changes", request}});
-        };
 #ifdef HAVE_KWALLET
-        accountWallet(&window, owner, {}, reconnect);
-#else
-        reconnect({});
+        if (!state.value("savedLogin").toBool()) {
+            return accountWallet(&window, owner, {}, [&, request](QJsonObject saved) {
+                if (saved.isEmpty()) {
+                    pending(false);
+                    window.statusBar()->showMessage(QObject::tr("Choose Connect account to sign in."));
+                    return;
+                }
+                writeRequest({{"action", "resume"}, {"id", saved}, {"remember", true}, {"changes", request}});
+            });
+        }
 #endif
+        writeRequest({{"action", "resume"}, {"savedLogin", true}, {"changes", request}});
     };
     DraftStorageStartup draftStorage;
     struct BatchReceipt { QJsonObject page; QJsonArray keys; quint64 epoch; };
@@ -688,7 +748,7 @@ int main(int argc, char **argv) {
     auto send = [&](QString command, QJsonValue id = QJsonValue(), QString path = QString(), QJsonArray batchKeys = {}) {
         if (busy || core.state() != QProcess::Running ||
             (command == "submit" && editor.attachmentsPending()) ||
-            (command == "batch" && (batchKeys.isEmpty() || batchKeys != MailSelection::keys(MailSelection::rows(*list, state))))) return;
+            (command == "batch" && (batchKeys.isEmpty() || (!committing && batchKeys != MailSelection::keys(MailSelection::rows(*list, state)))))) return;
         operation = command;
         refreshRead.reset();
         refreshFlag.reset();
@@ -700,7 +760,12 @@ int main(int argc, char **argv) {
         if (command != "message-source" || path != "plain") formatReceipt.reset();
         pending(true);
         QJsonObject request{{"action", command}, {"id", id}, {"path", path}, {"folder", state.value("folder")}};
-        if (command == "cache") draftStorage.applyFirstCache(request);
+        if (command == "connect" || command == "restore") request["remember"] = remember;
+        if (command == "cache") {
+            draftStorage.applyFirstCache(request);
+            if (id.isNull()) request["startup"] = true;
+            if (id.isObject()) request["changes"] = QJsonObject{{"inbox", true}};
+        }
         if (command == "read") {
             request["key"] = state.value("rows").toArray().at(id.toInt()).toObject().value("key");
 
@@ -801,7 +866,7 @@ int main(int argc, char **argv) {
         return MailDetails::readerVisible(*pages, *split, *readerPane) && readerSelectionMatches();
     };
     details->onCompose = [&](const QString &address) {
-        if (!busy && visibleReaderSelected() && !address.isEmpty())
+        if ((!busy || background()) && visibleReaderSelected() && !address.isEmpty())
             openEditor({{"to", address}}); // Explicit prefill only; never submit mail.
     };
     QObject::connect(forwardAttachment, &QAction::triggered, [&] {
@@ -956,9 +1021,89 @@ int main(int argc, char **argv) {
         }
         reader->print(&printer);
     });
+    auto restoreMove = [&](const Move &move) {
+        if (move.epoch != mailboxEpoch) return;
+        const QSignalBlocker block(list);
+        const bool select = list->selectedItems().isEmpty();
+        for (int i = 0; i < list->count(); ++i) {
+            auto *item = list->item(i);
+            if (!move.keys.contains(item->data(MailSelection::StableKeyRole).toString())) continue;
+            item->setHidden(hidden(item));
+            if (select && !item->isHidden()) item->setSelected(true);
+        }
+        if (move.keys.contains(activeRow().value("key"))) {
+            details->bind(state, accountAddress);
+            reader->display(state);
+            reading = select && move.reading;
+            adjust();
+        }
+    };
+    drainMoves = [&] {
+        if (busy || committing || (moves.size() == 1 && undoTime.isActive())) return;
+        if (moves.isEmpty()) {
+            if (closing) {
+                closing = false;
+                window.close();
+            } else if (afterMoves) {
+                const auto target = std::exchange(afterMoves, std::nullopt);
+                const auto id = MailSelection::admitRefreshFolder(*target, state, mailboxEpoch, mailboxVisible(), busy);
+                if (id) {
+                    filter->clear();
+                    send("folder", *id);
+                }
+            }
+            return;
+        }
+        const auto &move = moves.head();
+        const bool trashMove = move.destination.isEmpty();
+        const auto target = MailSelection::uniqueFolderId(state.value("folders").toArray(), move.destination);
+        QSet<QString> current;
+        for (const auto row : state.value("rows").toArray()) current.insert(row.toObject().value("key").toString());
+        const bool valid = move.epoch == mailboxEpoch &&
+            (trashMove ? state.value("trash").toBool() : target && *target != state.value("folder").toInteger()) &&
+            std::all_of(move.keys.cbegin(), move.keys.cend(), [&](const auto key) { return current.contains(key.toString()); });
+        if (!valid || core.state() != QProcess::Running) {
+            closing = false;
+            afterMoves.reset();
+            restoreMove(moves.dequeue());
+            pending(false);
+            window.statusBar()->showMessage(QObject::tr("Move canceled. Mailbox changed."), 4000);
+            return;
+        }
+        if (state.value("cached").toBool() && state.value("owner").toArray().at(0).toString() == "maildir") {
+            closing = false;
+            afterMoves.reset();
+            restoreMove(moves.dequeue());
+            pending(false);
+            window.statusBar()->showMessage(QObject::tr("Open Maildir to reconnect."), 4000);
+            return;
+        }
+        committing = true;
+        send("batch", target ? QJsonValue(*target) : QJsonValue(), trashMove ? "trash" : "move", move.keys);
+    };
+    auto commitNow = [&] {
+        undoTime.stop();
+        toast->hide();
+        drainMoves();
+    };
+    window.deferClose = [&] {
+        if (moves.isEmpty()) return false;
+        closing = true;
+        commitNow();
+        return true;
+    };
+    QObject::connect(&undoTime, &QTimer::timeout, &window, commitNow);
+    QObject::connect(dismiss, &QToolButton::clicked, &window, commitNow);
+    QObject::connect(undo, &QPushButton::clicked, &window, [&] {
+        if (!undoTime.isActive() || moves.isEmpty()) return;
+        undoTime.stop();
+        toast->hide();
+        restoreMove(moves.takeLast());
+        pending(busy);
+    });
     auto transferMessage = [&](QAction *command) {
         const auto selected = MailSelection::rows(*list, state);
-        if (busy || selected.isEmpty()) return;
+        if ((busy && !background()) || selected.isEmpty()) return;
         const auto keys = MailSelection::keys(selected);
         const auto origin = state;
         const auto entryEpoch = mailboxEpoch;
@@ -979,30 +1124,34 @@ int main(int argc, char **argv) {
             if (!chosen) return;
             target = chosen->data().toJsonObject();
         }
-        const bool starred = std::any_of(selected.cbegin(), selected.cend(),
-            [](const auto &row) { return row.value("star").toBool(); });
-        bool confirmed = true;
-        if (!copy && (starred || toTrash || junk.contains(folderName(target)) || bins.contains(folderName(target)))) {
-            const auto folder = toTrash ? QObject::tr("Trash") : target.value("name").toString();
-            const auto question = selected.size() == 1 ?
-                (starred ? QObject::tr("Move this starred message to %1?") : QObject::tr("Move this message to %1?")).arg(folder) :
-                (starred ? QObject::tr("Move %1 selected messages, including starred messages, to %2?") :
-                    QObject::tr("Move %1 selected messages to %2?")).arg(selected.size()).arg(folder);
-            QMessageBox confirm(QMessageBox::Question, QObject::tr("Move message"), question,
-                                QMessageBox::Cancel, &window);
-            confirm.setTextFormat(Qt::PlainText);
-            auto move = confirm.addButton(QObject::tr("Move"), QMessageBox::AcceptRole);
-            confirm.setDefaultButton(QMessageBox::Cancel);
-            confirm.exec();
-            confirmed = confirm.clickedButton() == move;
+        if ((busy && !background()) || entryEpoch != mailboxEpoch ||
+            keys != MailSelection::keys(MailSelection::rows(*list, state))) return;
+        const auto key = target.value("key").toString();
+        const auto id = MailSelection::uniqueFolderId(state.value("folders").toArray(), key);
+        if (!toTrash && (!id || *id == state.value("folder").toInteger())) return;
+        if (copy) return send("batch", *id, "copy", keys);
+        afterMoves.reset();
+        moves.enqueue({keys, key, mailboxEpoch, reading});
+        refreshRead.reset();
+        refreshFlag.reset();
+        refreshFolder.reset();
+        const QSignalBlocker block(list);
+        for (auto *item : list->selectedItems()) {
+            item->setSelected(false);
+            item->setHidden(true);
         }
-        if (!confirmed) return;
-        if (busy || !MailSelection::admitBatch(origin, state, keys, MailSelection::rows(*list, state), confirmed,
-            entryEpoch, mailboxEpoch)) {
-            window.statusBar()->showMessage(QObject::tr("Mailbox or selection changed. Select the messages again."), 3500);
-            return;
+        if (keys.contains(activeRow().value("key"))) {
+            reading = false;
+            reader->display({});
+            details->bind({}, {});
+            adjust();
         }
-        send("batch", target.value("id"), copy ? "copy" : toTrash ? "trash" : "move", keys);
+        notice->setText(QObject::tr("Moved %1 to %2").arg(keys.size()).arg(
+            toTrash ? QObject::tr("Trash") : target.value("name").toString()));
+        toast->show();
+        undoTime.start(5000);
+        pending(busy);
+        drainMoves();
     };
     for (auto command : {refile, copyTo, archive, spam, trash})
         QObject::connect(command, &QAction::triggered, [&, command] { transferMessage(command); });
@@ -1010,7 +1159,7 @@ int main(int argc, char **argv) {
         const auto selected = MailSelection::rows(*list, state);
         if (selected.isEmpty()) return;
         if (busy) {
-            if (operation != "refresh" || !localControlsAvailable(busy) || !mailboxVisible() ||
+            if (!background() || !localControlsAvailable(busy) || !mailboxVisible() ||
                 refreshFlag || core.state() != QProcess::Running) return;
             auto queued = MailSelection::captureRefreshFlag(state, selected, mailboxEpoch, markStarred);
             if (!queued) return;
@@ -1032,15 +1181,15 @@ int main(int argc, char **argv) {
     };
     QObject::connect(star, &QAction::triggered, [&] { flagSelected(true); });
     QObject::connect(seen, &QAction::triggered, [&] { flagSelected(false); });
-    QObject::connect(compose, &QAction::triggered, [&] { send("compose"); });
+    QObject::connect(compose, &QAction::triggered, [&] { openEditor({}); });
     QObject::connect(reply, &QAction::triggered, [&] {
-        if (!busy && readerSelectionMatches()) openEditor(state.value("replyFields").toObject());
+        if ((!busy || background()) && readerSelectionMatches()) openEditor(state.value("replyFields").toObject());
     });
     QObject::connect(replyAll, &QAction::triggered, [&] {
-        if (!busy && readerSelectionMatches()) openEditor(state.value("replyAllFields").toObject());
+        if ((!busy || background()) && readerSelectionMatches()) openEditor(state.value("replyAllFields").toObject());
     });
     QObject::connect(forward, &QAction::triggered, [&] {
-        if (busy || !readerSelectionMatches()) return;
+        if ((busy && !background()) || !readerSelectionMatches()) return;
         if (reader->document()->isEmpty()) {
             window.statusBar()->showMessage(QObject::tr("Wait for the message to load."), 2000);
             return;
@@ -1052,6 +1201,10 @@ int main(int argc, char **argv) {
         openEditor({{"subject", subject}, {"body", QObject::tr("\n\n---------- Forwarded message ----------\n") + text}});
     });
     QObject::connect(&editor.buttons, &QDialogButtonBox::accepted, [&] {
+        if (busy) {
+            editor.finishSaving(QObject::tr("Mailbox busy. Try sending again in a moment."));
+            return;
+        }
         const auto token=editor.draftToken();
         if (!editor.submissionAvailable(token)) return;
         if (editor.draftSaveUnconfirmed()) {
@@ -1077,7 +1230,6 @@ int main(int argc, char **argv) {
         const auto login = editor.confirmSubmission();
         if (!login.isEmpty()) submitEditor(login,token);
     });
-    QObject::connect(&editor, &QDialog::rejected, [&] { send("cancel"); });
     QObject::connect(directory, &QAction::triggered, [&] {
         auto path = QFileDialog::getExistingDirectory(&window, QObject::tr("Open Maildir"));
         if (!path.isEmpty()) send("maildir", {}, path);
@@ -1109,10 +1261,16 @@ int main(int argc, char **argv) {
     };
     QObject::connect(importCredentials, &QAction::triggered, [&] { importCredentialFile(false); });
     QObject::connect(importEncryptedCredentials, &QAction::triggered, [&] { importCredentialFile(true); });
-    QObject::connect(syncCredentials, &QAction::triggered, [&] {
+    QObject::connect(syncCredentials, &QPushButton::clicked, [&] {
+        if (publishCredentials->isEnabled()) {
+            QMenu menu;
+            menu.addAction(publishCredentials);
+            auto join = menu.addAction(QObject::tr("Join an existing vault"));
+            if (menu.exec(QCursor::pos()) != join) return;
+        }
         if (busy || core.state() != QProcess::Running) return;
         bool accepted = false;
-        const auto passphrase = QInputDialog::getText(&window, QObject::tr("Import from Centeral"), QObject::tr("Sync passphrase"), QLineEdit::Password, {}, &accepted);
+        const auto passphrase = QInputDialog::getText(&window, QObject::tr("Centeral sync"), QObject::tr("Sync passphrase"), QLineEdit::Password, {}, &accepted);
         if (!accepted || passphrase.isEmpty() || busy || core.state() != QProcess::Running) return;
         centeralPendingPassphrase = passphrase;
         operation = "centeral-credential-import";
@@ -1169,11 +1327,10 @@ int main(int argc, char **argv) {
         QLabel identity;
         identity.setBuddy(&user);
         form.addRow(&identity, &user);
+        QCheckBox staySignedIn(QObject::tr("Remember on this device"));
+        staySignedIn.setChecked(true);
+        form.addRow(&staySignedIn);
         form.addRow(QObject::tr("App password"), &password);
-#ifdef HAVE_KWALLET
-        QCheckBox remember(QObject::tr("Save in KWallet"));
-        form.addRow(&remember);
-#endif
         QDialogButtonBox buttons(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
         auto submit = buttons.button(QDialogButtonBox::Ok);
         auto manual = [&] { return provider.currentData().toString() == "manual"; };
@@ -1184,9 +1341,6 @@ int main(int argc, char **argv) {
         auto mode = [&] {
             form.setRowVisible(&host, manual());
             form.setRowVisible(&password, manual());
-#ifdef HAVE_KWALLET
-            form.setRowVisible(&remember, manual());
-#endif
             identity.setText(manual() ? QObject::tr("Username") : QObject::tr("Email"));
             submit->setText(manual() ? QObject::tr("Connect") : QObject::tr("Sign in"));
             password.clear();
@@ -1201,13 +1355,10 @@ int main(int argc, char **argv) {
         QObject::connect(&buttons, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
         mode();
         if (dialog.exec() == QDialog::Accepted) {
+            remember = staySignedIn.isChecked();
             if (manual()) {
                 QJsonObject record{{"host", host.text().trimmed().toLower()}, {"user", user.text().trimmed()},
                                    {"password", password.text()}};
-#ifdef HAVE_KWALLET
-                login = record;
-                if (!remember.isChecked()) login.remove("password");
-#endif
                 pendingAddress = record.value("user").toString();
                 send("connect", record);
             }
@@ -1215,18 +1366,55 @@ int main(int argc, char **argv) {
         }
         password.clear();
     });
-    QObject::connect(refresh, &QAction::triggered, [&] { send("refresh"); });
+    const auto mailCache = QStandardPaths::writableLocation(QStandardPaths::CacheLocation);
+    auto showUnified = [&] { send("cache", QJsonValue(QJsonValue::Null), mailCache); };
+    QObject::connect(unifiedAction, &QAction::triggered, showUnified);
+    auto openInbox = [&](int index) {
+        if (index >= 0 && index < inboxAccounts.size())
+            send("cache", inboxAccounts.at(index).toObject().value("owner"), mailCache);
+    };
+    QObject::connect(accountPicker, &QComboBox::activated, [&](int index) { openInbox(index - 1); });
+    auto openUnifiedMessage = [&](QListWidgetItem *item) {
+        if (busy || !item || pages->currentWidget() != unified) return;
+        inboxKey = item->data(Qt::UserRole).toString();
+        openInbox(item->data(Qt::UserRole + 1).toInt());
+    };
+    QObject::connect(inboxRows, &QListWidget::itemClicked, openUnifiedMessage);
+    QObject::connect(inboxRows, &QListWidget::itemActivated, openUnifiedMessage);
+    QObject::connect(unifiedRefresh, &QPushButton::clicked, [&] {
+        if (busy || inboxAccounts.isEmpty()) return;
+        refreshAccount = 0;
+        openInbox(0);
+    });
+    QTimer mailboxSync;
+    QObject::connect(&mailboxSync, &QTimer::timeout, &window, [&] {
+        if (!busy && split->isVisible() && !editor.isVisible() &&
+            (state.value("live").toBool() || state.value("savedLogin").toBool()))
+            send("refresh");
+    });
+    mailboxSync.start(60000);
+    QObject::connect(refresh, &QAction::triggered, [&] { mailboxSync.start(); send("refresh"); });
     QObject::connect(newer, &QAction::triggered, [&] { send("newer"); });
     QObject::connect(older, &QAction::triggered, [&] { send("older"); });
     auto selectFolder = [&](int index) {
         if (index < 0 || index >= folders->count()) return;
         const auto target = folders->itemData(index).toLongLong();
         const auto current = state.value("folder").toInteger(-1);
+        if (!moves.isEmpty()) {
+            MailSelection::restoreFolderSelection(*folders, *rail, current);
+            afterMoves = MailSelection::captureRefreshFolder(state, target, mailboxEpoch);
+            if (afterMoves) {
+                refreshRead.reset();
+                refreshFlag.reset();
+                commitNow();
+            }
+            return;
+        }
         if (busy) {
             // Keep the visible folder selection truthful until a new page arrives.
             // A queued target is an intent, not an already-open mailbox.
             MailSelection::restoreFolderSelection(*folders, *rail, current);
-            if (operation != "refresh" || !localControlsAvailable(busy) || !mailboxVisible() ||
+            if (!background() || !localControlsAvailable(busy) || !mailboxVisible() ||
                 core.state() != QProcess::Running) return;
             if (target == current) {
                 refreshRead.reset(); refreshFlag.reset(); refreshFolder.reset();
@@ -1257,11 +1445,11 @@ int main(int argc, char **argv) {
         });
     auto read = [&](QListWidgetItem *item) {
         if (!item || item->isHidden() || list->selectionGesture()) return;
+        afterMoves.reset();
         const auto selected = MailSelection::rows(*list, state);
         if (selected.size() != 1 || selected.first().value("key").toString() != item->data(MailSelection::StableKeyRole).toString()) return;
         if (busy) {
-            if (core.state() == QProcess::Running && MailSelection::mailboxPresentationAvailable(busy, operation, state) &&
-                mailboxVisible()) {
+            if (core.state() == QProcess::Running && background() && split->isVisible()) {
                 // A newer explicit read supersedes an unsubmitted flag.
                 if (refreshFlag || refreshFolder) {
                     refreshFlag.reset();
@@ -1269,12 +1457,35 @@ int main(int argc, char **argv) {
                     pending(busy);
                 }
                 refreshRead = MailSelection::RefreshReadReceipt{state, selected.first().value("key").toString(), mailboxEpoch};
-                window.statusBar()->showMessage(QObject::tr("Refreshing… selected message will open when ready."));
             }
             return;
         }
         send("read", selected.first().value("id"));
     };
+    reader->navigate = [&](int step) {
+        if ((busy && !background()) || !readerPane->isVisible() || !state.value("selected").isDouble()) return;
+        int row = refreshRead ? list->currentRow() : state.value("selected").toInt();
+        while (auto *item = list->item(row += step)) {
+            if (item->isHidden()) continue;
+            list->setCurrentItem(item, QItemSelectionModel::ClearAndSelect);
+            list->scrollToItem(item);
+            read(item);
+            return;
+        }
+    };
+    for (int step : {-1, 1}) {
+        auto shortcut = new QShortcut(QKeySequence(step < 0 ? Qt::Key_Left : Qt::Key_Right), readerPane);
+        auto listShortcut = new QShortcut(QKeySequence(step < 0 ? Qt::Key_Left : Qt::Key_Right), list);
+        listShortcut->setContext(Qt::WidgetShortcut);
+        QObject::connect(listShortcut, &QShortcut::activated, reader, [&, step] { reader->navigate(step); });
+        shortcut->setContext(Qt::WidgetWithChildrenShortcut);
+        QObject::connect(shortcut, &QShortcut::activated, reader, [&, step] { reader->navigate(step); });
+    }
+    for (QWidget *target : {static_cast<QWidget *>(list), static_cast<QWidget *>(reader)}) {
+        auto remove = new QShortcut(QKeySequence::Delete, target);
+        remove->setContext(Qt::WidgetShortcut);
+        QObject::connect(remove, &QShortcut::activated, trash, &QAction::trigger);
+    }
     QObject::connect(list, &QListWidget::itemClicked, read);
     QObject::connect(list, &QListWidget::itemActivated, read);
     QObject::connect(&core, &QProcess::readyReadStandardOutput, [&] {
@@ -1313,7 +1524,7 @@ int main(int argc, char **argv) {
                 });
             }
             // Explicit manual logins already use the Save in KWallet checkbox below.
-            const bool rememberCredential = responseOperation != "connect" || login.isEmpty();
+            const bool rememberCredential = remember;
             if (rememberCredential && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit"))
                 accountWallet(&window, {credential.value("host"), credential.value("user")}, credential,
                     [&](QJsonObject stored) {
@@ -1373,9 +1584,52 @@ int main(int argc, char **argv) {
                         importingPhrase = phrase;
                     }
 #endif
+                    remember = true;
                     const auto record = records.at(choices.indexOf(label)).toObject();
                     if (record.contains("refresh")) send("restore", record);
                     else { pendingAddress = record.value("user").toString(); send("connect", record); }
+                }
+                continue;
+            }
+            if (responseOperation == "cache" && result.value("unified").toBool()) {
+                ++mailboxEpoch;
+                state = {};
+                accountAddress.clear();
+                inboxAccounts = result.value("accountCounts").toArray();
+                accountPicker->clear();
+                accountPicker->addItem(QObject::tr("Open an account…"));
+                for (const auto &entry : inboxAccounts) {
+                    auto owner = entry.toObject().value("owner").toObject();
+                    accountPicker->addItem(owner.value("user").toString() + " · " + owner.value("host").toString());
+                }
+                inboxRows->clear();
+                for (const auto &value : result.value("rows").toArray()) {
+                    const auto row = value.toObject();
+                    const int index = row.value("accountIndex").toInt(-1);
+                    if (index < 0 || index >= inboxAccounts.size()) continue;
+                    auto item = new QListWidgetItem(row.value("sender").toString().simplified() + "  ·  " +
+                        accountPicker->itemText(index + 1) + "\n" + row.value("subject").toString().simplified(), inboxRows);
+                    auto font = item->font();
+                    font.setBold(!row.value("read").toBool());
+                    item->setFont(font);
+                    item->setData(Qt::UserRole, row.value("key").toString());
+                    item->setData(Qt::UserRole + 1, index);
+                }
+                unifiedHeading->setText(inboxRows->count() ? QObject::tr("Unified Inbox") : QObject::tr("Unified Inbox · No cached messages"));
+                bar->hide();
+                pages->setCurrentWidget(unified);
+                pending(false);
+                continue;
+            }
+            if (refreshAccount >= 0 && (responseOperation == "cache" || responseOperation == "refresh")) {
+                if (responseOperation == "cache" && result.value("savedLogin").toBool()) {
+                    operation = "refresh";
+                    writeRequest({{"action","resume"},{"savedLogin",true},{"changes",QJsonObject{{"action","refresh"}}}});
+                } else {
+                    if (result.contains("error")) window.statusBar()->showMessage(result.value("error").toString(), 6000);
+                    pending(false);
+                    if (++refreshAccount < inboxAccounts.size()) openInbox(refreshAccount);
+                    else { refreshAccount = -1; showUnified(); }
                 }
                 continue;
             }
@@ -1420,6 +1674,7 @@ int main(int argc, char **argv) {
                 writeRequest(request);
                 continue;
             }
+            if (responseOperation == "cache" && !result.contains("rows")) inboxKey.clear();
             if (responseOperation == "cache" && result.value("empty").toBool()) {
                 // Owner-only local state: no fake mailbox rows. Welcome
                 // remains visible, with Local drafts accessible if admitted.
@@ -1449,19 +1704,6 @@ int main(int argc, char **argv) {
                     continue;
                 }
             }
-#ifdef HAVE_KWALLET
-            if (responseOperation == "connect" && !login.isEmpty()) {
-                const auto record = std::exchange(login, QJsonObject{});
-                if (result.value("live").toBool()) {
-                    accountWallet(&window, {record.value("host"), record.value("user")}, record,
-                        [&, save = record.contains("password")](QJsonObject stored) {
-                            if (stored.isEmpty())
-                                window.statusBar()->showMessage(save ? QObject::tr("KWallet could not save this login.")
-                                    : QObject::tr("Could not remove saved login. Check KWallet."));
-                        });
-                }
-            }
-#endif
             if (responseOperation == "message-source" && forwardReceipt) {
                 const auto receipt = std::exchange(forwardReceipt,std::nullopt);
                 const auto fields = MailDetails::admitsHeaders(*receipt,state,mailboxEpoch,details->viewEpoch(),visibleReaderSelected())
@@ -1657,8 +1899,19 @@ int main(int argc, char **argv) {
                 }
                 continue;
             }
+            const bool moved = committing && responseOperation == "batch";
+            if (moved) {
+                committing = false;
+                const auto move = moves.dequeue();
+                batchReceipt.reset();
+                if (!result.contains("rows") || result.value("stale").toBool() || result.contains("error")) {
+                    closing = false;
+                    afterMoves.reset();
+                    restoreMove(move);
+                }
+            }
             if (!result.contains("rows")) {
-                if (responseOperation == "refresh") { refreshRead.reset(); refreshFlag.reset(); refreshFolder.reset(); }
+                if (responseOperation == "refresh" || responseOperation == "renew") { refreshRead.reset(); refreshFlag.reset(); refreshFolder.reset(); }
                 pending(false);
                 window.statusBar()->clearMessage();
                 if (result.contains("editor")) {
@@ -1686,7 +1939,9 @@ int main(int argc, char **argv) {
                         folders->setCurrentIndex(i);
                         rail->setCurrentIndex(folders->model()->index(i, 0));
                     }
-                if (responseOperation == "batch") {
+                if (moved) {
+                    refreshRead.reset();
+                } else if (responseOperation == "batch") {
                     if (batchReceipt) {
                         const auto receipt = std::exchange(batchReceipt, std::nullopt);
                         MailSelection::restoreFailedBatch(*list, receipt->page, state, receipt->keys,
@@ -1696,7 +1951,7 @@ int main(int argc, char **argv) {
                         list->clearSelection();
                     }
                     pending(false);
-                } else if (responseOperation != "refresh" || !state.value("rows").isArray()) {
+                } else if ((responseOperation != "refresh" && responseOperation != "renew") || !state.value("rows").isArray()) {
                     list->clearSelection();
                     if (state.value("selected").isDouble())
                         for (int i = 0; i < list->count(); ++i)
@@ -1710,7 +1965,7 @@ int main(int argc, char **argv) {
                 continue;
             }
             if (responseOperation == "batch" && !result["warmed"].toBool()) batchReceipt.reset();
-            const bool explicitRefresh = responseOperation == "refresh" && !result.value("warmed").toBool();
+            const bool explicitRefresh = (moved || responseOperation == "refresh" || responseOperation == "renew") && !result.value("warmed").toBool();
             const auto queuedRead = explicitRefresh ? std::exchange(refreshRead, std::nullopt) : std::nullopt;
             const auto queuedFlag = explicitRefresh ? std::exchange(refreshFlag, std::nullopt) : std::nullopt;
             const auto queuedFolder = explicitRefresh ? std::exchange(refreshFolder, std::nullopt) : std::nullopt;
@@ -1736,26 +1991,61 @@ int main(int argc, char **argv) {
             const auto messageKey = [](const QJsonObject &page) {
                 return page.value("rows").toArray().at(page.value("selected").toInt(-1)).toObject().value("key");
             };
+            // Refresh clears the core's attachment handles. Keep the displayed text
+            // by stable identity, then renew handles without disturbing the cursor.
+            bool renew = false;
+            if (explicitRefresh && result.value("selected").isNull() &&
+                !messageKey(state).toString().isEmpty() && MailSelection::sameScope(state, result)) {
+                for (const auto entry : result.value("rows").toArray()) {
+                    const auto row = entry.toObject();
+                    if (row.value("key") != messageKey(state)) continue;
+                    result["selected"] = row.value("id");
+                    for (auto key : {"body", "rich", "headers", "reply", "replyFields", "replyAllFields"})
+                        result[key] = state.value(key);
+                    renew = row.value("read").toBool() && !removed(row.value("key")) &&
+                        (state.contains("original") || !state.value("files").toArray().isEmpty());
+                    break;
+                }
+            }
             const bool sameMessage = !switched && messageKey(state) == messageKey(result) &&
                 state.value("folder") == result.value("folder") &&
-                state.value("selected") == result.value("selected") && state.value("body") == result.value("body") &&
+                state.value("body") == result.value("body") &&
                 state.value("rich") == result.value("rich") &&
-                (!plainMode || state.value("original").toObject().value("id") == result.value("original").toObject().value("id"));
+                (explicitRefresh || !plainMode || state.value("original").toObject().value("id") == result.value("original").toObject().value("id"));
             if (!sameMessage) plainMode = false;
             const bool rebuildFolders = switched || state.value("folders") != result.value("folders");
             if (switched || !MailSelection::sameScope(state, result)) ++mailboxEpoch;
-            const bool preserveSelection = MailSelection::preserveVisibleSelection(responseOperation,
+            const bool preserveSelection = MailSelection::preserveVisibleSelection(explicitRefresh ? "refresh" : responseOperation,
                 result["warmed"].toBool(), switched, state, result);
             const auto preservedKeys = preserveSelection ? MailSelection::keys(MailSelection::rows(*list, state)) : QJsonArray{};
-            if (pages->currentWidget() == welcome) {
+            const auto currentKey = preserveSelection && list->currentItem() ?
+                list->currentItem()->data(MailSelection::StableKeyRole).toString() : QString();
+            if (pages->currentWidget() == welcome || pages->currentWidget() == unified || (switched && pages->currentWidget() == settings)) {
                 pages->setCurrentWidget(split);
                 bar->show();
                 list->setFocus();
             }
-            if (!sameMessage || state.value("headers") != result.value("headers") ||
+            if (removed(messageKey(result))) details->bind({}, {});
+            else if (!sameMessage || state.value("headers") != result.value("headers") ||
                 state.value("original") != result.value("original"))
                 details->bind(result, accountAddress);
             state = result;
+            if (explicitRefresh || switched) mailboxSync.start();
+            if (responseOperation == "cache" && !inboxKey.isEmpty()) {
+                const auto key = std::exchange(inboxKey, QString());
+                const auto before = state;
+                QTimer::singleShot(0, &window, [&, before, key] {
+                    if (busy || state != before) return;
+                    for (const auto &row : before.value("rows").toArray())
+                        if (row.toObject().value("key") == key) return send("read", row.toObject().value("id"));
+                    window.statusBar()->showMessage(QObject::tr("Message changed. Refresh the inbox."), 5000);
+                });
+            } else if (responseOperation == "cache" && result.value("savedLogin").toBool()) {
+                const auto before = state;
+                QTimer::singleShot(0, &window, [&, before] {
+                    if (!busy && state == before && !reading) send("refresh");
+                });
+            }
             if (result["previews"].toBool()) {
                 QTimer::singleShot(220, &window, [&] {
                     if (core.state() != QProcess::Running ||
@@ -1790,7 +2080,7 @@ int main(int argc, char **argv) {
                 ++folderIndex;
             }
             const int feedOffset = list->verticalScrollBar()->value();
-            const auto feedAnchor = reuseRows ? MailSelection::captureScrollAnchor(*list) : MailSelection::ScrollAnchor{};
+            const auto feedAnchor = (reuseRows || preserveSelection) ? MailSelection::captureScrollAnchor(*list) : MailSelection::ScrollAnchor{};
             const QSignalBlocker selectionUpdate(list);
             const QLocale listLocale;
             const auto listToday = QDate::currentDate();
@@ -1808,22 +2098,22 @@ int main(int argc, char **argv) {
                     item->setData(MailListPresentation::ReadRole, row.value("read").toBool(true));
                     item->setData(MailListPresentation::StarRole, row.value("star").toBool());
                     MailListPresentation::refresh(*item, settings->correspondentNames(), settings->dateMode(),
-                        settings->senderFirst(), listLocale, listToday);
+                        true, listLocale, listToday);
                     item->setData(Qt::UserRole, row["id"].toInteger());
                     item->setData(MailSelection::StableKeyRole, row["key"].toString());
                     auto font = list->font();
                     font.setBold(!row["read"].toBool(true));
                     item->setFont(font);
-                    item->setHidden(!item->text().contains(filter->text(), Qt::CaseInsensitive));
+                    item->setHidden(hidden(item));
                 }
                 if (preserveSelection) {
                     if (!item->isHidden() && preservedKeys.contains(row.value("key"))) item->setSelected(true);
-                    if (row.value("id") == state.value("selected"))
+                    if (!item->isHidden() && row.value("key").toString() == currentKey)
                         list->setCurrentItem(item, QItemSelectionModel::NoUpdate);
                 } else if (row.value("id") == state.value("selected") && !item->isHidden()) list->setCurrentItem(item);
             });
             pending(false); // update actions against the fully installed selection, not the prior model
-            if (reuseRows && topologyChanged) {
+            if ((reuseRows || preserveSelection) && topologyChanged) {
                 // Rows crossing the current filter change the visible layout
                 // even though item identity and row height are unchanged.
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
@@ -1835,7 +2125,7 @@ int main(int argc, char **argv) {
                 list->verticalScrollBar()->setValue(feedOffset);
             }
             if (!sameMessage) {
-                reader->display(state);
+                reader->display(removed(messageKey(state)) ? QJsonObject{} : state);
                 loadImages(false);
             }
             if (!state.value("selected").isDouble()) reading = false;
@@ -1862,11 +2152,16 @@ int main(int argc, char **argv) {
                 else window.statusBar()->showMessage(QObject::tr("Flag change canceled. Select the messages again."), 3500);
             } else if (queuedRead && result.value("error").toString().isEmpty()) {
                 const auto id = MailSelection::admitRefreshRead(*queuedRead, state, MailSelection::rows(*list, state),
-                    mailboxEpoch, mailboxVisible(), busy);
+                    mailboxEpoch, split->isVisible(), busy);
                 if (id) send("read", QJsonValue(*id));
+            } else if (renew && readerSelectionMatches() && !busy && moves.isEmpty() && !afterMoves && !closing) {
+                operation = "renew";
+                pending(true);
+                writeRequest({{"action","read"},{"id",state.value("selected")},{"folder",state.value("folder")},
+                              {"key",messageKey(state)}});
             }
-#ifdef HAVE_KWALLET
-            if (responseOperation == "read" && state.value("cached").toBool() && !activeRow().value("read").toBool(true)
+
+            if (responseOperation == "read" && state.value("savedLogin").toBool() && !activeRow().value("read").toBool(true)
                 && state.value("owner").toArray().at(0).toString() != "maildir") {
                 const auto before = state;
                 QTimer::singleShot(350, &window, [&, before] {
@@ -1877,11 +2172,17 @@ int main(int argc, char **argv) {
                             {"key",activeRow().value("key")}});
                 });
             }
-#endif
         }
     });
     auto stopped = [&](const QString &message) {
         warmPreview.stop();
+        afterMoves.reset();
+        closing = false;
+        undoTime.stop();
+        toast->hide();
+        committing = false;
+        while (!moves.isEmpty()) restoreMove(moves.dequeue());
+        activity->setAutoFillBackground(false);
         refreshRead.reset();
         refreshFlag.reset();
         refreshFolder.reset();
@@ -1897,7 +2198,6 @@ int main(int argc, char **argv) {
         draftRequestOwner = {};
         draftRequestReceipt = {};
         pendingSubmit = {};
-        login = {};
 #ifdef HAVE_KWALLET
         syncTimer.stop();
         queuedPhrase.clear();
@@ -1947,6 +2247,7 @@ int main(int argc, char **argv) {
     window.show();
     auto widthConnection = QObject::connect(window.windowHandle(), &QWindow::widthChanged, adjust);
     int result = app.exec();
+    window.deferClose = {};
     settings->onListChange = {};
     forwardRefresh = {};
     formatRefresh = {};

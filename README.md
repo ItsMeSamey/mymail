@@ -15,7 +15,7 @@ Android settings include theme, display, swipe actions, connections and individu
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch). The Arch package also uses `kwallet` for optional password storage.
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch).
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -32,7 +32,7 @@ cd android
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Version 0.1.0 keeps Android version code 5. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
+Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 6. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Credential files
 
@@ -50,19 +50,16 @@ PBKDF2-HMAC-SHA256 over the UTF-8 passphrase with 210,000 iterations. The first
 33 bytes are authenticated as GCM associated data. Raw JSON exposes login
 secrets to anyone who can read the file.
 
-To move an existing Android sign-in to desktop, select **Sync credentials with
-Centeral** in Android Settings. BetterMail shows the installed Centeral signer
+To move an existing Android sign-in to desktop, select **Centeral sync** in Android Settings. BetterMail shows the installed Centeral signer
 and asks for a sync passphrase. The encrypted account file is stored in an
 account-only Centeral key-value resource. Centeral may ask you to approve
-registration and read/write access for BetterMail. On desktop, open **Import
-credentials** on the welcome screen or **Credentials** in the mailbox toolbar.
-Select **Import credentials from Centeral** and enter the same passphrase. The desktop then tries the saved
+registration and read/write access for BetterMail. On desktop, open **Settings → Centeral sync** and enter the same passphrase. The desktop then tries the saved
 password or provider refresh token. Android republishes changed credentials
 after account saves. Desktop republishes changed credentials when KWallet holds
 the sync passphrase. Both apps can also import from Centeral explicitly.
 If Centeral is unavailable during an Android account save, BetterMail retries
 publishing when the app starts again. The desktop shows a sync error when its
-publish fails. Use **Sync current credentials with Centeral** to retry.
+publish fails. Use **Settings → Centeral sync** to retry.
 
 Update both apps together. Android writes the existing `vault-v1` key. Desktop
 writes `vault-desktop-v1`. Both read both keys. Each account has a revision,
@@ -76,9 +73,9 @@ revision wins. Each encrypted snapshot is limited to 32 KiB and 64 accounts.
 
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
-On restart, BetterMail opens the last cached mailbox page locally. Use Refresh to sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
+With saved accounts, BetterMail opens Unified Inbox on startup. File backups are available under Settings → Account backups. The foreground mailbox list refreshes every minute while live and idle. Use Refresh for an immediate sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
 
-After listing a page, the engine requests the first 16 KiB of up to 12 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
+After listing a page, the engine requests the first 16 KiB of up to 50 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
 
 ## Alpha scope
 
@@ -96,4 +93,4 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
-Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop OAuth sessions last for the current process. On systems with KWallet, **Save in KWallet** remembers a manual IMAP app password. Maildir opens in place. Attachment saves default to the system Downloads directory.
+Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop **Remember on this device** saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. BetterMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Sign in with the option cleared to remove that account’s saved login. Android and desktop sign in separately. Maildir opens in place. Attachment saves default to the system Downloads directory.

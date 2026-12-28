@@ -85,9 +85,7 @@ class MailSettings final : public QWidget {
     };
     QComboBox *theme = new QComboBox;
     QComboBox *dateFormat = new QComboBox;
-    QSpinBox *lines = new QSpinBox;
     QCheckBox *names = new QCheckBox(tr("Show correspondent names"));
-    QCheckBox *sender = new QCheckBox(tr("Sender above subject"));
     QCheckBox *pictures = new QCheckBox(tr("Sender avatars"));
     struct StorageScan {
         std::atomic_bool cancelled{false};
@@ -194,6 +192,8 @@ class MailSettings final : public QWidget {
     }
 
 public:
+    QPushButton *centeralSync = new QPushButton(tr("Centeral sync"));
+    QPushButton *backups = new QPushButton(tr("Account backups"));
     ~MailSettings() override { cancelStorageScan(); }
     QPushButton *back = new QPushButton(QIcon::fromTheme("go-previous", style()->standardIcon(QStyle::SP_ArrowBack)), tr("Back"));
     // Presentation changes reformat retained rows; geometry changes relayout
@@ -277,6 +277,8 @@ public:
         account->setAccessibleName(tr("Current account"));
         form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
         form->addRow(account);
+        form->addRow(centeralSync);
+        form->addRow(backups);
         form = group(general, tr("Appearance"));
         theme->setObjectName("mailTheme");
         theme->addItems({tr("System"), tr("Light"), tr("Dark")});
@@ -286,10 +288,6 @@ public:
 
         auto listPage = addPage(MessageList);
         form = group(listPage, tr("Display"));
-        lines->setObjectName("mailPreviewLines");
-        lines->setRange(0, 5);
-        lines->setValue(prefs.value("previewLines", 2).toInt());
-        form->addRow(tr("&Preview lines"), lines);
         dateFormat->setObjectName("mailDateFormat");
         dateFormat->addItems({tr("Contextual"), tr("Full"), tr("ISO")});
         dateFormat->setCurrentIndex(qBound(0, prefs.value("dateTimeFormat", 0).toInt(), 2));
@@ -297,10 +295,8 @@ public:
         names->setObjectName("mailCorrespondentNames");
         names->setChecked(prefs.value("showCorrespondentNames", true).toBool());
         form->addRow(names);
-        sender->setChecked(prefs.value("senderAboveSubject", false).toBool());
         pictures->setChecked(prefs.value("contactPicture", true).toBool());
         pictures->setToolTip(tr("Show generated sender initials"));
-        form->addRow(sender);
         form->addRow(pictures);
         listPage->addStretch();
 
@@ -328,14 +324,6 @@ public:
             prefs.setValue("theme", value);
             applyTheme();
         });
-        connect(lines, &QSpinBox::valueChanged, this, [this](int value) {
-            prefs.setValue("previewLines", value);
-            if (onListChange) onListChange(false, true);
-        });
-        connect(sender, &QCheckBox::toggled, this, [this](bool value) {
-            prefs.setValue("senderAboveSubject", value);
-            if (onListChange) onListChange(true, false);
-        });
         connect(pictures, &QCheckBox::toggled, this, [this](bool value) {
             prefs.setValue("contactPicture", value);
             if (onListChange) onListChange(false, false);
@@ -353,8 +341,6 @@ public:
         applyTheme();
     }
 
-    int previewLines() const { return lines->value(); }
-    bool senderFirst() const { return sender->isChecked(); }
     bool avatars() const { return pictures->isChecked(); }
     bool correspondentNames() const { return names->isChecked(); }
     MailListPresentation::DateMode dateMode() const {
