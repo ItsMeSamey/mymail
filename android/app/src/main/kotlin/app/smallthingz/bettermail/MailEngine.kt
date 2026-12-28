@@ -37,10 +37,19 @@ internal object MailEngine {
 }
 
 internal class MailModel(app: Application) : AndroidViewModel(app) {
+    private class CredentialSyncStepFailure(val step: String, val failure: Throwable) : RuntimeException(failure)
+    private inline fun <T> credentialSyncStep(step: String, work: () -> T): T = try { work() }
+        catch (cancelled: CancellationException) { throw cancelled }
+        catch (failure: Throwable) { throw CredentialSyncStepFailure(step, failure) }
+
     private fun recordCredentialSyncFailure(failure: Throwable?) {
         val status = getApplication<Application>().getSharedPreferences("centeral-sync-status", 0).edit()
         if (failure == null) status.clear()
-        else status.putString("failure", (failure as? CenteralFailure)?.kind?.name ?: "Unknown")
+        else {
+            val source = (failure as? CredentialSyncStepFailure)?.failure ?: failure
+            status.putString("failure", (source as? CenteralFailure)?.kind?.name ?: "Unknown")
+            status.putString("step", (failure as? CredentialSyncStepFailure)?.step ?: "setup")
+        }
         check(status.commit())
     }
 
@@ -72,12 +81,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun syncOnWorker(settings: Credentials.SyncSettings, local: List<JSONObject>,
                              publish: Boolean, register: Boolean = false, includeLocal: Boolean = false): List<JSONObject> {
         val context = getApplication<Application>()
-        val provider = AndroidCenteralProvider(context, settings.signer)
+        val provider = credentialSyncStep("provider") { AndroidCenteralProvider(context, settings.signer) }
         val client = CenteralReadClient(provider)
-        val owner = client.discover()
+        val owner = credentialSyncStep("identity") { client.discover() }
         centeralRequire(settings.account.isEmpty() || settings.account == owner.account, CenteralFailureKind.OwnerChanged)
-        if (register) provider.registerCredentials(owner)
-        val deviceReply = provider.credentialDevices(owner)
+        if (register) credentialSyncStep("registration") { provider.registerCredentials(owner) }
+        val deviceReply = credentialSyncStep("devices") { provider.credentialDevices(owner) }
         centeralRequire(deviceReply.generation == owner.generation, CenteralFailureKind.OwnerChanged)
         centeralRequire(deviceReply.value.size <= 256 && deviceReply.value.map { it.id }.toSet().size == deviceReply.value.size &&
             deviceReply.value.count { it.current } == 1 && deviceReply.value.none { it.current && it.revoked })
@@ -85,7 +94,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val current = devices.singleOrNull { it.current }
             ?: throw CenteralFailure(CenteralFailureKind.InvalidResponse)
         val keys = listOf("vault-v1", "vault-desktop-v1") + devices.map { AndroidCenteralProvider.deviceKey(it.id) }
-        val snapshots = keys.mapNotNull { provider.readCredentials(owner, it) }
+        val snapshots = credentialSyncStep("read") { keys.mapNotNull { provider.readCredentials(owner, it) } }
         // An empty response after an owner change or replication delay is not permission to initialize.
         centeralRequire(register || snapshots.isNotEmpty(), CenteralFailureKind.Unavailable)
         val snapshot = CredentialSnapshot(snapshots)
@@ -93,9 +102,9 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         if (publish || settings.pending.isNotEmpty()) {
             val bytes = snapshot.publish(local, settings.pending)
             val ownKey = AndroidCenteralProvider.deviceKey(current.id)
-            val own = provider.readCredentials(owner, ownKey)
+            val own = credentialSyncStep("read-own") { provider.readCredentials(owner, ownKey) }
             if (own == null || !own.contentEquals(bytes))
-                provider.publishCredentials(owner, ownKey, bytes)
+                credentialSyncStep("publish") { provider.publishCredentials(owner, ownKey, bytes) }
             settings.pending.clear()
         }
         settings.account = owner.account
