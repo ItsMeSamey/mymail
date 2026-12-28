@@ -488,6 +488,15 @@ pub mod live {
                 rows.sort_by_key(|row|core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
             }
             if let Some(imap)=&mut self.client.imap{imap.auto_select=false;}
+            // A periodic refresh must not drop known previews or download the same bodies again.
+            if epoch.is_some() && epoch == self.uid_validity && folder == self.folder {
+                self.previews.retain(|uid, _| {
+                    let Some(old) = self.rows.iter().find(|row| row.id == *uid) else { return false };
+                    rows.iter().any(|row| row.id == *uid && row.size == old.size && row.message_id == old.message_id)
+                });
+            } else {
+                self.previews.clear();
+            }
             self.uid_validity=epoch;
             self.imap_selection_valid=epoch.is_some();
             // Same UID/MID/size in a different UIDVALIDITY is not the same
@@ -495,7 +504,6 @@ pub mod live {
             // exact next SELECT, and keep the existing no-MID reuse policy.
             self.cache.retain(|entry|entry.identified&&
                 (entry.folder!=folder||entry.uid_validity==epoch));
-            self.previews.clear();
             self.disk_only = None;
             self.rows = rows;
             self.page = page;
@@ -570,13 +578,13 @@ pub mod live {
                 .filter(|&i| i != self.folder)
         }
 
-        // One bounded UID FETCH for the visible portion of the page. PEEK
+        // One bounded UID FETCH for the entire page (at most 800 KiB). PEEK
         // preserves unread state. Never associate a response by sequence order.
         pub fn warm(&mut self) {
             if !self.selection_valid(){return;}
             use io_imap::types::fetch::{MacroOrMessageDataItemNames as Names, MessageDataItem as Item, MessageDataItemName as Name};
             let Some(imap) = self.client.imap.as_mut() else { return };
-            let ids: Vec<_> = self.rows.iter().take(12).filter(|r| {
+            let ids: Vec<_> = self.rows.iter().take(PAGE as usize).filter(|r| {
                 if r.size == 0 || self.previews.contains_key(&r.id) ||
                     self.cache.iter().any(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == r.id && c.size == r.size &&
                         r.message_id.as_ref().is_some_and(|id| *id == c.letter.message_id)) { return false; }
@@ -598,7 +606,7 @@ pub mod live {
                     }
                 }
                 if let (Some(id), Some(raw)) = (uid, body) {
-                    if let Some(row) = self.rows.iter().take(12).find(|r| r.id == id) {
+                    if let Some(row) = self.rows.iter().take(PAGE as usize).find(|r| r.id == id) {
                         if let Some(preview) = snippet(raw.as_ref(), row.size, row.message_id.as_deref()) {
                             self.previews.insert(id, preview);
                         }

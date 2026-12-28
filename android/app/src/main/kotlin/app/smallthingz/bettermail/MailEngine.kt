@@ -19,7 +19,12 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 internal object MailEngine {
-    init { System.loadLibrary("mail_client") }
+    val available = try {
+        System.loadLibrary("mail_client")
+        true
+    } catch (_: UnsatisfiedLinkError) {
+        false
+    }
     val worker = Executors.newSingleThreadExecutor().asCoroutineDispatcher()
     // Worker-confined native ownership, set *before* a blocking OAuth poll.
     // Kotlin may cancel its continuation after Rust installed the account.
@@ -313,6 +318,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     fun start(link: String?) {
         if (started) return
         started = true
+        if (!MailEngine.available) return error("Mail engine unavailable. Install the build for this device.")
         viewModelScope.launch {
             beginOperation(OperationKind.NAVIGATION)
             var ready = -1

@@ -40,7 +40,7 @@ Android follows the system theme and uses a compact, subject-first inbox. Swipe 
 
 On restart, BetterMail opens the last cached mailbox page locally. Desktop reconnects the last cached mailbox when a saved login is available. The foreground mailbox list refreshes every minute while live and idle. Use Refresh for an immediate sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
 
-After listing a page, the engine requests the first 16 KiB of up to 12 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
+After listing a page, the engine requests the first 16 KiB of up to 50 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
 
 ## Alpha scope
 
