@@ -201,10 +201,26 @@ fn styled_cell(c: &Cell) -> bool {
 // column or a narrower secondary action. Keep those typed widths as flex
 // bases without growing them into equal columns; the parent's wrapping and
 // the cells' max-width still admit a stack in a narrower reader. Relative
-// widths need a row-wide gap budget and keep the existing default for now.
-fn css_simple_cell_flex(html: &mut String, width: Option<Length>) -> Option<()> {
+// widths have meaning only when this entire simple row accounts for 100%.
+fn relative_row_gap(cells: &[Cell], gap: u8) -> Option<u16> {
+    if !(2..=3).contains(&cells.len()) { return None; }
+    let total = cells.iter().try_fold(0u16, |sum, cell| match cell.width {
+        Some(Length::Percent(n @ 1..=100)) => Some(sum + u16::from(n)),
+        _ => None,
+    })?;
+    (total == 100).then_some(u16::from(gap) * (cells.len() as u16 - 1))
+}
+
+fn css_simple_cell_flex(html: &mut String, width: Option<Length>, relative_gap: Option<u16>) -> Option<()> {
     match width {
         Some(Length::Px(n)) => write!(html, "flex:0 1 {}px;", n.clamp(1, 640)).ok()?,
+        Some(Length::Percent(n)) if relative_gap.is_some() => {
+            // Share the existing row gap in exact hundredths of a CSS pixel.
+            // The 160px preferred basis retains wrapping, not a minimum width:
+            // a singleton can still shrink to the reader's available width.
+            let share = relative_gap? * u16::from(n);
+            write!(html, "flex:{n} 1 max(160px,calc({n}% - {}.{:02}px));", share / 100, share % 100).ok()?;
+        }
         _ => html.push_str("flex:1 1 160px;"),
     }
     Some(())
@@ -540,6 +556,7 @@ fn write_layout_cell_cta(
     b: &Block,
     url: &str,
     simple: bool,
+    relative_gap: Option<u16>,
     remaining: &mut usize,
     paper: Option<Rgb>,
 ) -> Option<()> {
@@ -552,7 +569,7 @@ fn write_layout_cell_cta(
     write!(head, "<a href=\"{}\"{} style=\"display:block;box-sizing:border-box;max-width:100%;min-width:0;overflow-wrap:anywhere;white-space:normal;text-align:{};text-decoration:none;",
         escape(url), if b.rtl { " dir=\"rtl\"" } else { "" }, align_name(b.align)).ok()?;
     if simple {
-        css_simple_cell_flex(&mut head, cell.width)?;
+        css_simple_cell_flex(&mut head, cell.width, relative_gap)?;
     }
     // Do not duplicate the table's own frame or infer cell width from it.
     // Use the same bounded typed cell surface as the old layout path.
@@ -883,17 +900,19 @@ fn append_paper(
                     html.push_str("\">");
                 }
                 for row in &table.rows {
+                    let gap = table.spacing.unwrap_or(6).min(16);
+                    let relative_gap = if simple { relative_row_gap(&row.cells, gap) } else { None };
                     if simple {
                         // CSS flex is only a layout hint: the same ordered
                         // child blocks read as a stack in narrower or less
                         // capable native HTML renderers.
-                        write!(html,"<div style=\"display:flex;flex-wrap:wrap;gap:{}px;align-items:stretch\">",table.spacing.unwrap_or(6).min(16)).ok()?;
+                        write!(html,"<div style=\"display:flex;flex-wrap:wrap;gap:{}px;align-items:stretch\">",gap).ok()?;
                     }
                     for cell in row.cells.iter().filter(|cell| !cell.held) {
                         *remaining = remaining.checked_sub(1)?;
                         if table.layout && block.quote == 0 && !block.in_item {
                             if let Some((button, url)) = layout_cell_cta(cell) {
-                                write_layout_cell_cta(html, cell, button, url, simple, remaining, table_paper)?;
+                                write_layout_cell_cta(html, cell, button, url, simple, relative_gap, remaining, table_paper)?;
                                 continue;
                             }
                         }
@@ -901,7 +920,7 @@ fn append_paper(
                         if wrap {
                             html.push_str("<div style=\"box-sizing:border-box;max-width:100%;");
                             if simple {
-                                css_simple_cell_flex(html, cell.width)?;
+                                css_simple_cell_flex(html, cell.width, relative_gap)?;
                                 html.push_str("min-width:0;");
                             }
                             cell_css(html, cell, table_paper, false, 0)?;
@@ -1631,6 +1650,74 @@ mod tests {
     }
 
     #[test]
+    fn simple_presentation_row_relative_widths_keep_actions_and_gap_budget() {
+        let raw = concat!(
+            "Subject: Layout\r\nContent-Type: text/html; charset=utf-8\r\n\r\n",
+            "<table role='presentation' cellspacing='6'><tr>",
+            "<td width='25%' style='padding:4px;border:1px solid #999'>First column</td>",
+            "<td width='75%' style='padding:8px;background:#1a73e8'>",
+            "<a href='https://example.invalid/next'>Next</a></td></tr></table>"
+        );
+        let letter = mail_backend::mail_file::read(raw.as_bytes()).unwrap();
+        let row = letter.blocks.iter().find_map(|block| match &block.kind {
+            BlockKind::Table(t) if t.layout && t.columns == 2 => t.rows.first(),
+            _ => None,
+        }).expect("parser retains the simple relative presentation row");
+        assert_eq!(row.cells[0].width, Some(Length::Percent(25)));
+        assert_eq!(row.cells[1].width, Some(Length::Percent(75)));
+        assert!(layout_cell_cta(&row.cells[1]).is_some());
+        let html = rich_body(&letter).unwrap();
+        // Synthetic, reconstructed output also feeds the independent engine
+        // geometry test under --nocapture. No message markup is passed through.
+        println!("BM_RELATIVE_TWO={html}");
+        assert!(html.contains("gap:6px"));
+        assert!(html.contains("flex:25 1 max(160px,calc(25% - 1.50px));"));
+        let action = html.split_once("<a href=\"https://example.invalid/next\"").unwrap().1
+            .split_once("</a>").unwrap().0;
+        assert!(action.contains("flex:75 1 max(160px,calc(75% - 4.50px));"));
+        assert!(action.contains("Next") && !action.contains("<a "));
+        assert_eq!(html.matches("href=\"https://example.invalid/next\"").count(), 1);
+        assert!(!html.contains("<button") && !html.contains("<form"));
+    }
+
+    #[test]
+    fn simple_presentation_relative_rows_only_admit_complete_widths() {
+        use mailcraft_html::Row;
+        let make = |width| Cell {
+            width,
+            padding: Some(Insets { top: 4, right: 6, bottom: 4, left: 6 }),
+            blocks: vec![Block::new(BlockKind::Paragraph, vec![Span::plain("column")])],
+            ..Cell::default()
+        };
+        let render = |a,b,c| {
+            let table = Table {
+                layout: true, columns: 3, spacing: Some(16),
+                rows: vec![Row { cells: vec![make(a), make(b), make(c)] }],
+                ..Table::default()
+            };
+            let mut html = String::new();
+            let mut remaining = MAX_RUNS;
+            append(&mut html, &[Block::new(BlockKind::Table(table), vec![])], &mut remaining).unwrap();
+            html
+        };
+        let pct = |n| Some(Length::Percent(n));
+        let html = render(pct(33), pct(33), pct(34));
+        println!("BM_RELATIVE_THREE={html}");
+        assert_eq!(html.matches("flex:33 1 max(160px,calc(33% - 10.56px));").count(), 2);
+        assert!(html.contains("flex:34 1 max(160px,calc(34% - 10.88px));"));
+        for widths in [(pct(33),pct(33),pct(33)), (pct(40),pct(40),pct(40)),
+                       (pct(0),pct(50),pct(50)), (pct(101),pct(1),pct(1)),
+                       (pct(30),pct(70),None)] {
+            let fallback = render(widths.0,widths.1,widths.2);
+            assert_eq!(fallback.matches("flex:1 1 160px;").count(), 3);
+            assert!(!fallback.contains("max(160px"));
+        }
+        let mixed = render(pct(30),Some(Length::Px(150)),pct(70));
+        assert_eq!(mixed.matches("flex:1 1 160px;").count(), 2);
+        assert!(mixed.contains("flex:0 1 150px;"));
+    }
+
+    #[test]
     fn layout_cell_action_admission_does_not_promote_mixed_unsafe_or_data_cells() {
         use mailcraft_html::Row;
         let owner: Arc<str> = Arc::from("https://example.org/one");
@@ -1648,7 +1735,7 @@ mod tests {
         let mut html = String::new();
         let (b, link) = layout_cell_cta(&valid).unwrap();
         let mut remaining = MAX_RUNS;
-        write_layout_cell_cta(&mut html, &valid, b, link, false, &mut remaining, None).unwrap();
+        write_layout_cell_cta(&mut html, &valid, b, link, false, None, &mut remaining, None).unwrap();
         assert!(html.contains("dir=\"rtl\"") && html.contains("line-height:135%;") && !html.contains("flex:"));
         assert!(html.contains("padding:8px 12px 8px 12px;") && html.contains("<b> label</b>"));
         assert_eq!(html.matches("<a ").count(), 1);
@@ -1696,7 +1783,7 @@ mod tests {
         let (b, url) = layout_cell_cta(&cell).unwrap();
         let mut html = String::new();
         let mut remaining = MAX_RUNS;
-        assert!(write_layout_cell_cta(&mut html, &cell, b, url, false, &mut remaining, None).is_none());
+        assert!(write_layout_cell_cta(&mut html, &cell, b, url, false, None, &mut remaining, None).is_none());
         assert!(html.is_empty(), "oversized plain text refused before anchor emission");
         use mailcraft_html::Row;
         let block = Block::new(BlockKind::Table(Table {
