@@ -37,6 +37,13 @@ internal object MailEngine {
 }
 
 internal class MailModel(app: Application) : AndroidViewModel(app) {
+    private fun recordCredentialSyncFailure(failure: Throwable?) {
+        val status = getApplication<Application>().getSharedPreferences("centeral-sync-status", 0).edit()
+        if (failure == null) status.clear()
+        else status.putString("failure", (failure as? CenteralFailure)?.kind?.name ?: "Unknown")
+        check(status.commit())
+    }
+
     private suspend fun credentialOperation(work: () -> List<JSONObject>) {
         check(!mailBusy())
         beginOperation(OperationKind.MUTATION)
@@ -95,6 +102,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val next = if (publish && !register) local else snapshot.merge(local)
         vault.save(next, settings)
         app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context, next)
+        recordCredentialSyncFailure(null)
         return next
     }
 
@@ -180,6 +188,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 }
                 val failure = runCatching { synchronizeCredentials() }.exceptionOrNull()
                 if (failure == null) return@launch
+                recordCredentialSyncFailure(failure)
                 val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
                 android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
                 pauseMillis = if (pauseMillis == 0L) 1_000L else (pauseMillis * 2).coerceAtMost(60_000L)
@@ -654,6 +663,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
                     retryCredentialSync = true
+                    recordCredentialSyncFailure(failure)
                     val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
                     android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
                     null
