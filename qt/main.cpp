@@ -783,7 +783,9 @@ int main(int argc, char **argv) {
                           {"path", QStandardPaths::writableLocation(QStandardPaths::CacheLocation)}});
             return;
         }
-        remember = true;
+        // Centeral is the durable credential source. Keep this session live
+        // without blocking the next account on a second wallet or unlock.
+        remember = false;
         const auto record = centeralImportQueue.takeAt(0).toObject();
         if (record.contains("refresh")) send("restore", record);
         else {
