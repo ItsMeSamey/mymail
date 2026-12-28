@@ -211,7 +211,7 @@ impl DesktopCenteral{
         if file.len()<50||file.len()>32768||!file.starts_with(b"BMCR1"){return Err(BAD);}
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         data(&self.endpoint.request_json(json!({"operation":"register_app",
-            "display_name":"BetterMail","protocols":[]}))?,"app")?;
+            "display_name":"BetterMail","protocols":["bettermail.sync.v1","bettermail.auth.v1"]}))?,"app")?;
         data(&self.endpoint.request_json(json!({"operation":"register_resource",
             "id":"account-only-v1:bettermail-credentials","display_name":"BetterMail encrypted credentials",
             "kind":"key_value","metadata":{"centeral.access_scope":"account_only_v1"}}))?,"resource")?;
@@ -300,7 +300,10 @@ mod tests{
                 assert_eq!(body["operation"],operation);
                 let response=match operation{
                     "get_identity"=>json!({"result":"identity","data":{"public_key":account.clone()}}),
-                    "register_app"=>json!({"result":"app","data":{}}),
+                    "register_app"=>{
+                        assert_eq!(body["protocols"],json!(["bettermail.sync.v1","bettermail.auth.v1"]));
+                        json!({"result":"app","data":{}})
+                    },
                     "register_resource"=>{
                         assert_eq!(body["metadata"]["centeral.access_scope"],"account_only_v1");
                         json!({"result":"resource","data":{}})

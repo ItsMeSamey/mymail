@@ -25,7 +25,7 @@ internal class AndroidCenteralProvider(
             }
         }
         command(JSONObject().put("operation","register_app").put("display_name","BetterMail")
-            .put("protocols",JSONArray()),"app")
+            .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")
         command(JSONObject().put("operation","register_resource")
             .put("id","account-only-v1:bettermail-credentials")
             .put("display_name","BetterMail encrypted credentials")
