@@ -50,24 +50,25 @@ PBKDF2-HMAC-SHA256 over the UTF-8 passphrase with 210,000 iterations. The first
 33 bytes are authenticated as GCM associated data. Raw JSON exposes login
 secrets to anyone who can read the file.
 
-To move an existing Android sign-in to desktop, select **Centeral sync** in Android Settings. BetterMail shows the installed Centeral signer
-and asks for a sync passphrase. The encrypted account file is stored in an
-account-only Centeral key-value resource. Centeral may ask you to approve
-registration and read/write access for BetterMail. On desktop, open **Settings → Centeral sync** and enter the same passphrase. The desktop then tries the saved
-password or provider refresh token. Android republishes changed credentials
-after account saves. Desktop republishes changed credentials when KWallet holds
-the sync passphrase. Both apps can also import from Centeral explicitly.
-If Centeral is unavailable during an Android account save, BetterMail retries
-publishing when the app starts again. The desktop shows a sync error when its
-publish fails. Use **Settings → Centeral sync** to retry.
+BetterMail syncs saved passwords and provider refresh tokens automatically when
+both devices use the same Centeral account. Centeral seals each snapshot with an
+account-derived key scoped to BetterMail and its account-only credential
+resource. BetterMail never receives the Centeral account seed. Android asks for
+Centeral provider access once, then publishes at startup and after account
+changes. Desktop imports every account at startup, stores it in KWallet and
+opens Unified Inbox. No BetterMail sync passphrase is used.
 
-Update both apps together. Android writes the existing `vault-v1` key. Desktop
-writes `vault-desktop-v1`. Both read both keys. Each account has a revision,
-starting at zero for older files. Higher revisions win. Android wins ties,
-including removals. Concurrent edits to different accounts survive either write
-order. Two devices on the same platform still share one key and use Centeral's
-last-writer-wins rule. A provider can reject a rotated token even if its
-revision wins. Each encrypted snapshot is limited to 32 KiB and 64 accounts.
+If Centeral or another device is temporarily unavailable, Android keeps the
+pending account revisions and retries at startup. Desktop retries an empty
+initial read while Centeral replication catches up.
+
+Update BetterMail and Centeral together. Each linked device writes only its own
+`vault-device-v2:<device-id>` key and reads every active device key. Legacy
+Android and desktop keys are read during migration. Each account has a revision,
+starting at zero for older files. Higher revisions win and the sorted device ID
+breaks equal-revision ties. Concurrent writers cannot overwrite another
+device's snapshot. A provider can reject a rotated token even if its revision
+wins. Each sealed snapshot is limited to 32 KiB and 64 accounts.
 
 ## Mailbox defaults
 

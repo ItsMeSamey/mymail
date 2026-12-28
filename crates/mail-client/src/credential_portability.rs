@@ -96,13 +96,14 @@ fn seal(plain: Vec<u8>, passphrase: &str) -> Result<Vec<u8>, &'static str> {
     Ok([header.as_slice(), body.as_slice()].concat())
 }
 
-// Each platform owns one encrypted snapshot. Resolve each account separately.
-// Legacy rows have revision zero. Android wins equal revisions, including removals.
+// Each device owns one sealed snapshot. Resolve each account separately.
+// Legacy rows have revision zero; sorted source order wins equal revisions.
 #[cfg(all(unix, not(target_os = "android")))]
 pub(crate) mod sync {
     use super::*;
     pub const ANDROID: &str = "vault-v1";
     pub const DESKTOP: &str = "vault-desktop-v1";
+    pub const DEVICE_PREFIX: &str = "vault-device-v2:";
     const REV: &str = "_bmRevision";
     const BAD: &str = "Invalid Centeral credential snapshot";
 
@@ -119,38 +120,29 @@ pub(crate) mod sync {
 
     pub struct Snapshot {
         rows: Vec<Value>,
-        desktop: Vec<Value>,
     }
 
     impl Snapshot {
-        pub fn read(android: Option<&[u8]>, desktop: Option<&[u8]>, phrase: &str) -> Result<Self, &'static str> {
+        pub fn read(files: &[Vec<u8>]) -> Result<Self, &'static str> {
             let mut rows = Vec::new();
-            if let Some(file) = android {
-                let raw = open(file, phrase)?;
-                rows = import(&raw)?;
-                let doc: Value = serde_json::from_slice(&raw).map_err(|_| BAD)?;
-                if let Some(removed) = doc.get("removed") {
-                    for row in removed.as_array().ok_or(BAD)? {
-                        field(row, "host")?;
-                        field(row, "user")?;
-                        if rows.iter().any(|other| same(row, other)) || revision(row)? == 0 || row.get("password").is_some() || row.get("refresh").is_some() {
-                            return Err(BAD);
-                        }
-                        rows.push(row.clone());
+            for file in files {
+                let incoming = import(file)?;
+                let doc: Value = serde_json::from_slice(file).map_err(|_| BAD)?;
+                let removed = doc.get("removed").map(|value| value.as_array().ok_or(BAD)).transpose()?
+                    .into_iter().flatten().cloned();
+                for row in incoming.into_iter().chain(removed) {
+                    field(&row, "host")?;
+                    field(&row, "user")?;
+                    let rev = revision(&row)?;
+                    if row.get("password").is_none() && row.get("refresh").is_none() && rev == 0 { return Err(BAD); }
+                    match rows.iter_mut().find(|other| same(other, &row)) {
+                        Some(old) if rev > revision(old)? => *old = row,
+                        None => rows.push(row),
+                        _ => (),
                     }
                 }
             }
-            let desktop = desktop.map(|file| decrypt(file, phrase)).transpose()?.unwrap_or_default();
-            for row in &rows { revision(row)?; }
-            for row in &desktop {
-                let rev = revision(row)?;
-                match rows.iter_mut().find(|r| same(r, row)) {
-                    Some(old) if rev > revision(old)? => *old = row.clone(),
-                    None => rows.push(row.clone()),
-                    _ => (),
-                }
-            }
-            Ok(Self { rows, desktop })
+            Ok(Self { rows })
         }
 
         pub fn accounts(self) -> Vec<Value> {
@@ -173,7 +165,7 @@ pub(crate) mod sync {
             Ok(())
         }
 
-        pub fn update(mut self, mut row: Value, phrase: &str) -> Result<Option<Vec<u8>>, &'static str> {
+        pub fn update(mut self, mut row: Value) -> Result<Option<Vec<u8>>, &'static str> {
             row.as_object_mut().ok_or(BAD)?.remove(REV);
             let mut rev = 0;
             if let Some(old) = self.rows.iter().find(|r| same(r, &row)) {
@@ -184,9 +176,15 @@ pub(crate) mod sync {
             }
             if rev >= i64::MAX - 1 { return Err(BAD); }
             row[REV] = json!(rev + 1);
-            self.desktop.retain(|r| !same(r, &row));
-            self.desktop.push(row);
-            encrypt(&self.desktop, phrase).map(Some)
+            self.rows.retain(|r| !same(r, &row));
+            self.rows.push(row);
+            let (accounts, removed):(Vec<_>,Vec<_>)=self.rows.iter().cloned()
+                .partition(|item| item.get("password").is_some() || item.get("refresh").is_some());
+            export(&accounts)?;
+            let bytes=serde_json::to_vec(&json!({"format":"bettermail-credentials","version":1,
+                "accounts":accounts,"removed":removed})).map_err(|_|BAD)?;
+            if bytes.len()>MAX_FILE{return Err(BAD);}
+            Ok(Some(bytes))
         }
     }
 }
@@ -200,20 +198,20 @@ mod tests {
     fn independent_writers_and_removals_converge() {
         use sync::Snapshot;
         let row = |user: &str, password: &str| json!({"host":"mail.invalid","user":user,"password":password});
-        let initial = encrypt(&[row("a","old"), row("b","old")], "phrase").unwrap();
-        let desktop = Snapshot::read(Some(&initial), None, "phrase").unwrap()
-            .update(row("b","desktop"), "phrase").unwrap().unwrap();
+        let initial = export(&[row("a","old"), row("b","old")]).unwrap();
+        let desktop = Snapshot::read(&[initial.clone()]).unwrap()
+            .update(row("b","desktop")).unwrap().unwrap();
         let mut phone = row("a","phone");
         phone["_bmRevision"] = json!(1);
-        let android = encrypt(&[phone.clone(),row("b","old")],"phrase").unwrap();
-        let merged = Snapshot::read(Some(&android), Some(&desktop), "phrase").unwrap();
+        let android = export(&[phone.clone(),row("b","old")]).unwrap();
+        let merged = Snapshot::read(&[android.clone(),desktop.clone()]).unwrap();
         assert_eq!(merged.accounts(), vec![row("a","phone"), row("b","desktop")]);
-        let merged = Snapshot::read(Some(&android), Some(&desktop), "phrase").unwrap();
-        assert!(merged.update(row("b","desktop"), "phrase").unwrap().is_none());
+        let merged = Snapshot::read(&[android.clone(),desktop.clone()]).unwrap();
+        assert!(merged.update(row("b","desktop")).unwrap().is_none());
         let mut doc: Value = serde_json::from_slice(&export(&[phone]).unwrap()).unwrap();
         doc["removed"] = json!([{"host":"mail.invalid","user":"b","_bmRevision":2}]);
-        let removed = seal(doc.to_string().into_bytes(), "phrase").unwrap();
-        let merged = Snapshot::read(Some(&removed), Some(&desktop), "phrase").unwrap();
+        let removed = doc.to_string().into_bytes();
+        let merged = Snapshot::read(&[removed,desktop]).unwrap();
         assert!(merged.check_origin(&row("b","desktop"), None).is_err());
         assert!(merged.check_origin(&row("a","old"), Some(&row("a","old"))).is_err());
         assert_eq!(merged.accounts(), vec![row("a","phone")]);

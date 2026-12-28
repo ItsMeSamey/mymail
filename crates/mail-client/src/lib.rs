@@ -298,15 +298,13 @@ impl Client {
         }
         #[cfg(all(unix,not(target_os="android")))]
         if request["action"] == "centeral-credential-publish" {
-            let passphrase=request["passphrase"].as_str().filter(|s|!s.is_empty()&&s.len()<=1024)
-                .ok_or("Missing sync passphrase")?;
             let record=self.portable_current()?;
             let provider=centeral_desktop::DesktopCenteral::discover()?;
             let automatic = request["automatic"] == true;
             if automatic && request["account"] != "" && request["account"] != provider.owner()["account"] {
                 return Err("Centeral account changed. Review sync settings.");
             }
-            provider.update_credentials(record.clone(), passphrase, automatic, self.sync_origin.as_ref())?;
+            provider.update_credentials(record.clone(), automatic, self.sync_origin.as_ref())?;
             self.sync_origin = Some(record);
             return Ok(json!({"synced":true,"account":provider.owner()["account"]}));
         }
@@ -330,8 +328,7 @@ impl Client {
                 if request["automatic"] == true && request["account"] != "" && request["account"] != provider.owner()["account"] {
                     return Err("Centeral account changed. Review sync settings.");
                 }
-                let passphrase=request["passphrase"].as_str().ok_or("Missing passphrase")?;
-                let accounts=provider.credential_snapshot(passphrase)?.accounts();
+                let accounts=provider.credential_snapshot()?.0.accounts();
                 return Ok(json!({"accounts":accounts,"account":provider.owner()["account"]}));
             }
             Some("centeral-discover")=>{

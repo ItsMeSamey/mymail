@@ -192,7 +192,6 @@ class MailSettings final : public QWidget {
     }
 
 public:
-    QPushButton *centeralSync = new QPushButton(tr("Centeral sync"));
     QPushButton *backups = new QPushButton(tr("Account backups"));
     ~MailSettings() override { cancelStorageScan(); }
     QPushButton *back = new QPushButton(QIcon::fromTheme("go-previous", style()->standardIcon(QStyle::SP_ArrowBack)), tr("Back"));
@@ -277,7 +276,6 @@ public:
         account->setAccessibleName(tr("Current account"));
         form->setFieldGrowthPolicy(QFormLayout::ExpandingFieldsGrow);
         form->addRow(account);
-        form->addRow(centeralSync);
         form->addRow(backups);
         form = group(general, tr("Appearance"));
         theme->setObjectName("mailTheme");

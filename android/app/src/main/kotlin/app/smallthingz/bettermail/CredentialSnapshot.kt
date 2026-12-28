@@ -5,20 +5,19 @@ import org.json.JSONObject
 
 internal typealias CredentialId = Pair<String, String>
 
-/** One writer per platform. Legacy rows start at zero. Android wins a tie. */
-internal class CredentialSnapshot(android: ByteArray?, desktop: ByteArray?) {
+/** One writer per device. Legacy rows start at zero; sorted source order wins a tie. */
+internal class CredentialSnapshot(snapshots: List<ByteArray>) {
     private val rows = linkedMapOf<CredentialId, JSONObject>()
     private val revisions = mutableMapOf<CredentialId, Long>()
 
     init {
-        if (android != null) read(android, true)
-        if (desktop != null) read(desktop, false)
+        snapshots.forEach(::read)
     }
 
-    private fun read(bytes: ByteArray, android: Boolean) {
+    private fun read(bytes: ByteArray) {
         val doc = document(bytes)
         val incoming = parse(doc)
-        val removed = if (android) doc.optJSONArray("removed") else null
+        val removed = doc.optJSONArray("removed")
         val seen = mutableSetOf<CredentialId>()
         fun apply(row: JSONObject, deleted: Boolean) {
             val key = id(row)

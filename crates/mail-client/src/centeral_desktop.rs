@@ -93,12 +93,13 @@ impl Endpoint{
     }
 }
 #[derive(Clone,Copy)]
-enum ReadOperation<'a>{Identity,Devices,Session(&'a str),Peer(&'a str)}
+enum ReadOperation<'a>{Identity,Devices,AppDataDevices,Session(&'a str),Peer(&'a str)}
 impl ReadOperation<'_>{
     fn json(self)->Result<Value,&'static str>{
         Ok(match self{
             Self::Identity=>json!({"operation":"get_identity"}),
             Self::Devices=>json!({"operation":"list_devices"}),
+            Self::AppDataDevices=>json!({"operation":"list_app_data_devices"}),
             Self::Session(id)|Self::Peer(id) if opaque(id,1024)=>json!({
                 "operation":if matches!(self,Self::Session(_)){"get_session"}else{"get_session_peer"},"session_id":id}),
             _=>return Err(BAD),
@@ -213,35 +214,56 @@ impl DesktopCenteral{
         data(&self.endpoint.request_json(json!({"operation":"register_app",
             "display_name":"BetterMail","protocols":["bettermail.sync.v1","bettermail.auth.v1"]}))?,"app")?;
         data(&self.endpoint.request_json(json!({"operation":"register_resource",
-            "id":"account-only-v1:bettermail-credentials","display_name":"BetterMail encrypted credentials",
+            "id":"account-only-v1:bettermail-credentials","display_name":"BetterMail credentials",
             "kind":"key_value","metadata":{"centeral.access_scope":"account_only_v1"}}))?,"resource")?;
         Ok(())
     }
-    fn publish_credentials(&self,file:&[u8])->Result<(),&'static str>{
-        if file.len()<50||file.len()>32768||!file.starts_with(b"BMCR1"){return Err(BAD);}
+    fn publish_credentials(&self,key:&str,file:&[u8])->Result<(),&'static str>{
+        if !key.starts_with(sync::DEVICE_PREFIX)||!opaque(&key[sync::DEVICE_PREFIX.len()..],1024){return Err(BAD);}
+        if file.is_empty()||file.len()>32768{return Err(BAD);}
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        let sealed=self.endpoint.request_json(json!({"operation":"seal_app_data",
+            "resource_id":"account-only-v1:bettermail-credentials","value":file}))?;
+        let sealed:Vec<u8>=serde_json::from_value(data(&sealed,"value")?.clone()).map_err(|_|BAD)?;
+        if sealed.len()<46||sealed.len()>32814||!sealed.starts_with(b"CTRAP1"){return Err(BAD);}
         let reply=self.endpoint.request_json(json!({"operation":"kv_put",
-            "resource_id":"account-only-v1:bettermail-credentials","key":sync::DESKTOP,"value":file}))?;
+            "resource_id":"account-only-v1:bettermail-credentials","key":key,"value":sealed}))?;
         if reply["result"]!="applied" {return Err(BAD);}
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         Ok(())
     }
     fn credential_file(&self,key:&str)->Result<Option<Vec<u8>>,&'static str>{
+        if key!=sync::ANDROID&&key!=sync::DESKTOP&&
+            (!key.starts_with(sync::DEVICE_PREFIX)||!opaque(&key[sync::DEVICE_PREFIX.len()..],1024)){return Err(BAD);}
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         let response=self.endpoint.request_json(json!({"operation":"kv_get",
             "resource_id":"account-only-v1:bettermail-credentials","key":key}))?;
         let value=data(&response,"value")?;
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
         if value.is_null(){return Ok(None);}
-        let bytes:Vec<u8>=serde_json::from_value(value.clone()).map_err(|_|BAD)?;
-        if bytes.len()<50||bytes.len()>32768||!bytes.starts_with(b"BMCR1"){return Err(BAD);}
+        let sealed:Vec<u8>=serde_json::from_value(value.clone()).map_err(|_|BAD)?;
+        if sealed.len()<46||sealed.len()>32814||!sealed.starts_with(b"CTRAP1"){return Err(BAD);}
+        let opened=self.endpoint.request_json(json!({"operation":"open_app_data",
+            "resource_id":"account-only-v1:bettermail-credentials","value":sealed}))?;
+        let bytes:Vec<u8>=serde_json::from_value(data(&opened,"value")?.clone()).map_err(|_|BAD)?;
+        if bytes.is_empty()||bytes.len()>32768{return Err(BAD);}
         Ok(Some(bytes))
     }
-    pub(crate) fn credential_snapshot(&self,phrase:&str)->Result<Snapshot,&'static str>{
-        Snapshot::read(self.credential_file(sync::ANDROID)?.as_deref(),
-            self.credential_file(sync::DESKTOP)?.as_deref(),phrase)
+    pub(crate) fn credential_snapshot(&self)->Result<(Snapshot,String),&'static str>{
+        self.register_credentials()?;
+        let (mut devices,_)=devices(&self.endpoint.request(ReadOperation::AppDataDevices)?)?;
+        devices.retain(|device|!device.revoked);
+        devices.sort_by(|left,right|left.id.cmp(&right.id));
+        let current=devices.iter().find(|device|device.current).ok_or(BAD)?;
+        let own=format!("{}{}",sync::DEVICE_PREFIX,current.id);
+        let mut files=Vec::new();
+        for key in [sync::ANDROID.to_string(),sync::DESKTOP.to_string()].into_iter()
+            .chain(devices.iter().map(|device|format!("{}{}",sync::DEVICE_PREFIX,device.id))){
+            if let Some(file)=self.credential_file(&key)?{files.push(file);}
+        }
+        Ok((Snapshot::read(&files)?,own))
     }
-    pub(crate) fn update_credentials(&self,record:Value,phrase:&str,automatic:bool,origin:Option<&Value>)->Result<(),&'static str>{
+    pub(crate) fn update_credentials(&self,record:Value,automatic:bool,origin:Option<&Value>)->Result<(),&'static str>{
         // Serialize the desktop read/merge/write even when two windows run separate cores.
         let lock_path=endpoint_path().ok_or(UNAVAILABLE)?.with_file_name("bettermail-sync.lock");
         let lock=OpenOptions::new().write(true).create(true).truncate(false).mode(0o600)
@@ -249,11 +271,10 @@ impl DesktopCenteral{
         if unsafe{libc::flock(lock.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}!=0 {
             return Err("Another BetterMail window is syncing. Retry sync.");
         }
-        if !automatic { self.register_credentials()?; }
-        let snapshot=self.credential_snapshot(phrase)?;
+        let (snapshot,key)=self.credential_snapshot()?;
         if automatic { snapshot.check_origin(&record,origin)?; }
-        if let Some(file)=snapshot.update(record,phrase)? {
-            self.publish_credentials(&file)?;
+        if let Some(file)=snapshot.update(record)? {
+            self.publish_credentials(&key,&file)?;
         }
         Ok(())
     }
@@ -313,12 +334,14 @@ mod tests{
         let listener=std::net::TcpListener::bind((Ipv4Addr::LOCALHOST,0)).unwrap();
         let port=listener.local_addr().unwrap().port();
         let owner="ab".repeat(32);
-        let file=[b"BMCR1".as_slice(),&[7u8;45]].concat();
+        let file=b"synthetic credential snapshot".to_vec();
+        let sealed=[b"CTRAP1".as_slice(),&[7u8;40]].concat();
         let expected=file.clone();
+        let stored=sealed.clone();
         let account=owner.clone();
         let server=std::thread::spawn(move||{
-            for operation in ["get_identity","register_app","register_resource","get_identity","kv_put",
-                "get_identity","get_identity","kv_get","get_identity"] {
+            for operation in ["get_identity","register_app","register_resource","get_identity","seal_app_data","kv_put",
+                "get_identity","get_identity","kv_get","get_identity","open_app_data"] {
                 let (mut socket,_)=listener.accept().unwrap();
                 let request:Value=serde_json::from_slice(&read_frame(&mut socket).unwrap()).unwrap();
                 assert_eq!(request["app_id"],APP_ID);
@@ -335,10 +358,12 @@ mod tests{
                         json!({"result":"resource","data":{}})
                     },
                     "kv_put"=>{
-                        assert_eq!(body["key"],sync::DESKTOP);
-                        assert_eq!(body["value"],json!(expected.clone()));
+                        assert_eq!(body["key"],"vault-device-v2:self");
+                        assert_eq!(body["value"],json!(stored.clone()));
                         json!({"result":"applied"})
                     },
+                    "seal_app_data"=>json!({"result":"value","data":stored.clone()}),
+                    "kv_get"=>json!({"result":"value","data":stored.clone()}),
                     _=>json!({"result":"value","data":expected.clone()}),
                 };
                 write_frame(&mut socket,response.to_string().as_bytes()).unwrap();
@@ -347,7 +372,7 @@ mod tests{
         let provider=DesktopCenteral{endpoint:Endpoint{port,token:"cd".repeat(32)},
             owner:ProviderOwner{account_public_key:owner,provider_generation:"test".into()}};
         provider.register_credentials().unwrap();
-        provider.publish_credentials(&file).unwrap();
+        provider.publish_credentials("vault-device-v2:self",&file).unwrap();
         assert_eq!(provider.credential_file(sync::DESKTOP).unwrap(),Some(file));
         server.join().unwrap();
     }

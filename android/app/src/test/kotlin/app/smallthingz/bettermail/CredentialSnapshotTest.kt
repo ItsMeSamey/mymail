@@ -25,23 +25,23 @@ class CredentialSnapshotTest {
         val base = file(*old.toTypedArray())
         val desktop = file(row("b","desktop",1), row("c","new",1))
         for (visible in listOf(null, desktop)) {
-            val written = CredentialSnapshot(base, visible).publish(local, dirty)
-            val synced = CredentialSnapshot(written, desktop).merge(local)
+            val written = CredentialSnapshot(listOfNotNull(base, visible)).publish(local, dirty)
+            val synced = CredentialSnapshot(listOfNotNull(written, desktop)).merge(local)
             assertEquals(listOf("desktop", "phone", "new"), synced.map { it.getString("password") })
             assertFalse(synced.any { it.has("_bmRevision") })
-            val retry = CredentialSnapshot(written, desktop).publish(local, dirty)
-            val again = CredentialSnapshot(retry, desktop).publish(local, dirty)
+            val retry = CredentialSnapshot(listOfNotNull(written, desktop)).publish(local, dirty)
+            val again = CredentialSnapshot(listOfNotNull(retry, desktop)).publish(local, dirty)
             assertArrayEquals(retry, again)
         }
     }
 
     @Test fun equalRevisionUsesAndroidAndForgetSupersedesOlderCopy() {
         val desktop = file(row("a","desktop",1))
-        val snapshot = CredentialSnapshot(file(row("a","phone",1)), desktop)
+        val snapshot = CredentialSnapshot(listOf(file(row("a","phone",1)), desktop))
         val local = snapshot.merge(emptyList())
         assertEquals("phone", local.single().getString("password"))
         val forgotten = snapshot.publish(emptyList(), CredentialSnapshot.changed(local, emptyList()))
-        assertTrue(CredentialSnapshot(forgotten, desktop).merge(local).isEmpty())
+        assertTrue(CredentialSnapshot(listOf(forgotten, desktop)).merge(local).isEmpty())
     }
 
     @Test fun malformedImportCannotReplaceExistingAccount() {

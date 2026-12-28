@@ -49,14 +49,14 @@ internal class Credentials(context: Context) {
         if (settings != null) {
             val pending = JSONArray()
             settings.pending.forEach { (host, user) -> pending.put(JSONArray().put(host).put(user)) }
-            val data = JSONObject().put("passphrase", settings.passphrase).put("signer", settings.signer)
+            val data = JSONObject().put("signer", settings.signer)
                 .put("account", settings.account).put("pending", pending)
             edit.putString("centeral-sync-v1", seal(data.toString().toByteArray())).remove("centeral-sync-pending")
         }
         check(edit.commit())
     }
 
-    class SyncSettings(val passphrase: String, val signer: String, var account: String = "",
+    class SyncSettings(val signer: String, var account: String = "",
                        val pending: MutableSet<CredentialId> = mutableSetOf())
 
     fun syncSettings(): SyncSettings? {
@@ -65,7 +65,7 @@ internal class Credentials(context: Context) {
         val cipher = Cipher.getInstance("AES/GCM/NoPadding")
         cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(128, data, 0, 12))
         val value = JSONObject(String(cipher.doFinal(data, 12, data.size - 12), Charsets.UTF_8))
-        val settings = SyncSettings(value.getString("passphrase"), value.getString("signer"), value.optString("account"))
+        val settings = SyncSettings(value.getString("signer"), value.optString("account"))
         value.optJSONArray("pending")?.let { rows ->
             for (i in 0 until rows.length()) {
                 val pair = rows.getJSONArray(i)

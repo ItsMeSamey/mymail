@@ -54,26 +54,6 @@ static void accountWallet(QWidget *window, QJsonArray owner, QJsonObject login,
         done(saved);
     });
 }
-static void credentialSyncWallet(QWidget *window, QString passphrase,
-                                 std::function<void(QString)> done) {
-    using KWallet::Wallet;
-    const QString folder = "smallthingz.bettermail";
-    const QString key = "centeral-credential-sync-v1";
-    const auto name = Wallet::NetworkWallet();
-    const bool save = !passphrase.isEmpty();
-    if (!save && Wallet::keyDoesNotExist(name, folder, key)) return done({});
-    auto wallet = Wallet::openWallet(name, window->winId(), Wallet::Asynchronous);
-    if (!wallet) return done({});
-    wallet->setParent(window);
-    QObject::connect(wallet, &Wallet::walletOpened, window, [=](bool opened) {
-        wallet->deleteLater();
-        if (!opened || !(wallet->setFolder(folder) ||
-            (save && wallet->createFolder(folder) && wallet->setFolder(folder)))) return done({});
-        if (save) return done(wallet->writePassword(key, passphrase) == 0 ? passphrase : QString());
-        QString saved;
-        done(wallet->readPassword(key, saved) == 0 ? saved : QString());
-    });
-}
 #endif
 int main(int argc, char **argv) {
     QApplication app(argc, argv);
@@ -106,20 +86,20 @@ int main(int argc, char **argv) {
     const auto connectIcon = connectAccount->icon();
     QString pendingAddress, accountAddress;
     auto directory = action("folder-open", QStyle::SP_DirOpenIcon, QObject::tr("Open Maildir"), QKeySequence("Ctrl+M"));
-    auto syncCredentials = settings->centeralSync;
     auto credentialMenu = new QMenu(settings->backups);
     settings->backups->setMenu(credentialMenu);
     auto exportEncryptedCredentials = credentialMenu->addAction(QObject::tr("Save encrypted file"));
     auto importEncryptedCredentials = credentialMenu->addAction(QObject::tr("Restore encrypted file"));
     auto exportCredentials = credentialMenu->addAction(QObject::tr("Save plain JSON (includes passwords)"));
     auto importCredentials = credentialMenu->addAction(QObject::tr("Restore plain JSON"));
-    auto publishCredentials = new QAction(QObject::tr("Set up with this device"), &window);
-    QString centeralPendingPassphrase, centeralPublishPassphrase;
 #ifdef HAVE_KWALLET
     bool automaticCredentialSyncStarted = false;
     quint64 accountGeneration = 0;
     QSettings syncSettings("SmallThingz", "BetterMail");
     const QString syncOwnerKey = "centeral/syncOwner";
+    QJsonArray centeralImportQueue;
+    QString centeralImportOwner;
+    bool centeralImportActive = false;
 #endif
     QString credentialExportPath;
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
@@ -589,7 +569,7 @@ int main(int argc, char **argv) {
         activity->setAutoFillBackground(value && background());
         if (!value && (!moves.isEmpty() || afterMoves || closing)) QTimer::singleShot(0, &window, drainMoves);
         for (auto command : {connectAccount, directory}) command->setEnabled(!value && moves.isEmpty());
-        for (auto command : {publishCredentials, exportCredentials, exportEncryptedCredentials})
+        for (auto command : {exportCredentials, exportEncryptedCredentials})
             command->setEnabled(!value && state.value("live").toBool() && !accountAddress.isEmpty());
         preferences->setEnabled(localControlsAvailable(value));
         const bool folderNavigation = !value || (background() && mailboxVisible());
@@ -698,12 +678,11 @@ int main(int argc, char **argv) {
 #ifdef HAVE_KWALLET
     QTimer syncTimer;
     syncTimer.setSingleShot(true);
-    QString queuedPhrase, queuedOwner, importingPhrase, importingOwner;
+    QString queuedOwner;
     quint64 queuedGeneration = 0;
     QObject::connect(&syncTimer, &QTimer::timeout, &window, [&] {
         if (queuedGeneration != accountGeneration || core.state() != QProcess::Running ||
             queuedOwner != syncSettings.value(syncOwnerKey).toString()) {
-            queuedPhrase.clear();
             return;
         }
         if (busy || QApplication::activeModalWidget()) {
@@ -712,8 +691,7 @@ int main(int argc, char **argv) {
         }
         operation = "centeral-credential-publish";
         pending(true);
-        writeRequest({{"action", operation}, {"passphrase", std::exchange(queuedPhrase, QString())},
-                      {"automatic", true}, {"account", queuedOwner}});
+        writeRequest({{"action", operation}, {"automatic", true}, {"account", queuedOwner}});
     });
 #endif
     auto resume = [&](QJsonObject request) {
@@ -792,6 +770,28 @@ int main(int argc, char **argv) {
         }
         core.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
     };
+#ifdef HAVE_KWALLET
+    std::function<void()> importNextCenteralAccount;
+    importNextCenteralAccount = [&] {
+        if (!centeralImportActive || busy || core.state() != QProcess::Running) return;
+        if (centeralImportQueue.isEmpty()) {
+            centeralImportActive = false;
+            centeralImportOwner.clear();
+            operation = "cache";
+            pending(true);
+            writeRequest({{"action", operation}, {"startup", true},
+                          {"path", QStandardPaths::writableLocation(QStandardPaths::CacheLocation)}});
+            return;
+        }
+        remember = true;
+        const auto record = centeralImportQueue.takeAt(0).toObject();
+        if (record.contains("refresh")) send("restore", record);
+        else {
+            pendingAddress = record.value("user").toString();
+            send("connect", record);
+        }
+    };
+#endif
     enum class DraftMode { None, List, Open, SaveClose, Discard, BeforeSend, Sent };
     DraftMode draftMode = DraftMode::None;
     QJsonObject draftRequestOwner, draftRequestReceipt;
@@ -1261,35 +1261,6 @@ int main(int argc, char **argv) {
     };
     QObject::connect(importCredentials, &QAction::triggered, [&] { importCredentialFile(false); });
     QObject::connect(importEncryptedCredentials, &QAction::triggered, [&] { importCredentialFile(true); });
-    QObject::connect(syncCredentials, &QPushButton::clicked, [&] {
-        if (publishCredentials->isEnabled()) {
-            QMenu menu;
-            menu.addAction(publishCredentials);
-            auto join = menu.addAction(QObject::tr("Join an existing vault"));
-            if (menu.exec(QCursor::pos()) != join) return;
-        }
-        if (busy || core.state() != QProcess::Running) return;
-        bool accepted = false;
-        const auto passphrase = QInputDialog::getText(&window, QObject::tr("Centeral sync"), QObject::tr("Sync passphrase"), QLineEdit::Password, {}, &accepted);
-        if (!accepted || passphrase.isEmpty() || busy || core.state() != QProcess::Running) return;
-        centeralPendingPassphrase = passphrase;
-        operation = "centeral-credential-import";
-        pending(true);
-        writeRequest({{"action", operation}, {"passphrase", passphrase}});
-    });
-    QObject::connect(publishCredentials, &QAction::triggered, [&] {
-        if (busy || core.state() != QProcess::Running) return;
-        bool accepted = false;
-        const auto passphrase = QInputDialog::getText(&window, QObject::tr("Sync with Centeral"), QObject::tr("Sync passphrase"), QLineEdit::Password, {}, &accepted);
-        if (!accepted || passphrase.isEmpty() || busy || core.state() != QProcess::Running) return;
-#ifdef HAVE_KWALLET
-        ++accountGeneration;
-#endif
-        centeralPublishPassphrase = passphrase;
-        operation = "centeral-credential-publish";
-        pending(true);
-        writeRequest({{"action", operation}, {"passphrase", passphrase}});
-    });
     auto exportCredentialFile = [&](bool encrypted) {
         if (busy || core.state() != QProcess::Running || state.value("owner").toArray().at(0).toString() == "maildir") return;
         const auto path = QFileDialog::getSaveFileName(&window, QObject::tr("Export credentials"),
@@ -1502,10 +1473,8 @@ int main(int argc, char **argv) {
                 pending(false);
 #ifdef HAVE_KWALLET
                 if (result.value("synced").toBool()) syncSettings.setValue(syncOwnerKey, result.value("account").toString());
-                if (result.value("synced").toBool() && !centeralPublishPassphrase.isEmpty())
-                    credentialSyncWallet(&window, centeralPublishPassphrase, [](QString) {});
+                if (centeralImportActive) QTimer::singleShot(0, &window, importNextCenteralAccount);
 #endif
-                centeralPublishPassphrase.clear();
                 window.statusBar()->showMessage(result.value("synced").toBool() ?
                     QObject::tr("Credentials synced with Centeral") :
                     result.value("error").toString(QObject::tr("Centeral sync failed")), 5000);
@@ -1515,39 +1484,34 @@ int main(int argc, char **argv) {
 #ifdef HAVE_KWALLET
             if (result.value("live").toBool() && (responseOperation == "connect" || responseOperation == "restore" ||
                 responseOperation == "oauth-poll" || responseOperation == "maildir")) ++accountGeneration;
-            const bool imported = !importingPhrase.isEmpty() &&
+            const bool imported = centeralImportActive && !centeralImportOwner.isEmpty() &&
                 (responseOperation == "connect" || responseOperation == "restore");
-            if (imported && result.value("live").toBool()) {
-                syncSettings.setValue(syncOwnerKey, importingOwner);
-                credentialSyncWallet(&window, importingPhrase, [&](QString stored) {
-                    if (stored.isEmpty()) window.statusBar()->showMessage(QObject::tr("KWallet could not save sync settings."), 5000);
-                });
-            }
             // Explicit manual logins already use the Save in KWallet checkbox below.
             const bool rememberCredential = remember;
-            if (rememberCredential && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit"))
+            const bool storeCredential = rememberCredential && !credential.isEmpty() &&
+                (result.value("live").toBool() || responseOperation == "submit");
+            if (storeCredential)
                 accountWallet(&window, {credential.value("host"), credential.value("user")}, credential,
-                    [&](QJsonObject stored) {
+                    [&, imported](QJsonObject stored) {
                         if (stored.isEmpty()) window.statusBar()->showMessage(QObject::tr("KWallet could not save this login."), 5000);
+                        if (imported) {
+                            queuedOwner = centeralImportOwner;
+                            queuedGeneration = accountGeneration;
+                            syncTimer.start(0);
+                        }
                     });
-            if (!credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
+            if (!imported && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
                 auto enqueue = [&, generation = accountGeneration,
-                    owner = syncSettings.value(syncOwnerKey).toString()](QString passphrase) {
-                    if (passphrase.isEmpty() || generation != accountGeneration || core.state() != QProcess::Running ||
+                    owner = syncSettings.value(syncOwnerKey).toString()] {
+                    if (generation != accountGeneration || core.state() != QProcess::Running ||
                         owner != syncSettings.value(syncOwnerKey).toString()) return;
-                    queuedPhrase = passphrase;
                     queuedOwner = owner;
                     queuedGeneration = generation;
                     syncTimer.start(0);
                 };
-                // A first import can rotate the credential before the wallet write finishes.
-                if (imported) enqueue(importingPhrase);
-                else credentialSyncWallet(&window, {}, enqueue);
+                enqueue();
             }
-            if (imported) {
-                importingPhrase.clear();
-                importingOwner.clear();
-            }
+            if (imported && !storeCredential) QTimer::singleShot(0, &window, importNextCenteralAccount);
 #endif
             if (responseOperation == "credential-file-export") {
                 pending(false);
@@ -1564,12 +1528,35 @@ int main(int argc, char **argv) {
             if (responseOperation == "credential-file-import" || responseOperation == "credential-file-decrypt" || responseOperation == "centeral-credential-import") {
                 pending(false);
                 const auto records = result.value("accounts").toArray();
+                if (responseOperation == "centeral-credential-import") {
+#ifdef HAVE_KWALLET
+                    if (records.isEmpty()) {
+                        automaticCredentialSyncStarted = false;
+                        window.statusBar()->showMessage(result.value("error").toString(QObject::tr("Waiting for Centeral credentials")), 2000);
+                        QTimer::singleShot(2000, &window, [&] {
+                            if (automaticCredentialSyncStarted || busy || core.state() != QProcess::Running) return;
+                            automaticCredentialSyncStarted = true;
+                            operation = "centeral-credential-import";
+                            pending(true);
+                            writeRequest({{"action", operation}, {"automatic", true},
+                                          {"account", syncSettings.value(syncOwnerKey).toString()}});
+                        });
+                    } else {
+                        centeralImportOwner = result.value("account").toString();
+                        syncSettings.setValue(syncOwnerKey, centeralImportOwner);
+                        centeralImportQueue = records;
+                        centeralImportActive = true;
+                        importNextCenteralAccount();
+                    }
+#else
+                    window.statusBar()->showMessage(QObject::tr("Centeral credential import requires KWallet"), 5000);
+#endif
+                    continue;
+                }
                 if (records.isEmpty()) {
-                    centeralPendingPassphrase.clear();
                     window.statusBar()->showMessage(result.value("error").toString(QObject::tr("Invalid credential file")), 5000);
                     continue;
                 }
-                const auto phrase = std::exchange(centeralPendingPassphrase, QString());
                 QStringList choices;
                 for (const auto &value : records) {
                     const auto record = value.toObject();
@@ -1578,12 +1565,6 @@ int main(int argc, char **argv) {
                 bool chosen = false;
                 const auto label = QInputDialog::getItem(&window, QObject::tr("Import credentials"), QObject::tr("Account"), choices, 0, false, &chosen);
                 if (chosen && !busy && core.state() == QProcess::Running) {
-#ifdef HAVE_KWALLET
-                    if (responseOperation == "centeral-credential-import") {
-                        importingOwner = result.value("account").toString();
-                        importingPhrase = phrase;
-                    }
-#endif
                     remember = true;
                     const auto record = records.at(choices.indexOf(label)).toObject();
                     if (record.contains("refresh")) send("restore", record);
@@ -1656,15 +1637,11 @@ int main(int argc, char **argv) {
                 result.value("owner").toArray().at(0).toString() != "maildir") {
                 automaticCredentialSyncStarted = true;
                 QTimer::singleShot(0, &window, [&] {
-                    credentialSyncWallet(&window, {}, [&, generation = accountGeneration](QString passphrase) {
-                        if (generation != accountGeneration || passphrase.isEmpty() || busy || QApplication::activeModalWidget() ||
-                            core.state() != QProcess::Running) return;
-                        centeralPendingPassphrase = passphrase;
-                        operation = "centeral-credential-import";
-                        pending(true);
-                        writeRequest({{"action", operation}, {"passphrase", passphrase}, {"automatic", true},
-                                      {"account", syncSettings.value(syncOwnerKey).toString()}});
-                    });
+                    if (busy || QApplication::activeModalWidget() || core.state() != QProcess::Running) return;
+                    operation = "centeral-credential-import";
+                    pending(true);
+                    writeRequest({{"action", operation}, {"automatic", true},
+                                  {"account", syncSettings.value(syncOwnerKey).toString()}});
                 });
             }
 #endif
@@ -2200,11 +2177,11 @@ int main(int argc, char **argv) {
         pendingSubmit = {};
 #ifdef HAVE_KWALLET
         syncTimer.stop();
-        queuedPhrase.clear();
-        importingPhrase.clear();
+        queuedOwner.clear();
+        centeralImportQueue = {};
+        centeralImportOwner.clear();
+        centeralImportActive = false;
 #endif
-        centeralPendingPassphrase.clear();
-        centeralPublishPassphrase.clear();
         poll.stop();
         cancelLogin->hide();
         busy = true;

@@ -27,35 +27,56 @@ internal class AndroidCenteralProvider(
             .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")
         command(owner,JSONObject().put("operation","register_resource")
             .put("id","account-only-v1:bettermail-credentials")
-            .put("display_name","BetterMail encrypted credentials")
+            .put("display_name","BetterMail credentials")
             .put("kind","key_value")
             .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")),"resource")
     }
 
-    fun publishCredentials(owner:CenteralOwner, encrypted:ByteArray){
-        centeralRequire(encrypted.size in 50..32768 && encrypted.take(5).toByteArray().contentEquals("BMCR1".toByteArray()))
+    private fun transform(owner:CenteralOwner, operation:String, input:ByteArray):ByteArray = providerCall(
+        JSONObject().put("operation",operation).put("resource_id","account-only-v1:bettermail-credentials")
+            .put("value",JSONArray().also { bytes -> input.forEach { bytes.put(it.toInt() and 255) } }).toString(),owner){response->
+        val reply=JSONObject(response)
+        centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
+        centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
+        val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
+        centeralRequire(values.length() in 1..(32768+46))
+        ByteArray(values.length()){index->
+            val number=values.getInt(index)
+            centeralRequire(number in 0..255)
+            number.toByte()
+        }
+    }
+
+    fun publishCredentials(owner:CenteralOwner, key:String, plain:ByteArray){
+        centeralRequire(credentialKey(key))
+        centeralRequire(plain.size in 1..32768)
+        val encrypted=transform(owner,"seal_app_data",plain)
+        centeralRequire(encrypted.size in 46..32814 && encrypted.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray()))
         val bytes=JSONArray()
         encrypted.forEach{bytes.put(it.toInt() and 255)}
         command(owner,JSONObject().put("operation","kv_put")
             .put("resource_id","account-only-v1:bettermail-credentials")
-            .put("key","vault-v1").put("value",bytes),"applied")
+            .put("key",key).put("value",bytes),"applied")
     }
-    fun readCredentials(owner:CenteralOwner, desktop:Boolean):ByteArray? = providerCall(
+    fun readCredentials(owner:CenteralOwner, key:String):ByteArray? {
+        centeralRequire(credentialKey(key))
+        return providerCall(
         JSONObject().put("operation","kv_get")
             .put("resource_id","account-only-v1:bettermail-credentials")
-            .put("key",if(desktop) "vault-desktop-v1" else "vault-v1").toString(),owner){response->
+            .put("key",key).toString(),owner){response->
         val reply=JSONObject(response)
         centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
         centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
         if (reply.opt("data") === JSONObject.NULL) return@providerCall null
         val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
-        centeralRequire(values.length() in 50..32768)
-        ByteArray(values.length()){index->
+        centeralRequire(values.length() in 46..32814)
+        val encrypted=ByteArray(values.length()){index->
             val number=values.getInt(index)
             centeralRequire(number in 0..255)
             number.toByte()
-        }.also { centeralRequire(it.copyOfRange(0,5).contentEquals("BMCR1".toByteArray())) }
-    }
+        }.also { centeralRequire(it.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray())) }
+        transform(owner,"open_app_data",encrypted).also { centeralRequire(it.size in 1..32768) }
+    } }
     private val app=context.applicationContext
     init{
         centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)
@@ -151,8 +172,7 @@ internal class AndroidCenteralProvider(
         return CenteralOwner(string(objectData(response,"identity"),"public_key"),
             string(response,"provider_generation")).validated()
     }
-    override fun devices(owner:CenteralOwner):CenteralOwned<List<CenteralDevice>>{
-        val response=call("list_devices",owner)
+    private fun decodedDevices(response:JSONObject):CenteralOwned<List<CenteralDevice>>{
         val rows=data(response,"devices") as? JSONArray ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
         centeralRequire(rows.length()<=256)
         val devices=List(rows.length()){index->
@@ -161,6 +181,8 @@ internal class AndroidCenteralProvider(
         }
         return owned(response,devices)
     }
+    override fun devices(owner:CenteralOwner)=decodedDevices(call("list_devices",owner))
+    fun credentialDevices(owner:CenteralOwner)=decodedDevices(call("list_app_data_devices",owner))
     override fun session(owner:CenteralOwner,id:String):CenteralOwned<CenteralSession>{
         val response=call("get_session",owner,id)
         val state=objectData(response,"session")
@@ -182,9 +204,16 @@ internal class AndroidCenteralProvider(
         private const val AUTHORITY=PROVIDER_PACKAGE+".ipc"
         internal const val PERMISSION=PROVIDER_PACKAGE+".permission.USE_PROVIDER"
         private val URI=Uri.parse("content://"+AUTHORITY)
-        private val READS=setOf("get_identity","list_devices","get_session","get_session_peer")
+        private val READS=setOf("get_identity","list_devices","list_app_data_devices","get_session","get_session_peer")
         private val SESSION_READS=setOf("get_session","get_session_peer")
         private const val MAX_RESPONSE=262144
+        internal const val DEVICE_PREFIX="vault-device-v2:"
+        internal fun deviceKey(id:String):String{
+            centeralRequire(centeralOpaque(id))
+            return DEVICE_PREFIX+id
+        }
+        private fun credentialKey(key:String)=key=="vault-v1"||key=="vault-desktop-v1"||
+            (key.startsWith(DEVICE_PREFIX)&&centeralOpaque(key.removePrefix(DEVICE_PREFIX)))
         /** UI may present this public certificate digest for explicit review.
          * It neither grants the dangerous permission nor calls the Provider.
          * Only a single currently installed signer is accepted; no automatic
