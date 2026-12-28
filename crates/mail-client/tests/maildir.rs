@@ -88,6 +88,12 @@ fn open_flag_refile_and_reopen() {
     };
     let ids = keys(&mailbox);
     assert_eq!(ids.len(), 2);
+    for row in mailbox["rows"].as_array().unwrap() {
+        assert_eq!(row["preview"], "Fallback body");
+        assert_eq!(row["read"], false);
+        assert!(root.join("new").join(row["key"].as_str().unwrap()).is_file());
+    }
+    assert_eq!(fs::read_dir(root.join("cur")).unwrap().count(), 0);
     let read = json!({"action":"read","folder":inbox,"id":0});
     let original_bytes = fs::read(root.join("new").join(ids[0].as_str().unwrap())).unwrap();
     let message = call(read.clone());
@@ -150,6 +156,7 @@ fn open_flag_refile_and_reopen() {
     assert!(call(attachment)["error"].is_string());
     assert_eq!(keys(&reopened).len(), 2);
     for row in reopened["rows"].as_array().unwrap() {
+        assert_eq!(row["preview"], "Fallback body");
         assert_eq!(row["read"], row["key"] == ids[0]);
         assert_eq!(row["star"], row["key"] == ids[0]);
     }

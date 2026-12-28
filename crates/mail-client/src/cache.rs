@@ -205,6 +205,11 @@ fn account(id: &Value) -> Option<Value> {
     (!host.trim().is_empty() && !user.trim().is_empty()).then(|| identity(host, user))
 }
 
+fn same_envelope(saved: &Value, size: u64, mid: Option<&str>) -> bool {
+    saved["bytes"] == size && matches!(saved.get("mid"), Some(Value::Null | Value::String(_))) &&
+        saved["mid"].as_str().filter(|id| !id.is_empty()) == mid.filter(|id| !id.is_empty())
+}
+
 fn page_number(page: &Value, action: &str) -> u32 {
     let page = page["number"].as_u64().unwrap_or(1) as u32;
     match action {
@@ -312,9 +317,12 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         let page = snapshot(&directory, &id, true);
         let metadata = page.as_ref().map(|p| p["accountCounts"].clone())
             .or_else(|| snapshot(&directory, &id, false).map(|p| p["accountCounts"].clone())).unwrap_or(Value::Null);
-        account_counts.push(json!({"owner":{"host":id[0],"user":id[1]},"counts":metadata}));
+        account_counts.push(json!({"index":index,"owner":{"host":id[0],"user":id[1]},"counts":metadata}));
         let Some(mut page) = page else { continue; };
         let folder = page["folder"].take();
+        let source_index = account_counts.len() - 1;
+        account_counts[source_index]["folders"] = page["folders"].take();
+        account_counts[source_index]["folder"] = folder.clone();
         if let Value::Array(mut source) = page["rows"].take() {
             source.retain(|row| row["id"].is_u64() && row["key"].is_string());
             for row in &mut source {
@@ -519,6 +527,30 @@ impl Cache {
         Ok(active)
     }
 
+    // A new IMAP connection has no in-memory snippets. Carry only the same
+    // account, folder, UIDVALIDITY, UID and envelope across reconnects.
+    pub fn restore_previews(&self, account: &Account, view: &mut Value) {
+        let (Some(dir), Some(epoch), Some(rows)) =
+            (&self.dir, account.uid_validity(), view["rows"].as_array_mut()) else { return };
+        if !rows.iter().any(|r| r["preview"] == "") { return; }
+        let folder = &account.folders[account.folder].id;
+        let disk = json_file(&page_file(dir, folder, account.page));
+        for old in disk.iter().chain(self.page.iter()) {
+            if old["owner"] != self.id || old["uidValidity"] != epoch ||
+                old["folders"][old["folder"].as_u64().unwrap_or(u64::MAX) as usize]["key"] != *folder { continue; }
+            let Some(saved) = old["rows"].as_array() else { continue };
+            for (row, envelope) in rows.iter_mut().zip(&account.rows) {
+                if row["preview"] != "" { continue; }
+                if let Some(previous) = saved.iter().find(|r| r["key"] == row["key"] &&
+                    same_envelope(r, envelope.size, envelope.message_id.as_deref())) {
+                    if let Some(text) = previous["preview"].as_str() {
+                        row["preview"] = json!(text.chars().take(180).collect::<String>());
+                    }
+                }
+            }
+        }
+    }
+
     pub fn save(&self, account: &mut Account, view: &Value, action: &str) -> io::Result<()> {
         let disk_only = account.disk_only.take();
         if !account.selection_valid(){return Ok(());}
@@ -649,11 +681,11 @@ impl Cache {
 
     pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
         let page = self.page.as_ref().ok_or(STALE)?;
-        let index = request["id"].as_u64().ok_or(STALE)? as usize;
+        let index = page["rows"].as_array().ok_or(STALE)?.iter()
+            .position(|row| row["key"] == request["key"]).ok_or(STALE)?;
         let row = &page["rows"][index];
         if request["folder"] != page["folder"]
             || !request["key"].is_string()
-            || request["key"] != row["key"]
         {
             return Err(STALE);
         }
@@ -691,7 +723,7 @@ impl Cache {
                 Err(STALE)
             };
         };
-        if account(record).as_ref() != Some(&self.id) {
+        if account(record).as_ref() != Some(&self.id) || page["owner"] != self.id {
             return Err(STALE);
         }
         let folder = |id: &Value| {
@@ -714,7 +746,12 @@ impl Cache {
         let number = page_number(page, &action);
         if target != online.folder || number != online.page {
             match online.load(target, number) {
-                Err("No older messages") if action == "refresh" => online.load(target, 1)?,
+                Err("No older messages") if action != "older" => {
+                    if let Err(error) = online.load(target, number.saturating_sub(1).max(1)) {
+                        if error != "No older messages" { return Err(error); }
+                        online.load(target, 1)?;
+                    }
+                }
                 result => result?,
             }
         }
@@ -727,33 +764,55 @@ impl Cache {
         if req["folder"] != page["folder"] {
             return Err(STALE);
         }
-        let validate = |key: &Value| {
-            let old = page["rows"]
-                .as_array()
-                .ok_or(STALE)?
-                .iter()
-                .find(|row| row["key"] == *key)
-                .ok_or(STALE)?;
-            let mid = old["mid"].as_str().filter(|s| !s.is_empty()).ok_or(STALE)?;
-            // Old remote cache pages without UIDVALIDITY retain their
-            // offline read-only view but cannot authorize a live UID operation.
-            if let Some(epoch)=online.uid_validity(){
-                if page["uidValidity"].as_u64()!=Some(u64::from(epoch)){return Err(STALE);}
-            }
-            let requested=key.as_str().ok_or(STALE)?;
-            online.rows.iter().enumerate().position(|(i,r)|{
-                online.row_key(i).as_deref()==Some(requested) && r.message_id.as_deref()==Some(mid) && old["bytes"]==r.size
-            }).ok_or(STALE)
-        };
-        match action.as_str() {
-            "read" | "seen" | "star" => req["id"] = json!(validate(&req["key"])?),
-            "batch" => {
-                for k in req["id"].as_array().ok_or(STALE)? {
-                    validate(k)?;
-                }
-            }
+        let keys = match action.as_str() {
+            "read" | "seen" | "star" => std::slice::from_ref(&req["key"]),
+            "batch" => req["id"].as_array().filter(|v| !v.is_empty()).ok_or(STALE)?.as_slice(),
             _ => return Err("Refresh to reconnect"),
+        };
+        // Require a matching cached identity before following a shifted page.
+        let epoch = online.uid_validity();
+        if page["uidValidity"] != json!(epoch) { return Err(STALE); }
+        let saved = page["rows"].as_array().ok_or(STALE)?;
+        let mut selected = Vec::with_capacity(keys.len());
+        for key in keys {
+            let old = saved.iter().find(|row| row["key"] == *key).ok_or(STALE)?;
+            let uid = if let Some(epoch) = epoch {
+                let uid = key.as_str().and_then(|s| s.strip_prefix(&format!("imap:{epoch}:")))
+                    .and_then(|s| s.parse::<u32>().ok()).filter(|uid| *uid > 0).ok_or(STALE)?;
+                if *key != format!("imap:{epoch}:{uid}") { return Err(STALE); }
+                uid
+            } else {
+                if old["mid"].as_str().is_none_or(str::is_empty) { return Err(STALE); }
+                0
+            };
+            selected.push((uid, old));
         }
+        // Newly delivered mail can push the entire selection past the page edge.
+        // Never split a batch across pages or apply it to a partial match.
+        if epoch.is_some() && online.page == number && online.older() {
+            let last = online.rows.last().and_then(|r| r.id.parse::<u32>().ok()).ok_or(STALE)?;
+            if selected.iter().all(|(uid, _)| *uid < last) {
+                // Unified inbox reads the first page even if the account moves to page two.
+                let mut first = crate::live::route(&mut Default::default(), self, online, "resume", &Value::Null)?;
+                self.restore_previews(online, &mut first);
+                let _ = self.save(online, &first, "resume");
+                match online.turn(true) {
+                    Err("No older messages") => online.load(target, number)?,
+                    result => result?,
+                }
+                if online.uid_validity() != epoch { return Err(STALE); }
+            }
+        }
+        let mut resolved = 0;
+        for (_, old) in selected {
+            let Some(index) = (0..online.rows.len()).find(|&i| online.row_key(i).as_deref() == old["key"].as_str()) else {
+                return Ok(json!({"action":"resume","stale":true}));
+            };
+            let row = &online.rows[index];
+            if !same_envelope(old, row.size, row.message_id.as_deref()) { return Err(STALE); }
+            resolved = index;
+        }
+        if action != "batch" { req["id"] = json!(resolved); }
         req["folder"] = json!(target);
         Ok(req)
     }
@@ -814,6 +873,9 @@ fn offline_epoch_snapshot_opens_exact_immutable_original_without_writes(){
     assert!(a.text.contains("AAA")&&again.text.contains("AAA"));
     assert_eq!(Sha256::digest(&bytes_a),Sha256::digest(&bytes_again));
     assert_eq!(bytes_a,raw_a);
+    let mut shifted = request(11);
+    shifted["id"] = json!(9);
+    assert_eq!(cache.offline_read(&shifted).unwrap().0["selected"], 0);
     let after=first_path.metadata().unwrap();
     assert_eq!(before.modified().unwrap(),after.modified().unwrap());
     assert_eq!(before.len(),after.len());
@@ -978,6 +1040,10 @@ fn unified_routes_same_uid_across_accounts_without_switching() {
         request["id"] = ids[row["accountIndex"].as_u64().unwrap() as usize].clone();
         request["changes"] = json!({"inbox":true});
         let page = client.dispatch(request).unwrap();
+        let entry = &all["accountCounts"][row["accountIndex"].as_u64().unwrap() as usize];
+        assert_eq!(entry["index"], row["accountIndex"]);
+        assert_eq!(entry["folders"], page["folders"]);
+        assert_eq!(entry["folder"], row["folder"]);
         assert_eq!(row["id"], i);
         assert_eq!(row["sourceId"], 0);
         assert_eq!(row["folder"], page["folder"]);

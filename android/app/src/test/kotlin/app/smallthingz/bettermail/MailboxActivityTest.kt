@@ -1,6 +1,8 @@
 package app.smallthingz.bettermail
 
 import android.os.Looper
+import org.json.JSONArray
+import org.json.JSONObject
 import android.view.MotionEvent
 import java.time.Duration
 import org.junit.Assert.*
@@ -55,6 +57,34 @@ class MailboxActivityTest {
             shadowOf(Looper.getMainLooper()).idle()
             controller.recreate()
             shadowOf(Looper.getMainLooper()).idle()
+        } finally {
+            controller.pause().stop().destroy()
+        }
+    }
+
+    @Test fun trashDuringRefreshHidesOnlyItsRowAndUndoSurvivesRecreation() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup()
+        try {
+            val model = controller.get().model
+            val row = JSONObject().put("id", 0).put("key", "imap:9:7").put("preview", "Still here")
+            val inbox = JSONObject().put("folder", 0).put("number", 1)
+                .put("draftOwner", JSONObject().put("host", "fixture.invalid").put("user", "test"))
+                .put("folders", JSONArray().put(JSONObject().put("key", "INBOX").put("name", "Inbox").put("id", 0)))
+                .put("rows", JSONArray().put(row))
+            model.page.value = inbox
+            model.operationKind.value = MailModel.OperationKind.REFRESH
+            model.busy.value = true
+            val undo = requireNotNull(model.transfer(inbox, listOf(row), "trash", null))
+            assertEquals(setOf(-1 to "imap:9:7"), model.hidden.value)
+            assertNull(model.transfer(inbox, listOf(row), "trash", null))
+            controller.recreate()
+            assertSame(model, controller.get().model)
+            undo()
+            assertTrue(model.hidden.value.isEmpty())
+            assertEquals("Still here", row.getString("preview"))
+            var opened = false
+            model.composeFrom(null) { opened = true }
+            assertTrue(opened)
         } finally {
             controller.pause().stop().destroy()
         }

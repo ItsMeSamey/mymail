@@ -160,6 +160,12 @@ pub(crate) fn route(
             .and_then(|id| usize::try_from(id).ok())
             .ok_or("Invalid row")
     };
+    let message_index = || {
+        if account.uid_validity().is_none() { return index(); }
+        let key = request["key"].as_str().ok_or("Missing message key")?;
+        (0..account.rows.len()).find(|&i| account.row_key(i).as_deref() == Some(key))
+            .ok_or("Message no longer on this page.")
+    };
     let mut opened = None;
     let mut selected = None;
     let mut retained_original=None;
@@ -205,7 +211,7 @@ pub(crate) fn route(
         "folder" => account.select(index()?)?,
         "newer" | "older" => account.turn(action == "older")?,
         "seen" | "star" if request["folder"].as_u64() == Some(account.folder as u64) => {
-            let id = index()?;
+            let id = message_index()?;
             let row_key=account.row_key(id).ok_or("Message unavailable")?;
             if request["key"].as_str()!=Some(row_key.as_str()) {
                 return Err("Message changed. Refresh the mailbox.");
@@ -220,7 +226,7 @@ pub(crate) fn route(
             selected = Some(id);
         }
         "read" if request["folder"].as_u64() == Some(account.folder as u64) => {
-            let id = index()?;
+            let id = message_index()?;
             let current_key=account.row_key(id).ok_or("Message unavailable")?;
             if (account.uid_validity().is_some() || request.get("key").is_some()) &&
                 request["key"].as_str()!=Some(current_key.as_str())
