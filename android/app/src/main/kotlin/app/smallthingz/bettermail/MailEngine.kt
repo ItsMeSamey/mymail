@@ -114,7 +114,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val context = getApplication<Application>()
         if (context.checkSelfPermission(AndroidCenteralProvider.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
             return null
-        val signer = runCatching { AndroidCenteralProvider.currentSigner(context) }.getOrNull() ?: return null
+        val signer = AndroidCenteralProvider.currentSigner(context)
         val prior = runCatching { vault.syncSettings() }.getOrNull()
         if (prior != null && prior.signer == signer) return prior
         return Credentials.SyncSettings(signer).also { it.pending.addAll(CredentialSnapshot.saved(local).keys) }
@@ -166,18 +166,23 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     private var credentialSyncRetryJob: Job? = null
-    private fun scheduleCredentialSyncRetry() {
+    fun synchronizeCredentialsEventually() = scheduleCredentialSyncRetry(immediate = true)
+
+    private fun scheduleCredentialSyncRetry(immediate: Boolean = false) {
         if (credentialSyncRetryJob?.isActive == true) return
         credentialSyncRetryJob = viewModelScope.launch {
-            var pauseMillis = 1_000L
+            var pauseMillis = if (immediate) 0L else 1_000L
             while (true) {
-                delay(pauseMillis)
-                if (mailBusy()) continue
+                if (pauseMillis > 0) delay(pauseMillis)
+                if (mailBusy()) {
+                    delay(250)
+                    continue
+                }
                 val failure = runCatching { synchronizeCredentials() }.exceptionOrNull()
                 if (failure == null) return@launch
                 val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
                 android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
-                pauseMillis = (pauseMillis * 2).coerceAtMost(60_000L)
+                pauseMillis = if (pauseMillis == 0L) 1_000L else (pauseMillis * 2).coerceAtMost(60_000L)
             }
         }
     }
