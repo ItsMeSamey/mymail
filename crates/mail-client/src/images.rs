@@ -255,6 +255,7 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
     let mut html = chunks.next().unwrap_or_default().to_owned();
     let mut changed = false;
     let mut missing = false;
+    let mut limited = false;
     for (i, chunk) in chunks.enumerate() {
         let Some((token, mut tail)) = chunk.split_once("-->") else {
             continue;
@@ -307,18 +308,89 @@ pub fn load(request: &Value) -> Result<Value, &'static str> {
             } else {
                 missing = true
             }
+        } else {
+            // Deterministic marker/response limits cannot be retried.
+            // Preserve the original fallback and tail.
+            limited = true;
         }
         html.push_str(tail);
     }
     if changed {
         trim(dir)
     }
-    Ok(json!({"html":html,"missing":missing}))
+    Ok(json!({"html":html,"missing":missing,"limited":limited}))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    struct ImageLimitFixture(std::path::PathBuf);
+    impl ImageLimitFixture {
+        fn new(label: &str) -> Self {
+            let dir = std::env::temp_dir().join(format!("bm-img-limit-{label}-{}", std::process::id()));
+            fs::create_dir(&dir).unwrap();
+            cache::private_dir(&dir).unwrap();
+            let token = STANDARD.encode("https://example.invalid/cached.png");
+            let path = dir.join(format!("{:x}.img", Sha256::digest(&token)));
+            cache::write(&path, b"\x89PNG\r\n\x1a\n").unwrap();
+            Self(dir)
+        }
+        fn run(&self, body: String) -> Value {
+            load(&json!({"path":self.0,"id":body,"enabled":false})).unwrap()
+        }
+        fn cached_marker() -> String { marker("https://example.invalid/cached.png").unwrap() }
+    }
+    impl Drop for ImageLimitFixture { fn drop(&mut self) { let _ = fs::remove_dir_all(&self.0); } }
+
+    #[test]
+    fn image_count_budget_reports_omission() {
+        let fixture = ImageLimitFixture::new("count");
+        let count = fixture.run(format!("{}tail", ImageLimitFixture::cached_marker().repeat(33)));
+        assert_eq!(count["missing"], false);
+        let html = count["html"].as_str().unwrap();
+        assert_eq!(html.matches("<img ").count(), 32);
+        assert!(html.ends_with("tail"));
+        assert_eq!(count["limited"], true, "count budget omission receipt");
+    }
+
+    #[test]
+    fn image_byte_budget_reports_omission() {
+        let fixture = ImageLimitFixture::new("bytes");
+        let prefix = "x".repeat(6 * 1024 * 1024);
+        let byte = fixture.run(format!("{prefix}{}tail", ImageLimitFixture::cached_marker()));
+        assert_eq!(byte["missing"], false);
+        assert_eq!(byte["html"].as_str().unwrap().len(), prefix.len()+4);
+        assert!(byte["html"].as_str().unwrap().ends_with("tail"));
+        assert_eq!(byte["limited"], true, "response budget omission receipt");
+    }
+
+    #[test]
+    fn image_token_budget_reports_omission() {
+        let fixture = ImageLimitFixture::new("token");
+        let token = fixture.run(format!("{MARK}{}-->tail", "x".repeat(5600)));
+        assert_eq!(token["missing"], false);
+        assert_eq!(token["html"], "tail");
+        assert_eq!(token["limited"], true, "token budget omission receipt");
+    }
+
+    #[test]
+    fn image_receipts_distinguish_missing_success_and_mixed() {
+        let fixture = ImageLimitFixture::new("mixed");
+        let mark = ImageLimitFixture::cached_marker();
+        let complete = fixture.run(mark.clone());
+        assert_eq!(complete["missing"], false);
+        assert_eq!(complete["html"].as_str().unwrap().matches("<img ").count(), 1);
+        assert_eq!(complete["limited"], false);
+        let absent = marker("https://example.invalid/absent.png").unwrap();
+        let missing = fixture.run(absent.clone());
+        assert_eq!(missing["missing"], true);
+        assert_eq!(missing["limited"], false);
+        let both = fixture.run(format!("{}{}tail", absent, mark.repeat(32)));
+        assert_eq!(both["missing"], true);
+        assert_eq!(both["limited"], true);
+        assert_eq!(both["html"].as_str().unwrap().matches("<img ").count(), 31);
+    }
+
     #[test]
     fn remote_picture_metadata_is_bounded_rechecked_and_cache_independent() {
         let dir = std::env::temp_dir().join(format!("bm-img-presentation-{}", std::process::id()));

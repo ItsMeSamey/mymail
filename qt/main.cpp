@@ -347,7 +347,15 @@ int main(int argc, char **argv) {
         QObject::connect(leave, &QShortcut::activated, settings->back, &QPushButton::click);
     }
     QProcess *imageJob = nullptr;
+    bool imageLimitedOnly = false;
     auto loadImages = [&](bool enabled) {
+        if (enabled && imageLimitedOnly) {
+            window.statusBar()->showMessage(QObject::tr("Some images were omitted by display limits."), 3500);
+            return;
+        }
+        imageLimitedOnly = false;
+        images->setText(QObject::tr("Load images"));
+        images->setToolTip(QObject::tr("Load remote images for this message. Senders may see that you opened it."));
         const auto rich = state.value("rich").toString();
         images->setVisible(false);
         if (imageJob) {
@@ -370,10 +378,19 @@ int main(int argc, char **argv) {
             if (plainMode) return;
             const auto result = QJsonDocument::fromJson(job->readAllStandardOutput()).object();
             const auto html = result.value("html").toString();
-            const bool missing = result.value("missing").toBool() || html.isEmpty();
-            images->setVisible(missing);
-            if (enabled && missing)
-                window.statusBar()->showMessage(QObject::tr("Some images could not be loaded."), 3500);
+            const bool limited = result.value("limited").toBool();
+            const bool missing = result.value("missing").toBool() || (html.isEmpty() && !limited);
+            imageLimitedOnly = limited && !missing;
+            images->setVisible(missing || limited);
+            if (imageLimitedOnly) {
+                images->setText(QObject::tr("Images limited"));
+                images->setToolTip(QObject::tr("Some images were omitted by display limits."));
+            }
+            if (enabled && (missing || limited))
+                window.statusBar()->showMessage(missing && limited
+                    ? QObject::tr("Some images could not be loaded or were omitted by display limits.")
+                    : limited ? QObject::tr("Some images were omitted by display limits.")
+                              : QObject::tr("Some images could not be loaded."), 3500);
             // Keep the source tokens in state for retries and flag-only updates.
             if (html.count("data:image/") > state.value("rich").toString().count("data:image/"))
                 reader->showImages(html);
