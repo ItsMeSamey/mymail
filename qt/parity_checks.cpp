@@ -823,6 +823,9 @@ int main(int argc, char **argv) {
                                 QString(60, 'c') + "." + QString(60, 'd') + ".com";
     const QString shortAddress = "fixture@example.invalid";
     const auto addressFont = settings.font();
+    auto *generalLayout = generalPage->widget()->layout();
+    const auto normalInsets = generalLayout->contentsMargins();
+    bool sawInsetCompression = false;
     for (const auto fontScale : {1.0, 1.5}) {
         auto testFont = addressFont;
         if (testFont.pointSizeF() > 0) testFont.setPointSizeF(testFont.pointSizeF() * fontScale);
@@ -830,27 +833,93 @@ int main(int argc, char **argv) {
         settings.setFont(testFont);
         for (const auto &text : {longAddress, shortAddress}) {
             settings.openFor(text);
-            for (int width : {1040, 360, 250}) {
+            for (int width : {1040, 360, 250, 1040}) {
                 settings.resize(width, 340);
                 if (!waitFor([&] {
-                    return address->isVisible() && address->width() > 0 &&
+                    const auto insets = generalLayout->contentsMargins();
+                    const int innerMinimum = qMax(0, generalLayout->minimumSize().width()
+                        - insets.left() - insets.right());
+                    const int expectedInset = qMin(normalInsets.left(),
+                        qMax(0, generalPage->viewport()->width() - innerMinimum) / 2);
+                    return insets.left() == expectedInset && insets.right() == expectedInset &&
+                        insets.top() == normalInsets.top() && insets.bottom() == normalInsets.bottom() &&
+                        settings.backups->width() >= settings.backups->minimumSizeHint().width() &&
+                        address->isVisible() && address->width() > 0 &&
                         generalPage->horizontalScrollBar()->maximum() == 0 &&
                         address->horizontalScrollBar()->maximum() == 0 &&
                         address->verticalScrollBar()->maximum() == 0 &&
                         address->document()->size().width() <= address->viewport()->width() + 0.01 &&
                         address->document()->size().height() <= address->viewport()->height() + 0.01;
-                })) return 51;
+                })) {
+                    const auto insets = generalLayout->contentsMargins();
+                    std::fprintf(stderr, "SETTINGS_ADDRESS_GEOMETRY font=%g requested=%d actual=%d viewport=%d page=%d scroll=%d insets=%d/%d min=%d button=%d/%d document=%gx%g textViewport=%dx%d\n",
+                        fontScale,width,settings.width(),generalPage->viewport()->width(),generalPage->widget()->width(),
+                        generalPage->horizontalScrollBar()->maximum(),insets.left(),insets.right(),
+                        generalLayout->minimumSize().width(),settings.backups->width(),settings.backups->minimumSizeHint().width(),
+                        address->document()->size().width(),address->document()->size().height(),
+                        address->viewport()->width(),address->viewport()->height());
+                    return 51;
+                }
+                sawInsetCompression |= generalLayout->contentsMargins().left() < normalInsets.left();
+                if (width == 1040 && generalLayout->contentsMargins() != normalInsets) {
+                    std::fprintf(stderr, "SETTINGS_WIDE_GUTTER_NOT_RESTORED\n"); return 51;
+                }
                 address->selectAll();
                 address->copy();
                 if (address->toPlainText() != text || address->textCursor().selectedText() != text ||
-                    QApplication::clipboard()->text() != text) return 51;
+                    QApplication::clipboard()->text() != text) { std::fprintf(stderr, "SETTINGS_ADDRESS_COPY\n"); return 51; }
             }
         }
     }
+    if (!sawInsetCompression) { std::fprintf(stderr, "SETTINGS_NO_GUTTER_COMPRESSION\n"); return 51; }
+    // Native content still owns its minimum when even the whole viewport is
+    // too small. Zero decorative inset must not turn into clipped controls.
+    settings.resize(360, 340);
+    if (!waitFor([&] { return nav->isHidden() && compact->isVisible(); })) {
+        std::fprintf(stderr, "SETTINGS_COMPACT_WIDTH_NOT_RETIRED\n"); return 51;
+    }
+    settings.resize(200, 340);
+    if (!waitFor([&] {
+        const auto insets = generalLayout->contentsMargins();
+        return insets.left() == 0 && insets.right() == 0 &&
+            generalPage->widget()->width() > generalPage->viewport()->width() &&
+            generalPage->horizontalScrollBar()->maximum() > 0 &&
+            settings.backups->width() >= settings.backups->minimumSizeHint().width();
+    })) {
+        const auto insets = generalLayout->contentsMargins();
+        std::fprintf(stderr, "SETTINGS_IRREDUCIBLE_WIDTH actual=%d viewport=%d page=%d scroll=%d insets=%d/%d minimum=%d button=%d/%d\n",
+            settings.width(),generalPage->viewport()->width(),generalPage->widget()->width(),generalPage->horizontalScrollBar()->maximum(),
+            insets.left(),insets.right(),generalLayout->minimumSize().width(),settings.backups->width(),settings.backups->minimumSizeHint().width());
+        return 51;
+    }
+    struct InsetLayoutWatch final : QObject {
+        int events = 0;
+        bool eventFilter(QObject *object, QEvent *event) override {
+            if (event->type() == QEvent::LayoutRequest || event->type() == QEvent::Resize) ++events;
+            return QObject::eventFilter(object, event);
+        }
+    } insetWatch;
+    generalPage->widget()->installEventFilter(&insetWatch);
+    generalPage->viewport()->installEventFilter(&insetWatch);
+    QTest::qWait(30);
+    const int narrowSettledEvents = insetWatch.events;
+    QTest::qWait(70);
+    if (insetWatch.events != narrowSettledEvents) {
+        std::fprintf(stderr, "SETTINGS_NARROW_LAYOUT_CHURN\n"); return 51;
+    }
+    settings.resize(1040, 620);
+    if (!waitFor([&] { return generalLayout->contentsMargins() == normalInsets &&
+        generalPage->horizontalScrollBar()->maximum() == 0; })) { std::fprintf(stderr, "SETTINGS_FINAL_RESTORE\n"); return 51; }
+    QTest::qWait(30);
+    const int wideSettledEvents = insetWatch.events;
+    QTest::qWait(70);
+    if (insetWatch.events != wideSettledEvents) {
+        std::fprintf(stderr, "SETTINGS_WIDE_LAYOUT_CHURN\n"); return 51;
+    }
     address->setFocus();
-    if (!waitFor([&] { return address->hasFocus(); })) return 51;
+    if (!waitFor([&] { return address->hasFocus(); })) { std::fprintf(stderr, "SETTINGS_ADDRESS_FOCUS\n"); return 51; }
     QTest::keyClick(address, Qt::Key_Tab);
-    if (!waitFor([&] { return !address->hasFocus(); })) return 51;
+    if (!waitFor([&] { return !address->hasFocus(); })) { std::fprintf(stderr, "SETTINGS_ADDRESS_TAB\n"); return 51; }
     settings.setFont(addressFont);
     settings.openFor("Fixture");
     settings.resize(1040, 620);

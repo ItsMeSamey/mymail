@@ -13,6 +13,55 @@ class MailSettings final : public QWidget {
     QSettings prefs{"SmallThingz", "BetterMail"};
     smallthingz::DesktopUi &desktopUi;
     enum Section { General, MessageList, Storage };
+    // A form's native minimum is meaningful; its decorative page gutter is not.
+    // Retain the normal inset whenever it fits, then yield only the horizontal
+    // gutter before allowing unavoidable scroll for genuinely oversized controls.
+    class SettingsPageScroll final : public QScrollArea {
+        QVBoxLayout *pageLayout = nullptr;
+        const int preferredInset;
+        bool insetPending = false;
+
+        void queueInsetFit() {
+            if (insetPending || !pageLayout) return;
+            insetPending = true;
+            QTimer::singleShot(0, this, [this] {
+                insetPending = false;
+                const auto margins = pageLayout->contentsMargins();
+                const int innerMinimum = qMax(0, pageLayout->minimumSize().width()
+                    - margins.left() - margins.right());
+                const int inset = qMin(preferredInset, qMax(0, viewport()->width() - innerMinimum) / 2);
+                if (margins.left() != inset || margins.right() != inset)
+                    pageLayout->setContentsMargins(inset, margins.top(), inset, margins.bottom());
+            });
+        }
+
+    protected:
+        bool viewportEvent(QEvent *event) override {
+            const bool handled = QScrollArea::viewportEvent(event);
+            if (event->type() == QEvent::Resize || event->type() == QEvent::Show)
+                queueInsetFit();
+            return handled;
+        }
+        bool eventFilter(QObject *watched, QEvent *event) override {
+            if (watched == widget() && (event->type() == QEvent::LayoutRequest ||
+                    event->type() == QEvent::FontChange || event->type() == QEvent::StyleChange))
+                queueInsetFit();
+            return QScrollArea::eventFilter(watched, event);
+        }
+
+    public:
+        explicit SettingsPageScroll(int unit) : preferredInset(unit) {
+            setWidgetResizable(true);
+            setFrameShape(QFrame::NoFrame);
+            auto *content = new QWidget;
+            pageLayout = new QVBoxLayout(content);
+            pageLayout->setContentsMargins(unit, unit / 2, unit, unit / 2);
+            pageLayout->setSpacing(unit / 2);
+            setWidget(content);
+            queueInsetFit();
+        }
+        QVBoxLayout *contentLayout() const { return pageLayout; }
+    };
     QListWidget *navigation = new QListWidget;
     QComboBox *compactNavigation = new QComboBox;
     QStackedWidget *sectionPages = new QStackedWidget;
@@ -244,17 +293,10 @@ public:
         outer->addLayout(body, 1);
 
         auto addPage = [&](Section index) {
-            auto scroll = new QScrollArea;
-            scroll->setWidgetResizable(true);
-            scroll->setFrameShape(QFrame::NoFrame);
-            auto content = new QWidget;
-            auto layout = new QVBoxLayout(content);
-            layout->setContentsMargins(unit, unit / 2, unit, unit / 2);
-            layout->setSpacing(unit / 2);
-            scroll->setWidget(content);
+            auto scroll = new SettingsPageScroll(unit);
             sectionPages->addWidget(scroll);
             sectionScrolls[index] = scroll;
-            return layout;
+            return scroll->contentLayout();
         };
         auto group = [&](QVBoxLayout *page, const QString &name) {
             auto box = new QGroupBox(name);
