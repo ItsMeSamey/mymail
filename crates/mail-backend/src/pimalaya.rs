@@ -471,6 +471,10 @@ pub mod live {
         }
 
         pub fn load(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
+            self.load_page(folder, page, false)
+        }
+
+        fn load_page(&mut self, folder: usize, page: u32, refreshing: bool) -> Result<(), &'static str> {
             let target = self.folders.get(folder).ok_or("Folder unavailable")?;
             // Never use a stale page to issue a UID FETCH/STORE after a
             // failed SELECT/FETCH. A new successful page must own the epoch.
@@ -483,7 +487,11 @@ pub mod live {
                 (None,self.client.list_envelopes(&target.id,Some(page),Some(PAGE),false)
                     .map_err(|_|"Cannot load messages")?)
             };
-            if page > 1 && rows.is_empty() {return Err("No older messages");}
+            if page > 1 && rows.is_empty() {
+                // Another device may have emptied this page since it was cached.
+                if refreshing { return self.load(folder, 1); }
+                return Err("No older messages");
+            }
             if self.local.is_none(){
                 rows.sort_by_key(|row|core::cmp::Reverse(row.id.parse::<u32>().unwrap_or(0)));
             }
@@ -518,7 +526,10 @@ pub mod live {
             self.load(folder, 1)
         }
         pub fn refresh(&mut self) -> Result<(), &'static str> {
-            self.load(self.folder, self.page)
+            self.refresh_page(self.folder, self.page)
+        }
+        pub fn refresh_page(&mut self, folder: usize, page: u32) -> Result<(), &'static str> {
+            self.load_page(folder, page, true)
         }
         /// Explicit Android account-open/refresh only: at most two scalar
         /// STATUS requests, no mailbox SELECT, UID SEARCH, folder scan or polling.

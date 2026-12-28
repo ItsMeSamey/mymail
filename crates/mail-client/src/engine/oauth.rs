@@ -167,7 +167,6 @@ fn exchange(request: HttpRequest) -> std::result::Result<HttpResponse, ExchangeE
 }
 
 impl Session {
-    #[cfg(target_os = "android")]
     pub fn credentials(&self) -> Option<String> {
         Some(serde_json::json!({"user":self.user, "host":self.imap,
             "clientId":self.client.client_id().as_str(), "refresh":self.token.refresh_token()?.secret()}).to_string())

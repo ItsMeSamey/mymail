@@ -36,6 +36,35 @@ Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bette
 
 ## Mailbox defaults
 
+## Credential files
+
+Android Settings can export and import saved IMAP passwords and OAuth refresh
+records as a raw JSON file or a passphrase-encrypted `.bmcr` file. Desktop can
+export the current connected account and import either format. A future client
+can read the raw file as UTF-8 JSON with `format` set to
+`bettermail-credentials`, `version` set to `1`, and an `accounts` array of the
+original account objects. Keep each OAuth `clientId` with its `refresh` token.
+The receiving provider may reject an imported token.
+
+The encrypted file begins with ASCII `BMCR1`, a 16-byte random salt, a 12-byte
+random nonce, then AES-256-GCM ciphertext and its 16-byte tag. The key is
+PBKDF2-HMAC-SHA256 over the UTF-8 passphrase with 210,000 iterations. The first
+33 bytes are authenticated as GCM associated data. Raw JSON exposes login
+secrets to anyone who can read the file.
+
+To move an existing Android sign-in to desktop, select **Sync credentials with
+Centeral** in Android Settings. BetterMail shows the installed Centeral signer
+and asks for a sync passphrase. The encrypted account file is stored in an
+account-only Centeral key-value resource. On desktop, select **Import credentials
+from Centeral** and enter that passphrase. The desktop then tries the saved
+password or provider refresh token. Android republishes changed credentials
+after account saves. Desktop republishes changed credentials when KWallet holds
+the sync passphrase. Both apps can also import from Centeral explicitly.
+If Centeral is unavailable during an Android account save, BetterMail retries
+publishing when the app starts again. The desktop shows a sync error when its
+publish fails. Centeral's per-key last-writer-wins order applies when both
+devices change the same OAuth credential at once.
+
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
 On restart, BetterMail opens the last cached mailbox page locally. Use Refresh to sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
