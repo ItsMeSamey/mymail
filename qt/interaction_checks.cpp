@@ -431,8 +431,8 @@ void drive() {
         wait([&]{return unified->isVisible() && unified->count()==72;}, "return to unified");
         QFile(marker("exit-on-refresh")).open(QIODevice::WriteOnly);
         refresh->trigger();
-        wait([&]{return search->placeholderText().contains("Mailbox service stopped") ||
-                        window->windowTitle().contains("Mailbox service stopped");}, "worker exit");
+        wait([&]{return search->placeholderText().contains("Mailbox worker exited with code 7") ||
+                        window->windowTitle().contains("Mailbox worker exited with code 7");}, "worker exit");
         nav->setCurrentIndex(1);
         nav->activated(1);
         wait([&]{return account->isVisible() && account->count()==36 && rail->model()->rowCount()==2;},

@@ -35,6 +35,54 @@ class UnifiedMailboxRouteTest {
             .put("draftOwner",owner(id)).put("folder",selected).put("folders",folders("Archive","INBOX"))
             .put("rows",JSONArray(listOf(JSONObject().put("id",0).put("key","imap:11:8"),
                 JSONObject().put("id",1).put("key",uid))))
+    @Test fun backgroundPreviewsOnlyFillMatchingVisibleEnvelopes() {
+        fun envelope(row: JSONObject) = row.put("mid", "m@example.invalid").put("bytes", 128)
+            .put("subject", "Old subject").put("preview", "Old subject")
+        val patch = JSONObject().put("key", uid).put("mid", "m@example.invalid")
+            .put("size", 128).put("preview", "Cached body")
+        val reply = JSONObject().put("previewFolder", "INBOX").put("previewRows", JSONArray().put(patch))
+        val view = page(aIndex = 5, bIndex = 2, aFolder = 1)
+        val rows = view.getJSONArray("rows")
+        val first = envelope(rows.getJSONObject(0)).put("star", true)
+        val other = envelope(rows.getJSONObject(1))
+        val result = fillMailPreviews(view, a, reply)
+        val changed = result.getJSONArray("rows").getJSONObject(0)
+        assertEquals("Cached body", changed.getString("preview"))
+        assertTrue(changed.getBoolean("star"))
+        assertSame(other, result.getJSONArray("rows").getJSONObject(1))
+        assertEquals("Old subject", first.getString("preview"))
+        assertSame(result, fillMailPreviews(result, a, reply))
+        assertSame(view, fillMailPreviews(view, a, reply.put("previewFolder", "Archive")))
+        reply.put("previewFolder", "INBOX")
+        for ((field, value) in listOf("mid" to "different", "size" to 129, "key" to "imap:12:7")) {
+            val stale = JSONObject(patch.toString()).put(field, value)
+            assertSame(view, fillMailPreviews(view, a, JSONObject(reply.toString())
+                .put("previewRows", JSONArray().put(stale))))
+        }
+
+        val single = cache(a)
+        envelope(single.getJSONArray("rows").getJSONObject(1)).put("mid", JSONObject.NULL).put("preview", "")
+        patch.put("mid", JSONObject.NULL)
+        assertSame(single, fillMailPreviews(single, b, reply))
+        val updated = fillMailPreviews(single, a, reply)
+        assertTrue(updated.getBoolean("warmed"))
+        assertEquals("Cached body", updated.getJSONArray("rows").getJSONObject(1).getString("preview"))
+        assertSame(single, fillMailPreviews(single, a, reply.put("previewRows", JSONArray().put(patch).put(patch))))
+    }
+
+    @Test fun warmSingleAccountUpdatesItsUnifiedPreviewBeforeTheNextProvider() {
+        val unified = page()
+        val original = unified.getJSONArray("rows").getJSONObject(0).put("bytes", 123).put("mid", JSONObject.NULL)
+        val warmed = cache(a).put("warmed", true)
+        warmed.getJSONArray("rows").getJSONObject(1).put("preview", "Ready now")
+            .put("bytes", 123).put("mid", JSONObject.NULL)
+        val updated = fillMailPreviews(unified, a, warmed)
+        assertEquals("Ready now", updated.getJSONArray("rows").getJSONObject(0).getString("preview"))
+        assertFalse(original.has("preview"))
+        assertSame(unified, fillMailPreviews(unified, b, warmed))
+        assertSame(unified, fillMailPreviews(unified, a, warmed.put("folder", 0)))
+    }
+
     private fun capture(page:JSONObject=page(),dest:Int?=null) =
         checkNotNull(UnifiedMailboxRoute.capture(page,listOf(page.getJSONArray("rows").getJSONObject(0)),dest))
 

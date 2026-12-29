@@ -34,7 +34,7 @@ import java.util.concurrent.TimeUnit
 @GraphicsMode(GraphicsMode.Mode.NATIVE)
 class MailReaderGestureTest {
     private val senders = listOf("Ada Chen", "Morgan Pierce", "Sam Ortiz")
-    private val subjects = listOf("Workshop schedule", "Revised floor plans", "Delivery window")
+    private val subjects = listOf("Workshop schedule", "Revised floor plans", "Delivery window for the revised workshop and flooring plans")
     private val bodies = listOf(
         "The workshop starts at nine. Please use the side entrance.",
         "The entrance is wider in this draft.\n\nPlease check the dimensions before Friday.\n" +
@@ -48,7 +48,7 @@ class MailReaderGestureTest {
         .put("owner", JSONArray().put("fixture.invalid").put("one"))
         .put("rows", JSONArray(subjects.indices.map { i ->
             JSONObject().put("id", i).put("key", key(i)).put("subject", subjects[i]).put("sender", senders[i])
-                .put("read", true).put("preview", "Brief preview ${i + 1}")
+                .put("read", true).put("date", 1700000000000L).put("preview", "Brief preview ${i + 1}")
         }))
     private fun message(i: Int) = mailbox().put("trash", i == 2).put("selected", i).put("body", "Header\n\n${bodies[i]}")
 
@@ -141,17 +141,29 @@ class MailReaderGestureTest {
                 val e = MotionEvent.obtain(downTime, now, action, x.toFloat(), reader.height * .6f, 0)
                 try { reader.dispatchTouchEvent(e) } finally { e.recycle() }
             }
-            fun drag(dx: Int, target: Int) {
+            fun geometry(header: ViewGroup, body: TextView, target: Int): List<Int> {
+                val first = header.getChildAt(0) as ViewGroup
+                val title = first.getChildAt(0) as TextView
+                val actions = first.getChildAt(1) as ViewGroup
+                val metadata = header.getChildAt(1) as ViewGroup
+                assertEquals(subjects[target], title.text.toString())
+                assertEquals(2, actions.childCount)
+                assertEquals("Details", (metadata.getChildAt(0) as TextView).text.toString())
+                assertTrue((metadata.getChildAt(1) as TextView).text.isNotEmpty())
+                return listOf(title.width, title.lineCount, actions.left, metadata.top, header.height,
+                    body.paddingLeft, body.width, body.top + body.baseline)
+            }
+            fun drag(dx: Int, target: Int): List<Int> {
                 touch(MotionEvent.ACTION_MOVE, center + dx)
                 draw()
                 assertEquals(count + 1, reader.childCount)
                 val pane = reader.getChildAt(count) as ViewGroup
                 assertEquals(dx.toFloat(), plain.translationX, .01f)
                 assertEquals((dx + if (dx < 0) reader.width else -reader.width).toFloat(), pane.translationX, .01f)
-                assertEquals(subjects[target], (pane.getChildAt(0) as TextView).text.toString())
-                assertEquals(senders[target], (pane.getChildAt(1) as TextView).text.toString())
-                await { (pane.getChildAt(2) as TextView).text.toString() == bodies[target] }
+                val body = pane.getChildAt(1) as TextView
+                await { body.text.toString() == bodies[target] }
                 assertSame(pane, reader.getChildAt(count))
+                return geometry(pane.getChildAt(0) as ViewGroup, body, target)
             }
             landed(1)
             plain.scrollTo(0, 58)
@@ -182,8 +194,28 @@ class MailReaderGestureTest {
 
             touch(MotionEvent.ACTION_DOWN, center)
             drag(-120, 2)
+            // Window setup can reset the animator scale. Seek the actual settling
+            // animation before the looper can run it through to completion.
+            set.invoke(null, 1f)
+            touch(MotionEvent.ACTION_UP, center - 120)
+            val swipe = ReflectionHelpers.getField<MessageSwipe>(reader, "swipe")
+            val settle = ReflectionHelpers.getField<ValueAnimator>(swipe, "animation")
+            settle.setCurrentFraction(.25f)
+            val offset = plain.translationX
+            assertTrue("Expected an intermediate offset, got $offset", offset < -120f && offset > -reader.width)
+            touch(MotionEvent.ACTION_DOWN, center)
+            assertEquals(offset, plain.translationX, .01f)
+            touch(MotionEvent.ACTION_MOVE, center + 40)
+            assertEquals(offset + 40, plain.translationX, .01f)
+            touch(MotionEvent.ACTION_CANCEL, center + 40)
+            landed(1, 58)
+            assertTrue(reads.isEmpty())
+
+            touch(MotionEvent.ACTION_DOWN, center)
+            val incoming = drag(-120, 2)
             touch(MotionEvent.ACTION_UP, center - 120)
             landed(2)
+            assertEquals(incoming, geometry(reader.getChildAt(1) as ViewGroup, plain.getChildAt(0) as TextView, 2))
             assertEquals(listOf(2), reads.toList())
             // End of mailbox has no next pane and must not wrap.
             touch(MotionEvent.ACTION_DOWN, center)

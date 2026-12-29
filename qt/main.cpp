@@ -2755,7 +2755,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
             const auto account = inboxAccounts.at(i).toObject();
             if (unifiedFolder != "inbox" && !account.value("folder").isDouble()) continue;
             if (missingOnly && account.value("cached").toBool(true) &&
-                !account.value("refreshRequired").toBool()) continue;
+                !account.value("refreshRequired").toBool() && !account.value("missingBodies").toBool()) continue;
             if (due(account.value("owner").toObject(), force)) refreshTargets.enqueue(i);
         }
         if (!refreshTargets.isEmpty()) {
@@ -3396,7 +3396,8 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 }
                 if (reportStartup) qInfo("BM inbox accounts=%d rows=%d failed=%d",
                     int(inboxAccounts.size()), inboxRows->count(), accountFailures);
-                if (!local && std::exchange(fetchMissingFolders, false) && !busy) refreshUnified(true, true);
+                if (!local && (std::exchange(fetchMissingFolders, false) || startup) && !busy)
+                    refreshUnified(true, true);
                 if (accountFailures) {
                     notify(QObject::tr("%1 accounts could not connect").arg(accountFailures), 10000);
                     accountFailures = 0;

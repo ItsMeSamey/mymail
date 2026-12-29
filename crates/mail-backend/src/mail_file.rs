@@ -24,7 +24,7 @@ pub struct Letter {
     pub attachments: alloc::vec::Vec<mailcraft_mime::Attachment>,
 }
 
-fn line(value: &str) -> String {
+pub(crate) fn line(value: &str) -> String {
     value.chars().filter(|c| !c.is_control() && !matches!(c,
         '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'
     )).take(512).collect()
@@ -64,6 +64,7 @@ pub fn plain_projection(bytes:&[u8])->Option<String>{
     let text = if html_only {
         display_text(message.body.text,message.body.html.as_deref())
     } else { message.body.text };
+    let text = crate::calendar::fallback(bytes, text);
     (text.len()<=MAX_BYTES).then_some(text)
 }
 
@@ -218,6 +219,7 @@ fn read_parsed(bytes:&[u8],message:mailcraft_mime::Message,
             None=>crate::inline_image::blocks(source,&message.attachments),
         })
         .unwrap_or_default();
+    let text = if blocks.is_empty() { crate::calendar::fallback(bytes, text) } else { text };
     let empty = text.is_empty() && blocks.is_empty();
     if text.len() > MAX_BYTES
         || (sender.is_empty() && subject.is_empty() && empty && message.attachments.is_empty())

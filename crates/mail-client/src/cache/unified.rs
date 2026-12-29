@@ -157,6 +157,14 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         let page = source_index.and_then(|i| page_at(&directory, &id, latest, i, 1));
         let current = source_index.and_then(|i| entry["folders"][i]["key"].as_str())
             .is_some_and(|key| !pending_transfer(&directory, key).exists());
+        // A cached header (even one with a snippet) is not proof of an offline body.
+        entry["missingBodies"] = json!(page.as_ref().and_then(|p| p["rows"].as_array())
+            .is_some_and(|rows| rows.iter().any(|row| {
+                let (Some(doc), Some(bytes)) = (row["doc"].as_str(), row["bytes"].as_u64()) else { return false };
+                doc.len() == 16 && doc.bytes().all(|b| b.is_ascii_hexdigit()) &&
+                    row["key"].as_str().is_some_and(|k| k.starts_with("imap:")) &&
+                    !complete_file(&directory.join(doc), bytes)
+            })));
         entry["cached"] = json!(page.is_some());
         entry["refreshRequired"] = json!(page.is_some() && !current);
         account_counts.push(entry);

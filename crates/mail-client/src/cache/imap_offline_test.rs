@@ -27,6 +27,10 @@ fn original(uid: u32) -> String {
     )
 }
 
+fn exchange_original() -> String {
+    original(89).replacen("From: fixture@example.invalid", "Message-ID: <ex1@example.org>", 1)
+}
+
 const RANGE: usize = 4 * 1024 * 1024;
 const OVERSIZE: usize = MAX_BYTES + 37;
 const HEAD: &[u8] = concat!(
@@ -42,6 +46,8 @@ struct Mailbox {
     total: u32,
     epoch: u32,
     fail: bool,
+    // For UID 89, overstate RFC822.SIZE and return this byte at the EOF probe.
+    eof_byte: Option<u8>,
 }
 
 struct Script {
@@ -89,6 +95,7 @@ impl Write for Script {
             } else {
                 original(uid_for(1)).len()
             };
+            let advertised = |uid| if uid == 89 && mailbox.eof_byte.is_some() { exchange_original().len() + 60_000 } else { size };
             let response = match cmd.split_whitespace().next().unwrap() {
                 "LOGIN" => "",
                 "CAPABILITY" => "* CAPABILITY IMAP4rev1\r\n",
@@ -110,9 +117,13 @@ impl Write for Script {
                     let (lo, hi) = range.split_once(':').unwrap_or((range, range));
                     for seq in lo.parse::<u32>().unwrap()..=hi.parse().unwrap() {
                         let uid = uid_for(seq);
+                        let size = advertised(uid);
+                        let envelope = if uid == 89 && mailbox.eof_byte.is_some() {
+                            r#" ENVELOPE (NIL NIL NIL NIL NIL NIL NIL NIL NIL "<ex1@example.org>")"#
+                        } else { "" };
                         write!(
                             self.replies,
-                            "* {seq} FETCH (UID {uid} FLAGS () RFC822.SIZE {size})\r\n"
+                            "* {seq} FETCH (UID {uid} FLAGS () RFC822.SIZE {size}{envelope})\r\n"
                         )
                         .unwrap();
                     }
@@ -159,12 +170,16 @@ impl Write for Script {
                         .push(vec![offset as u32, length as u32]);
                     ""
                 }
+                "UID" if mailbox.eof_byte.is_some() && cmd.contains(&format!("BODY.PEEK[]<{}.2>", size - 1)) => {
+                    assert!(cmd.starts_with("UID FETCH 89 "), "{cmd}");
+                    write!(self.replies, "* 2 FETCH (UID 89 BODY[]<{}> {{1}}\r\n", size - 1).unwrap();
+                    self.replies.push_back(mailbox.eof_byte.unwrap());
+                    self.replies.write_all(b")\r\n").unwrap();
+                    self.downloads.lock().unwrap().push(vec![89, size as u32 - 1, 2]);
+                    ""
+                }
                 "UID" => {
-                    assert!(
-                        cmd.starts_with("UID FETCH ")
-                            && cmd.contains(&format!("BODY.PEEK[]<0.{size}>")),
-                        "{cmd}"
-                    );
+                    assert!(cmd.starts_with("UID FETCH "), "{cmd}");
                     let mut ids: Vec<u32> = cmd
                         .split_whitespace()
                         .nth(2)
@@ -176,14 +191,18 @@ impl Write for Script {
                         })
                         .collect();
                     ids.sort_unstable();
+                    let requested = ids.iter().copied().map(advertised).max().unwrap();
+                    assert!(cmd.contains(&format!("BODY.PEEK[]<0.{requested}>")), "{cmd}");
                     // Return oldest first, opposite to the displayed rows.
                     for seq in 1..=total {
                         let uid = uid_for(seq);
                         if !mailbox.fail && ids.contains(&uid) {
+                            let body = if uid == 89 && mailbox.eof_byte.is_some() { exchange_original() } else { original(uid) };
+                            let size = body.len();
                             write!(
                                 self.replies,
                                 "* {seq} FETCH (UID {uid} BODY[]<0> {{{size}}}\r\n{})\r\n",
-                                original(uid)
+                                body
                             )
                             .unwrap();
                         }
@@ -219,6 +238,7 @@ fn fixture(total: u32, user: &str) -> (Account, Arc<Mutex<Mailbox>>, Downloads) 
         total,
         epoch: 42,
         fail: false,
+        eof_byte: None,
     }));
     let stream = Script {
         mailbox: mailbox.clone(),
@@ -297,6 +317,58 @@ fn warm_downloads_unread_originals_once_and_repairs_only_truncated_mail() {
         let expected = original(uid);
         assert!(offline.attachment_bytes(raw, expected.len()).unwrap() == expected.as_bytes());
     }
+}
+
+#[test]
+fn overstated_size_requires_matching_eof_and_repairs_truncated_offline_original() {
+    let (_cleanup, init, mut client, mailbox, downloads) = connect(8);
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.total = 2;
+        server.eof_byte = Some(b'X');
+    }
+    let original = exchange_original();
+    let probe = vec![89, original.len() as u32 - 1, 2];
+    let warm = json!({"action":"warm"});
+    let read = json!({"action":"read","folder":0,"key":"imap:42:89"});
+    client.dispatch(json!({"action":"refresh"})).unwrap();
+    client.dispatch(warm.clone()).unwrap();
+    let dir = client.cache.dir.clone().unwrap();
+    let page = json_file(&dir.join("page")).unwrap();
+    let row = &page["rows"][0];
+    assert_eq!(row["key"], "imap:42:89");
+    assert_eq!(row["bytes"], original.len() + 60_000);
+    let doc = dir.join(row["doc"].as_str().unwrap());
+    assert_eq!(*downloads.lock().unwrap(), [vec![17, 89], probe.clone()]);
+    assert!(!doc.exists());
+    let mut offline = Client::default();
+    offline.dispatch(init.clone()).unwrap();
+    assert!(offline.dispatch(read.clone()).is_err());
+
+    mailbox.lock().unwrap().eof_byte = original.as_bytes().last().copied();
+    downloads.lock().unwrap().clear();
+    client.dispatch(warm.clone()).unwrap();
+    client.dispatch(json!({"action":"refresh"})).unwrap();
+    client.dispatch(warm.clone()).unwrap();
+    assert_eq!(*downloads.lock().unwrap(), [vec![89], probe.clone()]);
+    assert_eq!(fs::read(&doc).unwrap(), original.as_bytes());
+
+    fs::write(&doc, &original.as_bytes()[..original.len() - 1]).unwrap();
+    offline.dispatch(init.clone()).unwrap();
+    assert!(offline.dispatch(read.clone()).is_err());
+    downloads.lock().unwrap().clear();
+    client.dispatch(warm).unwrap();
+    assert_eq!(*downloads.lock().unwrap(), [vec![89], probe]);
+    drop(client);
+
+    let mut offline = Client::default();
+    let page = offline.dispatch(init).unwrap();
+    assert!(page["rows"][0]["preview"].as_str().unwrap().contains("Message 89"));
+    assert_eq!(page["rows"][0]["read"], false);
+    let opened = offline.dispatch(read).unwrap();
+    assert!(opened["body"].as_str().unwrap().contains("Message 89"));
+    let handle = opened["original"]["id"].as_i64().unwrap();
+    assert_eq!(offline.attachment_bytes(handle, original.len()).unwrap(), original.as_bytes());
 }
 
 #[test]
@@ -693,6 +765,33 @@ fn swipe_peek_reads_only_the_requested_cached_uid_without_touching_the_reader() 
     assert!(client.dispatch(request).is_err());
     let bytes = original(10005);
     assert_eq!(client.attachment_bytes(handle, bytes.len()).unwrap(), bytes.as_bytes());
+}
+
+#[test]
+fn first_history_batch_updates_list_without_opening_or_refetching() {
+    let (_cleanup, init, mut client, _, downloads) = connect(13);
+    client.dispatch(json!({"action":"refresh"})).unwrap();
+    let merged = json!({"action":"unified","path":init["path"],"id":[init["id"]]});
+    assert_eq!(Client::default().dispatch(merged).unwrap()["accountCounts"][0]["missingBodies"], true);
+    let reply = client.dispatch(json!({"action":"backfill","page":1})).unwrap();
+    let dir = client.cache.dir.clone().unwrap();
+    let folder = &client.online.as_ref().unwrap().folders[0].id;
+    assert_eq!(reply["previewFolder"], folder.as_str());
+    let page = json_file(&page_file(&dir, folder, 1)).unwrap();
+    let patches = reply["previewRows"].as_array().unwrap();
+    assert_eq!(patches.len(), 13);
+    for (patch,row) in patches.iter().zip(page["rows"].as_array().unwrap()) {
+        for key in ["key","mid","preview"] { assert_eq!(patch[key],row[key]); }
+        assert_eq!(patch["size"],row["bytes"]);
+        assert_eq!(row["read"],false);
+        assert!(complete_file(&dir.join(row["doc"].as_str().unwrap()),row["bytes"].as_u64().unwrap()));
+    }
+    let mut offline = Client::default();
+    let listing = offline.dispatch(json!({"action":"unified","path":init["path"],"id":[init["id"]]})).unwrap();
+    assert_eq!(listing["accountCounts"][0]["missingBodies"], false);
+    assert_eq!(listing["rows"].as_array().unwrap().len(), 13);
+    assert!(listing["rows"].as_array().unwrap().iter().all(|row| !previews::missing(row)));
+    assert_eq!(downloads.lock().unwrap().len(), 1);
 }
 
 #[test]

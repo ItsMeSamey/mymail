@@ -37,16 +37,17 @@ pub(super) fn extract(
     mid: Option<&str>,
     budget: &mut usize,
 ) -> Option<String> {
-    let len = usize::try_from(size).ok().filter(|n| *n > 0)?;
     let mut file = open_snapshot(&path).ok()?;
     let meta = file.metadata().ok()?;
-    if !meta.is_file() || meta.len() != size {
+    if !meta.is_file() || !valid_length(&path, size, meta.len()) {
         return None;
     }
     #[cfg(unix)]
     if !private_snapshot_metadata(&meta, effective_uid()) {
         return None;
     }
+    let size = meta.len();
+    let len = usize::try_from(size).ok().filter(|n| *n > 0)?;
     let stamp = Original {
         path,
         size,

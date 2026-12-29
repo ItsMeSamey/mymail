@@ -62,6 +62,39 @@ class WindowThemeOwnershipTest {
         }
     }
 
+    @Test @Config(qualifiers = "w320dp-h640dp-mdpi")
+    fun signInStatusSurvivesEmptyAndMailboxRendersUntilWorkEnds() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            settle()
+            assertFalse(MailEngine.available)
+            val root = owner.findViewById<ViewGroup>(android.R.id.content)
+            // Only exercise the presentation state, with no lease or browser request.
+            MainActivity::class.java.getDeclaredField("authorizing").apply {
+                isAccessible = true
+                setBoolean(owner, true)
+            }
+            owner.model.busy.value = true
+            owner.model.page.value = org.json.JSONObject()
+            settle()
+            fun status() = descendants(root).filterIsInstance<android.widget.TextView>()
+                .single { it.isShown && it.text.toString() == "Waiting for sign-in" }
+            val waiting = status()
+            val cancel = descendants(root).filterIsInstance<NativeMaterialButtonView>()
+                .single { it.isShown && it.label.getText().toString() == "Cancel" }
+            assertTrue(waiting.width > 0 && cancel.isEnabled)
+            owner.model.page.value = org.json.JSONObject("""{"folders":[{"id":0,"name":"Inbox","key":"INBOX"}],"folder":0,"rows":[]}""")
+            settle()
+            assertSame(waiting, status())
+            assertTrue(cancel.isShown)
+            owner.model.busy.value = false
+            settle()
+            assertFalse(waiting.isShown)
+            assertFalse(cancel.isShown)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun oneConfiguredWindowSnapshotOwnsActualButtonsAndRecreatesWithModel() {
         val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType)
             .apply { isAccessible = true }

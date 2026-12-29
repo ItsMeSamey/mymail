@@ -1174,8 +1174,12 @@ internal class MailModel @JvmOverloads constructor(
                         error(selected.label("error").ifEmpty { "Could not sync folder" })
                         continue
                     }
-                    publishPage(merged(folder))
+                    val current = merged(folder)
+                    publishPage(current)
                     val warmed = call(JSONObject().put("action", "warm"), routeLease = lease, requireLease = true)
+                    // Show this account's previews before waiting for the next provider.
+                    if (!reading && preview == null && page.value === current)
+                        publishPage(fillMailPreviews(current, id, warmed))
                     if (selected.optBoolean("older") || warmed.optBoolean("largePending")) {
                         val history = call(JSONObject().put("action", "history-start"), routeLease = lease, requireLease = true)
                         if (!history.has("error")) downloadHistory(identity(record), if (warmed.optBoolean("largePending")) 1 else 2)
@@ -2059,13 +2063,21 @@ internal class MailModel @JvmOverloads constructor(
         val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
             try {
                 var next = first
+                var bound = visible
                 while (next > 0) {
                     delay(40)
-                    if (visible != null && page.value !== visible) break
+                    if (bound != null && page.value !== bound) break
                     if (navigationPending) { delay(250); continue }
-                    val request = JSONObject().put("action", "backfill").put("page", next)
-                    if (visible == null) request.put("id", id)
-                    next = passiveCall(request).optInt("next", 0)
+                    val current = page.value
+                    val request = JSONObject().put("action", "backfill").put("page", next).put("id", id)
+                    val reply = passiveCall(request)
+                    if (reply.has("previewRows") && !reading && !navigationPending && page.value === current &&
+                        UnifiedMailboxRoute.currentRecord(records, key) != null) {
+                        val updated = fillMailPreviews(current, key, reply)
+                        if (bound != null) bound = updated
+                        publishPage(updated)
+                    }
+                    next = reply.optInt("next", 0)
                 }
             } catch (cancelled: CancellationException) { throw cancelled }
             catch (_: Exception) { /* Retry missing pages on the next refresh. */ }

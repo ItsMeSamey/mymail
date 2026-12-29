@@ -182,8 +182,26 @@ fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
 pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
     read_limited(path, LIMIT)
 }
+// Exchange can advertise the size before MIME conversion. Keep that size in
+// the immutable envelope key, and record the confirmed end of BODY[] separately.
+fn valid_length(path: &Path, advertised: u64, actual: u64) -> bool {
+    actual == advertised || (actual > 0 && actual < advertised && advertised <= MAX_BYTES as u64 &&
+        read_limited(&path.with_extension("length"), 8).as_deref() == Some(&actual.to_le_bytes()))
+}
+
+fn save_body(path: &Path, raw: &[u8], advertised: u64) -> io::Result<()> {
+    write_limited(path, raw, MAX_BYTES)?;
+    let marker = path.with_extension("length");
+    if raw.len() as u64 == advertised {
+        let _ = fs::remove_file(marker);
+        Ok(())
+    } else {
+        write(&marker, &(raw.len() as u64).to_le_bytes())
+    }
+}
+
 fn complete_file(path: &Path, size: u64) -> bool {
-    path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == size)
+    path.symlink_metadata().is_ok_and(|m| m.is_file() && valid_length(path, size, m.len()))
 }
 fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let meta = path.symlink_metadata().ok()?;
@@ -272,6 +290,7 @@ fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
         bytes += size;
         bodies += 1;
         if bodies > 256 || bytes > 96 * 1024 * 1024 {
+            let _ = fs::remove_file(path.with_extension("length"));
             let _ = fs::remove_file(path);
         }
     }
@@ -359,7 +378,11 @@ fn retire_originals(dir: &Path, owner: &Value, account: &Account, old: &Value) {
             || account.rows.iter().any(|r| r.id == uid)) { continue; }
         let mid = row["mid"].as_str().map(str::to_owned);
         let doc = document_key(owner, folder, uid, &mid, size, Some(epoch));
-        if row["doc"] == doc { let _ = fs::remove_file(dir.join(doc)); }
+        if row["doc"] == doc {
+            let path = dir.join(doc);
+            let _ = fs::remove_file(path.with_extension("length"));
+            let _ = fs::remove_file(path);
+        }
     }
 }
 
@@ -731,7 +754,19 @@ impl Cache {
             if read(&state) != before { return Err(STALE); }
             self.save(history, &view, "backfill").map_err(|_| "Cannot save history")?;
             let next = if more { Some(page) } else { history.older().then(|| page + 1) };
-            Ok(json!({"next":next}))
+            let mut reply = json!({"next":next});
+            // A backfill never owns the reader. Only patch matching rows.
+            if page == 1 {
+                let patches = history.rows.iter().enumerate().filter_map(|(i, envelope)| {
+                    let row = &view["rows"][i];
+                    if previews::missing(row) { return None; }
+                    Some(json!({"key":row["key"], "preview":row["preview"],
+                        "mid":envelope.message_id, "size":envelope.size}))
+                }).collect();
+                reply["previewFolder"] = json!(history.folders[history.folder].id);
+                reply["previewRows"] = Value::Array(patches);
+            }
+            Ok(reply)
         }).and_then(|r| r);
         if !result.as_ref().is_ok_and(|r| r["next"] == page) { self.partial = None; }
         result
@@ -752,9 +787,10 @@ impl Cache {
             Some(i)
         }).collect();
         if missing.is_empty() { return Ok(None); }
+        let sizes: Vec<_> = account.rows.iter().map(|row| row.size).collect();
         let deferred = account.warm_page(&missing, history, |i, raw| {
             if let Some(path) = &paths[i] {
-                let _ = write_limited(path, raw, MAX_BYTES);
+                let _ = save_body(path, raw, sizes[i]);
             }
         });
         // Only repeat a page if all attempted literals reached disk. A
@@ -869,8 +905,9 @@ impl Cache {
         if row.size > MAX_BYTES as u64 && account.uid_validity().is_some() {
             return large_preview(&dir.join(doc), row.size, row.message_id.as_deref());
         }
-        let raw = read_limited(&dir.join(doc), MAX_BYTES)?;
-        if raw.len() as u64 != row.size {
+        let file = dir.join(doc);
+        let raw = read_limited(&file, MAX_BYTES)?;
+        if !valid_length(&file, row.size, raw.len() as u64) {
             return None;
         }
         account.decode(i, raw).ok()
@@ -969,7 +1006,7 @@ impl Cache {
             return Ok((view, letter, Vec::new()));
         }
         let raw = read_limited(&path, MAX_BYTES).ok_or(MISS)?;
-        if row["bytes"].as_u64() != Some(raw.len() as u64) {
+        if !valid_length(&path, size, raw.len() as u64) {
             return Err(STALE);
         }
         let letter = mail_backend::mail_file::read(&raw).ok_or(STALE)?;

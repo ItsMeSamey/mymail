@@ -305,7 +305,7 @@ pub(crate) fn route(
     let rows=account.rows.iter().enumerate().map(|(id,row)|{
         let sender=row.from.first().map(|a|a.name.as_ref().filter(|s|!s.is_empty()).unwrap_or(&a.email));
         let key=account.row_key(id).ok_or("Mailbox returned an ambiguous message identity")?;
-        Ok(json!({"id":id,"key":key,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
+        Ok(json!({"id":id,"key":key,"mid":row.message_id,"bytes":row.size,"thread":account.thread(id),"preview":account.preview(id),"sender":sender,"address":row.from.first().map(|a|&a.email),"subject":row.subject,"date":row.date.as_ref().map(|d|d.timestamp_millis()),
             "star":row.flags.iter().any(|f|f.is_flagged()),"read":account.pending(id) || row.flags.iter().any(|f|f.is_seen())}))
     }).collect::<Result<Vec<_>,&'static str>>()?;
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
