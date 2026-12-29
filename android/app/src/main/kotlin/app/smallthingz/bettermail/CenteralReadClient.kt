@@ -7,7 +7,10 @@ internal enum class CenteralFailureKind(val explanation:String){
     Unavailable("MySync is unavailable."),
     OwnerChanged("MySync account or provider changed. Review the connection again."),
     InvalidResponse("MySync could not verify the device connection."),
-    Rejected("MySync rejected this operation.")
+    Rejected("MySync rejected this operation."),
+    Uncertain("MySync operation status unknown. Reconcile the original change before retrying."),
+    Cancelled("MySync operation cancelled."),
+    EmptyUnconfirmed("MySync has no confirmed credential data yet. Review the original connection before initializing.")
 }
 
 internal class CenteralFailure(val kind:CenteralFailureKind):IllegalStateException(kind.explanation)
@@ -22,9 +25,9 @@ internal fun centeralOpaque(value:String,limit:Int=1024):Boolean =
 internal fun centeralAccount(value:String):Boolean =
     value.length==64 && value.all{it in '0'..'9' || it in 'a'..'f'}
 
-internal data class CenteralOwner(val account:String,val generation:String){
+internal data class CenteralOwner(val account:String,val generation:String,val local:String?=null){
     fun validated():CenteralOwner{
-        centeralRequire(centeralAccount(account) && centeralOpaque(generation))
+        centeralRequire(centeralAccount(account) && centeralOpaque(generation) && (local==null||centeralAccount(local)))
         return this
     }
     override fun toString()="CenteralOwner(<redacted>)"

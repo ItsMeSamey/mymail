@@ -92,26 +92,81 @@ internal class MailModel @JvmOverloads constructor(
         } finally { finishOperation() }
     }
 
+    private fun credentialFailureKind(failure:Throwable):CenteralFailureKind? =
+        ((failure as? CredentialSyncStepFailure)?.failure ?: failure).let { (it as? CenteralFailure)?.kind }
+
+    // Worker-confined explicit one-use review of the exact authenticated
+    // signer/account/local/epoch. It is never persisted or revived by a
+    // foreground timer, and cannot authorize a replacement provider.
+    private var reviewedCredentialSeed:MySyncPassPolicy.Identity?=null
+
+    suspend fun discoverMySyncReview():MySyncPassPolicy.Identity = withContext(MailEngine.worker) {
+        reviewedCredentialSeed=null
+        val context=getApplication<Application>()
+        AndroidCenteralProvider(context,AndroidCenteralProvider.currentSigner(context)).passIdentity()
+    }
+
+    suspend fun confirmMySyncReview(reviewed:MySyncPassPolicy.Identity) = withContext(MailEngine.worker) {
+        reviewedCredentialSeed=null
+        val context=getApplication<Application>()
+        val actual=AndroidCenteralProvider(context,reviewed.signer).passIdentity()
+        val binding=MySyncPassPolicy.confirmReview(reviewed,actual) ?: throw CenteralFailure(CenteralFailureKind.OwnerChanged)
+        val prior=vault.syncSettings()
+        if(prior!=null && (prior.signer!=binding.signer || prior.account.isNotEmpty()&&prior.account!=binding.account ||
+            prior.local.isNotEmpty()&&prior.local!=binding.local) && (prior.uncertain||prior.pending.isNotEmpty()||prior.preferenceKey.isNotEmpty())) throw CenteralFailure(CenteralFailureKind.Uncertain)
+        val settings=Credentials.SyncSettings(requireNotNull(binding.signer),requireNotNull(binding.account),
+            prior?.pending?:mutableSetOf(),requireNotNull(binding.local),prior?.uncertain?:false,
+            prior?.preferenceKey.orEmpty(),prior?.preferenceDigest.orEmpty(),prior?.credentialKey.orEmpty(),
+            prior?.credentialCipherDigest.orEmpty(),prior?.credentialPending?:mutableSetOf())
+        if(prior==null)settings.pending.addAll(CredentialSnapshot.saved(vault.accounts()).keys)
+        if(prior==null||prior.signer!=settings.signer||prior.account!=settings.account||prior.local!=settings.local)
+            vault.saveSyncSettings(settings)
+        reviewedCredentialSeed=actual
+    }
+
     suspend fun publishCredentialsToCenteral(approvedSigner: String) = credentialOperation {
-        val local = vault.accounts()
-        val prior = vault.syncSettings()
-        val settings = Credentials.SyncSettings(approvedSigner)
-        if (prior != null && prior.signer == approvedSigner && prior.pending.isNotEmpty()) {
-            settings.account = prior.account
-            settings.pending.addAll(prior.pending)
-        } else {
-            settings.pending.addAll(CredentialSnapshot.saved(local).keys)
-        }
-        syncOnWorker(settings, local, publish = true, register = true)
+        val local=vault.accounts()
+        val reviewed=reviewedCredentialSeed
+        reviewedCredentialSeed=null
+        val settings=vault.syncSettings() ?: throw CenteralFailure(CenteralFailureKind.OwnerChanged)
+        centeralRequire(settings.signer==approvedSigner&&reviewed!=null,CenteralFailureKind.OwnerChanged)
+        syncOnWorker(settings,local,publish=true,register=true,includeLocal=true,reviewedSeed=reviewed)
     }
 
     private fun syncOnWorker(settings: Credentials.SyncSettings, local: List<JSONObject>,
-                             publish: Boolean, register: Boolean = false, includeLocal: Boolean = false): List<JSONObject> {
+                             publish:Boolean,register:Boolean=false,includeLocal:Boolean=false,
+                             reviewedSeed:MySyncPassPolicy.Identity?=null):List<JSONObject> {
         val context = getApplication<Application>()
         val provider = credentialSyncStep("provider") { AndroidCenteralProvider(context, settings.signer) }
         val client = CenteralReadClient(provider)
         val owner = credentialSyncStep("identity") { client.discover() }
-        centeralRequire(settings.account.isEmpty() || settings.account == owner.account, CenteralFailureKind.OwnerChanged)
+        val admitted=credentialSyncStep("identity"){provider.passIdentity()}
+        if(reviewedSeed!=null)centeralRequire(reviewedSeed==admitted,CenteralFailureKind.OwnerChanged)
+        val binding=MySyncPassPolicy.SavedBinding(settings.signer,settings.account.ifEmpty{null},settings.local.ifEmpty{null})
+        centeralRequire(MySyncPassPolicy.admit(binding,admitted)==MySyncPassPolicy.Admission.Ready,CenteralFailureKind.OwnerChanged)
+        fun clearCredentialReceipt(){
+            settings.uncertain=false;settings.credentialKey="";settings.credentialCipherDigest=""
+            settings.credentialPending.clear()
+        }
+        if(settings.uncertain||settings.credentialKey.isNotEmpty()||settings.credentialCipherDigest.isNotEmpty()||settings.credentialPending.isNotEmpty()){
+            // Existing bool-only receipts cannot be reconstructed. Exact
+            // ciphertext equality on the original current-device key is
+            // required before clearing any original pending edit.
+            val ownKey=AndroidCenteralProvider.deviceKey(requireNotNull(owner.local))
+            centeralRequire(settings.credentialKey==ownKey&&centeralAccount(settings.credentialCipherDigest),CenteralFailureKind.Uncertain)
+            val encrypted=credentialSyncStep("reconcile-read"){provider.readCredentialCipher(owner,ownKey)}
+            centeralRequire(encrypted!=null&&provider.credentialCipherDigest(encrypted)==settings.credentialCipherDigest,CenteralFailureKind.Uncertain)
+            val receipt=credentialSyncStep("reconcile-open"){CredentialSnapshot(listOf(provider.openCredentialCipher(owner,requireNotNull(encrypted))))}
+            try{centeralRequire(provider.passIdentity()==admitted,CenteralFailureKind.Uncertain)}
+            catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Uncertain)}
+            settings.pending.removeAll(receipt.acknowledged(local,settings.credentialPending))
+            clearCredentialReceipt()
+            vault.saveSyncSettings(settings)
+            recordCredentialSyncFailure(null)
+            // Read-only reconciliation is the entire pass. A later genuine
+            // local edit/normal sync may publish the remaining dirty owners.
+            return local
+        }
         if (register) credentialSyncStep("registration") { provider.registerCredentials(owner) }
         val deviceReply = credentialSyncStep("devices") { provider.credentialDevices(owner) }
         centeralRequire(deviceReply.generation == owner.generation, CenteralFailureKind.OwnerChanged)
@@ -122,22 +177,51 @@ internal class MailModel @JvmOverloads constructor(
             ?: throw CenteralFailure(CenteralFailureKind.InvalidResponse)
         val keys = listOf("vault-v1", "vault-desktop-v1") + devices.map { AndroidCenteralProvider.deviceKey(it.id) }
         val snapshots = credentialSyncStep("read") { keys.mapNotNull { provider.readCredentials(owner, it) } }
-        // An empty response after an owner change or replication delay is not permission to initialize.
-        centeralRequire(register || snapshots.isNotEmpty(), CenteralFailureKind.Unavailable)
+        // No automatic foreground or local edit may initialize absent
+        // credentials. Explicit original review permits only the distinct
+        // provider seed operation, which atomically proves its actual
+        // historical credential resource empty (even with paired devices).
+        val initializing=snapshots.isEmpty()
+        if(initializing){
+            if(CredentialSnapshot.saved(local).isEmpty()&&settings.pending.isEmpty())return local
+            centeralRequire(reviewedSeed!=null,CenteralFailureKind.EmptyUnconfirmed)
+        }
         val snapshot = CredentialSnapshot(snapshots)
         if (includeLocal) settings.pending.addAll(snapshot.missing(local))
         if (publish || settings.pending.isNotEmpty()) {
             val bytes = snapshot.publish(local, settings.pending)
             val ownKey = AndroidCenteralProvider.deviceKey(current.id)
             val own = credentialSyncStep("read-own") { provider.readCredentials(owner, ownKey) }
-            if (own == null || !own.contentEquals(bytes))
-                credentialSyncStep("publish") { provider.publishCredentials(owner, ownKey, bytes) }
+            if (own == null || !own.contentEquals(bytes)) {
+                try {
+                    credentialSyncStep("publish"){
+                        provider.publishCredentials(owner,ownKey,bytes,initializing){sealedDigest->
+                            settings.uncertain=true;settings.credentialKey=ownKey
+                            settings.credentialCipherDigest=sealedDigest
+                            settings.credentialPending.clear();settings.credentialPending.addAll(settings.pending)
+                            vault.saveSyncSettings(settings)
+                        }
+                    }
+                } catch(failure:Throwable) {
+                    val kind=credentialFailureKind(failure)
+                    if(settings.uncertain&&(kind==CenteralFailureKind.Unavailable||kind==CenteralFailureKind.Rejected||
+                        kind==CenteralFailureKind.Cancelled)){
+                        clearCredentialReceipt();vault.saveSyncSettings(settings)
+                    }
+                    throw failure
+                }
+                try{centeralRequire(provider.passIdentity()==admitted,CenteralFailureKind.Uncertain)}
+                catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Uncertain)}
+                clearCredentialReceipt()
+            }
             settings.pending.clear()
         }
         settings.account = owner.account
         val next = if (publish && !register) local else snapshot.merge(local)
-        vault.save(next, settings)
-        app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context, next)
+        if(next.map{it.toString()}!=local.map{it.toString()}){
+            vault.save(next,settings)
+            app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(context,next)
+        }else vault.saveSyncSettings(settings)
         recordCredentialSyncFailure(null)
         return next
     }
@@ -148,21 +232,14 @@ internal class MailModel @JvmOverloads constructor(
         if (settings != null) settings.pending.addAll(CredentialSnapshot.changed(vault.accounts(), items))
         // Persist the dirty owners in the same encrypted preferences transaction as the accounts.
         vault.save(items, settings)
-        if (settings != null && settings.pending.isNotEmpty()) {
-            runCatching { syncOnWorker(settings, items, publish = true, register = prior == null) }
+        if (settings != null && settings.pending.isNotEmpty() && !settings.uncertain && settings.local.isNotEmpty()) {
+            runCatching { syncOnWorker(settings, items, publish = true, register = false) }
                 .onFailure { android.util.Log.w("MyMail", "MySync credential sync pending") }
         }
     }
 
-    private fun automaticSyncSettings(local: List<JSONObject>): Credentials.SyncSettings? {
-        val context = getApplication<Application>()
-        if (context.checkSelfPermission(AndroidCenteralProvider.PERMISSION) != android.content.pm.PackageManager.PERMISSION_GRANTED)
-            return null
-        val signer = AndroidCenteralProvider.currentSigner(context)
-        val prior = runCatching { vault.syncSettings() }.getOrNull()
-        if (prior != null && prior.signer == signer) return prior
-        return Credentials.SyncSettings(signer).also { it.pending.addAll(CredentialSnapshot.saved(local).keys) }
-    }
+    private fun automaticSyncSettings(local: List<JSONObject>): Credentials.SyncSettings? =
+        vault.syncSettings()?.takeIf{it.local.isNotEmpty()}
 
     suspend fun exportCredentials(uri: android.net.Uri, passphrase: String? = null) = withContext(MailEngine.worker) {
         val entries = vault.accounts().filter { it.has("password") || it.has("refresh") }
@@ -192,20 +269,16 @@ internal class MailModel @JvmOverloads constructor(
     }
 
     suspend fun importCredentialsFromCenteral(approvedSigner: String) = credentialOperation {
-        val local = vault.accounts()
-        val prior = vault.syncSettings()
-        val settings = Credentials.SyncSettings(approvedSigner)
-        if (prior != null && prior.pending.isNotEmpty()) {
-            centeralRequire(prior.signer == approvedSigner, CenteralFailureKind.OwnerChanged)
-            settings.account = prior.account
-            settings.pending.addAll(prior.pending)
-        }
-        syncOnWorker(settings, local, publish = false, includeLocal = true)
+        val local=vault.accounts()
+        val settings=vault.syncSettings() ?: throw CenteralFailure(CenteralFailureKind.OwnerChanged)
+        centeralRequire(settings.signer==approvedSigner,CenteralFailureKind.OwnerChanged)
+        syncOnWorker(settings, local, publish=false,includeLocal=true)
     }
 
     suspend fun synchronizeCredentials() = credentialOperation {
         val local = vault.accounts()
-        val settings = automaticSyncSettings(local) ?: return@credentialOperation local
+        val settings=vault.syncSettings() ?: return@credentialOperation local
+        centeralRequire(settings.local.isNotEmpty(),CenteralFailureKind.OwnerChanged)
         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
     }
 
@@ -225,7 +298,8 @@ internal class MailModel @JvmOverloads constructor(
                 val failure = runCatching { synchronizeCredentials() }.exceptionOrNull()
                 if (failure == null) return@launch
                 recordCredentialSyncFailure(failure)
-                val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
+                val kind = credentialFailureKind(failure)
+                if (kind != CenteralFailureKind.Unavailable) return@launch
                 android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
                 pauseMillis = if (pauseMillis == 0L) 1_000L else (pauseMillis * 2).coerceAtMost(60_000L)
             }
@@ -615,14 +689,14 @@ internal class MailModel @JvmOverloads constructor(
             val owners = records.filterNot { it.has("pending") }.mapNotNull(::owner)
             if (owners.isEmpty()) return false
             val visibleBefore = owners.map { hiddenFolders(it.first, it.second) }
-            val changed = withContext(Dispatchers.IO) {
+            val changed = withContext(MailEngine.worker) {
                 val settings = vault.syncSettings() ?: return@withContext false
-                if (settings.account.isBlank()) return@withContext false
+                if (settings.account.isBlank()||settings.local.isBlank()||settings.uncertain) return@withContext false
                 val context = getApplication<Application>()
                 val provider = AndroidCenteralProvider(context, settings.signer)
                 val identity = CenteralReadClient(provider).discover()
-                if (identity.account != settings.account) return@withContext false
-                provider.syncPreferences(context, identity, owners)
+                if(identity.account!=settings.account||identity.local!=settings.local) return@withContext false
+                provider.syncPreferences(context,identity,owners,settings){vault.saveSyncSettings(settings)}
             }
             if (changed) {
                 scheduleAutoRefresh()
@@ -1274,9 +1348,9 @@ internal class MailModel @JvmOverloads constructor(
                     }
                 } catch (cancelled: CancellationException) { throw cancelled }
                 catch (failure: Exception) {
-                    retryCredentialSync = true
+                    val kind=credentialFailureKind(failure)
+                    retryCredentialSync=kind==CenteralFailureKind.Unavailable
                     recordCredentialSyncFailure(failure)
-                    val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
                     android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
                     null
                 } ?: local

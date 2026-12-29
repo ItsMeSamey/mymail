@@ -57,6 +57,16 @@ internal class CredentialSnapshot(snapshots: List<ByteArray>) {
         } + remaining.values
     }
 
+    /** A lost reply is reconciled only against the exact original own
+     * writer document. Later local edits are not acknowledged by old bytes. */
+    fun acknowledged(local:List<JSONObject>,original:Set<CredentialId>):Set<CredentialId>{
+        val saved=saved(local)
+        compatibleOwners(revisions.keys+uniqueLocal(local)+original)
+        return original.filterTo(mutableSetOf()){key->
+            key in revisions && rows[key]?.toString()==saved[key]?.toString()
+        }
+    }
+
     /** Change only dirty owners. Retrying an acknowledged write must not advance its revision. */
     fun publish(local: List<JSONObject>, dirty: Set<CredentialId>): ByteArray {
         val saved = saved(local)

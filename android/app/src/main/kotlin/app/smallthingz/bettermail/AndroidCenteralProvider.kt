@@ -2,15 +2,19 @@ package app.smallthingz.bettermail
 
 import android.content.Context
 import android.content.pm.PackageManager
-import android.net.Uri
-import android.os.Bundle
-import kotlinx.coroutines.CancellationException
-import org.json.JSONArray
-import org.json.JSONException
-import org.json.JSONObject
+import com.smallthingz.mysync.client.Call
+import com.smallthingz.mysync.client.Identity
+import com.smallthingz.mysync.client.MailResource
+import com.smallthingz.mysync.client.MailDeviceList
+import com.smallthingz.mysync.client.MySyncClient
+import com.smallthingz.mysync.client.ProviderTrust
+import com.smallthingz.mysync.client.Result
 import java.security.MessageDigest
+import org.json.JSONArray
+import org.json.JSONObject
+import kotlinx.coroutines.CancellationException
+import java.util.concurrent.ExecutionException
 
-// Centeral transports a JSON value as an array of unsigned UTF-8 bytes.
 internal fun preferenceBytes(value: String): JSONArray {
     val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
     centeralRequire(bytes.size in 1..32768)
@@ -31,223 +35,174 @@ internal fun preferenceText(bytes: JSONArray): String {
     } catch (_: java.nio.charset.CharacterCodingException) { "" }
 }
 
-/** Independent implementation of documented Centeral Binder request contract.
- * Owner-pinned requests, including encrypted snapshots for the account-only resource. */
+/** Actual shared installed-service client, no legacy ContentResolver.call
+ * transport, caller app id, root or bundled native provider. */
 internal class AndroidCenteralProvider(
-    context:Context,private val approvedSignerSha256:String,
-):CenteralEnrollmentTransport{
-    private fun command(owner:CenteralOwner,request:JSONObject,expected:String){
-            providerCall(request.toString(),owner){response->
-                val reply=JSONObject(response)
-                centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
-                centeralRequire(reply.optString("result")==expected,CenteralFailureKind.Rejected)
-            }
+    context:Context, private val approvedSignerSha256:String,
+):CenteralReadTransport {
+    private val app=context.applicationContext
+    private val trust=ProviderTrust(PROVIDER_PACKAGE,approvedSignerSha256)
+    private var live:MySyncClient?=null
+    init{centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)}
+
+    private fun <T> finish(call:Call<T>):Result<T> = try {call.completion.toCompletableFuture().get()}
+        catch(interrupted:InterruptedException){call.cancel();Thread.currentThread().interrupt();throw CenteralFailure(CenteralFailureKind.Uncertain)}
+        catch(cancelled:CancellationException){call.cancel();throw cancelled}
+        catch(_:ExecutionException){throw CenteralFailure(CenteralFailureKind.Uncertain)}
+
+    private fun fail(result:Result<*>):Nothing=throw CenteralFailure(when(result){
+        Result.AccountChanged,Result.OwnerChanged->CenteralFailureKind.OwnerChanged
+        Result.Unavailable,Result.TimedOut->CenteralFailureKind.Unavailable
+        Result.Cancelled->CenteralFailureKind.Cancelled
+        Result.Unknown->CenteralFailureKind.Uncertain
+        Result.Rejected->CenteralFailureKind.Rejected
+        Result.Absent->CenteralFailureKind.InvalidResponse
+        else->CenteralFailureKind.InvalidResponse
+    })
+    private fun <T> required(call:Call<T>):T=when(val result=finish(call)){
+        is Result.Ok->result.value
+        else->fail(result)
+    }
+    private fun <T> absent(call:Call<T>):T?=when(val result=finish(call)){
+        is Result.Ok->result.value
+        Result.Absent->null
+        else->fail(result)
+    }
+    private fun owner(id:Identity)=CenteralOwner(id.account,id.epoch,id.local).validated()
+    fun passIdentity():MySyncPassPolicy.Identity{
+        val who=identity()
+        return MySyncPassPolicy.Identity(approvedSignerSha256,who.account,requireNotNull(who.local),who.generation)
+    }
+    override fun identity():CenteralOwner{
+        val actual=required(MySyncClient.inspect(app,trust))
+        val original=live
+        if(original!=null)centeralRequire(original.identity==actual,CenteralFailureKind.OwnerChanged)
+        else live=MySyncClient(app,actual,trust)
+        return owner(actual)
+    }
+    private fun bound(expected:CenteralOwner):MySyncClient{
+        val client=live ?: run{identity();requireNotNull(live)}
+        centeralRequire(owner(client.identity)==expected,CenteralFailureKind.OwnerChanged)
+        return client
+    }
+    private fun strictText(bytes:ByteArray):String=Charsets.UTF_8.newDecoder()
+        .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+        .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+        .decode(java.nio.ByteBuffer.wrap(bytes)).toString()
+
+    private fun digest(bytes:ByteArray):String=MessageDigest.getInstance("SHA-256").digest(bytes)
+        .joinToString(""){(it.toInt() and 255).toString(16).padStart(2,'0')}
+
+    fun syncPreferences(context:Context,owner:CenteralOwner,owners:List<Pair<String,String>>,
+                        settings:Credentials.SyncSettings,persist:()->Unit):Boolean{
+        val client=bound(owner)
+        centeralRequire(settings.account==owner.account&&settings.local==owner.local,CenteralFailureKind.OwnerChanged)
+        fun clearReceipt(){settings.preferenceKey="";settings.preferenceDigest="";persist()}
+        if(settings.preferenceKey.isNotEmpty()||settings.preferenceDigest.isNotEmpty()){
+            // Reconcile the exact original admitted key/value only. A missing
+            // or different value is not proof that an uncertain write failed.
+            centeralRequire(settings.preferenceKey.isNotEmpty()&&centeralAccount(settings.preferenceDigest),CenteralFailureKind.Uncertain)
+            val found=absent(client.mailGet(MailResource.Settings,settings.preferenceKey))
+            val live=passIdentity()
+            val saved=MySyncPassPolicy.SavedBinding(settings.signer,settings.account,settings.local)
+            centeralRequire(live.epoch==owner.generation&&MySyncPassPolicy.reconcilesPreference(saved,live,
+                settings.preferenceDigest,found?.let(::digest)),CenteralFailureKind.Uncertain)
+            clearReceipt()
+            return false // This pass reconciled only the original receipt.
         }
-    fun syncPreferences(context: Context, owner: CenteralOwner, owners: List<Pair<String, String>>): Boolean {
-        command(owner, JSONObject().put("operation","register_resource").put("id",SETTINGS_RESOURCE)
-            .put("display_name","BetterMail settings").put("kind","key_value")
-            .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")), "resource")
-        return syncMailPreferences(context, owner.account, owners, read = { key ->
-            val request = JSONObject().put("operation","kv_get").put("resource_id",SETTINGS_RESOURCE).put("key",key)
-            providerCall(request.toString(),owner) { response ->
-                val reply = JSONObject(response)
-                centeralRequire(reply.optString("provider_generation") == owner.generation, CenteralFailureKind.OwnerChanged)
-                centeralRequire(reply.optString("result") == "value", CenteralFailureKind.Rejected)
-                if (reply.opt("data") === JSONObject.NULL) return@providerCall null
-                reply.optJSONArray("data")?.let(::preferenceText) ?: ""
+        required(client.mailRegisterResource(MailResource.Settings))
+        return syncMailPreferences(context,owner.account,owners,read={key->
+            absent(client.mailGet(MailResource.Settings,key))?.let(::strictText)
+        },write={key,value->
+            val bytes=value.toByteArray(Charsets.UTF_8)
+            centeralRequire(identity()==owner,CenteralFailureKind.OwnerChanged)
+            settings.preferenceKey=key;settings.preferenceDigest=digest(bytes);persist()
+            try { required(client.mailPut(MailResource.Settings,key,bytes)) }
+            catch(failure:CenteralFailure){
+                if(failure.kind in listOf(CenteralFailureKind.Unavailable,CenteralFailureKind.Cancelled,CenteralFailureKind.Rejected)) clearReceipt()
+                throw failure
             }
-        }, write = { key, value ->
-            command(owner, JSONObject().put("operation","kv_put").put("resource_id",SETTINGS_RESOURCE)
-                .put("key",key).put("value",preferenceBytes(value)), "applied")
+            try{centeralRequire(identity()==owner,CenteralFailureKind.Uncertain)}
+            catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Uncertain)}
+            clearReceipt()
         })
     }
-
-    fun registerCredentials(owner: CenteralOwner) {
-        // MySync includes the original display name in its registration check.
-        command(owner,JSONObject().put("operation","register_app").put("display_name","BetterMail")
-            .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")
-        command(owner,JSONObject().put("operation","register_resource")
-            .put("id","account-only-v1:bettermail-credentials")
-            .put("display_name","BetterMail credentials")
-            .put("kind","key_value")
-            .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")),"resource")
+    fun registerCredentials(owner:CenteralOwner){
+        val client=bound(owner)
+        required(client.mailRegisterApp())
+        required(client.mailRegisterResource(MailResource.Credentials))
     }
-
-    private fun transform(owner:CenteralOwner, operation:String, input:ByteArray):ByteArray = providerCall(
-        JSONObject().put("operation",operation).put("resource_id","account-only-v1:bettermail-credentials")
-            .put("value",JSONArray().also { bytes -> input.forEach { bytes.put(it.toInt() and 255) } }).toString(),owner){response->
-        val reply=JSONObject(response)
-        centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
-        centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
-        val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
-        centeralRequire(values.length() in 1..(32768+46))
-        ByteArray(values.length()){index->
-            val number=values.getInt(index)
-            centeralRequire(number in 0..255)
-            number.toByte()
-        }
-    }
-
-    fun publishCredentials(owner:CenteralOwner, key:String, plain:ByteArray){
-        centeralRequire(credentialKey(key))
-        centeralRequire(plain.size in 1..32768)
-        val encrypted=transform(owner,"seal_app_data",plain)
+    fun publishCredentials(owner:CenteralOwner,key:String,plain:ByteArray,initialSeed:Boolean,beforePut:(String)->Unit){
+        val client=bound(owner)
+        centeralRequire(key==deviceKey(client.identity.local)&&plain.size in 1..32768)
+        val encrypted=required(client.mailSeal(plain))
         centeralRequire(encrypted.size in 46..32814 && encrypted.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray()))
-        val bytes=JSONArray()
-        encrypted.forEach{bytes.put(it.toInt() and 255)}
-        command(owner,JSONObject().put("operation","kv_put")
-            .put("resource_id","account-only-v1:bettermail-credentials")
-            .put("key",key).put("value",bytes),"applied")
+        // Only the sealed ciphertext digest is retained. Not an offline
+        // password verifier or an additional encryption layer.
+        beforePut(digest(encrypted))
+        if(initialSeed)required(client.mailSeedCredentials(key,encrypted))
+        else required(client.mailPut(MailResource.Credentials,key,encrypted))
     }
-    fun readCredentials(owner:CenteralOwner, key:String):ByteArray? {
+    fun readCredentialCipher(owner:CenteralOwner,key:String):ByteArray?{
         centeralRequire(credentialKey(key))
-        return providerCall(
-        JSONObject().put("operation","kv_get")
-            .put("resource_id","account-only-v1:bettermail-credentials")
-            .put("key",key).toString(),owner){response->
-        val reply=JSONObject(response)
-        centeralRequire(reply.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
-        centeralRequire(reply.optString("result")=="value",CenteralFailureKind.Rejected)
-        if (reply.opt("data") === JSONObject.NULL) return@providerCall null
-        val values=reply.optJSONArray("data") ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
-        centeralRequire(values.length() in 46..32814)
-        val encrypted=ByteArray(values.length()){index->
-            val number=values.getInt(index)
-            centeralRequire(number in 0..255)
-            number.toByte()
-        }.also { centeralRequire(it.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray())) }
-        transform(owner,"open_app_data",encrypted).also { centeralRequire(it.size in 1..32768) }
-    } }
-    private val app=context.applicationContext
-    init{
-        centeralRequire(app.packageName==APP_ID,CenteralFailureKind.Permission)
-        centeralRequire(centeralAccount(approvedSignerSha256),CenteralFailureKind.Permission)
+        val encrypted=absent(bound(owner).mailGet(MailResource.Credentials,key))?:return null
+        centeralRequire(encrypted.size in 46..32814&&encrypted.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray()))
+        return encrypted
     }
-
-    private fun verifyProvider(){
-        centeralRequire(app.checkSelfPermission(PERMISSION)==PackageManager.PERMISSION_GRANTED,CenteralFailureKind.Permission)
-        val info=app.packageManager.resolveContentProvider(AUTHORITY,0)
-            ?:throw CenteralFailure(CenteralFailureKind.Unavailable)
-        centeralRequire(info.packageName==PROVIDER_PACKAGE&&info.exported&&info.enabled&&info.applicationInfo.enabled&&
-            info.readPermission==PERMISSION&&info.writePermission==PERMISSION,CenteralFailureKind.Permission)
-        centeralRequire(currentSigner(app)==approvedSignerSha256,CenteralFailureKind.OwnerChanged)
+    fun credentialCipherDigest(encrypted:ByteArray):String=digest(encrypted)
+    fun openCredentialCipher(owner:CenteralOwner,encrypted:ByteArray):ByteArray{
+        centeralRequire(encrypted.size in 46..32814&&encrypted.copyOfRange(0,6).contentEquals("CTRAP1".toByteArray()))
+        return required(bound(owner).mailOpen(encrypted)).also{centeralRequire(it.size in 1..32768)}
     }
-
-    private fun call(operation:String,owner:CenteralOwner?=null,sessionId:String?=null):JSONObject{
-        // No arbitrary JSON/operation forwarding: only fixed harmless reads.
-        centeralRequire(operation in READS)
-        centeralRequire((owner==null)==(operation=="get_identity"))
-        centeralRequire((sessionId!=null)==(operation in SESSION_READS))
-        sessionId?.let{centeralRequire(centeralOpaque(it))}
-        val request=JSONObject().put("operation",operation)
-        if(sessionId!=null)request.put("session_id",sessionId)
-        return providerCall(request.toString(),owner){ response ->
-            val value=JSONObject(response)
-            if(value.opt("result")=="error"){
-                val code=value.optJSONObject("data")?.opt("code") as? String
-                throw CenteralFailure(when(code){
-                    "account_changed","provider_changed"->CenteralFailureKind.OwnerChanged
-                    "permission_denied"->CenteralFailureKind.Permission
-                    "not_found"->CenteralFailureKind.Unavailable
-                    else->CenteralFailureKind.Rejected
-                })
-            }
-            val generation=string(value,"provider_generation")
-            centeralRequire(centeralOpaque(generation))
-            if(owner!=null)centeralRequire(generation==owner.generation,CenteralFailureKind.OwnerChanged)
-            value
-        }
+    fun readCredentials(owner:CenteralOwner,key:String):ByteArray?=
+        readCredentialCipher(owner,key)?.let{openCredentialCipher(owner,it)}
+    private fun metadata(call:Call<ByteArray>,owner:CenteralOwner):JSONObject{
+        val value=JSONObject(strictText(required(call)))
+        centeralRequire(value.optString("provider_generation")==owner.generation,CenteralFailureKind.OwnerChanged)
+        return value
     }
-
-    /** The one existing signer/permission-verified Binder channel. The raw
-     * method is private; callers can issue fixed reads, enrollment controls,
-     * and encrypted credential sync commands. */
-    private fun <T> providerCall(request:String,owner:CenteralOwner?,decode:(String)->T):T{
-        val method=if(owner==null) "request" else "request_for_owner"
-        val extras=Bundle().apply{
-            putString("app_id",APP_ID)
-            putString("request",request)
-            if(owner!=null){
-                putString("expected_account",owner.account)
-                putString("expected_provider_generation",owner.generation)
-            }
-        }
-        try{
-            verifyProvider()
-            val response=app.contentResolver.call(URI,method,null,extras)?.getString("response")
-                ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
-            centeralRequire(response.length<=MAX_RESPONSE)
-            // Both decoders check the actual response generation. Never
-            // infer it from the request or retry against a new owner.
-            val value=decode(response)
-            // Recheck exact package/signer after the Binder transaction too.
-            verifyProvider()
-            return value
-        }catch(cancelled:CancellationException){throw cancelled}
-        catch(failure:CenteralFailure){throw failure}
-        catch(_:SecurityException){throw CenteralFailure(CenteralFailureKind.Permission)}
-        catch(_:JSONException){throw CenteralFailure(CenteralFailureKind.InvalidResponse)}
-        catch(_:Exception){throw CenteralFailure(CenteralFailureKind.Unavailable)}
-    }
-
-    override fun enrollment(owner:CenteralOwner,command:CenteralEnrollmentCommand):CenteralOwned<CenteralEnrollmentReply>{
-        owner.validated()
-        centeralRequire(centeralAccount(owner.generation),CenteralFailureKind.OwnerChanged)
-        return providerCall(CenteralEnrollmentWire.encode(command),owner){ CenteralEnrollmentWire.decode(it,owner) }
-    }
-
     private fun data(result:JSONObject,type:String):Any{
         centeralRequire(result.opt("result")==type)
-        return result.opt("data") ?: throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+        return result.opt("data")?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
     }
     private fun objectData(result:JSONObject,type:String):JSONObject=
-        data(result,type) as? JSONObject ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
-    private fun string(objectValue:JSONObject,key:String):String=
-        objectValue.opt(key) as? String ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
-    private fun bool(objectValue:JSONObject,key:String):Boolean=
-        objectValue.opt(key) as? Boolean ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+        data(result,type) as? JSONObject?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun string(o:JSONObject,key:String):String=
+        o.opt(key) as? String?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun bool(o:JSONObject,key:String):Boolean=
+        o.opt(key) as? Boolean?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
     private fun <T> owned(result:JSONObject,value:T)=CenteralOwned(string(result,"provider_generation"),value)
 
-    override fun identity():CenteralOwner{
-        val response=call("get_identity")
-        return CenteralOwner(string(objectData(response,"identity"),"public_key"),
-            string(response,"provider_generation")).validated()
-    }
-    private fun decodedDevices(response:JSONObject):CenteralOwned<List<CenteralDevice>>{
-        val rows=data(response,"devices") as? JSONArray ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+    private fun decodedDevices(response:JSONObject,owner:CenteralOwner):CenteralOwned<List<CenteralDevice>>{
+        val rows=data(response,"devices") as? JSONArray?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
         centeralRequire(rows.length()<=256)
         val devices=List(rows.length()){index->
-            val row=rows.optJSONObject(index) ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+            val row=rows.optJSONObject(index)?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
             CenteralDevice(string(row,"id"),string(row,"name"),string(row,"platform"),bool(row,"current"),bool(row,"revoked"))
         }
+        centeralRequire(devices.filter{it.current&&!it.revoked}.singleOrNull()?.id==owner.local,CenteralFailureKind.OwnerChanged)
         return owned(response,devices)
     }
-    override fun devices(owner:CenteralOwner)=decodedDevices(call("list_devices",owner))
-    fun credentialDevices(owner:CenteralOwner)=decodedDevices(call("list_app_data_devices",owner))
+    override fun devices(owner:CenteralOwner)=decodedDevices(metadata(bound(owner).mailDevices(MailDeviceList.Own),owner),owner)
+    fun credentialDevices(owner:CenteralOwner)=decodedDevices(metadata(bound(owner).mailDevices(MailDeviceList.AppData),owner),owner)
     override fun session(owner:CenteralOwner,id:String):CenteralOwned<CenteralSession>{
-        val response=call("get_session",owner,id)
+        val response=metadata(bound(owner).mailSession(id),owner)
         val state=objectData(response,"session")
-        val target=state.optJSONObject("target") ?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
+        val target=state.optJSONObject("target")?:throw CenteralFailure(CenteralFailureKind.InvalidResponse)
         val own=if(target.opt("type")=="device")string(target,"device_id") else null
         return owned(response,CenteralSession(string(state,"id"),string(state,"owner_app"),own,
             string(state,"protocol"),string(state,"transport")=="reliable_stream",string(state,"status")=="open"))
     }
     override fun sessionPeer(owner:CenteralOwner,id:String):CenteralOwned<CenteralSessionPeer>{
-        val response=call("get_session_peer",owner,id)
+        val response=metadata(bound(owner).mailSessionPeer(id),owner)
         val peer=objectData(response,"session_peer")
         return owned(response,CenteralSessionPeer(string(peer,"session_id"),string(peer,"account_public_key"),
             string(peer,"device_id"),bool(peer,"initiated_by_local")))
     }
-
     companion object{
         private const val APP_ID="app.smallthingz.bettermail"
         private const val PROVIDER_PACKAGE="com.smallthingz.centeral"
-        private const val AUTHORITY=PROVIDER_PACKAGE+".ipc"
-        internal const val PERMISSION=PROVIDER_PACKAGE+".permission.USE_PROVIDER"
-        private val URI=Uri.parse("content://"+AUTHORITY)
-        private val READS=setOf("get_identity","list_devices","list_app_data_devices","get_session","get_session_peer")
-        private val SESSION_READS=setOf("get_session","get_session_peer")
-        private const val MAX_RESPONSE=262144
+        internal const val PERMISSION=MySyncClient.OWN_DATA_PERMISSION
         internal const val DEVICE_PREFIX="vault-device-v2:"
         internal fun deviceKey(id:String):String{
             centeralRequire(centeralOpaque(id))

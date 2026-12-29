@@ -52,4 +52,20 @@ class CredentialSnapshotTest {
         }
         assertEquals("saved", local.single().getString("password"))
     }
+    @Test fun exactLostReplyAcknowledgesOnlyOriginalUnchangedDirtyOwners() {
+        val original=listOf(row("a","one"), row("b","two"), row("c","removed"))
+        val first=listOf(row("a","one"),row("b","two"))
+        val originalPending=CredentialSnapshot.saved(original).keys
+        val exact=CredentialSnapshot(listOf(file(*original.toTypedArray()))).publish(first,originalPending)
+        val after=listOf(row("a","newer"),row("b","two"),row("d","new local"))
+        val acknowledged=CredentialSnapshot(listOf(exact)).acknowledged(after,originalPending)
+        assertEquals(setOf("mail.invalid" to "b","mail.invalid" to "c"),acknowledged)
+        val allPending=originalPending+("mail.invalid" to "d")
+        assertEquals(setOf("mail.invalid" to "a","mail.invalid" to "d"),allPending-acknowledged)
+        // A later local recreation of a previously deleted credential must
+        // not be acknowledged by that original tombstone.
+        assertEquals(setOf("mail.invalid" to "b"),CredentialSnapshot(listOf(exact))
+            .acknowledged(after+row("c","recreated"),originalPending))
+    }
+
 }

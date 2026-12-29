@@ -5,7 +5,7 @@
     <uses-permission android:name="android.permission.ACCESS_LOCAL_NETWORK"/>
     <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
     <!-- Optional explicit paired-device sync. No runtime request on app start. -->
-    <uses-permission android:name="com.smallthingz.centeral.permission.USE_PROVIDER"/>
+    <uses-permission android:name="com.smallthingz.centeral.permission.OWN_DATA"/>
     <queries>
         <package android:name="com.smallthingz.centeral"/>
         <provider android:authorities="com.smallthingz.centeral.ipc"/>
