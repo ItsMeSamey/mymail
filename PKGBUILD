@@ -23,7 +23,7 @@ package() {
   install -Dm755 "$srcdir/gui/BetterMail" "$pkgdir/usr/bin/BetterMail"
   install -Dm755 "$srcdir/gui/cargo/release/bettermail-core" "$pkgdir/usr/bin/bettermail-core"
   install -Dm644 "$startdir/qt/smallthingz.bettermail.desktop" "$pkgdir/usr/share/applications/smallthingz.bettermail.desktop"
-  install -Dm644 "$startdir/android/artwork/launcher-mark.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"
+  install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"
   install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
   install -Dm644 "$startdir/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
 }

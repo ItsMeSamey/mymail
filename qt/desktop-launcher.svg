@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <defs>
+    <linearGradient id="flap" x2="0" y2="1">
+      <stop offset="0" stop-color="#a5d3f6"/>
+      <stop offset="1" stop-color="#80bdf0"/>
+    </linearGradient>
+    <linearGradient id="body" x2="0" y2="1">
+      <stop offset="0" stop-color="#80bdf0"/>
+      <stop offset="1" stop-color="#559ad4"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(3.2 3.2) scale(.9)">
+    <path fill="#245b91" d="M7 16H57V48H7Z"/>
+    <path fill="url(#flap)" d="M7 16H57V20L32 35.6 7 20Z"/>
+    <path fill="url(#body)" d="M7 25.5L32 41.3 57 25.5V48H7Z"/>
+  </g>
+</svg>
