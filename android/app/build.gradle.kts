@@ -1,4 +1,5 @@
 import org.jetbrains.kotlin.gradle.dsl.JvmTarget
+import java.security.MessageDigest
 
 plugins { alias(libs.plugins.android.application) }
 
@@ -28,8 +29,10 @@ android {
         applicationId = "app.smallthingz.bettermail"
         minSdk = 28
         targetSdk = 37
-        versionCode = 12
+        versionCode = 13
         versionName = "0.1.0"
+        // This runner belongs only to the separate explicit owned fixture APK.
+        testInstrumentationRunner = "app.smallthingz.bettermail.MyMailMode11Instrumentation"
         ndk.abiFilters.addAll(abis)
     }
     flavorDimensions += "app"
@@ -76,7 +79,29 @@ androidComponents.onVariants { variant ->
     variant.sources.jniLibs?.addGeneratedSourceDirectory(rust, RustBuild::libraries)
 }
 
+// One independently qualified shared Android API; no duplicate native
+// provider library bundled into MyMail. Exact artifact pin, not fallback.
+val mysyncAarPath = providers.gradleProperty("mysyncClientAar").orNull
+    ?: error("Supply the qualified MySync Android client with -PmysyncClientAar=<path>")
+val mysyncAar = file(mysyncAarPath)
+check(mysyncAar.isFile) { "Qualified MySync Android client artifact is missing" }
+val mysyncExpectedSha = providers.gradleProperty("mysyncClientAarSha256").orNull
+    ?: error("Supply the exact qualified MySync client SHA-256")
+check(mysyncExpectedSha == "8e410f990198b633acfd8081ee01bd49aa2843f2d190b39a60fbcda2e9c04647") { "MySync Android client qualification pin changed" }
+val mysyncDigest = MessageDigest.getInstance("SHA-256")
+mysyncAar.inputStream().use { input ->
+    val buffer = ByteArray(8192)
+    while (true) {
+        val read = input.read(buffer)
+        if (read < 0) break
+        mysyncDigest.update(buffer,0,read)
+    }
+}
+val mysyncSha = mysyncDigest.digest().joinToString("") { (it.toInt() and 255).toString(16).padStart(2,'0') }
+check(mysyncSha == mysyncExpectedSha) { "MySync Android client artifact does not match the qualified release" }
+
 dependencies {
+    implementation(files(mysyncAar))
     implementation(project(":kotlin-ui"))
     implementation(project(":control"))
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.10.0")
