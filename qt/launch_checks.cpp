@@ -6,6 +6,11 @@
 #undef main
 
 namespace {
+Composer *visibleComposer() {
+    for (auto widget : QApplication::topLevelWidgets())
+        if (auto editor = dynamic_cast<Composer *>(widget); editor && editor->isVisible()) return editor;
+    return nullptr;
+}
 bool primary = false;
 const QString first = "mailto:first@example.invalid?subject=First%20link";
 const QString next = "mailto:next@example.invalid?subject=Next%20link";
@@ -83,7 +88,7 @@ void drive() {
         check(!window->isMinimized() && !QApplication::activeModalWidget(), "plain launch did not restore mailbox");
         qInfo("PASS relaunch restored the existing mailbox with one worker");
 
-        auto editor = [] { return dynamic_cast<Composer *>(QApplication::activeModalWidget()); };
+        auto editor = visibleComposer;
         auto waitEditor = [&](QString to, QString subject) {
             check(QTest::qWaitFor([&] {
                 if (!editor() || editor()->parentWidget() != window) return false;

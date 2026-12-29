@@ -64,6 +64,11 @@ internal object UnifiedMailboxRoute {
                 rows.map { it.owner }.distinct().size == rows.size
         }
     }
+    fun ownersCurrent(view: JSONObject, records: List<JSONObject>): Boolean =
+        owners(view)?.let { entries ->
+            entries.isNotEmpty() && entries.all { currentRecord(records, it.owner) != null }
+        } == true
+
     private fun source(view: JSONObject, entry: OwnerEntry): Source? {
         val key = folderKey(entry.value) ?: return null
         if (entry.value.opt("cached") == false) return null

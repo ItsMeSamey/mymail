@@ -113,6 +113,24 @@ pub(super) fn mark_deleted(dir: &Path, owner: &Value, key: &str) -> Result<(), &
     Ok(())
 }
 
+fn revision_token(key: &str, meta: &Value) -> String {
+    digest(format!("draft-v1:{key}:{}:{}", meta["revision"], meta["sha256"]).as_bytes())
+}
+
+// Only identify a confirmed copy. A damaged or incomplete journal must
+// never prevent opening the local editor snapshot.
+pub(super) fn describe(dir: &Path, owner: &Value, key: &str, meta: &Value, item: &mut Value) {
+    item["providerSynced"] = json!(false);
+    if meta["mirror"] != true { return; }
+    let Ok(Some(state)) = Journal::load(dir, owner, key) else { return };
+    if state.deleted || state.folder.is_empty() { return; }
+    let Some(current) = state.current else { return };
+    let Some(uid) = current.uid else { return };
+    item["providerFolder"] = json!(state.folder);
+    item["providerKey"] = json!(format!("imap:{}:{uid}", state.epoch));
+    item["providerSynced"] = json!(state.replacing.is_none() && current.token == revision_token(key, meta));
+}
+
 fn process(
     dir: &Path,
     owner: &Value,
@@ -127,13 +145,7 @@ fn process(
         if rec.meta["uncertain"] != false || rec.meta["mirror"] != true {
             return Ok(());
         }
-        let token = digest(
-            format!(
-                "draft-v1:{key}:{}:{}",
-                rec.meta["revision"], rec.meta["sha256"]
-            )
-            .as_bytes(),
-        );
+        let token = revision_token(key, &rec.meta);
         if state.as_ref().is_some_and(|s| {
             s.replacing.is_none() && s.current.as_ref().is_some_and(|c| c.token == token)
         }) {

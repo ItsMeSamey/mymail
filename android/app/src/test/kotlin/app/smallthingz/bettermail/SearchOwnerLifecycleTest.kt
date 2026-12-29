@@ -4,7 +4,11 @@ import android.animation.ValueAnimator
 import android.os.Looper
 import android.view.View
 import android.view.ViewGroup
+import android.widget.EditText
 import android.widget.ListView
+import android.widget.ScrollView
+import androidx.activity.BackEventCompat
+import smallthingz.ui.components.NativeSettingsRow
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.*
@@ -22,6 +26,82 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35],qualifiers="w360dp-h640dp-mdpi")
 class SearchOwnerLifecycleTest {
+    @Test fun predictiveBackOnlyCollapsesSearchOnCommitAndRestoresTheList() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            controller.windowFocusChanged(true)
+            val back = owner.onBackPressedDispatcher
+            fun visible() = views(owner.window.decorView).filter { it.isShown }
+            fun preview() {
+                fun event(p: Float) = BackEventCompat(360f * p, 120f, p, BackEventCompat.EDGE_LEFT)
+                back.dispatchOnBackStarted(event(0f))
+                back.dispatchOnBackProgressed(event(.65f))
+            }
+            fun exercise(title: String, term: String, route: String, checkResults: () -> Unit) {
+                val item = menuItem(owner, title)
+                val search = item.actionView as NativeSearchView
+                assertTrue(item.expandActionView())
+                layout(owner)
+                search.setQuery(term, false)
+                layout(owner)
+                val editor = visible().filterIsInstance<EditText>().single { it.text.toString() == term }
+                assertTrue(editor.requestFocus())
+                preview()
+                checkResults()
+                back.dispatchOnBackCancelled()
+                shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(250))
+                assertEquals(route, owner.model.route)
+                assertTrue(item.isActionViewExpanded)
+                assertEquals(term, search.query.toString())
+                assertTrue(editor.hasFocus())
+                checkResults()
+                preview()
+                back.onBackPressed()
+                layout(owner)
+                assertEquals(route, owner.model.route)
+                assertFalse(owner.toolbar.hasExpandedActionView())
+                assertTrue(search.query.isEmpty())
+                assertFalse(editor.hasFocus())
+            }
+            owner.model.page.value = page("fixture", "INBOX", listOf("First", "Needle", "Last"))
+            layout(owner)
+            val list = visible().filterIsInstance<ListView>().single()
+            val compose = visible().single { it.contentDescription == "Compose" }
+            exercise("Search", "Needle", "") {
+                assertFalse(compose.isShown)
+                assertEquals(1, list.adapter.count)
+            }
+            assertTrue(compose.isShown)
+            assertEquals(3, list.adapter.count)
+            owner.model.accounts.value = List(12) { "Fixture $it · example.invalid" }
+            owner.settings()
+            layout(owner)
+            val scroll = visible().filterIsInstance<ScrollView>().single { it.accessibilityPaneTitle == "Settings" }
+            scroll.scrollTo(0, 135)
+            val offset = scroll.scrollY
+            assertTrue(offset > 0)
+            fun results() = visible().filterIsInstance<NativeSettingsRow>().toList()
+            exercise("Search settings", "Message preview", "settings") {
+                assertEquals("Message preview", results().single().titleView.text.toString())
+            }
+            assertEquals(offset, scroll.scrollY)
+            assertTrue(results().size > 1)
+
+            val item = menuItem(owner, "Search settings")
+            assertTrue(item.expandActionView())
+            (item.actionView as NativeSearchView).setQuery("Message preview", false)
+            layout(owner)
+            val result = results().single()
+            assertTrue(result.performClick())
+            layout(owner)
+            assertFalse(item.isActionViewExpanded)
+            assertEquals("settings", owner.model.route)
+            assertTrue(results().size > 1)
+            assertFalse(result.isShown)
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun expandedSearchSurvivesSamePageAndAdmittedRefreshButRetiresOwnerChanges() {
         RuntimeEnvironment.getApplication().getSharedPreferences("appearance",0).edit().clear().commit()
         val set=ValueAnimator::class.java.getDeclaredMethod("setDurationScale",Float::class.javaPrimitiveType).apply{isAccessible=true}
@@ -41,7 +121,7 @@ class SearchOwnerLifecycleTest {
             search.setQuery("Needle",false);layout(owner)
             assertEquals("Needle",owner.model.filter);assertEquals(1,list.adapter.count)
             val initialFocus=search.hasFocus()
-            val oldSort=menuItem(owner,"Sort this page")
+            val oldSort=menuItem(owner,"Sort by")
             owner.model.busy.value=true;layout(owner)
             assertSame(item,owner.toolbar.menu.findItem(99));assertEquals("Needle",search.query.toString())
             owner.model.busy.value=false;layout(owner)
@@ -51,7 +131,7 @@ class SearchOwnerLifecycleTest {
             assertSame("same-page operation completion retains real expanded search",item,replacement)
             assertTrue(owner.model.searching);assertTrue(item.isActionViewExpanded)
             assertFalse(search.isIconified);assertEquals("Needle",owner.model.filter);assertEquals("Needle",search.query.toString());assertEquals(1,list.adapter.count)
-            assertNotSame("page-bound actions are rebuilt",oldSort,menuItem(owner,"Sort this page"))
+            assertNotSame("page-bound actions are rebuilt",oldSort,menuItem(owner,"Sort by"))
             owner.model.busy.value=true;layout(owner);owner.model.busy.value=false;layout(owner)
             val render=owner.javaClass.getDeclaredMethod("render").apply{isAccessible=true}
             render.invoke(owner);layout(owner)
@@ -67,13 +147,13 @@ class SearchOwnerLifecycleTest {
             assertTrue(before.samePage(after))
             @Suppress("UNCHECKED_CAST") val receipt=owner.model.javaClass.getDeclaredField("refreshSelection").apply{isAccessible=true}.get(owner.model) as MailRefreshSelectionReceipt<JSONObject>
             receipt.record(true,true,true,live,refreshed,owner.model.page.value,before,after)
-            val preRefreshSort=menuItem(owner,"Sort this page")
+            val preRefreshSort=menuItem(owner,"Sort by")
             owner.model.page.value=refreshed;layout(owner)
             assertSame(live,owner.model.refreshSelectionOrigin(refreshed))
             assertSame(item,owner.toolbar.menu.findItem(99));assertSame(search,item.actionView)
             assertTrue(item.isActionViewExpanded);assertTrue(owner.model.searching);assertFalse(search.isIconified)
             assertEquals("Needle",owner.model.filter);assertEquals("Needle",search.query.toString());assertEquals(2,list.adapter.count)
-            assertNotSame(preRefreshSort,menuItem(owner,"Sort this page"))
+            assertNotSame(preRefreshSort,menuItem(owner,"Sort by"))
             // The old sort receipt is no longer in the real authoritative menu.
             assertNotSame(preRefreshSort,owner.toolbar.menu.findItem(preRefreshSort.itemId))
 

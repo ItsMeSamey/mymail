@@ -42,6 +42,7 @@ pub(crate) struct Files {
     parts: std::collections::BTreeMap<i64, std::sync::Arc<Vec<u8>>>,
     original:Option<i64>,
     selected_key:Option<String>,
+    draft_folder:Option<String>,
     responsive:mail_backend::mail_file::ResponsiveMedia,
 }
 
@@ -50,6 +51,7 @@ impl Files {
         self.parts.clear();
         self.original=None;
         self.selected_key=None;
+        self.draft_folder=None;
         self.responsive=Default::default();
     }
 
@@ -64,14 +66,35 @@ impl Files {
         let metadata=self.add("message.eml",data);
         self.original=metadata["id"].as_i64();
         self.selected_key=None;
+        self.draft_folder=None;
         self.responsive=Default::default();
         metadata
     }
 
-    pub(crate) fn add_selected_original(&mut self,key:&str,data:std::sync::Arc<Vec<u8>>)->Value{
+    pub(crate) fn add_selected_original(&mut self,key:&str,data:std::sync::Arc<Vec<u8>>,view:&Value)->Value{
         let original=self.add_original(data);
         self.selected_key=Some(key.to_owned());
+        if let Some(index) = view["folder"].as_u64() {
+            let folder = &view["folders"][index as usize];
+            if folder["unifiedFolder"] == "drafts" {
+                self.draft_folder = folder["key"].as_str().filter(|s| !s.is_empty()).map(str::to_owned);
+            }
+        }
         original
+    }
+
+    pub(crate) fn draft_copy(&self, request: &Value) -> Result<Value, &'static str> {
+        let changed = "Draft changed. Reopen the original.";
+        let id = self.original.ok_or(changed)?;
+        if request["id"] != id || self.selected_key.as_deref().ok_or(changed)? != request["key"] ||
+            self.draft_folder.as_deref().ok_or(changed)? != request["folderKey"] {
+            return Err(changed);
+        }
+        let mut result = crate::drafts::copy::project(self.parts.get(&id).ok_or(changed)?)?;
+        for key in ["id", "owner", "key", "folderKey"] {
+            result[key] = request[key].clone();
+        }
+        Ok(result)
     }
 
     // Account and folder transitions clear all handles. Within the admitted
@@ -217,17 +240,12 @@ pub(crate) fn route(
             let raw_keys=raw_keys.iter().map(String::as_str).collect::<Vec<_>>();
             let operation = request["path"].as_str().ok_or("Missing action")?;
             let target = request["changes"]["destination"].as_u64().and_then(|n| usize::try_from(n).ok());
-            account.batch(&raw_keys, operation, target)?;
-            if account.uid_validity().is_some() {
-                let destination = match operation {
-                    "trash" => account.trash(),
-                    "copy" | "move" => target,
-                    _ => None,
-                };
-                if let Some(folder) = destination {
-                    cache.transferred_to(&account.folders[folder].id);
-                }
-            }
+            // A server may apply a transfer even if its reply never arrives.
+            // Mark only validated IMAP commands, before sending any UIDs.
+            account.batch_with_transfer(&raw_keys, operation, target, |from, to| {
+                cache.pending_transfer(to);
+                if operation != "copy" { cache.pending_transfer(from); }
+            })?;
             if operation == "copy" {
                 status = if keys.len() == 1 { "Message copied" } else { "Messages copied" };
             }
@@ -298,7 +316,7 @@ pub(crate) fn route(
         display(selection, &mut view, letter, cache.mailbox_address());
         if let Some(id)=selected {
             if let (Some(raw),Some(key))=(account.original(id),account.row_key(id)){
-                view["original"]=selection.add_selected_original(&key,raw);
+                view["original"]=selection.add_selected_original(&key,raw,&view);
             }
         }
     }

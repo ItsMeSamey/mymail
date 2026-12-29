@@ -1,5 +1,6 @@
 //! Local recovery is independent of IMAP. Mirror committed edits separately.
 pub(crate) mod mirror;
+pub(crate) mod copy;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -333,7 +334,7 @@ fn receipt(meta:&Value)->Value {
     json!({"id":meta["id"],"revision":meta["revision"],"updated":meta["updated"],
         "subject":meta["subject"],"to":meta["to"],"uncertain":meta["uncertain"]})
 }
-fn inventory(dir:&Path,owner:&Value)->Result<(Vec<Value>,u64), &'static str>{
+fn inventory(dir:&Path,owner:&Value,listing:bool)->Result<(Vec<Value>,u64), &'static str>{
     let mut rows=Vec::new();
     let mut bytes=0u64;
     for entry in fs::read_dir(dir).map_err(|_| UNAVAILABLE)? {
@@ -344,7 +345,9 @@ fn inventory(dir:&Path,owner:&Value)->Result<(Vec<Value>,u64), &'static str>{
         let rec=record(&path,owner,key)?;
         bytes=bytes.checked_add(rec.len).ok_or(INVALID)?;
         if bytes>MAX_TOTAL{return Err(INVALID);}
-        rows.push(receipt(&rec.meta));
+        let mut item=receipt(&rec.meta);
+        if listing { mirror::describe(dir,owner,key,&rec.meta,&mut item); }
+        rows.push(item);
     }
     rows.sort_unstable_by(|a,b|b["updated"].as_u64().cmp(&a["updated"].as_u64()).then_with(||a["id"].as_str().cmp(&b["id"].as_str())));
     Ok((rows,bytes))
@@ -383,7 +386,7 @@ pub(crate) fn route(init:&mut Initializer,anchor:&Path,root:&Path,owner:&Value,r
     };
     let _lock=lock(&dir)?;
     match action{
-        "draft-list"=>Ok(json!({"drafts":inventory(&dir,owner)?.0})),
+        "draft-list"=>Ok(json!({"drafts":inventory(&dir,owner,true)?.0})),
         "draft-read"=>{
             let key=id(&req["id"])?;
             let mut rec=record(&file_path(&dir,key),owner,key)?;
@@ -446,7 +449,7 @@ pub(crate) fn route(init:&mut Initializer,anchor:&Path,root:&Path,owner:&Value,r
             }
             // Close the old record before replacing it, including Windows.
             drop(previous);
-            let (rows,total)=inventory(&dir,owner)?;
+            let (rows,total)=inventory(&dir,owner,false)?;
             if old_size==0 && rows.len()>=MAX_DRAFTS{return Err("Local draft limit reached");}
             if total.checked_sub(old_size).and_then(|n|n.checked_add(data.len() as u64+MAX_HEADER as u64)).is_none_or(|n|n>MAX_TOTAL){
                 return Err("Local draft storage limit reached");

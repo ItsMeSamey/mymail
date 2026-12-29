@@ -17,28 +17,70 @@ pub mod live {
     const CACHE_BUDGET: usize = 4 * 1024 * 1024;
 
     const PEEK: u32 = 16 * 1024;
-    const LONG_PEEK: u32 = 64 * 1024;
+    pub const LONG_PEEK: u32 = 64 * 1024;
     struct Preview {
         text: String,
         thread: Option<String>,
         complete: Option<Vec<u8>>,
+        incomplete: bool,
     }
 
     fn snippet(raw: &[u8], size: u64, expected: Option<&str>) -> Option<Preview> {
-        if raw.len() > LONG_PEEK as usize || raw.len() as u64 > size { return None; }
+        if raw.len() > MAX_BYTES || raw.len() as u64 > size ||
+            (raw.len() > LONG_PEEK as usize && raw.len() as u64 != size) { return None; }
         let msg = mail_parser::MessageParser::default().parse(raw)?;
         if expected.is_some_and(|id| msg.message_id() != Some(id)) { return None; }
         let thread = msg.references().as_text_list().or_else(|| msg.in_reply_to().as_text_list())
             .and_then(|list| list.first()).map(|id| id.to_string());
-        let text = msg.text_bodies().chain(msg.html_bodies()).find_map(|part| {
-            let line = match &part.body {
-                mail_parser::PartType::Html(html) => mailcraft_html::preview(html, 180),
-                mail_parser::PartType::Text(text) => mailcraft_html::text_preview(text, 180),
-                _ => return None,
+        let subject = msg.subject().unwrap_or_default().trim();
+        let mut text = String::new();
+        let mut incomplete = false;
+        for part in msg.text_bodies().chain(msg.html_bodies()) {
+            if part.is_encoding_problem { continue; }
+            let (line, quoted) = match &part.body {
+                mail_parser::PartType::Html(html) => (mailcraft_html::preview(html, 180), false),
+                mail_parser::PartType::Text(body) => {
+                    let quoted = body.trim_start().starts_with('>') &&
+                        body.lines().all(|line| line.trim().is_empty() || line.trim_start().starts_with('>'));
+                    (mailcraft_html::text_preview(body, 180), quoted)
+                }
+                _ => continue,
             };
-            (!line.is_empty()).then_some(line)
-        }).unwrap_or_default();
-        Some(Preview { text, thread, complete: None })
+            if line.is_empty() || line == subject { continue; }
+            // A short prefix can stop halfway through the first visible line.
+            // A completed MIME part before an attachment needs no further I/O.
+            incomplete = raw.len() as u64 != size && !line.ends_with('…') &&
+                (quoted || part.offset_end as usize == raw.len());
+            text = line;
+            if !quoted { break; }
+        }
+        Some(Preview { text, thread, complete: None, incomplete })
+    }
+
+    // A MIME boundary, HTML preheader or large inline part can put the first
+    // displayable words beyond the prefix. Only retry with an exact original.
+    fn message_preview(raw: &[u8], size: u64, expected: Option<&str>) -> Option<Preview> {
+        let prefix = &raw[..raw.len().min(LONG_PEEK as usize)];
+        let short = snippet(prefix, size, expected);
+        if raw.len() != prefix.len() && raw.len() as u64 == size &&
+            short.as_ref().is_none_or(|p| p.text.is_empty() || p.incomplete) {
+            return snippet(raw, size, expected);
+        }
+        short
+    }
+
+    // Only the list snippet can come from a prefix. Never return a partial
+    // message, original or attachment to the reader.
+    pub fn prefix_preview(raw: &[u8], size: u64, expected: Option<&str>) -> Option<String> {
+        if raw.len() != LONG_PEEK as usize { return None; }
+        snippet(raw, size, expected)
+            .filter(|p| !p.text.is_empty() && (!p.incomplete || size > MAX_BYTES as u64))
+            .map(|p| p.text)
+    }
+
+    pub fn cached_preview(raw: &[u8], size: u64, expected: Option<&str>) -> Option<String> {
+        if raw.len() as u64 != size || raw.len() > MAX_BYTES { return None; }
+        snippet(raw, size, expected).map(|p| p.text).filter(|s| !s.is_empty())
     }
 
     // Scan each directory once. Read only the visible page, without claiming
@@ -51,6 +93,7 @@ pub mod live {
             .map(|row| (row.id.as_str(), row)).collect();
         let mut found = std::collections::HashSet::new();
         let mut raw = Vec::new();
+        let mut remaining = MAX_BYTES;
         for part in ["new", "cur"] {
             let dir = folder.join(part);
             if dir.canonicalize().as_ref().ok() != Some(&dir) { continue; }
@@ -65,18 +108,25 @@ pub mod live {
                     continue;
                 }
                 if !entry.file_type().is_ok_and(|kind| kind.is_file()) { continue; }
-                let Ok(file) = fs::File::open(entry.path()) else { continue };
+                let Ok(mut file) = fs::File::open(entry.path()) else { continue };
                 let Ok(meta) = file.metadata() else { continue };
                 if !meta.is_file() || meta.len() != row.size { continue; }
                 #[cfg(unix)] {
                     use std::os::unix::fs::{DirEntryExt, MetadataExt};
                     if meta.ino() != entry.ino() { continue; }
                 }
-                raw.clear();
-                if file.take(u64::from(LONG_PEEK)).read_to_end(&mut raw).is_err() { continue; }
-                if let Some(preview) = snippet(&raw, row.size, row.message_id.as_deref()) {
-                    previews.insert(row.id.clone(), preview);
+                raw.resize(row.size.min(u64::from(LONG_PEEK)) as usize, 0);
+                if file.read_exact(&mut raw).is_err() { continue; }
+                let mut preview = snippet(&raw, row.size, row.message_id.as_deref());
+                if row.size > raw.len() as u64 && row.size <= remaining as u64 &&
+                    preview.as_ref().is_none_or(|p| p.text.is_empty() || p.incomplete) {
+                    let first = raw.len();
+                    remaining -= row.size as usize;
+                    raw.resize(row.size as usize, 0);
+                    if file.read_exact(&mut raw[first..]).is_err() { continue; }
+                    preview = snippet(&raw, row.size, row.message_id.as_deref());
                 }
+                if let Some(preview) = preview { previews.insert(row.id.clone(), preview); }
             }
         }
         previews
@@ -826,12 +876,13 @@ pub mod live {
                     let row = &self.rows[index];
                     let bytes = raw.as_ref();
                     if bytes.len() != expected as usize { continue; }
-                    let prefix = &bytes[..bytes.len().min(LONG_PEEK as usize)];
-                    if let Some(mut preview) = snippet(prefix, row.size, row.message_id.as_deref()) {
+                    if let Some(mut preview) = message_preview(bytes, row.size, row.message_id.as_deref()) {
                         if bytes.len() <= PEEK as usize && row.size == bytes.len() as u64 {
                             preview.complete = Some(bytes.to_vec());
                         }
-                        self.previews.insert(id, preview);
+                        if !preview.text.is_empty() || self.previews.get(&id).is_none_or(|old| old.text.is_empty()) {
+                            self.previews.insert(id, preview);
+                        }
                     }
                     // Preview parsing can fail on a partial MIME header. Full decoding
                     // and Message-ID validation still run when the user opens the mail.
@@ -868,14 +919,24 @@ pub mod live {
 
         pub fn preview(&self, index: usize) -> String {
             let row = &self.rows[index];
-            self.cache.iter().find(|c| c.folder == self.folder && c.uid_validity==self.uid_validity && c.uid == row.id &&
-                c.size == row.size && row.message_id.as_ref().is_none_or(|id| id == &c.letter.message_id))
+            let known = self.previews.get(&row.id);
+            if let Some(preview) = known.filter(|p| !p.incomplete && !p.text.is_empty()) {
+                return preview.text.clone();
+            }
+            self.cached_message(index)
                 .map(|c| mailcraft_html::text_preview(&c.letter.text, 180))
-                .filter(|line| !line.is_empty())
-                .or_else(|| self.previews.get(&row.id).map(|p|p.text.clone())).unwrap_or_default()
+                .filter(|line| !line.is_empty() && line != row.subject.trim())
+                .or_else(|| known.map(|p| p.text.clone())).unwrap_or_default()
         }
 
         pub fn batch(&mut self, keys: &[&str], action: &str, target: Option<usize>) -> Result<(), &'static str> {
+            self.batch_with_transfer(keys, action, target, |_, _| {})
+        }
+
+        pub fn batch_with_transfer(
+            &mut self, keys: &[&str], action: &str, target: Option<usize>,
+            before_imap: impl FnOnce(&str, &str),
+        ) -> Result<(), &'static str> {
             self.require_selection()?;
             if keys.is_empty() || keys.len() > self.rows.len() ||
                 keys.iter().any(|key| !self.rows.iter().any(|row| row.id == *key)) {
@@ -895,10 +956,13 @@ pub mod live {
                     // io-maildir 0.1 rebuilds cur filenames with an empty flag suffix.
                     // Keep the original name and refuse to replace an existing delivery.
                     transfer_local(&root.join(from), &root.join(to), keys, copy).is_ok()
-                } else if copy {
-                    self.client.copy_messages(from, to, keys).is_ok()
                 } else {
-                    self.client.move_messages(from, to, keys).is_ok()
+                    before_imap(from, to);
+                    if copy {
+                        self.client.copy_messages(from, to, keys).is_ok()
+                    } else {
+                        self.client.move_messages(from, to, keys).is_ok()
+                    }
                 };
                 if !transferred {
                     if copy { return Err("Copy failed. Refresh the destination before retrying."); }
@@ -1133,6 +1197,48 @@ pub mod live {
         let size = raw.len() as u64;
         assert!(snippet(&raw.as_bytes()[..PEEK as usize], size, None).unwrap().text.is_empty());
         assert_eq!(snippet(raw.as_bytes(), size, None).unwrap().text, "Today & tomorrow");
+    }
+
+    #[test]
+    fn complete_preview_finds_html_and_multipart_after_a_long_prefix() {
+        let padding = " ".repeat(LONG_PEEK as usize + 64);
+        for body in [
+            format!("Content-Type: text/html; charset=utf-8\r\n\r\n<head><style>{padding}</style></head><body><p>Inbox &amp; mail</p>"),
+            format!("Content-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\n{padding}\r\n--x\r\nContent-Type: text/html\r\n\r\n<p>Inbox &amp; mail</p>\r\n--x--\r\n"),
+            format!("Content-Type: multipart/mixed; boundary=x\r\n\r\n--x\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=hidden.bin\r\n\r\nSECRET{padding}\r\n--x\r\nContent-Type: text/plain\r\n\r\nInbox & mail\r\n--x--\r\n"),
+        ] {
+            let raw = format!("Message-ID: <long@example.invalid>\r\nMIME-Version: 1.0\r\n{body}");
+            let size = raw.len() as u64;
+            let expected = Some("long@example.invalid");
+            assert!(cached_preview(&raw.as_bytes()[..LONG_PEEK as usize], size, expected).is_none());
+            assert!(cached_preview(raw.as_bytes(), size, Some("other@example.invalid")).is_none());
+            assert_eq!(cached_preview(raw.as_bytes(), size, expected).as_deref(), Some("Inbox & mail"));
+        }
+    }
+
+    #[test]
+    fn preview_uses_body_words_instead_of_subject_or_quoted_alternative() {
+        for plain in ["Invoice", "   > old text\r\n>> older", " &nbsp; &zwnj; "] {
+            let raw = format!(
+                "Subject: Invoice\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=b\r\n\r\n\
+                 --b\r\nContent-Type: text/plain\r\n\r\n{plain}\r\n\
+                 --b\r\nContent-Type: text/html\r\n\r\n<p>Payment&nbsp; received</p><blockquote>old</blockquote>\
+                 <div>Thank &amp; enjoy</div>\r\n--b--\r\n");
+            assert_eq!(cached_preview(raw.as_bytes(), raw.len() as u64, None).as_deref(),
+                Some("Payment received Thank & enjoy"));
+        }
+        let raw = b"Subject: Invoice\r\n\r\nInvoice";
+        assert!(cached_preview(raw, raw.len() as u64, None).is_none());
+    }
+
+    #[test]
+    fn preview_finishes_a_short_line_crossing_the_prefix_boundary() {
+        let mut raw = b"Subject: Fixture\r\nContent-Type: text/plain\r\n\r\n".to_vec();
+        raw.resize(LONG_PEEK as usize - 4, b' ');
+        raw.extend_from_slice(b"Full message after padding\r\n> old text");
+        let size = raw.len() as u64;
+        assert!(prefix_preview(&raw[..LONG_PEEK as usize], size, None).is_none());
+        assert_eq!(message_preview(&raw, size, None).unwrap().text, "Full message after padding");
     }
 
     #[test]

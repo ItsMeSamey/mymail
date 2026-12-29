@@ -10,6 +10,27 @@ import org.json.JSONException
 import org.json.JSONObject
 import java.security.MessageDigest
 
+// Centeral transports a JSON value as an array of unsigned UTF-8 bytes.
+internal fun preferenceBytes(value: String): JSONArray {
+    val bytes = value.encodeToByteArray(throwOnInvalidSequence = true)
+    centeralRequire(bytes.size in 1..32768)
+    return JSONArray().apply { for (byte in bytes) put(byte.toInt() and 255) }
+}
+
+// Empty text is invalid JSON, distinct from a missing key. Skip only the damaged preference.
+internal fun preferenceText(bytes: JSONArray): String {
+    if (bytes.length() !in 1..32768) return ""
+    val data = ByteArray(bytes.length())
+    for (i in data.indices) {
+        val octet = bytes.opt(i)
+        if (octet !is Int || octet !in 0..255) return ""
+        data[i] = octet.toByte()
+    }
+    return try {
+        data.decodeToString(throwOnInvalidSequence = true)
+    } catch (_: java.nio.charset.CharacterCodingException) { "" }
+}
+
 /** Independent implementation of documented Centeral Binder request contract.
  * Owner-pinned requests, including encrypted snapshots for the account-only resource. */
 internal class AndroidCenteralProvider(
@@ -33,15 +54,11 @@ internal class AndroidCenteralProvider(
                 centeralRequire(reply.optString("provider_generation") == owner.generation, CenteralFailureKind.OwnerChanged)
                 centeralRequire(reply.optString("result") == "value", CenteralFailureKind.Rejected)
                 if (reply.opt("data") === JSONObject.NULL) return@providerCall null
-                val bytes = reply.getJSONArray("data")
-                centeralRequire(bytes.length() in 1..32768)
-                String(ByteArray(bytes.length()) { i ->
-                    bytes.getInt(i).also { centeralRequire(it in 0..127) }.toByte()
-                }, Charsets.US_ASCII)
+                reply.optJSONArray("data")?.let(::preferenceText) ?: ""
             }
         }, write = { key, value ->
             command(owner, JSONObject().put("operation","kv_put").put("resource_id",SETTINGS_RESOURCE)
-                .put("key",key).put("value",JSONArray(value.map { it.code })), "applied")
+                .put("key",key).put("value",preferenceBytes(value)), "applied")
         })
     }
 

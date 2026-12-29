@@ -28,7 +28,7 @@ android {
         applicationId = "app.smallthingz.bettermail"
         minSdk = 28
         targetSdk = 37
-        versionCode = 9
+        versionCode = 10
         versionName = "0.1.0"
         ndk.abiFilters.addAll(abis)
     }

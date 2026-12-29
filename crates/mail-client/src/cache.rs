@@ -1,6 +1,7 @@
 //! Private per-account snapshots. Never serialize requests, credentials or transport state.
 #[cfg(test)]
 mod imap_offline_test;
+mod previews;
 use mail_backend::{
     mail_file::{Letter, MAX_BYTES},
     pimalaya::live::Account,
@@ -306,6 +307,42 @@ fn stored_page(dir: &Path, owner: &Value, folder: &str, number: u32) -> Option<V
     Some(page)
 }
 
+// Swipe previews use only existing, revision-bound IMAP files. Never bind a
+// client, repair permissions, install reader handles or flush pending flags.
+pub(super) fn peek(request: &Value) -> Result<Value, &'static str> {
+    let owner = account(&request["owner"]).ok_or(STALE)?;
+    let folder = request["folderKey"].as_str().filter(|s| !s.is_empty()).ok_or(STALE)?;
+    let root = cache_root(request)?;
+    let dir = root.join(key(&owner));
+    for path in [&root, &dir] {
+        let meta = path.symlink_metadata().map_err(|_| MISS)?;
+        if !meta.is_dir() { return Err(MISS); }
+        #[cfg(unix)]
+        if directory_needs_mode_repair(&meta, effective_uid()).unwrap_or(true) { return Err(MISS); }
+    }
+    let page = snapshot(&dir, &owner, request).ok_or(MISS)?;
+    let epoch = page["uidValidity"].as_u64().and_then(|v| u32::try_from(v).ok()).ok_or(STALE)?;
+    if epoch == 0 || page["revision"][0] != epoch || page["number"] != request["number"] ||
+        pending_transfer(&dir, folder).exists() {
+        return Err(STALE);
+    }
+    let uid = request["key"].as_str().and_then(|s| s.strip_prefix(&format!("imap:{epoch}:")))
+        .filter(|s| s.parse::<u32>().is_ok_and(|n| n > 0)).ok_or(STALE)?;
+    let mut rows = page["rows"].as_array().ok_or(STALE)?.iter().filter(|r| r["key"] == request["key"]);
+    let row = rows.next().ok_or(MISS)?;
+    let mid = row["mid"].as_str().map(str::to_owned);
+    let bytes = row["bytes"].as_u64().ok_or(STALE)?;
+    if rows.next().is_some() || row["doc"] != document_key(&owner, folder, uid, &mid, bytes, Some(epoch)) {
+        return Err(STALE);
+    }
+    let read = json!({"folder":page["folder"],"key":request["key"]});
+    let cache = Cache { dir: Some(dir.clone()), ..Cache::default() };
+    let (_, letter, _) = cache.read_page(&page, &read)?;
+    if json_file(&folder_state(&dir, folder)).as_ref() != page.get("revision") { return Err(STALE); }
+    Ok(json!({"owner":{"host":owner[0],"user":owner[1]},"folderKey":folder,"key":row["key"],
+        "number":page["number"],"body":letter.text.chars().take(16384).collect::<String>()}))
+}
+
 // A UID can move between pages. Reclaim only a retired namespace or a
 // UID proved absent inside this freshly selected, complete sequence window.
 fn retire_originals(dir: &Path, owner: &Value, account: &Account, old: &Value) {
@@ -545,13 +582,13 @@ impl Cache {
         };
         if let Some(id) = id {
             self.bind(id);
-            if let Some(page) = self
-                .dir
-                .as_ref()
-                .and_then(|dir| snapshot(dir, &self.id, &request["changes"]))
-            {
-                self.page = Some(page.clone());
-                return Ok(page);
+            if let Some(dir) = &self.dir {
+                if let Some(mut page) = snapshot(dir, &self.id, &request["changes"]) {
+                    let mut budget = MAX_BYTES;
+                    previews::restore(dir, &self.id, &mut page, &mut budget);
+                    self.page = Some(page.clone());
+                    return Ok(page);
+                }
             }
         }
         Ok(json!({"empty":true}))
@@ -569,11 +606,14 @@ impl Cache {
             .ok_or(MISS)?;
         if action == "older" && current["older"] == false { return Err(MISS); }
         let number = page_number(current, action);
-        let mut view = stored_page(self.dir.as_ref().ok_or(MISS)?, &self.id, folder, number).ok_or(MISS)?;
+        let dir = self.dir.as_ref().ok_or(MISS)?;
+        let mut view = stored_page(dir, &self.id, folder, number).ok_or(MISS)?;
         if action != "folder" && (current["uidValidity"] != view["uidValidity"] ||
             current["revision"] != view["revision"]) { return Err(MISS); }
         view["folders"] = current["folders"].clone();
         view["folder"] = index.clone();
+        let mut budget = MAX_BYTES;
+        previews::restore(dir, &self.id, &mut view, &mut budget);
         self.page = Some(view.clone());
         Ok(view)
     }
@@ -602,7 +642,7 @@ impl Cache {
     pub fn restore_previews(&self, account: &Account, view: &mut Value) {
         let (Some(dir), Some(epoch), Some(rows)) =
             (&self.dir, account.uid_validity(), view["rows"].as_array_mut()) else { return };
-        if !rows.iter().any(|r| r["preview"] == "") { return; }
+        if !rows.iter().any(previews::missing) { return; }
         let folder = &account.folders[account.folder].id;
         let disk = json_file(&page_file(dir, folder, account.page));
         for old in disk.iter().chain(self.page.iter()) {
@@ -610,13 +650,25 @@ impl Cache {
                 old["folders"][old["folder"].as_u64().unwrap_or(u64::MAX) as usize]["key"] != *folder { continue; }
             let Some(saved) = old["rows"].as_array() else { continue };
             for (row, envelope) in rows.iter_mut().zip(&account.rows) {
-                if row["preview"] != "" { continue; }
+                if !previews::missing(row) { continue; }
                 if let Some(previous) = saved.iter().find(|r| r["key"] == row["key"] &&
-                    same_envelope(r, envelope.size, envelope.message_id.as_deref())) {
+                    same_envelope(r, envelope.size, envelope.message_id.as_deref()) && !previews::missing(r)) {
+                    let doc = document_key(&self.id, folder, &envelope.id, &envelope.message_id, envelope.size, Some(epoch));
+                    if previous["doc"] != doc { continue; }
                     if let Some(text) = previous["preview"].as_str() {
-                        row["preview"] = json!(text.chars().take(180).collect::<String>());
+                        row["preview"] = json!(text.chars().take(181).collect::<String>());
                     }
                 }
+            }
+        }
+        // A delivery or deletion can shift a row from a different page.
+        // Derive the exact document from the live envelope, never its index.
+        let mut budget = MAX_BYTES;
+        for (i, (row, envelope)) in rows.iter_mut().zip(&account.rows).enumerate() {
+            if !previews::missing(row) || account.row_key(i).as_deref() != row["key"].as_str() { continue; }
+            let doc = document_key(&self.id, folder, &envelope.id, &envelope.message_id, envelope.size, Some(epoch));
+            if let Some(text) = previews::extract(dir.join(doc), envelope.size, envelope.message_id.as_deref(), &mut budget) {
+                row["preview"] = Value::String(text);
             }
         }
     }
@@ -714,9 +766,8 @@ impl Cache {
         Ok(Some(deferred > 0))
     }
 
-    // IMAP assigns new destination UIDs. Keep the existing offline list
-    // readable but request a fresh first page when that folder is opened.
-    pub fn transferred_to(&self, folder: &str) {
+    // Keep offline rows readable until a fresh page confirms the transfer.
+    pub fn pending_transfer(&self, folder: &str) {
         if let Some(dir) = &self.dir {
             let _ = write(&pending_transfer(dir, folder), b"1");
         }
@@ -879,11 +930,14 @@ impl Cache {
 
     pub fn disconnected_read(&self, account: &Account, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
         let folder = &account.folders[account.folder].id;
-        let page = stored_page(self.dir.as_ref().ok_or(MISS)?, &self.id, folder, account.page).ok_or(MISS)?;
+        let dir = self.dir.as_ref().ok_or(MISS)?;
+        let mut page = stored_page(dir, &self.id, folder, account.page).ok_or(MISS)?;
         if page["uidValidity"] != account.uid_validity().ok_or(STALE)? || page["folder"] != account.folder ||
             !(0..account.rows.len()).any(|i| account.row_key(i).as_deref() == request["key"].as_str()) {
             return Err(STALE);
         }
+        let mut budget = MAX_BYTES;
+        previews::restore(dir, &self.id, &mut page, &mut budget);
         self.read_page(&page, request)
     }
 

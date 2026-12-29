@@ -6,6 +6,11 @@
 #undef main
 
 namespace {
+Composer *visibleComposer() {
+    for (auto widget : QApplication::topLevelWidgets())
+        if (auto editor = dynamic_cast<Composer *>(widget); editor && editor->isVisible()) return editor;
+    return nullptr;
+}
 QJsonObject owner(int i) {
     return {{"host", "mail.invalid"}, {"user", QString("owner%1@example.invalid").arg(i)}};
 }
@@ -74,6 +79,20 @@ int fixture() {
             }
             result = {{"unified", true}, {"accountCounts", accounts}, {"rows", rows}, {"folders",unified},
                       {"folder",folder}, {"unifiedFolder",folder ? "sent" : "inbox"}};
+        } else if (action == "draft-save") {
+            if (!checked || current != 0 || request["owner"] != owner(0) ||
+                request["changes"].toObject()["body"] != "Keep this draft") return 44;
+            result = {{"draft",QJsonObject{{"id",QString(64,'b')},{"revision",1}}},{"durability","synced"}};
+        } else if (action == "draft-sync") {
+            if (!checked || current != 0 || request["owner"] != owner(0)) return 45;
+            QFile(signalPath("draftSaved")).open(QIODevice::WriteOnly);
+            result = {{"draftSynced",true},{"draftOwner",owner(0)}};
+        } else if (action == "resume" && request["changes"].toObject()["action"] == "refresh" && current == 1) {
+            if (!checked || !QFile::exists(signalPath("draftSaved"))) return 49;
+            QFile(signalPath("queuedRefresh")).open(QIODevice::WriteOnly);
+            result = {{"live",true},{"draftOwner",owner(1)},{"folder",0},{"number",1},{"folders",folders},
+                      {"rows",QJsonArray{QJsonObject{{"id",0},{"key","imap:11:6"}},message(1)}},
+                      {"selected",1},{"body",body(1)}};
         } else if (action == "resume") {
             const auto changes = request["changes"].toObject();
             if (!request["liveConnection"].toBool() || changes["action"] != "batch" ||
@@ -102,6 +121,8 @@ int fixture() {
                 result["folder"] = 1;
                 result["rows"] = QJsonArray{QJsonObject{{"id",0},{"key","imap:14:1"},{"subject","Direct sent"}}};
             }
+            if (checked && current == 1 && QFile::exists(signalPath("draftSaved")) &&
+                !QFile::exists(signalPath("queuedRefresh"))) result["liveConnection"] = true;
             if (checked && QFile::exists(signalPath("star"))) {
                 if (action == "read") return 19;
                 result["liveConnection"] = true;
@@ -109,6 +130,7 @@ int fixture() {
             if (action == "read") {
                 if (checked && QFile::exists(signalPath("holdRead")) &&
                     !delayUntilPreview("reading", "releaseRead")) return 39;
+                result["signedIn"] = owner(current)["user"];
                 result["selected"] = 1;
                 result["body"] = body(current);
             }
@@ -177,11 +199,59 @@ void driveWindow() {
             return compose->trigger();
         }
         if (phase == 1) {
-            auto editor = dynamic_cast<Composer *>(QApplication::activeModalWidget());
+            auto editor = visibleComposer();
             if (!editor) return;
-            if (editor->draftOwner() != owner(0)) return QCoreApplication::exit(12);
-            phase = 5;
+            if (editor->draftOwner() != owner(0) || editor->isModal() || !window->isEnabled() ||
+                QApplication::activeModalWidget()) return QCoreApplication::exit(12);
+            editor->findChild<QPlainTextEdit *>()->insertPlainText("Keep this draft");
+            editor->findChildren<QLineEdit *>().last()->setText("Test subject");
+            phase = 110;
+            list->setCurrentRow(0,QItemSelectionModel::NoUpdate);
+            return list->itemActivated(list->currentItem());
+        }
+        if (phase == 110) {
+            if (!visibleBody(2)) return;
+            window->close();
+            if (!window->isVisible() || !visibleComposer()) return QCoreApplication::exit(46);
+            phase = 111;
+            nav->setCurrentIndex(2);
+            return nav->activated(2);
+        }
+        if (phase == 111) {
+            auto direct = window->findChild<QListWidget *>("accountRows");
+            if (!direct->isVisible() || direct->count() != 2) return;
+            phase = 112;
+            direct->setCurrentRow(1,QItemSelectionModel::NoUpdate);
+            return direct->itemActivated(direct->currentItem());
+        }
+        if (phase == 112) {
+            if (!visibleBody(1)) return;
+            auto editor = visibleComposer();
+            if (!editor || editor->draftOwner() != owner(0) || editor->message()["body"] != "Keep this draft")
+                return QCoreApplication::exit(47);
+            for (auto action : window->findChild<QToolBar *>("mailboxToolbar")->actions())
+                if (action->text() == "Refresh") action->trigger();
+            phase = 113;
+            QTimer::singleShot(0, editor, [] {
+                auto box = qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+                if (!box || !box->text().contains("owner0@example.invalid")) qFatal("Sender changed while reading");
+                box->button(QMessageBox::Cancel)->click();
+            });
+            editor->buttons.button(QDialogButtonBox::Save)->click();
+            if (!editor->isVisible() || editor->message()["body"] != "Keep this draft") return QCoreApplication::exit(48);
             editor->close();
+            return;
+        }
+        if (phase == 113) {
+            if (visibleComposer() || !QFile::exists(signalPath("queuedRefresh")) || !visibleBody(1)) return;
+            qInfo("PASS modeless compose, cached reading, sender confirmation, cancel, close on original owner and queued refresh");
+            phase = 114;
+            nav->setCurrentIndex(0);
+            return nav->activated(0);
+        }
+        if (phase == 114) {
+            if (!list->isVisible() || list->count()!=3) return;
+            phase = 5;
             return;
         }
         if (phase == 5) {
@@ -227,13 +297,15 @@ void driveWindow() {
         }
         if (phase == 8) {
             if (list->currentRow() != 2 || !visibleBody(1)) return;
-            for (auto action : window->findChild<QToolBar *>("mailboxToolbar")->actions())
-                if (action->text() == "Refresh" && action->isEnabled()) phase = 16;
+            // A cache preview can be visible while the main worker is still
+            // reopening its mailbox. Wait for the live reader actions.
+            for (auto action : window->findChild<QToolBar *>("messageToolbar")->actions())
+                if (action->text() == "Forward as text" && action->isVisible()) phase = 16;
             return;
         }
         auto avatar = [](QListWidget *list, int index) {
-            auto pos = list->visualItemRect(list->item(index)).center();
-            pos.setX(list->fontMetrics().height());
+            const int h = list->fontMetrics().lineSpacing();
+            auto pos = list->visualItemRect(list->item(index)).topLeft() + QPoint(h + h/3, h + h/5);
             for (auto type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease}) {
                 QMouseEvent click(type, pos, list->viewport()->mapToGlobal(pos), Qt::LeftButton,
                     type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::NoModifier);
@@ -274,8 +346,10 @@ void driveWindow() {
             }
             if (!original || !original->isVisible() || original->toPlainText() != body(1))
                 return QCoreApplication::exit(32);
-            if (normal->isVisible() != (step != 1) || batch->isVisible() != (step == 1))
+            if (normal->isVisible() != (step != 1) || batch->isVisible() != (step == 1)) {
+                qCritical() << "Selection toolbar" << phase << normal->isVisible() << batch->isVisible() << rows->selectedItems().size();
                 return QCoreApplication::exit(33);
+            }
             auto count = batch->findChild<QLabel *>("selectionCount");
             if (step == 1 && (!count || count->text() != "1 selected" || rows->currentRow() != open ||
                 rows->selectedItems().size() != 1 || !rows->item(0)->isSelected()))

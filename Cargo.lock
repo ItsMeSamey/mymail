@@ -890,6 +890,7 @@ dependencies = [
  "lettre",
  "libc",
  "mail-backend",
+ "mail-parser",
  "mailcraft-html",
  "oauth2",
  "ring",

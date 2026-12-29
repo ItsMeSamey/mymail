@@ -24,6 +24,64 @@ import java.time.Duration
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk = [35], qualifiers = "w360dp-h640dp-mdpi")
 class DrawerThemeOwnershipTest {
+    @Test fun accountChangesRetireStaleChoicesAndUnifiedKeepsFolderOrder() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            controller.windowFocusChanged(true)
+            settle()
+            val toolbar = owner.toolbar
+            toolbar.setNavigationIcon(android.R.drawable.ic_menu_more)
+            toolbar.setNavigationOnClickListener { }
+            toolbar.setHeading("Fixture", "Inbox")
+            NativeMailDrawer(toolbar, owner.controls).use { drawer ->
+                val page = Any()
+                drawer.bind("First", {}, page)
+                layout(owner)
+                val labels = mutableListOf("First · server", "Second · Sign in")
+                val picked = mutableListOf<Int>()
+                fun show() {
+                    drawer.accounts(labels, labels.indexOf("First · server"), counts = {
+                        check(it == labels.size || !labels[it].endsWith("Sign in"))
+                        MailAccountCounts()
+                    }, add = { fail() }, unified = { picked.add(99) }, select = { picked.add(it) })
+                    repeat(8) { settle() }
+                }
+                show()
+                val unified = option(owner, "Unified inbox")
+                val first = option(owner, "First")
+                val pending = option(owner, "Sign in · Second")
+                assertTrue(unified.y < first.y && first.y < pending.y)
+                labels.reverse()
+                drawer.onAccountsChanged(labels)
+                assertFalse(drawer.isShowing)
+                pending.performClick()
+                assertTrue(picked.isEmpty())
+                show()
+                val replacement = option(owner, "Sign in · Second")
+                assertTrue(replacement.y < option(owner, "First").y)
+                assertTrue(replacement.performClick())
+                repeat(8) { settle() }
+                assertEquals(listOf(0), picked)
+                show()
+                val old = option(owner, "Unified inbox")
+                drawer.bind("Unified inbox", {}, page)
+                assertFalse(drawer.isShowing)
+                old.performClick()
+                assertEquals(listOf(0), picked)
+                layout(owner)
+                drawer.folders(page, listOf("Inbox", "Sent", "Drafts"), 1, { 0 }) { picked.add(it) }
+                repeat(8) { settle() }
+                val inbox = option(owner, "Inbox")
+                assertTrue(inbox.y < option(owner, "Sent").y)
+                drawer.bind("Unified inbox", {}, Any())
+                assertFalse(drawer.isShowing)
+                inbox.performClick()
+                assertEquals(listOf(0), picked)
+            }
+        } finally { controller.pause().stop().destroy() }
+    }
+
     @Test fun allDrawerChoicesUseTheOwnerAndDefaultStillWorks() {
         val setScale = ValueAnimator::class.java.getDeclaredMethod("setDurationScale", Float::class.javaPrimitiveType).apply { isAccessible = true }
         val getScale = ValueAnimator::class.java.getDeclaredMethod("getDurationScale").apply { isAccessible = true }

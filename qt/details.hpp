@@ -5,6 +5,10 @@
 #include <functional>
 
 namespace MailDetails {
+inline QString shortTime(const QTime &time, const QLocale &locale) {
+    return locale.toString(time, locale.timeFormat(QLocale::ShortFormat).remove(":ss"));
+}
+
 struct HeaderReceipt {
     QJsonValue id;
     QJsonObject page;
@@ -73,74 +77,45 @@ inline std::optional<QString> headerText(const QJsonObject &result, const QJsonV
     }
     return text;
 }
-
-inline void showHeaders(QWidget *parent, const QString &text) {
-    auto *dialog = new QDialog(parent);
-    dialog->setObjectName("mailMessageHeadersDialog");
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->setWindowTitle(QObject::tr("Message headers"));
-    dialog->setWindowModality(Qt::WindowModal);
-    auto *layout = new QVBoxLayout(dialog);
-    auto *content = new QPlainTextEdit;
-    content->setReadOnly(true);
-    content->setUndoRedoEnabled(false);
-    content->setAccessibleName(dialog->windowTitle());
-    content->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
-    content->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
-    content->setPlainText(text); // Message header fields never become HTML or links.
-    layout->addWidget(content, 1);
-    auto *actions = new QDialogButtonBox(QDialogButtonBox::Close);
-    auto *copy = actions->addButton(QObject::tr("Copy all"), QDialogButtonBox::ActionRole);
-    copy->setIcon(QIcon::fromTheme("edit-copy"));
-    QObject::connect(copy, &QPushButton::clicked, content, [content] {
-        QApplication::clipboard()->setText(content->toPlainText());
-    });
-    QObject::connect(actions, &QDialogButtonBox::rejected, dialog, &QDialog::reject);
-    layout->addWidget(actions);
-    const auto unit = dialog->fontMetrics().height();
-    dialog->resize(QSize(42 * unit, 24 * unit).boundedTo(dialog->screen()->availableGeometry().size() * .85));
-    dialog->open();
-}
 }
 
 class MessageDetails final : public QToolButton {
     struct Field { QString role, text, copy; bool participant = false; };
     QList<Field> fields;
-    QString recipients, date;
+    QString recipients;
+    QLabel *dateLabel = new QLabel(this);
     QJsonValue headerId;
-    quint64 generation = 0, viewGeneration = 0;
+    quint64 viewGeneration = 0;
     QPointer<QWidget> watchedWindow;
     bool watchedMinimized = false;
 
     void updateTitle() {
         const auto metrics = fontMetrics();
         const int available = qMax(0, width() - 3 * metrics.height());
-        const int space = available - metrics.horizontalAdvance(date + "    ");
-        auto label = space > 4 * metrics.averageCharWidth()
-            ? metrics.elidedText(recipients, Qt::ElideRight, space) + "    " + date
-            : metrics.elidedText(recipients, Qt::ElideRight, available);
+        const int dateWidth = dateLabel->sizeHint().width();
+        const bool showDate = !dateLabel->text().isEmpty() && available >= dateWidth;
+        dateLabel->setVisible(showDate);
+        if (showDate) dateLabel->setGeometry(width() - dateWidth - 4, 0, dateWidth, height());
+        const int space = showDate ? available - dateWidth : available;
+        const auto label = metrics.elidedText(recipients, Qt::ElideRight, space);
         setText(label.trimmed().replace('&', "&&"));
     }
+    QVBoxLayout &readerLayout;
+    QPointer<QWidget> panel;
     void details() {
-        const auto origin = generation;
-        const auto original = headerId;
-        QString composeAddress;
-        bool requestHeaders = false;
-        QDialog dialog(this);
-        dialog.setObjectName("mailMessageDetailsDialog");
-        dialog.setWindowTitle(tr("Message details"));
-        QVBoxLayout layout(&dialog);
-        QTableWidget table(fields.size(), 2);
-        table.setAccessibleName(dialog.windowTitle());
-        table.setEditTriggers(QAbstractItemView::NoEditTriggers);
-        table.setSelectionBehavior(QAbstractItemView::SelectRows);
-        table.setShowGrid(false);
-        table.setFrameShape(QFrame::NoFrame);
-        table.horizontalHeader()->hide();
-        table.verticalHeader()->hide();
-        table.horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
-        table.horizontalHeader()->setStretchLastSection(true);
-        table.setTextElideMode(Qt::ElideMiddle);
+        if (panel && panel->objectName() == "messageDetails") return closePanel();
+        auto box = openPanel("messageDetails");
+        auto table = new QTableWidget(fields.size(), 2);
+        table->setAccessibleName(tr("Message details"));
+        table->setEditTriggers(QAbstractItemView::NoEditTriggers);
+        table->setSelectionBehavior(QAbstractItemView::SelectRows);
+        table->setShowGrid(false);
+        table->setFrameShape(QFrame::NoFrame);
+        table->horizontalHeader()->hide();
+        table->verticalHeader()->hide();
+        table->horizontalHeader()->setSectionResizeMode(0, QHeaderView::ResizeToContents);
+        table->horizontalHeader()->setStretchLastSection(true);
+        table->setTextElideMode(Qt::ElideMiddle);
         for (int i = 0; i < fields.size(); ++i) {
             const auto &field = fields.at(i);
             auto label = new QTableWidgetItem(field.role);
@@ -149,74 +124,62 @@ class MessageDetails final : public QToolButton {
             value->setToolTip("<qt>" + field.text.toHtmlEscaped() + "</qt>");
             value->setData(Qt::UserRole, field.copy);
             value->setData(Qt::UserRole + 1, field.participant);
-            table.setItem(i, 0, label);
-            table.setItem(i, 1, value);
+            table->setItem(i, 0, label);
+            table->setItem(i, 1, value);
         }
-        layout.addWidget(&table);
-        QDialogButtonBox actions(QDialogButtonBox::Close);
-        auto copy = actions.addButton(tr("Copy"), QDialogButtonBox::ActionRole);
+        box->addWidget(table);
+        auto actions = new QToolBar;
+        actions->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+        box->addWidget(actions);
+        auto copy = actions->addAction(QIcon::fromTheme("edit-copy"), tr("Copy"));
         copy->setObjectName("mailDetailsCopy");
-        copy->setIcon(QIcon::fromTheme("edit-copy"));
-        copy->setShortcut(QKeySequence::Copy);
-        auto participantActions = actions.addButton(tr("Participant…"), QDialogButtonBox::ActionRole);
-        participantActions->setObjectName("mailDetailsParticipant");
-        auto *menu = new QMenu(participantActions);
-        auto identity = menu->addAction(QIcon::fromTheme("edit-copy"), tr("Copy name and email"));
+        auto identity = actions->addAction(tr("Copy name and email"));
         identity->setObjectName("mailDetailsCopyIdentity");
-        auto compose = menu->addAction(QIcon::fromTheme("mail-message-new"), tr("Compose to…"));
+        auto compose = actions->addAction(QIcon::fromTheme("mail-message-new"), tr("Compose to…"));
         compose->setObjectName("mailDetailsCompose");
-        participantActions->setMenu(menu);
-        auto headers = actions.addButton(tr("View headers"), QDialogButtonBox::ActionRole);
+        auto headers = actions->addAction(QIcon::fromTheme("document-properties"), tr("View headers"));
         headers->setObjectName("mailDetailsHeaders");
-        headers->setIcon(QIcon::fromTheme("document-properties"));
-        headers->setVisible(original.isDouble() && original.toInteger(-1) > 0 && bool(onHeaders));
-        auto participant = [&]() -> QTableWidgetItem * {
-            const auto selection = table.selectionModel()->selectedRows();
+        headers->setVisible(headerId.toInteger(-1) > 0 && bool(onHeaders));
+        auto participant = [table]() -> QTableWidgetItem * {
+            const auto selection = table->selectionModel()->selectedRows();
             if (selection.size() != 1) return nullptr;
-            auto item = table.item(selection.first().row(), 1);
+            auto item = table->item(selection.first().row(), 1);
             return item && item->data(Qt::UserRole + 1).toBool() ? item : nullptr;
         };
-        auto updateActions = [&] {
+        connect(table, &QTableWidget::itemSelectionChanged, this, [=] {
             const auto selected = participant();
-            copy->setEnabled(!table.selectedItems().isEmpty());
+            copy->setEnabled(!table->selectedItems().isEmpty());
             copy->setText(selected ? tr("Copy email") : tr("Copy"));
-            identity->setEnabled(selected && selected->text() != selected->data(Qt::UserRole).toString());
-            compose->setEnabled(selected && bool(onCompose));
-            participantActions->setEnabled(identity->isEnabled() || compose->isEnabled());
-        };
-        connect(&table, &QTableWidget::itemSelectionChanged, &dialog, updateActions);
-        connect(copy, &QPushButton::clicked, &dialog, [&] {
+            identity->setVisible(selected && selected->text() != selected->data(Qt::UserRole).toString());
+            compose->setVisible(selected && bool(onCompose));
+        });
+        auto shortcut = new QShortcut(QKeySequence::Copy, table);
+        shortcut->setContext(Qt::WidgetShortcut);
+        connect(shortcut, &QShortcut::activated, copy, &QAction::trigger);
+        connect(copy, &QAction::triggered, this, [table] {
             QStringList values;
-            for (auto item : table.selectedItems())
+            for (auto item : table->selectedItems())
                 if (item->column() == 1) values << item->data(Qt::UserRole).toString();
             if (!values.isEmpty()) QApplication::clipboard()->setText(values.join('\n'));
         });
-        connect(identity, &QAction::triggered, &dialog, [&] {
+        connect(identity, &QAction::triggered, this, [participant] {
             if (const auto selected = participant()) QApplication::clipboard()->setText(selected->text());
         });
-        connect(compose, &QAction::triggered, &dialog, [&] {
-            if (const auto selected = participant(); selected && generation == origin && isEnabled()) {
-                composeAddress = selected->data(Qt::UserRole).toString();
-                dialog.accept();
+        connect(compose, &QAction::triggered, this, [=] {
+            if (const auto selected = participant(); selected && table->isVisible() && isEnabled() && onCompose) {
+                const auto address = selected->data(Qt::UserRole).toString();
+                closePanel();
+                onCompose(address);
             }
         });
-        connect(headers, &QPushButton::clicked, &dialog, [&] {
-            if (generation == origin && isEnabled() && original == headerId) {
-                requestHeaders = true;
-                dialog.accept();
+        connect(headers, &QAction::triggered, this, [=] {
+            if (table->isVisible() && isEnabled() && onHeaders) {
+                closePanel();
+                onHeaders(headerId);
             }
         });
-        connect(&actions, &QDialogButtonBox::rejected, &dialog, &QDialog::reject);
-        layout.addWidget(&actions);
-        table.selectRow(0);
-        updateActions();
-        const auto size = screen()->availableGeometry().size() * .85;
-        dialog.resize(QSize(34 * fontMetrics().height(),
-            (qMin(table.rowCount(), 11) + 1) * table.verticalHeader()->defaultSectionSize() +
-            actions.sizeHint().height() + 30).boundedTo(size));
-        if (dialog.exec() != QDialog::Accepted || generation != origin || !isEnabled()) return;
-        if (requestHeaders && original == headerId && onHeaders) onHeaders(original);
-        else if (!composeAddress.isEmpty() && onCompose) onCompose(composeAddress);
+        table->selectRow(0);
+        table->setFocus();
     }
     void resizeEvent(QResizeEvent *event) override {
         QToolButton::resizeEvent(event);
@@ -238,9 +201,48 @@ public:
     std::function<void(QString)> onCompose;
     std::function<void(QJsonValue)> onHeaders;
 
-    // A detail popup from a hidden/retired reader must not resume an action
-    // when the same message later becomes visible again.
-    void retireView() { ++generation; ++viewGeneration; }
+    bool hasPanel() const { return panel; }
+    void closePanel() {
+        if (!panel) return;
+        panel->hide();
+        panel->deleteLater();
+        panel = nullptr;
+        setArrowType(Qt::DownArrow);
+    }
+    QVBoxLayout *openPanel(const QString &name) {
+        closePanel();
+        panel = new QWidget;
+        panel->setObjectName(name);
+        panel->setMaximumHeight(fontMetrics().height() * 13);
+        panel->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Preferred);
+        auto layout = new QVBoxLayout(panel);
+        layout->setContentsMargins(6, 2, 6, 2);
+        readerLayout.insertWidget(1, panel);
+        setArrowType(Qt::UpArrow);
+        return layout;
+    }
+    void showText(const QString &text, bool link = false) {
+        auto layout = openPanel(link ? "messageLink" : "messageHeaders");
+        auto content = new QPlainTextEdit;
+        content->setReadOnly(true);
+        content->setUndoRedoEnabled(false);
+        content->setAccessibleName(link ? tr("Web address") : tr("Message headers"));
+        if (link) content->setMaximumHeight(fontMetrics().lineSpacing() * 5);
+        content->setFont(QFontDatabase::systemFont(QFontDatabase::FixedFont));
+        content->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
+        content->setPlainText(text);
+        layout->addWidget(content, 1);
+        auto actions = new QDialogButtonBox(QDialogButtonBox::Close);
+        auto copy = actions->addButton(link ? tr("Copy link") : tr("Copy all"), QDialogButtonBox::ActionRole);
+        connect(copy, &QPushButton::clicked, content, [this, content, link] {
+            QApplication::clipboard()->setText(content->toPlainText());
+            if (link) closePanel();
+        });
+        connect(actions, &QDialogButtonBox::rejected, this, &MessageDetails::closePanel);
+        layout->addWidget(actions);
+        content->setFocus();
+    }
+    void retireView() { closePanel(); ++viewGeneration; }
     quint64 viewEpoch() const { return viewGeneration; }
 
     void watchReaderWindow(QWidget *window) {
@@ -251,7 +253,10 @@ public:
         if (window) window->installEventFilter(this);
     }
 
-    MessageDetails() {
+    explicit MessageDetails(QVBoxLayout &layout) : readerLayout(layout) {
+        dateLabel->setObjectName("readerDate");
+        dateLabel->setAttribute(Qt::WA_TransparentForMouseEvents);
+        dateLabel->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
         setAutoRaise(true);
         setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
         setArrowType(Qt::DownArrow);
@@ -263,7 +268,7 @@ public:
     }
 
     void bind(const QJsonObject &state, const QString &account) {
-        ++generation;
+        closePanel();
         fields.clear();
         headerId = state.value("original").toObject().value("id");
         const auto row = state.value("rows").toArray().at(state.value("selected").toInt(-1)).toObject();
@@ -299,10 +304,12 @@ public:
         people("bcc", tr("Bcc"));
         people("replyTo", tr("Reply-To"));
         add(tr("Subject"), row.value("subject").toString());
-        date.clear();
+        QString date;
         if (row.value("date").isDouble()) {
             const auto stamp = QDateTime::fromMSecsSinceEpoch(row.value("date").toInteger());
-            date = MailListPresentation::dateTime(stamp, MailListPresentation::DateMode::Contextual, QLocale(), QDate::currentDate());
+            const auto today = QDate::currentDate();
+            date = stamp.date() == today ? MailDetails::shortTime(stamp.time(), QLocale())
+                : MailListPresentation::dateTime(stamp, MailListPresentation::DateMode::Contextual, QLocale(), today);
             add(tr("Date"), QLocale().toString(stamp, QLocale::LongFormat));
         }
         add(tr("Folder"), state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject().value("name").toString());
@@ -311,6 +318,7 @@ public:
         if (!toNames.isEmpty()) summaries << tr("To %1").arg(toNames.join(", "));
         if (!ccNames.isEmpty()) summaries << tr("Cc %1").arg(ccNames.join(", "));
         recipients = summaries.isEmpty() ? tr("Details") : summaries.join(" · ");
+        dateLabel->setText(date);
         setAccessibleName(toolTip() + ", " + recipients + " " + date);
         updateTitle();
         setVisible(!fields.isEmpty());

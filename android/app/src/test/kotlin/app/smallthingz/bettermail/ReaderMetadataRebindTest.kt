@@ -4,7 +4,9 @@ import android.animation.ValueAnimator
 import android.os.Looper
 import android.text.Editable
 import android.text.TextWatcher
+import android.view.Gravity
 import android.view.View
+import android.webkit.WebView
 import android.widget.PopupMenu
 import android.widget.ScrollView
 import android.widget.TextView
@@ -37,6 +39,8 @@ class ReaderMetadataRebindTest {
             val reader = MessageReader(owner)
             owner.setContentView(reader)
             val body = """<table><tr><td style="background-color:#ffffff;color:#000000;">
+                <span style="background-color:#993311;color:#ff9999;">Accent</span>
+                <img src="data:image/png;base64,iVBORw0KGgo=">
                 <a href="https://fixture.invalid/open" style="display:inline-block;background-color:#ffffff;">
                 <span style="color:#000000;font-weight:650;">Read</span></a></td></tr></table>"""
             val message = page("Header\n\nRead", "Message", "Sender", "Recipient", 1700000000000L)
@@ -60,9 +64,58 @@ class ReaderMetadataRebindTest {
                 fun color(value: Int) = "#%06x".format(value and 0xffffff)
                 assertTrue(css.contains("background-color:transparent!important;color:inherit!important"))
                 assertTrue(css.contains("body a[href]{color:${color(owner.palette.primary)}!important"))
+                assertTrue(css.contains("body a[href] span{color:inherit!important}"))
+                assertTrue(css.contains("{color:#ff9999!important}"))
+                assertFalse(css.contains("#993311") || css.contains("{color:#000000!important}"))
+                assertFalse(css.contains("body th{"))
                 assertTrue(css.contains("background-color:${color(owner.palette.primaryContainer)}!important"))
                 assertTrue(css.contains("color:${color(owner.palette.onPrimaryContainer)}!important"))
             }
+            reader.destroy()
+        } finally { controller.pause().stop().destroy() }
+    }
+
+    @Test fun darkAccentsRejectUnreadableColorsAndNeverExpandArbitraryTextIntoCss() {
+        val paper = 0xff181818.toInt()
+        val css = readerAccents("""<span style="color:#222244;">Low</span>
+            <span style="color:#99ffaa;">Safe</span><span style="color:#abcdef}bogus;">Ignore</span>""", 0, paper)
+        assertFalse(css.contains("#222244") || css.contains("#abcdef") || css.contains("bogus"))
+        assertTrue(css.contains("#99ffaa"))
+        val link = readerInk(0xff222244.toInt(), paper)
+        assertTrue(androidx.core.graphics.ColorUtils.calculateContrast(link, paper) >= 4.5)
+    }
+
+    @Test fun delayedCommitCannotRevealThePreviousMessage() {
+        val controller = Robolectric.buildActivity(MainActivity::class.java).setup().visible()
+        try {
+            val owner = controller.get()
+            val reader = MessageReader(owner)
+            owner.setContentView(reader)
+            val images = PopupMenu(owner, reader).menu.add("Images")
+            fun show(name: String): String {
+                val message = page("Header\n\n$name", name, "Sender", "Recipient", 1700000000000L)
+                    .put("rich", "<p>Header</p><div>$name</div>")
+                reader.display(message, images, null)
+                repeat(60) {
+                    layout(reader)
+                    val document = field<Any?>(reader, "document")
+                    if (document != null) return field(document, "url")
+                }
+                error("Reader did not prepare $name")
+            }
+            val first = show("First")
+            val web = reader.getChildAt(0) as WebView
+            web.webViewClient.onPageCommitVisible(web, first)
+            assertEquals(1f, web.alpha, 0f)
+            val second = show("Second")
+            assertNotEquals(first, second)
+            web.webViewClient.onPageCommitVisible(web, first)
+            web.webViewClient.onPageFinished(web, first)
+            assertNull(field<Any?>(reader, "committedDocument"))
+            assertEquals(0f, web.alpha, 0f)
+            web.webViewClient.onPageCommitVisible(web, second)
+            assertSame(field<Any>(reader, "document"), field<Any?>(reader, "committedDocument"))
+            assertEquals(1f, web.alpha, 0f)
             reader.destroy()
         } finally { controller.pause().stop().destroy() }
     }
@@ -97,6 +150,10 @@ class ReaderMetadataRebindTest {
                 assertEquals("First", subject.text.toString())
                 assertEquals("Sender A", reader.senderHeading.sender.text.toString())
                 assertEquals("To Recipient A", recipient.text.toString())
+                assertEquals(Gravity.START, recipient.gravity and Gravity.RELATIVE_HORIZONTAL_GRAVITY_MASK)
+                assertEquals(metadata.paddingLeft, recipient.left)
+                assertEquals(reader.width - owner.dp(16), metadata.left + date.right)
+                assertTrue(recipient.right < date.left)
                 val beforeDate = date.text.toString()
                 assertTrue(beforeDate.isNotEmpty())
                 val beforeBody = text.text

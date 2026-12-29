@@ -302,6 +302,238 @@ class UnifiedMailboxRouteTest {
         assertTrue(model.hidden.value.isEmpty())
     }
 
+    @Test fun backRestoresMergedListImmediatelyAndCancelsLateOpening() {
+        val held = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val finished = java.util.concurrent.CountDownLatch(1)
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { input ->
+            when (input.optString("action")) {
+                "cache" -> cache(b)
+                "read" -> {
+                    started.countDown()
+                    try {
+                        check(held.await(3, java.util.concurrent.TimeUnit.SECONDS))
+                        cache(b).put("selected", input.getInt("id")).put("body", "Should stay closed")
+                    } finally { finished.countDown() }
+                }
+                else -> error("Unexpected offline request")
+            }
+        }
+        val origin = page()
+        fun set(name: String, value: Any) = MailModel::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.set(model, value)
+        set("records", listOf(record(a), record(b)))
+        set("readerOrigin", origin)
+        set("fromUnified", true)
+        model.page.value = cache(a).put("selected", 1)
+        model.reading = true
+        model.busy.value = true
+        try {
+            model.openRow(origin, origin.getJSONArray("rows").getJSONObject(1))
+            assertTrue(started.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            model.leaveReader()
+            assertSame(origin, model.page.value)
+            assertFalse(model.reading)
+            assertFalse(model.navigationWaiting)
+            held.countDown()
+            assertTrue(finished.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            assertFalse(model.reading)
+            assertSame(origin, model.page.value)
+            assertTrue(model.busy.value)
+        } finally { held.countDown() }
+        assertFalse(UnifiedMailboxRoute.ownersCurrent(origin, listOf(record(b))))
+        assertFalse(UnifiedMailboxRoute.ownersCurrent(origin, listOf(record(a), record(b).put("pending", true))))
+    }
+
+    @Test fun delayedReaderCannotReplaceNextMessageAfterTrashOrUndo() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        var bound = a
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { request ->
+            when (request.getString("action")) {
+                "cache" -> {
+                    bound = checkNotNull(UnifiedMailboxRoute.owner(request.getJSONObject("id")))
+                    cache(bound)
+                }
+                "read" -> {
+                    if (bound == a) {
+                        entered.countDown()
+                        check(gate.await(3,java.util.concurrent.TimeUnit.SECONDS))
+                    }
+                    cache(bound).put("selected", request.getInt("id")).put("body",bound.first)
+                }
+                else -> error("Not a cache preview")
+            }
+        }
+        fun set(name: String, value: Any) = MailModel::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.set(model,value)
+        set("records",listOf(record(a),record(b)))
+        val origin = page()
+        origin.getJSONArray("rows").put(row(2,0,key = "imap:11:8").put("sourceId",1))
+        val order = origin.getJSONArray("rows").objects()
+        set("fromUnified",true)
+        set("readerOrigin",origin)
+        val current = cache(a).put("selected",1)
+        model.page.value = current
+        model.reading = true
+        model.busy.value = true
+        try {
+            model.openRow(origin,order[2])
+            assertTrue(entered.await(2,java.util.concurrent.TimeUnit.SECONDS))
+            val anchor = TransferReader(origin,order,checkNotNull(model.readerRow(order)))
+            val undo = checkNotNull(model.transfer(current,listOf(current.getJSONArray("rows").getJSONObject(1)),
+                "trash",null,keepReader = true))
+            model.openRow(origin,checkNotNull(anchor.next(model.hiddenFor(origin))))
+            undo()
+            gate.countDown()
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (model.page.value === current && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertSame(order[1], model.readerRow(order))
+            assertEquals(b.first, model.page.value.getString("body"))
+            assertTrue(model.hiddenFor(origin).isEmpty())
+        } finally { gate.countDown() }
+    }
+
+    @Test fun rapidTrashInUnifiedReaderSkipsPendingRowsAcrossOwnersAndUndoRestoresOnlyItsRow() {
+        var bound = a
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { input ->
+            when (input.getString("action")) {
+                "cache" -> {
+                    bound = checkNotNull(UnifiedMailboxRoute.owner(input.getJSONObject("id")))
+                    cache(bound)
+                }
+                "read" -> cache(bound).put("selected", input.getInt("id")).put("body", bound.first)
+                else -> error("Unexpected navigation")
+            }
+        }
+        fun set(name: String, value: Any) = MailModel::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.set(model,value)
+        set("records", listOf(record(b), record(a)))
+        val origin = page(8,3)
+        origin.getJSONArray("rows").put(row(2,8,key = "imap:11:8").put("sourceId",1))
+        val order = origin.getJSONArray("rows").objects()
+        set("readerOrigin",origin)
+        set("fromUnified", true)
+        model.page.value = cache(a).put("selected",1)
+        model.reading = true
+        model.busy.value = true
+        fun trashAndAdvance(expected: JSONObject): () -> Unit {
+            val reader = model.page.value
+            val row = reader.getJSONArray("rows").getJSONObject(reader.getInt("selected"))
+            val anchor = TransferReader(origin,order,checkNotNull(model.readerRow(order)))
+            val undo = checkNotNull(model.transfer(reader,listOf(row),"trash",null,keepReader = true))
+            val next = checkNotNull(anchor.next(model.hiddenFor(origin)))
+            assertSame(expected,next)
+            model.openRow(origin, next)
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (model.page.value === reader && System.nanoTime() < deadline) {
+                org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                Thread.sleep(5)
+            }
+            assertSame(origin,model.listPage())
+            assertSame(expected,model.readerRow(order))
+            assertTrue(model.reading)
+            return undo
+        }
+        val undoA = trashAndAdvance(order[1])
+        assertEquals(b.first,model.page.value.getString("body"))
+        assertEquals(setOf(8 to uid),model.hiddenFor(origin))
+        val undoB = trashAndAdvance(order[2])
+        assertEquals(a.first,model.page.value.getString("body"))
+        assertEquals(setOf(8 to uid,3 to uid),model.hiddenFor(origin))
+        val anchor = TransferReader(origin,order,order[2])
+        assertNull(anchor.next(model.hiddenFor(origin) + (8 to "imap:11:8")))
+        undoB()
+        assertSame(order[1],anchor.next(model.hiddenFor(origin) + (8 to "imap:11:8")))
+        assertEquals(setOf(8 to uid), model.hiddenFor(origin))
+        undoA()
+        assertTrue(model.hiddenFor(origin).isEmpty())
+    }
+
+    @Test fun onlySuccessfulRemovalStaysHiddenInTheOriginalUnifiedReaderOrder() {
+        for (success in listOf(false,true)) {
+            val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication())
+            fun field(name: String) = MailModel::class.java.getDeclaredField(name).apply { isAccessible = true }
+            val origin = page()
+            field("records").set(model,listOf(record(a),record(b)))
+            field("readerOrigin").set(model,origin)
+            field("fromUnified").set(model,true)
+            model.page.value = cache(a).put("selected",1)
+            model.reading = true
+            model.busy.value = true
+            val old = model.page.value
+            val undo = checkNotNull(model.transfer(old,listOf(old.getJSONArray("rows").getJSONObject(1)),
+                "trash",null,keepReader = true))
+            val queued = (field("transfers").get(model) as Collection<*>).single()
+            field("runningTransfer").set(model,queued)
+            model.page.value = cache(b).put("selected",1)
+            val response = cache(a).put("live",true).put("cached",false).put("rows",JSONArray())
+            if (!success) response.put("error","Transfer failed")
+            MailModel::class.java.getDeclaredMethod("confirmRemoval",JSONObject::class.java)
+                .apply { isAccessible = true }.invoke(model,response)
+            val finish = MailModel::class.java.getDeclaredMethod("finishOperation",Boolean::class.javaPrimitiveType)
+                .apply { isAccessible = true }
+            finish.invoke(model,false)
+            assertEquals(if (success) setOf(0 to uid) else emptySet(), model.hiddenFor(origin))
+            assertTrue(model.hiddenFor(model.page.value).isEmpty())
+            model.reading = false
+            finish.invoke(model,false)
+            assertTrue(model.hiddenFor(origin).isEmpty())
+            undo()
+        }
+    }
+
+    @Test fun adjacentPeekValidatesOfflineIdentityAcrossAccountsAndIgnoresLateResults() = runBlocking {
+        var calls = 0
+        var transform: (JSONObject) -> Unit = {}
+        val ui = Thread.currentThread()
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { request ->
+            calls++
+            assertNotSame(ui, Thread.currentThread())
+            assertEquals("cache-peek", request.getString("action"))
+            assertFalse(request.toString().contains("syntheticMarker"))
+            assertEquals("INBOX", request.getString("folderKey"))
+            val owner = request.getJSONObject("owner")
+            JSONObject().put("key", request.getString("key")).put("owner", owner)
+                .put("number", request.getInt("number")).put("folderKey", "INBOX")
+                .put("body",owner.getString("host")).put("files",JSONArray()).apply { transform(this) }
+        }
+        fun set(name: String, value: Any) = MailModel::class.java.getDeclaredField(name)
+            .apply { isAccessible = true }.set(model, value)
+        set("records", listOf(record(b), record(a)))
+        val reader = cache(a).put("selected", 1).put("number", 7)
+        val adjacent = reader.getJSONArray("rows").getJSONObject(0).put("read", false)
+        model.page.value = reader
+        model.reading = true
+        assertNull(model.peekMessage(JSONObject(adjacent.toString())))
+        assertEquals(0, calls)
+        transform = { assertEquals(7, it.getInt("number")) }
+        val text = checkNotNull(model.peekMessage(adjacent))
+        assertEquals(a.first, text.getString("body"))
+        assertEquals(1,text.length())
+        assertFalse(adjacent.getBoolean("read"))
+        val origin = page()
+        set("fromUnified", true)
+        set("readerOrigin", origin)
+        val other = origin.getJSONArray("rows").getJSONObject(1)
+        transform = { assertEquals(1, it.getInt("number")) }
+        assertEquals(b.first, model.peekMessage(other)?.getString("body"))
+        for ((key,value) in mapOf("owner" to owner(a), "key" to "imap:12:7", "number" to 3, "folderKey" to "Archive")) {
+            transform = { it.put(key,value) }
+            assertNull(model.peekMessage(other))
+        }
+        transform = { model.reading = false; model.reading = true }
+        assertNull(model.peekMessage(other))
+        assertSame(reader, model.page.value)
+        assertSame(origin, model.listPage())
+        assertEquals(1, reader.getInt("selected"))
+        assertFalse(model.busy.value)
+    }
+
     @Test fun startupUsesOnlyLocalAccountIdentitiesAndCannotReplaceReader() = runBlocking {
         var request: JSONObject? = null
         val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { input ->

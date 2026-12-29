@@ -140,6 +140,10 @@ fn offline_draft_lost_append_receipt_replace_and_discard_are_uid_scoped() {
     let save = json!({"action":"draft-save","owner":owner,"createToken":nonce(),"changes":{"body":"Offline text"}});
     let key = call(&mut client, &save)["draft"]["id"].clone();
     assert!(key.is_string());
+    let listing = json!({"action":"draft-list","owner":owner});
+    let pending = call(&mut client, &listing);
+    assert_eq!(pending["drafts"][0]["providerSynced"], false);
+    assert!(pending["drafts"][0].get("providerKey").is_none());
     let sync = json!({"action":"draft-sync","owner":owner,"draftId":key});
     assert_eq!(call(&mut client, &sync)["draftSynced"], false);
     client.online = Some(connect());
@@ -155,8 +159,15 @@ fn offline_draft_lost_append_receipt_replace_and_discard_are_uid_scoped() {
     assert_eq!(call(&mut client, &sync)["draftSynced"], true);
     assert_eq!(call(&mut client, &sync)["draftSynced"], true);
     assert_eq!(store.lock().unwrap().next, 18);
+    let listed = call(&mut client, &listing);
+    assert_eq!(listed["drafts"][0]["providerFolder"], "Borradores");
+    assert_eq!(listed["drafts"][0]["providerKey"], "imap:11:17");
+    assert_eq!(listed["drafts"][0]["providerSynced"], true);
     let edit = json!({"action":"draft-save","owner":owner,"id":key,"revision":1,"changes":{"bcc":"hidden@example.invalid","body":"second","attachments":[{"name":"file.bin","type":"application/octet-stream","size":3,"data":"YWJj"}]}});
     assert_eq!(call(&mut client, &edit)["draft"]["revision"], 2);
+    let newer = call(&mut client, &listing);
+    assert_eq!(newer["drafts"][0]["providerKey"], "imap:11:17");
+    assert_eq!(newer["drafts"][0]["providerSynced"], false);
     store.lock().unwrap().epoch = 12;
     assert_eq!(call(&mut client, &sync)["draftSynced"], false);
     assert_eq!(store.lock().unwrap().next, 18);

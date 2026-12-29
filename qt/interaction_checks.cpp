@@ -18,7 +18,7 @@ int fixture() {
         QJsonObject{{"id",1}, {"key","SENT"}, {"name","Sent"}, {"unifiedFolder","sent"}}};
     QJsonArray rows;
     for (int i = 0; i < 36; ++i)
-        rows.append(QJsonObject{{"id",i}, {"key", QString("imap:1:%1").arg(i+1)}, {"sender","Test"},
+        rows.append(QJsonObject{{"id",i}, {"key", QString("imap:1:%1").arg(i+1)}, {"sender","Test"}, {"date",i+1},
             {"subject",QString("Subject %1").arg(i)}, {"read",true}, {"accountIndex",0}});
     QJsonArray localRows;
     for (int i=0; i<6; ++i)
@@ -58,7 +58,12 @@ int fixture() {
                 result["rows"] = reordered;
             }
             if (QFile::exists(marker("release"))) QFile(marker("complete")).open(QIODevice::WriteOnly);
-        } else if (request["id"] == localOwner || action == "refresh" || action == "batch") {
+        } else if (action == "message-source" && request["path"] == "headers" && request["id"] == 17) {
+            result = {{"id",17},{"headers",QJsonArray{QJsonObject{{"name","Subject"},{"value","Synthetic"}}}}};
+        } else if (action == "backfill") {
+            result["history"] = true;
+        } else if (request["id"] == localOwner || action == "refresh" || action == "batch" ||
+                   (action == "read" && request["key"].toString().startsWith("local-"))) {
             if (action == "refresh") {
                 QFile(marker("refresh-local")).open(QIODevice::WriteOnly);
                 for (int n=0; n<300 && !QFile::exists(marker("resume-local")); ++n) QThread::msleep(10);
@@ -67,6 +72,16 @@ int fixture() {
                 localRows[3] = QJsonObject{{"id",3},{"key","new"},{"subject","New"}};
             } else if (action == "batch") {
                 const auto keys = request["id"].toArray();
+                if (request["path"] == "copy") {
+                    if (keys != QJsonArray{"local-5"} || request["folder"] != 0 ||
+                        request["changes"].toObject()["destination"] != 1) return 10;
+                    QFile(marker("copied-local")).open(QIODevice::WriteOnly);
+                }
+                if (request["path"] == "trash") {
+                    if (keys != QJsonArray{"local-5"} || request["folder"] != 0) return 9;
+                    localRows.removeLast();
+                    QFile(marker("deleted-local")).open(QIODevice::WriteOnly);
+                }
                 QFile writes(marker("stars"));
                 writes.open(QIODevice::Append);
                 writes.write(QJsonDocument(keys).toJson(QJsonDocument::Compact));
@@ -78,7 +93,18 @@ int fixture() {
                 }
             }
             if (result.isEmpty()) result = {{"draftOwner",localOwner},{"owner",QJsonArray{"maildir","test-local"}},
-                {"folder",0},{"folders",folders},{"number",1},{"rows",localRows},{"live",true}};
+                {"folder",0},{"folders",folders},{"number",1},{"rows",localRows},{"live",true},{"trash",true}};
+            if (action == "read") {
+                const int id = request["id"].toInt(-1);
+                if (localRows.at(id).toObject()["key"] != request["key"]) return 11;
+                if (id == 5) {
+                    QFile(marker("held-local")).open(QIODevice::WriteOnly);
+                    for (int i=0; i<500 && !QFile::exists(marker("release-local")); ++i) QThread::msleep(10);
+                    if (!QFile::exists(marker("release-local"))) return 12;
+                }
+                result["selected"] = id;
+                result["body"] = id == 4 ? "Local successor" : "Local delayed";
+            }
         } else if (action == "cache" || action == "read") {
             if (action == "cache" && QFile::exists(marker("hold")) && !QFile::exists(marker("release"))) {
                 QFile(marker("waiting")).open(QIODevice::WriteOnly);
@@ -101,6 +127,8 @@ int fixture() {
                 }
                 result["body"] = body(i);
                 result["selected"] = i;
+                result["original"] = QJsonObject{{"id",17}};
+                result["files"] = QJsonArray{QJsonObject{{"id",8},{"name","example.txt"},{"size",12}}};
             }
         } else if (action == "centeral-credential-import") {
             result["accounts"] = QJsonArray{};
@@ -146,6 +174,8 @@ void drive() {
                 if (action->text()=="Connect account") return action->isEnabled();
             return false;
         }, "startup discovery");
+        if (unified->currentItem() || !unified->selectedItems().isEmpty() || batch->isVisible())
+            qFatal("Startup selected a message");
         EnabledWatch watch;
         for (QWidget *control : QList<QWidget *>{nav, rail, unified, account, search, toolbar, batch}) {
             if (!control->isEnabled()) qFatal("Control already disabled");
@@ -191,6 +221,80 @@ void drive() {
                 !list->item(1)->isSelected() || !list->item(4)->isSelected()) qFatal("Click changed checks");
             key(Qt::Key_Escape);
             if (!list->selectedItems().isEmpty() || !toolbar->isVisible() || list->currentRow()!=2) qFatal("Escape moved cursor");
+            auto *sort = toolbar->findChild<QAction *>("mailSortBy");
+            if (!sort || !sort->menu() || sort->menu()->actions().size() != 5) qFatal("Missing sort menu");
+            const auto orders = sort->menu()->actions();
+            auto button = qobject_cast<QToolButton *>(toolbar->widgetForAction(sort));
+            if (!button || !(button->focusPolicy() & Qt::TabFocus)) qFatal("Sort unavailable by keyboard");
+            button->setFocus();
+            QTimer::singleShot(0, window, [menu = sort->menu()] {
+                if (!menu->isVisible()) qFatal("No keyboard sort menu");
+                if (!menu->activeAction()) QTest::keyClick(menu, Qt::Key_Down);
+                QTest::keyClick(menu, Qt::Key_Down);
+                QTest::keyClick(menu, Qt::Key_Return);
+            });
+            QTest::keyClick(button, Qt::Key_Space);
+            // Offscreen Qt can drop window activation after the native menu closes.
+            window->activateWindow();
+            wait([&]{return window->isActiveWindow();}, "mailbox focus after sort");
+            if (!orders[1]->isChecked() || list->currentRow()!=33) qFatal("Keyboard sort failed %d", list->currentRow());
+            orders[0]->trigger();
+            list->setFocus();
+            auto *current = list->item(2);
+            auto *checked = list->item(4);
+            list->setCurrentItem(checked, QItemSelectionModel::NoUpdate);
+            key(Qt::Key_Space);
+            list->setCurrentItem(current, QItemSelectionModel::NoUpdate);
+            orders[1]->trigger();
+            if (list->currentItem() != current || list->currentRow() != 33 || !checked->isSelected() ||
+                list->item(31) != checked || !orders[1]->isChecked()) qFatal("Sort lost identity");
+            key(Qt::Key_Down);
+            preview(1);
+            if (list->currentRow() != 34 || list->item(31) != checked || !checked->isSelected())
+                qFatal("Sorted read changed the list");
+            key(Qt::Key_Escape);
+            search->setText("Subject 1");
+            orders[4]->trigger();
+            if (!current->isHidden() || list->currentItem()->isHidden()) qFatal("Filter lost during sort");
+            search->clear();
+            orders[0]->trigger();
+            if (list->currentRow() != 1 || list->item(2) != current || current->isHidden()) qFatal("Server order lost");
+            key(Qt::Key_Space);
+            list->setCurrentItem(current, QItemSelectionModel::NoUpdate);
+            search->setText("Subject 2");
+            search->clear();
+            if (batch->isVisible() || !list->selectedItems().isEmpty()) qFatal("Filter retained a hidden check");
+            key(Qt::Key_Home);
+            preview(0);
+            auto pane = window->findChild<QWidget *>("readerPane");
+            auto reader = pane->findChild<QTextBrowser *>();
+            auto details = pane->findChild<QLabel *>("readerDate")->parentWidget();
+            QTest::mouseClick(details, Qt::LeftButton);
+            auto panel = [&](const QString &name) {
+                return pane->findChild<QWidget *>(name);
+            };
+            wait([&]{return panel("messageDetails") && panel("messageDetails")->isVisible();}, "inline details");
+            panel("messageDetails")->findChild<QAction *>("mailDetailsHeaders")->trigger();
+            wait([&]{return panel("messageHeaders") && panel("messageHeaders")->isVisible();}, "inline headers");
+            reader->anchorClicked(QUrl("https://example.invalid/link"));
+            wait([&]{return panel("messageLink") && panel("messageLink")->isVisible();}, "inline link");
+            if (panel("messageLink")->findChild<QPlainTextEdit *>()->toPlainText() != "https://example.invalid/link")
+                qFatal("Link preview changed the destination");
+            QAction *files = nullptr;
+            for (auto action : window->findChildren<QAction *>())
+                if (action->text()=="Attachments") files = action;
+            if (!files || !files->isEnabled() || !files->isVisible()) qFatal("Attachment action unavailable");
+            QTest::keyClick(window, Qt::Key_A, Qt::ControlModifier | Qt::ShiftModifier);
+            wait([&]{return panel("messageAttachments") && panel("messageAttachments")->isVisible();}, "inline files");
+            if (QApplication::activeModalWidget() || !reader->isVisible() ||
+                panel("messageAttachments")->findChild<QTreeWidget *>()->topLevelItem(0)->text(0)!="example.txt")
+                qFatal("Attachment panel blocked reader");
+            list->setFocus();
+            key(Qt::Key_Down);
+            if (panel("messageAttachments") && panel("messageAttachments")->isVisible()) qFatal("Stale attachments");
+            preview(1);
+            qInfo() << "PASS inline details, headers, links and attachments" << list->objectName();
+            qInfo() << "PASS sort menu, keyboard preview, checks and filtering" << list->objectName();
             qInfo() << "PASS 120 arrows, Space, click and cached preview during blocked read" << list->objectName();
         };
         QAction *refresh = nullptr;
@@ -199,12 +303,32 @@ void drive() {
         QFile(marker("hold")).open(QIODevice::WriteOnly);
         refresh->trigger();
         wait([]{return QFile::exists(marker("waiting"));}, "refresh started");
-        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        QToolButton *settingsButton = nullptr;
+        for (auto button : window->findChildren<QToolButton *>())
+            if (button->isVisible() && button->text()=="Settings") settingsButton = button;
+        if (!settingsButton) qFatal("Sidebar settings missing");
+        settingsButton->installEventFilter(&watch);
+        QTest::mouseClick(settingsButton, Qt::LeftButton);
         MailSettings *settings = nullptr;
         for (auto child : window->findChildren<QWidget *>())
             if ((settings = dynamic_cast<MailSettings *>(child))) break;
         if (!settings || !settings->isVisible()) qFatal("Settings blocked");
         settings->back->installEventFilter(&watch);
+        QTest::keyClick(settings, Qt::Key_I, Qt::ControlModifier);
+        auto accountForm = settings->findChild<QWidget *>("addAccountForm");
+        if (!accountForm || !accountForm->isVisible() || QApplication::activeModalWidget())
+            qFatal("Account form blocked during refresh");
+        auto provider = accountForm->findChild<QComboBox *>();
+        if (!provider || provider->count()!=3) qFatal("Missing providers");
+        provider->setCurrentIndex(2);
+        for (auto input : accountForm->findChildren<QLineEdit *>())
+            if (!input->isVisible()) qFatal("Hidden manual account input");
+        QTest::keyClick(provider, Qt::Key_Escape);
+        if (accountForm->isVisible() || !settings->isVisible()) qFatal("Account form failed to close");
+
+        QTest::mouseClick(settings->back, Qt::LeftButton);
+        QTest::keyClick(window, Qt::Key_Comma, Qt::ControlModifier);
+        if (!settings->isVisible()) qFatal("Settings shortcut blocked");
         QFile(marker("release")).open(QIODevice::WriteOnly);
         wait([]{return QFile::exists(marker("complete"));}, "refresh finished");
         QTest::qWait(150);
@@ -241,8 +365,23 @@ void drive() {
                 int(unified->selectedItems().size()), top.row, after.row, after.top);
         qInfo("PASS owner-aware unified cursor, checks, pending arrow and scroll anchor");
         QTest::keyClick(unified, Qt::Key_Escape);
-        nav->setCurrentIndex(2);
-        nav->activated(2);
+        QFile::remove(marker("waiting"));
+        QFile::remove(marker("release"));
+        refresh->trigger();
+        wait([]{return QFile::exists(marker("waiting"));}, "picker refresh");
+        QTest::mouseClick(nav, Qt::LeftButton);
+        if (!nav->view()->isVisible()) qFatal("Account picker did not open");
+        QTest::keyClick(nav->view(), Qt::Key_Down);
+        QTest::keyClick(nav->view(), Qt::Key_Down);
+        QPersistentModelIndex previous = unified->currentIndex();
+        QPersistentModelIndex choice = nav->view()->currentIndex();
+        QPersistentModelIndex folder = rail->currentIndex();
+        QFile(marker("release")).open(QIODevice::WriteOnly);
+        wait([&]{return !previous.isValid() && unified->count()==72;}, "picker refresh reply");
+        if (!folder.isValid() || !choice.isValid() || !nav->view()->isVisible() ||
+            choice.row()!=2 || nav->view()->currentIndex()!=choice)
+            qFatal("Refresh interrupted account selection or rebuilt the sidebar");
+        QTest::keyClick(nav->view(), Qt::Key_Return);
         wait([&]{return account->isVisible() && account->count()==36;}, "account");
         exercise(account);
         nav->setCurrentIndex(0);
@@ -268,6 +407,19 @@ void drive() {
         nav->setCurrentIndex(3);
         nav->activated(3);
         wait([&]{return account->count()==6;}, "Maildir");
+        for (auto action : toolbar->actions()) if (action->text()=="Compose") action->trigger();
+        Composer *editor = nullptr;
+        wait([&]{
+            for (auto widget : QApplication::topLevelWidgets())
+                if (auto draft = dynamic_cast<Composer *>(widget); draft && draft->isVisible()) editor = draft;
+            return editor && editor->isActiveWindow();
+        }, "compose on live mailbox");
+        QEvent quit(QEvent::Quit);
+        QApplication::sendEvent(qApp, &quit);
+        if (quit.isAccepted() || window->close() || !editor->isVisible()) qFatal("Quit discarded the editor");
+        window->activateWindow();
+        account->setFocus();
+        wait([&]{return account->hasFocus();}, "focus mailbox while composing");
         account->setCurrentRow(0, QItemSelectionModel::NoUpdate);
         QTest::keyClick(account, Qt::Key_Space);
         refresh->trigger();
@@ -287,6 +439,66 @@ void drive() {
             account->currentRow()!=1 || account->selectedItems()!=QList{account->item(1)})
             qFatal("Maildir star targeted wrong keys or replaced checks");
         qInfo("PASS Maildir stars survive reorder, skip missing keys, preserve cursor and checks on error");
+        QTest::keyClick(account, Qt::Key_Escape);
+        // The Undo toast temporarily replaces Search in the toolbar.
+        search->removeEventFilter(&watch);
+        auto localPreview = [&] {
+            wait([&]{
+                for (auto reader : window->findChildren<QTextBrowser *>())
+                    if (reader->isVisible() && reader->toPlainText()=="Local successor") return true;
+                return false;
+            }, "Maildir successor");
+        };
+        auto holdRead = [&] {
+            QFile::remove(marker("held-local"));
+            QFile::remove(marker("release-local"));
+            account->setCurrentRow(5, QItemSelectionModel::NoUpdate);
+            account->itemActivated(account->item(5));
+            wait([]{return QFile::exists(marker("held-local"));}, "held Maildir read");
+        };
+        account->setCurrentRow(4, QItemSelectionModel::NoUpdate);
+        account->itemActivated(account->item(4));
+        localPreview();
+        holdRead();
+        QMenu *copy = nullptr;
+        int checked = 0;
+        for (auto action : batch->actions()) {
+            if (!action->text().startsWith("Move to…") && !action->text().startsWith("Copy to…")) continue;
+            auto menu = action->menu();
+            menu->aboutToShow();
+            if (!menu->actions().isEmpty()) qFatal("Stale reader exposes a destination");
+            if (action->text().startsWith("Copy")) copy = menu;
+            ++checked;
+        }
+        if (!copy || checked != 2) qFatal("Missing transfer actions");
+        QTest::keyClick(account, Qt::Key_Space);
+        copy->aboutToShow();
+        if (copy->actions().size()!=1 || copy->actions().first()->text()!="Sent") qFatal("Missing checked destination");
+        copy->actions().first()->trigger();
+        QTest::keyClick(account, Qt::Key_Escape);
+        QFile(marker("release-local")).open(QIODevice::WriteOnly);
+        wait([]{return QFile::exists(marker("copied-local"));}, "queued Maildir copy");
+        qInfo("PASS pending reader blocks wrong Move and Copy, checked Maildir copy drains after read");
+        holdRead();
+        QTest::keyClick(account, Qt::Key_Delete);
+        QFile(marker("release-local")).open(QIODevice::WriteOnly);
+        localPreview();
+        qInfo("PASS Maildir Delete replaces delayed read with the surviving message");
+        if (!account->item(5)->isHidden()) qFatal("Delete did not hide the targeted row");
+        wait([&]{
+            for (auto button : window->findChildren<QAbstractButton *>())
+                if (button->isVisible() && button->accessibleName()=="Dismiss") {
+                    QTest::mouseClick(button, Qt::LeftButton);
+                    return true;
+                }
+            return false;
+        }, "dismiss Undo");
+        wait([&]{return QFile::exists(marker("deleted-local")) && account->count()==5;}, "live delete while composing");
+        if (!search->isVisible() || !search->isEnabled()) qFatal("Undo did not restore Search");
+        if (!editor->isVisible() || !editor->isEnabled()) qFatal("Mailbox action closed or disabled the draft");
+        QTest::keyClick(editor, Qt::Key_Escape);
+        if (editor->isVisible()) qFatal("Escape did not close the blank draft");
+        qInfo("PASS live refresh, flag and Delete while composing, guarded close and quit, Escape");
         QCoreApplication::quit();
     });
 }

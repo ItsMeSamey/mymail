@@ -21,6 +21,8 @@ int fixture() {
     auto rows = [&](int index, int folder) {
         QJsonArray result;
         for (int uid : {6, 7}) {
+            if (folder && index == 1 && exists(QString("sent%1").arg(uid))) continue;
+            if (!folder && uid == 6 && exists(QString("multi%1").arg(index))) continue;
             if (!folder && uid == 7 && exists(QString("deleted%1").arg(index))) continue;
             result.append(QJsonObject{{"key",QString("imap:11:%1").arg(uid)}, {"id",int(result.size())},
                 {"sender","Fixture"}, {"read",true}, {"subject",QString("%1 owner%2 uid%3")
@@ -72,9 +74,46 @@ int fixture() {
         } else {
             if (action == "resume") action = command.value("action").toString();
             else command = request;
-            if (action == "read") {
+            if (action == "batch" && folder == 1) {
+                const int uid = exists("sent7") ? 6 : 7;
+                if (index != 1 || command["folder"].toInt(-1) != 1 || command["path"] != "trash" ||
+                    command.value("id") != QJsonArray{QString("imap:11:%1").arg(uid)} || exists("sent6")) {
+                    signalFile("wrong");
+                    return 31;
+                }
+                signalFile(QString("sent%1").arg(uid));
                 reply = page();
-                if (foreground && index == 1 && !exists("releasedRead")) {
+                reply["live"] = true;
+            } else if (action == "batch" && exists("multi")) {
+                if (folder != 0 || command["folder"].toInt(-1) != 0 || command["path"] != "trash" ||
+                    command.value("id") != QJsonArray{"imap:11:6"} || index != (exists("multi0") ? 1 : 0))
+                    return 24;
+                if (index == 1) {
+                    signalFile("second");
+                    for (int i = 0; i < 500 && !exists("continue"); ++i) QThread::msleep(10);
+                    if (!exists("continue")) return 25;
+                }
+                signalFile(QString("multi%1").arg(index));
+                reply = page();
+                reply["live"] = true;
+            } else if (action == "read") {
+                reply = page();
+                const auto row = reply.value("rows").toArray().at(command.value("id").toInt(-1)).toObject();
+                const int uid = row.value("key").toString().section(':', -1).toInt();
+                if (!uid || command["key"] != row["key"] || command["folder"] != folder) {
+                    signalFile("wrong");
+                    return 30;
+                }
+                if (folder == 1 && index == 1 && exists("slowSent")) {
+                    if (!foreground || uid != 7 || exists("sentRead")) {
+                        signalFile("wrong");
+                        return 32;
+                    }
+                    signalFile("sentRead");
+                    for (int i = 0; i < 500 && !exists("releaseSent"); ++i) QThread::msleep(10);
+                    if (!exists("releaseSent")) return 33;
+                }
+                if (foreground && index == 1 && uid == 7 && !exists("releasedRead")) {
                     signalFile("reading");
                     for (int i = 0; i < 500 && !exists("releasedRead"); ++i) QThread::msleep(10);
                     if (!exists("releasedRead")) return 13;
@@ -88,7 +127,7 @@ int fixture() {
                     }
                 }
                 reply["selected"] = command["id"];
-                reply["body"] = QString("Owner %1 open").arg(index);
+                reply["body"] = QString("Owner %1 uid%2 open").arg(index).arg(uid);
             } else if (action == "batch") {
                 if (folder != 0 || command["folder"].toInt(-1) != 0 || command["path"] != "trash" ||
                     command.value("id") != QJsonArray{"imap:11:7"} || index != (exists("deleted1") ? 0 : 1)) {
@@ -115,6 +154,11 @@ int fixture() {
                 reply = page();
                 reply["live"] = true;
                 if (action == "warm") reply["warmed"] = true;
+                if (foreground && exists("multi") && !exists("resume")) {
+                    signalFile("refreshing");
+                    for (int i = 0; i < 500 && !exists("resume"); ++i) QThread::msleep(10);
+                    if (!exists("resume")) return 26;
+                }
             }
         }
         std::cout << QJsonDocument(reply).toJson(QJsonDocument::Compact).constData() << std::endl;
@@ -147,19 +191,22 @@ void driveWindow() {
             nav->setCurrentIndex(n);
             nav->activated(n);
         };
-        auto del = [](QListWidget *view, int row) {
+        auto key = [](QListWidget *view, int code) {
+            QKeyEvent event(QEvent::KeyPress, code, Qt::NoModifier);
+            QApplication::sendEvent(view,&event);
+        };
+        auto del = [&](QListWidget *view, int row) {
             view->setFocus();
             view->setCurrentRow(row, QItemSelectionModel::NoUpdate);
-            QKeyEvent key(QEvent::KeyPress, Qt::Key_Delete, Qt::NoModifier);
-            QApplication::sendEvent(view,&key);
+            key(view,Qt::Key_Delete);
         };
         auto open = [](QListWidget *view, int row) {
             view->setCurrentRow(row, QItemSelectionModel::NoUpdate);
             view->itemActivated(view->item(row));
         };
-        auto body = [&](int index) {
+        auto body = [&](int index, int uid = 7) {
             for (auto reader : window->findChildren<QTextBrowser *>())
-                if (reader->isVisible() && reader->toPlainText() == QString("Owner %1 open").arg(index)) return true;
+                if (reader->isVisible() && reader->toPlainText() == QString("Owner %1 uid%2 open").arg(index).arg(uid)) return true;
             return false;
         };
         switch (step) {
@@ -170,7 +217,8 @@ void driveWindow() {
                 return QCoreApplication::exit(3);
             break;
         case 1:
-            if (!button("Undo")) return;
+            if (!button("Undo") || !body(1, 6) || merged->currentRow() != 1) return;
+            qInfo("PASS keyboard Delete opens the next Unified message before Undo expires");
             button("Undo")->click();
             if (merged->item(0)->isHidden() || exists("held")) return QCoreApplication::exit(4);
             qInfo("PASS Delete targets the cursor before read and Undo restores the row");
@@ -178,16 +226,30 @@ void driveWindow() {
             break;
         case 2:
             if (!exists("reading")) return;
+            merged->setFocus();
+            key(merged,Qt::Key_Space);
+            key(merged,Qt::Key_Down);
+            key(merged,Qt::Key_Space);
+            key(merged,Qt::Key_Down);
+            key(merged,Qt::Key_Delete);
+            if (!merged->item(0)->isHidden() || !merged->item(1)->isHidden() ||
+                merged->currentRow()!=2 || merged->item(2)->isHidden()) return QCoreApplication::exit(27);
+            break;
+        case 3:
+            if (!button("Undo")) return;
+            button("Undo")->click();
+            if (merged->item(0)->isHidden() || merged->item(1)->isHidden()) return QCoreApplication::exit(28);
+            qInfo("PASS Space checks, independent cursor, Delete and Undo during a blocked read");
             del(merged,0);
             if (!merged->item(0)->isHidden() || merged->item(2)->isHidden()) return QCoreApplication::exit(14);
             open(merged,2);
             break;
-        case 3:
+        case 4:
             if (!body(0) || !button("Undo")) return;
             if (exists("releasedRead") || exists("held") || !merged->item(0)->isHidden()) return QCoreApplication::exit(15);
             signalFile("releasedRead");
             break;
-        case 4:
+        case 5:
             if (!exists("readOther") || !body(0) || !button("Undo")) return;
             button("Undo")->click();
             if (merged->item(0)->isHidden() || merged->currentRow() != 2 || !body(0) || exists("held"))
@@ -195,7 +257,7 @@ void driveWindow() {
             qInfo("PASS deleting during a blocked read then Undo preserves the other owner's same-key reader");
             open(merged,0);
             break;
-        case 5: {
+        case 6: {
             if (!body(1)) return;
             auto bar = window->findChild<QToolBar *>("messageToolbar");
             if (!bar || !bar->isVisible()) return;
@@ -207,80 +269,189 @@ void driveWindow() {
             if (!merged->item(0)->isHidden() || merged->item(2)->isHidden()) return QCoreApplication::exit(5);
             break;
         }
-        case 6:
-            if (!button("Dismiss")) return;
+        case 7:
+            if (!button("Dismiss") || !body(1, 6) || merged->currentRow() != 1) return;
+            qInfo("PASS reader Trash also opens the next visible message");
             button("Dismiss")->click();
             break;
-        case 7:
+        case 8:
             if (!exists("held")) return;
             if (!nav->isEnabled()) return QCoreApplication::exit(6);
             account(2);
             break;
-        case 8:
+        case 9:
             if (!direct->isVisible() || direct->count() != 2 || !direct->item(1)->text().contains("owner1")) return;
             if (!direct->item(1)->isHidden() || direct->item(0)->isHidden()) return QCoreApplication::exit(17);
             account(1);
             break;
-        case 9:
+        case 10:
             if (!direct->isVisible() || direct->count() != 2 || !direct->item(1)->text().contains("owner0")) return;
             if (direct->item(1)->isHidden() || exists("deleted1")) return QCoreApplication::exit(7);
             open(direct,1);
             break;
-        case 10:
+        case 11:
             if (!body(0)) return;
             qInfo("PASS switching to the same owner hides only its pending row and another owner can open the same key");
             del(direct,1);
             if (!direct->item(1)->isHidden() || body(0)) return QCoreApplication::exit(8);
             break;
-        case 11:
+        case 12:
             if (!button("Dismiss")) return;
             button("Dismiss")->click();
             account(0);
             break;
-        case 12:
+        case 13:
             if (!merged->isVisible() || merged->count() != 4) return;
             if (!merged->item(0)->isHidden() || !merged->item(2)->isHidden() || merged->item(1)->isHidden() ||
                 merged->item(3)->isHidden()) return QCoreApplication::exit(18);
             signalFile("release");
             break;
-        case 13:
+        case 14:
             if (!exists("failed") || !merged->isVisible() || merged->count() != 3) return;
             if (nav->currentIndex() != 0 || !merged->item(1)->text().contains("owner0 uid7") ||
                 merged->item(1)->isHidden()) return QCoreApplication::exit(9);
             qInfo("PASS switching back to Unified shows only the failed delete again");
             account(1);
             break;
-        case 14:
+        case 15:
             if (!direct->isVisible() || direct->count() != 2 || direct->item(1)->isHidden()) return;
             open(direct,1);
             break;
-        case 15:
+        case 16:
             if (!exists("readingDirect")) return;
             del(direct,1);
             break;
-        case 16:
-            if (!button("Dismiss")) return;
+        case 17:
+            if (!button("Dismiss") || !body(0, 6) || direct->currentRow() != 0) return;
+            qInfo("PASS deleting the last row previews its predecessor while the old read is blocked");
             button("Dismiss")->click();
             signalFile("lateRead");
             break;
-        case 17:
+        case 18:
             if (!exists("retrying")) return;
             // The late read reached the UI before the queued batch reached the server.
-            if (!direct->item(1)->isHidden() || window->findChild<QToolBar *>("messageToolbar")->isVisible())
+            if (!direct->item(1)->isHidden() || direct->currentRow() != 0 || !body(0, 6) ||
+                !window->findChild<QToolBar *>("messageToolbar")->isVisible())
                 return QCoreApplication::exit(23);
             qInfo("PASS direct delete ignores its late read reply");
             signalFile("finish");
             break;
-        case 18:
+        case 19:
             if (!exists("deleted0") || !direct->isVisible() || direct->count() != 1) return;
             if (!direct->item(0)->text().contains("uid6")) return QCoreApplication::exit(10);
+            if (direct->currentRow() != 0 || !body(0, 6)) return;
             account(0);
             break;
-        case 19:
+        case 20:
             if (!merged->isVisible() || merged->count() != 2 || !exists("merged")) return;
             for (int i : {0, 1})
                 if (!merged->item(i)->text().contains("uid6") || merged->item(i)->isHidden()) return QCoreApplication::exit(11);
             qInfo("PASS both owners retain the right messages after merged cache reload");
+            signalFile("multi");
+            for (auto action : window->findChild<QToolBar *>("mailboxToolbar")->actions())
+                if (action->text()=="Refresh") action->trigger();
+            break;
+        case 21:
+            if (!exists("refreshing")) return;
+            merged->setFocus();
+            key(merged,Qt::Key_Home);
+            key(merged,Qt::Key_Space);
+            key(merged,Qt::Key_Down);
+            key(merged,Qt::Key_Space);
+            key(merged,Qt::Key_Delete);
+            if (!merged->item(0)->isHidden() || !merged->item(1)->isHidden())
+                return QCoreApplication::exit(29);
+            break;
+        case 22:
+            if (!button("Dismiss")) return;
+            button("Dismiss")->click();
+            signalFile("resume");
+            break;
+        case 23: {
+            if (!exists("second")) return;
+            auto search = window->findChild<QToolBar *>("mailboxToolbar")->findChild<QLineEdit *>();
+            search->setText("Inbox");
+            search->clear();
+            for (int i=0; i<merged->count(); ++i)
+                if (!merged->item(i)->isHidden()) qFatal("Delete reappeared during next batch");
+            signalFile("continue");
+            break;
+        }
+        case 24: {
+            if (!exists("multi1") || !merged->isVisible() || merged->count()) return;
+            qInfo("PASS keyboard Delete across owners during refresh and filtering between acknowledgements");
+            auto rail = window->findChild<QListView *>("folderRail");
+            if (!rail || rail->model()->rowCount() < 2) return QCoreApplication::exit(34);
+            rail->activated(rail->model()->index(1,0));
+            break;
+        }
+        case 25:
+            if (merged->count()!=4 || !merged->item(0)->text().contains("Sent owner1 uid7")) return;
+            open(merged,0);
+            break;
+        case 26: {
+            if (!body(1,7)) return;
+            auto search = window->findChild<QToolBar *>("mailboxToolbar")->findChild<QLineEdit *>();
+            search->setText("uid7");
+            del(merged,0);
+            if (!merged->item(0)->isHidden() || !merged->item(1)->isHidden() || merged->currentRow()!=2 ||
+                merged->item(2)->isHidden() || !merged->item(3)->isHidden() || body(1,7))
+                return QCoreApplication::exit(35);
+            break;
+        }
+        case 27:
+            if (!button("Undo") || !body(0,7)) return;
+            button("Undo")->click();
+            window->findChild<QToolBar *>("mailboxToolbar")->findChild<QLineEdit *>()->clear();
+            if (!body(0,7) || merged->currentRow()!=2) return QCoreApplication::exit(36);
+            qInfo("PASS filtered Delete skips hidden rows and opens the same UID on the correct owner");
+            merged->setFocus();
+            merged->setCurrentRow(0,QItemSelectionModel::NoUpdate);
+            key(merged,Qt::Key_Space);
+            merged->setCurrentRow(2,QItemSelectionModel::NoUpdate);
+            key(merged,Qt::Key_Delete);
+            if (!body(0,7) || merged->currentRow()!=2 || !merged->item(0)->isHidden() ||
+                merged->item(2)->isHidden()) return QCoreApplication::exit(37);
+            break;
+        case 28:
+            if (!button("Undo")) return;
+            button("Undo")->click();
+            if (!body(0,7) || merged->currentRow()!=2 || merged->item(0)->isHidden())
+                return QCoreApplication::exit(38);
+            qInfo("PASS deleting an unrelated checked row and undoing keeps the open reader");
+            open(merged,3);
+            break;
+        case 29:
+            if (!body(0,6)) return;
+            signalFile("slowSent");
+            open(merged,0);
+            break;
+        case 30:
+            if (!exists("sentRead")) return;
+            merged->setFocus();
+            // Two presses in the same event turn. The intermediate row must
+            // never start a preview, even with the first read still pending.
+            key(merged,Qt::Key_Delete);
+            key(merged,Qt::Key_Delete);
+            if (merged->currentRow()!=2 || !merged->item(0)->isHidden() || !merged->item(1)->isHidden() ||
+                merged->item(2)->isHidden() || merged->item(3)->isHidden()) return QCoreApplication::exit(39);
+            for (auto reader : window->findChildren<QTextBrowser *>())
+                QObject::connect(reader,&QTextBrowser::textChanged,reader,[reader] {
+                    if (reader->toPlainText().startsWith("Owner 1")) qFatal("Rendered a deleted message");
+                });
+            break;
+        case 31:
+            if (!button("Dismiss") || !body(0,7)) return;
+            if (exists("releaseSent") || exists("sent7")) return QCoreApplication::exit(40);
+            button("Dismiss")->click();
+            signalFile("releaseSent");
+            break;
+        case 32:
+            if (!exists("sent6") || merged->count()!=2 || merged->currentRow()!=0 || !body(0,7)) return;
+            if (!merged->item(0)->text().contains("Sent owner0 uid7") || merged->item(0)->isHidden() ||
+                !merged->item(1)->text().contains("Sent owner0 uid6") || merged->item(1)->isHidden())
+                return QCoreApplication::exit(41);
+            qInfo("PASS rapid Delete skips the intermediate preview and rejects the original delayed read");
             return QCoreApplication::exit(0);
         }
         ++step;

@@ -11,6 +11,8 @@ Open **Message details** from the sender or recipient line. Use **Copy to** to k
 
 Android settings include theme, display, swipe actions, connections and individual account settings. Desktop settings open with **Ctrl+,** and default to the system palette.
 
+Open **Add account** from the account switcher or Settings. On desktop, **Ctrl+I** opens the same form. Enter the email address first. For an unknown domain, Continue checks its mail records for Google or Microsoft hosting. Only the domain goes to DNS. Select a provider manually if needed, or confirm the IMAP server before connecting.
+
 ## Build
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
@@ -32,7 +34,7 @@ cd android
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 9. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
+Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 10. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Credential files
 
@@ -73,19 +75,19 @@ wins. Each sealed snapshot is limited to 32 KiB and 64 accounts.
 
 ## Mailbox defaults
 
-Android follows the system theme. Both clients default to two lines per message. Choose three lines to add a preview. On Android, swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
+Android follows the system theme. Both clients show up to two lines of message text below the subject by default. Choose three in Message preview. On Android, swipe left on a row to move it to Trash or right to select it. In the reader, swipe horizontally between messages. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
 BetterMail opens Unified Inbox with the first cached inbox page from each signed-in account. Use the folder list for a combined view of Sent, Drafts, Archive and other folders. Each account contributes at most one folder for each standard role, with server-declared roles taking precedence. Other folders match by exact provider key. Hide folders in the account settings to exclude them from navigation and the merged view. Inbox always stays visible.
 
-On desktop, opening BetterMail again activates the existing window. The reader starts empty. Click a row or use the arrow keys to open a message. Press **Space** or click an avatar to check a message. Moving the cursor leaves checked messages in place. **Delete** moves the checked messages to Trash, or the current message if none are checked. Use **Undo** to cancel a pending move. Each account handles its own changes.
+On desktop, opening BetterMail again activates the existing window. The reader starts empty. Click a row or use the arrow keys to open a message. Press **Space** or click an avatar to check a message. Moving the cursor leaves checked messages in place. **Delete** moves the checked messages to Trash, or the current message if none are checked. Deleting the open message opens the next visible row, or the previous row at the end. Press **A** to archive the selection or current message in each account’s own Archive folder. Use **Undo** to cancel a pending move. Each account handles its own changes.
 
 Right-click a message for more actions. **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
 
-Set the foreground refresh interval per account or choose manual refresh. Centeral syncs theme, sender names, line count, text size, per-account folder visibility and refresh intervals in separate account-only settings keys. Android clients also sync swipe actions and page order. Local profile customizations stay on the device. The client merges folder visibility changes against the last synced set and retains unrelated changes. Centeral resolves simultaneous writes to the same key. **Backup** offers JSON and encrypted files. **Restore** detects the format.
+Set the foreground refresh interval per account or choose manual refresh. Centeral syncs theme, sender names, preview lines, text size, sort order, account labels, profile thumbnails or initials, folder visibility and refresh intervals. Android devices also sync swipe actions. The client merges folder visibility changes against the last synced set and retains unrelated changes. Centeral resolves simultaneous writes to the same key. **Backup** offers JSON and encrypted files. **Restore** detects the format.
 
 The IMAP client caches messages on the displayed page and downloads older pages in the background. Completed originals remain available offline. Messages over 32 MiB use a text preview. Incomplete downloads, uncached folders and remote images can still require a network connection. Android uses its private files directory and desktop uses the platform cache directory. Mail cache files rely on local filesystem permissions. IMAP history has no fixed retention cap, so check free disk space in Settings.
 
-Saving a draft creates a recovery copy, then attempts to add it to the provider’s Drafts folder. Refresh retries pending changes. This requires IMAP UIDPLUS, an identifiable Drafts folder and a sender email address. A provider edit or a changed mailbox identity stops automatic replacement. Other clients’ drafts can be viewed through the mailbox folder. They do not automatically become editable recovery copies.
+The composer saves nonempty drafts automatically. Open Drafts to continue editing. BetterMail keeps an offline copy while it syncs with the provider. Refresh retries pending changes. Server updates require IMAP UIDPLUS, a Drafts folder and a sender address. A provider edit or a changed mailbox identity stops automatic replacement. Use **Edit a copy** for drafts from other clients. The original stays in the mailbox.
 
 ## Alpha scope
 

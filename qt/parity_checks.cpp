@@ -4,7 +4,7 @@
 #include "attachments.hpp"
 #include "mail_selection.hpp"
 #include "details.hpp"
-#include "settings.hpp"
+#include "preference_sync.hpp"
 #include <smallthingz/bettermail/desktop_layout.hpp>
 #include <QElapsedTimer>
 #include <QTemporaryDir>
@@ -290,7 +290,12 @@ int main(int argc, char **argv) {
         return f.open(QIODevice::WriteOnly) && f.write(bytes) == bytes.size();
     };
 
-    MessageDetails details;
+    QWidget pane;
+    QVBoxLayout readerLayout(&pane);
+    MessageDetails details(readerLayout);
+    readerLayout.addWidget(&details);
+    pane.resize(680, 420);
+    pane.show();
     auto state = QJsonObject{
         {"rows", QJsonArray{QJsonObject{{"subject","Fixture"},{"sender","Sender"},{"date",0}}}},
         {"selected",0},
@@ -311,64 +316,47 @@ int main(int argc, char **argv) {
     QJsonValue requested;
     details.onCompose = [&](QString address) { composed = address; };
     details.onHeaders = [&](QJsonValue id) { requested = id; };
-    bool participantActions = false;
-    QTimer::singleShot(0, &details, [&] {
-        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
-        if (!dialog) return;
-        auto *table = dialog->findChild<QTableWidget *>();
-        auto *copy = dialog->findChild<QPushButton *>("mailDetailsCopy");
-        auto *identity = dialog->findChild<QAction *>("mailDetailsCopyIdentity");
-        auto *compose = dialog->findChild<QAction *>("mailDetailsCompose");
-        if (!table || !copy || !identity || !compose) { dialog->reject(); return; }
-        int recipient = -1;
-        for (int i = 0; i < table->rowCount(); ++i)
-            if (table->item(i,1)->data(Qt::UserRole).toString() == "casey@example.org") recipient = i;
-        if (recipient < 0) { dialog->reject(); return; }
-        table->selectRow(recipient);
-        if (!copy->isEnabled() || !identity->isEnabled() || !compose->isEnabled()) { dialog->reject(); return; }
-        copy->click();
-        if (QApplication::clipboard()->text() != "casey@example.org") { dialog->reject(); return; }
-        identity->trigger();
-        if (QApplication::clipboard()->text() != "Casey <casey@example.org>") { dialog->reject(); return; }
-        participantActions = true;
-        compose->trigger();
-    });
-    details.click();
-    if (!participantActions || composed != "casey@example.org") return 21;
-    QTimer::singleShot(0, &details, [&] {
-        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
-        if (!dialog) return;
-        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
-        if (!headersButton || !headersButton->isVisible()) { dialog->reject(); return; }
-        headersButton->click();
-    });
-    details.click();
+    auto expand = [&] {
+        details.click();
+        QCoreApplication::processEvents();
+        return readerLayout.itemAt(1)->widget();
+    };
+    auto panel = expand();
+    if (panel->isWindow() || QApplication::activeModalWidget()) return 21;
+    auto table = panel->findChild<QTableWidget *>();
+    auto copy = panel->findChild<QAction *>("mailDetailsCopy");
+    auto identity = panel->findChild<QAction *>("mailDetailsCopyIdentity");
+    auto compose = panel->findChild<QAction *>("mailDetailsCompose");
+    if (!table || !copy || !identity || !compose) return 21;
+    int recipient = -1;
+    for (int i = 0; i < table->rowCount(); ++i)
+        if (table->item(i,1)->data(Qt::UserRole).toString() == "casey@example.org") recipient = i;
+    if (recipient < 0) return 21;
+    table->selectRow(recipient);
+    if (!copy->isEnabled() || !identity->isEnabled() || !compose->isEnabled()) return 21;
+    copy->trigger();
+    if (QApplication::clipboard()->text() != "casey@example.org") return 21;
+    identity->trigger();
+    if (QApplication::clipboard()->text() != "Casey <casey@example.org>") return 21;
+    compose->trigger();
+    if (details.hasPanel() || composed != "casey@example.org") return 21;
+    auto headersButton = expand()->findChild<QAction *>("mailDetailsHeaders");
+    if (!headersButton || !headersButton->isVisible()) return 22;
+    headersButton->trigger();
     if (requested != QJsonValue(17)) return 22;
     requested = QJsonValue();
-    QTimer::singleShot(0, &details, [&] {
-        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
-        if (!dialog) return;
-        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
-        auto replaced = state;
-        replaced["original"] = QJsonObject{{"id",18}};
-        details.bind(replaced, "me@example.org");
-        if (headersButton) headersButton->click();
-        dialog->reject();
-    });
-    details.click();
-    if (!requested.isNull()) return 23;
+    headersButton = expand()->findChild<QAction *>("mailDetailsHeaders");
+    auto newerMessage = state;
+    newerMessage["original"] = QJsonObject{{"id",18}};
+    details.bind(newerMessage, "me@example.org");
+    headersButton->trigger();
+    if (!requested.isNull() || details.hasPanel()) return 23;
     details.bind(state, "me@example.org");
     const auto priorViewEpoch = details.viewEpoch();
-    QTimer::singleShot(0, &details, [&] {
-        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
-        if (!dialog) return;
-        auto *headersButton = dialog->findChild<QPushButton *>("mailDetailsHeaders");
-        details.retireView(); // Back/resize retires the existing modal action token.
-        if (headersButton) headersButton->click();
-        dialog->reject();
-    });
-    details.click();
-    if (!requested.isNull() || details.viewEpoch() != priorViewEpoch + 1) return 23;
+    headersButton = expand()->findChild<QAction *>("mailDetailsHeaders");
+    details.retireView();
+    headersButton->trigger();
+    if (!requested.isNull() || details.hasPanel() || details.viewEpoch() != priorViewEpoch + 1) return 23;
     std::puts("DETAILS_PARTICIPANT_ACTIONS PASS");
 
     const MailDetails::HeaderReceipt receipt{QJsonValue(17), state, 5, 2};
@@ -389,12 +377,12 @@ int main(int argc, char **argv) {
     auto malformed = headerResult;
     malformed["headers"] = QJsonArray{QJsonObject{{"name","Bad\nName"},{"value","x"}}};
     if (MailDetails::headerText(malformed,receipt.id)) return 25;
-    MailDetails::showHeaders(&details, *headerText);
+    details.showText(*headerText);
     QCoreApplication::processEvents();
-    auto *headerDialog = details.findChild<QDialog *>("mailMessageHeadersDialog");
+    auto *headerDialog = readerLayout.itemAt(1)->widget();
     auto *headerView = headerDialog ? headerDialog->findChild<QPlainTextEdit *>() : nullptr;
     if (!headerView || !headerView->isReadOnly() || headerView->toPlainText() != *headerText) return 26;
-    headerDialog->reject();
+    details.closePanel();
     QCoreApplication::processEvents();
     details.hide();
     std::puts("DETAILS_HEADERS_FENCE PASS");
@@ -467,17 +455,10 @@ int main(int argc, char **argv) {
     fallbackState["rows"] = QJsonArray{QJsonObject{{"sender","Fallback"},{"address","fallback@example.org"}}};
     details.bind(fallbackState, "me@example.org");
     composed.clear();
-    QTimer::singleShot(0, &details, [&] {
-        auto *dialog = details.findChild<QDialog *>("mailMessageDetailsDialog");
-        if (!dialog) return;
-        auto *table = dialog->findChild<QTableWidget *>();
-        auto *compose = dialog->findChild<QAction *>("mailDetailsCompose");
-        if (!table || !compose) { dialog->reject(); return; }
-        table->selectRow(0);
-        if (!compose->isEnabled()) { dialog->reject(); return; }
-        compose->trigger();
-    });
-    details.click();
+    panel = expand();
+    compose = panel->findChild<QAction *>("mailDetailsCompose");
+    if (!compose || !compose->isEnabled()) return 28;
+    compose->trigger();
     if (composed != "fallback@example.org") return 28;
     details.hide();
     std::puts("DETAILS_FALLBACK_PARTICIPANT PASS");
@@ -842,12 +823,12 @@ int main(int argc, char **argv) {
     auto *images = settings.findChild<QLabel *>("mailCacheImages");
     auto *other = settings.findChild<QLabel *>("mailCacheOther");
     auto *refresh = settings.findChild<QPushButton *>("mailCacheRefresh");
-    auto *names = settings.findChild<QCheckBox *>("mailCorrespondentNames");
+    auto *names = settings.findChild<QComboBox *>("mailCorrespondentNames");
     auto *dates = settings.findChild<QComboBox *>("mailDateFormat");
     auto *size = settings.findChild<QSpinBox *>("mailTextSize");
     auto *owners = settings.findChild<QComboBox *>("mailAccounts");
     auto *interval = settings.findChild<QComboBox *>("mailRefreshMinutes");
-    if (!storage || !metadata || !offline || !images || !other || !refresh || !names || dates ||
+    if (!storage || !metadata || !offline || !images || other || !refresh || !names || dates ||
         !owners || !interval || !size || !settings.avatars() || settings.dateMode() != DateMode::Contextual) return 10;
     const QJsonObject ownerA{{"host", "IMAP.EXAMPLE"}, {"user", "Alice"}};
     const QJsonObject ownerB{{"host", "imap.example"}, {"user", "Bob"}};
@@ -860,15 +841,26 @@ int main(int argc, char **argv) {
     nickname->setText("Work");
     nickname->setModified(true);
     nickname->editingFinished();
-    if (settings.accountLabels(accounts) != QStringList{"Work","Bob"}) return 31;
-    interval->setCurrentIndex(interval->findData(15));
+    if (changes != 1 || settings.accountLabels(accounts) != QStringList{"Work","Bob"}) return 31;
+    changes = 0;
+    auto *customMinutes = settings.findChild<QSpinBox *>("mailCustomMinutes");
+    if (!customMinutes || interval->currentData().toInt() != 15) return 31;
+    for (int n : {0, 5, 15, 30, 60, 300, 720, 1440, -1})
+        if (interval->findData(n) < 0) return 31;
+    interval->setCurrentIndex(interval->findData(-1));
+    customMinutes->setValue(47);
     owners->setCurrentIndex(1);
-    if (changes != 1 || interval->currentData().toInt() != 1 || settings.refreshMinutes(ownerA) != 15) return 31;
+    if (changes != 1 || interval->currentData().toInt() != 15 || settings.refreshMinutes(ownerA) != 47) return 31;
     const auto key = "refresh." + QString::fromLatin1(QCryptographicHash::hash(
         QByteArray("imap.example\0Alice", 18), QCryptographicHash::Sha256).toBase64());
-    if (settings.preferences(accounts).value(key).toInt() != 15) return 31;
+    if (settings.preferences(accounts).value(key).toInt() != 47) return 31;
+    owners->setCurrentIndex(0);
+    if (interval->currentData().toInt() != -1 || customMinutes->value() != 47) return 31;
+    settings.applyPreferences({{key, 1440}}, accounts);
+    settings.applyPreferences({{key, 1441}}, accounts);
+    if (settings.refreshMinutes(ownerA) != 1440 || interval->currentData().toInt() != 1440) return 31;
     settings.applyPreferences({{key, 0}, {"textSize", 125}, {"unknown", "ignored"}}, accounts);
-    if (settings.refreshMinutes(ownerA) != 0 || settings.refreshMinutes(ownerB) != 1 ||
+    if (settings.refreshMinutes(ownerA) != 0 || settings.refreshMinutes(ownerB) != 15 ||
         settings.textPercent() != 125 || changes != 1 || settings.preferences(accounts).contains("unknown")) return 31;
     auto *lines = settings.findChild<QComboBox *>("mailMessageLines");
     if (!lines || settings.messageLines() != 2 || settings.preferences(accounts).contains("lines")) return 31;
@@ -882,6 +874,35 @@ int main(int argc, char **argv) {
     if (settings.messageLines() != 2 || changes != 2 || lineLayouts != 2) return 31;
     settings.onListChange = {};
     std::puts("SETTINGS_MESSAGE_LINES PASS");
+    {
+        if (settings.pageOrder() || settings.preferences(accounts).contains("pageOrder")) return 31;
+        settings.applyPreferences({{"pageOrder", 4}}, accounts);
+        settings.applyPreferences({{"pageOrder", 5}}, accounts);
+        if (settings.pageOrder() != 4 || settings.preferences(accounts)["pageOrder"] != 4 || changes != 2) return 31;
+        settings.applyPreferences({{"pageOrder", 0}}, accounts);
+        QListWidget view;
+        auto append = [&](int owner, const QString &thread, QString sender, QString subject, QJsonValue stamp) {
+            auto *item = new MailPageOrder::Item(&view, view.count());
+            item->row = {{"accountIndex", owner}, {"thread", thread}, {"sender", sender},
+                {"subject", subject}, {"date", stamp}};
+        };
+        append(0, "x", "Z", "C", 100);
+        append(1, "x", "A", "B", 300);
+        append(0, "x", "A", "A", 500);
+        append(1, "", " ", "", QJsonValue());
+        append(0, "", "a", "A", 100);
+        auto order = [&](int mode) {
+            MailPageOrder::apply(view, mode);
+            QString result;
+            for (int i = 0; i < view.count(); ++i)
+                result += QString::number(static_cast<MailPageOrder::Item *>(view.item(i))->sourceIndex);
+            return result;
+        };
+        if (order(MailPageOrder::Newest) != "10243" || order(MailPageOrder::Oldest) != "02413" ||
+            order(MailPageOrder::Subject) != "41023" || order(MailPageOrder::Sender) != "14023" ||
+            order(MailPageOrder::Server) != "02134") return 98;
+        std::puts("SETTINGS_PAGE_ORDER PASS");
+    }
     const QJsonObject inboxFolder{{"name", "Inbox"}, {"key", "INBOX"}};
     const QJsonObject customFolder{{"name", "Work"}, {"key", "Folder/Work"}};
     const QJsonArray accountFolders{QJsonObject{{"owner", ownerA}, {"folders", QJsonArray{inboxFolder, customFolder}}}};
@@ -899,6 +920,81 @@ int main(int argc, char **argv) {
     settings.applyPreferences({{folderKey, hiddenIds}}, accounts);
     if (changes != 4 || checklist->item(1)->checkState() != Qt::Unchecked) return 31;
     settings.setAccounts(accounts);
+    {
+        QJsonObject baseline{{"other", 15}};
+        QJsonObject sent{{folderKey, QJsonArray{"initial"}}, {"lines", 2}};
+        QJsonObject now{{folderKey, QJsonArray{"mine"}}, {"lines", 3}};
+        QJsonObject result{{folderKey, QJsonArray{"initial", "theirs"}}, {"lines", 2}, {"names", false}};
+        reconcilePreferences(baseline, result, sent, now);
+        if (baseline.value(folderKey) != sent.value(folderKey) || baseline.value("other") != 15 ||
+            baseline.value("lines") != 2 || result != QJsonObject{{"names", false}}) return 31;
+    }
+    {
+        const auto avatar = "avatar." + key.mid(8);
+        const auto label = "label." + key.mid(8);
+        auto initials = settings.findChild<QLineEdit *>("mailInitials");
+        auto reset = settings.findChild<QPushButton *>("mailResetPicture");
+        if (!initials || !reset || settings.preferences(accounts)[label] != "Work") return 100;
+        nickname->setText("Local");
+        nickname->setModified(true);
+        nickname->setCursorPosition(2);
+        settings.applyPreferences({{label,"Remote"},{avatar,"initials:AB"}},accounts);
+        settings.setAccounts(accounts);
+        if (nickname->text()!="Local" || nickname->cursorPosition()!=2 || initials->text()!="AB" || changes!=4) return 101;
+        nickname->editingFinished();
+        if (settings.preferences(accounts)[label]!="Local" || changes!=5) return 102;
+        settings.applyPreferences({{label,""},{avatar,"initials:ABC"}},accounts);
+        if (settings.accountLabels(accounts).first()!="Alice" || !nickname->text().isEmpty() ||
+            settings.preferences(accounts)[label]!="" || initials->text()!="AB") return 103;
+        owners->setCurrentIndex(1);
+        if (!initials->text().isEmpty() || reset->isEnabled()) return 104;
+        owners->setCurrentIndex(0);
+        reset->click();
+        if (!initials->text().isEmpty() || settings.preferences(accounts)[avatar]!="" || changes!=6) return 105;
+        const auto path = directory.filePath("crop.png");
+        QImage wide(900,300,QImage::Format_RGB32);
+        wide.fill(Qt::red);
+        { QPainter painter(&wide); painter.fillRect(300,0,300,300,Qt::blue); }
+        if (!wide.save(path)) return 106;
+        const auto photo = MailProfile::thumbnail(path);
+        const auto decoded = MailProfile::decode(photo);
+        if (decoded.size()!=QSize(144,144) || decoded.pixelColor(8,72).blue()<240 ||
+            QByteArray::fromBase64(photo.mid(5).toLatin1()).size()>23500) return 107;
+        if (!write(path,"invalid") || !MailProfile::thumbnail(path).isEmpty() ||
+            !MailProfile::decode("jpeg:AAAA").isNull() || !MailProfile::decode(photo+QString(32000,'A')).isNull()) return 108;
+        QImage oversized(17000,1,QImage::Format_RGB32);
+        oversized.fill(Qt::blue);
+        if (!oversized.save(path) || !MailProfile::thumbnail(path).isEmpty()) return 108;
+        settings.applyPreferences({{avatar,QString("initials:")+QChar(0xe000)}},accounts);
+        if (initials->text()!=QString(QChar(0xe000)) || !initials->hasAcceptableInput()) return 109;
+        settings.applyPreferences({{avatar,QString("initials:A")+QChar(0xa0)}},accounts);
+        if (initials->text()!=QString(QChar(0xe000))) return 109;
+        settings.applyPreferences({{avatar,"initials:🥝B"},{label,QString(59,'x')+"🥝"}},accounts);
+        if (initials->text()!="🥝B" || !nickname->text().isEmpty()) return 109;
+        initials->selectAll();
+        settings.applyPreferences({{avatar,photo}},accounts);
+        QTest::keyClicks(initials,"XYZ");
+        if (initials->text()!="XY" || settings.preferences(accounts)[avatar]!="initials:XY") return 109;
+        const auto second = "avatar." + QString::fromLatin1(MailSettings::accountId(ownerB).toBase64());
+        QSettings syncStore("SmallThingz","BetterMail");
+        const QString baselineKey = "centeral/preferences/parity-test";
+        const QJsonObject sent = settings.preferences(accounts);
+        QJsonObject baseline{{avatar,"initials:XY"}};
+        QJsonObject result{{avatar,"jpeg:AAAA"},{second,photo}};
+        reconcilePreferences(baseline,result,sent,sent);
+        if (baseline[avatar]!="initials:XY" || baseline.contains(second)) return 110;
+        syncStore.setValue(baselineKey,QJsonDocument(baseline).toJson(QJsonDocument::Compact));
+        settings.applyPreferences(result,accounts,baselineKey);
+        if (!waitFor([&]{return settings.preferences(accounts)[second]==photo;}) ||
+            settings.preferences(accounts)[avatar]!="initials:XY" || changes!=8) return 110;
+        baseline = QJsonDocument::fromJson(syncStore.value(baselineKey).toByteArray()).object();
+        if (baseline[avatar]!="initials:XY" || baseline[second]!=photo) return 110;
+        syncStore.remove(baselineKey);
+        auto icon = settings.accountIcon(ownerB).pixmap(64,64).toImage();
+        if (icon.isNull() || icon.pixelColor(icon.rect().center()).blue()<240 || icon.pixelColor(0,0).alpha()) return 111;
+        settings.applyPreferences({{avatar,""},{second,""},{label,"Work"}},accounts);
+        std::puts("SETTINGS_ACCOUNT_PROFILE PASS");
+    }
     std::puts("SETTINGS_VISIBLE_FOLDERS PASS");
     auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
     auto *compact = settings.findChild<QComboBox *>("mailSettingsCompactNavigation");
@@ -1103,8 +1199,9 @@ int main(int argc, char **argv) {
     nav->setCurrentRow(1);
     int relabels = 0, relayouts = 0;
     settings.onListChange = [&](bool relabel, bool relayout) { relabels += relabel; relayouts += relayout; };
-    names->setChecked(false);
-    if (settings.correspondentNames() || settings.dateMode() != DateMode::Contextual || relabels != 1 || relayouts != 0) return 31;
+    if (names->currentText() != "Names") return 31;
+    names->setCurrentIndex(0);
+    if (names->currentText() != "Email addresses" || settings.correspondentNames() || settings.dateMode() != DateMode::Contextual || relabels != 1 || relayouts != 0) return 31;
     settings.openSettings();
     nav->setCurrentRow(2);
     settings.hide(); // retire first request including a completion already queued
@@ -1112,16 +1209,21 @@ int main(int argc, char **argv) {
     settings.show();
     settings.openSettings();
     const auto dataSize = [](qint64 bytes) { return QLocale().formattedDataSize(bytes); };
-    constexpr qint64 otherBytes = 8192 + 32 + 64 + 16 + 24;
-    constexpr qint64 totalBytes = 600 + 1024 + 2048 + otherBytes;
+    constexpr qint64 totalBytes = 600 + 1024 + 2048;
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes); }) ||
         metadata->text() != dataSize(600) || offline->text() != dataSize(1024) ||
-        images->text() != dataSize(2048) || other->text() != dataSize(otherBytes)) return 12;
+        images->text() != dataSize(2048)) return 12;
+    auto *heading = settings.findChild<QToolButton *>("mailCacheMetadataHeading");
+    auto *items = settings.findChild<QListView *>("mailCacheMetadataItems");
+    if (!heading || !items || items->isVisible() || heading->accessibleDescription() != dataSize(600) ||
+        items->model()->rowCount() != 3 || !refresh->isVisible()) return 12;
+    heading->click();
+    if (!items->isVisible() || !items->model()->index(0,0).data().toString().contains(" · ")) return 12;
     if (!write(cacheDir.filePath(imagePath('b')), QByteArray(4096, 'j'))) return 32;
     refresh->click();
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096); }) ||
         images->text() != dataSize(2048 + 4096) || metadata->text() != dataSize(600) ||
-        offline->text() != dataSize(1024) || other->text() != dataSize(otherBytes)) return 32;
+        offline->text() != dataSize(1024)) return 32;
     refresh->click();
     settings.hide(); // deterministic cancellation before queued completion
     if (!write(cacheDir.filePath(imagePath('c')), QByteArray(512, 'k'))) return 34;
@@ -1134,7 +1236,12 @@ int main(int argc, char **argv) {
     QCoreApplication::processEvents(QEventLoop::AllEvents, 10);
     // A completed scan does not restart merely because the window is shown.
     if (storage->text() != dataSize(totalBytes + 4096 + 512)) return 34;
+    if (!QFile::remove(cacheDir.filePath("bettermail-v1/0123456789abcdef/abcdef0123456789"))) return 34;
+    refresh->click();
+    if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096 + 512 + 128 - 1024); }) ||
+        offline->isVisible() || !metadata->isVisible() || items->isVisible()) return 34;
     settings.hide();
+    std::puts("SETTINGS_MANAGED_CACHE PASS");
     std::puts("SETTINGS_DESKTOP_NAVIGATION PASS");
     std::puts("SETTINGS_SCAN_RESTORE PASS");
     std::puts("SETTINGS_SCAN_REOPEN PASS");

@@ -31,18 +31,18 @@ class MailAccountPreferencesTest {
         val account = MailAccountPreferences(app, "imap.example", "User")
         val same = MailAccountPreferences(app, "IMAP.EXAMPLE", "User")
         val other = MailAccountPreferences(app, "other.example", "User")
-        assertEquals(1, account.refreshMinutes)
+        assertEquals(15, account.refreshMinutes)
         account.refreshMinutes = 0
         account.setProfile(initials = "AB")
         assertEquals(0, same.refreshMinutes)
         assertEquals("AB", same.monogram)
         assertNull(other.monogram)
-        assertEquals(1, other.refreshMinutes)
+        assertEquals(15, other.refreshMinutes)
         same.setProfile(thumbnail = "image")
         assertNull(account.monogram)
         assertEquals("image", account.photo)
         same.clear()
         assertNull(account.photo)
-        assertEquals(1, account.refreshMinutes)
+        assertEquals(15, account.refreshMinutes)
     }
 }

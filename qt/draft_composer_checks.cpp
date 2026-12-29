@@ -118,18 +118,10 @@ static int attachmentInputChecks() {
     auto *remote=new QMimeData;remote->setUrls({QUrl("https://example.invalid/link")});
     remote->setText(" https://example.invalid/link");clipboard->setMimeData(remote);body->paste();
     if (!body->toPlainText().endsWith("https://example.invalid/link") || list->count()!=2) return 94;
-    // Cancel the close prompt, not the attachment. Even if capture
-    // completes inside the modal event loop, it must remain in this draft.
+    // Back must never lose files still in transit.
     if (!drop(body->viewport(),second,Qt::CopyAction) || !editor.attachmentsPending()) return 95;
-    bool cancelledClose=false;
-    QTimer::singleShot(0,&editor,[&] {
-        auto *prompt=qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
-        if (prompt && prompt->button(QMessageBox::Cancel)) {
-            cancelledClose=true;prompt->button(QMessageBox::Cancel)->click();
-        }
-    });
     editor.reject();
-    if (!cancelledClose || !editor.isVisible() || !waitFor([&]{return !editor.attachmentsPending();}) ||
+    if (!editor.isVisible() || !waitFor([&]{return !editor.attachmentsPending();}) ||
         list->count()!=3 || !editor.submissionAvailable(originalToken)) return 95;
     // Cancel/reopen before queued completion; the old bytes must not
     // enter the new editor, even if reading already finished.
@@ -197,9 +189,20 @@ int main(int argc, char **argv) {
         restored.value("size")!=part.value("size") || restored.value("data")!=part.value("data")) return 2;
     int saved=0;
     editor.saveLocal=[&]{++saved;};
-    for (auto *button:editor.buttons.buttons())
-        if (button->text()=="Save draft") button->click();
+    for (auto *button:editor.findChildren<QPushButton *>())
+        if (button->text()=="Save draft") return 3;
+    editor.findChild<QPlainTextEdit *>()->insertPlainText("edited");
+    editor.reject();
     if (saved!=1 || editor.draftCreateToken().size()!=64) return 3;
+    const auto edited=editor.message();
+    editor.saveLocal=[&]{editor.confirmDiscard("Draft account unavailable");};
+    QTimer::singleShot(0,&editor,[]{
+        auto box=qobject_cast<QMessageBox *>(QApplication::activeModalWidget());
+        if (!box || box->defaultButton()!=box->button(QMessageBox::Cancel)) qFatal("Unsafe close");
+        box->button(QMessageBox::Cancel)->click();
+    });
+    if (editor.close() || !editor.isVisible() || editor.message()!=edited) return 75;
+    editor.saveLocal=[&]{++saved;};
     editor.setDraftReceipt(QJsonObject{{"id","draft-fixture"},{"revision",4},{"uncertain",true}});
     if (editor.draftReceipt().value("revision").toInteger()!=4 || !editor.deliveryUncertain()) return 4;
     editor.accept();
@@ -246,6 +249,48 @@ int main(int argc, char **argv) {
     if (list->count()!=0 || !list->isHidden() || !remove->isHidden() ||
         !editor.message().value("attachments").toArray().isEmpty()) return 18;
     editor.accept();
+    if (!editor.edit({{"to","sender@example.invalid"},{"subject","Re: test"},{"body","  "}},owner)) return 19;
+    editor.reject();
+    if (editor.isVisible() || saved!=1) return 20;
+    if (!editor.edit({},owner) || !editor.message()["receipt"].toBool() || editor.findChild<QCheckBox *>()) return 21;
+    auto body=editor.findChild<QPlainTextEdit *>();
+    if (!body) return 22;
+    int automatic=0;
+    editor.autoSave=[&]{ ++automatic; return true; };
+    const QString markup="**Bold** *italic* ~~strike~~ `code`";
+    body->insertPlainText(markup+"\n> "+markup);
+    body->insertPlainText("!");
+    if (!waitFor([&]{ return automatic==1; }) || !editor.isEnabled() || !editor.isVisible()) return 23;
+    const auto block=body->document()->firstBlock();
+    const auto formats=block.layout()->formats();
+    if (formats.size()!=4 || formats[0].format.fontWeight()!=QFont::Bold ||
+        !formats[1].format.fontItalic() || !formats[2].format.fontStrikeOut() ||
+        !block.next().layout()->formats().isEmpty() || editor.message()["body"]!=markup+"\n> "+markup+"!") return 24;
+    body->insertPlainText(" latest");
+    editor.reject();
+    if (saved!=2 || automatic!=1 || !editor.message()["body"].toString().endsWith(" latest")) return 25;
+    editor.accept();
+    const QJsonObject safe{{"id","draft-fixture"},{"revision",5},{"uncertain",false}};
+    int cleared=0;
+    editor.clearLocal=[&]{ ++cleared; editor.done(QDialog::Rejected); };
+    if (!editor.edit({{"body","keep"}},owner,safe)) return 26;
+    editor.reject();
+    if (saved!=2 || cleared || editor.isVisible()) return 27;
+    if (!editor.edit({{"body","keep"}},owner,receipt)) return 28;
+    body->clear();
+    editor.reject();
+    if (cleared || editor.isVisible()) return 29;
+    if (!editor.edit({{"body","remove"},{"attachments",QJsonArray{part}}},owner,safe)) return 30;
+    body->clear();
+    editor.reject();
+    if (saved!=3 || cleared || list->count()!=1) return 31;
+    editor.accept();
+    if (!editor.edit({{"body","remove"}},owner,safe)) return 32;
+    body->clear();
+    editor.reject();
+    if (cleared!=1 || editor.isVisible()) return 33;
+    std::puts("DESKTOP_COMPOSER_CLEAR PASS");
+    std::puts("DESKTOP_COMPOSER_AUTOSAVE_FORMATTING PASS");
     std::puts("DESKTOP_COMPOSER_ATTACHMENT_ROWS PASS");
     std::puts("LOCAL_DRAFT_COMPOSER PASS");
     return 0;

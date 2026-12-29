@@ -1,5 +1,7 @@
 //! One explicit submission. Keep manual SMTP credentials independent of IMAP and
 //! never retry an ambiguous delivery or expose a server reply to the UI.
+mod emphasis;
+
 use base64::{engine::general_purpose::STANDARD, Engine};
 use lettre::{
     message::{
@@ -194,13 +196,20 @@ fn compose(from: &str, fields: &Value, draft: Option<&str>) -> Result<Message, &
         Some(Value::Array(files)) if files.len() <= 16 => files.as_slice(),
         _ => return Err("Attach up to 16 files"),
     };
+    let formatted = emphasis::render(&body).map(|(plain, html)| {
+        // Reopening a provider draft in a plain editor must keep editable markers.
+        MultiPart::alternative_plain_html(if draft.is_some() { body.clone() } else { plain }, html)
+    });
     if files.is_empty() {
-        return message
-            .header(ContentType::TEXT_PLAIN)
-            .body(body)
-            .map_err(|_| "Check recipients and message");
+        return match formatted {
+            Some(parts) => message.multipart(parts),
+            None => message.header(ContentType::TEXT_PLAIN).body(body),
+        }.map_err(|_| "Check recipients and message");
     }
-    let mut mixed = MultiPart::mixed().singlepart(SinglePart::plain(body));
+    let mut mixed = match formatted {
+        Some(parts) => MultiPart::mixed().multipart(parts),
+        None => MultiPart::mixed().singlepart(SinglePart::plain(body)),
+    };
     let mut remaining = MAX_BYTES;
     for file in files {
         mixed = mixed.singlepart(attachment(file, &mut remaining)?);
@@ -264,6 +273,24 @@ fn deliver(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn styled_body_preserves_alternatives_drafts_and_attachments() {
+        let sender = "sender@example.org";
+        let mut fields = json!({"to":"user@example.org", "body":"Hi **Pat**"});
+        let wire = |fields: &Value| String::from_utf8(compose(sender, fields, None).unwrap().formatted()).unwrap();
+        let first = wire(&fields);
+        assert!(first.contains("multipart/alternative") && first.contains("Hi Pat"));
+        assert!(first.contains("Hi <strong>Pat</strong>") && !first.contains("**Pat**"));
+        fields["attachments"] = json!([{"name":"a.txt", "type":"text/plain", "data":"eA=="}]);
+        let mixed = wire(&fields);
+        assert!(mixed.find("multipart/mixed").unwrap() < mixed.find("multipart/alternative").unwrap());
+        assert!(mixed.contains("a.txt") && mixed.contains("Hi <strong>Pat</strong>"));
+        let draft = String::from_utf8(draft_mime(sender, &fields, "fixture").unwrap()).unwrap();
+        assert!(draft.contains("Hi **Pat**") && draft.contains("Hi <strong>Pat</strong>"));
+        fields["body"] = json!("literal <x>");
+        assert!(!wire(&fields).contains("text/html"));
+    }
     #[test]
     fn rfc822_forward_is_exact_nested_message_not_base64_or_octet_stream(){
         let original=b"From: sender@example.org\r\nTo: one@example.org\r\nSubject: Original\r\nDate: Fri, 25 Dec 2026 00:00:00 +0000\r\nContent-Type: text/plain; charset=utf-8\r\n\r\nHello original\r\n";

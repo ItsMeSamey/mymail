@@ -8,11 +8,32 @@
 #include <thread>
 #include "composer_input.hpp"
 
+// Keep the source and cursor intact. Only decorate the enclosed text.
+class ComposerFormatting final : public QSyntaxHighlighter {
+public:
+    using QSyntaxHighlighter::QSyntaxHighlighter;
+    void highlightBlock(const QString &line) override {
+        if (line.startsWith('>')) return;
+        static const QRegularExpression emphasis(R"((\*\*|~~|\*|`)(?!\s)([^*~`\r\n]+?)(?<!\s)\1)");
+        auto matches = emphasis.globalMatch(line);
+        while (matches.hasNext()) {
+            const auto match = matches.next();
+            const auto marker = match.captured(1);
+            QTextCharFormat style;
+            if (marker == "**") style.setFontWeight(QFont::Bold);
+            else if (marker == "*") style.setFontItalic(true);
+            else if (marker == "~~") style.setFontStrikeOut(true);
+            else style.setFontFamilies({QFontDatabase::systemFont(QFontDatabase::FixedFont).family()});
+            setFormat(match.capturedStart(2), match.capturedLength(2), style);
+        }
+    }
+};
+
 class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
     QMap<QString, QLineEdit *> headers;
     QScrollArea *scroll;
     QPlainTextEdit *body;
-    QCheckBox *receipt;
+    QTimer autosave;
     QLabel error;
     QWidget *attachments;
     QListWidget *files;
@@ -23,7 +44,7 @@ class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
     QPushButton *cancelAttachmentButton;
     qint64 attachedBytes = 0;
     std::shared_ptr<MailComposerInput::Job> attachmentJob;
-    bool sendWasEnabled=false,localSaveWasEnabled=false;
+    bool sendWasEnabled=false;
     quint64 draftGeneration=0;
     bool attachmentActive() const { return attachmentJob && !attachmentJob->cancelled.load(); }
 
@@ -46,7 +67,6 @@ class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
     }
     void restoreAttachmentActions() {
         buttons.button(QDialogButtonBox::Save)->setEnabled(sendWasEnabled);
-        localSave->setEnabled(localSaveWasEnabled);
     }
     void cancelAttachment(bool announce) {
         if (attachmentJob && !attachmentJob->cancelled.exchange(true)) {
@@ -95,10 +115,8 @@ class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
         // off the GUI thread and never perform another pathname lookup.
         auto job=std::move(input.job);
         sendWasEnabled=buttons.button(QDialogButtonBox::Save)->isEnabled();
-        localSaveWasEnabled=localSave->isEnabled();
         attachmentJob=job;
         buttons.button(QDialogButtonBox::Save)->setEnabled(false);
-        localSave->setEnabled(false);
         setAttachmentStatus(tr("Attaching files…"));
         updateFiles();
         // A private completion context lives independently of the composer.
@@ -152,6 +170,7 @@ class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
                     item->setData(Qt::UserRole,std::move(entry.bytes));
                 }
                 attachedBytes=bytes;
+                edited();
                 files->setCurrentRow(files->count()-1);
                 setAttachmentStatus({});
                 updateFiles();
@@ -166,21 +185,30 @@ class Composer final : public MailComposerInput::FileDropTarget<QDialog> {
 
     QString parentId;
     bool saving = false;
-    bool initialReceipt = false;
     QJsonObject localOwner, localReceipt;
     QString localCreateToken;
-    QPushButton *localSave = nullptr;
     bool uncertain = false;
     bool initialSaveUncertain = false;
+    bool changed = false;
+    void edited() {
+        if (!isVisible() || saving) return;
+        changed = true;
+        if (!localOwner.isEmpty()) autosave.start();
+    }
     bool hasContent() const {
-        if (files->count() || !body->toPlainText().isEmpty()) return true;
-        for (auto field : headers) if (!field->text().isEmpty()) return true;
+        if (files->count() || !body->toPlainText().trimmed().isEmpty()) return true;
+        for (auto field : headers)
+            if (!field->text().trimmed().isEmpty()) return true;
         return false;
     }
-
 public:
-    QDialogButtonBox buttons{QDialogButtonBox::Save | QDialogButtonBox::Cancel};
-    std::function<void()> saveLocal, discardLocal;
+    QDialogButtonBox buttons{QDialogButtonBox::Save};
+    std::function<void()> saveLocal, clearLocal;
+    std::function<bool()> autoSave;
+    void showError(const QString &message) {
+        error.setText(message);
+        error.setVisible(!message.isEmpty());
+    }
     // Explicit picker only; native drop/paste never invokes this callback.
     std::function<QStringList()> pickAttachmentFiles;
     const QJsonObject &draftOwner() const { return localOwner; }
@@ -210,7 +238,7 @@ public:
         route(this,true);
         pickAttachmentFiles=[this]{return QFileDialog::getOpenFileNames(this,tr("Attach files"));};
         setWindowTitle(tr("New message"));
-        setWindowModality(Qt::WindowModal);
+        setWindowFlags(Qt::Window);
         resize(QSize(580, 510).boundedTo(parent->screen()->availableGeometry().size() * 0.9));
         auto layout = new QVBoxLayout(this);
         scroll = new QScrollArea(this);
@@ -228,6 +256,7 @@ public:
             auto field = new MailComposerInput::FileDropTarget<QLineEdit>;
             route(field,false);
             headers.insert(key, field);
+            connect(field, &QLineEdit::textEdited, this, &Composer::edited);
             form->addRow(label, field);
         };
         header("to", tr("&To"));
@@ -239,14 +268,21 @@ public:
         route(messageBody,false);
         messageBody->viewport()->setAcceptDrops(true);
         body=messageBody;
-        receipt = new QCheckBox(tr("Request read receipt"), content);
+        new ComposerFormatting(body->document());
+        connect(body, &QPlainTextEdit::textChanged, this, &Composer::edited);
+        autosave.setSingleShot(true);
+        autosave.setInterval(1200);
+        connect(&autosave, &QTimer::timeout, this, [this] {
+            if (!autoSave || !isVisible() || saving || !hasContent()) return;
+            if (attachmentActive() || QApplication::activeModalWidget() || !autoSave())
+                autosave.start();
+        });
         body->setAccessibleName(tr("Message"));
         body->setTabChangesFocus(true);
         body->setMinimumHeight(body->fontMetrics().lineSpacing() * 5);
         body->setWordWrapMode(QTextOption::WrapAtWordBoundaryOrAnywhere);
         body->document()->setDocumentMargin(10);
         form->addRow(body);
-        form->addRow(receipt);
         auto attachmentArea=new MailComposerInput::FileDropTarget<QWidget>(content);
         route(attachmentArea,true);
         attachments=attachmentArea;
@@ -265,7 +301,6 @@ public:
         removeFile->setObjectName("mailComposerRemoveAttachment");
         removeFile->setToolTip(tr("Remove selected attachment"));
         removeFile->setAccessibleName(removeFile->toolTip());
-        tools->addWidget(attachButton);
         tools->addWidget(cancelAttachmentButton);
         tools->addWidget(total, 1);
         tools->addWidget(removeFile);
@@ -298,6 +333,7 @@ public:
                 attachedBytes -= item->data(Qt::UserRole).toByteArray().size();
                 delete item;
                 updateFiles();
+                edited();
             }
         };
         connect(removeFile, &QToolButton::clicked, this, remove);
@@ -307,12 +343,16 @@ public:
         error.setTextFormat(Qt::PlainText);
         error.setWordWrap(true);
         layout->addWidget(&error);
-        layout->addWidget(&buttons);
+        auto footer = new QHBoxLayout;
+        auto back = new QPushButton(tr("Back"));
+        back->setAutoDefault(false);
+        connect(back, &QPushButton::clicked, this, &Composer::reject);
+        footer->addWidget(back);
+        footer->addStretch();
+        footer->addWidget(attachButton);
+        footer->addWidget(&buttons);
+        layout->addLayout(footer);
         buttons.button(QDialogButtonBox::Save)->setText(tr("Send…"));
-        localSave = buttons.addButton(tr("Save draft"), QDialogButtonBox::ActionRole);
-        localSave->setAutoDefault(false);
-        connect(localSave, &QPushButton::clicked, this, [this] { if (!saving && !attachmentActive() && saveLocal) saveLocal(); });
-        connect(&buttons, &QDialogButtonBox::rejected, this, &Composer::reject);
         updateFiles();
     }
 
@@ -334,6 +374,7 @@ public:
             totalBytes += bytes.decoded.size();
             owned.append(QPair<QJsonObject,QByteArray>{part, std::move(bytes.decoded)});
         }
+        autosave.stop();
         ++draftGeneration;
         cancelAttachment(false);
         setAttachmentStatus({});
@@ -355,18 +396,21 @@ public:
         localCreateToken = (QUuid::createUuid().toString(QUuid::WithoutBraces) +
                             QUuid::createUuid().toString(QUuid::WithoutBraces)).remove('-').toLower();
         uncertain = fields.value("uncertain").toBool() || draft.value("uncertain").toBool();
-        localSave->setVisible(!localOwner.isEmpty());
         parentId = fields.value("parent").toString();
         auto primary = buttons.button(QDialogButtonBox::Save);
         primary->setIcon(QIcon::fromTheme("mail-send"));
         for (auto it = headers.begin(); it != headers.end(); ++it)
             it.value()->setText(fields.value(it.key()).toString());
-        initialReceipt = fields["receipt"].toBool();
-        receipt->setChecked(initialReceipt);
         body->setPlainText(fields["body"].toString());
         body->document()->setModified(false);
+        changed = false;
+        autosave.stop();
         finishSaving({});
-        open();
+        const auto sender = owner.value("user").toString();
+        setWindowTitle(sender.isEmpty() ? tr("New message") : tr("New message · %1").arg(sender));
+        show();
+        raise();
+        activateWindow();
         QWidget *target = body;
         if (headers["to"]->text().isEmpty()) target = headers["to"];
         target->setFocus();
@@ -375,17 +419,8 @@ public:
         return true;
     }
 
-    QJsonObject changes() const {
-        QJsonObject values;
-        for (auto it = headers.begin(); it != headers.end(); ++it)
-            if (it.value()->isModified()) values.insert(it.key(), it.value()->text());
-        if (body->document()->isModified()) values["body"] = body->toPlainText();
-        if (initialReceipt != receipt->isChecked()) values["receipt"] = receipt->isChecked();
-        return values;
-    }
-
     QJsonObject message() const {
-        QJsonObject values{{"body", body->toPlainText()}, {"receipt", receipt->isChecked()}, {"parent", parentId}, {"uncertain", uncertain}};
+        QJsonObject values{{"body", body->toPlainText()}, {"receipt", true}, {"parent", parentId}, {"uncertain", uncertain}};
         for (auto it = headers.begin(); it != headers.end(); ++it)
             values.insert(it.key(), it.value()->text());
         QJsonArray parts;
@@ -454,6 +489,7 @@ public:
         // Save/send entry points refuse active attachments; another
         // service-driven lifecycle transition still retires stale work.
         cancelAttachment(false);
+        autosave.stop();
         saving = true;
         setEnabled(false);
     }
@@ -462,49 +498,34 @@ public:
         cancelAttachment(false);
         saving = false;
         setEnabled(true);
-        error.setText(message);
-        error.setVisible(!message.isEmpty());
+        showError(message);
     }
 
     void reject() override {
         if (saving) return;
-        const auto closing=draftGeneration;
-        if (!localOwner.isEmpty() && (hasContent() || !localReceipt.isEmpty() || initialSaveUncertain || attachmentActive())) {
-            QMessageBox prompt(QMessageBox::Question, tr("Save or discard message?"),
-                localReceipt.isEmpty() ? (initialSaveUncertain ?
-                    tr("A previous save may have completed. Save again or check Recover drafts in Settings. Closing keeps any saved copy.") :
-                    tr("Save on this device and sync with your provider when available, or discard?")) :
-                    tr("Save changes or delete the saved draft from this device and your provider?"),
-                QMessageBox::Cancel, this);
-            if (attachmentActive()) prompt.setInformativeText(tr("Files are being attached. Wait or cancel them before saving."));
-            auto *save = prompt.addButton(tr("Save draft"), QMessageBox::AcceptRole);
-            auto *discard = prompt.addButton(initialSaveUncertain ? tr("Close editor") : tr("Discard"), QMessageBox::DestructiveRole);
-            prompt.setDefaultButton(QMessageBox::Cancel);
-            prompt.exec();
-            if (closing!=draftGeneration || !isVisible() || saving) return;
-            if (prompt.clickedButton()==save) {
-                if (attachmentActive()) {
-                    setAttachmentStatus(tr("Wait for files to finish attaching or cancel them before saving."));
-                    return;
-                }
-                if (saveLocal) saveLocal();
-            } else if (prompt.clickedButton()==discard) {
-                cancelAttachment(false); // explicit discard, not a cancelled close prompt
-                if (!localReceipt.isEmpty() && discardLocal) discardLocal();
-                else QDialog::reject();
-            }
+        if (attachmentActive()) {
+            setAttachmentStatus(tr("Wait for files to finish attaching or cancel the attachment."));
             return;
         }
-        if (files->count() || !changes().isEmpty() || attachmentActive()) {
-            const auto choice=QMessageBox::question(this,tr("New message"),
-                attachmentActive()?tr("Discard unsaved edits and pending attachments?"):tr("Discard unsaved edits?"),
-                QMessageBox::Discard|QMessageBox::Cancel,QMessageBox::Cancel);
-            if (choice!=QMessageBox::Discard || closing!=draftGeneration || !isVisible() || saving) return;
+        autosave.stop();
+        if (!changed) return QDialog::reject();
+        if (!hasContent()) {
+            if (!uncertain && !initialSaveUncertain && clearLocal) return clearLocal();
+            return QDialog::reject();
         }
-        QDialog::reject(); // done() retires only on actual close
+        if (!localOwner.isEmpty() && saveLocal) return saveLocal();
+        confirmDiscard(tr("No draft account"));
+    }
+
+    void confirmDiscard(const QString &reason) {
+        const auto token = draftGeneration;
+        if (QMessageBox::question(this, reason, tr("Discard unsaved edits?"),
+            QMessageBox::Discard | QMessageBox::Cancel, QMessageBox::Cancel) == QMessageBox::Discard &&
+            submissionAvailable(token)) QDialog::reject();
     }
 
     void done(int result) override {
+        autosave.stop();
         ++draftGeneration;
         cancelAttachment(false);
         setAttachmentStatus({});
@@ -518,6 +539,7 @@ public:
         localCreateToken.clear();
         initialSaveUncertain = false;
         uncertain = false;
+        autosave.stop();
         QDialog::done(result);
     }
 };

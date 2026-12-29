@@ -117,6 +117,7 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
     let accounts = request["id"].as_array().ok_or("Missing accounts")?;
     let mut rows = Vec::new();
     let mut account_counts = Vec::new();
+    let mut preview_budget = MAX_BYTES;
     let selected = request["unifiedFolder"].as_str().unwrap_or("inbox");
     let mut available =
         std::collections::BTreeMap::from([("inbox".to_owned(), "Inbox".to_owned())]);
@@ -162,6 +163,7 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         let Some(mut page) = page else {
             continue;
         };
+        previews::restore(&directory, &id, &mut page, &mut preview_budget);
         let folder = page["folder"].take();
         if let Value::Array(mut source) = page["rows"].take() {
             source.retain(|row| row["id"].is_u64() && row["key"].is_string());

@@ -2,6 +2,7 @@
 #include <QtWidgets>
 #include <QMimeDatabase>
 #include <QTemporaryFile>
+#include <functional>
 
 namespace MailAttachments {
 enum class Choice { Cancelled, Open, Save, SaveAll };
@@ -27,58 +28,46 @@ inline bool admitsView(const Receipt &receipt, const QJsonObject &page, quint64 
 }
 
 
-// A native scrollable attachment sheet, separate from the reader itself.
-inline Selection choose(QWidget *owner, const QJsonArray &parts) {
-    if (parts.isEmpty()) return {};
-    QDialog sheet(owner);
-    sheet.setWindowTitle(QObject::tr("Attachments"));
-    sheet.setWindowModality(Qt::WindowModal);
-    QVBoxLayout layout(&sheet);
-    QTreeWidget list;
-    list.setColumnCount(2);
-    list.setHeaderLabels({QObject::tr("File"), QObject::tr("Size")});
-    list.setRootIsDecorated(false);
-    list.setUniformRowHeights(true);
-    list.setSelectionMode(QAbstractItemView::SingleSelection);
-    list.setAlternatingRowColors(true);
-    list.setTextElideMode(Qt::ElideMiddle);
-    list.header()->setSectionResizeMode(0, QHeaderView::Stretch);
-    list.header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
+inline void show(QVBoxLayout *layout, const QJsonArray &parts, std::function<void(Selection)> choose) {
+    auto list = new QTreeWidget;
+    list->setAccessibleName(QObject::tr("Attachments"));
+    list->setColumnCount(2);
+    list->setHeaderLabels({QObject::tr("File"), QObject::tr("Size")});
+    list->setRootIsDecorated(false);
+    list->setUniformRowHeights(true);
+    list->setSelectionMode(QAbstractItemView::SingleSelection);
+    list->setAlternatingRowColors(true);
+    list->setTextElideMode(Qt::ElideMiddle);
+    list->header()->setSectionResizeMode(0, QHeaderView::Stretch);
+    list->header()->setSectionResizeMode(1, QHeaderView::ResizeToContents);
     QMimeDatabase types;
     for (const auto &entry : parts) {
         const auto part = entry.toObject();
         const auto name = part.value("name").toString();
-        auto item = new QTreeWidgetItem(&list, {name, QLocale().formattedDataSize(part.value("size").toInteger())});
+        auto item = new QTreeWidgetItem(list, {name, QLocale().formattedDataSize(part.value("size").toInteger())});
         item->setIcon(0, QIcon::fromTheme(types.mimeTypeForFile(name, QMimeDatabase::MatchExtension).iconName(),
-            sheet.style()->standardIcon(QStyle::SP_FileIcon)));
+            list->style()->standardIcon(QStyle::SP_FileIcon)));
         item->setToolTip(0, "<qt>" + name.toHtmlEscaped() + "</qt>");
         item->setTextAlignment(1, Qt::AlignRight | Qt::AlignVCenter);
     }
-    layout.addWidget(&list);
-    QDialogButtonBox buttons(QDialogButtonBox::Cancel);
-    auto open = buttons.addButton(QObject::tr("Open"), QDialogButtonBox::ActionRole);
-    open->setIcon(QIcon::fromTheme("document-open"));
-    auto save = buttons.addButton(QObject::tr("Save…"), QDialogButtonBox::ActionRole);
-    save->setIcon(QIcon::fromTheme("document-save"));
-    auto all = buttons.addButton(QObject::tr("Save All…"), QDialogButtonBox::ActionRole);
-    all->setIcon(QIcon::fromTheme("document-save-all"));
-    layout.addWidget(&buttons);
-    const auto done = [&](Choice choice) {
-        if (choice == Choice::SaveAll || list.currentItem()) sheet.done(static_cast<int>(choice));
+    layout->addWidget(list);
+    auto actions = new QToolBar;
+    actions->setToolButtonStyle(Qt::ToolButtonTextBesideIcon);
+    layout->addWidget(actions);
+    auto add = [&](QString name, QString icon, Choice choice) {
+        auto action = actions->addAction(QIcon::fromTheme(icon), name);
+        QObject::connect(action, &QAction::triggered, list, [=] {
+            if (list->isVisible()) choose({choice, list->indexOfTopLevelItem(list->currentItem())});
+        });
+        return action;
     };
-    QObject::connect(open, &QPushButton::clicked, &sheet, [&] { done(Choice::Open); });
-    QObject::connect(save, &QPushButton::clicked, &sheet, [&] { done(Choice::Save); });
-    QObject::connect(all, &QPushButton::clicked, &sheet, [&] { done(Choice::SaveAll); });
-    QObject::connect(&list, &QTreeWidget::itemDoubleClicked, &sheet,
-        [&](QTreeWidgetItem *, int) { done(Choice::Open); });
-    QObject::connect(&buttons, &QDialogButtonBox::rejected, &sheet, &QDialog::reject);
-    list.setCurrentItem(list.topLevelItem(0));
-    buttons.button(QDialogButtonBox::Cancel)->setDefault(true);
-    const int unit = sheet.fontMetrics().height();
-    sheet.resize(QSize(34*unit, int(qBound(qsizetype{9}, parts.size() + qsizetype{5}, qsizetype{22}))*unit)
-        .boundedTo(sheet.screen()->availableGeometry().size() * .85));
-    const auto result = static_cast<Choice>(sheet.exec());
-    return {result, list.indexOfTopLevelItem(list.currentItem())};
+    auto open = add(QObject::tr("Open"), "document-open", Choice::Open);
+    add(QObject::tr("Save…"), "document-save", Choice::Save);
+    if (parts.size() > 1) add(QObject::tr("Save All…"), "document-save-all", Choice::SaveAll);
+    add(QObject::tr("Close"), "window-close", Choice::Cancelled);
+    QObject::connect(list, &QTreeWidget::itemDoubleClicked, open, &QAction::trigger);
+    list->setCurrentItem(list->topLevelItem(0));
+    list->setFocus();
 }
 
 inline QString safeName(QString name) {

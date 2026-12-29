@@ -1,5 +1,6 @@
 #pragma once
 #include <QtWidgets>
+#include "page_order.hpp"
 #include <algorithm>
 #include <optional>
 #include <functional>
@@ -7,6 +8,31 @@
 namespace MailSelection {
 constexpr int StableKeyRole = Qt::UserRole + 5;
 using Rows = QList<QJsonObject>;
+
+// Some providers expose All Mail instead of Archive. Only substitute it for Archive actions.
+inline QString specialDestination(const QJsonArray &folders, bool archive) {
+    QString key;
+    int best = 5;
+    for (const auto &entry : folders) {
+        const auto folder = entry.toObject();
+        const auto raw = folder.value("key").toString();
+        if (raw.isEmpty()) continue;
+        const auto role = folder.value("unifiedFolder").toString(folder.value("role").toString());
+        int rank = 5;
+        if (role == (archive ? "archive" : "spam")) rank = 0;
+        else if (archive && role == "all") rank = 2;
+        else if (role.isEmpty()) {
+            auto name = folder.value("name").toString().trimmed().toLower();
+            if (name.startsWith("[gmail]/") || name.startsWith("[google mail]/")) name = name.section('/', 1);
+            if (archive && (name == "archive" || name == "archives")) rank = 1;
+            else if (archive && name == "all mail") rank = 3;
+            else if (!archive && (name == "spam" || name == "junk" || name == "junk email" || name == "junk e-mail")) rank = 1;
+        }
+        if (rank < best) { best = rank; key = raw; }
+        else if (rank == best) key.clear();
+    }
+    return key;
+}
 
 // Keep the press-time modifiers until release/activation: releasing Ctrl
 // before mouse-up must not turn a selection gesture into an open request.
@@ -74,9 +100,9 @@ public:
     std::function<void(QListWidgetItem *)> onPreview, onToggleCheck;
     bool previewPending() const { return preview.isActive() && target.isValid() && target == currentIndex(); }
     void cancelPreview() { preview.stop(); }
-    void schedulePreview() {
+    void schedulePreview(int delay = 100) {
         target = currentIndex();
-        preview.start(100);
+        preview.start(delay);
     }
     bool checking = false;
     bool selectionGesture() const { return selecting; }
@@ -385,14 +411,14 @@ inline bool canReuseRows(const QListWidget &list, const QJsonObject &before, con
     QSet<QString> seen;
     seen.reserve(newRows.size());
     for (qsizetype index = 0; index < newRows.size(); ++index) {
-        const auto oldRow = oldRows.at(index).toObject(), newRow = newRows.at(index).toObject();
-        const auto key = newRow.value("key").toString();
-        const auto *item = list.item(int(index));
+        const auto *item = dynamic_cast<const MailPageOrder::Item *>(list.item(int(index)));
         bool validId = false;
-        const auto itemId = item ? item->data(Qt::UserRole).toLongLong(&validId) : -1;
-        if (!item || !validId || key.isEmpty() || seen.contains(key) || oldRow.value("key") != newRow.value("key") ||
-            oldRow.value("id").toInteger(-1) != index || newRow.value("id").toInteger(-1) != index ||
-            itemId != index ||
+        const auto id = item ? item->data(Qt::UserRole).toLongLong(&validId) : -1;
+        if (!validId || id < 0 || id >= newRows.size() || item->sourceIndex != id) return false;
+        const auto oldRow = oldRows.at(id).toObject(), newRow = newRows.at(id).toObject();
+        const auto key = newRow.value("key").toString();
+        if (key.isEmpty() || seen.contains(key) || oldRow.value("key") != newRow.value("key") ||
+            oldRow.value("id").toInteger(-1) != id || newRow.value("id").toInteger(-1) != id ||
             item->data(StableKeyRole).toString() != key) return false;
         seen.insert(key);
     }
@@ -441,9 +467,11 @@ bool reconcileRows(QListWidget &list, const QJsonArray &oldRows, const QJsonArra
     if (!reuse) list.clear();
     list.clearSelection();
     for (qsizetype index = 0; index < newRows.size(); ++index) {
-        const auto value = newRows.at(index);
-        auto *item = reuse ? list.item(int(index)) : new QListWidgetItem(&list);
-        const bool changed = !reuse || oldRows.at(index) != value;
+        auto *item = reuse ? static_cast<MailPageOrder::Item *>(list.item(int(index))) :
+            new MailPageOrder::Item(&list, int(index));
+        const auto value = newRows.at(item->sourceIndex);
+        const bool changed = !reuse || oldRows.at(item->sourceIndex) != value;
+        if (changed) item->row = value.toObject();
         const bool wasHidden = item->isHidden();
         visit(item, value.toObject(), changed);
         if (changed && item->isHidden()!=wasHidden) topologyChanged = true;

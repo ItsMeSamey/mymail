@@ -41,10 +41,12 @@ class MailPresentationLifecycleTest {
         prefs.set("lines", 2)
         assertFalse(stored.contains("lines"))
         stored.edit().putBoolean("preview", false).putInt("lines", 0).apply()
-        assertEquals(0, prefs.previewLines)
+        assertEquals(2, prefs.previewLines)
     }
 
-    @Test fun accountRowsOpenManualServerFormsWithoutPrefillingPasswords() = mounted { owner ->
+    @Test
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    fun accountRowsOpenManualServerFormsWithoutPrefillingPasswords() = mounted { owner ->
         val host = "imap.example.invalid"
         val user = "fixture@example.invalid"
         val account = JSONObject().put("host", host).put("user", user)
@@ -52,52 +54,465 @@ class MailPresentationLifecycleTest {
         owner.model.javaClass.getDeclaredField("records").apply { isAccessible = true }.set(owner.model, listOf(account))
         owner.model.settingsIndex = 0
         MailAccountPreferences(owner, host, user).apply { refreshMinutes = 15; setProfile(initials = "AB") }
-        for ((title, server) in listOf("Incoming server" to host, "Outgoing server" to "smtp.example.invalid")) {
-            owner.serverSettings(); layout(owner)
-            val rows = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
-                .filter { it.isShown }.associateBy { it.titleView.text.toString() }
-            assertEquals("15 minutes", rows.getValue("Auto-refresh").valueView.text.toString())
-            assertTrue(views(rows.getValue("Profile picture")).filterIsInstance<TextView>().any { it.text.toString() == "AB" })
-            assertTrue(rows.getValue(title).performClick()); layout(owner)
-            val fields = views(owner.window.decorView).filterIsInstance<android.widget.EditText>().filter { it.isShown }.toList()
-            assertEquals(server, fields[fields.size - 3].text.toString())
-            assertEquals(user, fields[fields.size - 2].text.toString())
-            assertTrue(fields.last().text.isEmpty())
-        }
-        account.put("refresh", JSONObject.NULL)
-        owner.model.busy.value = true
-        owner.serverSettings(); layout(owner)
-        val rows = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+        account.getJSONObject("smtp").put("password", "synthetic")
+        val settings = checkNotNull(owner.model.settingsAccount())
+        assertTrue(settings.canKeepPassword("smtp.example.invalid", user))
+        assertFalse(settings.canKeepPassword("elsewhere.invalid", user))
+        assertFalse(settings.canKeepPassword("smtp.example.invalid", "other"))
+        fun rows() = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
             .filter { it.isShown }.associateBy { it.titleView.text.toString() }
-        for (title in listOf("Incoming server", "Outgoing server")) {
-            assertTrue(rows.getValue(title).performClick()); settle()
-            val prompt = org.robolectric.shadows.ShadowDialog.getLatestDialog()
-            assertTrue(prompt.isShowing)
-            prompt.dismiss(); settle()
+        fun fields() = views(owner.window.decorView).filterIsInstance<android.widget.EditText>().filter { it.isShown }.toList()
+        fun value(label: String) = rows().getValue(label).valueView.text.toString()
+        fun open(sending: Boolean) {
+            owner.serverSettings(); layout(owner)
+            assertTrue(rows().getValue(if (sending) "Outgoing server" else "Incoming server").performClick())
+            layout(owner)
+            assertEquals(if (sending) "outgoing-server" else "incoming-server", owner.model.route)
+            assertEquals(if (sending) "SMTP" else "IMAP", value("Protocol"))
+        }
+        shadowOf(Looper.getMainLooper()).idleFor(Duration.ofSeconds(5))
+        owner.serverSettings(); layout(owner)
+        captureMailScreen(owner, "account")
+        assertEquals("15 minutes", value("Auto-refresh"))
+        for ((label, route) in listOf("Profile picture" to "profile", "Auto-refresh" to "auto-refresh")) {
+            assertTrue(rows().getValue(label).performClick())
+            layout(owner)
+            assertEquals(route, owner.model.route)
+            captureMailScreen(owner, route)
+            owner.onBackPressedDispatcher.onBackPressed()
+            layout(owner)
+            assertEquals("servers", owner.model.route)
+        }
+        assertTrue(views(rows().getValue("Profile picture")).filterIsInstance<TextView>().any { it.text.toString() == "AB" })
+        open(false)
+        assertEquals(host, value("Server"))
+        assertEquals(user, value("Username"))
+        assertEquals("993", value("Port"))
+        captureMailScreen(owner, "incoming")
+        assertTrue(fields().isEmpty())
+        assertTrue(rows().getValue("Change password").performClick())
+        layout(owner)
+        assertTrue(fields().single().text.isEmpty())
+        open(true)
+        assertEquals("465", value("Port"))
+        captureMailScreen(owner, "outgoing")
+        assertEquals(listOf("smtp.example.invalid", user, user), fields().map { it.text.toString() })
+        assertTrue(rows().getValue("Change password").performClick())
+        layout(owner)
+        val editors = fields()
+        assertEquals(listOf("smtp.example.invalid", user, user, ""), editors.map { it.text.toString() })
+        editors.last().setText("synthetic replacement")
+        editors.first().setText("elsewhere.invalid")
+        assertTrue(editors.last().text.isEmpty())
+        assertEquals("smtp.example.invalid", account.getJSONObject("smtp").getString("host"))
+        open(true)
+        fields().first().setText("different.invalid")
+        layout(owner)
+        assertEquals(4, fields().size)
+        assertTrue(fields().last().text.isEmpty())
+
+        account.put("refresh", JSONObject.NULL).put("host", "imap.gmail.com")
+        assertFalse(owner.model.settingsCurrent(settings))
+        owner.model.busy.value = true
+        for (sending in listOf(false, true)) {
+            open(sending)
+            assertEquals(if (sending) "smtp.gmail.com" else "imap.gmail.com", value("Server"))
+            assertEquals(if (sending) "587" else "993", value("Port"))
+            assertEquals(if (sending) "STARTTLS" else "SSL/TLS", value("Connection security"))
+            assertEquals("OAuth2", value("Authentication"))
+            assertEquals(user, value("Username"))
+            assertTrue(fields().isEmpty())
+            assertEquals(0, owner.toolbar.menu.size())
+            if (sending) assertFalse(views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeToggleRow>().any { it.isShown })
+            else assertTrue("Folders" in rows())
+            owner.onBackPressedDispatcher.onBackPressed(); layout(owner)
+            assertEquals("servers", owner.model.route)
         }
     }
 
-    @Test fun recoveryOpensFromAccountSettingsWithoutADuplicateToolbarAction() = mounted { owner ->
+    @Test fun composerAutosavesLatestEditAndBackKeepsItsAttachments() = mounted { owner ->
+        val account = JSONObject().put("host", "fixture.invalid").put("user", "fixture@example.invalid")
+        owner.model.page.value = page().put("draftOwner", account)
+        val requests = mutableListOf<JSONObject>()
+        val firstSave = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val mirrored = mutableListOf<String>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "draft-sync") {
+                mirrored += request.getString("draftId")
+                JSONObject().put("draftSynced", true)
+            } else {
+                requests += JSONObject(request.toString())
+                if (requests.size == 1) firstSave.await()
+                JSONObject().put("durability", "synced").put("draft", JSONObject()
+                    .put("id", "fixture").put("revision", requests.size))
+            }
+        }
+        owner.model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(owner.model, store)
+        val part = JSONObject().put("name","file.txt").put("size",1).put("data","YQ==")
+        val editor = Composer(owner, JSONObject().put("attachments", JSONArray().put(part)).put("receipt", false))
+        owner.editor = editor
+        layout(owner)
+        assertNotNull(owner.toolbar.menu.findItem(R.drawable.ic_attachment))
+        assertFalse(views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .any { it.isShown && it.titleView.text.toString() == "Save draft" })
+        assertFalse(views(owner.window.decorView).filterIsInstance<smallthingz.ui.components.NativeToggleRow>().any { it.isShown })
+        val body = field<android.widget.EditText>(editor, "body")
+        fun pauseTyping() = shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(900))
+        body.setText("Initial")
+        settle()
+        assertTrue(requests.isEmpty())
+        pauseTyping()
+        assertEquals(1, requests.size)
+        assertEquals("Initial", requests.single().getJSONObject("changes").getString("body"))
+        assertTrue(body.isEnabled)
+        body.setText("Intermediate")
+        pauseTyping()
+        body.setText("Latest")
+        pauseTyping()
+        assertEquals(1, requests.size)
+        owner.onBackPressedDispatcher.onBackPressed()
+        firstSave.complete(Unit)
+        settle()
+        assertNull(owner.editor)
+        assertNull(owner.model.draft)
+        assertEquals(2, requests.size)
+        assertEquals(listOf("fixture"), mirrored)
+        requests.forEachIndexed { index, request ->
+            assertEquals("draft-save", request.getString("action"))
+            assertTrue(request.getJSONObject("changes").getBoolean("receipt"))
+            assertEquals("YQ==", request.getJSONObject("changes").getJSONArray("attachments").getJSONObject(0).getString("data"))
+            if (index == 0) assertTrue(request.has("createToken"))
+            else {
+                assertEquals(index, request.getInt("revision"))
+                assertEquals("fixture", request.getString("id"))
+                assertEquals("Latest", request.getJSONObject("changes").getString("body"))
+            }
+        }
+    }
+
+    @Test fun stopQueuesEditsWhileBusyAndKeepsTheNewestAfterAFailedWrite() = mounted { owner ->
+        val model = owner.model
+        val account = JSONObject().put("host", "fixture.invalid").put("user", "fixture@example.invalid")
+        model.page.value = page().put("draftOwner", account)
+        val writes = mutableListOf<JSONObject>()
+        val first = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            when (request.getString("action")) {
+                "draft-save" -> {
+                    writes += JSONObject(request.toString())
+                    if (writes.size == 1) {
+                        first.await()
+                        JSONObject().put("error", "Local drafts unavailable")
+                    } else JSONObject().put("durability", "synced")
+                        .put("draft", JSONObject().put("id", "fixture").put("revision", 1))
+                }
+                else -> JSONObject().put("draftSynced", true)
+            }
+        }
+        model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(model, store)
+        val editor = Composer(owner, JSONObject())
+        owner.editor = editor
+        val body = field<android.widget.EditText>(editor, "body")
+        model.busy.value = true
+        body.setText("First")
+        editor.persistOnStop()
+        settle()
+        assertTrue(writes.isEmpty())
+        model.busy.value = false
+        settle()
+        assertEquals(1, writes.size)
+        body.setText("Last before rotation")
+        editor.persistOnStop()
+        owner.editor = Composer(owner, checkNotNull(model.draft))
+        first.complete(Unit)
+        settle()
+        assertEquals(2, writes.size)
+        assertEquals(writes.first().getString("createToken"), writes.last().getString("createToken"))
+        assertEquals("Last before rotation", writes.last().getJSONObject("changes").getString("body"))
+        assertEquals("fixture", model.draft?.getJSONObject("localDraft")?.getString("id"))
+        owner.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertNull(owner.editor)
+        assertEquals(2, writes.size)
+    }
+
+    @Test fun failedBackSaveKeepsEditorAndRetriesWithSameToken() = mounted { owner ->
+        val model = owner.model
+        model.page.value = page().put("draftOwner", JSONObject().put("host", "fixture.invalid").put("user", "one"))
+        val tokens = mutableListOf<String>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "draft-sync") JSONObject().put("draftSynced", true)
+            else {
+                tokens += request.getString("createToken")
+                if (tokens.size == 1) JSONObject().put("error", "Local drafts unavailable")
+                else JSONObject().put("durability", "synced")
+                    .put("draft", JSONObject().put("id", "fixture").put("revision", 1))
+            }
+        }
+        model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(model, store)
+        val editor = Composer(owner, JSONObject())
+        owner.editor = editor
+        val body = field<android.widget.EditText>(editor, "body")
+        body.setText("Keep me")
+        owner.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertSame(editor, owner.editor)
+        assertTrue(body.isEnabled)
+        assertEquals("Keep me", model.draft?.getString("body"))
+        owner.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertNull(owner.editor)
+        assertEquals(2, tokens.size)
+        assertEquals(tokens.first(), tokens.last())
+    }
+
+    @Test fun recreatedEditorWaitsForTheOriginalAttachmentAndBackSavesItOnce() = mounted { owner ->
+        val model = owner.model
+        model.page.value = page().put("draftOwner", JSONObject().put("host", "fixture.invalid").put("user", "one"))
+        val pending = kotlinx.coroutines.CompletableDeferred<JSONObject?>()
+        val writes = mutableListOf<JSONObject>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "draft-sync") JSONObject().put("draftSynced", true)
+            else {
+                writes += request.getJSONObject("changes")
+                JSONObject().put("durability", "synced")
+                    .put("draft", JSONObject().put("id", "fixture").put("revision", 1))
+            }
+        }
+        model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(model, store)
+        val first = Composer(owner, JSONObject())
+        owner.editor = first
+        first.persistOnStop()
+        val fields = checkNotNull(model.draft)
+        model.draftAttachment = fields.getString("localCreateToken") to pending
+        first.onDestroy(owner)
+        owner.editor = Composer(owner, fields)
+        owner.onBackPressedDispatcher.onBackPressed()
+        settle()
+        assertNotNull(owner.editor)
+        assertTrue(writes.isEmpty())
+        pending.complete(JSONObject().put("name", "a.txt").put("size", 1).put("data", "YQ=="))
+        settle()
+        assertNull(owner.editor)
+        assertNull(model.draftAttachment)
+        val files = writes.single().getJSONArray("attachments")
+        assertEquals(1, files.length())
+        assertEquals("YQ==", files.getJSONObject(0).getString("data"))
+    }
+
+    @Test fun configuredSendStartsOnePreflightAndKeepsEditsIfItFails() = mounted { owner ->
+        val model = owner.model
+        model.page.value = page().put("signedIn", "one@fixture.invalid")
+            .put("draftOwner", JSONObject().put("host", "fixture.invalid").put("user", "one"))
+        val gate = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val writes = mutableListOf<JSONObject>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            writes += request.getJSONObject("changes")
+            gate.await()
+            JSONObject().put("error", "Local drafts unavailable")
+        }
+        model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(model, store)
+        val editor = Composer(owner, JSONObject().put("to", "recipient@fixture.invalid").put("subject", "Test"))
+        owner.editor = editor
+        val body = field<android.widget.EditText>(editor, "body")
+        body.setText("**Keep**")
+        val confirm = editor.javaClass.getDeclaredMethod("confirm").apply { isAccessible = true }
+        repeat(2) { confirm.invoke(editor) }
+        settle()
+        assertNull(field<MailSheet?>(editor, "popup"))
+        assertTrue(writes.single().getBoolean("receipt"))
+        assertEquals("**Keep**", writes.single().getString("body"))
+        gate.complete(Unit)
+        settle()
+        assertSame(editor, owner.editor)
+        assertTrue(body.isEnabled)
+        assertEquals("**Keep**", body.text.toString())
+    }
+
+    @Test fun acceptedSendWaitsForWorkerAndRemovesTheDraftOnce() = mounted { owner ->
+        val model = owner.model
+        model.page.value = page().put("draftOwner", JSONObject().put("host", "fixture.invalid").put("user", "one"))
+        val deletes = mutableListOf<String>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "draft-delete") deletes += request.getString("id")
+            JSONObject().put("deleted", true)
+        }
+        model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(model, store)
+        val receipt = JSONObject().put("id", "accepted").put("revision", 2).put("uncertain", true)
+        model.busy.value = true
+        val editor = Composer(owner, JSONObject().put("localDraft", receipt).put("uncertain", true))
+        owner.editor = editor
+        editor.completeSend()
+        editor.completeSend()
+        settle()
+        assertTrue(deletes.isEmpty())
+        assertSame(editor, owner.editor)
+        model.busy.value = false
+        settle()
+        assertEquals(listOf("accepted"), deletes)
+        assertNull(owner.editor)
+        assertNull(model.draft)
+    }
+
+    @Test fun backLeavesUntouchedDraftAloneAndDeletesOnlyAfterClearing() = mounted { owner ->
+        val account = JSONObject().put("host", "fixture.invalid").put("user", "fixture@example.invalid")
+        owner.model.page.value = page().put("draftOwner", account)
+        val requests = mutableListOf<JSONObject>()
+        val store: suspend (JSONObject) -> JSONObject = { request ->
+            if (request.optString("action") != "draft-sync") requests += request
+            JSONObject().put("deleted", true)
+        }
+        owner.model.javaClass.getDeclaredField("draftCall").apply { isAccessible = true }.set(owner.model, store)
+        fun saved() = JSONObject().put("body", "Original").put("localDraft",
+            JSONObject().put("id", "existing").put("revision", 7))
+        fun back() {
+            owner.onBackPressedDispatcher.onBackPressed()
+            settle()
+            assertNull(owner.editor)
+            assertNull(owner.model.draft)
+        }
+        for (initial in listOf(JSONObject(), saved(), JSONObject().put("subject","Re: Original"))) {
+            owner.editor = Composer(owner, initial)
+            back()
+        }
+        owner.editor = Composer(owner, JSONObject())
+        field<android.widget.EditText>(owner.editor!!, "body").apply { setText("text"); setText(" ") }
+        back()
+        assertTrue(requests.isEmpty())
+        owner.editor = Composer(owner, saved())
+        field<android.widget.EditText>(owner.editor!!, "body").setText("")
+        back()
+        assertEquals("draft-delete", requests.single().getString("action"))
+        assertEquals("existing", requests.single().getString("id"))
+        assertEquals(7, requests.single().getInt("revision"))
+    }
+
+    @Test fun draftsFolderShowsOfflineEditsAlongsideOtherProviderMessages() = mounted { owner ->
         val account = JSONObject().put("host", "fixture.invalid").put("user", "one@fixture.invalid")
         owner.model.javaClass.getDeclaredField("records").apply { isAccessible = true }.set(owner.model, listOf(account))
         owner.model.settingsIndex = 0
-        owner.model.page.value = page().put("draftOwner", account)
+        val view = page().put("draftOwner", account)
+        view.getJSONArray("folders").getJSONObject(0).put("key", "Borradores")
+            .put("name","Borradores").put("unifiedFolder", "drafts")
+        val provider = view.getJSONArray("rows").getJSONObject(0).put("key","imap:11:17")
+        owner.model.page.value = view
         layout(owner)
-        val menu = owner.toolbar.menu
-        val titles = (0 until menu.size()).map { menu.getItem(it).title.toString() }
-        assertTrue("Settings" in titles)
-        assertFalse("Local drafts" in titles || "Recover drafts" in titles)
-        // Keep the synthetic worker busy so this test never opens native files.
-        owner.model.busy.value = true
+        val entry = SavedDraft("fixture.invalid" to "one@fixture.invalid",
+            JSONObject().put("id","local").put("revision",2).put("updated",System.currentTimeMillis())
+                .put("subject","Pending edit").put("to","someone@fixture.invalid")
+                .put("providerFolder","Borradores").put("providerKey","imap:11:17").put("providerSynced",false))
+        val local = entry.copy(item = JSONObject().put("id","other").put("subject", "Offline only")
+            .put("updated",System.currentTimeMillis()))
+        val drafts = field<DraftFolder>(owner,"drafts")
+        drafts.javaClass.getDeclaredField("entries").apply { isAccessible = true }.set(drafts,listOf(entry,local))
+        owner.mailbox()
+        layout(owner)
+        val list = views(owner.window.decorView).filterIsInstance<ListView>().single { it.isShown }
+        assertEquals(41, list.count)
+        assertSame(entry.item, list.getItemAtPosition(0))
+        assertSame(local.item, list.getItemAtPosition(1))
+        assertTrue(list.getItemIdAtPosition(0) < 0)
+        assertTrue((2 until list.count).none { list.getItemAtPosition(it) === provider })
+        assertTrue(views(list).filterIsInstance<NativeSettingsRow>().any { it.titleView.text.toString() == "Pending edit" })
         owner.serverSettings()
         layout(owner)
-        val recovery = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
-            .single { it.isShown && it.titleView.text.toString() == "Recover drafts" }
-        assertTrue(recovery.performClick())
+        assertFalse(views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .any { it.isShown && it.titleView.text.toString() == "Recover drafts" })
+    }
+
+    @Test fun providerDraftCopyIsBoundToTheOriginalAndCannotAdoptSenderOrRevision() {
+        val account = JSONObject().put("host","fixture.invalid").put("user","first")
+        val view = page(reading = true).put("draftOwner",account)
+            .put("original",JSONObject().put("id",10).put("size",100))
+        assertNull(ProviderDraft.capture(view))
+        view.getJSONArray("folders").getJSONObject(0).put("unifiedFolder","drafts").put("key","Drafts")
+        view.getJSONArray("rows").getJSONObject(0).put("key","imap:11:17")
+        val source = requireNotNull(ProviderDraft.capture(view))
+        val request = source.request()
+        assertEquals("draft-copy",request.getString("path"))
+        val fields = JSONObject().put("body","Copy").put("to","second@example.invalid")
+            .put("localDraft",JSONObject()).put("composeOwner",account).put("password","ignored")
+            .put("attachments",JSONArray().put(JSONObject().put("name","file.txt")))
+        val result = request.put("editor", fields)
+        val copy = source.editor(result)
+        assertEquals("Copy",copy.getString("body"))
+        assertEquals("file.txt",copy.getJSONArray("attachments").getJSONObject(0).getString("name"))
+        assertFalse(copy.has("localDraft") || copy.has("composeOwner") || copy.has("password"))
+        for ((key, value) in mapOf("id" to 11, "folderKey" to "Inbox", "key" to "imap:12:17",
+            "owner" to JSONObject().put("host","fixture.invalid").put("user","second"))) {
+            assertTrue(runCatching { source.editor(JSONObject(result.toString()).put(key,value)) }.isFailure)
+        }
+    }
+
+    @Test fun unifiedDraftsOnlyDeduplicateTheExactOwnerFolderAndUid() {
+        val account = JSONObject().put("host","fixture.invalid").put("user","first")
+        val folder = JSONObject().put("key","Drafts").put("unifiedFolder","drafts")
+        val source = JSONObject().put("owner",account).put("index",2).put("folder",0)
+            .put("folders",JSONArray().put(folder))
+        val view = JSONObject().put("unified",true).put("accountCounts",JSONArray().put(source))
+        val row = JSONObject().put("accountIndex",2).put("folder",0).put("key","imap:11:17")
+        val draft = SavedDraft("fixture.invalid" to "first",
+            JSONObject().put("providerKey","imap:11:17").put("providerFolder","Drafts"))
+        assertTrue(draft.mirrors(view,row))
+        account.put("user","second")
+        assertFalse(draft.mirrors(view,row))
+        account.put("user","first")
+        row.put("key","imap:12:17")
+        assertFalse(draft.mirrors(view,row))
+        row.put("key","imap:11:17")
+        folder.put("key","Sent")
+        assertFalse(draft.mirrors(view,row))
+    }
+
+    @Test fun profilePreviewAndRefreshUseAccountPages() = mounted { owner ->
+        val host = "mail.invalid"
+        val user = "test@example.invalid"
+        val account = JSONObject().put("host", host).put("user", user)
+        owner.model.javaClass.getDeclaredField("records").apply { isAccessible = true }.set(owner.model, listOf(account))
+        owner.model.settingsIndex = 0
+        val prefs = MailAccountPreferences(owner, host, user)
+        fun shown() = views(owner.window.decorView).filter { it.isShown }
+        fun tap(title: String) {
+            assertTrue(shown().filterIsInstance<NativeSettingsRow>().single { it.titleView.text.toString() == title }.performClick())
+            layout(owner)
+        }
+        fun save() {
+            val menu = owner.toolbar.menu
+            assertTrue(menu.performIdentifierAction(menu.getItem(0).itemId, 0))
+            layout(owner)
+        }
+        owner.serverSettings()
         layout(owner)
-        assertEquals("local-drafts", owner.model.route)
-        assertTrue(views(owner.window.decorView).filterIsInstance<ScrollView>()
-            .any { it.isShown && it.accessibilityPaneTitle == "Recover drafts" })
+        tap("Profile picture")
+        assertEquals("profile", owner.model.route)
+        assertTrue(shown().filterIsInstance<TextView>().any { it.text.toString() == "TE" })
+        val editors = shown().filterIsInstance<android.widget.EditText>().toList()
+        editors.single { it.hint.toString().startsWith("Monogram") }.setText("AB")
+        editors.single { it.hint.toString().startsWith("Account label") }.setText("Work")
+        assertNull(prefs.label)
+        assertTrue(shown().filterIsInstance<TextView>().any { it !is android.widget.EditText && it.text.toString() == "AB" })
+        assertNull(prefs.monogram)
+        save()
+        assertEquals("AB", prefs.monogram)
+        assertEquals("Work", owner.accountAlias("$user · $host"))
+        tap("Profile picture")
+        tap("Use default")
+        save()
+        assertNull(prefs.monogram)
+        assertEquals("Work", prefs.label)
+        tap("Auto-refresh")
+        tap("12 hours")
+        save()
+        assertEquals(720, prefs.refreshMinutes)
+        tap("Auto-refresh")
+        val custom = shown().filterIsInstance<android.widget.EditText>().single()
+        custom.setText("1441")
+        save()
+        assertEquals("auto-refresh", owner.model.route)
+        assertEquals(720, prefs.refreshMinutes)
+        custom.setText("47")
+        save()
+        assertEquals(47, prefs.refreshMinutes)
     }
 
     @Test fun actualSettingsNetNoOpRetainsAdapterReaderAndRowAnchor() = mounted { owner ->
@@ -116,8 +531,9 @@ class MailPresentationLifecycleTest {
             val rows = views(settings).filterIsInstance<NativeSettingsRow>().filter { it.isShown }.toList()
             val titles = rows.map { it.titleView.text.toString() }
             assertFalse("Show message preview" in titles)
-            assertEquals(listOf("Message text size", "Message list", "Show senders as", "Swipe left", "Swipe right", "Connections", "Storage", "Backup"), titles)
-            assertTrue(rows.all { it.parent === rows.first().parent })
+            assertEquals(listOf("Message text size", "Message preview", "Show senders as", "Swipe left", "Swipe right", "Connections", "Storage", "Backup", "Add account"), titles)
+            assertTrue(rows.dropLast(1).all { it.parent === rows.first().parent })
+            assertNotSame("Accounts have their own section", rows.first().parent, rows.last().parent)
             assertEquals(listOf("100%", "2 lines", "Names", "Move to Trash", "Select"), rows.take(5).map { it.valueView.text.toString() })
             owner.mailbox(); layout(owner)
             assertSame(adapter,list.adapter)
@@ -127,19 +543,59 @@ class MailPresentationLifecycleTest {
         } finally { adapter.unregisterDataSetObserver(observer) }
     }
 
-    @Test fun previewIsASeparateThirdLineOnlyWhenEnabled() = mounted { owner ->
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun formattingKeepsTheCursorAndRemovesOnlyItsOwnSpans() = mounted { owner ->
+        val body = owner.field("Message", multiline = true).apply { bindMessageFormatting() }
+        val sample = "**Heading**\n> **quoted**\n*em* ~~old~~ `code`"
+        body.setText(sample)
+        val text = body.text
+        body.setSelection(5)
+        val existing = Any()
+        text.setSpan(existing, 2, 6, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        fun paint(at: Int) = android.text.TextPaint().apply {
+            text.getSpans(at, at + 1, android.text.style.MetricAffectingSpan::class.java)
+                .forEach { it.updateDrawState(this) }
+        }
+        assertTrue(paint(3).isFakeBoldText)
+        assertFalse(paint(sample.indexOf("quoted")).isFakeBoldText)
+        assertTrue(paint(sample.indexOf("em")).textSkewX < 0)
+        assertTrue(paint(sample.indexOf("old")).isStrikeThruText)
+        assertEquals(android.graphics.Typeface.MONOSPACE, paint(sample.indexOf("code")).typeface)
+        assertEquals(sample, text.toString())
+        text.delete(9, 11)
+        assertFalse(paint(3).isFakeBoldText)
+        assertEquals(5, body.selectionStart)
+        assertEquals(2, text.getSpanStart(existing))
+        assertTrue(paint(text.indexOf("old")).isStrikeThruText)
+        val last = text.indexOf("*em*")
+        text.insert(last, "> ")
+        assertFalse(paint(text.indexOf("old")).isStrikeThruText)
+        text.delete(last, last + 2)
+        assertTrue(paint(text.indexOf("old")).isStrikeThruText)
+        assertEquals(5, body.selectionStart)
+    }
+
+    @org.robolectric.annotation.GraphicsMode(org.robolectric.annotation.GraphicsMode.Mode.NATIVE)
+    @Test fun previewLinesDoNotCountSenderOrSubject() = mounted { owner ->
         val (list, _) = mailboxWithRetainedReader(owner)
-        val before = list.getChildAt(0)
-        val ids = smallthingz.ui.R.id.message_list_preview
-        assertNull(before.findViewById<View>(ids))
+        val long = "This should wrap over multiple lines in the actual inbox. ".repeat(4).trim()
+        owner.model.page.value = page().apply { getJSONArray("rows").getJSONObject(0).put("preview", long) }
+        layout(owner)
+        fun checkLines(count: Int) {
+            val row = list.getChildAt(0)
+            val subject = row.findViewById<TextView>(smallthingz.ui.R.id.message_list_second_line)
+            assertEquals("Subject 0", subject.text.toString())
+            val preview = row.findViewById<TextView>(smallthingz.ui.R.id.message_list_preview)
+            assertEquals(long, preview.text.toString())
+            assertEquals(count, preview.maxLines)
+            assertEquals(count, preview.lineCount)
+            assertTrue(preview.layout.getLineBottom(count - 1) <= preview.height)
+        }
+        checkLines(2)
         owner.settings(); layout(owner)
         owner.mailSettings.set("lines", 3)
         owner.mailbox(); layout(owner)
-        val after = list.getChildAt(0)
-        val subject = after.findViewById<TextView>(smallthingz.ui.R.id.message_list_second_line)
-        assertEquals("Subject 0", subject.text.toString())
-        assertEquals("Synthetic preview 0", after.findViewById<TextView>(ids).text.toString())
-        assertTrue(after.height > before.height)
+        checkLines(3)
     }
 
     @Test fun actualSwipeChangeRebindsRecipeWithoutLosingSelectionOrScroll() = mounted { owner ->
@@ -153,7 +609,7 @@ class MailPresentationLifecycleTest {
         val anchor=list.firstVisiblePosition; val top=list.getChildAt(0).top
         assertTrue(anchor>0)
         val before=list.getChildAt(0) as NativeMessageItemView
-        assertFalse(field<Boolean>(before,"previewLinesEnabled"))
+        assertTrue(field<Boolean>(before,"previewLinesEnabled"))
         owner.settings(); layout(owner)
         owner.mailSettings.set("right", 3)
         owner.mailbox(); layout(owner)
@@ -162,7 +618,7 @@ class MailPresentationLifecycleTest {
         assertEquals(setOf(selectedId),selection)
         assertEquals(anchor,list.firstVisiblePosition); assertEquals(top,list.getChildAt(0).top)
         val after=list.getChildAt(0) as NativeMessageItemView
-        assertFalse(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
+        assertTrue(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
         // A gesture-only change must invalidate the old row callback recipe,
         // while retaining the visible reader and the same list owner.
         val previous=snapshot(owner)

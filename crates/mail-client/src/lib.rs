@@ -58,6 +58,34 @@ fn mailto_only_prefills_the_editor() {
 
 #[cfg(test)]
 #[test]
+fn provider_copy_requires_the_admitted_drafts_owner_folder_and_original() {
+    let root = std::env::temp_dir().join(format!("bettermail-draft-copy-{}", std::process::id()));
+    std::fs::create_dir(&root).unwrap();
+    let owner = json!({"host":"mail.invalid","user":"one@fixture.invalid"});
+    let mut client = Client::default();
+    let opened = client.dispatch(json!({"action":"cache","path":root.join("cache"),
+        "dataAnchor":root,"dataPath":root.join("data"),"id":owner})).unwrap();
+    assert_eq!(opened["empty"], true);
+    let mut view = json!({"folder":0,"folders":[{"key":"Saved","unifiedFolder":"drafts"}]});
+    let raw = std::sync::Arc::new(b"Subject: Draft\r\n\r\nText".to_vec());
+    let original = client.files.add_selected_original("imap:12:8", raw.clone(), &view);
+    let mut request = json!({"action":"message-source","path":"draft-copy","owner":owner,
+        "key":"imap:12:8","folderKey":"Saved","id":original["id"]});
+    assert_eq!(client.dispatch(request.clone()).unwrap()["editor"]["body"], "Text");
+    for (field, value) in [("id",json!(999)),("folderKey",json!("Other")),("key",json!("imap:13:8")),
+        ("owner",json!({"host":"mail.invalid","user":"two@fixture.invalid"}))] {
+        let mut stale = request.clone();
+        stale[field] = value;
+        assert!(client.dispatch(stale).is_err());
+    }
+    view["folders"][0]["unifiedFolder"] = json!("inbox");
+    request["id"] = client.files.add_selected_original("imap:12:8", raw, &view)["id"].clone();
+    assert!(client.dispatch(request).is_err());
+    std::fs::remove_dir_all(root).unwrap();
+}
+
+#[cfg(test)]
+#[test]
 fn local_drafts_require_admitted_owner_and_survive_cache_reset(){
     let root=std::env::temp_dir().join(format!("bettermail-draft-route-{}",std::process::id()));
     std::fs::create_dir(&root).unwrap();
@@ -344,6 +372,9 @@ impl Client {
     }
 
     fn dispatch(&mut self, request: Value) -> Result<Value, &'static str> {
+        if request["action"] == "cache-peek" {
+            return cache::peek(&request);
+        }
         if request["action"] == "credential-file-export" {
             use base64::Engine;
             let record = self.portable_current()?;
@@ -446,6 +477,12 @@ impl Client {
         if request["action"] == "message-source" {
             // Passive projection of the current admitted raw original:
             // never flush an IMAP flag, open a mailbox or fetch remotely.
+            if request["path"] == "draft-copy" {
+                if self.cache.draft_owner().as_ref() != Some(&request["owner"]) {
+                    return Err("Draft account changed. Reopen the original.");
+                }
+                return self.files.draft_copy(&request);
+            }
             if request["path"]=="responsive-html" {return self.files.responsive_source(&request);}
             return self.files.source(&request["id"], &request["path"]);
         }
@@ -649,7 +686,7 @@ impl Client {
                     // handle to the same selection ownership as a live read.
                     let key=request["key"].as_str().ok_or("Message changed. Reopen the message.")?;
                     live::display(files, &mut view, letter, cache.mailbox_address());
-                    if !raw.is_empty() { view["original"] = files.add_selected_original(key,raw.into()); }
+                    if !raw.is_empty() { view["original"] = files.add_selected_original(key,raw.into(),&view); }
                     return Ok(view);
                 }
                 "compose" => return Ok(json!({"editor":{}})),
@@ -696,7 +733,13 @@ impl Client {
                 drafts::mirror::refresh(cache,account,&mut view);
             }
             cache.restore_previews(account, &mut view);
-            let _ = cache.save(account, &view, action);
+            // A confirmed move replaces the source page. Flag batches and
+            // copies must leave any pending source refresh alone.
+            let saved_action = match (action, request["path"].as_str()) {
+                ("batch", Some("move" | "trash")) => "move",
+                _ => action,
+            };
+            let _ = cache.save(account, &view, saved_action);
             #[cfg(all(unix,not(target_os="android")))]
             if action=="connect" {
                 if let Some(record)=manual_login.as_ref(){view["credential"]=record.clone();}

@@ -122,6 +122,7 @@ impl Write for Script {
                     assert_eq!(self.trash, Some(false));
                     assert_eq!(cmd.replace('"', ""), "UID MOVE 10007 TRASH");
                     mailbox.total -= 1;
+                    if mailbox.fail { return Err(io::ErrorKind::ConnectionReset.into()); }
                     "* 7 EXPUNGE\r\n"
                 }
                 "UID" if total == 1 && self.trash.is_none() => {
@@ -465,6 +466,11 @@ fn desktop_unified_refreshes_three_live_accounts_without_saved_logins() {
 fn disconnected_history_still_opens_the_visible_original_without_network_or_seen() {
     let (_cleanup, _, mut client, mailbox, downloads) = connect(53);
     client.dispatch(json!({"action":"warm"})).unwrap();
+    let dir = client.cache.dir.as_ref().unwrap();
+    let mut page = json_file(&dir.join("page")).unwrap();
+    let path = page_file(dir, page["folders"][0]["key"].as_str().unwrap(), 1);
+    page["rows"][0]["preview"] = json!("");
+    write(&path, &serde_json::to_vec(&page).unwrap()).unwrap();
     mailbox.lock().unwrap().total = 0;
     assert!(client
         .dispatch(json!({"action":"backfill","page":2}))
@@ -474,6 +480,7 @@ fn disconnected_history_still_opens_the_visible_original_without_network_or_seen
         .unwrap();
     assert_eq!(opened["cached"], true);
     assert!(opened["body"].as_str().unwrap().contains("Message 10053"));
+    assert_eq!(opened["rows"][0]["preview"], "Message 10053");
     assert_eq!(opened["rows"][0]["read"], false);
     assert!(!client.online.as_ref().unwrap().pending(0));
     assert_eq!(downloads.lock().unwrap().len(), 1);
@@ -523,6 +530,10 @@ fn oversized_original_is_published_only_after_exact_ranges_and_opens_as_text() {
     }
     let mut file = fs::File::open(&doc).unwrap();
     assert_eq!(file.metadata().unwrap().len(), OVERSIZE as u64);
+    let mut budget = mail_backend::pimalaya::live::LONG_PEEK as usize;
+    assert_eq!(previews::extract(doc.clone(), OVERSIZE as u64, None, &mut budget).as_deref(),
+        Some("Visible preview"));
+    assert_eq!(budget, 0);
     for n in 1..=8 {
         file.seek(SeekFrom::Start((n * RANGE) as u64)).unwrap();
         let mut b = [0];
@@ -588,4 +599,194 @@ fn desktop_move_reloads_cached_trash_and_removes_only_the_selected_uid() {
     assert_eq!(updated["accountCounts"][0]["refreshRequired"], false);
     assert_eq!(updated["rows"][0]["key"], "imap:77:18002");
     assert_eq!(updated["rows"].as_array().unwrap().len(), 2);
+}
+
+#[test]
+#[cfg(not(target_os = "android"))]
+fn partial_transfers_mark_only_dispatched_folders_after_restart() {
+    let root = std::env::temp_dir().join(format!("bettermail-partial-transfer-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let _cleanup = Cleanup(root.clone());
+    let owners = ["confirmed", "disconnected", "rejected"].map(|user|
+        json!({"host":"imap.invalid","user":user}));
+    for owner in &owners {
+        let cache = json!({"action":"cache","path":root.join("cache"),
+            "dataAnchor":root,"dataPath":root.join("data"),"id":owner,"changes":{"inbox":true}});
+        let mut client = Client::default();
+        client.desktop_request(cache.clone()).unwrap();
+        let (account, mailbox, _) = fixture(7, "transfer");
+        let trash = account.trash().unwrap();
+        client.online = Some(account);
+        let inbox = client.desktop_request(json!({"action":"warm"})).unwrap();
+        client.desktop_request(json!({"action":"folder","id":trash})).unwrap();
+        if owner["user"] == "confirmed" {
+            client.desktop_request(json!({"action":"folder","id":inbox["folder"]})).unwrap();
+            client.desktop_request(json!({"action":"batch","path":"trash","id":["imap:42:10007"],
+                "folder":inbox["folder"]})).unwrap();
+        } else {
+            let inbox = client.desktop_request(cache).unwrap();
+            let disconnected = owner["user"] == "disconnected";
+            mailbox.lock().unwrap().fail = disconnected;
+            let destination = if disconnected { json!(trash) } else { inbox["folder"].clone() };
+            let batch = json!({"action":"batch","path":"move","id":["imap:42:10007"],
+                "folder":inbox["folder"],"changes":{"destination":destination}});
+            assert!(client.desktop_request(json!({"action":"resume","liveConnection":true,
+                "changes":batch})).is_err());
+        }
+        assert_eq!(mailbox.lock().unwrap().total, if owner["user"] == "rejected" { 7 } else { 6 });
+    }
+
+    let mut offline = Client::default();
+    for (folder, expected) in [("inbox", [false, true, false]), ("trash", [true, true, false])] {
+        let page = offline.dispatch(json!({"action":"unified","path":root.join("cache"),
+            "id":owners,"unifiedFolder":folder})).unwrap();
+        for (index, refresh) in expected.into_iter().enumerate() {
+            assert_eq!(page["accountCounts"][index]["cached"], true);
+            assert_eq!(page["accountCounts"][index]["refreshRequired"], refresh);
+        }
+        if folder == "inbox" {
+            let retained: Vec<_> = page["rows"].as_array().unwrap().iter()
+                .filter(|row| row["key"] == "imap:42:10007")
+                .map(|row| row["accountIndex"].as_u64().unwrap()).collect();
+            assert_eq!(retained, [1, 2]);
+        }
+    }
+}
+
+#[test]
+fn swipe_peek_reads_only_the_requested_cached_uid_without_touching_the_reader() {
+    let (_cleanup, init, mut client, mailbox, downloads) = connect(5);
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let dir = client.cache.dir.clone().unwrap();
+    let page = json_file(&dir.join("page")).unwrap();
+    let folder = &page["folders"][0]["key"];
+    let file = page_file(&dir, folder.as_str().unwrap(), 1);
+    let request = json!({"action":"cache-peek","path":init["path"],"owner":init["id"],
+        "folderKey":folder,"number":1,"key":"imap:42:10004"});
+    let reader = client.dispatch(json!({"action":"read","folder":0,"key":"imap:42:10005"})).unwrap();
+    let handle = reader["original"]["id"].as_i64().unwrap();
+    let snapshot = fs::read(&file).unwrap();
+    let modified = file.metadata().unwrap().modified().unwrap();
+    let count = downloads.lock().unwrap().len();
+    mailbox.lock().unwrap().total = 0;
+    let peeked = client.dispatch(request.clone()).unwrap();
+    assert!(peeked["body"].as_str().unwrap().contains("Message 10004"));
+    assert!(peeked.get("files").is_none() && peeked.get("original").is_none());
+    for (field, value) in [
+        ("key", json!("imap:43:10004")),
+        ("number", json!(2)),
+        ("folderKey", json!("Trash")),
+        ("owner", json!({"host":"imap.invalid","user":"absent"})),
+    ] {
+        let mut wrong = request.clone();
+        wrong[field] = value;
+        assert!(client.dispatch(wrong).is_err());
+    }
+    assert!(!dir.parent().unwrap().join(key(identity("imap.invalid","absent"))).exists());
+    assert_eq!(downloads.lock().unwrap().len(), count);
+    assert_eq!(fs::read(&file).unwrap(), snapshot);
+    assert_eq!(file.metadata().unwrap().modified().unwrap(), modified);
+    assert_eq!(json_file(&file).unwrap()["rows"][1]["read"], false);
+    let mut stale = json_file(&file).unwrap();
+    stale["rows"][1]["doc"] = stale["rows"][0]["doc"].clone();
+    write(&file, &serde_json::to_vec(&stale).unwrap()).unwrap();
+    assert!(client.dispatch(request).is_err());
+    let bytes = original(10005);
+    assert_eq!(client.attachment_bytes(handle, bytes.len()).unwrap(), bytes.as_bytes());
+}
+
+#[test]
+fn preview_backfill_recovers_offline_unified_and_live_refresh_without_another_fetch() {
+    let (_cleanup, init, mut client, mailbox, downloads) = connect(6);
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    mailbox.lock().unwrap().total = 0;
+    let dir = client.cache.dir.clone().unwrap();
+    let mut page = json_file(&dir.join("page")).unwrap();
+    let folder = page["folders"][0]["key"].as_str().unwrap().to_owned();
+    let file = page_file(&dir, &folder, 1);
+    for row in page["rows"].as_array_mut().unwrap() {
+        row["preview"] = json!("");
+    }
+    page["rows"][1].as_object_mut().unwrap().remove("preview");
+    page["rows"][2]["subject"] = json!("History");
+    page["rows"][2]["preview"] = json!("History");
+    let bytes = serde_json::to_vec(&page).unwrap();
+    write(&file, &bytes).unwrap();
+    write(&dir.join("page"), &bytes).unwrap();
+    let merge = json!({"action":"unified","path":init["path"],"id":[init["id"]]});
+    let check = |view: &Value| {
+        let rows = view["rows"].as_array().unwrap();
+        assert_eq!(rows.len(), 6);
+        for row in rows {
+            let uid = row["key"].as_str().unwrap().strip_prefix("imap:42:").unwrap();
+            assert_eq!(row["preview"], format!("Message {uid}"));
+            assert_eq!(row["read"], false);
+        }
+    };
+    let mut offline = Client::default();
+    check(&offline.dispatch(merge.clone()).unwrap());
+    check(&offline.dispatch(init.clone()).unwrap());
+    check(&offline.dispatch(merge.clone()).unwrap());
+    assert_eq!(fs::read(&file).unwrap(), bytes);
+    let mut repeat = page.clone();
+    let mut budget = 0;
+    previews::restore(&dir, &page["owner"], &mut repeat, &mut budget);
+    check(&repeat);
+    assert_eq!(downloads.lock().unwrap().len(), 1);
+
+    // Empty in-memory previews, empty on-disk snippets and freshly loaded
+    // envelopes. The first live refresh persists the recovered text.
+    let (fresh, _, network) = fixture(6, "fixture");
+    client.online = Some(fresh);
+    check(&client.dispatch(json!({"action":"refresh"})).unwrap());
+    check(&client.dispatch(json!({"action":"warm"})).unwrap());
+    assert!(network.lock().unwrap().is_empty());
+    check(&json_file(&file).unwrap());
+    check(&offline.dispatch(merge).unwrap());
+}
+
+#[test]
+fn preview_repair_validates_snapshot_and_handles_long_multipart_mail() {
+    let (_cleanup, init, mut client, _, _) = connect(7);
+    client.dispatch(json!({"action":"warm"})).unwrap();
+    let dir = client.cache.dir.clone().unwrap();
+    let mut page = json_file(&dir.join("page")).unwrap();
+    let owner = page["owner"].clone();
+    let folder = page["folders"][0]["key"].as_str().unwrap().to_owned();
+    let mail = format!(
+        "Message-ID: <copy@example.invalid>\r\nMIME-Version: 1.0\r\nContent-Type: multipart/alternative; boundary=x\r\n\r\n--x\r\nContent-Type: text/plain\r\n\r\n \r\n--x\r\nContent-Type: text/html\r\n\r\n<style>{}</style><p>News &amp; offers</p>\r\n--x--\r\n",
+        " ".repeat(70_000));
+    let size = mail.len() as u64;
+    let mid = Some("copy@example.invalid".to_owned());
+    let doc = document_key(&owner, &folder, "10007", &mid, size, Some(42));
+    let path = dir.join(&doc);
+    write(&path, mail.as_bytes()).unwrap();
+    page["rows"][0] = json!({"id":0,"preview":"","key":"imap:42:10007","mid":mid,"doc":doc,"bytes":size});
+    let file = page_file(&dir, &folder, 1);
+    write(&file, &serde_json::to_vec(&page).unwrap()).unwrap();
+    let merge = json!({"path":init["path"],"id":[init["id"]]});
+    let first = || unified(&merge).unwrap()["rows"][0]["preview"].clone();
+    assert_eq!(first(), "News & offers");
+    let mut budget = MAX_BYTES;
+    assert!(previews::extract(path.clone(), size, Some("wrong@example.invalid"), &mut budget).is_none());
+    for (field, wrong) in [
+        ("key", json!("imap:43:10007")), ("mid", json!("other@example.invalid")),
+        ("doc", page["rows"][1]["doc"].clone()), ("bytes", json!(size - 1)),
+    ] {
+        let mut stale = page.clone();
+        stale["rows"][0][field] = wrong;
+        let mut budget = MAX_BYTES;
+        previews::restore(&dir, &owner, &mut stale, &mut budget);
+        assert_eq!(stale["rows"][0]["preview"], "");
+    }
+    let mut other = page.clone();
+    let mut budget = MAX_BYTES;
+    previews::restore(&dir, &identity("imap.invalid","other"), &mut other, &mut budget);
+    assert_eq!(other["rows"][0]["preview"], "");
+    write(&path, mail.replace("copy@", "fake@").as_bytes()).unwrap();
+    assert_eq!(first(), "");
+    write(&path, &mail.as_bytes()[..100]).unwrap();
+    assert_eq!(first(), "");
+    write(&path, mail.as_bytes()).unwrap();
+    assert_eq!(first(), "News & offers");
 }
