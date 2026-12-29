@@ -57,8 +57,8 @@ both devices use the same MySync account. MySync seals each snapshot with an
 account-derived key scoped to MyMail and its account-only credential
 resource. MyMail never receives the MySync account seed. Android asks for
 MySync provider access once, then publishes at startup and after account
-changes. Desktop opens Unified Inbox. Select **Remember on this device**
-to save a login in MyMail’s private login folder. No MyMail sync
+changes. Desktop opens Unified Inbox. MyMail saves each login
+in its private login folder. No MyMail sync
 passphrase is used.
 
 If MySync or another device is temporarily unavailable, Android keeps the
@@ -113,4 +113,4 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
-Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop **Remember on this device** saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. MyMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Sign in with the option cleared to remove that account’s saved login. Maildir opens in place. Attachment saves default to the system Downloads directory.
+Android stores encrypted account records in private shared preferences and keys in Android Keystore. The desktop app saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. MyMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Maildir opens in place. Attachment saves default to the system Downloads directory.

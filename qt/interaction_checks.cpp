@@ -20,6 +20,16 @@ int fixture() {
     for (int i = 0; i < 36; ++i)
         rows.append(QJsonObject{{"id",i}, {"key", QString("imap:1:%1").arg(i+1)}, {"sender","Test"}, {"date",i+1},
             {"subject",QString("Subject %1").arg(i)}, {"read",true}, {"accountIndex",0}});
+    const auto longPreview = QStringLiteral("Cached content should wrap over two lines. ").repeated(4);
+    auto shortRow = rows.at(1).toObject();
+    shortRow["preview"] = "Short";
+    rows[1] = shortRow;
+    auto longRow = rows.at(2).toObject();
+    longRow["preview"] = longPreview;
+    rows[2] = longRow;
+    auto stale = rows.at(3).toObject();
+    stale["mid"] = "original";
+    rows[3] = stale;
     QJsonArray localRows;
     for (int i=0; i<6; ++i)
         localRows.append(QJsonObject{{"id",i},{"key",QString("local-%1").arg(i)},{"subject",QString("Local %1").arg(i)}});
@@ -62,6 +72,21 @@ int fixture() {
             result = {{"id",17},{"headers",QJsonArray{QJsonObject{{"name","Subject"},{"value","Synthetic"}}}}};
         } else if (action == "backfill") {
             result["history"] = true;
+            if (!QFile::exists(marker("backfill-started"))) {
+                if (request["page"] != 1 || request["id"] != owner) return 13;
+                QFile(marker("backfill-started")).open(QIODevice::WriteOnly);
+                for (int n=0; n<450 && !QFile::exists(marker("show-preview")); ++n) QThread::msleep(10);
+                if (!QFile::exists(marker("show-preview"))) return 14;
+                result["previewFolder"] = "INBOX";
+                result["previewRows"] = QJsonArray{
+                    QJsonObject{{"key","imap:1:1"},{"preview",longPreview}},
+                    QJsonObject{{"key","imap:1:2"},{"preview","Never overwrite a cached snippet"}},
+                    QJsonObject{{"key","imap:1:4"},{"mid","obsolete"},{"preview","Stale"}},
+                    QJsonObject{{"key","imap:2:5"},{"preview","Different UID validity"}}};
+                auto updated = rows.at(0).toObject();
+                updated["preview"] = longPreview;
+                rows[0] = updated;
+            }
         } else if (request["id"] == localOwner || action == "refresh" || action == "batch" ||
                    (action == "read" && request["key"].toString().startsWith("local-"))) {
             if (action == "refresh") {
@@ -176,6 +201,23 @@ void drive() {
         }, "startup discovery");
         if (unified->currentItem() || !unified->selectedItems().isEmpty() || batch->isVisible())
             qFatal("Startup selected a message");
+        wait([]{return QFile::exists(marker("backfill-started"));}, "automatic first-page previews");
+        auto height = [&](int row) { return unified->visualItemRect(unified->item(row)).height(); };
+        const int stride = unified->fontMetrics().lineSpacing() + 1;
+        const int compact = height(0);
+        if (height(1) != compact + stride || height(2) != compact + 2 * stride)
+            qFatal("Cached message layout did not fit empty, short and wrapped previews");
+        unified->scrollToItem(unified->item(7), QAbstractItemView::PositionAtTop);
+        const auto firstVisible = MailSelection::captureScrollAnchor(*unified);
+        QFile(marker("show-preview")).open(QIODevice::WriteOnly);
+        wait([&]{return height(0)==compact + 2 * stride;}, "render background preview");
+        const auto restored = MailSelection::captureScrollAnchor(*unified);
+        if (firstVisible.key.isEmpty() || firstVisible.key!=restored.key || firstVisible.top!=restored.top ||
+            height(1)!=compact + stride || height(3)!=compact || height(4)!=compact ||
+            !unified->item(0)->text().contains("Cached content") || unified->currentItem())
+            qFatal("Background preview replaced cached text, matched stale identity or moved the viewport");
+        unified->scrollToTop();
+        qInfo("PASS cached row heights and automatic preview arrival without refresh or scroll jumps");
         EnabledWatch watch;
         for (QWidget *control : QList<QWidget *>{nav, rail, unified, account, search, toolbar, batch}) {
             if (!control->isEnabled()) qFatal("Control already disabled");

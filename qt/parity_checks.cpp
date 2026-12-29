@@ -826,10 +826,10 @@ int main(int argc, char **argv) {
     auto *names = settings.findChild<QComboBox *>("mailCorrespondentNames");
     auto *dates = settings.findChild<QComboBox *>("mailDateFormat");
     auto *size = settings.findChild<QSpinBox *>("mailTextSize");
-    auto *owners = settings.findChild<QComboBox *>("mailAccounts");
+    auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
     auto *interval = settings.findChild<QComboBox *>("mailRefreshMinutes");
     if (!storage || !metadata || !offline || !images || other || !refresh || !names || dates ||
-        !owners || !interval || !size || !settings.avatars() || settings.dateMode() != DateMode::Contextual) return 10;
+        !nav || settings.findChild<QComboBox *>("mailAccounts") || !interval || !size || !settings.avatars() || settings.dateMode() != DateMode::Contextual) return 10;
     const QJsonObject ownerA{{"host", "IMAP.EXAMPLE"}, {"user", "Alice"}};
     const QJsonObject ownerB{{"host", "imap.example"}, {"user", "Bob"}};
     const QJsonArray accounts{QJsonObject{{"owner", ownerA}}, QJsonObject{{"owner", ownerB}}};
@@ -849,12 +849,12 @@ int main(int argc, char **argv) {
         if (interval->findData(n) < 0) return 31;
     interval->setCurrentIndex(interval->findData(-1));
     customMinutes->setValue(47);
-    owners->setCurrentIndex(1);
+    nav->setCurrentRow(4);
     if (changes != 1 || interval->currentData().toInt() != 15 || settings.refreshMinutes(ownerA) != 47) return 31;
     const auto key = "refresh." + QString::fromLatin1(QCryptographicHash::hash(
         QByteArray("imap.example\0Alice", 18), QCryptographicHash::Sha256).toBase64());
     if (settings.preferences(accounts).value(key).toInt() != 47) return 31;
-    owners->setCurrentIndex(0);
+    nav->setCurrentRow(3);
     if (interval->currentData().toInt() != -1 || customMinutes->value() != 47) return 31;
     settings.applyPreferences({{key, 1440}}, accounts);
     settings.applyPreferences({{key, 1441}}, accounts);
@@ -946,9 +946,9 @@ int main(int argc, char **argv) {
         settings.applyPreferences({{label,""},{avatar,"initials:ABC"}},accounts);
         if (settings.accountLabels(accounts).first()!="Alice" || !nickname->text().isEmpty() ||
             settings.preferences(accounts)[label]!="" || initials->text()!="AB") return 103;
-        owners->setCurrentIndex(1);
+        nav->setCurrentRow(4);
         if (!initials->text().isEmpty() || reset->isEnabled()) return 104;
-        owners->setCurrentIndex(0);
+        nav->setCurrentRow(3);
         reset->click();
         if (!initials->text().isEmpty() || settings.preferences(accounts)[avatar]!="" || changes!=6) return 105;
         const auto path = directory.filePath("crop.png");
@@ -996,17 +996,18 @@ int main(int argc, char **argv) {
         std::puts("SETTINGS_ACCOUNT_PROFILE PASS");
     }
     std::puts("SETTINGS_VISIBLE_FOLDERS PASS");
-    auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
-    auto *compact = settings.findChild<QComboBox *>("mailSettingsCompactNavigation");
+    if (nav->count() != 6 || nav->item(3)->text() != "Work" || nav->item(4)->text() != "Bob") return 40;
+    nav->setCurrentRow(0);
+    auto compact = [&] { return nav->maximumHeight() < QWIDGETSIZE_MAX; };
     auto *sections = settings.findChild<QStackedWidget *>("mailSettingsPages");
     auto *theme = settings.findChild<QComboBox *>("mailTheme");
-    if (!nav || !compact || !sections || !theme || !waitFor([&] {
-        return nav->isVisible() && compact->isHidden() && theme->isVisible()
-            && names->isVisible() && !storage->isVisible();
+    if (!sections || !theme || !waitFor([&] {
+        return nav->isVisible() && !compact() && theme->isVisible()
+            && names->isVisible();
     })) return 40;
     // A selectable plain address must wrap itself, not expand the entire
     // scroll page or hide the content under a zero-width size policy.
-    nav->setCurrentRow(1);
+    nav->setCurrentRow(3);
     auto *address = settings.findChild<QTextEdit *>("mailServerDetails");
     auto *accountPage = qobject_cast<QScrollArea *>(sections->widget(1));
     if (!address || !accountPage || !address->isReadOnly() || !address->tabChangesFocus()) return 51;
@@ -1034,7 +1035,7 @@ int main(int argc, char **argv) {
                         qMax(0, accountPage->viewport()->width() - innerMinimum) / 2);
                     return insets.left() == expectedInset && insets.right() == expectedInset &&
                         insets.top() == normalInsets.top() && insets.bottom() == normalInsets.bottom() &&
-                        settings.openInbox->width() >= settings.openInbox->minimumSizeHint().width() &&
+                        interval->width() >= interval->minimumSizeHint().width() &&
                         address->isVisible() && address->width() > 0 &&
                         accountPage->horizontalScrollBar()->maximum() == 0 &&
                         address->horizontalScrollBar()->maximum() == 0 &&
@@ -1043,10 +1044,10 @@ int main(int argc, char **argv) {
                         address->document()->size().height() <= address->viewport()->height() + 0.01;
                 })) {
                     const auto insets = accountLayout->contentsMargins();
-                    std::fprintf(stderr, "SETTINGS_ADDRESS_GEOMETRY font=%g requested=%d actual=%d viewport=%d page=%d scroll=%d insets=%d/%d min=%d button=%d/%d document=%gx%g textViewport=%dx%d\n",
+                    std::fprintf(stderr, "SETTINGS_ADDRESS_GEOMETRY font=%g requested=%d actual=%d viewport=%d page=%d scroll=%d insets=%d/%d min=%d interval=%d/%d document=%gx%g textViewport=%dx%d\n",
                         fontScale,width,settings.width(),accountPage->viewport()->width(),accountPage->widget()->width(),
                         accountPage->horizontalScrollBar()->maximum(),insets.left(),insets.right(),
-                        accountLayout->minimumSize().width(),settings.openInbox->width(),settings.openInbox->minimumSizeHint().width(),
+                        accountLayout->minimumSize().width(),interval->width(),interval->minimumSizeHint().width(),
                         address->document()->size().width(),address->document()->size().height(),
                         address->viewport()->width(),address->viewport()->height());
                     return 51;
@@ -1064,28 +1065,29 @@ int main(int argc, char **argv) {
     // Native content still owns its minimum when even the whole viewport is
     // too small. Zero decorative inset must not turn into clipped controls.
     settings.resize(360, 340);
-    if (!waitFor([&] { return nav->isHidden() && compact->isVisible(); })) {
+    if (!waitFor([&] { return nav->isVisible() && compact(); })) {
         std::fprintf(stderr, "SETTINGS_COMPACT_WIDTH_NOT_RETIRED\n"); return 51;
     }
+    QTest::qWait(30); // Settle wrapped labels and vertical scrollbar before measuring the viewport.
     const int minWidth = settings.width() - accountPage->viewport()->width() +
         accountLayout->minimumSize().width() - normalInsets.left() - normalInsets.right();
     settings.resize(minWidth + normalInsets.left(), 340);
     if (!waitFor([&] {
         const auto inset = accountLayout->contentsMargins().left();
         return inset > 0 && inset < normalInsets.left() && !accountPage->horizontalScrollBar()->maximum();
-    })) { std::fprintf(stderr, "SETTINGS_NO_GUTTER_COMPRESSION\n"); return 51; }
+    })) { qWarning() << "SETTINGS_NO_GUTTER_COMPRESSION" << minWidth << settings.width() << accountPage->viewport()->width() << accountLayout->minimumSize() << accountLayout->contentsMargins() << normalInsets << accountPage->horizontalScrollBar()->maximum(); return 51; }
     settings.resize(minWidth - 10, 340);
     if (!waitFor([&] {
         const auto insets = accountLayout->contentsMargins();
         return insets.left() == 0 && insets.right() == 0 &&
             accountPage->widget()->width() > accountPage->viewport()->width() &&
             accountPage->horizontalScrollBar()->maximum() > 0 &&
-            settings.openInbox->width() >= settings.openInbox->minimumSizeHint().width();
+            interval->width() >= interval->minimumSizeHint().width();
     })) {
         const auto insets = accountLayout->contentsMargins();
-        std::fprintf(stderr, "SETTINGS_IRREDUCIBLE_WIDTH actual=%d viewport=%d page=%d scroll=%d insets=%d/%d minimum=%d button=%d/%d\n",
+        std::fprintf(stderr, "SETTINGS_IRREDUCIBLE_WIDTH actual=%d viewport=%d page=%d scroll=%d insets=%d/%d minimum=%d interval=%d/%d\n",
             settings.width(),accountPage->viewport()->width(),accountPage->widget()->width(),accountPage->horizontalScrollBar()->maximum(),
-            insets.left(),insets.right(),accountLayout->minimumSize().width(),settings.openInbox->width(),settings.openInbox->minimumSizeHint().width());
+            insets.left(),insets.right(),accountLayout->minimumSize().width(),interval->width(),interval->minimumSizeHint().width());
         return 51;
     }
     struct InsetLayoutWatch final : QObject {
@@ -1158,52 +1160,52 @@ int main(int argc, char **argv) {
         + settings.layout()->contentsMargins().left() + settings.layout()->contentsMargins().right()
         + qMax(0, settings.layout()->spacing()) + 4;
     settings.resize(mediumWidth, 620);
-    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() && theme->isVisible(); })) return 49;
-    nav->setCurrentRow(1);
+    if (!waitFor([&] { return nav->isVisible() && !compact() && theme->isVisible(); })) return 49;
+    nav->setCurrentRow(3);
     nav->setFocus();
-    if (!waitFor([&] { return owners->isVisible() && nav->hasFocus(); })) return 49;
+    if (!waitFor([&] { return nickname->isVisible() && nav->hasFocus(); })) return 49;
     auto enlargedFont = originalFont;
     if (enlargedFont.pointSizeF() > 0) enlargedFont.setPointSizeF(enlargedFont.pointSizeF() * 1.5);
     else enlargedFont.setPixelSize(qMax(1, enlargedFont.pixelSize()) * 3 / 2);
     settings.setFont(enlargedFont);
-    if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
+    if (!waitFor([&] { return compact() && nav->isVisible() &&
         nav->width() > originalRailWidth && nav->iconSize().width() >= originalIconSize.width() &&
-        compact->currentIndex() == 1 && owners->isVisible() && compact->hasFocus(); })) return 49;
+        nav->currentRow() == 3 && nickname->isVisible() && nav->hasFocus(); })) return 49;
     settings.setFont(originalFont);
-    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
-        nav->width() == originalRailWidth && nav->currentRow() == 1 && nav->hasFocus(); })) return 49;
+    if (!waitFor([&] { return nav->isVisible() && !compact() &&
+        nav->width() == originalRailWidth && nav->currentRow() == 3 && nav->hasFocus(); })) return 49;
     nav->setCurrentRow(0);
     settings.resize(1040, 620);
     std::puts("DESKTOP_SETTINGS_LIVE_DENSITY PASS");
     // Desktop rail navigation and narrow fallback retain the section, exact
     // same widgets/preferences, and transfer navigation focus.
-    nav->setCurrentRow(1);
+    nav->setCurrentRow(3);
     nav->setFocus();
-    if (!waitFor([&] { return owners->isVisible() && interval->isVisible() &&
-        !theme->isVisible() && compact->currentIndex() == 1; })) return 40;
+    if (!waitFor([&] { return nickname->isVisible() && interval->isVisible() &&
+        !theme->isVisible() && nav->currentRow() == 3; })) return 40;
     if (!waitFor([&] { return nav->hasFocus(); })) return 47;
     settings.resize(360, 340);
-    if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
-        compact->currentIndex() == 1 && owners->isVisible() && compact->hasFocus(); })) return 40;
-    compact->setCurrentIndex(2);
-    if (!waitFor([&] { return storage->isVisible() && nav->currentRow() == 2; })) return 40;
-    compact->setFocus();
-    if (!waitFor([&] { return compact->hasFocus(); })) return 48;
+    if (!waitFor([&] { return compact() && nav->isVisible() &&
+        nav->currentRow() == 3 && nickname->isVisible() && nav->hasFocus(); })) return 40;
+    nav->setCurrentRow(nav->count() - 1);
+    if (!waitFor([&] { return storage->isVisible() && nav->currentRow() == nav->count() - 1; })) return 40;
+    nav->setFocus();
+    if (!waitFor([&] { return nav->hasFocus(); })) return 48;
     settings.resize(1040, 620);
-    if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
-        nav->currentRow() == 2 && storage->isVisible() && nav->hasFocus(); })) return 40;
+    if (!waitFor([&] { return nav->isVisible() && !compact() &&
+        nav->currentRow() == nav->count() - 1 && storage->isVisible() && nav->hasFocus(); })) return 40;
     nav->setCurrentRow(0);
-    if (!waitFor([&] { return theme->isVisible() && !storage->isVisible(); })) return 40;
+    if (!waitFor([&] { return theme->isVisible() && names->isVisible(); })) return 40;
     // Returning to another section retains real controls rather than cloning
     // or rebuilding them. Storage scan tests below exercise exact same page.
-    nav->setCurrentRow(1);
+    nav->setCurrentRow(3);
     int relabels = 0, relayouts = 0;
     settings.onListChange = [&](bool relabel, bool relayout) { relabels += relabel; relayouts += relayout; };
     if (names->currentText() != "Names") return 31;
     names->setCurrentIndex(0);
     if (names->currentText() != "Email addresses" || settings.correspondentNames() || settings.dateMode() != DateMode::Contextual || relabels != 1 || relayouts != 0) return 31;
     settings.openSettings();
-    nav->setCurrentRow(2);
+    nav->setCurrentRow(nav->count() - 1);
     settings.hide(); // retire first request including a completion already queued
     if (!write(QDir(cache).filePath("data"), QByteArray(8192, 'y'))) return 11;
     settings.show();
@@ -1213,6 +1215,19 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes); }) ||
         metadata->text() != dataSize(600) || offline->text() != dataSize(1024) ||
         images->text() != dataSize(2048)) return 12;
+    auto *summary = settings.findChild<QLabel *>("mailCacheSummary");
+    auto *count = settings.findChild<QLabel *>("mailCacheMetadataCount");
+    if (!summary || !count || summary->text() != "5 files on this device" ||
+        !count->text().startsWith("3 files · ") || !count->text().endsWith(QLocale().percent()) ||
+        storage->alignment() != Qt::AlignCenter) return 51;
+    settings.resize(1400, 620);
+    if (!waitFor([&] { return theme->isVisible() && storage->isVisible() &&
+        storage->mapTo(&settings, QPoint()).x() > theme->mapTo(&settings, QPoint(theme->width(), 0)).x(); })) return 51;
+    settings.resize(360, 480);
+    if (!waitFor([&] { return !theme->isVisible() && storage->isVisible() &&
+        storage->mapTo(&settings, QPoint(0, storage->height())).y() <= metadata->mapTo(&settings, QPoint()).y(); })) return 51;
+    settings.resize(1040, 620);
+    if (!waitFor([&] { return storage->text() == dataSize(totalBytes); })) return 51;
     auto *heading = settings.findChild<QToolButton *>("mailCacheMetadataHeading");
     auto *items = settings.findChild<QListView *>("mailCacheMetadataItems");
     if (!heading || !items || items->isVisible() || heading->accessibleDescription() != dataSize(600) ||
@@ -1240,7 +1255,13 @@ int main(int argc, char **argv) {
     refresh->click();
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096 + 512 + 128 - 1024); }) ||
         offline->isVisible() || !metadata->isVisible() || items->isVisible()) return 34;
+    if (!cacheDir.exists("data") || !QDir(cacheDir.filePath("bettermail-v1")).removeRecursively() ||
+        !QDir(cacheDir.filePath("images")).removeRecursively()) return 51;
+    refresh->click();
+    if (!waitFor([&] { return storage->text() == dataSize(0); }) || metadata->isVisible() ||
+        images->isVisible() || count->isVisible() || !summary->text().startsWith("No mail cached")) return 51;
     settings.hide();
+    std::puts("SETTINGS_ADAPTIVE_STORAGE PASS");
     std::puts("SETTINGS_MANAGED_CACHE PASS");
     std::puts("SETTINGS_DESKTOP_NAVIGATION PASS");
     std::puts("SETTINGS_SCAN_RESTORE PASS");

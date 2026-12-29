@@ -476,7 +476,6 @@ int main(int argc, char **argv) {
     list->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     list->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
     list->setTextElideMode(Qt::ElideRight);
-    list->setUniformItemSizes(true);
     list->setMouseTracking(true);
     // Reserve the trailing strip for a flag. Consume the full gesture so
     // changing a flag never selects the row or sends a read command.
@@ -487,16 +486,45 @@ int main(int argc, char **argv) {
         std::optional<QPersistentModelIndex> pressed;
         std::function<void(QListWidgetItem *)> select;
         bool pressedStar = false;
+        QTimer resize;
+        mutable QHash<QString, QSize> sizes;
+        mutable int measuredWidth = -1, measuredLines = 0;
+        mutable QFont measuredFont;
+        const MailSettings &settings;
         QRect avatarRect(QRect row) const {
             auto content = QStyle::visualRect(view->layoutDirection(), row, row.adjusted(0, 0, -starRect(row).width(), 0));
             return message.avatarRect(content, view->fontMetrics().lineSpacing(), view->layoutDirection());
         }
         MailRow(MailSelection::MessageList *list, const MailSettings &prefs, std::function<void(QListWidgetItem *)> &star)
-            : QStyledItemDelegate(list), view(list), message(nullptr, prefs), toggle(star) {
+            : QStyledItemDelegate(list), view(list), message(nullptr, prefs), toggle(star), settings(prefs) {
+            resize.setSingleShot(true);
+            connect(&resize, &QTimer::timeout, this, [this] {
+                if (view->count() && view->isVisible()) relayout();
+            });
+            connect(view->model(), &QAbstractItemModel::modelReset, this, [this] { sizes.clear(); });
             view->viewport()->installEventFilter(this);
         }
         QSize sizeHint(const QStyleOptionViewItem &o, const QModelIndex &index) const override {
-            return message.sizeHint(o, index);
+            const int width = view->viewport()->width() - 2 * view->fontMetrics().height();
+            if (width != measuredWidth || settings.messageLines() != measuredLines || measuredFont != o.font) {
+                measuredWidth = width;
+                measuredLines = settings.messageLines();
+                measuredFont = o.font;
+                sizes.clear();
+            }
+            const auto preview = index.data(MailListPresentation::PreviewRole).toString();
+            const auto cached = sizes.constFind(preview);
+            if (cached != sizes.constEnd()) return *cached;
+            const auto size = message.sizeForWidth(o, index, width);
+            if (sizes.size() >= 4096) sizes.clear();
+            sizes.insert(preview, size);
+            return size;
+        }
+        void relayout() {
+            const auto anchor = MailSelection::captureScrollAnchor(*view);
+            const int offset = view->verticalScrollBar()->value();
+            static_cast<QAbstractItemView *>(view)->doItemsLayout();
+            MailSelection::restoreScrollAnchor(*view, anchor, offset);
         }
         QRect starRect(QRect row) const {
             auto strip = row;
@@ -506,6 +534,10 @@ int main(int argc, char **argv) {
         bool eventFilter(QObject *target, QEvent *event) override {
             if (target != view->viewport()) return QStyledItemDelegate::eventFilter(target, event);
             const auto type = event->type();
+            if (type == QEvent::Resize) {
+                auto change = static_cast<QResizeEvent *>(event);
+                if (change->oldSize().width() != change->size().width()) resize.start(40);
+            }
             if (type == QEvent::ToolTip) {
                 auto help = static_cast<QHelpEvent *>(event);
                 const auto index = view->indexAt(help->pos());
@@ -582,7 +614,6 @@ int main(int argc, char **argv) {
     inboxRows->setFrameShape(QFrame::NoFrame);
     inboxRows->setHorizontalScrollBarPolicy(Qt::ScrollBarAlwaysOff);
     inboxRows->setVerticalScrollMode(QAbstractItemView::ScrollPerPixel);
-    inboxRows->setUniformItemSizes(true);
     inboxRows->setMouseTracking(true);
     inboxRows->setItemDelegate(new MailRow(inboxRows, *settings, toggleUnifiedStar));
     list->setItemDelegate(new MailRow(list, *settings, toggleAccountStar));
@@ -826,7 +857,7 @@ int main(int argc, char **argv) {
             MailSelection::retireDepartedRefreshFlag(refreshFlag, selected);
         }
     };
-    settings->addAccountCommand(connectAccount, QObject::tr("Add account"));
+    settings->addAccountCommand(connectAccount);
     settings->addCommand(directory, QObject::tr("Open Maildir"));
     settings->onTextSize = [reader, base = reader->font()](int percent) {
         auto font = base;
@@ -836,6 +867,7 @@ int main(int argc, char **argv) {
         reader->document()->setDefaultFont(font);
     };
     settings->onTextSize(settings->textPercent());
+    bool setupFromSettings = false;
     QPointer<QWidget> previousFocus;
     QObject::connect(preferences, &QAction::triggered, [&] {
         if (pages->currentWidget() == settings) return;
@@ -845,7 +877,7 @@ int main(int argc, char **argv) {
         settings->openSettings();
     });
     QObject::connect(settings->back, &QPushButton::clicked, [&] {
-        settings->closeAccountForm();
+        if (settings->closeAccountForm() && setupFromSettings) return;
         const bool mailbox = unifiedMode || state.value("rows").isArray();
         pages->setCurrentWidget(mailbox ? static_cast<QWidget *>(split) : welcome);
         if (mailbox) adjust(); // A refresh may have completed while settings hid the reader.
@@ -855,7 +887,7 @@ int main(int argc, char **argv) {
         auto leave = new QShortcut(key, settings);
         leave->setContext(Qt::WidgetWithChildrenShortcut);
         QObject::connect(leave, &QShortcut::activated, settings, [settings] {
-            if (!settings->closeAccountForm()) settings->back->click();
+            settings->back->click();
         });
     }
     QProcess *imageJob = nullptr;
@@ -930,7 +962,13 @@ int main(int argc, char **argv) {
         return MailSelection::localControlsAvailable(value, localControls, operation == "renew" ? "refresh" : operation, state, mailboxEpoch);
     };
     MailPreview::Warm warmPreview;
-    QTimer poll;
+    QPointer<AccountForm> accountAttempt;
+    QTimer poll, verifying;
+    verifying.setSingleShot(true);
+    QObject::connect(&verifying, &QTimer::timeout, [&] {
+        if (accountAttempt && settings->currentAccountForm() == accountAttempt && operation == "oauth-poll")
+            accountAttempt->report(QObject::tr("Connecting…"));
+    });
     poll.setSingleShot(true);
     auto cancelLogin = new QPushButton(QObject::tr("Cancel sign-in"), &window);
     auto loginShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), &window);
@@ -943,7 +981,12 @@ int main(int argc, char **argv) {
         cancelLogin->setEnabled(false);
         core.write(QJsonDocument(QJsonObject{{"action", command}, {"remember", remember}}).toJson(QJsonDocument::Compact) + '\n');
     };
-    QObject::connect(&poll, &QTimer::timeout, [&] { continueLogin("oauth-poll"); });
+    QObject::connect(&poll, &QTimer::timeout, [&] {
+        if (!accountAttempt || settings->currentAccountForm() != accountAttempt) return continueLogin("oauth-cancel");
+        // Pending polls reply immediately. Account verification can take longer.
+        verifying.start(1000);
+        continueLogin("oauth-poll");
+    });
     QObject::connect(cancelLogin, &QPushButton::clicked, [&] {
         poll.stop();
         continueLogin("oauth-cancel");
@@ -1325,6 +1368,10 @@ int main(int argc, char **argv) {
         retireDepartedRead();
         if (core.state() == QProcess::Running) pending(busy);
     });
+    auto snippet = [](const QJsonObject &row) {
+        const auto text = row.value("preview").toString().simplified();
+        return text == row.value("subject").toString().simplified() ? QString() : text;
+    };
     auto labelMessage = [&](QListWidgetItem *item, const QLocale &locale, const QDate &today) {
         const auto mode = settings->dateMode();
         MailListPresentation::refresh(*item, settings->correspondentNames(), mode, true, locale, today);
@@ -1334,6 +1381,12 @@ int main(int argc, char **argv) {
             const auto time = QDateTime::fromMSecsSinceEpoch(timestamp.toLongLong());
             if (time.date() == today) item->setData(MailListPresentation::StampRole,
                 MailDetails::shortTime(time.time(), locale));
+        }
+        if (item->listWidget() == inboxRows) {
+            const auto suffix = "\n" + item->data(Qt::UserRole + 12).toString();
+            item->setText(item->text() + suffix);
+            item->setData(Qt::AccessibleTextRole, item->data(Qt::AccessibleTextRole).toString() + suffix);
+            item->setToolTip(Qt::convertFromPlainText(item->text()));
         }
     };
     settings->onListChange = [&](bool relabel, bool relayout) {
@@ -1348,10 +1401,6 @@ int main(int argc, char **argv) {
                 auto item = inboxRows->item(i);
                 item->setData(Qt::UserRole + 12, labels.value(item->data(Qt::UserRole).toInt()));
                 labelMessage(item, locale, today);
-                const auto suffix = "\n" + item->data(Qt::UserRole + 12).toString();
-                item->setText(item->text() + suffix);
-                item->setData(Qt::AccessibleTextRole, item->data(Qt::AccessibleTextRole).toString() + suffix);
-                item->setToolTip(Qt::convertFromPlainText(item->text()));
             }
             if (unifiedMode) filterInbox();
             for (int i = 0; i < list->count(); ++i) {
@@ -1364,7 +1413,7 @@ int main(int argc, char **argv) {
         }
         if (relabel) retireDepartedRead();
         for (auto view : {static_cast<QAbstractItemView *>(list), static_cast<QAbstractItemView *>(inboxRows)}) {
-            if (relayout) view->doItemsLayout();
+            if (relayout) static_cast<MailRow *>(view->itemDelegate())->relayout();
             view->viewport()->update();
         }
         if (relabel && core.state() == QProcess::Running) pending(busy);
@@ -1383,6 +1432,54 @@ int main(int argc, char **argv) {
             if (job.value("id") == owner) return;
         history.enqueue({{"action","backfill"},{"id",owner},{"page",page}});
         if (!historyTimer.isActive()) historyTimer.start(60);
+    };
+    // Backfill can finish after startup installed the cached page. Update only
+    // missing text on the same owner, folder and stable message, never the reader.
+    auto applyPreviews = [&](const QJsonObject &job, const QJsonObject &reply) {
+        const auto owner = job.value("id").toObject();
+        const auto folder = reply.value("previewFolder").toString();
+        if (job.value("page") != 1 || owner.isEmpty() || folder.isEmpty()) return;
+        int account = -1;
+        if (unifiedMode) {
+            for (int i = 0; i < inboxAccounts.size(); ++i)
+                if (accountAt(i) == owner) { account = i; break; }
+            if (account < 0 || unifiedSource(account).value("folderKey") != folder) return;
+        } else if (state.value("draftOwner") != owner || accountSource().value("folderKey") != folder) return;
+        QHash<QString, QJsonObject> patches;
+        for (const auto &entry : reply.value("previewRows").toArray()) {
+            const auto row = entry.toObject();
+            const auto key = row.value("key").toString();
+            if (key.startsWith("imap:") && !snippet(row).isEmpty()) patches.insert(key, row);
+        }
+        if (patches.isEmpty()) return;
+        auto view = unifiedMode ? inboxRows : list;
+        const auto anchor = MailSelection::captureScrollAnchor(*view);
+        const int offset = view->verticalScrollBar()->value();
+        const QSignalBlocker block(view);
+        bool changed = false;
+        const QLocale locale;
+        const auto today = QDate::currentDate();
+        for (int i = 0; i < view->count(); ++i) {
+            auto item = static_cast<MailPageOrder::Item *>(view->item(i));
+            if (unifiedMode && item->data(Qt::UserRole).toInt() != account) continue;
+            const auto patch = patches.value(item->data(MailSelection::StableKeyRole).toString());
+            if (patch.isEmpty() || !item->data(MailListPresentation::PreviewRole).toString().isEmpty()) continue;
+            auto conflict = [&](const QString &key) {
+                return patch.contains(key) && item->row.contains(key) && item->row.value(key) != patch.value(key);
+            };
+            const auto text = snippet(patch);
+            if (conflict("mid") || conflict("size") ||
+                (patch.contains("size") && item->row.contains("bytes") && patch.value("size") != item->row.value("bytes")) ||
+                text == item->data(MailListPresentation::RawSubjectRole).toString()) continue;
+            item->row["preview"] = text;
+            item->setData(MailListPresentation::PreviewRole, text);
+            labelMessage(item, locale, today);
+            item->setHidden(unifiedMode ? hiddenUnified(item) : hidden(item));
+            changed = true;
+        }
+        if (!changed) return;
+        static_cast<QAbstractItemView *>(view)->doItemsLayout();
+        MailSelection::restoreScrollAnchor(*view, anchor, offset);
     };
     QObject::connect(&historyTimer, &QTimer::timeout, &window, [&] {
         if (history.isEmpty() || !downloading.isEmpty() || core.state() != QProcess::Running) return;
@@ -2246,16 +2343,16 @@ int main(int argc, char **argv) {
     };
     QObject::connect(exportCredentials, &QAction::triggered, [&] { exportCredentialFile(false); });
     QObject::connect(exportEncryptedCredentials, &QAction::triggered, [&] { exportCredentialFile(true); });
-    QPointer<AccountForm> accountAttempt;
     QPointer<QWidget> attemptFocus;
     QObject::connect(connectAccount, &QAction::triggered, [&] {
-        if (pages->currentWidget() != settings) preferences->trigger();
         if (auto current = settings->currentAccountForm()) {
             current->findChild<QLineEdit *>("accountEmail")->setFocus();
             return;
         }
+        setupFromSettings = pages->currentWidget() == settings;
+        if (!setupFromSettings) preferences->trigger();
         auto panel = new AccountForm;
-        QObject::connect(panel->buttons, &QDialogButtonBox::rejected, settings, &MailSettings::closeAccountForm);
+        QObject::connect(panel->buttons, &QDialogButtonBox::rejected, settings->back, &QPushButton::click);
         QObject::connect(panel->buttons, &QDialogButtonBox::accepted, panel, [&, panel] {
             if (!panel->isVisible() || !panel->submit->isEnabled()) return;
             if (editor.isVisible()) {
@@ -2275,7 +2372,7 @@ int main(int argc, char **argv) {
             }
             accountAttempt = panel;
             panel->queued = false;
-            remember = panel->remember->isChecked();
+            remember = true;
             const auto email = panel->user->text().trimmed();
             if (panel->manual()) {
                 pendingAddress = email;
@@ -2284,9 +2381,8 @@ int main(int argc, char **argv) {
                 panel->password->clear();
             } else send("oauth", QJsonObject{{"provider", panel->provider->currentData().toString()}, {"user", email}});
             const bool focused = panel->isAncestorOf(app.focusWidget());
-            panel->setEnabled(false);
+            panel->setConnecting(true);
             attemptFocus = focused ? app.focusWidget() : nullptr;
-            panel->report(QObject::tr("Connecting…"));
         });
         settings->showAccountForm(panel);
         panel->user->setFocus();
@@ -2427,12 +2523,6 @@ int main(int argc, char **argv) {
         job->write(QJsonDocument(local).toJson(QJsonDocument::Compact) + '\n');
         job->closeWriteChannel();
     };
-    QObject::connect(settings->openInbox, &QPushButton::clicked, settings, [&] {
-        const auto owner = settings->selectedOwner();
-        if (owner.isEmpty()) return;
-        settings->back->click();
-        navigateCached(owner, {});
-    });
     auto showUnified = [&] { send("cache", QJsonValue(QJsonValue::Null), mailCache); };
     auto openInbox = [&](int index) {
         if (index >= 0 && index < inboxAccounts.size())
@@ -2842,6 +2932,7 @@ int main(int argc, char **argv) {
             }
             if (result.value("history").toBool()) {
                 const auto job = std::exchange(downloading, QJsonObject{});
+                applyPreviews(job, result);
                 queueHistory(job.value("id").toObject(), result.value("next").toInt());
                 if (!history.isEmpty()) historyTimer.start(60);
                 continue;
@@ -3007,9 +3098,11 @@ int main(int argc, char **argv) {
                 responseOperation == "oauth-poll" || responseOperation == "maildir")) ++accountGeneration;
             const bool imported = centeralImportActive && !centeralImportOwner.isEmpty() &&
                 (responseOperation == "connect" || responseOperation == "restore");
-            const bool fromStart = imported || refreshAccount >= 0 ||
+            const bool connected = responseOperation == "connect" || responseOperation == "restore" ||
+                responseOperation == "oauth-poll";
+            const bool fromStart = connected || refreshAccount >= 0 ||
                 result.value("newer").toBool() || result.value("largePending").toBool();
-            if ((imported || refreshAccount >= 0 || result.value("warmed").toBool()) &&
+            if ((connected || refreshAccount >= 0 || result.value("warmed").toBool()) &&
                 result.value("live").toBool() && (result.value("older").toBool() || fromStart))
                 queueHistory(result.value("draftOwner").toObject(), fromStart ? 1 : 2);
             if (!imported && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
@@ -3102,8 +3195,9 @@ int main(int argc, char **argv) {
             }
             // A cached inbox is a first paint. It does not establish that the
             // account roster is complete. Run the normal startup check once.
-            if (!local && responseOperation == "cache" && !automaticCredentialSyncStarted && launch.isEmpty() &&
-                result.value("owner").toArray().at(0).toString() != "maildir") {
+            const bool startup = !local && responseOperation == "cache" && !automaticCredentialSyncStarted && launch.isEmpty() &&
+                result.value("owner").toArray().at(0).toString() != "maildir";
+            if (startup) {
                 automaticCredentialSyncStarted = true;
                 discoverAccounts.start(0);
             }
@@ -3206,6 +3300,7 @@ int main(int argc, char **argv) {
                 QListWidgetItem *restoredTop = nullptr;
                 inboxRows->clear();
                 if (!local) appliedMoves.clear();
+                QSet<int> missingSnippets;
                 for (const auto &value : result.value("rows").toArray()) {
                     const auto row = value.toObject();
                     const int index = row.value("accountIndex").toInt(-1);
@@ -3218,18 +3313,18 @@ int main(int argc, char **argv) {
                     item->setData(MailListPresentation::NameRole, row["sender"].toString().simplified());
                     item->setData(MailListPresentation::AddressRole, row["address"].toString().trimmed());
                     item->setData(MailListPresentation::RawSubjectRole, subject);
-                    item->setData(MailListPresentation::PreviewRole, row.value("preview").toString());
+                    const auto previewText = snippet(row);
+                    if (startup && previewText.isEmpty() && row.value("key").toString().startsWith("imap:"))
+                        missingSnippets.insert(index);
+                    item->setData(MailListPresentation::PreviewRole, previewText);
                     item->setData(MailListPresentation::TimestampRole, row["date"].isDouble()
                         ? QVariant(row["date"].toInteger()) : QVariant());
                     item->setData(MailListPresentation::ReadRole, row["read"].toBool(true));
                     item->setData(MailListPresentation::StarRole, row["star"].toBool());
-                    labelMessage(item, QLocale(), QDate::currentDate());
                     item->setData(Qt::UserRole, index);
                     item->setData(Qt::UserRole + 12, label);
                     item->setData(MailSelection::StableKeyRole, row["key"].toString());
-                    item->setText(item->text() + "\n" + label);
-                    item->setData(Qt::AccessibleTextRole, item->data(Qt::AccessibleTextRole).toString() + "\n" + label);
-                    item->setToolTip(Qt::convertFromPlainText(item->text()));
+                    labelMessage(item, QLocale(), QDate::currentDate());
                     auto font = inboxRows->font();
                     font.setBold(!row["read"].toBool(true));
                     item->setFont(font);
@@ -3241,6 +3336,7 @@ int main(int argc, char **argv) {
                     if (id == cursor) restored = item;
                     if (checks.remove(id)) item->setSelected(true);
                 }
+                for (int account : missingSnippets) queueHistory(accountAt(account), 1);
                 MailPageOrder::apply(*inboxRows, settings->pageOrder());
                 const auto restoredAnchor = restoredTop ?
                     MailSelection::ScrollAnchor{inboxRows->row(restoredTop), top.second, anchor.top} : MailSelection::ScrollAnchor{};
@@ -3294,7 +3390,12 @@ int main(int argc, char **argv) {
                 }
                 continue;
             }
+            if (!local && responseOperation == "oauth-poll") verifying.stop();
             if (result.contains("authorize") || result.value("waiting").toBool()) {
+                if (!accountAttempt || settings->currentAccountForm() != accountAttempt) {
+                    continueLogin("oauth-cancel");
+                    continue;
+                }
                 if (result.contains("authorize")) {
                     const auto url = QUrl(result.value("authorize").toString());
                     if (url.scheme() != "https" ||
@@ -3304,10 +3405,11 @@ int main(int argc, char **argv) {
                         continue;
                     }
                     notify(QObject::tr("Continue in your browser"));
-                    if (accountAttempt && accountAttempt->isVisible()) settings->back->click();
                     cancelLogin->show();
                     updateStatus();
                 }
+                accountAttempt->report(QObject::tr("Waiting for confirmation from %1. Continue in your browser.")
+                    .arg(accountAttempt->provider->currentText()));
                 cancelLogin->setEnabled(true);
                 poll.start(350);
                 continue;
@@ -3315,10 +3417,10 @@ int main(int argc, char **argv) {
             if (!local && accountAttempt && (responseOperation == "connect" || responseOperation == "oauth" ||
                     responseOperation == "oauth-poll" || responseOperation == "oauth-cancel")) {
                 auto panel = std::exchange(accountAttempt, {});
-                if (panel->isVisible()) {
+                if (settings->currentAccountForm() == panel) {
                     if (result.value("live").toBool() && result.value("rows").isArray()) settings->closeAccountForm();
                     else {
-                        panel->setEnabled(true);
+                        panel->setConnecting(false);
                         panel->report(result.value("error").toString(QObject::tr("Could not connect. Check the account and try again.")));
                         if (attemptFocus && attemptFocus->hasFocus())
                             (panel->manual() ? panel->password : panel->user)->setFocus();
@@ -3884,15 +3986,19 @@ int main(int argc, char **argv) {
             const QLocale listLocale;
             const auto listToday = QDate::currentDate();
             const bool previewPending = !unifiedMode && list->previewPending();
+            bool previewsChanged = false;
             bool topologyChanged = MailSelection::reconcileRows(*list, oldRows, state["rows"].toArray(), reuseRows,
                 [&](QListWidgetItem *item, const QJsonObject &row, bool changed) {
                 if (changed) {
+                    const auto previewText = snippet(row);
+                    if (reuseRows && item->data(MailListPresentation::PreviewRole).toString() != previewText)
+                        previewsChanged = true;
                     auto subject = row["subject"].toString().simplified();
                     if (subject.isEmpty()) subject = QObject::tr("(No subject)");
                     item->setData(MailListPresentation::NameRole, row.value("sender").toString().simplified());
                     item->setData(MailListPresentation::AddressRole, row.value("address").toString().trimmed());
                     item->setData(MailListPresentation::RawSubjectRole, subject);
-                    item->setData(MailListPresentation::PreviewRole, row.value("preview").toString());
+                    item->setData(MailListPresentation::PreviewRole, previewText);
                     item->setData(MailListPresentation::TimestampRole, row.value("date").isDouble()
                         ? QVariant(row.value("date").toInteger()) : QVariant());
                     item->setData(MailListPresentation::ReadRole, row.value("read").toBool(true));
@@ -3919,9 +4025,8 @@ int main(int argc, char **argv) {
             else if (responseOperation == "read") reading = true;
             if (switched || (!unifiedMode && !preserveSelection)) batchSelecting = false;
             pending(false); // Update actions against the installed reader and selection.
-            if ((reuseRows || preserveSelection) && topologyChanged) {
-                // Rows crossing the current filter change the visible layout
-                // even though item identity and row height are unchanged.
+            if ((reuseRows || preserveSelection) && (topologyChanged || previewsChanged)) {
+                // New snippets and filter matches can move the top visible row.
                 static_cast<QAbstractItemView *>(list)->doItemsLayout();
                 MailSelection::restoreScrollAnchor(*list, feedAnchor, feedOffset);
             } else if ((explicitRefresh && preserveSelection) ||
@@ -4022,6 +4127,7 @@ int main(int argc, char **argv) {
         centeralImportOwner.clear();
         centeralImportActive = false;
         poll.stop();
+        verifying.stop();
         cancelLogin->hide();
         updateStatus();
         // Keep cached navigation usable. Never replay a write whose
@@ -4033,7 +4139,7 @@ int main(int argc, char **argv) {
         accountAttempt.clear();
         if (auto panel = static_cast<AccountForm *>(settings->currentAccountForm())) {
             panel->queued = false;
-            panel->setEnabled(true);
+            panel->setConnecting(false);
             panel->report(message);
         }
         awaitingOwner = nullptr;

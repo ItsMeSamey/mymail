@@ -3,7 +3,7 @@
 #include <QDnsLookup>
 #include <smallthingz/bettermail/settings_icon.hpp>
 
-class AccountForm final : public QGroupBox {
+class AccountForm final : public QWidget {
     QFormLayout *form = new QFormLayout(this);
     QLabel *identity = new QLabel;
     bool chosen = false;
@@ -119,8 +119,8 @@ class AccountForm final : public QGroupBox {
 public:
     QLineEdit *user = new QLineEdit, *host = new QLineEdit, *password = new QLineEdit;
     QComboBox *provider = new QComboBox;
-    QCheckBox *remember = new QCheckBox(tr("Remember on this device"));
     QLabel *status = new QLabel;
+    QProgressBar *progress = new QProgressBar;
     QDialogButtonBox *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     QPushButton *submit = buttons->button(QDialogButtonBox::Ok);
     QPushButton *next = buttons->addButton(tr("Continue"), QDialogButtonBox::ActionRole);
@@ -149,6 +149,15 @@ public:
         return -1;
     }
     bool manual() const { return provider->currentData() == "manual"; }
+    void setConnecting(bool busy) {
+        for (auto field : {user, host, password}) field->setEnabled(!busy);
+        provider->setEnabled(!busy);
+        progress->setVisible(busy);
+        if (busy) {
+            submit->setEnabled(false);
+            report(tr("Connecting…"));
+        } else validate();
+    }
     void report(const QString &message) {
         status->setText(message);
         status->show();
@@ -156,7 +165,10 @@ public:
     explicit AccountForm() {
         setObjectName("addAccountForm");
         form->setRowWrapPolicy(QFormLayout::WrapLongRows);
-        setTitle(tr("Add account"));
+        form->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+        form->setLabelAlignment(Qt::AlignLeft | Qt::AlignVCenter);
+        setMaximumWidth(42 * fontMetrics().height());
+        form->setContentsMargins(0,0,0,0);
         using Glyph = smallthingz::bettermail::SettingsGlyph;
         for (auto button : {submit, next}) button->setProperty("smallthingzPrimary", true);
         submit->setIcon(settingsIcon(Glyph::Connect));
@@ -180,19 +192,19 @@ public:
         password->setEchoMode(QLineEdit::Password);
         form->addRow(tr("IMAP server · 993"), host);
         form->addRow(tr("App password"), password);
-        remember->setChecked(true);
-        form->addRow(remember);
         status->setWordWrap(true);
         status->setTextFormat(Qt::PlainText);
         form->addRow(status);
+        progress->setRange(0, 0);
+        progress->setMaximumHeight(qMax(4, fontMetrics().height() / 3));
+        progress->setTextVisible(false);
+        progress->hide();
+        form->addRow(progress);
         form->addRow(buttons);
         for (auto input : {user, host}) connect(input, &QLineEdit::textChanged, password, &QLineEdit::clear);
         connect(user, &QLineEdit::textChanged, this, &AccountForm::detect);
         for (auto input : {host, password})
             connect(input, &QLineEdit::textChanged, this, &AccountForm::validate);
-        connect(remember, &QCheckBox::toggled, this, [this] {
-            if (queued) validate();
-        });
         auto choose = [this] { chosen = true; detect(); };
         connect(provider, &QComboBox::currentIndexChanged, this, choose);
         connect(provider, &QComboBox::activated, this, choose);

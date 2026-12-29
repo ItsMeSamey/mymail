@@ -27,7 +27,15 @@ int service() {
                 {"unifiedFolder","inbox"},{"folders",QJsonArray{QJsonObject{{"key","inbox"},{"name","Inbox"}}}}};
         } else if (action=="centeral-credential-import") result["accounts"]=QJsonArray{};
         else if (action=="oauth" && input["provider"]=="microsoft" && input["user"]=="sample@custom.invalid")
+            result["waiting"]=true;
+        else if (action=="oauth-poll" && request["remember"].toBool()) {
+            for (int n=0; n<500 && !QFile::exists(marker("verified")); ++n) QThread::msleep(10);
+            if (!QFile::exists(marker("verified"))) return 8;
             result["error"]="Synthetic sign-in failed";
+        } else if (action=="oauth-cancel") {
+            mark("cancelled");
+            result["closed"]=true;
+        }
         else if (action=="connect" && input["user"]=="offline@custom.invalid") {
             mark("connecting");
             for (int n=0; n<500 && !QFile::exists(marker("fail")); ++n) QThread::msleep(10);
@@ -35,7 +43,7 @@ int service() {
             result["error"]="Offline fixture";
         } else if (action=="connect" && input["host"]=="imap.custom.invalid" &&
                  input["user"]==(roster.isEmpty() ? "sample@custom.invalid" : "second@custom.invalid") &&
-                 input["password"]=="synthetic" && !request["remember"].toBool()) {
+                 input["password"]=="synthetic" && request["remember"].toBool()) {
             const QJsonObject owner{{"host",input["host"]},{"user",input["user"]}};
             roster.append(QJsonObject{{"owner",owner},{"index",int(roster.size())},{"folders",folders},{"folder",0},{"cached",true}});
             result=page();
@@ -81,8 +89,14 @@ void drive() {
         }
         if (panel->submit->isEnabled() || panel->next->isEnabled() || QApplication::activeModalWidget())
             qFatal("Empty form accepted");
-        if (window->findChild<QPushButton *>("addAccount")->isVisible() ||
-            window->findChild<QComboBox *>("mailAccounts")->isVisible()) qFatal("Duplicate setup controls");
+        auto isolated=[&] {
+            return form() && !window->findChild<QListWidget *>("mailSettingsNavigation")->isVisible() &&
+                !form()->findChild<QCheckBox *>() && !window->findChild<QComboBox *>("mailAccounts") &&
+                !window->findChild<QTextEdit *>("mailServerDetails")->isVisible() &&
+                !window->findChild<QListWidget *>("mailVisibleFolders")->isVisible() &&
+                !window->findChild<QLineEdit *>("mailAccountLabel")->isVisible();
+        };
+        if (!isolated()) qFatal("Setup includes existing account controls");
         for (auto domain : {"gmail.com","googlemail.com","outlook.com","hotmail.com","live.com","msn.com",
                             "outlook.co.uk","hotmail.it","live.com.au","outlook.jp"}) {
             panel->user->setText("test@" + QString(domain).toUpper());
@@ -164,10 +178,13 @@ void drive() {
             panel->host->text()!="imap.custom.invalid") qFatal("IMAP suggestion");
         panel->provider->setCurrentIndex(1);
         QTest::keyClick(panel->user, Qt::Key_Return);
-        wait([&]{return panel->isEnabled() && panel->status->text()=="Synthetic sign-in failed";},"inline retry");
+        wait([&]{return panel->progress->isVisible() && !panel->user->isEnabled() && panel->status->isVisible() &&
+            panel->status->text().contains("confirmation from Microsoft");},"waiting for provider");
+        wait([&]{return panel->progress->isVisible() && panel->status->text().contains("Connecting");},"verifying");
+        mark("verified");
+        wait([&]{return !panel->progress->isVisible() && panel->user->isEnabled() && panel->status->text()=="Synthetic sign-in failed";},"inline retry");
         if (panel->user->text()!="sample@custom.invalid") qFatal("Lost email");
         panel->provider->setCurrentIndex(2);
-        panel->remember->setChecked(false);
         QTest::keyClick(panel->user, Qt::Key_Return);
         if (!panel->password->hasFocus()) qFatal("Password focus");
         QTest::keyClicks(panel->password,"synthetic");
@@ -188,7 +205,6 @@ void drive() {
         QTest::keyClicks(panel->user,"second@custom.invalid");
         panel->provider->setCurrentIndex(2);
         QTest::keyClicks(panel->password,"synthetic");
-        panel->remember->setChecked(false);
         QTest::keyClick(panel->password,Qt::Key_Return);
         if (!panel->queued) qFatal("Busy add lost");
         QTest::keyClick(panel->user,Qt::Key_I,Qt::ControlModifier);
@@ -211,17 +227,28 @@ void drive() {
         }
         QPointer<AccountForm> previous(form());
         QTest::keyClick(form()->user,Qt::Key_Escape);
-        auto add=window->findChild<QPushButton *>("addAccount");
-        if (form()) qFatal("Escape did not close the form");
-        wait([&]{return previous.isNull() && add && add->isVisible() && add->visibleRegion().contains(add->rect().center());},
-             "Settings Accounts button after closing form");
-        QTest::mouseClick(add,Qt::LeftButton);
-        wait([&]{return form();},"settings add");
-        form()->buttons->button(QDialogButtonBox::Cancel)->click();
-        if (form() || nav->currentIndex()!=0 || QApplication::activeModalWidget()) qFatal("Cancel changed account");
-        qInfo("PASS Unified Inbox, keyboard footer, Settings Accounts, Escape and Cancel");
         auto sections=window->findChild<QListWidget *>("mailSettingsNavigation");
         auto inbox=window->findChild<QListWidget *>("inboxRows");
+        auto back=window->findChild<QPushButton *>("mailSettingsBack");
+        if (form() || !inbox->isVisible()) qFatal("Escape did not restore inbox");
+        QTest::keyClick(window,Qt::Key_Comma,Qt::ControlModifier);
+        wait([&]{return previous.isNull() && sections && sections->isVisible() && sections->count()==6;},
+             "Settings lists both accounts");
+        auto selectRow=[&](int row) {
+            QTest::mouseClick(sections->viewport(),Qt::LeftButton,Qt::NoModifier,
+                sections->visualItemRect(sections->item(row)).center());
+        };
+        selectRow(3);
+        auto server=window->findChild<QTextEdit *>("mailServerDetails");
+        if (!server->isVisible() || !server->toPlainText().contains("sample@custom.invalid")) qFatal("First owner");
+        selectRow(4);
+        if (!server->toPlainText().contains("second@custom.invalid")) qFatal("Second owner");
+        selectRow(2);
+        wait(isolated,"settings add isolated");
+        form()->buttons->button(QDialogButtonBox::Cancel)->click();
+        if (form() || !server->isVisible() || sections->currentRow()!=4 ||
+            nav->currentIndex()!=0 || QApplication::activeModalWidget()) qFatal("Cancel changed account");
+        qInfo("PASS Unified Inbox, keyboard footer, Settings Accounts, Escape and Cancel");
         auto open=[&] {
             QTest::keyClick(window,Qt::Key_I,Qt::ControlModifier);
             wait([&]{return form() && form()->user->hasFocus();},"reopen setup");
@@ -233,12 +260,11 @@ void drive() {
         open();
         answer({});
         panel->password->setText("synthetic");
-        panel->remember->setChecked(false);
         QTest::keyClick(panel->password,Qt::Key_Return);
         wait([]{return QFile::exists(marker("connecting"));},"offline attempt");
-        sections->setFocus();
-        QTest::keyClick(sections,Qt::Key_Up);
-        if (form() || sections->currentRow()!=0) qFatal("Sign-in blocked Settings");
+        if (!panel->progress->isVisible() || !panel->status->text().contains("Connecting")) qFatal("Missing connection state");
+        back->click();
+        if (form() || sections->currentRow()!=4 || !sections->isVisible()) qFatal("Sign-in blocked Settings");
         open();
         mark("fail");
         wait([&]{return window->windowTitle().contains("Offline fixture");},"old sign-in failure");
@@ -248,23 +274,33 @@ void drive() {
         qInfo("PASS offline sign-in failure while switching Settings and retrying");
         for (int i=0; i<8; ++i) {
             QTest::keyClick(panel->user,Qt::Key_Escape);
-            QTest::keyClick(add,Qt::Key_Escape);
+            if (sections->isVisible()) QTest::keyClick(sections,Qt::Key_Escape);
             wait([&]{return inbox->isVisible();},"return to Unified Inbox");
             inbox->setFocus();
             answer({"aspmx.l.google.com"});
             if (!inbox->hasFocus() || form() || nav->currentIndex()!=0) qFatal("Late MX changed inbox");
             open();
         }
-        sections->setFocus();
+        back->setFocus();
         answer({});
-        if (!panel->manual() || !sections->hasFocus()) qFatal("MX took focus from Settings navigation");
+        if (!panel->manual() || !back->hasFocus()) qFatal("MX took focus from Settings navigation");
         panel->password->setText("synthetic");
-        panel->remember->setChecked(false);
         panel->submit->click();
-        sections->setFocus();
+        back->setFocus();
         wait([&]{return panel->isEnabled() && panel->status->text()=="Offline fixture";},"retry offline");
-        if (!sections->hasFocus() || !panel->password->text().isEmpty()) qFatal("Retry took focus or retained password");
+        if (!back->hasFocus() || !panel->password->text().isEmpty()) qFatal("Retry took focus or retained password");
         qInfo("PASS delayed MX after leaving setup, inbox focus and Settings navigation");
+        back->click();
+        QTest::keyClick(window,Qt::Key_I,Qt::ControlModifier);
+        wait([&]{return form() && form()->user->hasFocus();},"setup for browser cancel");
+        panel=form();
+        panel->user->setText("sample@custom.invalid");
+        panel->provider->setCurrentIndex(1);
+        panel->submit->click();
+        wait([&]{return panel->status->text().contains("confirmation");},"pending before cancel");
+        panel->buttons->button(QDialogButtonBox::Cancel)->click();
+        wait([&]{return inbox->isVisible() && QFile::exists(marker("cancelled"));},"cancel provider sign-in");
+        qInfo("PASS provider confirmation, verification, error and cancellation");
         QCoreApplication::quit();
     });
 }
