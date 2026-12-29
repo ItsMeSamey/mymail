@@ -110,7 +110,8 @@ int fixture() {
 void driveWindow() {
     QTimer::singleShot(8000, [] { qCritical("Timed out waiting for mailbox"); QCoreApplication::exit(4); });
     auto timer = new QTimer(QCoreApplication::instance());
-    QObject::connect(timer, &QTimer::timeout, [row = 0, reading = false, phase = -2]() mutable {
+    QObject::connect(timer, &QTimer::timeout, [row = 0, reading = false, phase = -2,
+        before = QList<QRect>{}, original = QPointer<QTextBrowser>{}, highlighted = false]() mutable {
         QMainWindow *window = nullptr;
         for (auto widget : QApplication::topLevelWidgets())
             if (auto mainWindow = qobject_cast<QMainWindow *>(widget); mainWindow && mainWindow->isVisible())
@@ -200,7 +201,7 @@ void driveWindow() {
         if (phase == 8) {
             if (list->currentRow() != 2 || !visibleBody(1)) return;
             for (auto action : window->findChild<QToolBar *>("mailboxToolbar")->actions())
-                if (action->text() == "Refresh" && action->isEnabled()) phase = 2;
+                if (action->text() == "Refresh" && action->isEnabled()) phase = 16;
             return;
         }
         auto avatar = [](QListWidget *list, int index) {
@@ -212,6 +213,68 @@ void driveWindow() {
                 QApplication::sendEvent(list->viewport(), &click);
             }
         };
+        // Each phase runs on a separate timer tick so Qt has laid out both
+        // toolbars before we measure. Row zero is a different message.
+        if (phase >= 16 && phase <= 21) {
+            const bool unified = phase < 19;
+            const int step = phase - (unified ? 16 : 19);
+            const int open = unified ? 2 : 1;
+            auto rows = unified ? list : window->findChild<QListWidget *>("accountRows");
+            auto pane = window->findChild<QWidget *>("readerPane");
+            auto normal = window->findChild<QToolBar *>("mailboxToolbar");
+            auto batch = window->findChild<QToolBar *>("selectionToolbar");
+            if (!rows || !rows->isVisible() || !pane || !pane->isVisible() || !normal || !batch)
+                return QCoreApplication::exit(30);
+            if (!step) {
+                if (rows->currentRow() != open || !normal->isVisible()) return;
+                original.clear();
+                for (auto reader : pane->findChildren<QTextBrowser *>())
+                    if (reader->isVisible() && reader->objectName() != "firstMessage" &&
+                        reader->toPlainText() == body(1)) original = reader;
+                if (!original) return;
+                highlighted = rows->item(open)->isSelected();
+            }
+            auto bounds = [window](QWidget *widget) {
+                return QRect(widget->mapTo(window, QPoint()), widget->size());
+            };
+            QList<QRect> geometry{bounds(rows), bounds(rows->viewport()), bounds(pane)};
+            for (int i = 0; i < rows->count(); ++i) geometry.append(rows->visualItemRect(rows->item(i)));
+            if (original) geometry.append(bounds(original));
+            if (!step) before = geometry;
+            if (geometry != before) {
+                qCritical() << "Avatar changed layout" << phase << before << geometry;
+                return QCoreApplication::exit(31);
+            }
+            if (!original || !original->isVisible() || original->toPlainText() != body(1))
+                return QCoreApplication::exit(32);
+            if (normal->isVisible() != (step != 1) || batch->isVisible() != (step == 1))
+                return QCoreApplication::exit(33);
+            auto count = batch->findChild<QLabel *>("selectionCount");
+            if (step == 1 && (!count || count->text() != "1 selected" || rows->currentRow() != open ||
+                rows->selectedItems().size() != 1 || !rows->item(0)->isSelected()))
+                return QCoreApplication::exit(34);
+            if (step < 2) {
+                ++phase;
+                return avatar(rows, 0);
+            }
+            if (rows->currentRow() != open || rows->item(open)->isSelected() != highlighted || rows->item(0)->isSelected())
+                return QCoreApplication::exit(35);
+            avatar(rows, open);
+            if (!batch->isVisible() || rows->selectedItems().size() != 1 || !rows->item(open)->isSelected())
+                return QCoreApplication::exit(36);
+            QKeyEvent escape(QEvent::KeyPress, Qt::Key_Escape, Qt::NoModifier);
+            QApplication::sendEvent(rows, &escape);
+            if (!normal->isVisible() || !original->isVisible() || rows->item(open)->isSelected() != highlighted) {
+                qCritical() << "Escape did not restore the reader" << phase << normal->isVisible()
+                            << original->isVisible() << rows->item(open)->isSelected() << highlighted;
+                return QCoreApplication::exit(37);
+            }
+            qInfo() << "PASS stable reader and geometry while selecting" << rows->objectName();
+            phase = unified ? 2 : 4;
+            if (unified) return;
+            nav->setCurrentIndex(0);
+            return nav->activated(nav->currentIndex());
+        }
         if (phase == 3) {
             if (list->isVisible()) return;
             if (nav->currentIndex() != 2) return QCoreApplication::exit(13);
@@ -224,9 +287,9 @@ void driveWindow() {
             avatar(accountRows, 0);
             if (!accountRows->selectedItems().isEmpty()) return QCoreApplication::exit(28);
             qInfo("PASS account avatar select and clear");
-            ++phase;
-            nav->setCurrentIndex(0);
-            return nav->activated(nav->currentIndex());
+            phase = 19;
+            accountRows->setCurrentRow(1);
+            return accountRows->itemActivated(accountRows->currentItem());
         }
         auto rail = window->findChild<QListView *>("folderRail");
         if (phase == 4) {
@@ -273,7 +336,9 @@ void driveWindow() {
         }
         if (phase == 14) {
             auto bar = window->findChild<QToolBar *>("selectionToolbar");
-            if (!bar || !bar->isVisible() || list->selectedItems().size() != 2) return QCoreApplication::exit(23);
+            auto count = window->findChild<QLabel *>("selectionCount");
+            if (!bar || !bar->isVisible() || list->selectedItems().size() != 2 ||
+                !count || count->text() != "2 selected") return QCoreApplication::exit(23);
             const auto pos = list->visualItemRect(list->item(1)).center();
             QContextMenuEvent right(QContextMenuEvent::Mouse, pos, list->viewport()->mapToGlobal(pos));
             QApplication::sendEvent(list->viewport(), &right);

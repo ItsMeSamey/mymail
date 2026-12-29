@@ -149,7 +149,13 @@ int main(int argc, char **argv) {
     auto refresh = action("view-refresh", QStyle::SP_BrowserReload, QObject::tr("Refresh"), QKeySequence::Refresh);
     auto preferences = action("configure", QStyle::SP_FileDialogDetailedView, QObject::tr("Settings"), QKeySequence("Ctrl+,"), false);
     bar->addActions({compose, refresh, newer, older});
-    selectionBar->addActions({star, seen, refile, copyTo, archive, spam, trash});
+    auto clearSelection = selectionBar->addAction(QObject::tr("Clear selection"));
+    clearSelection->setToolTip(QObject::tr("Clear selection (Esc)"));
+    auto selectionCount = new QLabel;
+    selectionCount->setObjectName("selectionCount");
+    selectionCount->setContentsMargins(2, 0, 8, 0);
+    selectionBar->addWidget(selectionCount);
+    selectionBar->addActions({trash, refile, copyTo, star, seen, archive, spam});
     messageBar->addActions({reply, forward, refile, copyTo, trash});
     auto more = messageBar->addAction(QObject::tr("More actions"));
     auto searchIcon = filter->addAction(QIcon(), QLineEdit::LeadingPosition);
@@ -208,6 +214,10 @@ int main(int argc, char **argv) {
                 p.drawPath(arrow);
             });
         };
+        clearSelection->setIcon(toolbarIcon([](QPainter &p) {
+            p.drawLine(-5, -5, 5, 5);
+            p.drawLine(-5, 5, 5, -5);
+        }));
         reply->setIcon(answer(false, false));
         replyAll->setIcon(answer(false, true));
         forward->setIcon(answer(true, false));
@@ -398,7 +408,7 @@ int main(int argc, char **argv) {
     // Reserve the trailing strip for a flag. Consume the full gesture so
     // changing a flag never selects the row or sends a read command.
     struct MailRow final : QStyledItemDelegate {
-        QListWidget *view;
+        MailSelection::MessageList *view;
         const MailSettings &settings;
         smallthingz::bettermail::MessageRow<MailSettings> message;
         std::function<void(QListWidgetItem *)> &toggle;
@@ -406,12 +416,10 @@ int main(int argc, char **argv) {
         std::function<void(QListWidgetItem *)> select;
         bool pressedStar = false;
         QRect avatarRect(QRect row) const {
-            const int h = view->fontMetrics().lineSpacing(), inset = qMax(3, h/3);
-            if (!settings.avatars() || row.width()-starRect(row).width()-2*inset < 15*h) return {};
-            return QStyle::visualRect(view->layoutDirection(), row,
-                QRect(row.left()+inset, row.top()+qMax(2,h/5), 2*h, 2*h));
+            auto content = QStyle::visualRect(view->layoutDirection(), row, row.adjusted(0, 0, -starRect(row).width(), 0));
+            return message.avatarRect(content, view->fontMetrics().lineSpacing(), view->layoutDirection());
         }
-        MailRow(QListWidget *list, const MailSettings &prefs, std::function<void(QListWidgetItem *)> &star)
+        MailRow(MailSelection::MessageList *list, const MailSettings &prefs, std::function<void(QListWidgetItem *)> &star)
             : QStyledItemDelegate(list), view(list), settings(prefs), message(nullptr, prefs), toggle(star) {
             view->viewport()->installEventFilter(this);
         }
@@ -426,6 +434,16 @@ int main(int argc, char **argv) {
         bool eventFilter(QObject *target, QEvent *event) override {
             if (target != view->viewport()) return QStyledItemDelegate::eventFilter(target, event);
             const auto type = event->type();
+            if (type == QEvent::ToolTip) {
+                auto help = static_cast<QHelpEvent *>(event);
+                const auto index = view->indexAt(help->pos());
+                const auto avatar = avatarRect(view->visualRect(index));
+                if (!index.isValid() || !avatar.contains(help->pos())) return false;
+                const bool checked = view->checking && view->selectionModel()->isSelected(index);
+                QToolTip::showText(help->globalPos(), checked ? tr("Deselect message") : tr("Select message"),
+                                   view->viewport(), avatar);
+                return true;
+            }
             if (type != QEvent::MouseButtonPress && type != QEvent::MouseButtonRelease &&
                 type != QEvent::MouseButtonDblClick) return false;
             auto mouse = static_cast<QMouseEvent *>(event);
@@ -458,16 +476,16 @@ int main(int argc, char **argv) {
             const bool selected = o.state & QStyle::State_Selected;
             const bool starred = index.data(MailListPresentation::StarRole).toBool();
             const auto avatar = avatarRect(o.rect);
-            if (selected && !avatar.isEmpty()) {
+            if (selected && !avatar.isEmpty() && view->checking) {
                 p->save();
                 p->setRenderHint(QPainter::Antialiasing);
                 p->setPen(Qt::NoPen);
                 p->setBrush(o.palette.base());
                 p->drawEllipse(avatar);
-                p->setPen(QPen(o.palette.text(), 2, Qt::SolidLine, Qt::RoundCap));
-                const auto c = avatar.center();
-                const int r = avatar.width()/4;
-                p->drawPolyline(QPolygon{c+QPoint(-r,0), c+QPoint(-r/4,r/2), c+QPoint(r,-r/2)});
+                p->translate(QRectF(avatar).center());
+                p->scale(avatar.width() / 24., avatar.height() / 24.);
+                p->setPen(QPen(o.palette.text(), 2.5, Qt::SolidLine, Qt::RoundCap, Qt::RoundJoin));
+                p->drawPolyline(QPolygon{{-6,0},{-2,4},{6,-4}});
                 p->restore();
             }
             auto ink = o.palette.color(selected ? QPalette::HighlightedText : QPalette::Text);
@@ -483,7 +501,7 @@ int main(int argc, char **argv) {
             smallthingz::bettermail::paintStar(*p, glyph, starred && !selected ? QColor("#d99508") : ink, starred);
             if (settings.messageLines() == 3) {
                 const int h = o.fontMetrics.lineSpacing(), inset = qMax(3, h/3);
-                const int avatar = settings.avatars() && text.rect.width()-2*inset >= 15*h ? 3*h : 0;
+                const int avatar = avatarRect(o.rect).isEmpty() ? 0 : 3*h;
                 const auto line = text.rect.adjusted(inset + avatar, text.rect.height()-h-6, -inset, -4);
                 p->setPen(ink);
                 p->setFont(o.font);
@@ -518,9 +536,12 @@ int main(int argc, char **argv) {
     auto activity = new QWidget;
     activity->setFixedHeight(1);
     activity->setBackgroundRole(QPalette::Highlight);
-    layout->addWidget(bar);
-    layout->addWidget(selectionBar);
-    selectionBar->hide();
+    auto listHeader = new QStackedWidget;
+    listHeader->setSizePolicy(QSizePolicy::Ignored, QSizePolicy::Fixed);
+    listHeader->setFixedHeight(bar->height());
+    listHeader->addWidget(bar);
+    listHeader->addWidget(selectionBar);
+    layout->addWidget(listHeader);
     layout->addWidget(activity);
     layout->addWidget(list);
     layout->addWidget(inboxRows);
@@ -541,6 +562,7 @@ int main(int argc, char **argv) {
         if (printRefresh) printRefresh();
     });
     auto header = new QWidget;
+    header->setFixedHeight(messageBar->height());
     auto headerLayout = new QHBoxLayout(header);
     headerLayout->setContentsMargins(6, 0, 0, 0);
     headerLayout->setSpacing(0);
@@ -568,9 +590,12 @@ int main(int argc, char **argv) {
     bool reading = false, batchSelecting = false;
     bool folded = false, expandedNarrow = false;
     auto placeActions = [&] {
-        const bool selection = batchSelecting && !reading;
-        selectionBar->setVisible(selection);
-        bar->setVisible(!selection);
+        listHeader->setCurrentWidget(batchSelecting ? selectionBar : bar);
+        messageBar->setVisible(!batchSelecting);
+        for (auto view : {list, inboxRows}) {
+            const bool checking = batchSelecting && view == (unifiedMode ? inboxRows : list);
+            if (std::exchange(view->checking, checking) != checking) view->viewport()->update();
+        }
         header->setVisible(reading);
         reader->setVisible(reading);
         first->setVisible(!reading && !compact);
@@ -652,7 +677,8 @@ int main(int argc, char **argv) {
     };
     auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), readerPane);
     escape->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(escape, &QShortcut::activated, back, [back] {
+    QObject::connect(escape, &QShortcut::activated, back, [&, back] {
+        if (batchSelecting) return clearSelection->trigger();
         if (back->isVisible()) back->trigger();
     });
     QObject::connect(back, &QAction::triggered, [&] {
@@ -936,7 +962,6 @@ int main(int argc, char **argv) {
     auto accountAt = [&](int index) {
         return inboxAccounts.at(index).toObject().value("owner").toObject();
     };
-    bool unifiedPicking = false;
     auto unifiedRow = [](QListWidgetItem *item) {
         return QJsonObject{{"accountIndex", item->data(Qt::UserRole).toInt()},
             {"key", item->data(MailSelection::StableKeyRole).toString()},
@@ -944,7 +969,7 @@ int main(int argc, char **argv) {
             {"read", item->data(MailListPresentation::ReadRole).toBool()}};
     };
     auto selectedMessages = [&] {
-        if (!unifiedPicking || !unifiedMode) return MailSelection::rows(*list, state);
+        if (!batchSelecting || !unifiedMode) return MailSelection::rows(*list, state);
         MailSelection::Rows result;
         for (auto item : inboxRows->selectedItems())
             if (!item->isHidden()) result.append(unifiedRow(item));
@@ -1011,10 +1036,11 @@ int main(int argc, char **argv) {
         localDrafts->setVisible(!state.value("draftOwner").toObject().isEmpty() || (unifiedMode && !inboxAccounts.isEmpty()));
         localDrafts->setEnabled(!value && localDrafts->isVisible());
         const auto selected = selectedMessages();
-        const bool merged = unifiedMode && unifiedPicking;
         const bool hasSelection = !selected.isEmpty();
-        const bool readerSelected = !merged && MailSelection::matchesReader(selected, activeRow());
-        batchSelecting = hasSelection && !(reading && readerSelected);
+        if (!hasSelection) batchSelecting = false;
+        const bool merged = unifiedMode && batchSelecting;
+        const bool readerSelected = !batchSelecting && MailSelection::matchesReader(selected, activeRow());
+        if (batchSelecting) selectionCount->setText(QObject::tr("%1 selected").arg(selected.size()));
         const auto targets = merged ? commonTargets(selected) : QJsonArray{};
         auto available = [&](const QString &key) {
             for (auto folder : targets) if (folder.toObject().value("key") == key) return true;
@@ -1067,24 +1093,45 @@ int main(int argc, char **argv) {
         older->setEnabled(!value && moves.isEmpty() && state.value("older").toBool());
         newer->setEnabled(!value && moves.isEmpty() && state.value("newer").toBool());
     };
-    auto readerSelectionMatches = [&] { return MailSelection::matchesReader(MailSelection::rows(*list, state), activeRow()); };
+    auto readerSelectionMatches = [&] { return !batchSelecting && MailSelection::matchesReader(MailSelection::rows(*list, state), activeRow()); };
     forwardRefresh = [&] { updateForwardAttachment(readerSelectionMatches(),busy); };
     formatRefresh = [&] { updateFormat(readerSelectionMatches(), busy); };
     printRefresh = [&] { updatePrint(readerSelectionMatches(), busy); };
     reader->onPrintReadinessChanged = printRefresh;
-    QObject::connect(list, &QListWidget::itemSelectionChanged, [&] {
-        // Internal reconciliation blocks this signal; local departure does not.
-        if (!unifiedMode && !busy && reading && (list->selectionGesture() || list->selectedItems().size() > 1)) {
-            reading = false;
-            adjust();
+    // The open message is a navigation target. Checking avatars never changes
+    // the current index, scroll position or the reader's account selection.
+    auto endSelection = [&] {
+        batchSelecting = false;
+        auto view = unifiedMode ? inboxRows : list;
+        const QSignalBlocker block(view);
+        view->clearSelection();
+        if (!reading) return;
+        const auto key = activeRow().value("key").toString();
+        const auto owner = state.value("draftOwner").toObject();
+        if (key.isEmpty() || (unifiedMode && owner.isEmpty())) return;
+        for (int i = 0; i < view->count(); ++i) {
+            auto item = view->item(i);
+            if (item->isHidden() || item->data(MailSelection::StableKeyRole).toString() != key) continue;
+            if (unifiedMode && accountAt(item->data(Qt::UserRole).toInt()) != owner) continue;
+            item->setSelected(true);
+            if (view->currentItem() != item) view->setCurrentItem(item, QItemSelectionModel::NoUpdate);
+            break;
         }
-        retireDepartedRead();
-        if (core.state() == QProcess::Running) pending(busy);
-    });
+    };
+    for (auto view : {inboxRows, list}) {
+        QObject::connect(view, &QListWidget::itemSelectionChanged, view, [&, view] {
+            if ((view == inboxRows) != unifiedMode) return;
+            if (view == list) retireDepartedRead();
+            if (!busy && (view->selectionGesture() || view->selectedItems().size() > 1))
+                batchSelecting = true;
+            if (batchSelecting && !busy && view->selectedItems().isEmpty()) endSelection();
+            if (core.state() == QProcess::Running && (!unifiedMode || !busy)) pending(busy);
+        });
+    }
     QObject::connect(filter, &QLineEdit::textChanged, [&] {
         if (unifiedMode) {
             filterInbox();
-            if (unifiedPicking) pending(busy);
+            if (batchSelecting) pending(busy);
             return;
         }
         {
@@ -1622,7 +1669,7 @@ int main(int argc, char **argv) {
     });
     std::function<void(const MailSelection::Rows &, QString, QString)> changeUnified;
     auto transferMessage = [&](QAction *command, const QJsonObject &target) {
-        if (unifiedMode && unifiedPicking) {
+        if (unifiedMode && batchSelecting) {
             const QString slot = command == archive ? "archive" : command == spam ? "spam" :
                 command == trash ? "trash" : target.value("key").toString();
             if (command->isEnabled() && !slot.isEmpty())
@@ -1679,7 +1726,7 @@ int main(int argc, char **argv) {
         QObject::connect(menu, &QMenu::aboutToShow, menu, [&, menu, command] {
             menu->clear();
             const auto selection = selectedMessages();
-            const bool merged = unifiedMode && unifiedPicking;
+            const bool merged = unifiedMode && batchSelecting;
             const auto targets = merged ? commonTargets(selection) : state.value("folders").toArray();
             for (const auto entry : targets) {
                 const auto folder = entry.toObject();
@@ -1696,7 +1743,7 @@ int main(int argc, char **argv) {
     }
     auto flagSelected = [&](bool markStarred) {
         const auto selected = selectedMessages();
-        if (unifiedMode && unifiedPicking) {
+        if (unifiedMode && batchSelecting) {
             const bool enabled = !MailSelection::allFlagged(selected, markStarred ? "star" : "read");
             return changeUnified(selected, markStarred ? (enabled ? "star" : "unstar") : (enabled ? "read" : "unread"), {});
         }
@@ -2000,7 +2047,7 @@ int main(int argc, char **argv) {
     QObject::connect(accountNav, &QComboBox::activated, navigateAccount);
     auto openUnifiedMessage = [&](QListWidgetItem *item) {
         if (!item || !unifiedMode || !moves.isEmpty() || inboxRows->selectionGesture()) return;
-        unifiedPicking = false;
+        batchSelecting = false;
         const auto key = item->data(MailSelection::StableKeyRole).toString();
         if (busy) {
             if (syncingInbox) preview(accountAt(item->data(Qt::UserRole).toInt()), key);
@@ -2063,59 +2110,40 @@ int main(int argc, char **argv) {
     context->setObjectName("messageContext");
     context->addActions({star, seen, refile, copyTo, archive, spam, trash});
     context->addSeparator();
-    auto clearSelection = context->addAction(QObject::tr("Clear selection"));
+    context->addAction(clearSelection);
     QObject::connect(clearSelection, &QAction::triggered, [&] {
-        (unifiedMode ? inboxRows : list)->clearSelection();
+        if (!batchSelecting || busy) return;
+        endSelection();
+        pending(false);
     });
-    auto deselect = new QShortcut(QKeySequence(Qt::Key_Escape), feed);
+    auto deselect = new QShortcut(QKeySequence(Qt::Key_Escape), selectionBar);
     deselect->setContext(Qt::WidgetWithChildrenShortcut);
-    QObject::connect(deselect, &QShortcut::activated, clearSelection, [&] {
-        if (batchSelecting && !busy) clearSelection->trigger();
-    });
+    QObject::connect(deselect, &QShortcut::activated, clearSelection, &QAction::trigger);
     for (auto view : {inboxRows, list}) {
-        auto delegate = static_cast<MailRow *>(view->itemDelegate());
-        delegate->select = [&, view](QListWidgetItem *item) {
-            if (busy || !item || item->isHidden() || !moves.isEmpty()) return;
-            stopPreview();
-            if (!batchSelecting) view->clearSelection();
-            if (view == inboxRows) {
-                unifiedPicking = true;
-                list->clearSelection();
-            }
-            reading = false;
-            view->setCurrentItem(item, QItemSelectionModel::Toggle);
-            adjust();
+        auto check = [&, view](QListWidgetItem *item, bool toggle) {
+            const QSignalBlocker block(view);
+            if (!batchSelecting || (!toggle && !item->isSelected())) view->clearSelection();
+            batchSelecting = true;
+            item->setSelected(!toggle || !item->isSelected());
+            if (view->selectedItems().isEmpty()) endSelection();
+            retireDepartedRead();
             pending(false);
         };
+        auto delegate = static_cast<MailRow *>(view->itemDelegate());
+        delegate->select = [&, view, check](QListWidgetItem *item) {
+            if (busy || !item || item->isHidden() || !moves.isEmpty()) return;
+            view->setFocus(Qt::MouseFocusReason);
+            check(item, true);
+        };
         view->setContextMenuPolicy(Qt::CustomContextMenu);
-        QObject::connect(view, &QWidget::customContextMenuRequested, view, [&, view](QPoint pos) {
+        QObject::connect(view, &QWidget::customContextMenuRequested, view, [&, view, check](QPoint pos) {
             if (busy || !moves.isEmpty() || !view->isVisible()) return;
             auto item = view->itemAt(pos);
             if (!item || item->isHidden()) return;
-            auto global = view->viewport()->mapToGlobal(pos);
-            stopPreview();
-            if (view == inboxRows) {
-                unifiedPicking = true;
-                list->clearSelection();
-            }
-            if (!item->isSelected()) view->setCurrentItem(item, QItemSelectionModel::ClearAndSelect);
-            reading = false;
-            adjust();
-            pending(false);
-            if (!selectedMessages().isEmpty()) context->popup(global);
+            check(item, false);
+            if (!selectedMessages().isEmpty()) context->popup(view->viewport()->mapToGlobal(pos));
         });
     }
-    QObject::connect(inboxRows, &QListWidget::itemSelectionChanged, [&] {
-        if (!unifiedMode || busy) return;
-        if (inboxRows->selectionGesture() || inboxRows->selectedItems().size() > 1) {
-            stopPreview();
-            unifiedPicking = true;
-            list->clearSelection();
-            reading = false;
-            adjust();
-        }
-        if (unifiedPicking) pending(false);
-    });
     QElapsedTimer clock;
     clock.start();
     QHash<QByteArray, qint64> lastRefresh;
@@ -2263,6 +2291,7 @@ int main(int argc, char **argv) {
     auto read = [&](QListWidgetItem *item) {
         if (!item || item->isHidden() || list->selectionGesture()) return;
         afterMoves.reset();
+        batchSelecting = false;
         const auto selected = MailSelection::rows(*list, state);
         if (selected.size() != 1 || selected.first().value("key").toString() != item->data(MailSelection::StableKeyRole).toString()) return;
         if (busy) {
@@ -2280,7 +2309,7 @@ int main(int argc, char **argv) {
         send("read", selected.first().value("id"));
     };
     reader->navigate = [&](int step) {
-        if (!readerPane->isVisible()) return;
+        if (batchSelecting || !readerPane->isVisible()) return;
         if (!(syncingInbox && reading) && ((busy && !background()) || !state.value("selected").isDouble())) return;
         if (unifiedMode) {
             for (int i = inboxRows->currentRow() + step; auto item = inboxRows->item(i); i += step) {
@@ -2570,7 +2599,7 @@ int main(int argc, char **argv) {
                 reader->display({});
                 details->bind({}, {});
                 const int offset = inboxRows->verticalScrollBar()->value();
-                unifiedPicking = false;
+                batchSelecting = false;
                 inboxRows->clear();
                 for (const auto &value : result.value("rows").toArray()) {
                     const auto row = value.toObject();
@@ -3048,8 +3077,8 @@ int main(int argc, char **argv) {
             if (responseOperation == "cache" && !inboxKey.isEmpty()) {
                 const auto key = std::exchange(inboxKey, QString());
                 const auto before = state;
-                QTimer::singleShot(0, &window, [&, before, key] {
-                    if (busy || state != before) return;
+                QTimer::singleShot(0, &window, [&, before, key, epoch = mailboxEpoch] {
+                    if (busy || batchSelecting || epoch != mailboxEpoch || state != before) return;
                     for (const auto &row : before.value("rows").toArray())
                         if (row.toObject().value("key") == key) return send("read", row.toObject().value("id"));
                     notify(QObject::tr("Message changed. Refresh the inbox."), 5000);
@@ -3057,7 +3086,7 @@ int main(int argc, char **argv) {
             } else if (responseOperation == "cache" && (result.value("savedLogin").toBool() || result.value("liveConnection").toBool())) {
                 const auto before = state;
                 QTimer::singleShot(0, &window, [&, before] {
-                    if (!busy && state == before && !reading) send("refresh");
+                    if (!busy && !batchSelecting && state == before && !reading) send("refresh");
                 });
             }
             if (result["previews"].toBool()) {
@@ -3125,7 +3154,10 @@ int main(int argc, char **argv) {
                         list->setCurrentItem(item, QItemSelectionModel::NoUpdate);
                 } else if (row.value("id") == state.value("selected") && !item->isHidden()) list->setCurrentItem(item);
             });
-            pending(false); // update actions against the fully installed selection, not the prior model
+            if (!state.value("selected").isDouble()) reading = false;
+            else if (responseOperation == "read") reading = true;
+            if (switched || responseOperation == "read") batchSelecting = false;
+            pending(false); // Update actions against the installed reader and selection.
             if ((reuseRows || preserveSelection) && topologyChanged) {
                 // Rows crossing the current filter change the visible layout
                 // even though item identity and row height are unchanged.
@@ -3141,8 +3173,6 @@ int main(int argc, char **argv) {
                 reader->display(removed(messageKey(state)) ? QJsonObject{} : state);
                 loadImages(false);
             }
-            if (!state.value("selected").isDouble()) reading = false;
-            else if (responseOperation == "read") reading = true;
             adjust();
             if (compact && reading && responseOperation == "read") reader->setFocus();
             if (state.contains("error")) notify(state["error"].toString());

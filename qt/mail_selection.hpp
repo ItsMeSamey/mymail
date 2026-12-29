@@ -29,6 +29,11 @@ protected:
         QListWidget::mouseDoubleClickEvent(event);
     }
     void keyPressEvent(QKeyEvent *event) override {
+        if (checking && event->key() == Qt::Key_Escape) {
+            clearSelection();
+            event->accept();
+            return;
+        }
         const bool prior = selecting;
         selecting = selecting || modifiesSelection(event->modifiers());
         QListWidget::keyPressEvent(event);
@@ -36,6 +41,7 @@ protected:
     }
 public:
     using QListWidget::QListWidget;
+    bool checking = false;
     bool selectionGesture() const { return selecting; }
 };
 
