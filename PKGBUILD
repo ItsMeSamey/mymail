@@ -22,7 +22,16 @@ package() {
   install -Dm644 "$srcdir/gui/lib/mymail/libmymail-gui.so" "$pkgdir/usr/lib/mymail/libmymail-gui.so"
   install -Dm644 "$startdir/qt/smallthingz.bettermail.desktop" "$pkgdir/usr/share/applications/smallthingz.bettermail.desktop"
   install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"
-  install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
-  install -Dm644 "$startdir/LICENSE-APACHE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE"
-  install -Dm644 "$startdir/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE"
+  # Only private self-use may omit our own MIT text; inherited notices stay.
+  if [[ ${MY_LOCAL_PACKAGE:-0} != 1 ]]; then
+    install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"
+  fi
+  install -Dm644 "$startdir/LICENSE-APACHE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE-APACHE" || return 1
+  install -Dm644 "$startdir/NOTICE" "$pkgdir/usr/share/licenses/$pkgname/NOTICE" || return 1
+  # Export retained notices only with an explicit private, durable store.
+  if [[ ${MY_LOCAL_PACKAGE:-0} == 1 && -n ${MY_LOCAL_NOTICE_DIR:-} ]]; then
+    python3 -I -B "$startdir/packaging/local_notice_store.py" \
+      --stage-root "$pkgdir" --notice-root "$pkgdir/usr/share/licenses/$pkgname" \
+      --external "$MY_LOCAL_NOTICE_DIR" --package "$pkgname" --exclude-root "$srcdir" --exclude-root "$HOME/.tmp" --exclude-root "$PWD/.tmp" || return 1
+  fi
 }
