@@ -198,7 +198,7 @@ int main(int argc, char **argv) {
     int saved=0;
     editor.saveLocal=[&]{++saved;};
     for (auto *button:editor.buttons.buttons())
-        if (button->text()=="Save local draft") button->click();
+        if (button->text()=="Save draft") button->click();
     if (saved!=1 || editor.draftCreateToken().size()!=64) return 3;
     editor.setDraftReceipt(QJsonObject{{"id","draft-fixture"},{"revision",4},{"uncertain",true}});
     if (editor.draftReceipt().value("revision").toInteger()!=4 || !editor.deliveryUncertain()) return 4;

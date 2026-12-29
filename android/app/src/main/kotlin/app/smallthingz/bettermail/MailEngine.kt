@@ -41,7 +41,10 @@ internal object MailEngine {
     @JvmStatic external fun credentials(): String
 }
 
-internal class MailModel(app: Application) : AndroidViewModel(app) {
+internal class MailModel @JvmOverloads constructor(
+    app: Application,
+    private val cachePage: (JSONObject) -> JSONObject = { CachedMailNavigation.local(it) },
+) : AndroidViewModel(app) {
     private class CredentialSyncStepFailure(val step: String, val failure: Throwable) : RuntimeException(failure)
     private inline fun <T> credentialSyncStep(step: String, work: () -> T): T = try { work() }
         catch (cancelled: CancellationException) { throw cancelled }
@@ -230,9 +233,103 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         mutationBusy.value = kind == OperationKind.MUTATION
         busy.value = true
     }
-    private data class Transfer(val account: Pair<String,String>, val unified: Boolean,
+    // The displayed page may lead the single mutation worker. Keep the latter's
+    // replies private until its queued actions finish and it adopts the latest tap.
+    private var backgroundPage: JSONObject? = null
+    private var preview: CachedMailNavigation? = null
+    private var loadingPreview: Job? = null
+    private var passiveWorkerBusy = false
+    private val navigationPending get() = passiveWorkerBusy || mailBusy() || transfers.isNotEmpty() || preview != null || loadingPreview != null
+    private val visibleAccount get() = if (preview == null) active else
+        preview?.owner?.let { UnifiedMailboxRoute.currentRecord(records, it) }
+
+    private fun publishPage(view: JSONObject) {
+        if (preview == null) page.value = view else backgroundPage = view
+    }
+
+    private fun accountIds(items: List<JSONObject> = records) =
+        JSONArray(items.map { if (it.has("pending")) JSONObject.NULL else identity(it) })
+
+    private fun openPreview(target: CachedMailNavigation, origin: JSONObject? = null) {
+        if (polling || oauthLease != null || draft != null || route.isNotEmpty()) return
+        val owner = target.owner
+        if (owner != null && UnifiedMailboxRoute.currentRecord(records, owner) == null) return
+        val snapshot = records
+        val ids = accountIds()
+        val epoch = routeEpoch
+        val alreadyReading = reading
+        loadingPreview = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                val result = withContext(CachedMailNavigation.dispatcher) {
+                    target.open(directory, ids, true) { cachePage(it) }
+                } ?: return@launch
+                if (epoch != routeEpoch || alreadyReading && !reading || draft != null ||
+                    owner != null && UnifiedMailboxRoute.currentRecord(records, owner) == null ||
+                    owner == null && records !== snapshot) return@launch
+                deferredNavigation.take()
+                if (preview == null) backgroundPage = page.value
+                preview = target
+                reading = target.key != null
+                fromUnified = target.route != null && reading
+                readerOrigin = origin.takeIf { fromUnified }
+                if (!reading) filter = ""
+                page.value = result
+                refreshHidden()
+                adoptCounts(result)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Cache misses use the already validated worker navigation. */ }
+            finally {
+                if (loadingPreview === coroutineContext[Job]) {
+                    loadingPreview = null
+                    drainNavigation()
+                }
+            }
+        }
+        loadingPreview?.start()
+    }
+
+    private fun attachPreview(target: CachedMailNavigation, foreground: Boolean) {
+        beginOperation(OperationKind.NAVIGATION)
+        val owner = target.owner
+        val read = foreground && reading && target.key != null
+        viewModelScope.launch {
+            try {
+                if (owner != null) checkNotNull(UnifiedMailboxRoute.currentRecord(records, owner))
+                val lease = if (owner == null) null else AtomicReference<NativeMailboxEpoch.Lease?>()
+                val snapshot = checkNotNull(target.open(directory, accountIds(), read) {
+                    call(it, routeLease = lease, requireLease = it.optString("action") == "read")
+                })
+                active = owner?.let { checkNotNull(UnifiedMailboxRoute.currentRecord(records, it)) }
+                transfers.takeWhile { it.preview === target }.forEach { it.preview = null }
+                if (foreground && preview === target) {
+                    preview = null
+                    backgroundPage = null
+                    preference.edit().putBoolean("unified", owner == null || fromUnified).apply()
+                    page.value = snapshot
+                    if (read && reading && snapshot.optJSONArray("rows")?.optJSONObject(snapshot.optInt("selected"))?.opt("read") == false) {
+                        syncRead(snapshot, JSONObject().put("action", "read").put("folder", snapshot.getInt("folder"))
+                            .put("id", snapshot.getInt("selected")).put("key", target.key), target.route, lease)
+                    }
+                } else backgroundPage = snapshot
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                transfers.removeAll { it.preview === target }
+                active = null
+                backgroundPage = null
+                if (foreground && preview === target) {
+                    preview = null
+                    reading = false
+                    fromUnified = false
+                    page.value = JSONObject()
+                }
+                error("Cached mailbox changed. Open the account again.")
+            } finally { finishOperation() }
+        }
+    }
+
+    private class Transfer(val account: Pair<String,String>, val unified: Boolean,
         val folder: String, val keys: Set<String>, val action: String, val destination: String?,
-        var ready: Boolean = false) {
+        var preview: CachedMailNavigation?, var ready: Boolean = false) {
         val removes get() = action == "move" || action == "trash"
     }
     private val transfers = ArrayDeque<Transfer>()
@@ -250,8 +347,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun refreshHidden() {
         val view = page.value
         hidden.value = transfers.filter { it.removes }.flatMap { t ->
-            if (t.unified != view.optBoolean("unified")) emptyList()
-            else if (t.unified) {
+            if (view.optBoolean("unified")) {
                 val source = UnifiedMailboxRoute.source(view,t.account)
                 if (source == null || source.folderKey != t.folder ||
                     UnifiedMailboxRoute.currentRecord(records,t.account) == null) emptyList()
@@ -261,36 +357,48 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         }.toSet()
     }
 
-    fun transfer(view: JSONObject, rows: List<JSONObject>, action: String, destination: String?): (() -> Unit)? {
-        if (rows.isEmpty()) return null
-        val index = rows.first().optInt("accountIndex",-1)
+    fun transfer(view: JSONObject, rows: List<JSONObject>, action: String, destinations: Map<Int, String>?): (() -> Unit)? {
+        if (view !== page.value || rows.isEmpty()) return null
         val unified = view.optBoolean("unified")
-        val captured = if (unified) UnifiedMailboxRoute.capture(view,rows) ?: return null else null
-        val source = captured?.source?.value ?: source(view,index) ?: return null
-        val account = captured?.source?.owner ?: owner(source.optJSONObject("draftOwner")) ?: return null
-        val folder = captured?.source?.folderKey ?: folderKey(source) ?: return null
-        val keys = captured?.rows?.map { it.key }?.toSet() ?: rows.map { it.getString("key") }.toSet()
-        if (unified && UnifiedMailboxRoute.currentRecord(records,account) == null ||
-            keys.size != rows.size || rows.any { it.optInt("accountIndex",-1) != index } ||
-            transfers.any { it.removes && it.account == account && it.folder == folder && it.keys.any(keys::contains) }) return null
-        if (unified && destination != null &&
-            (destination == folder || uniqueIndex(source.optJSONArray("folders")) { it.opt("key") == destination } == null)) return null
-        val item = Transfer(account, unified, folder, keys, action, destination)
-        transfers.addLast(item)
-        if (!item.removes) {
-            item.ready = true
+        val groups = rows.groupBy { it.optInt("accountIndex", -1) }
+        if (!unified && groups.keys != setOf(-1)) return null
+        if (action == "copy" || action == "move") {
+            if (destinations?.keys != groups.keys) return null
+        } else if (destinations != null) return null
+
+        // Validate every group before publishing any work. Only stable identities
+        // survive the page changes caused by earlier accounts in this batch.
+        val items = groups.map { (index, selected) ->
+            val route = if (unified) UnifiedMailboxRoute.capture(view, selected) ?: return null else null
+            val source = route?.source?.value ?: view
+            val account = route?.source?.owner ?: owner(source.optJSONObject("draftOwner")) ?: return null
+            val folder = route?.source?.folderKey ?: folderKey(source) ?: return null
+            val keys = route?.rows?.mapTo(hashSetOf()) { it.key }
+                ?: selected.mapTo(hashSetOf()) { it.opt("key") as? String ?: return null }
+            if (keys.size != selected.size || unified && UnifiedMailboxRoute.currentRecord(records, account) == null ||
+                transfers.any { it.removes && it.account == account && it.folder == folder && it.keys.any(keys::contains) }) return null
+            val destination = destinations?.get(index)
+            if (destination != null && (destination == folder ||
+                    uniqueIndex(source.optJSONArray("folders")) { it.opt("key") == destination } == null)) return null
+            Transfer(account, unified, folder, keys, action, destination, preview)
+        }
+        transfers.addAll(items)
+        if (!items.first().removes) {
+            items.forEach { it.ready = true }
             drainNavigation()
             return {}
         }
-        if (reading) reading = false
+        reading = false
         refreshHidden()
-        viewModelScope.launch {
+        val timer = viewModelScope.launch {
             delay(4500)
-            item.ready = true
+            items.forEach { it.ready = true }
             drainNavigation()
         }
         return {
-            if (item !== runningTransfer && transfers.remove(item)) {
+            if (!items.first().ready && timer.isActive) {
+                timer.cancel()
+                transfers.removeAll(items.toSet())
                 refreshHidden()
                 drainNavigation()
             }
@@ -298,7 +406,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun startTransfer(t: Transfer): Boolean {
-        val view = page.value
+        val view = backgroundPage ?: page.value
         if (t.unified != view.optBoolean("unified")) return false
         val unifiedSource = if (t.unified) UnifiedMailboxRoute.source(view,t.account) ?: return false else null
         val index = unifiedSource?.index ?: -1
@@ -309,23 +417,25 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val rows = view.optJSONArray("rows")?.objects()?.filter {
             it.optInt("accountIndex",-1) == index && it.optString("key") in t.keys
         } ?: return false
-        if (rows.size != t.keys.size || rows.map { it.optString("key") }.toSet() != t.keys ||
-            t.unified && UnifiedMailboxRoute.capture(view,rows) == null) return false
+        if (rows.size != t.keys.size || rows.map { it.optString("key") }.toSet() != t.keys) return false
         val changes = JSONObject()
-        if (t.unified) changes.put("unifiedIds", org.json.JSONArray(rows.map { it.getInt("id") }))
         if (t.destination != null) {
             val dest = uniqueIndex(source.optJSONArray("folders")) { it.opt("key") == t.destination } ?: return false
             changes.put("destination", dest)
         }
-        if (t.unified && (UnifiedMailboxRoute.capture(view,rows,changes.opt("destination")) == null ||
-                t.action in listOf("move","copy") && !changes.has("destination"))) return false
+        if (t.unified) {
+            val route = UnifiedMailboxRoute.capture(view, rows, changes.opt("destination")) ?: return false
+            if (route.destination != t.destination) return false
+            changes.put("unifiedIds", JSONArray(route.rows.map { it.rowId }))
+        }
+        if (!MailEngine.available) return false
         runningTransfer = t
-        send("batch", org.json.JSONArray(rows.map { it.getString("key") }), t.action, changes)
+        send("batch", org.json.JSONArray(rows.map { it.getString("key") }), t.action, changes, origin = view)
         return true
     }
 
     private fun drainNavigation() {
-        if (mailBusy()) return
+        if (mailBusy() || passiveWorkerBusy || loadingPreview != null) return
         if (!refreshMutations.isEmpty) {
             val current = page.value
             if (!refreshMutations.mayDrain(scope(current), readerEpoch, liveMailbox(current))) {
@@ -350,16 +460,63 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         while (transfers.isNotEmpty()) {
             val first = transfers.first()
             if (!first.ready) return
+            first.preview?.let { return attachPreview(it, foreground = false) }
             if (startTransfer(first)) return
             transfers.removeFirst()
             refreshHidden()
-            error("Message no longer in this folder.")
+            error(if (!MailEngine.available) "Mail engine unavailable" else "Message, account or folder changed. Refresh the mailbox.")
         }
+        preview?.let { return attachPreview(it, foreground = true) }
         val next = deferredNavigation.take() ?: return
         if (!next.execute()) error("${next.label} not opened: mailbox or settings changed. Try again.")
     }
-    private var nextRefresh = android.os.SystemClock.elapsedRealtime() + 60_000
-    fun refreshDue() = android.os.SystemClock.elapsedRealtime() >= nextRefresh
+    private val preferenceLock = kotlinx.coroutines.sync.Mutex()
+    suspend fun synchronizePreferences(): Boolean {
+        if (!preferenceLock.tryLock()) return false
+        try {
+            val owners = records.filterNot { it.has("pending") }.mapNotNull(::owner)
+            if (owners.isEmpty()) return false
+            val changed = withContext(Dispatchers.IO) {
+                val settings = vault.syncSettings() ?: return@withContext false
+                if (settings.account.isBlank()) return@withContext false
+                val context = getApplication<Application>()
+                val provider = AndroidCenteralProvider(context, settings.signer)
+                val identity = CenteralReadClient(provider).discover()
+                if (identity.account != settings.account) return@withContext false
+                provider.syncPreferences(context, identity, owners)
+            }
+            if (changed) scheduleAutoRefresh()
+            return changed
+        } catch (cancel: CancellationException) {
+            throw cancel
+        } catch (_: Exception) {
+            return false // Retry on the next foreground check.
+        } finally {
+            preferenceLock.unlock()
+        }
+    }
+
+    private val refreshSchedule = MailRefreshSchedule()
+    fun scheduleAutoRefresh() {
+        val snapshot = records
+        viewModelScope.launch {
+            val periods = withContext(Dispatchers.IO) {
+                snapshot.filterNot { it.has("pending") }.mapNotNull { record ->
+                    val id = owner(record) ?: return@mapNotNull null
+                    id to MailAccountPreferences(getApplication<Application>(), id.first, id.second).refreshMinutes
+                }.toMap()
+            }
+            if (records === snapshot) refreshSchedule.configure(periods)
+        }
+    }
+
+    fun refreshIfDue() {
+        if (navigationPending) return
+        val due = refreshSchedule.due(android.os.SystemClock.elapsedRealtime())
+        if (due.isEmpty()) return
+        if (page.value.optBoolean("unified")) showUnified(true, due)
+        else if (owner(active) in due) send("refresh")
+    }
 
     private fun finishOperation(drain: Boolean = true) {
         if (operationKind.value == OperationKind.REFRESH && !refreshMutations.isEmpty) {
@@ -371,7 +528,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             }
         } else if (!drain) refreshMutations.clear()
         if (operationKind.value == OperationKind.REFRESH)
-            nextRefresh = android.os.SystemClock.elapsedRealtime() + 60_000
+            owner(active)?.let { refreshSchedule.checked(it, android.os.SystemClock.elapsedRealtime()) }
         runningTransfer?.let { transfers.remove(it); runningTransfer = null }
         refreshHidden()
         mutationBusy.value = false
@@ -385,10 +542,11 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         // the old page remains visible while its network call drains.
         val cancelledMutations = !refreshMutations.isEmpty
         if (cancelledMutations) refreshMutations.clear()
-        val replaced = deferredNavigation.offer(DeferredNavigation(label, execute))
-        error(if (cancelledMutations) "$label queued; earlier mail actions cancelled"
-            else if (replaced) "$label will replace the earlier queued navigation"
-            else "$label queued until the current mail operation finishes")
+        val obsolete = loadingPreview
+        loadingPreview = null
+        obsolete?.cancel()
+        deferredNavigation.offer(DeferredNavigation(label, execute))
+        if (cancelledMutations) error("Earlier mail actions cancelled.")
     }
     private fun conflict() = error("Another mail operation is in progress. This action was not sent; try again when it finishes.")
     val events = Channel<JSONObject>(Channel.UNLIMITED)
@@ -469,9 +627,9 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         set(value) { if (field != value) { field = value; ++readerEpoch } }
     var filter = ""
     var searching = false
-    val activeHost get() = active?.label("host").orEmpty()
-    val activeOAuth get() = active?.has("refresh") == true
-    val activeUser get() = active?.label("user").orEmpty()
+    val activeHost get() = visibleAccount?.label("host").orEmpty()
+    val activeOAuth get() = visibleAccount?.has("refresh") == true
+    val activeUser get() = visibleAccount?.label("user").orEmpty()
     var draft: JSONObject? = null
 
     val localDraftBusy = MutableStateFlow(false)
@@ -480,6 +638,39 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val active = page.value.optJSONObject("draftOwner") ?: return false
         return !page.value.optBoolean("unified") && active.optString("host") == owner.optString("host") &&
             active.optString("user") == owner.optString("user") && owner.optString("host").isNotEmpty()
+    }
+
+    // Recovery may start in Unified or another account. Bind only the local
+    // cache, even if it is empty, without reconnecting to list recovery files.
+    fun openDraftRecovery(index: Int, open: (JSONObject) -> Unit) {
+        val record = records.getOrNull(index)?.takeUnless { it.has("pending") } ?: return
+        val target = owner(record) ?: return
+        val id = JSONObject().put("host", target.first).put("user", target.second)
+        if (ownsLocalDraft(id) && preview == null) return open(id)
+        if (!MailEngine.available) return error("Mail engine unavailable")
+        if (navigationPending || draft != null || polling) return conflict()
+        val epoch = routeEpoch
+        beginOperation(OperationKind.NAVIGATION)
+        viewModelScope.launch {
+            try {
+                val local = cache(record)
+                check(owner(local.optJSONObject("draftOwner")) == target && !local.has("error"))
+                active = record
+                if (preview == null) {
+                    reading = false
+                    fromUnified = false
+                    readerOrigin = null
+                }
+                publishPage(local)
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) {
+                active = null
+                if (preview == null) reading = false
+                publishPage(JSONObject())
+                error("Could not open saved drafts for this account")
+            } finally { finishOperation() }
+            if (routeEpoch == epoch && settingsIndex == index && ownsLocalDraft(id)) open(id)
+        }
     }
 
     suspend fun localDraftRequest(action: String, owner: JSONObject, receipt: JSONObject? = null,
@@ -516,6 +707,26 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             }
             "draft-delete" -> check(result.optBoolean("deleted"))
         }
+        val mirror = when (action) {
+            "draft-save" -> result.getJSONObject("draft").takeUnless { it.optBoolean("uncertain") }
+            "draft-delete" -> receipt
+            else -> null
+        }
+        if (mirror != null) {
+            val requestOwner = identity(owner)
+            val sync = JSONObject().put("action", "draft-sync").put("owner", requestOwner).put("draftId", mirror.getString("id"))
+            viewModelScope.launch {
+                kotlinx.coroutines.yield()
+                if (navigationPending || !ownsLocalDraft(requestOwner)) return@launch
+                try {
+                    val reply = passiveCall(sync)
+                    if (action == "draft-save" && !result.optBoolean("unchanged") && result.optString("durability") == "synced" &&
+                        draft == null && ownsLocalDraft(requestOwner) && reply.has("draftSynced"))
+                        events.trySend(reply)
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { /* The next live refresh retries committed drafts. */ }
+            }
+        }
         return result
     }
 
@@ -548,7 +759,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     .onFailure {
                         if (old == null) snapshot.put("localSaveUncertain", true)
                         events.trySend(JSONObject().put("error", if (old == null)
-                            "Local draft save unconfirmed. Reopen Local drafts before discarding." else "Local draft could not be saved"))
+                            "Local draft save unconfirmed. Check Recover drafts in account settings before discarding." else "Local draft could not be saved"))
                     }
             }
         }
@@ -577,13 +788,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         val currentOwner = UnifiedMailboxRoute.owner(page.value.optJSONObject("draftOwner"),canonical=true)
         val currentFolder = UnifiedMailboxRoute.folderKey(page.value)
         if (currentOwner == null || currentFolder == null ||
-            UnifiedMailboxRoute.owner(active) != currentOwner ||
+            UnifiedMailboxRoute.owner(visibleAccount) != currentOwner ||
             UnifiedMailboxRoute.currentRecord(records,currentOwner) == null) return true
         val index = visible.indices.singleOrNull { i ->
             val ref = UnifiedMailboxRoute.row(origin,visible[i])
             ref != null && ref.key == key && ref.owner == currentOwner && ref.folderKey == currentFolder
         }
-        if (index != null && !mailBusy()) visible.getOrNull(index + delta)?.let {
+        if (index != null) visible.getOrNull(index + delta)?.let {
             val ref = UnifiedMailboxRoute.row(origin,it)
             if (ref != null && UnifiedMailboxRoute.currentRecord(records,ref.owner) != null)
                 send("read",ref.rowId,origin=origin)
@@ -592,12 +803,19 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     private suspend fun merged(): JSONObject {
-        val ids = org.json.JSONArray(records.map { if (it.has("pending")) JSONObject.NULL else identity(it) })
-        return call(JSONObject().put("action", "unified").put("id", ids).put("path", directory))
+        return call(JSONObject().put("action", "unified").put("id", accountIds()).put("path", directory))
             .also { check(it.optBoolean("unified")) }
     }
 
-    fun unified() = showUnified(false)
+    fun unified() {
+        if (!navigationPending) return showUnified(false)
+        val epoch = routeEpoch
+        deferNavigation("Unified inbox") {
+            if (epoch != routeEpoch) false else { showUnified(false); true }
+        }
+        openPreview(CachedMailNavigation(null))
+        drainNavigation()
+    }
     fun syncUnified() = showUnified(true)
     fun returnToUnified(): Boolean {
         if (!fromUnified) return false
@@ -605,8 +823,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         return true
     }
 
-    private fun showUnified(sync: Boolean) {
-        if (sync && (mailBusy() || transfers.isNotEmpty())) return
+    private fun showUnified(sync: Boolean, due: Set<Pair<String, String>>? = null) {
+        if (sync && navigationPending) return
         if (mailBusy() || transfers.isNotEmpty()) {
             val routeAtRequest = routeEpoch
             deferNavigation(if (sync) "Unified refresh" else "Unified inbox") {
@@ -621,10 +839,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 reading = false
                 fromUnified = false
                 active = null
-                if (!sync) page.value = merged()
+                if (!sync) publishPage(merged())
                 preference.edit().putBoolean("unified", true).apply()
                 if (sync) for (record in records) {
-                    if (record.has("pending")) continue
+                    val id = owner(record) ?: continue
+                    if (record.has("pending") || due != null && id !in due) continue
+                    refreshSchedule.checked(id, android.os.SystemClock.elapsedRealtime())
                     cache(record)
                     val result = call(JSONObject().put("action", if (record.has("refresh")) "restore" else "connect")
                         .put("id", record))
@@ -632,11 +852,17 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         active = record
                         renewCredentials()
                         active = null
-                        call(JSONObject().put("action", "warm"))
+                        publishPage(merged())
+                        val warmed = call(JSONObject().put("action", "warm"))
+                        if (result.optBoolean("older") || warmed.optBoolean("largePending")) {
+                            call(JSONObject().put("action", "history-start"))
+                            downloadHistory(identity(record), if (warmed.optBoolean("largePending")) 1 else 2)
+                        }
                     } else error(result.label("error").ifEmpty { "Could not sync account" })
                 }
-                if (sync) page.value = merged()
-            } catch (_: Exception) { error("Could not load unified inbox") }
+                if (sync) publishPage(merged())
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { error("Could not load unified inbox") }
             finally { finishOperation() }
         }
     }
@@ -649,7 +875,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     }
 
     fun composeFrom(index: Int?, open: (JSONObject) -> Unit) {
-        if (draft != null || localDraftBusy.value || busy.value && operationKind.value != OperationKind.REFRESH && runningTransfer == null)
+        if (preview != null || loadingPreview != null || draft != null || localDraftBusy.value || busy.value && operationKind.value != OperationKind.REFRESH && runningTransfer == null)
             return conflict()
         if (page.value.optBoolean("unified") != (index != null)) return
         if (index == null) {
@@ -676,6 +902,27 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         drainNavigation()
     }
 
+    private fun canRestoreInbox() = preview == null && loadingPreview == null &&
+        !deferredNavigation.hasPending && !reading && route.isEmpty() && draft == null
+
+    // Publish local mail before provider discovery. A cache miss must never skip sync.
+    internal suspend fun restoreCachedInbox(local: List<JSONObject>): Boolean {
+        if (local.none { !it.has("pending") } || !canRestoreInbox()) return false
+        val ids = accountIds(local)
+        val inbox = try {
+            withContext(CachedMailNavigation.dispatcher) {
+                CachedMailNavigation(null).open(directory, ids, false) { cachePage(it) }
+            }
+        } catch (cancelled: CancellationException) { throw cancelled }
+        catch (_: Exception) { null } ?: return false
+        if (!canRestoreInbox()) return false
+        update(local)
+        adoptCounts(inbox)
+        publishPage(inbox)
+        preference.edit().putBoolean("unified", true).apply()
+        return true
+    }
+
     fun start(link: String?) {
         if (started) return
         started = true
@@ -685,8 +932,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             var ready = -1
             var prepared = false
             var retryCredentialSync = false
+            var displayed: List<String>? = null
             try {
                 runCatching { withContext(MailEngine.worker) { vault.accounts().let { local ->
+                if (link == null) withContext(Dispatchers.Main.immediate) {
+                    if (restoreCachedInbox(local)) displayed = accounts.value
+                }
                 val current = try {
                     automaticSyncSettings(local)?.let { settings ->
                         syncOnWorker(settings, local, publish = true, register = true, includeLocal = true)
@@ -720,7 +971,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             finally { finishOperation(drain = false) }
             if (prepared) when {
                 link != null -> send("mailto", path = link)
-                ready >= 0 -> unified()
+                ready >= 0 && displayed != accounts.value && canRestoreInbox() -> unified()
             }
             drainNavigation()
             if (retryCredentialSync) scheduleCredentialSyncRetry()
@@ -729,6 +980,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
 
     private fun update(items: List<JSONObject>) {
         records = items
+        scheduleAutoRefresh()
         val owners = items.mapNotNull { owner(it) }.toSet()
         countFreshness.retainOwners(owners)
         accountCounts.value = accountCounts.value.filterKeys { it in owners }
@@ -756,14 +1008,15 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 if (record === active) {
                     active = null
                     reading = false
-                    page.value = JSONObject()
+                    publishPage(JSONObject())
                 }
                 withContext(MailEngine.worker) {
                     commitAccountsOnWorker(remaining)
+                    MailAccountPreferences(getApplication<Application>(), record.getString("host"), record.getString("user")).clear()
                     app.smallthingz.bettermail.mcp.McpAccountDirectory.committed(getApplication<Application>(), remaining)
                 }
                 update(remaining)
-                if (page.value.optBoolean("unified")) page.value = merged()
+                if ((backgroundPage ?: page.value).optBoolean("unified")) publishPage(merged())
             } catch (_: Exception) { error("Could not forget account") }
             finally { finishOperation() }
         }
@@ -901,7 +1154,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun folderKeys(view: JSONObject) = keys(view, "folders")
 
     private fun queueRefreshMutation(action: String, id: Any?, path: String?, changes: JSONObject?): Boolean {
-        if (operationKind.value != OperationKind.REFRESH || localDraftBusy.value || deferredNavigation.hasPending) return false
+        if (preview != null || operationKind.value != OperationKind.REFRESH || localDraftBusy.value || deferredNavigation.hasPending) return false
         val current = page.value
         if (!liveMailbox(current)) return false
         val rows = messageKeys(current)
@@ -938,20 +1191,33 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         }
         if (mutation.resolve(rows, folders, current.optBoolean("trash")) == null ||
             !refreshMutations.offer(scope(current), readerEpoch, mutation)) return false
-        error("Mail action queued until refresh finishes")
         return true
     }
 
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null, origin: JSONObject? = null) {
+        if (action == "refresh" && navigationPending) return
+        if (navigationPending && path == null && changes == null && (action == "cache" || action == "read")) {
+            val view = origin ?: page.value
+            val target = if (action == "read") CachedMailNavigation.reader(view, id as? Int ?: -1)
+                else UnifiedMailboxRoute.owner(id as? JSONObject)?.let { CachedMailNavigation(it) }
+            if (origin != null && action == "read") {
+                val epoch = readerEpoch
+                deferNavigation("Message") {
+                    if (epoch != readerEpoch || origin !== readerOrigin) false
+                    else { send("read", id, origin = origin); true }
+                }
+            } else if (!queueNavigation(action, id, path, changes)) return conflict()
+            if (target != null) openPreview(target, view)
+            drainNavigation()
+            return
+        }
         if (!MailEngine.available) return error("Mail engine unavailable")
-        if (action == "refresh" && (mailBusy() || transfers.isNotEmpty())) return
-        if (transfers.isNotEmpty() && (action in listOf("folder", "older", "newer", "cache") ||
-                action == "read" && page.value.optBoolean("unified"))) {
+        if (navigationPending && action in listOf("folder", "older", "newer")) {
             queueNavigation(action, id, path, changes)
             drainNavigation()
             return
         }
-        if (mailBusy()) {
+        if (mailBusy() || (preview != null || loadingPreview != null) && action != "batch") {
             if (queueRefreshMutation(action, id, path, changes)) return
             if (action == "star" || action == "seen") {
                 val view = page.value
@@ -1039,10 +1305,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         if (response?.optBoolean("routeSuperseded") == true) return
                         val detached = response?.opt("empty") == true
                         active = null
-                        reading = false
-                        fromUnified = false
-                        readerOrigin = null
-                        page.value = if (detached) current else JSONObject()
+                        if (preview == null) {
+                            reading = false
+                            fromUnified = false
+                            readerOrigin = null
+                        }
+                        publishPage(if (detached) current else JSONObject())
                     }
                     val admitted = try {
                         UnifiedMailboxRoute.admit(unifiedRoute,{ records }) { source ->
@@ -1074,12 +1342,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         val snapshot = cache(record)
                         if (snapshot.has("rows") || snapshot.has("error")) snapshot else {
                             // Opening another account has already detached the previous transport.
-                            reading = false
+                            if (preview == null) reading = false
                             active = if (snapshot.optJSONObject("draftOwner") != null) record else null
                             // This is explicitly an owner-only local state,
                             // not a successful mailbox. Preserve it if IMAP
                             // reconnect fails so durable drafts stay usable.
-                            page.value = snapshot
+                            publishPage(snapshot)
                             call(JSONObject().put("action", if (record.has("refresh")) "restore" else "connect")
                                 .put("id", record))
                         }
@@ -1088,7 +1356,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                         val online = resume(null)
                         if (online.optBoolean("live")) {
                             reading = false
-                            page.value = online
+                            publishPage(online)
                             call(request)
                         } else online
                     }
@@ -1102,14 +1370,14 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 if (routed && (action != "read" || !reply.has("rows"))) {
                     active = null
                     if (reply.has("rows")) {
-                        page.value = merged()
+                        publishPage(merged())
                         if (reply.optBoolean("stale")) error(reply.label("status"))
                     } else events.send(reply)
                     return@launch
                 }
                 // A delayed move can finish after another message was opened.
                 // Reopen by key so the native attachment handles follow that message.
-                if (runningTransfer != null && reading && reply.has("rows") &&
+                if (preview == null && runningTransfer != null && reading && reply.has("rows") &&
                     sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)) {
                     val key = current.optJSONArray("rows")?.optJSONObject(current.optInt("selected", -1))?.optString("key")
                     val index = uniqueIndex(reply.optJSONArray("rows")) { it.optString("key") == key }
@@ -1121,7 +1389,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                 }
                 if (action == "batch" && changes?.has("next") == true && reply.has("rows") && reading &&
                     sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)) {
-                    page.value = reply
+                    publishPage(reply)
                     val next = minOf(changes.getInt("next"), reply.getJSONArray("rows").length() - 1)
                     if (next >= 0) reply = call(JSONObject().put("action", "read").put("id", next)
                         .put("key", reply.getJSONArray("rows").getJSONObject(next).getString("key"))
@@ -1157,13 +1425,13 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     polling = false
                 } else if (lease != null) terminalOAuth = true
                 if (reply.has("rows")) {
-                    if (routed) {
+                    if (preview == null && routed) {
                         fromUnified = true
                         readerOrigin = current
                     }
                     // The core receipt remains authoritative; do not reopen a
                     // reader after the user navigated to settings or closed it.
-                    val readerStillOwned = sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)
+                    val readerStillOwned = preview == null && sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch)
                     fun selectedKey(view:JSONObject):String? = view.optJSONArray("rows")
                         ?.optJSONObject(view.optInt("selected",-1))?.opt("key") as? String
                     fun exactLong(value:Any?):Long?=when(value){
@@ -1185,11 +1453,11 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                             reply.put(key,current.opt(key))
                     }
                     if (readerStillOwned) reading = action == "read" || retainedFlagReader || (action == "batch" && !reply.isNull("selected"))
-                    else if (action != "star") reading = false
-                    if (action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
+                    else if (preview == null && action != "star") reading = false
+                    if (preview == null && action in listOf("folder", "cache", "connect", "oauth", "maildir")) filter = ""
                     if (action in listOf("cache", "oauth", "connect")) {
                         val record = id as JSONObject
-                        fromUnified = false
+                        if (preview == null) fromUnified = false
                         if (!unifiedCompose) preference.edit().putBoolean("unified", false).apply()
                         val login = when {
                             action == "oauth" -> {
@@ -1244,12 +1512,12 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
                     refreshSelection.record(explicitMailboxRefresh, reply.optBoolean("live") && !reply.optBoolean("cached"),
                         !reading && sameMailReaderEpoch(admittedRoute, routeEpoch, admittedReader, readerEpoch),
                         current, reply, page.value, admittedRefreshScope, scope(reply))
-                    page.value = reply
+                    publishPage(reply)
                     batchLiveReply = action == "batch" && liveMailbox(reply)
                     if (action == "cache" && changes?.optBoolean("compose") == true)
                         events.send(JSONObject().put("editor", JSONObject().put("returnUnified", unifiedCompose)))
                     if (reply.optBoolean("previews")) warm(reply)
-                    if (reading && action != "star") {
+                    if (preview == null && reading && action != "star") {
                         if (reply.optBoolean("live")) finishRead(routeLease)
                         else if (action == "read" && !reply.getJSONArray("rows").getJSONObject(reply.getInt("selected")).optBoolean("read")) {
                             syncRead(reply, request, unifiedRoute, routeLease)
@@ -1341,7 +1609,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
     private fun syncRead(snapshot: JSONObject, request: JSONObject, unifiedRoute: UnifiedMailboxRoute.Captured? = null,
                          routeLease:AtomicReference<NativeMailboxEpoch.Lease?>? = null) = viewModelScope.launch {
         delay(350)
-        if (page.value !== snapshot || mailBusy()) return@launch
+        if (page.value !== snapshot || mailBusy() || preview != null || loadingPreview != null) return@launch
         val admittedRequest = if (unifiedRoute != null) {
             val remapped = UnifiedMailboxRoute.remap(unifiedRoute,snapshot)
             val selected = snapshot.optJSONArray("rows")?.optJSONObject(snapshot.optInt("selected",-1))
@@ -1356,8 +1624,8 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         beginOperation(OperationKind.MUTATION)
         try {
             val online = resume(admittedRequest,routeLease)
-            if (online.optBoolean("live") && page.value === snapshot) {
-                page.value = online
+            if (online.optBoolean("live") && (backgroundPage ?: page.value) === snapshot) {
+                publishPage(online)
                 finishRead(routeLease)
             } else error(online.label("error").ifBlank { "Could not mark message as read" })
         } catch (_: Exception) { error("Could not mark message as read") }
@@ -1396,18 +1664,57 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
         catch (_: Exception) { error("Could not save sign-in") }
     }
 
+    private suspend fun passiveCall(request: JSONObject): JSONObject {
+        check(!passiveWorkerBusy)
+        passiveWorkerBusy = true
+        try { return call(request, adopt = false) }
+        finally {
+            passiveWorkerBusy = false
+            drainNavigation()
+        }
+    }
+
+    private val downloadsByOwner = mutableMapOf<Pair<String, String>, Job>()
+
+    private fun downloadHistory(id: JSONObject, first: Int, visible: JSONObject? = null) {
+        val key = owner(id) ?: return
+        downloadsByOwner.remove(key)?.cancel()
+        val job = viewModelScope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+            try {
+                var next = first
+                while (next > 0) {
+                    delay(40)
+                    if (visible != null && page.value !== visible) break
+                    if (navigationPending) { delay(250); continue }
+                    val request = JSONObject().put("action", "backfill").put("page", next)
+                    if (visible == null) request.put("id", id)
+                    next = passiveCall(request).optInt("next", 0)
+                }
+            } catch (cancelled: CancellationException) { throw cancelled }
+            catch (_: Exception) { /* Retry missing pages on the next refresh. */ }
+            finally { if (downloadsByOwner[key] === coroutineContext[Job]) downloadsByOwner.remove(key) }
+        }
+        downloadsByOwner[key] = job
+        job.start()
+    }
+
     private fun warm(current: JSONObject) {
         val routeAtRequest = routeEpoch
         viewModelScope.launch {
-            delay(220)
-            if (mailBusy() || page.value !== current || routeEpoch != routeAtRequest) return@launch
+            kotlinx.coroutines.yield()
+            if (navigationPending || page.value !== current || routeEpoch != routeAtRequest) return@launch
             // One passive worker call only, admitted before any later busy
             // foreground sequence. The main-thread busy gate prevents a new
             // warm from being queued between the latter's awaited core calls.
-            val warmed = try { call(JSONObject().put("action", "warm")) }
+            val warmed = try { passiveCall(JSONObject().put("action", "warm")) }
             catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { return@launch }
-            if (!mailBusy() && page.value === current && routeEpoch == routeAtRequest && warmed.optBoolean("warmed")) page.value = warmed
+            if (!navigationPending && page.value === current && routeEpoch == routeAtRequest && warmed.optBoolean("warmed")) {
+                publishPage(warmed)
+                val fromStart = warmed.optBoolean("newer") || warmed.optBoolean("largePending")
+                if (warmed.optBoolean("older") || fromStart)
+                    active?.let { downloadHistory(identity(it), if (fromStart) 1 else 2, warmed) }
+            }
         }
     }
 
@@ -1419,8 +1726,7 @@ internal class MailModel(app: Application) : AndroidViewModel(app) {
             input.put("accountCounts", true)
         val result = withContext(MailEngine.worker) {
             // Advance/check on the SAME worker immediately before page().
-            // Warm only fills previews in the already admitted mailbox.
-            val token=MailEngine.mailboxEpoch.enter(routeLease?.get(),requireLease,changesContext=action !in setOf("warm","images"))
+            val token=MailEngine.mailboxEpoch.enter(routeLease?.get(),requireLease,changesContext=action !in setOf("warm","images","backfill","draft-sync"))
                 ?: return@withContext JSONObject().put("routeSuperseded",true)
                     .put("error","Message or account changed. Refresh the mailbox.")
             routeLease?.set(token)

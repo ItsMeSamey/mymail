@@ -15,6 +15,7 @@ import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
 import smallthingz.ui.common.ControlTheme
 import smallthingz.ui.components.NativeMaterialButtonView
+import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.components.NativeActionSheet
 import smallthingz.ui.text.view.ParagraphView
 import java.time.Duration
@@ -46,12 +47,16 @@ class WindowThemeOwnershipTest {
                 assertTypography(connect, theme)
                 assertTypography(compose, theme)
                 assertModalResources(first, theme)
+                controller.windowFocusChanged(true)
                 var undone = 0
                 first.notice("Synthetic feedback") { ++undone }
+                first.notice("Background status")
                 settle()
                 val undo = descendants(first.findViewById<ViewGroup>(android.R.id.content))
-                    .filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() == "Undo" }
-                assertTypography(undo, theme)
+                    .filterIsInstance<NativeSettingsRow>().single { it.valueView.text.toString() == "Undo" }
+                assertEquals("Synthetic feedback", undo.titleView.text.toString())
+                val rowPalette = NativeSettingsRow::class.java.getDeclaredField("appliedPalette").apply { isAccessible = true }
+                assertSame(theme.palette.settingsControls, rowPalette.get(undo))
                 assertTrue(undo.performClick())
                 assertEquals(1, undone)
                 settle()
@@ -78,6 +83,7 @@ class WindowThemeOwnershipTest {
                 assertEquals(1, undone)
             } finally {
                 controller.pause().stop().destroy()
+                settle()
             }
         } finally {
             setScale.invoke(null, oldScale)
@@ -103,6 +109,8 @@ class WindowThemeOwnershipTest {
             assertTrue(accept.isAttachedToWindow && cancel.isAttachedToWindow)
             assertTypography(accept, theme)
             assertTypography(cancel, theme)
+            val bounds = android.graphics.Rect()
+            repeat(24) { if (!accept.getGlobalVisibleRect(bounds) || bounds.height() != accept.height) settle() }
             assertTrue(native.acceptsContentActions)
             assertTrue(accept.performClick())
             repeat(24) { if (native.isShowing || confirmed == 0) settle() }

@@ -10,6 +10,9 @@ import javax.crypto.spec.SecretKeySpec
 /** Portable v1 file. Header: ASCII BMCR1, 16-byte salt, 12-byte nonce, AES-GCM data. */
 internal object CredentialFileCrypto {
     private val magic = "BMCR1".toByteArray(Charsets.US_ASCII)
+
+    fun isEncrypted(input: java.io.InputStream): Boolean =
+        magic.all { input.read() == it.toInt() }
     private const val iterations = 210_000
     private fun key(passphrase: String, salt: ByteArray): SecretKeySpec {
         require(passphrase.isNotEmpty())

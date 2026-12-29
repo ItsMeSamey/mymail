@@ -6,6 +6,13 @@ import org.junit.Assert.assertThrows
 import org.junit.Test
 
 class CredentialFileCryptoTest {
+    @Test fun restoreChoosesByContentRegardlessOfFilename() {
+        fun encrypted(s: String) = CredentialFileCrypto.isEncrypted(s.byteInputStream())
+        org.junit.Assert.assertTrue(encrypted("BMCR1test"))
+        org.junit.Assert.assertFalse(encrypted("BMCR"))
+        org.junit.Assert.assertFalse(encrypted(""" {"version":1}"""))
+    }
+
     @Test fun roundTripAndWrongPassphrase() {
         val content="""{"format":"bettermail-credentials","version":1,"accounts":[]}""".toByteArray()
         val encrypted=CredentialFileCrypto.encrypt(content,"phrase")

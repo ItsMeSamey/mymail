@@ -1,6 +1,7 @@
 //! Small independent Centeral desktop IPC client for Linux/Unix.
 //! Uses documented 4-byte framing and current-user local endpoint only.
 //! Never follows replacement endpoints or emits endpoint capability in replies.
+mod preferences;
 use crate::credential_portability::sync::{self, Snapshot};
 use crate::centeral_peer_admission::{admit_own_device,ProviderOwner,Device,Session,SessionPeer,Target,Purpose,APP_ID};
 use serde_json::{json,Value};

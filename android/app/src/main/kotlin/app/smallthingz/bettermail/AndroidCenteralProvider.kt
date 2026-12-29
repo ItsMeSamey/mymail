@@ -22,6 +22,29 @@ internal class AndroidCenteralProvider(
                 centeralRequire(reply.optString("result")==expected,CenteralFailureKind.Rejected)
             }
         }
+    fun syncPreferences(context: Context, owner: CenteralOwner, owners: List<Pair<String, String>>): Boolean {
+        command(owner, JSONObject().put("operation","register_resource").put("id",SETTINGS_RESOURCE)
+            .put("display_name","BetterMail settings").put("kind","key_value")
+            .put("metadata",JSONObject().put("centeral.access_scope","account_only_v1")), "resource")
+        return syncMailPreferences(context, owner.account, owners, read = { key ->
+            val request = JSONObject().put("operation","kv_get").put("resource_id",SETTINGS_RESOURCE).put("key",key)
+            providerCall(request.toString(),owner) { response ->
+                val reply = JSONObject(response)
+                centeralRequire(reply.optString("provider_generation") == owner.generation, CenteralFailureKind.OwnerChanged)
+                centeralRequire(reply.optString("result") == "value", CenteralFailureKind.Rejected)
+                if (reply.opt("data") === JSONObject.NULL) return@providerCall null
+                val bytes = reply.getJSONArray("data")
+                centeralRequire(bytes.length() in 1..5)
+                String(ByteArray(bytes.length()) { i ->
+                    bytes.getInt(i).also { centeralRequire(it in 0..127) }.toByte()
+                }, Charsets.US_ASCII)
+            }
+        }, write = { key, value ->
+            command(owner, JSONObject().put("operation","kv_put").put("resource_id",SETTINGS_RESOURCE)
+                .put("key",key).put("value",JSONArray(value.map { it.code })), "applied")
+        })
+    }
+
     fun registerCredentials(owner: CenteralOwner) {
         command(owner,JSONObject().put("operation","register_app").put("display_name","BetterMail")
             .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")

@@ -136,6 +136,8 @@ pub(crate) mod sync {
         a["host"] == b["host"] && a["user"] == b["user"]
     }
 
+    pub const CONFLICT: &str = "Centeral has a newer account change.";
+
     pub struct Snapshot {
         rows: Vec<Value>,
     }
@@ -199,13 +201,13 @@ pub(crate) mod sync {
                     return Err("Ambiguous original credential owner");
                 }
             }
-            if self.rows.is_empty() { return Err("No Centeral vault yet. Sync explicitly first."); }
+            if self.rows.is_empty() { return Err("Centeral has not received an account yet."); }
             if let Some(old) = self.rows.iter().find(|r| same(r, row)) {
                 let mut current = old.clone();
                 current.as_object_mut().ok_or(BAD)?.remove(REV);
                 if current != *row && (current.get("password").is_none() && current.get("refresh").is_none()
                     || origin.is_some_and(|previous| previous != &current)) {
-                    return Err("Credentials changed on another device. Import from Centeral first.");
+                    return Err(CONFLICT);
                 }
             }
             Ok(())

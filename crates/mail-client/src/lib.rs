@@ -199,6 +199,8 @@ pub struct Client {
     centeral: Option<centeral_desktop::DesktopCenteral>,
     draft_init: drafts::Initializer,
     online: Option<Account>,
+    // Already connected IMAP mailboxes. No OAuth or password records.
+    idle: std::collections::HashMap<Value, (cache::Cache, Account)>,
     pending: Option<oauth::Pending>,
     session: Option<oauth::Session>,
     manual_login: Option<Value>,
@@ -212,6 +214,21 @@ pub struct Client {
 }
 
 impl Client {
+    fn park_mailbox(&mut self) -> Result<(), &'static str> {
+        let owner = self.cache.draft_owner().as_ref().and_then(cache::account).ok_or("Missing owner")?;
+        if self.online.as_ref().and_then(Account::uid_validity).is_none() {
+            return Err("No active IMAP mailbox");
+        }
+        self.finish_read();
+        let account = self.online.take().ok_or("Open a mailbox")?;
+        self.idle.insert(owner, (self.cache.parked(), account));
+        self.session = None;
+        self.manual_login = None;
+        self.files.clear();
+        self.provider_identity.retire();
+        Ok(())
+    }
+
     fn portable_current(&self)->Result<Value,&'static str>{
         if let Some(session)=&self.session {
             serde_json::from_str(&session.credentials().ok_or("No portable credential")?)
@@ -345,7 +362,11 @@ impl Client {
             if automatic && request["account"] != "" && request["account"] != provider.owner()["account"] {
                 return Err("Centeral account changed. Review sync settings.");
             }
-            provider.update_credentials(record.clone(), automatic, self.sync_origin.as_ref())?;
+            match provider.update_credentials(record.clone(), automatic, self.sync_origin.as_ref()) {
+                Err(credential_portability::sync::CONFLICT) if automatic =>
+                    return Ok(json!({"syncChanged":true,"account":provider.owner()["account"]})),
+                other => other?,
+            }
             self.sync_origin = Some(record);
             return Ok(json!({"synced":true,"account":provider.owner()["account"]}));
         }
@@ -364,6 +385,7 @@ impl Client {
         // Credential imports use a fresh endpoint and never replace an enrollment receipt.
         #[cfg(all(unix,not(target_os="android")))]
         match request["action"].as_str(){
+            Some("centeral-settings") => return centeral_desktop::DesktopCenteral::discover()?.sync_preferences(&request),
             Some("centeral-credential-import")=>{
                 let provider=centeral_desktop::DesktopCenteral::discover()?;
                 if request["automatic"] == true && request["account"] != "" && request["account"] != provider.owner()["account"] {
@@ -391,6 +413,29 @@ impl Client {
             }
             _=>{}
         }
+        if request["action"] == "history-start" {
+            self.park_mailbox()?;
+            return Ok(json!({"started":true}));
+        }
+        if request["action"] == "backfill" {
+            let page = request["page"].as_u64().and_then(|v| u32::try_from(v).ok())
+                .filter(|&v| v > 0).ok_or("Invalid history page")?;
+            if let Some(record) = request.get("id") {
+                let id = cache::account(record).ok_or("Missing owner")?;
+                if self.cache.draft_owner().as_ref().and_then(cache::account).as_ref() == Some(&id) {
+                    if let Some(online) = &mut self.online {
+                        return self.cache.backfill(online, page);
+                    }
+                }
+                let (cache, account) = self.idle.get_mut(&id)
+                    .filter(|(cache, _)| cache.same_root(&self.cache)).ok_or("Mailbox changed")?;
+                let result = cache.backfill(account, page);
+                #[cfg(target_os = "android")]
+                if !result.as_ref().is_ok_and(|v| !v["next"].is_null()) { self.idle.remove(&id); }
+                return result;
+            }
+            return self.cache.backfill(self.online.as_mut().ok_or("Open a mailbox")?, page);
+        }
         if request["action"] == "unified" {
             return cache::unified(&request);
         }
@@ -403,6 +448,13 @@ impl Client {
             // never flush an IMAP flag, open a mailbox or fetch remotely.
             if request["path"]=="responsive-html" {return self.files.responsive_source(&request);}
             return self.files.source(&request["id"], &request["path"]);
+        }
+        if request["action"]=="draft-sync" {
+            if self.cache.draft_context(&request).is_err() {
+                return Ok(json!({"draftSynced":false,"error":"Draft account changed"}));
+            }
+            let synced=self.online.as_mut().is_some_and(|account| drafts::mirror::sync(&self.cache,account,&request).is_ok());
+            return Ok(json!({"draftSynced":synced,"draftOwner":self.cache.draft_owner()}));
         }
         if matches!(request["action"].as_str(), Some("draft-list" | "draft-read" | "draft-save" | "draft-delete")) {
             let (anchor, root, owner) = self.cache.draft_context(&request)?;
@@ -429,6 +481,14 @@ impl Client {
             return crate::images::load(&request);
         }
         if matches!(action, "cache" | "logout" | "forget-cache") {
+            if action == "logout" { self.idle.clear(); }
+            if action == "forget-cache" {
+                if let Some(id) = cache::account(&request["id"]) { self.idle.remove(&id); }
+            }
+            #[cfg(target_os = "android")]
+            if action == "cache" {
+                if let Some(id) = cache::account(&request["id"]) { self.idle.remove(&id); }
+            }
             if action == "forget-cache" && !cache.forget(&request["id"])? {
                 return Ok(json!({"closed":true}));
             }
@@ -441,7 +501,9 @@ impl Client {
             files.clear();
             cache.close();
             if action == "cache" {
-                return cache.open(&request);
+                let view = cache.open(&request)?;
+                self.idle.retain(|_, (other, _)| cache.same_root(other));
+                return Ok(view);
             }
             return Ok(json!({"closed":true}));
         }
@@ -452,7 +514,19 @@ impl Client {
             } else {
                 None
             };
-            let mut account = if let Some(auth) = signed.as_mut() {
+            #[cfg(target_os = "android")]
+            let connected: Option<Account> = None;
+            #[cfg(not(target_os = "android"))]
+            let connected = if request["liveConnection"] == true {
+                let id = cache.draft_owner().as_ref().and_then(cache::account).ok_or("Missing owner")?;
+                if cache::account(record) != Some(id.clone()) { return Err("Mailbox changed"); }
+                Some(self.idle.remove(&id).ok_or("Connection closed. Refresh the inbox.")?.1)
+            } else { None };
+            let existing = connected.is_some();
+            let mut account = if let Some(mut connected) = connected {
+                connected.refresh()?;
+                connected
+            } else if let Some(auth) = signed.as_mut() {
                 live::login(auth.imap, &auth.user.clone(), auth.access()?, true)?
             } else {
                 live::connect(record)?
@@ -487,11 +561,12 @@ impl Client {
             }
             view["previews"] = json!(next["action"] == "resume" || next["action"] == "batch");
             let _ = cache.save(&mut account, &view, "resume");
+            if next["action"]=="resume" { drafts::mirror::refresh(cache,&mut account,&mut view); }
             *online = Some(account);
             #[cfg(all(unix,not(target_os="android")))]
-            { self.sync_origin = Some(record.clone()); }
+            { self.sync_origin = (!existing).then(|| record.clone()); }
             *session = signed;
-            *manual_login = if session.is_none() { Some(record.clone()) } else { None };
+            *manual_login = if !existing && session.is_none() { Some(record.clone()) } else { None };
             *pending = None;
             #[cfg(all(unix,not(target_os="android")))]
             if let Some(auth)=session.as_ref() {
@@ -556,21 +631,25 @@ impl Client {
         if action == "mailto" {
             return compose_link(request["path"].as_str().ok_or("Missing address")?);
         }
-        if online.is_none() {
+        let disconnected = action == "read" && online.as_ref().is_some_and(|a| a.history_offline);
+        if online.is_none() || disconnected {
             match action {
                 "folder" | "older" | "newer" if cache.page.is_some() => {
                     let view = cache.navigate(action, &request)?;
                     files.clear();
                     return Ok(view);
                 }
-                "read" if cache.page.is_some() => {
-                    let (mut view, letter, raw) = cache.offline_read(&request)?;
+                "read" if cache.page.is_some() || disconnected => {
+                    let (mut view, letter, raw) = match online.as_ref() {
+                        Some(account) => cache.disconnected_read(account, &request)?,
+                        None => cache.offline_read(&request)?,
+                    };
                     // offline_read already proved the exact selected folder/row
                     // key, original size and message identity. Admit its raw
                     // handle to the same selection ownership as a live read.
                     let key=request["key"].as_str().ok_or("Message changed. Reopen the message.")?;
                     live::display(files, &mut view, letter, cache.mailbox_address());
-                    view["original"] = files.add_selected_original(key,raw.into());
+                    if !raw.is_empty() { view["original"] = files.add_selected_original(key,raw.into()); }
                     return Ok(view);
                 }
                 "compose" => return Ok(json!({"editor":{}})),
@@ -613,6 +692,9 @@ impl Client {
             view["warmed"] = json!(true);
         }
         if view.get("rows").is_some() {
+            if matches!(action,"connect"|"restore"|"oauth-poll"|"refresh") {
+                drafts::mirror::refresh(cache,account,&mut view);
+            }
             cache.restore_previews(account, &mut view);
             let _ = cache.save(account, &view, action);
             #[cfg(all(unix,not(target_os="android")))]

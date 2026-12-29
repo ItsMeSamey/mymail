@@ -97,12 +97,17 @@ class AttachmentSheetAdmissionTest {
                 val next = ShadowDialog.getLatestDialog() as NativeActionSheet
                 val nextAll = descendants(requireNotNull(next.window).decorView as ViewGroup)
                     .filterIsInstance<NativeMaterialButtonView>().single { it.label.getText() == "Save all" }
-                assertTrue(nextAll.isEnabled && nextAll.performClick())
+                val bounds = android.graphics.Rect()
+                fun ready() = next.acceptsContentActions && nextAll.isEnabled &&
+                    nextAll.getGlobalVisibleRect(bounds) && bounds.height() == nextAll.height
+                repeat(24) { if (!ready()) settle() }
+                assertTrue("Save all should be visible and accept input", ready())
+                assertTrue(nextAll.performClick())
                 repeat(24) { if (next.isShowing || model.downloads.isEmpty()) settle() }
                 assertFalse(next.isShowing)
                 assertEquals(listOf("a.txt","b.txt"), model.downloads.map { it.getString("name") })
                 assertEquals(Intent.ACTION_OPEN_DOCUMENT_TREE, requireNotNull(shadowOf(owner).nextStartedActivityForResult).intent.action)
-            } finally { controller.pause().stop().destroy() }
+            } finally { controller.pause().stop().destroy(); settle() }
         } finally { setScale.invoke(null, oldScale) }
     }
     private fun part(name: String, id: Int) = JSONObject().put("name",name).put("id",id).put("size",1)

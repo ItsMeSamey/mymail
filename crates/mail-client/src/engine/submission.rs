@@ -139,11 +139,25 @@ fn attachment(part: &Value, remaining: &mut usize) -> Result<SinglePart, &'stati
 }
 
 fn build(options: &Value, fields: &Value) -> Result<Message, &'static str> {
-    let sender: Mailbox = field(options, "from")?.parse().map_err(|_| "Check From")?;
+    compose(field(options, "from")?, fields, None)
+}
+
+/// Format only. Empty recipient lists are valid in drafts. The private
+/// formatting envelope is never written to the message or passed to SMTP.
+pub(crate) fn draft_mime(from: &str, fields: &Value, id: &str) -> Result<Vec<u8>, &'static str> {
+    compose(from, fields, Some(id)).map(|mail| mail.formatted())
+}
+
+fn compose(from: &str, fields: &Value, draft: Option<&str>) -> Result<Message, &'static str> {
+    let sender: Mailbox = from.parse().map_err(|_| "Check From")?;
     let mut message = Message::builder()
         .from(sender.clone())
         .subject(field(fields, "subject")?)
-        .message_id(None);
+        .message_id(draft.map(|id| format!("<{id}@draft.bettermail.invalid>")));
+    if draft.is_some() {
+        let envelope = lettre::address::Envelope::new(None, vec![sender.email.clone()]).map_err(|_| "Check From")?;
+        message = message.keep_bcc().envelope(envelope);
+    }
     for (key, error) in [
         ("to", "Check To"),
         ("cc", "Check Cc"),

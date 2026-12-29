@@ -15,7 +15,11 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
+import org.robolectric.util.ReflectionHelpers
 import java.time.Duration
+import smallthingz.ui.R as MailUi
+import smallthingz.ui.components.NativeSettingsRow
+import smallthingz.ui.components.NativeTopBarAction
 
 @RunWith(RobolectricTestRunner::class)
 @Config(sdk=[35],qualifiers="w360dp-h640dp-mdpi")
@@ -61,6 +65,85 @@ class MailScrollAnchorTest {
         assertEquals("same",current.getString("key")); assertEquals("stable original account",1,current.getInt("accountIndex"))
         assertEquals(2,list.firstVisiblePosition);assertEquals(before,list.getChildAt(0).top)
     }
+    @Test fun unifiedSelectionTracksBothOwnersThroughReordering() = mounted { owner ->
+        val original = unified(listOf("one", "two"), listOf("same" to 0, "same" to 1, "other" to 1))
+        owner.model.page.value = original
+        layout(owner)
+        val list = mailList(owner)
+        val selection = list.adapter.javaClass.getDeclaredField("selection").apply { isAccessible = true }
+            .get(list.adapter) as Set<*>
+        fun select(title: String) {
+            val menu = owner.toolbar.menu
+            val item = (0 until menu.size()).map(menu::getItem).single { it.title.toString() == title }
+            assertTrue(menu.performIdentifierAction(item.itemId, 0))
+            layout(owner)
+        }
+        assertTrue(list.getChildAt(0).performLongClick())
+        layout(owner)
+        select("Select account messages")
+        assertEquals(setOf(0), selection)
+        assertTrue(list.getChildAt(1).performLongClick())
+        layout(owner)
+        assertEquals(setOf(0, 1), selection)
+        owner.model.page.value = unified(listOf("two", "one"), listOf("other" to 0, "same" to 0, "same" to 1))
+        layout(owner)
+        assertEquals(setOf(1, 2), selection)
+        select("Select all")
+        assertEquals(setOf(0, 1, 2), selection)
+    }
+
+    @Test
+    @Config(qualifiers = "w960dp-h640dp-land-mdpi")
+    fun wideUnifiedSettingsAndMixedSelectionUseInlineIcons() = mounted(focused = true) { owner ->
+        val users = listOf("one", "two", "three")
+        val page = unified(users, listOf("same" to 2, "same" to 0, "same" to 1))
+        val sources = page.getJSONArray("accountCounts").objects()
+        sources.forEachIndexed { index, source ->
+            val folders = source.getJSONArray("folders")
+            for (name in listOf("Archive", "Spam", "Work")) {
+                folders.put(JSONObject().put("id", folders.length()).put("key", "$index/$name").put("name", name))
+            }
+        }
+        owner.model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(owner.model, sources.map { it.getJSONObject("owner") })
+        owner.model.page.value = page
+        fun draw() = layout(owner, 960)
+        fun inlineAction(id: Int) = views(owner.toolbar).filterIsInstance<NativeTopBarAction>()
+            .single { it.id == id && it.isShown }.also {
+                assertTrue(it.width > 0 && it.height > 0)
+                assertNotNull(it.iconPainter)
+            }
+        draw()
+        assertEquals(3, mailList(owner).count)
+        assertFalse(owner.toolbar.canShowOverflowMenu())
+        assertEquals(View.VISIBLE, owner.toolbar.windowVisibility)
+        assertTrue(owner.toolbar.hasWindowFocus())
+        assertTrue(inlineAction(MailUi.id.home_settings).accessibilityAction.performClick())
+        draw()
+        assertEquals("settings", owner.model.route)
+        val rows = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .filter { it.isShown }.map { it.titleView.text.toString() }.toList()
+        assertTrue(rows.containsAll(users))
+        owner.onBackPressedDispatcher.onBackPressed()
+        draw()
+        val list = mailList(owner)
+        assertTrue(list.getChildAt(0).performLongClick())
+        draw()
+        assertTrue(inlineAction(MailUi.id.select_all).accessibilityAction.performClick())
+        draw()
+        val selection = list.adapter.javaClass.getDeclaredField("selection").apply { isAccessible = true }
+            .get(list.adapter) as Set<*>
+        assertEquals(setOf(0, 1, 2), selection)
+        val menu = owner.toolbar.menu
+        val commands = (0 until menu.size()).map(menu::getItem).filter { it.isVisible }
+        assertEquals(setOf("Mark unread", "Trash", "Move to", "Copy to", "Archive", "Move to spam",
+            "Star", "Select all", "Select account messages"), commands.map { it.title.toString() }.toSet())
+        commands.forEach {
+            assertNotNull(it.title.toString(), it.icon)
+            inlineAction(it.itemId)
+        }
+    }
+
     private fun unified(users:List<String>,keys:List<Pair<String,Int>>):JSONObject = JSONObject().put("unified",true)
         .put("accountCounts",JSONArray(users.mapIndexed { index,user -> JSONObject().put("index",index).put("folder",0)
             .put("owner",JSONObject().put("host","fixture.invalid").put("user",user))
@@ -84,16 +167,34 @@ class MailScrollAnchorTest {
         .put("draftOwner",JSONObject().put("host","fixture.invalid").put("user",user))
         .put("owner",JSONArray().put("fixture.invalid").put(user))
         .put("rows",JSONArray(keys.mapIndexed { index,key -> JSONObject().put("id",index).put("key",key).put("subject",key).put("sender","Synthetic").put("read",true) }))
-    private fun mounted(test:(MainActivity)->Unit) {
+    private fun mounted(focused: Boolean = false, test:(MainActivity)->Unit) {
         RuntimeEnvironment.getApplication().getSharedPreferences("appearance",0).edit().clear().commit()
         val set=ValueAnimator::class.java.getDeclaredMethod("setDurationScale",Float::class.javaPrimitiveType).apply{isAccessible=true}
         val get=ValueAnimator::class.java.getDeclaredMethod("getDurationScale").apply{isAccessible=true}
         val old=get.invoke(null) as Float; set.invoke(null,0f)
         val controller=Robolectric.buildActivity(MainActivity::class.java).setup().visible()
-        try{val owner=controller.get();assertFalse(MailEngine.available);assertTrue(owner.model.accounts.value.isEmpty());test(owner)}
+        try {
+            val owner = controller.get()
+            if (focused) {
+                controller.windowFocusChanged(true)
+                // Robolectric leaves the attached, focused window marked GONE without a compositor.
+                val info = ReflectionHelpers.getField<Any>(owner.window.decorView, "mAttachInfo")
+                ReflectionHelpers.setField(info, "mWindowVisibility", View.VISIBLE)
+            }
+            assertFalse(MailEngine.available)
+            assertTrue(owner.model.accounts.value.isEmpty())
+            test(owner)
+        }
         finally{controller.pause().stop().destroy();set.invoke(null,old)}
     }
-    private fun layout(owner:MainActivity){val root=owner.window.decorView;settle();root.measure(View.MeasureSpec.makeMeasureSpec(360,View.MeasureSpec.EXACTLY),View.MeasureSpec.makeMeasureSpec(640,View.MeasureSpec.EXACTLY));root.layout(0,0,360,640);settle()}
+    private fun layout(owner: MainActivity, width: Int = 360) {
+        val root = owner.window.decorView
+        settle()
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+            View.MeasureSpec.makeMeasureSpec(640, View.MeasureSpec.EXACTLY))
+        root.layout(0, 0, width, 640)
+        settle()
+    }
     private fun settle()=shadowOf(Looper.getMainLooper()).idleFor(Duration.ofMillis(35))
     private fun views(v:View):Sequence<View> = sequence{yield(v);if(v is ViewGroup)for(i in 0 until v.childCount)yieldAll(views(v.getChildAt(i)))}
 }

@@ -309,7 +309,7 @@ public:
         layout->addWidget(&error);
         layout->addWidget(&buttons);
         buttons.button(QDialogButtonBox::Save)->setText(tr("Send…"));
-        localSave = buttons.addButton(tr("Save local draft"), QDialogButtonBox::ActionRole);
+        localSave = buttons.addButton(tr("Save draft"), QDialogButtonBox::ActionRole);
         localSave->setAutoDefault(false);
         connect(localSave, &QPushButton::clicked, this, [this] { if (!saving && !attachmentActive() && saveLocal) saveLocal(); });
         connect(&buttons, &QDialogButtonBox::rejected, this, &Composer::reject);
@@ -472,12 +472,12 @@ public:
         if (!localOwner.isEmpty() && (hasContent() || !localReceipt.isEmpty() || initialSaveUncertain || attachmentActive())) {
             QMessageBox prompt(QMessageBox::Question, tr("Save or discard message?"),
                 localReceipt.isEmpty() ? (initialSaveUncertain ?
-                    tr("A previous save may have completed. Save again to check, or close and inspect Local drafts; closing does not remove an unconfirmed file.") :
-                    tr("Save to Local drafts on this device, or discard?")) :
-                    tr("Save changes to this local draft, or delete the saved draft?"),
+                    tr("A previous save may have completed. Save again or check Recover drafts in Settings. Closing keeps any saved copy.") :
+                    tr("Save on this device and sync with your provider when available, or discard?")) :
+                    tr("Save changes or delete the saved draft from this device and your provider?"),
                 QMessageBox::Cancel, this);
             if (attachmentActive()) prompt.setInformativeText(tr("Files are being attached. Wait or cancel them before saving."));
-            auto *save = prompt.addButton(tr("Save local draft"), QMessageBox::AcceptRole);
+            auto *save = prompt.addButton(tr("Save draft"), QMessageBox::AcceptRole);
             auto *discard = prompt.addButton(initialSaveUncertain ? tr("Close editor") : tr("Discard"), QMessageBox::DestructiveRole);
             prompt.setDefaultButton(QMessageBox::Cancel);
             prompt.exec();

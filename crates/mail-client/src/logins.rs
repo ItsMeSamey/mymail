@@ -123,9 +123,22 @@ impl Client {
         let action = request["action"].as_str().unwrap_or_default().to_owned();
         let startup = action == "cache" && request["startup"] == true;
         let path = request["path"].clone();
+        let cached_inboxes = if startup { request["cachedInboxes"].take() } else { Value::Null };
+        if action == "backfill" {
+            let mut result = self.dispatch(request).unwrap_or_else(|_| json!({"next":null}));
+            result["history"] = json!(true);
+            return Ok(result);
+        }
+        if matches!(action.as_str(), "cache" | "connect" | "restore") &&
+            self.cache.draft_owner().is_some() && self.online.as_ref().is_some_and(|a| a.uid_validity().is_some()) {
+            self.park_mailbox()?;
+        }
         let resume = action == "resume" && request["savedLogin"] == true;
         if resume {
+            if request["liveConnection"] == true { return Err("Ambiguous mailbox"); }
             request["id"] = self.store().and_then(|s| s.load()).ok_or(MISSING)?;
+        } else if action == "resume" && request["liveConnection"] == true {
+            request["id"] = self.cache.draft_owner().ok_or(MISSING)?;
         }
         let choice = request["remember"].as_bool();
         let manual = (action == "connect" && choice == Some(true)).then(|| {
@@ -137,7 +150,14 @@ impl Client {
             if let Some(store) = self.store() {
                 let ids: Vec<Value> = self.cache.cached_accounts().into_iter().filter_map(|owner| {
                     let candidate = Store { dir: store.dir.clone(), owner };
-                    candidate.load()?;
+                    if !self.idle.contains_key(&candidate.owner) {
+                        // A previous Centeral session can contribute its cached rows
+                        // offline. It grants no live connection or sending capability.
+                        let digest = format!("{:x}", Sha256::digest(candidate.owner.to_string()));
+                        if !cached_inboxes.as_array().is_some_and(|ids| ids.iter().any(|id| id == &digest)) {
+                            candidate.load()?;
+                        }
+                    }
                     Some(json!({"host":candidate.owner[0],"user":candidate.owner[1]}))
                 }).collect();
                 if !ids.is_empty() {
@@ -149,11 +169,14 @@ impl Client {
             self.remember = false;
             if self.store().and_then(|s| s.load()).is_some() {
                 view["savedLogin"] = json!(true);
+            } else if self.store().is_some_and(|s| self.idle.contains_key(&s.owner)) {
+                view["liveConnection"] = json!(true);
             }
         }
         let login = matches!(action.as_str(), "connect" | "oauth-poll" | "restore") && view["live"] == true;
         if login || action == "resume" {
             self.remember = resume || choice == Some(true);
+            if let Some(store) = self.store() { self.idle.remove(&store.owner); }
         }
         if login && choice == Some(false) {
             if self.store().is_none_or(|s| s.forget().is_err()) {
@@ -247,11 +270,20 @@ fn startup_merges_only_remembered_inboxes_and_never_exposes_login_data() {
             "rows":[{"key":"same-key","id":0,"date":i,"subject":user}]});
         cache::write(&folder.join("page"), page.to_string().as_bytes()).unwrap();
     }
-    let opened = Client::default().desktop_request(start).unwrap();
+    let opened = Client::default().desktop_request(start.clone()).unwrap();
     assert_eq!(opened["unified"],true);
     assert_eq!(opened["rows"].as_array().unwrap().len(),2);
     assert_eq!(opened["rows"][0]["subject"], "mail2");
     assert_eq!(opened["rows"][1]["subject"], "mail0");
     assert!(!opened.to_string().contains("fixture-only"));
+    let mut restart = start;
+    let owner = cache::identity("imap.example.org", "mail1");
+    restart["cachedInboxes"] = json!([format!("{:x}", Sha256::digest(owner.to_string()))]);
+    let mut offline = Client::default();
+    let all = offline.desktop_request(restart.clone()).unwrap();
+    assert_eq!(all["rows"].as_array().unwrap().len(), 3);
+    let cached = offline.desktop_request(json!({"action":"cache","path":restart["path"],
+        "id":{"host":"imap.example.org","user":"mail1"}})).unwrap();
+    assert!(cached.get("savedLogin").is_none() && cached.get("liveConnection").is_none());
     fs::remove_dir_all(root).unwrap();
 }

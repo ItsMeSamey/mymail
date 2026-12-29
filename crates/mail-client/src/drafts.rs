@@ -1,5 +1,5 @@
-//! Explicit local drafts. Not IMAP Drafts: no network, credentials, sending,
-//! cache eviction or background writes. Each revision is one atomic file.
+//! Local recovery is independent of IMAP. Mirror committed edits separately.
+pub(crate) mod mirror;
 use base64::{engine::general_purpose::STANDARD, Engine};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
@@ -451,7 +451,7 @@ pub(crate) fn route(init:&mut Initializer,anchor:&Path,root:&Path,owner:&Value,r
             if total.checked_sub(old_size).and_then(|n|n.checked_add(data.len() as u64+MAX_HEADER as u64)).is_none_or(|n|n>MAX_TOTAL){
                 return Err("Local draft storage limit reached");
             }
-            let meta=json!({"id":key,"revision":rev,"owner":owner,"updated":clock().min(u64::MAX as u128) as u64,
+            let meta=json!({"id":key,"revision":rev,"owner":owner,"mirror":true,"updated":clock().min(u64::MAX as u128) as u64,
                 "payloadBytes":data.len(),"sha256":checksum,"subject":preview(&fields,"subject"),"to":preview(&fields,"to"),"uncertain":fields["uncertain"]});
             init.prepare(anchor,root,&dir)?;
             write(&dir,&file_path(&dir,&key),&meta,&data)?;
@@ -464,6 +464,7 @@ pub(crate) fn route(init:&mut Initializer,anchor:&Path,root:&Path,owner:&Value,r
             if rec.meta["revision"]!=revision(req)?{return Err(STALE);}
             drop(rec);
             init.prepare(anchor,root,&dir)?;
+            mirror::mark_deleted(&dir,owner,key)?;
             fs::remove_file(path).map_err(|_|UNAVAILABLE)?;
             sync_directory(&dir).map_err(|_|"Draft removed, durability uncertain. Refresh local drafts.")?;
             Ok(json!({"deleted":true,"durability":DURABILITY}))

@@ -201,7 +201,7 @@ pub(crate) fn route(
         "compose" => return Ok(json!({"editor":{}})),
         "submit" => return super::submission::submit(&request["id"], &request["changes"]),
         "refresh" => account.refresh()?,
-        "warm" => account.warm(),
+        "warm" => cache.warm(account),
         "batch" if request["folder"].as_u64() == Some(account.folder as u64) => {
             let keys = request["id"]
                 .as_array()
@@ -286,6 +286,7 @@ pub(crate) fn route(
     let mut view = json!({"live":true,"trash":account.trash().is_some(),"files":[],"reply":false,"replyFields":null,"folders":folders,"rows":rows,"folder":account.folder,"selected":selected,
         "body":"","rich":null,"number":account.page,"accountCounts":{"scope":"inbox-and-declared-starred","unread":counts.unread,"starred":counts.starred,"observedAtMillis":counts.observed_millis},"older":account.older(),"newer":account.newer(),"status":if rows.is_empty() {"No messages"} else {status}});
     if let Some(epoch)=account.uid_validity(){view["uidValidity"]=json!(epoch);}
+    if cache.large_pending(account) { view["largePending"] = json!(true); }
     if let Some(letter) = opened {
         display(selection, &mut view, letter, cache.mailbox_address());
         if let Some(id)=selected {

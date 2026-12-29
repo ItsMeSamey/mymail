@@ -15,7 +15,7 @@ Android settings include theme, display, swipe actions, connections and individu
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires KDE Frameworks 6 KColorScheme and Qt SVG (`kcolorscheme` and `qt6-svg` on Arch).
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires Qt SVG (`qt6-svg` on Arch).
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -32,7 +32,7 @@ cd android
 ./gradlew --max-workers=1 -Parm64=true :app:assembleFossRelease
 ```
 
-Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 6. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
+Android uses `app.smallthingz.bettermail` and Arch Linux uses `smallthingz.bettermail`. Android version code is 9. Sign the release APK before installing. On Arch Linux, run `makepkg -si` at the repository root to build and install the package.
 
 ## Credential files
 
@@ -55,8 +55,9 @@ both devices use the same Centeral account. Centeral seals each snapshot with an
 account-derived key scoped to BetterMail and its account-only credential
 resource. BetterMail never receives the Centeral account seed. Android asks for
 Centeral provider access once, then publishes at startup and after account
-changes. Desktop imports every account at startup, stores it in KWallet and
-opens Unified Inbox. No BetterMail sync passphrase is used.
+changes. Desktop opens Unified Inbox. Select **Remember on this device**
+to save a login in BetterMail’s private login folder. No BetterMail sync
+passphrase is used.
 
 If Centeral or another device is temporarily unavailable, Android keeps the
 pending account revisions and retries at startup. Desktop retries an empty
@@ -74,13 +75,17 @@ wins. Each sealed snapshot is limited to 32 KiB and 64 accounts.
 
 Android follows the system theme and uses a compact, subject-first inbox. Swipe left to toggle read status or right to select. Related messages with a known common thread ID stay together on the current page. The reader prefers HTML and falls back to proportional text.
 
-With saved accounts, BetterMail opens Unified Inbox on startup. File backups are available under Settings → Account backups. The foreground mailbox list refreshes every minute while live and idle. Use Refresh for an immediate sync. Opening an uncached message or folder, sending, and changing flags may require a connection. Android saves mail in its private files directory. Qt uses the platform cache directory. The shared store retains up to 24 pages and 256 messages per account with a 96 MiB body budget and 32 MiB per incoming message. Cached mail is protected by local filesystem permissions and has no separate encryption. Images use a separate 64 MiB cache with a 512-file limit.
+BetterMail opens Unified Inbox with the first cached inbox page from each signed-in account. Select a message to open it in the reader. On desktop, **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
 
-After listing a page, the engine requests the first 16 KiB of up to 50 messages in one IMAP BODY.PEEK batch. A lightweight tokenizer extracts previews without constructing a reader document. HTML over 2 MiB is displayed as inert text. Android’s Unified Inbox merges the first cached inbox page from each account and routes messages back to their source. The in-memory cache targets 4 MiB per active account and is cleared on account changes. Large messages load on demand.
+Set the foreground refresh interval per account or choose manual refresh. Centeral syncs the theme, sender names, message text size and refresh intervals in separate account-only settings keys. Swipe actions and local profile customizations stay on the device. **Backup** offers JSON and encrypted files. **Restore** detects the format.
+
+The IMAP client caches messages on the displayed page and downloads older pages in the background. Completed originals remain available offline. Messages over 32 MiB use a text preview. Incomplete downloads, uncached folders and remote images can still require a network connection. Android uses its private files directory and desktop uses the platform cache directory. Mail cache files rely on local filesystem permissions. IMAP history has no fixed retention cap, so check free disk space in Settings.
+
+Saving a draft creates a recovery copy, then attempts to add it to the provider’s Drafts folder. Refresh retries pending changes. This requires IMAP UIDPLUS, an identifiable Drafts folder and a sender email address. A provider edit or a changed mailbox identity stops automatic replacement. Other clients’ drafts can be viewed through the mailbox folder. They do not automatically become editable recovery copies.
 
 ## Alpha scope
 
-BetterMail opens live IMAP accounts over TLS. Desktop also opens local Maildir folders. Android stores accounts in an encrypted vault backed by Android Keystore. Fresh installs require sign-in. Existing migrated accounts keep their OAuth registration.
+BetterMail opens live IMAP accounts over TLS. Desktop also opens local Maildir folders. Android stores accounts in an encrypted vault backed by Android Keystore. A new device checks Centeral for existing accounts. Provider sign-in is available when needed. Existing migrated accounts keep their OAuth registration.
 
 Old databases stay on disk. This version does not import mail caches, settings or drafts. Android MCP uses Control’s standard consent dialog with separate, initially unchecked account and tool permissions. Only approved accounts and tools are available; no grant exposes every account implicitly. Opening a visible message, starting a draft or requesting sync requires the approved account in the foreground. Revoke clients in Settings → Connections. The previous handwritten MCP grants are not migrated; review a new request to reconnect. Background sync, POP3, OpenPGP and the old backup interface are absent. Run `cargo test --locked` for the shared core tests.
 
@@ -94,4 +99,4 @@ BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -
 
 The benchmark reports median and p95 latency for 500 warm reads, including process communication and JSON decoding. Network fetches and UI rendering are outside this measurement.
 
-Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop **Remember on this device** saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. BetterMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Sign in with the option cleared to remove that account’s saved login. Android and desktop sign in separately. Maildir opens in place. Attachment saves default to the system Downloads directory.
+Android stores encrypted account records in private shared preferences and keys in Android Keystore. Desktop **Remember on this device** saves the OAuth refresh token or manual IMAP app password under the app data directory in `logins-v1`. BetterMail encrypts each record with AES-GCM. The key lives in the same private directory. Anyone who can read the whole directory can decrypt it. Sign in with the option cleared to remove that account’s saved login. Maildir opens in place. Attachment saves default to the system Downloads directory.

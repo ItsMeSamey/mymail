@@ -805,63 +805,88 @@ int main(int argc, char **argv) {
     auto *refresh = settings.findChild<QPushButton *>("mailCacheRefresh");
     auto *names = settings.findChild<QCheckBox *>("mailCorrespondentNames");
     auto *dates = settings.findChild<QComboBox *>("mailDateFormat");
-    if (!storage || !metadata || !offline || !images || !other || !refresh || !names || !dates) return 10;
+    auto *size = settings.findChild<QSpinBox *>("mailTextSize");
+    auto *owners = settings.findChild<QComboBox *>("mailAccounts");
+    auto *interval = settings.findChild<QComboBox *>("mailRefreshMinutes");
+    if (!storage || !metadata || !offline || !images || !other || !refresh || !names || dates ||
+        !owners || !interval || !size || !settings.avatars() || settings.dateMode() != DateMode::Contextual) return 10;
+    const QJsonObject ownerA{{"host", "IMAP.EXAMPLE"}, {"user", "Alice"}};
+    const QJsonObject ownerB{{"host", "imap.example"}, {"user", "Bob"}};
+    const QJsonArray accounts{QJsonObject{{"owner", ownerA}}, QJsonObject{{"owner", ownerB}}};
+    settings.setAccounts(accounts);
+    int changes = 0;
+    settings.onPreferencesChanged = [&] { ++changes; };
+    auto nickname = settings.findChild<QLineEdit *>("mailAccountLabel");
+    if (!nickname) return 31;
+    nickname->setText("Work");
+    nickname->setModified(true);
+    nickname->editingFinished();
+    if (settings.accountLabels(accounts) != QStringList{"Work","Bob"}) return 31;
+    interval->setCurrentIndex(interval->findData(15));
+    owners->setCurrentIndex(1);
+    if (changes != 1 || interval->currentData().toInt() != 1 || settings.refreshMinutes(ownerA) != 15) return 31;
+    const auto key = "refresh." + QString::fromLatin1(QCryptographicHash::hash(
+        QByteArray("imap.example\0Alice", 18), QCryptographicHash::Sha256).toBase64());
+    if (settings.preferences(accounts).value(key).toInt() != 15) return 31;
+    settings.applyPreferences({{key, 0}, {"textSize", 125}, {"unknown", "ignored"}}, accounts);
+    if (settings.refreshMinutes(ownerA) != 0 || settings.refreshMinutes(ownerB) != 1 ||
+        settings.textPercent() != 125 || changes != 1 || settings.preferences(accounts).contains("unknown")) return 31;
     auto *nav = settings.findChild<QListWidget *>("mailSettingsNavigation");
     auto *compact = settings.findChild<QComboBox *>("mailSettingsCompactNavigation");
     auto *sections = settings.findChild<QStackedWidget *>("mailSettingsPages");
     auto *theme = settings.findChild<QComboBox *>("mailTheme");
     if (!nav || !compact || !sections || !theme || !waitFor([&] {
         return nav->isVisible() && compact->isHidden() && theme->isVisible()
-            && !names->isVisible() && !storage->isVisible();
+            && names->isVisible() && !storage->isVisible();
     })) return 40;
     // A selectable plain address must wrap itself, not expand the entire
     // scroll page or hide the content under a zero-width size policy.
-    auto *address = settings.findChild<QTextEdit *>("mailCurrentAccount");
-    auto *generalPage = qobject_cast<QScrollArea *>(sections->widget(0));
-    if (!address || !generalPage || !address->isReadOnly() || !address->tabChangesFocus()) return 51;
+    nav->setCurrentRow(1);
+    auto *address = settings.findChild<QTextEdit *>("mailServerDetails");
+    auto *accountPage = qobject_cast<QScrollArea *>(sections->widget(1));
+    if (!address || !accountPage || !address->isReadOnly() || !address->tabChangesFocus()) return 51;
     const QString longAddress = QString(64, 'a') + "@" + QString(55, 'b') + "." +
                                 QString(60, 'c') + "." + QString(60, 'd') + ".com";
     const QString shortAddress = "fixture@example.invalid";
     const auto addressFont = settings.font();
-    auto *generalLayout = generalPage->widget()->layout();
-    const auto normalInsets = generalLayout->contentsMargins();
-    bool sawInsetCompression = false;
+    auto *accountLayout = accountPage->widget()->layout();
+    const auto normalInsets = accountLayout->contentsMargins();
     for (const auto fontScale : {1.0, 1.5}) {
         auto testFont = addressFont;
         if (testFont.pointSizeF() > 0) testFont.setPointSizeF(testFont.pointSizeF() * fontScale);
         else testFont.setPixelSize(qMax(1, int(testFont.pixelSize() * fontScale)));
         settings.setFont(testFont);
         for (const auto &text : {longAddress, shortAddress}) {
-            settings.openFor(text);
+            address->setPlainText(text);
+            settings.openSettings();
             for (int width : {1040, 360, 250, 1040}) {
                 settings.resize(width, 340);
                 if (!waitFor([&] {
-                    const auto insets = generalLayout->contentsMargins();
-                    const int innerMinimum = qMax(0, generalLayout->minimumSize().width()
+                    const auto insets = accountLayout->contentsMargins();
+                    const int innerMinimum = qMax(0, accountLayout->minimumSize().width()
                         - insets.left() - insets.right());
                     const int expectedInset = qMin(normalInsets.left(),
-                        qMax(0, generalPage->viewport()->width() - innerMinimum) / 2);
+                        qMax(0, accountPage->viewport()->width() - innerMinimum) / 2);
                     return insets.left() == expectedInset && insets.right() == expectedInset &&
                         insets.top() == normalInsets.top() && insets.bottom() == normalInsets.bottom() &&
-                        settings.backups->width() >= settings.backups->minimumSizeHint().width() &&
+                        settings.openInbox->width() >= settings.openInbox->minimumSizeHint().width() &&
                         address->isVisible() && address->width() > 0 &&
-                        generalPage->horizontalScrollBar()->maximum() == 0 &&
+                        accountPage->horizontalScrollBar()->maximum() == 0 &&
                         address->horizontalScrollBar()->maximum() == 0 &&
                         address->verticalScrollBar()->maximum() == 0 &&
                         address->document()->size().width() <= address->viewport()->width() + 0.01 &&
                         address->document()->size().height() <= address->viewport()->height() + 0.01;
                 })) {
-                    const auto insets = generalLayout->contentsMargins();
+                    const auto insets = accountLayout->contentsMargins();
                     std::fprintf(stderr, "SETTINGS_ADDRESS_GEOMETRY font=%g requested=%d actual=%d viewport=%d page=%d scroll=%d insets=%d/%d min=%d button=%d/%d document=%gx%g textViewport=%dx%d\n",
-                        fontScale,width,settings.width(),generalPage->viewport()->width(),generalPage->widget()->width(),
-                        generalPage->horizontalScrollBar()->maximum(),insets.left(),insets.right(),
-                        generalLayout->minimumSize().width(),settings.backups->width(),settings.backups->minimumSizeHint().width(),
+                        fontScale,width,settings.width(),accountPage->viewport()->width(),accountPage->widget()->width(),
+                        accountPage->horizontalScrollBar()->maximum(),insets.left(),insets.right(),
+                        accountLayout->minimumSize().width(),settings.openInbox->width(),settings.openInbox->minimumSizeHint().width(),
                         address->document()->size().width(),address->document()->size().height(),
                         address->viewport()->width(),address->viewport()->height());
                     return 51;
                 }
-                sawInsetCompression |= generalLayout->contentsMargins().left() < normalInsets.left();
-                if (width == 1040 && generalLayout->contentsMargins() != normalInsets) {
+                if (width == 1040 && accountLayout->contentsMargins() != normalInsets) {
                     std::fprintf(stderr, "SETTINGS_WIDE_GUTTER_NOT_RESTORED\n"); return 51;
                 }
                 address->selectAll();
@@ -871,25 +896,31 @@ int main(int argc, char **argv) {
             }
         }
     }
-    if (!sawInsetCompression) { std::fprintf(stderr, "SETTINGS_NO_GUTTER_COMPRESSION\n"); return 51; }
     // Native content still owns its minimum when even the whole viewport is
     // too small. Zero decorative inset must not turn into clipped controls.
     settings.resize(360, 340);
     if (!waitFor([&] { return nav->isHidden() && compact->isVisible(); })) {
         std::fprintf(stderr, "SETTINGS_COMPACT_WIDTH_NOT_RETIRED\n"); return 51;
     }
-    settings.resize(200, 340);
+    const int minWidth = settings.width() - accountPage->viewport()->width() +
+        accountLayout->minimumSize().width() - normalInsets.left() - normalInsets.right();
+    settings.resize(minWidth + normalInsets.left(), 340);
     if (!waitFor([&] {
-        const auto insets = generalLayout->contentsMargins();
+        const auto inset = accountLayout->contentsMargins().left();
+        return inset > 0 && inset < normalInsets.left() && !accountPage->horizontalScrollBar()->maximum();
+    })) { std::fprintf(stderr, "SETTINGS_NO_GUTTER_COMPRESSION\n"); return 51; }
+    settings.resize(minWidth - 10, 340);
+    if (!waitFor([&] {
+        const auto insets = accountLayout->contentsMargins();
         return insets.left() == 0 && insets.right() == 0 &&
-            generalPage->widget()->width() > generalPage->viewport()->width() &&
-            generalPage->horizontalScrollBar()->maximum() > 0 &&
-            settings.backups->width() >= settings.backups->minimumSizeHint().width();
+            accountPage->widget()->width() > accountPage->viewport()->width() &&
+            accountPage->horizontalScrollBar()->maximum() > 0 &&
+            settings.openInbox->width() >= settings.openInbox->minimumSizeHint().width();
     })) {
-        const auto insets = generalLayout->contentsMargins();
+        const auto insets = accountLayout->contentsMargins();
         std::fprintf(stderr, "SETTINGS_IRREDUCIBLE_WIDTH actual=%d viewport=%d page=%d scroll=%d insets=%d/%d minimum=%d button=%d/%d\n",
-            settings.width(),generalPage->viewport()->width(),generalPage->widget()->width(),generalPage->horizontalScrollBar()->maximum(),
-            insets.left(),insets.right(),generalLayout->minimumSize().width(),settings.backups->width(),settings.backups->minimumSizeHint().width());
+            settings.width(),accountPage->viewport()->width(),accountPage->widget()->width(),accountPage->horizontalScrollBar()->maximum(),
+            insets.left(),insets.right(),accountLayout->minimumSize().width(),settings.openInbox->width(),settings.openInbox->minimumSizeHint().width());
         return 51;
     }
     struct InsetLayoutWatch final : QObject {
@@ -899,8 +930,8 @@ int main(int argc, char **argv) {
             return QObject::eventFilter(object, event);
         }
     } insetWatch;
-    generalPage->widget()->installEventFilter(&insetWatch);
-    generalPage->viewport()->installEventFilter(&insetWatch);
+    accountPage->widget()->installEventFilter(&insetWatch);
+    accountPage->viewport()->installEventFilter(&insetWatch);
     QTest::qWait(30);
     const int narrowSettledEvents = insetWatch.events;
     QTest::qWait(70);
@@ -908,8 +939,8 @@ int main(int argc, char **argv) {
         std::fprintf(stderr, "SETTINGS_NARROW_LAYOUT_CHURN\n"); return 51;
     }
     settings.resize(1040, 620);
-    if (!waitFor([&] { return generalLayout->contentsMargins() == normalInsets &&
-        generalPage->horizontalScrollBar()->maximum() == 0; })) { std::fprintf(stderr, "SETTINGS_FINAL_RESTORE\n"); return 51; }
+    if (!waitFor([&] { return accountLayout->contentsMargins() == normalInsets &&
+        accountPage->horizontalScrollBar()->maximum() == 0; })) { std::fprintf(stderr, "SETTINGS_FINAL_RESTORE\n"); return 51; }
     QTest::qWait(30);
     const int wideSettledEvents = insetWatch.events;
     QTest::qWait(70);
@@ -920,8 +951,9 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return address->hasFocus(); })) { std::fprintf(stderr, "SETTINGS_ADDRESS_FOCUS\n"); return 51; }
     QTest::keyClick(address, Qt::Key_Tab);
     if (!waitFor([&] { return !address->hasFocus(); })) { std::fprintf(stderr, "SETTINGS_ADDRESS_TAB\n"); return 51; }
+    nav->setCurrentRow(0);
     settings.setFont(addressFont);
-    settings.openFor("Fixture");
+    settings.openSettings();
     settings.resize(1040, 620);
     std::puts("SETTINGS_ADDRESS_WRAP PASS");
     // The persisted app codes delegate to the shared mode controller; native
@@ -964,14 +996,14 @@ int main(int argc, char **argv) {
     if (!waitFor([&] { return nav->isVisible() && compact->isHidden() && theme->isVisible(); })) return 49;
     nav->setCurrentRow(1);
     nav->setFocus();
-    if (!waitFor([&] { return names->isVisible() && nav->hasFocus(); })) return 49;
+    if (!waitFor([&] { return owners->isVisible() && nav->hasFocus(); })) return 49;
     auto enlargedFont = originalFont;
     if (enlargedFont.pointSizeF() > 0) enlargedFont.setPointSizeF(enlargedFont.pointSizeF() * 1.5);
     else enlargedFont.setPixelSize(qMax(1, enlargedFont.pixelSize()) * 3 / 2);
     settings.setFont(enlargedFont);
     if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
         nav->width() > originalRailWidth && nav->iconSize().width() >= originalIconSize.width() &&
-        compact->currentIndex() == 1 && names->isVisible() && compact->hasFocus(); })) return 49;
+        compact->currentIndex() == 1 && owners->isVisible() && compact->hasFocus(); })) return 49;
     settings.setFont(originalFont);
     if (!waitFor([&] { return nav->isVisible() && compact->isHidden() &&
         nav->width() == originalRailWidth && nav->currentRow() == 1 && nav->hasFocus(); })) return 49;
@@ -982,12 +1014,12 @@ int main(int argc, char **argv) {
     // same widgets/preferences, and transfer navigation focus.
     nav->setCurrentRow(1);
     nav->setFocus();
-    if (!waitFor([&] { return names->isVisible() && dates->isVisible() &&
+    if (!waitFor([&] { return owners->isVisible() && interval->isVisible() &&
         !theme->isVisible() && compact->currentIndex() == 1; })) return 40;
     if (!waitFor([&] { return nav->hasFocus(); })) return 47;
     settings.resize(360, 340);
     if (!waitFor([&] { return compact->isVisible() && nav->isHidden() &&
-        compact->currentIndex() == 1 && names->isVisible() && compact->hasFocus(); })) return 40;
+        compact->currentIndex() == 1 && owners->isVisible() && compact->hasFocus(); })) return 40;
     compact->setCurrentIndex(2);
     if (!waitFor([&] { return storage->isVisible() && nav->currentRow() == 2; })) return 40;
     compact->setFocus();
@@ -1003,14 +1035,13 @@ int main(int argc, char **argv) {
     int relabels = 0, relayouts = 0;
     settings.onListChange = [&](bool relabel, bool relayout) { relabels += relabel; relayouts += relayout; };
     names->setChecked(false);
-    dates->setCurrentIndex(2);
-    if (settings.correspondentNames() || settings.dateMode() != DateMode::Iso || relabels != 2 || relayouts != 0) return 31;
-    settings.openFor("Fixture");
+    if (settings.correspondentNames() || settings.dateMode() != DateMode::Contextual || relabels != 1 || relayouts != 0) return 31;
+    settings.openSettings();
     nav->setCurrentRow(2);
     settings.hide(); // retire first request including a completion already queued
     if (!write(QDir(cache).filePath("data"), QByteArray(8192, 'y'))) return 11;
     settings.show();
-    settings.openFor("Fixture");
+    settings.openSettings();
     const auto dataSize = [](qint64 bytes) { return QLocale().formattedDataSize(bytes); };
     constexpr qint64 otherBytes = 8192 + 32 + 64 + 16 + 24;
     constexpr qint64 totalBytes = 600 + 1024 + 2048 + otherBytes;
@@ -1025,7 +1056,7 @@ int main(int argc, char **argv) {
     refresh->click();
     settings.hide(); // deterministic cancellation before queued completion
     if (!write(cacheDir.filePath(imagePath('c')), QByteArray(512, 'k'))) return 34;
-    settings.show(); // no openFor() on restore
+    settings.show(); // no openSettings() on restore
     if (!waitFor([&] { return storage->text() == dataSize(totalBytes + 4096 + 512); }) ||
         images->text() != dataSize(2048 + 4096 + 512)) return 34;
     settings.hide();

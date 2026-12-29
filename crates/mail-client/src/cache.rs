@@ -1,4 +1,6 @@
 //! Private per-account snapshots. Never serialize requests, credentials or transport state.
+#[cfg(test)]
+mod imap_offline_test;
 use mail_backend::{
     mail_file::{Letter, MAX_BYTES},
     pimalaya::live::Account,
@@ -179,6 +181,9 @@ fn matches_snapshot(path: &Path, bytes: &[u8]) -> bool {
 pub(crate) fn read(path: &Path) -> Option<Vec<u8>> {
     read_limited(path, LIMIT)
 }
+fn complete_file(path: &Path, size: u64) -> bool {
+    path.symlink_metadata().is_ok_and(|m| m.is_file() && m.len() == size)
+}
 fn read_limited(path: &Path, limit: usize) -> Option<Vec<u8>> {
     let meta = path.symlink_metadata().ok()?;
     if !meta.is_file() || meta.len() > limit as u64 {
@@ -200,7 +205,7 @@ fn document_key(owner:&Value,folder:&str,uid:&str,mid:&Option<String>,size:u64,e
         None=>key((owner,folder,uid,mid,size)),
     }
 }
-fn account(id: &Value) -> Option<Value> {
+pub(super) fn account(id: &Value) -> Option<Value> {
     let (host, user) = (id["host"].as_str()?, id["user"].as_str()?);
     (!host.trim().is_empty() && !user.trim().is_empty()).then(|| identity(host, user))
 }
@@ -223,7 +228,8 @@ fn page_file(dir: &Path, folder: &str, number: u32) -> PathBuf {
     dir.join(format!("p{}", key((folder, number))))
 }
 
-// Trim independently so large attachments never displace lists.
+// Retain the originals referenced by the retained lists. Only orphaned
+// originals compete for the spare cache budget.
 fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
     let mut entries = Vec::new();
     for entry in fs::read_dir(dir)?.flatten() {
@@ -247,17 +253,24 @@ fn trim(dir: &Path, current_page: &Path) -> io::Result<()> {
         }
     }
     entries.sort_unstable();
-    let (mut pages, mut bodies, mut bytes) = (0, 0, 0);
+    let mut pinned = std::collections::HashSet::new();
+    for (n, (_, _, path, _, _)) in entries.iter().rev().filter(|e| e.3).enumerate() {
+        if n >= 24 {
+            let _ = fs::remove_file(path);
+        } else if let Some(page) = json_file(path) {
+            if let Some(rows) = page["rows"].as_array() {
+                pinned.extend(rows.iter().filter_map(|row| row["doc"].as_str().map(str::to_owned)));
+            }
+        }
+    }
+    let (mut bodies, mut bytes) = (0, 0);
     for (_, _, path, page, size) in entries.into_iter().rev() {
-        let expired = if page {
-            pages += 1;
-            pages > 24
-        } else {
-            bytes += size;
-            bodies += 1;
-            bodies > 256 || bytes > 96 * 1024 * 1024
-        };
-        if expired {
+        if page || path.file_name().and_then(|n| n.to_str()).is_some_and(|n| pinned.contains(n)) {
+            continue;
+        }
+        bytes += size;
+        bodies += 1;
+        if bodies > 256 || bytes > 96 * 1024 * 1024 {
             let _ = fs::remove_file(path);
         }
     }
@@ -272,36 +285,68 @@ fn cache_root(request: &Value) -> Result<PathBuf, &'static str> {
     Ok(path.join("bettermail-v1"))
 }
 
+fn folder_state(dir: &Path, folder: &str) -> PathBuf {
+    dir.join(format!("s{}", key(folder)))
+}
+
+// Never join windows across a deletion, delivery, or UIDVALIDITY change.
+// Legacy pages have neither a state file nor a revision.
+fn stored_page(dir: &Path, owner: &Value, folder: &str, number: u32) -> Option<Value> {
+    let page = json_file(&page_file(dir, folder, number))?;
+    let old = page["folder"].as_u64()? as usize;
+    if page["owner"] != *owner || page["number"] != number ||
+        page["folders"][old]["key"] != folder || !page["rows"].is_array() ||
+        page.get("revision") != json_file(&folder_state(dir, folder)).as_ref() {
+        return None;
+    }
+    Some(page)
+}
+
+// A UID can move between pages. Reclaim only a retired namespace or a
+// UID proved absent inside this freshly selected, complete sequence window.
+fn retire_originals(dir: &Path, owner: &Value, account: &Account, old: &Value) {
+    let Some(epoch) = old["uidValidity"].as_u64().and_then(|n| u32::try_from(n).ok()) else { return };
+    let Some(rows) = old["rows"].as_array() else { return };
+    let folder = &account.folders[account.folder].id;
+    let prefix = format!("imap:{epoch}:");
+    let low = if account.older() { account.rows.last().and_then(|r| r.id.parse().ok()).unwrap_or(u32::MAX) } else { 0 };
+    let high = if account.newer() { account.rows.first().and_then(|r| r.id.parse().ok()).unwrap_or(0) } else { u32::MAX };
+    for row in rows {
+        let Some(uid) = row["key"].as_str().and_then(|s| s.strip_prefix(&prefix)) else { continue };
+        let Some(size) = row["bytes"].as_u64() else { continue };
+        if account.uid_validity() == Some(epoch) && (!uid.parse::<u32>().is_ok_and(|id| (low..=high).contains(&id))
+            || account.rows.iter().any(|r| r.id == uid)) { continue; }
+        let mid = row["mid"].as_str().map(str::to_owned);
+        let doc = document_key(owner, folder, uid, &mid, size, Some(epoch));
+        if row["doc"] == doc { let _ = fs::remove_file(dir.join(doc)); }
+    }
+}
+
 fn snapshot(dir: &Path, id: &Value, inbox: bool) -> Option<Value> {
     let mut page = json_file(&dir.join("page"))?;
     if page["owner"] != *id || !page["rows"].is_array() || !page["folders"].is_array() {
         return None;
     }
-    if inbox {
-        // Account counters belong to the latest owner snapshot, not to an
-        // older cached first-page window used to display the unified inbox.
-        let account_counts = page["accountCounts"].clone();
+    if inbox || page.get("revision").is_some() {
+        // Keep the user's last folder and account counters. The history
+        // worker only replaces numbered pages, including the unified inbox.
+        let counts = page["accountCounts"].take();
         let folders = page["folders"].take();
-        let index = folders.as_array()?.iter().position(|f| {
-            f["name"]
-                .as_str()
-                .is_some_and(|name| name.eq_ignore_ascii_case("inbox"))
-        })?;
-        if page["folder"] != index || page["number"].as_u64().unwrap_or(1) != 1 {
+        let (index, number) = if inbox {
+            let index = folders.as_array()?.iter().position(|f| f["name"].as_str()
+                .is_some_and(|name| name.eq_ignore_ascii_case("inbox")))?;
+            (index, 1)
+        } else {
+            (page["folder"].as_u64()? as usize, u32::try_from(page["number"].as_u64()?).ok()?)
+        };
+        if page.get("revision").is_some() || page["folder"] != index || page["number"].as_u64().unwrap_or(1) != 1 {
             let folder = folders[index]["key"].as_str()?;
-            page = json_file(&page_file(dir, folder, 1))?;
-            let old = page["folder"].as_u64()? as usize;
-            if page["owner"] != *id
-                || page["number"] != 1
-                || page["folders"][old]["key"] != folder
-                || !page["rows"].is_array()
-            {
-                return None;
-            }
+            page = stored_page(dir, id, folder, number)
+                .or_else(|| (number != 1).then(|| stored_page(dir, id, folder, 1)).flatten())?;
         }
         page["folders"] = folders;
         page["folder"] = json!(index);
-        page["accountCounts"] = account_counts;
+        page["accountCounts"] = counts;
     }
     Some(page)
 }
@@ -348,8 +393,70 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
     Ok(result)
 }
 
+// The only writer holds this descriptor across history turns. Never resume
+// from an arbitrary .part file left on disk after a crash or account change.
+struct PartialBody {
+    path: PathBuf,
+    target: PathBuf,
+    file: fs::File,
+    offset: u64,
+}
+
+impl Drop for PartialBody {
+    fn drop(&mut self) { let _ = fs::remove_file(&self.path); }
+}
+
+impl PartialBody {
+    fn create(target: PathBuf) -> io::Result<Self> {
+        use ring::rand::{SecureRandom, SystemRandom};
+        let mut nonce = [0; 16];
+        SystemRandom::new().fill(&mut nonce).map_err(|_| io::ErrorKind::Other)?;
+        let path = target.with_extension(format!("{:032x}.part", u128::from_le_bytes(nonce)));
+        let mut options = OpenOptions::new();
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::OpenOptionsExt;
+            options.mode(0o600);
+        }
+        let file = options.write(true).create_new(true).open(&path)?;
+        Ok(Self { path, target, file, offset: 0 })
+    }
+
+    fn publish(self) -> io::Result<()> {
+        let disk = self.path.symlink_metadata()?;
+        if !disk.is_file() || disk.len() != self.offset { return Err(io::ErrorKind::InvalidData.into()); }
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::MetadataExt;
+            let file = self.file.metadata()?;
+            if file.dev() != disk.dev() || file.ino() != disk.ino() { return Err(io::ErrorKind::InvalidData.into()); }
+        }
+        fs::rename(&self.path, &self.target)
+    }
+}
+
+// Only inert text and headers from the prefix. Never expose a truncated
+// original, a partial attachment, or reply actions based on a fragment.
+fn large_preview(path: &Path, size: u64, mid: Option<&str>) -> Option<Letter> {
+    let file = open_snapshot(path).ok()?;
+    let meta = file.metadata().ok()?;
+    if !meta.is_file() || meta.len() != size { return None; }
+    let mut prefix = Vec::new();
+    file.take(256 * 1024).read_to_end(&mut prefix).ok()?;
+    mail_backend::mail_file::headers_projection(&prefix)?;
+    let mut letter = mail_backend::mail_file::read(&prefix)?;
+    if mid.is_some_and(|id| id != letter.message_id) { return None; }
+    letter.attachments.clear();
+    letter.blocks = Default::default();
+    letter.reply_address = None;
+    letter.responsive = false;
+    letter.text = format!("Preview only. The original exceeds 32 MiB.\n\n{}", letter.text);
+    Some(letter)
+}
+
 #[derive(Default)]
 pub struct Cache {
+    partial: Option<PartialBody>,
     root: Option<PathBuf>,
     draft_root: Option<PathBuf>,
     draft_anchor: Option<PathBuf>,
@@ -359,6 +466,19 @@ pub struct Cache {
 }
 
 impl Cache {
+    // The parked connection becomes the sole writer of the in-progress range.
+    pub(super) fn parked(&mut self) -> Self {
+        Self {
+            partial: self.partial.take(),
+            root: self.root.clone(), draft_root: self.draft_root.clone(), draft_anchor: self.draft_anchor.clone(),
+            id: self.id.clone(), dir: self.dir.clone(), page: self.page.clone(),
+        }
+    }
+
+    pub(super) fn same_root(&self, other: &Self) -> bool {
+        self.root.is_some() && self.root == other.root && self.draft_root == other.draft_root
+    }
+
     #[cfg(not(target_os = "android"))]
     pub(crate) fn cached_accounts(&self) -> Vec<Value> {
         let mut owners = Vec::new();
@@ -430,6 +550,7 @@ impl Cache {
     }
 
     pub fn close(&mut self) {
+        self.partial = None;
         self.id = Value::Null;
         self.page = None;
         self.dir = None;
@@ -509,17 +630,11 @@ impl Cache {
         let folder = current["folders"][index.as_u64().ok_or(MISS)? as usize]["key"]
             .as_str()
             .ok_or(MISS)?;
+        if action == "older" && current["older"] == false { return Err(MISS); }
         let number = page_number(current, action);
-        let path = page_file(self.dir.as_ref().ok_or(MISS)?, folder, number);
-        let mut view = json_file(&path).ok_or(MISS)?;
-        let old = view["folder"].as_u64().ok_or(MISS)? as usize;
-        if view["owner"] != self.id
-            || view["number"] != number
-            || view["folders"][old]["key"] != folder
-            || !view["rows"].is_array()
-        {
-            return Err(MISS);
-        }
+        let mut view = stored_page(self.dir.as_ref().ok_or(MISS)?, &self.id, folder, number).ok_or(MISS)?;
+        if action != "folder" && (current["uidValidity"] != view["uidValidity"] ||
+            current["revision"] != view["revision"]) { return Err(MISS); }
         view["folders"] = current["folders"].clone();
         view["folder"] = index.clone();
         self.page = Some(view.clone());
@@ -569,9 +684,102 @@ impl Cache {
         }
     }
 
+    pub fn warm(&self, account: &mut Account) {
+        let _ = self.download(account, false);
+    }
+
+    pub(crate) fn large_pending(&self, account: &Account) -> bool {
+        self.missing_large(account).next().is_some()
+    }
+
+    fn missing_large<'a>(&'a self, account: &'a Account) -> impl Iterator<Item = (usize, PathBuf)> + 'a {
+        account.rows.iter().enumerate().filter_map(move |(i, row)| {
+            if row.size <= MAX_BYTES as u64 { return None; }
+            let folder = &account.folders[account.folder].id;
+            let path = self.dir.as_ref()?.join(document_key(&self.id, folder, &row.id, &row.message_id,
+                row.size, Some(account.uid_validity()?)));
+            (!complete_file(&path, row.size)).then_some((i, path))
+        })
+    }
+
+    fn download_range(&mut self, account: &mut Account, index: usize, target: PathBuf) -> Result<bool, &'static str> {
+        let mut part = match self.partial.take() {
+            Some(part) if part.target == target => part,
+            _ => PartialBody::create(target).map_err(|_| "Cannot create message file")?,
+        };
+        part.offset = account.peek_range(index, part.offset, &part.file)?;
+        if part.offset == account.rows[index].size {
+            part.publish().map_err(|_| "Cannot save message file")?;
+            Ok(false)
+        } else {
+            self.partial = Some(part);
+            Ok(true)
+        }
+    }
+
+    pub fn backfill(&mut self, account: &mut Account, page: u32) -> Result<Value, &'static str> {
+        let (Some(dir), Some(_)) = (&self.dir, account.uid_validity()) else { return Ok(json!({"next":null})); };
+        let state = folder_state(dir, &account.folders[account.folder].id);
+        let before = read(&state);
+        let result = account.history_page(page, |history| {
+            if page > 1 && history.rows.is_empty() { return Ok(json!({"next":null})); }
+            let more = match self.download(history, true)? {
+                Some(deferred) => deferred || self.large_pending(history),
+                None => {
+                    let (first, another) = {
+                        let mut large = self.missing_large(history);
+                        (large.next(), large.next().is_some())
+                    };
+                    match first {
+                        Some((i, path)) => self.download_range(history, i, path)? || another,
+                        None => false,
+                    }
+                }
+            };
+            let mut view = crate::live::route(&mut Default::default(), self, history, "resume", &Value::Null)?;
+            self.restore_previews(history, &mut view);
+            // Another session may have refreshed while FETCH was on the wire.
+            if read(&state) != before { return Err(STALE); }
+            self.save(history, &view, "backfill").map_err(|_| "Cannot save history")?;
+            let next = if more { Some(page) } else { history.older().then(|| page + 1) };
+            Ok(json!({"next":next}))
+        }).and_then(|r| r);
+        if !result.as_ref().is_ok_and(|r| r["next"] == page) { self.partial = None; }
+        result
+    }
+
+    fn download(&self, account: &mut Account, history: bool) -> Result<Option<bool>, &'static str> {
+        let Some(epoch) = account.uid_validity() else { return Ok(None) };
+        let folder = account.folders[account.folder].id.clone();
+        let paths: Vec<_> = account.rows.iter().map(|row| self.dir.as_ref().map(|dir|
+            dir.join(document_key(&self.id, &folder, &row.id, &row.message_id, row.size, Some(epoch)))
+        )).collect();
+        let missing: Vec<_> = account.rows.iter().enumerate().filter_map(|(i, row)| {
+            if history && (row.size == 0 || row.size > MAX_BYTES as u64) { return None; }
+            if paths[i].as_ref().is_some_and(|p| complete_file(p, row.size)) { return None; }
+            if let (Some(path), Some(raw)) = (&paths[i], account.cached(i)) {
+                if raw.len() as u64 == row.size && write_limited(path, raw, MAX_BYTES).is_ok() { return None; }
+            }
+            Some(i)
+        }).collect();
+        if missing.is_empty() { return Ok(None); }
+        let deferred = account.warm_page(&missing, history, |i, raw| {
+            if let Some(path) = &paths[i] {
+                let _ = write_limited(path, raw, MAX_BYTES);
+            }
+        });
+        // Only repeat a page if all attempted literals reached disk. A
+        // missing UID, short FETCH or full disk must not spin the worker.
+        if history && missing.iter().filter(|&&i| !paths[i].as_ref().is_some_and(|p|
+            complete_file(p, account.rows[i].size))).count() != deferred {
+            return Err("Cannot download history");
+        }
+        Ok(Some(deferred > 0))
+    }
+
     pub fn save(&self, account: &mut Account, view: &Value, action: &str) -> io::Result<()> {
         let disk_only = account.disk_only.take();
-        if !account.selection_valid(){return Ok(());}
+        if !account.selection_valid() || (account.history_changed && action != "backfill") { return Ok(()); }
         let (Some(root), Some(dir)) = (&self.root, &self.dir) else {
             return Ok(());
         };
@@ -591,7 +799,7 @@ impl Cache {
                         .map(|(_, raw)| raw.as_slice())
                 }) {
                     let file = dir.join(&doc);
-                    if !file.exists() && raw.len() <= MAX_BYTES {
+                    if !complete_file(&file, row.size) && raw.len() as u64 == row.size && raw.len() <= MAX_BYTES {
                         write_limited(&file, raw, MAX_BYTES)?;
                         added = true;
                     }
@@ -602,23 +810,37 @@ impl Cache {
             "folders":view["folders"],"folder":view["folder"],"selected":null,"trash":view["trash"],
             "number":account.page,"accountCounts":view["accountCounts"],"older":view["older"],"newer":view["newer"],
             "body":"","rich":null,"files":[],"reply":false,"status":"Offline"});
-        if let Some(epoch)=account.uid_validity(){page["uidValidity"]=json!(epoch);}
-        let bytes = serde_json::to_vec(&page)?;
-        let path = page_file(dir, &account.folders[account.folder].id, account.page);
-        added |= !path.exists();
+        let folder = &account.folders[account.folder];
+        let path = page_file(dir, &folder.id, account.page);
         let current = dir.join("page");
-        if matches_snapshot(&current, &bytes) {
-            // Ordinary warm/read/flag operations can produce the same page
-            // repeatedly. Keep its inode and mtime; still repair a missing,
-            // corrupted or improperly permissioned per-folder snapshot.
+        if let Some(epoch) = account.uid_validity() {
+            page["uidValidity"] = json!(epoch);
+            page["revision"] = json!([epoch, folder.total, account.uid_next]);
+            let state = folder_state(dir, &folder.id);
+            let revision = serde_json::to_vec(&page["revision"])?;
+            let changed = !matches_snapshot(&state, &revision);
+            if changed && matches!(action, "warm" | "read" | "seen" | "star") && state.exists() {
+                return Ok(());
+            }
+            let bytes = serde_json::to_vec(&page)?;
             if !matches_snapshot(&path, &bytes) {
+                let previous = json_file(&path);
+                write(&path, &bytes)?;
+                if let Some(old) = previous { retire_originals(dir, &self.id, account, &old); }
+            }
+            if changed { write(&state, &revision)?; }
+            if action == "backfill" { return Ok(()); }
+            if !matches_snapshot(&current, &bytes) { write(&current, &bytes)?; }
+        } else {
+            let bytes = serde_json::to_vec(&page)?;
+            added |= !path.exists();
+            // The local Maildir trim policy uses the selected page's mtime.
+            if !matches_snapshot(&current, &bytes) {
+                write(&path, &bytes)?;
+                write(&current, &bytes)?;
+            } else if !matches_snapshot(&path, &bytes) {
                 write(&path, &bytes)?;
             }
-        } else {
-            // As before, a genuinely different view refreshes both copies,
-            // including the per-folder mtime used by trim's recency order.
-            write(&path, &bytes)?;
-            write(&current, &bytes)?;
         }
         if !matches!(action, "warm" | "read" | "seen" | "star") {
             let latest = root.join("latest");
@@ -627,7 +849,9 @@ impl Cache {
                 write(&latest, &owner)?;
             }
         }
-        if added {
+        // Only local Maildir snapshots can be evicted. IMAP history keeps
+        // every page and cannot scan an entire account during navigation.
+        if added && account.uid_validity().is_none() {
             trim(dir, &path)?;
         }
         Ok(())
@@ -637,11 +861,15 @@ impl Cache {
         if !account.selection_valid(){return None;}
         let dir = self.dir.as_ref()?;
         let row = account.rows.get(i)?;
-        if account.cached(i).is_some() || row.message_id.as_deref().unwrap_or("").is_empty() {
+        if account.cached(i).is_some() ||
+            (account.uid_validity().is_none() && row.message_id.as_deref().unwrap_or("").is_empty()) {
             return None;
         }
         let doc=document_key(&self.id,&account.folders[account.folder].id,&row.id,&row.message_id,
             row.size,account.uid_validity());
+        if row.size > MAX_BYTES as u64 && account.uid_validity().is_some() {
+            return large_preview(&dir.join(doc), row.size, row.message_id.as_deref());
+        }
         let raw = read_limited(&dir.join(doc), MAX_BYTES)?;
         if raw.len() as u64 != row.size {
             return None;
@@ -698,7 +926,26 @@ impl Cache {
     }
 
     pub fn offline_read(&self, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
-        let page = self.page.as_ref().ok_or(STALE)?;
+        self.read_page(self.page.as_ref().ok_or(STALE)?, request)
+    }
+
+    pub fn disconnected_read(&self, account: &Account, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
+        let folder = &account.folders[account.folder].id;
+        let page = stored_page(self.dir.as_ref().ok_or(MISS)?, &self.id, folder, account.page).ok_or(MISS)?;
+        if page["uidValidity"] != account.uid_validity().ok_or(STALE)? || page["folder"] != account.folder ||
+            !(0..account.rows.len()).any(|i| account.row_key(i).as_deref() == request["key"].as_str()) {
+            return Err(STALE);
+        }
+        self.read_page(&page, request)
+    }
+
+    fn read_page(&self, page: &Value, request: &Value) -> Result<(Value, Letter, Vec<u8>), &'static str> {
+        if let Some(revision) = page.get("revision") {
+            let folder = page["folders"][page["folder"].as_u64().ok_or(STALE)? as usize]["key"].as_str().ok_or(STALE)?;
+            if json_file(&folder_state(self.dir.as_ref().ok_or(MISS)?, folder)).as_ref() != Some(revision) {
+                return Err(STALE);
+            }
+        }
         let index = page["rows"].as_array().ok_or(STALE)?.iter()
             .position(|row| row["key"] == request["key"]).ok_or(STALE)?;
         let row = &page["rows"][index];
@@ -711,8 +958,15 @@ impl Cache {
             .as_str()
             .filter(|s| s.len() == 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
             .ok_or(STALE)?;
-        let raw =
-            read_limited(&self.dir.as_ref().ok_or(STALE)?.join(doc), MAX_BYTES).ok_or(MISS)?;
+        let path = self.dir.as_ref().ok_or(STALE)?.join(doc);
+        let size = row["bytes"].as_u64().ok_or(STALE)?;
+        if size > MAX_BYTES as u64 && page["uidValidity"].is_u64() {
+            let letter = large_preview(&path, size, row["mid"].as_str()).ok_or("Large message preview unavailable")?;
+            let mut view = page.clone();
+            view["selected"] = json!(index);
+            return Ok((view, letter, Vec::new()));
+        }
+        let raw = read_limited(&path, MAX_BYTES).ok_or(MISS)?;
         if row["bytes"].as_u64() != Some(raw.len() as u64) {
             return Err(STALE);
         }

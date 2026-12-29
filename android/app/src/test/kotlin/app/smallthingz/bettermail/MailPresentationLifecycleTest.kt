@@ -22,9 +22,8 @@ import org.robolectric.RobolectricTestRunner
 import org.robolectric.RuntimeEnvironment
 import org.robolectric.Shadows.shadowOf
 import org.robolectric.annotation.Config
-import smallthingz.ui.components.NativeToggleRow
+import smallthingz.ui.components.NativeSettingsRow
 import smallthingz.ui.email.NativeMessageItemView
-import smallthingz.ui.text.view.ParagraphView
 import java.time.Duration
 
 /** Real mounted app/native views with synthetic engine-unavailable data only. */
@@ -35,16 +34,68 @@ class MailPresentationLifecycleTest {
         val prefs = owner.mailSettings
         val stored = owner.getSharedPreferences("appearance", 0)
         assertFalse(stored.contains("preview")); assertFalse(stored.contains("font"))
-        prefs.set("preview", true); prefs.set("font", 100)
+        prefs.set("font", 100)
         prefs.set("left", prefs.left); prefs.set("right", prefs.right)
         assertFalse("same effective default", stored.contains("preview"))
         assertFalse(stored.contains("font")); assertFalse(stored.contains("left")); assertFalse(stored.contains("right"))
-        prefs.set("preview", false); assertTrue(stored.contains("preview")); assertEquals(0,prefs.previewLines)
-        var changes=0
-        val listener=android.content.SharedPreferences.OnSharedPreferenceChangeListener { _,_ -> changes++ }
-        stored.registerOnSharedPreferenceChangeListener(listener)
-        try { prefs.set("preview",false); settle(); assertEquals(0,changes) }
-        finally { stored.unregisterOnSharedPreferenceChangeListener(listener) }
+        stored.edit().putBoolean("preview", false).putInt("lines", 0).apply()
+        assertEquals(1, prefs.previewLines)
+    }
+
+    @Test fun accountRowsOpenManualServerFormsWithoutPrefillingPasswords() = mounted { owner ->
+        val host = "imap.example.invalid"
+        val user = "fixture@example.invalid"
+        val account = JSONObject().put("host", host).put("user", user)
+            .put("smtp", JSONObject().put("host", "smtp.example.invalid").put("user", user))
+        owner.model.javaClass.getDeclaredField("records").apply { isAccessible = true }.set(owner.model, listOf(account))
+        owner.model.settingsIndex = 0
+        MailAccountPreferences(owner, host, user).apply { refreshMinutes = 15; setProfile(initials = "AB") }
+        for ((title, server) in listOf("Incoming server" to host, "Outgoing server" to "smtp.example.invalid")) {
+            owner.serverSettings(); layout(owner)
+            val rows = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+                .filter { it.isShown }.associateBy { it.titleView.text.toString() }
+            assertEquals("15 minutes", rows.getValue("Auto-refresh").valueView.text.toString())
+            assertTrue(views(rows.getValue("Profile picture")).filterIsInstance<TextView>().any { it.text.toString() == "AB" })
+            assertTrue(rows.getValue(title).performClick()); layout(owner)
+            val fields = views(owner.window.decorView).filterIsInstance<android.widget.EditText>().filter { it.isShown }.toList()
+            assertEquals(server, fields[fields.size - 3].text.toString())
+            assertEquals(user, fields[fields.size - 2].text.toString())
+            assertTrue(fields.last().text.isEmpty())
+        }
+        account.put("refresh", JSONObject.NULL)
+        owner.model.busy.value = true
+        owner.serverSettings(); layout(owner)
+        val rows = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .filter { it.isShown }.associateBy { it.titleView.text.toString() }
+        for (title in listOf("Incoming server", "Outgoing server")) {
+            assertTrue(rows.getValue(title).performClick()); settle()
+            val prompt = org.robolectric.shadows.ShadowDialog.getLatestDialog()
+            assertTrue(prompt.isShowing)
+            prompt.dismiss(); settle()
+        }
+    }
+
+    @Test fun recoveryOpensFromAccountSettingsWithoutADuplicateToolbarAction() = mounted { owner ->
+        val account = JSONObject().put("host", "fixture.invalid").put("user", "one@fixture.invalid")
+        owner.model.javaClass.getDeclaredField("records").apply { isAccessible = true }.set(owner.model, listOf(account))
+        owner.model.settingsIndex = 0
+        owner.model.page.value = page().put("draftOwner", account)
+        layout(owner)
+        val menu = owner.toolbar.menu
+        val titles = (0 until menu.size()).map { menu.getItem(it).title.toString() }
+        assertTrue("Settings" in titles)
+        assertFalse("Local drafts" in titles || "Recover drafts" in titles)
+        // Keep the synthetic worker busy so this test never opens native files.
+        owner.model.busy.value = true
+        owner.serverSettings()
+        layout(owner)
+        val recovery = views(owner.window.decorView).filterIsInstance<NativeSettingsRow>()
+            .single { it.isShown && it.titleView.text.toString() == "Recover drafts" }
+        assertTrue(recovery.performClick())
+        layout(owner)
+        assertEquals("local-drafts", owner.model.route)
+        assertTrue(views(owner.window.decorView).filterIsInstance<ScrollView>()
+            .any { it.isShown && it.accessibilityPaneTitle == "Recover drafts" })
     }
 
     @Test fun actualSettingsNetNoOpRetainsAdapterReaderAndRowAnchor() = mounted { owner ->
@@ -58,9 +109,14 @@ class MailPresentationLifecycleTest {
         adapter.registerDataSetObserver(observer)
         try {
             owner.settings(); layout(owner)
-            val toggle=previewToggle(owner)
-            assertTrue(toggle.performClick()); assertEquals(0,owner.mailSettings.previewLines)
-            assertTrue(toggle.performClick()); assertEquals(1,owner.mailSettings.previewLines)
+            val settings = views(owner.window.decorView).filterIsInstance<ScrollView>()
+                .single { it.isShown && it.accessibilityPaneTitle == "Settings" }
+            val rows = views(settings).filterIsInstance<NativeSettingsRow>().filter { it.isShown }.toList()
+            val titles = rows.map { it.titleView.text.toString() }
+            assertFalse("Show message preview" in titles)
+            assertEquals(listOf("Message text size", "Show senders as", "Swipe left", "Swipe right", "Connections", "Storage", "Backup"), titles)
+            assertTrue(rows.all { it.parent === rows.first().parent })
+            assertEquals(listOf("100%", "Names", "Move to Trash", "Select"), rows.take(4).map { it.valueView.text.toString() })
             owner.mailbox(); layout(owner)
             assertSame(adapter,list.adapter)
             assertSame("unrelated settings do not destroy renderer owner",reader,field<MessageReader?>(owner,"web"))
@@ -69,7 +125,7 @@ class MailPresentationLifecycleTest {
         } finally { adapter.unregisterDataSetObserver(observer) }
     }
 
-    @Test fun actualPreviewChangeRebindsRecipeWithoutLosingSelectionOrScroll() = mounted { owner ->
+    @Test fun actualSwipeChangeRebindsRecipeWithoutLosingSelectionOrScroll() = mounted { owner ->
         val (list,reader)=mailboxWithRetainedReader(owner)
         val adapter=list.adapter
         list.setSelectionFromTop(10,-8); layout(owner)
@@ -82,15 +138,14 @@ class MailPresentationLifecycleTest {
         val before=list.getChildAt(0) as NativeMessageItemView
         assertTrue(field<Boolean>(before,"previewLinesEnabled"))
         owner.settings(); layout(owner)
-        val toggle=previewToggle(owner)
-        assertTrue(toggle.performClick()); assertEquals(0,owner.mailSettings.previewLines)
+        owner.mailSettings.set("right", 3)
         owner.mailbox(); layout(owner)
         assertSame(adapter,list.adapter)
         assertSame(reader,field<MessageReader?>(owner,"web"))
         assertEquals(setOf(selectedId),selection)
         assertEquals(anchor,list.firstVisiblePosition); assertEquals(top,list.getChildAt(0).top)
         val after=list.getChildAt(0) as NativeMessageItemView
-        assertFalse(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
+        assertTrue(field<Boolean>(after,"previewLinesEnabled")); assertNotSame(before,after)
         // A gesture-only change must invalidate the old row callback recipe,
         // while retaining the visible reader and the same list owner.
         val previous=snapshot(owner)
@@ -187,9 +242,6 @@ class MailPresentationLifecycleTest {
         val list=views(owner.window.decorView).filterIsInstance<ListView>().single{it.isShown}
         assertTrue(list.isAttachedToWindow && list.childCount>0 && list.adapter.count==40)
         return list to reader
-    }
-    private fun previewToggle(owner:MainActivity):NativeToggleRow = views(owner.window.decorView).filterIsInstance<NativeToggleRow>().single{
-        it.isShown && views(it).filterIsInstance<ParagraphView>().any{v->v.getText().toString()=="Show message preview"}
     }
     private fun page(reading:Boolean=false,rich:Boolean=false):JSONObject {
         val rows=JSONArray()

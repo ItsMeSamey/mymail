@@ -153,6 +153,135 @@ class UnifiedMailboxRouteTest {
         assertNull(UnifiedMailboxRoute.row(next,old.getJSONArray("rows").getJSONObject(0)))
     }
 
+    @Test fun sharedNamesAndSpecialFoldersMapToEachOwnersKeys() {
+        val view = page(aIndex = 8, bIndex = 3, aFolder = 1)
+        fun folder(name: String, key: String) = JSONObject().put("name", name).put("key", key)
+        val sources = view.getJSONArray("accountCounts")
+        sources.getJSONObject(0).put("folders", JSONArray(listOf(
+            folder("Inbox", "INBOX"), folder("Archive", "b1"), folder("Junk", "b2"))))
+        sources.getJSONObject(1).put("folders", JSONArray(listOf(
+            folder("Archive", "a1"), folder("Inbox", "INBOX"), folder("Spam", "a2"))))
+        val entries = view.getJSONArray("rows").objects()
+        val options = MailDestinations(view, entries)
+        assertEquals(mapOf(8 to "a1", 3 to "b1"), options.archive)
+        assertEquals(mapOf(8 to "a2", 3 to "b2"), options.spam)
+        assertEquals(listOf("Archive" to options.archive), options.common)
+        sources.getJSONObject(0).getJSONArray("folders").put(folder("Archives", "b3"))
+        assertNull(MailDestinations(view, entries).archive)
+    }
+
+    @Test fun mixedSelectionValidatesEveryOwnerBeforeHidingAndUndoesAsOne() {
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication())
+        val records = MailModel::class.java.getDeclaredField("records").apply { isAccessible = true }
+        val view = page(aIndex = 8, bIndex = 3, aFolder = 1)
+        model.page.value = view
+        model.busy.value = true
+        val entries = view.getJSONArray("rows").objects()
+        records.set(model, listOf(record(a)))
+        assertNull(model.transfer(view, entries, "trash", null))
+        assertTrue(model.hidden.value.isEmpty())
+        records.set(model, listOf(record(b), record(a)))
+        assertNull(model.transfer(view, entries, "move", mapOf(8 to "Archive")))
+        assertNull(model.transfer(view, entries, "move", mapOf(8 to "Archive", 3 to "INBOX")))
+        assertTrue(model.hidden.value.isEmpty())
+        val undo = checkNotNull(model.transfer(view, entries, "move", mapOf(8 to "Archive", 3 to "Archive")))
+        assertEquals(setOf(8 to uid, 3 to uid), model.hidden.value)
+        assertNull(model.transfer(view, entries.takeLast(1), "trash", null))
+        undo()
+        assertTrue(model.hidden.value.isEmpty())
+        val undoAgain = checkNotNull(model.transfer(view, entries, "trash", null))
+        undo()
+        assertEquals(setOf(8 to uid, 3 to uid), model.hidden.value)
+        undoAgain()
+        assertTrue(model.hidden.value.isEmpty())
+        for (operation in listOf("read", "unread", "star", "unstar"))
+            assertNotNull(model.transfer(view, entries, operation, null))
+        assertNotNull(model.transfer(view, entries, "copy", mapOf(8 to "Archive", 3 to "Archive")))
+        assertTrue(model.hidden.value.isEmpty())
+    }
+
+    @Test fun startupUsesOnlyLocalAccountIdentitiesAndCannotReplaceReader() = runBlocking {
+        var request: JSONObject? = null
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { input ->
+            request = input
+            page()
+        }
+        model.busy.value = true
+        val local = listOf(record(a), record(b))
+        assertTrue(model.restoreCachedInbox(local))
+        assertTrue(model.page.value.getBoolean("unified"))
+        assertEquals(2, model.accounts.value.size)
+        assertEquals("unified", request?.getString("action"))
+        assertFalse(request.toString().contains("syntheticMarker"))
+        val reader = cache(b).put("selected", 1)
+        model.page.value = reader
+        model.reading = true
+        assertFalse(model.restoreCachedInbox(local))
+        assertSame(reader, model.page.value)
+    }
+
+    @Test fun stalledWorkerDoesNotBlockCacheSwitchReadTrashUndoOrUnified() {
+        val gate = java.util.concurrent.CountDownLatch(1)
+        val entered = java.util.concurrent.CountDownLatch(1)
+        MailEngine.worker.dispatch(kotlin.coroutines.EmptyCoroutineContext, Runnable {
+            entered.countDown()
+            gate.await(10, java.util.concurrent.TimeUnit.SECONDS)
+        })
+        try {
+            assertTrue(entered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+            val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { request ->
+                when (request.getString("action")) {
+                    "cache" -> cache(checkNotNull(UnifiedMailboxRoute.owner(request.getJSONObject("id"))))
+                    "read" -> cache(b).put("selected", request.getInt("id")).put("body", "Local body")
+                    "unified" -> page()
+                    else -> error("Network action on local thread")
+                }
+            }
+            MailModel::class.java.getDeclaredField("records").apply { isAccessible = true }
+                .set(model, listOf(record(a), record(b)))
+            model.busy.value = true
+            model.page.value = cache(a)
+            fun awaitPage(predicate: (JSONObject) -> Boolean) {
+                val deadline = System.nanoTime() + 2_000_000_000
+                while (!predicate(model.page.value) && System.nanoTime() < deadline) {
+                    org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+                    Thread.sleep(5)
+                }
+                assertTrue(predicate(model.page.value))
+                assertEquals(1L, gate.count)
+            }
+            model.signIn(1)
+            awaitPage { UnifiedMailboxRoute.snapshotOwner(it) == b }
+            assertEquals(b.first, model.activeHost)
+            model.send("read", 1)
+            awaitPage { it.optString("body") == "Local body" }
+            assertTrue(model.reading)
+            val shown = model.page.value
+            MailModel::class.java.getDeclaredMethod("publishPage", JSONObject::class.java)
+                .apply { isAccessible = true }.invoke(model, cache(a))
+            assertSame(shown, model.page.value)
+            val undo = checkNotNull(model.transfer(shown, listOf(shown.getJSONArray("rows").getJSONObject(1)), "trash", null))
+            assertEquals(setOf(-1 to uid), model.hidden.value)
+            model.unified()
+            awaitPage { it.optBoolean("unified") }
+            assertEquals(setOf(1 to uid), model.hidden.value)
+            undo()
+            assertTrue(model.hidden.value.isEmpty())
+            assertTrue(model.events.tryReceive().isFailure)
+        } finally { gate.countDown() }
+    }
+
+    @Test fun cachedReaderRefusesWrongOwnerOrWrongSelectedMessage() = runBlocking {
+        val target = checkNotNull(CachedMailNavigation.reader(page(), 0))
+        assertNull(target.open("/fixture", JSONArray(), true) { cache(b) })
+        assertNull(target.open("/fixture", JSONArray(), true) { cache(a).put("selected", 0) })
+        val result = target.open("/fixture", JSONArray(), true) { request ->
+            if (request.getString("action") == "cache") cache(a)
+            else cache(a).put("selected", request.getInt("id"))
+        }
+        assertEquals(1, result?.optInt("selected"))
+    }
+
     @Test fun batchCannotCrossAccountOrUseUnknownOrSameDestination() {
         val p=page()
         assertNull(UnifiedMailboxRoute.batch(p,JSONArray(listOf(0,1)),JSONArray(listOf(uid,uid)),1))
