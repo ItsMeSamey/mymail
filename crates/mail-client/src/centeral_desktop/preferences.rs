@@ -1,8 +1,6 @@
 use super::*;
-
-const RESOURCE: &str = "account-only-v1:bettermail-settings";
-
-fn valid_key(key: &str) -> bool {
+use super::receipt::{Kind,Receipt,digest,load_receipt,receipt_path,save_receipt,clear_receipt};
+pub(super) fn valid_key(key: &str) -> bool {
     use base64::{engine::general_purpose::STANDARD, Engine};
     if matches!(key, "theme" | "names" | "textSize" | "lines" | "pageOrder") {
         return true;
@@ -89,9 +87,7 @@ fn preference_value(key: &str, local: &Value, previous: &Value, remote: &Value) 
 impl DesktopCenteral {
     pub(crate) fn sync_preferences(&self, request: &Value) -> Result<Value, &'static str> {
         let check = || {
-            if request["account"] != self.owner.account_public_key
-                || identity(&self.endpoint.request(ReadOperation::Identity)?)?
-                    != self.owner.account_public_key
+            if request["account"] != self.owner.account_public_key || request["localDevice"]!=self.client.local
             {
                 return Err(CHANGED);
             }
@@ -102,14 +98,18 @@ impl DesktopCenteral {
             .filter(|v| v.len() <= 5 + 4 * 64)
             .ok_or(BAD)?;
         check()?;
-        data(
-            &self
-                .endpoint
-                .request_json(json!({"operation":"register_resource",
-            "id":RESOURCE,"display_name":"BetterMail settings","kind":"key_value",
-            "metadata":{"centeral.access_scope":"account_only_v1"}}))?,
-            "resource",
-        )?;
+        // Same exclusion as credentials, including multiple GUI processes.
+        let _lock=Self::lock_sync()?;
+        let receipt_path=receipt_path(Kind::Preference)?;
+        if let Some(r)=load_receipt(&receipt_path,Kind::Preference)?{
+            if r.account!=self.client.account||r.local!=self.client.local{return Err(direct::UNKNOWN);}
+            let actual=self.client.get(Resource::Settings,&r.key).map_err(|_|direct::UNKNOWN)?;
+            if !actual.is_some_and(|v|digest(&v)==r.digest){return Err(direct::UNKNOWN);}
+            self.verify_preference_owner().map_err(|_|direct::UNKNOWN)?;
+            clear_receipt(&receipt_path)?;
+            return Ok(json!({"preferences":{},"account":request["account"],"localDevice":self.client.local,"syncReconciled":true}));
+        }
+        self.client.register_resource(Resource::Settings)?;
         let mut values = json!({});
         for item in keys {
             let key = item.as_str().ok_or(BAD)?;
@@ -118,13 +118,7 @@ impl DesktopCenteral {
             }
             let read = || -> Result<Option<Value>, &'static str> {
                 check()?;
-                let reply = self.endpoint.request_json(json!({"operation":"kv_get",
-                    "resource_id":RESOURCE,"key":key}))?;
-                let bytes = data(&reply, "value")?;
-                if bytes.is_null() {
-                    return Ok(Some(Value::Null));
-                }
-                let bytes: Vec<u8> = serde_json::from_value(bytes.clone()).map_err(|_| BAD)?;
+                let Some(bytes)=self.client.get(Resource::Settings,key)? else{return Ok(Some(Value::Null));};
                 if bytes.len() > 32768 {
                     return Ok(None);
                 }
@@ -150,16 +144,24 @@ impl DesktopCenteral {
             }
             if value != remote {
                 check()?;
-                let reply = self.endpoint.request_json(json!({"operation":"kv_put",
-                    "resource_id":RESOURCE,"key":key,"value":value.to_string().as_bytes()}))?;
-                if reply["result"] != "applied" {
-                    return Err(BAD);
+                let bytes=value.to_string();
+                let receipt=Receipt{account:self.client.account.clone(),local:self.client.local.clone(),key:key.into(),digest:digest(bytes.as_bytes())};
+                save_receipt(&receipt_path,&receipt)?;
+                if let Err(error)=self.client.put(Resource::Settings,key,bytes.as_bytes()){
+                    if matches!(error,UNAVAILABLE|DENIED|"MySync operation cancelled"){clear_receipt(&receipt_path)?;}
+                    return Err(error);
                 }
+                self.verify_preference_owner().map_err(|_|direct::UNKNOWN)?;
+                clear_receipt(&receipt_path)?;
             }
             values[key] = value;
         }
         check()?;
-        Ok(json!({"preferences":values,"account":request["account"]}))
+        Ok(json!({"preferences":values,"account":request["account"],"localDevice":self.client.local}))
+    }
+    fn verify_preference_owner(&self)->Result<(),&'static str>{
+        let (current,_)=devices(&self.client.devices(DeviceList::Own)?)?;
+        if current.iter().any(|d|d.current&&!d.revoked&&d.id==self.client.local){Ok(())}else{Err(CHANGED)}
     }
 }
 
@@ -237,4 +239,24 @@ fn profile_preferences_accept_explicit_reset_and_reject_malformed_images_and_key
     assert!(valid(&label, &json!("")));
     assert!(!valid(&label, &json!("a".repeat(61))));
     assert!(!valid(&label, &json!("bad\nlabel")));
+}
+
+#[test]
+fn pending_preference_is_exact_and_nonoverwriting() {
+    let root=std::env::temp_dir().join(format!("mymail-preference-receipt-{}-{}",std::process::id(),
+        std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap().as_nanos()));
+    let path=root.join("pending.json");
+    assert!(load_receipt(&path,Kind::Preference).unwrap().is_none());
+    let r=Receipt{account:"a".repeat(64),local:"b".repeat(64),key:"theme".into(),digest:digest(b"2")};
+    save_receipt(&path,&r).unwrap();
+    assert!(save_receipt(&path,&Receipt{digest:digest(b"1"),..r}).is_err());
+    let read=load_receipt(&path,Kind::Preference).unwrap().unwrap();
+    assert_eq!(read.account,"a".repeat(64));
+    assert_eq!(read.local,"b".repeat(64));
+    assert_eq!(read.key,"theme");
+    assert_eq!(read.digest,digest(b"2"));
+    assert_ne!(read.digest,digest(b"1"));
+    clear_receipt(&path).unwrap();
+    assert!(load_receipt(&path,Kind::Preference).unwrap().is_none());
+    std::fs::remove_dir(root).unwrap();
 }

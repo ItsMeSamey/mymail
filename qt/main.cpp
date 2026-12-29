@@ -110,10 +110,16 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     auto exportCredentials = credentialMenu->addAction(QObject::tr("Back up JSON (includes passwords)"));
     auto exportEncryptedCredentials = credentialMenu->addAction(QObject::tr("Back up encrypted JSON"));
     auto importCredentials = credentialMenu->addAction(QObject::tr("Restore"));
+    auto reviewMySync = credentialMenu->addAction(QObject::tr("Review MySync connection"));
     bool automaticCredentialSyncStarted = false;
     quint64 accountGeneration = 0;
     QSettings syncSettings("SmallThingz", "BetterMail");
     const QString syncOwnerKey = "centeral/syncOwner";
+    const QString syncLocalKey = "centeral/syncLocal";
+    auto syncPendingKey = [&] { return "centeral/uncertain/" + syncSettings.value(syncOwnerKey).toString()
+        + "/" + syncSettings.value(syncLocalKey).toString(); };
+    auto syncUncertain = [&] { return syncSettings.value(syncPendingKey()).toBool(); };
+    bool syncReviewNeeded = false;
     auto inboxRosterKey = [&] { return "inboxes/" + syncSettings.value(syncOwnerKey).toString(); };
     auto cachedInboxes = [&] { return QJsonArray::fromStringList(syncSettings.value(inboxRosterKey()).toStringList()); };
     QStringList confirmedInboxes;
@@ -1506,27 +1512,33 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
     });
     QTimer syncTimer;
     syncTimer.setSingleShot(true);
-    QString queuedOwner;
+    QString queuedOwner, queuedLocal;
     quint64 queuedGeneration = 0;
+    bool queuedCredentialEdit=false;
     QObject::connect(&syncTimer, &QTimer::timeout, &window, [&] {
-        if (queuedGeneration != accountGeneration || core.state() != QProcess::Running ||
-            queuedOwner != syncSettings.value(syncOwnerKey).toString()) {
+        if (!queuedCredentialEdit || queuedGeneration != accountGeneration || core.state() != QProcess::Running ||
+            queuedOwner != syncSettings.value(syncOwnerKey).toString() ||
+            queuedLocal != syncSettings.value(syncLocalKey).toString() ||
+            queuedLocal.isEmpty() || syncUncertain() || syncReviewNeeded) {
             return;
         }
         if (busy || QApplication::activeModalWidget()) {
             syncTimer.start(250);
             return;
         }
+        queuedCredentialEdit=false;
         operation = "centeral-credential-publish";
         pending(true);
-        writeRequest({{"action", operation}, {"automatic", true}, {"account", queuedOwner}});
+        writeRequest({{"action", operation}, {"automatic", true}, {"account", queuedOwner},
+                      {"local", queuedLocal}, {"pendingUncertain", false}});
     });
     QTimer discoverAccounts;
     discoverAccounts.setSingleShot(true);
     int retryDelay = 2000;
     const bool reportStartup = qEnvironmentVariableIntValue("BETTERMAIL_STARTUP_REPORT") == 1;
     QObject::connect(&discoverAccounts, &QTimer::timeout, &window, [&] {
-        if (closing || core.state() != QProcess::Running || centeralImportActive) return;
+        if (closing || core.state() != QProcess::Running || centeralImportActive ||
+            syncReviewNeeded || syncSettings.value(syncLocalKey).toString().isEmpty()) return;
         if (busy || !moves.isEmpty() || QApplication::activeModalWidget() || editor.isVisible() ||
             pages->currentWidget() == settings || reading) {
             discoverAccounts.start(1000);
@@ -1536,7 +1548,9 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         operation = "centeral-credential-import";
         pending(true);
         writeRequest({{"action", operation}, {"automatic", true},
-                      {"account", syncSettings.value(syncOwnerKey).toString()}});
+                      {"account", syncSettings.value(syncOwnerKey).toString()},
+                      {"local", syncSettings.value(syncLocalKey).toString()},
+                      {"pendingUncertain", syncUncertain()}});
     });
     auto resume = [&](QJsonObject request) {
         const auto owner = state.value("owner").toArray();
@@ -2312,6 +2326,12 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         if (deferUntilReady(directory)) return;
         auto path = QFileDialog::getExistingDirectory(&window, QObject::tr("Open Maildir"));
         if (!path.isEmpty()) send("maildir", {}, path);
+    });
+    QObject::connect(reviewMySync, &QAction::triggered, [&] {
+        if (editor.isVisible() || busy || core.state() != QProcess::Running) return;
+        operation = "centeral-discover";
+        pending(true);
+        writeRequest({{"action", operation}});
     });
     QObject::connect(importCredentials, &QAction::triggered, [&] {
         if (editor.isVisible()) return focusEditor();
@@ -3118,9 +3138,75 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 if (!applied) notify(result.value("error").toString(QObject::tr("Mailbox changed. Check the message and try again.")), 5000);
                 continue;
             }
+            if (responseOperation == "centeral-discover") {
+                pending(false);
+                auto owner=result.value("centeralOwner").toObject();
+                const auto account=owner.value("account").toString(), localDevice=owner.value("local").toString();
+                if(account.size()!=64 || localDevice.size()!=64 || owner.value("generation").toString().isEmpty()){
+                    notify(result.value("error").toString(QObject::tr("MySync is unavailable")),5000);continue;
+                }
+                if(syncUncertain()&&(account!=syncSettings.value(syncOwnerKey).toString()||
+                    localDevice!=syncSettings.value(syncLocalKey).toString())){
+                    notify(QObject::tr("Reconcile the original MySync operation before changing its owner"),5000);continue;
+                }
+                QMessageBox review(QMessageBox::Question,QObject::tr("Review MySync connection"),
+                    QObject::tr("Connect mail to account %1 and local device %2? Existing local logins stay intact.")
+                        .arg(account.left(12),localDevice.left(12)),QMessageBox::Cancel,&window);
+                auto *approve=review.addButton(QObject::tr("Connect"),QMessageBox::AcceptRole);
+                review.setDefaultButton(QMessageBox::Cancel);review.exec();
+                if(review.clickedButton()!=approve || busy || core.state()!=QProcess::Running) continue;
+                owner["action"]="centeral-bind-owner";operation="centeral-bind-owner";pending(true);writeRequest(owner);continue;
+            }
+            if (responseOperation == "centeral-bind-owner") {
+                pending(false);
+                if(!result.value("bound").toBool()){
+                    notify(result.value("error").toString(QObject::tr("MySync owner changed")),5000);continue;
+                }
+                if(syncUncertain()&&(result.value("account").toString()!=syncSettings.value(syncOwnerKey).toString()||
+                    result.value("local").toString()!=syncSettings.value(syncLocalKey).toString())){
+                    notify(QObject::tr("Reconcile the original MySync operation before changing its owner"),5000);continue;
+                }
+                syncSettings.setValue(syncOwnerKey,result.value("account").toString());
+                syncSettings.setValue(syncLocalKey,result.value("local").toString());
+                syncSettings.sync();syncReviewNeeded=false;
+                if(result.value("syncUncertain").toBool()){
+                    if(!syncUncertain()){syncSettings.setValue(syncPendingKey(),true);syncSettings.sync();}
+                    notify(result.value("error").toString(QObject::tr("MySync operation status unknown")),5000);
+                }else if(!result.value("seedError").toString().isEmpty()){
+                    notify(result.value("seedError").toString(),5000);
+                }
+                discoverAccounts.start(0);
+                continue;
+            }
             if (responseOperation == "centeral-credential-publish") {
                 pending(false);
-                if (result.value("synced").toBool()) syncSettings.setValue(syncOwnerKey, result.value("account").toString());
+                if (result.value("syncUncertain").toBool()) {
+                    if(!syncUncertain()){syncSettings.setValue(syncPendingKey(),true);syncSettings.sync();}
+                    syncTimer.stop();discoverAccounts.stop();
+                    notify(result.value("error").toString(QObject::tr("MySync operation status unknown")),5000);continue;
+                }
+                if(result.value("syncReviewRequired").toBool()){
+                    syncReviewNeeded=true;syncTimer.stop();discoverAccounts.stop();
+                    notify(QObject::tr("Review the MySync connection in Backups"),5000);continue;
+                }
+                if (result.value("synced").toBool() &&
+                    (result.value("account").toString()!=syncSettings.value(syncOwnerKey).toString() ||
+                     result.value("local").toString()!=syncSettings.value(syncLocalKey).toString())) {
+                    syncReviewNeeded=true;continue;
+                }
+                const bool exactOwner=result.value("account").toString()==queuedOwner &&
+                    result.value("local").toString()==queuedLocal &&
+                    queuedOwner==syncSettings.value(syncOwnerKey).toString() &&
+                    queuedLocal==syncSettings.value(syncLocalKey).toString();
+                if(result.value("syncReconciled").toBool()){
+                    if(!exactOwner){syncReviewNeeded=true;continue;}
+                    if(syncUncertain()){syncSettings.remove(syncPendingKey());syncSettings.sync();}
+                    notify(QObject::tr("Original MySync change confirmed"),5000);
+                    // Never replay the original. A genuinely newer queued
+                    // local credential event can take its own later pass.
+                    if(queuedCredentialEdit&&queuedGeneration==accountGeneration)syncTimer.start(0);
+                    continue;
+                }
                 if (centeralImportActive) QTimer::singleShot(0, &window, importNextCenteralAccount);
                 if (result.value("syncChanged").toBool() &&
                     result.value("account").toString() == syncSettings.value(syncOwnerKey).toString()) {
@@ -3146,12 +3232,14 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 queueHistory(result.value("draftOwner").toObject(), fromStart ? 1 : 2);
             if (!imported && !credential.isEmpty() && (result.value("live").toBool() || responseOperation == "submit")) {
                 auto enqueue = [&, generation = accountGeneration,
-                    owner = syncSettings.value(syncOwnerKey).toString()] {
+                    owner = syncSettings.value(syncOwnerKey).toString(),
+                    localDevice = syncSettings.value(syncLocalKey).toString()] {
                     if (generation != accountGeneration || core.state() != QProcess::Running ||
-                        owner != syncSettings.value(syncOwnerKey).toString()) return;
-                    queuedOwner = owner;
-                    queuedGeneration = generation;
-                    syncTimer.start(0);
+                        owner != syncSettings.value(syncOwnerKey).toString() ||
+                        localDevice != syncSettings.value(syncLocalKey).toString() || localDevice.isEmpty()) return;
+                    queuedOwner=owner;queuedLocal=localDevice;
+                    queuedGeneration=generation;queuedCredentialEdit=true;
+                    if(!syncUncertain()&&!syncReviewNeeded)syncTimer.start(0);
                 };
                 enqueue();
             }
@@ -3195,6 +3283,31 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                 const auto records = result.value("accounts").toArray();
                 if (responseOperation == "centeral-credential-import") {
                     if (reportStartup) qInfo("BM discovered accounts=%d error=%d", int(records.size()), result.contains("error"));
+                    if(result.value("syncReconciled").toBool()){
+                        if(result.value("account").toString()!=syncSettings.value(syncOwnerKey).toString()||
+                           result.value("local").toString()!=syncSettings.value(syncLocalKey).toString()){
+                            syncReviewNeeded=true;continue;
+                        }
+                        if(syncUncertain()){syncSettings.remove(syncPendingKey());syncSettings.sync();}
+                        if(syncingInbox&&!previewOwner.isEmpty())showUnified();else syncingInbox=false;
+                        notify(QObject::tr("Original MySync change confirmed"),5000);
+                        if(queuedCredentialEdit&&queuedGeneration==accountGeneration)syncTimer.start(0);
+                        continue;
+                    }
+                    if(result.value("syncUncertain").toBool() || result.value("syncReviewRequired").toBool()){
+                        if(result.value("syncUncertain").toBool()){
+                            if(!syncUncertain()){syncSettings.setValue(syncPendingKey(),true);syncSettings.sync();}
+                        } else syncReviewNeeded=true;
+                        discoverAccounts.stop();syncTimer.stop();
+                        if(syncingInbox && !previewOwner.isEmpty()) showUnified();else syncingInbox=false;
+                        notify(result.value("error").toString(QObject::tr("Review the MySync connection")),5000);
+                        continue;
+                    }
+                    if(!result.contains("error") &&
+                       (result.value("account").toString()!=syncSettings.value(syncOwnerKey).toString() ||
+                        result.value("local").toString()!=syncSettings.value(syncLocalKey).toString())){
+                        syncReviewNeeded=true;discoverAccounts.stop();continue;
+                    }
                     if (records.isEmpty()) {
                         if (!result.contains("error") && result.value("account") == syncSettings.value(syncOwnerKey).toString())
                             syncSettings.remove(inboxRosterKey());
@@ -3205,7 +3318,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
                     } else {
                         retryDelay = 2000;
                         centeralImportOwner = result.value("account").toString();
-                        syncSettings.setValue(syncOwnerKey, centeralImportOwner);
+                        // The exact owner was reviewed earlier; never replace saved binding from an import reply.
                         confirmedInboxes.clear();
                         centeralImportQueue = records;
                         centeralImportActive = true;
@@ -4160,7 +4273,7 @@ extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
         pendingSubmit = {};
         discoverAccounts.stop();
         syncTimer.stop();
-        queuedOwner.clear();
+        queuedOwner.clear();queuedLocal.clear();queuedCredentialEdit=false;
         centeralImportQueue = {};
         automaticCredentialSyncStarted = false;
         accountFailures = 0;

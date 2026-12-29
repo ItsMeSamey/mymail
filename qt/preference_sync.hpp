@@ -27,7 +27,7 @@ class PreferenceSync final {
     QTimer timer;
     QProcess worker;
     QJsonObject sent;
-    QString owner;
+    QString owner, localDevice;
     bool reportNext = false;
     bool reportCurrent = false;
     std::function<void(QString)> onError;
@@ -35,7 +35,9 @@ class PreferenceSync final {
     void start() {
         if (worker.state() != QProcess::NotRunning) return;
         owner = store.value("centeral/syncOwner").toString();
-        if (owner.isEmpty()) return;
+        localDevice=store.value("centeral/syncLocal").toString();
+        if(owner.isEmpty()||localDevice.isEmpty()||
+            store.value("centeral/uncertain/"+owner+"/"+localDevice).toBool()) return;
         reportCurrent = std::exchange(reportNext, false);
         const auto previous = QJsonDocument::fromJson(store.value(baselineKey()).toByteArray()).object();
         sent = settings.preferences(accounts);
@@ -49,18 +51,19 @@ class PreferenceSync final {
             const auto suffix = QString::fromLatin1(id.toBase64());
             for (const char *key : {"refresh.", "folders.", "label.", "avatar."}) keys.append(key + suffix);
         }
-        QJsonObject request{{"action", "centeral-settings"}, {"account", owner},
+        QJsonObject request{{"action", "centeral-settings"}, {"account", owner},{"localDevice",localDevice},
                             {"local", sent}, {"previous", previous}, {"keys", keys}};
         MailCoreProcess::start(worker);
         worker.write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
         worker.closeWriteChannel();
     }
     void finish(QString failure) {
-        if (owner != store.value("centeral/syncOwner").toString()) return;
+        if(owner!=store.value("centeral/syncOwner").toString()||
+           localDevice!=store.value("centeral/syncLocal").toString()) return;
         const auto response = failure.isEmpty()
             ? MailCoreProcess::decode(worker.readAllStandardOutput(), failure) : QJsonObject{};
         if (failure.isEmpty()) failure = response.value("error").toString();
-        if (failure.isEmpty() && response.value("account") != owner)
+        if (failure.isEmpty() && (response.value("account")!=owner||response.value("localDevice")!=localDevice))
             failure = QObject::tr("Preference reply belongs to a different account");
         if (failure.isEmpty() && !response.value("preferences").isObject())
             failure = QObject::tr("Preference reply has no settings object");
@@ -77,7 +80,8 @@ class PreferenceSync final {
         auto baseline = QJsonDocument::fromJson(store.value(baselineKey()).toByteArray()).object();
         const auto now = settings.preferences(accounts);
         reconcilePreferences(baseline, values, sent, now);
-        store.setValue(baselineKey(), QJsonDocument(baseline).toJson(QJsonDocument::Compact));
+        const auto encoded=QJsonDocument(baseline).toJson(QJsonDocument::Compact);
+        if(store.value(baselineKey()).toByteArray()!=encoded)store.setValue(baselineKey(),encoded);
         settings.applyPreferences(values, accounts, baselineKey());
         if (now != sent) schedule();
     }

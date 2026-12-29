@@ -22,6 +22,11 @@ set_source_files_properties("${launcher}" PROPERTIES QT_RESOURCE_ALIAS launcher.
 qt_add_resources(mymail_gui launcher PREFIX / FILES "${launcher}")
 target_link_libraries(mymail_gui PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport SmallThingz::BetterMailDesktop)
 target_compile_features(mymail_gui PRIVATE cxx_std_17)
+# Rust already strips its release binary. Strip only the final Linux release
+# GUI DSO at link time, keeping its dynamic entry and dependencies intact.
+if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
+    target_link_options(mymail_gui PRIVATE "$<$<CONFIG:Release>:LINKER:-s>")
+endif()
 set_target_properties(mymail_gui PROPERTIES OUTPUT_NAME "mymail-gui"
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/mymail/$<0:>"
     RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/mymail/$<0:>")

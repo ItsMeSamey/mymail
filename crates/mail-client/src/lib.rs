@@ -7,6 +7,8 @@ mod credential_portability;
 mod logins;
 #[cfg(all(unix,not(target_os="android")))]
 mod centeral_desktop;
+#[cfg(all(unix,not(target_os="android")))]
+mod mysync_pass_policy;
 #[cfg(unix)]
 mod centeral_peer_admission;
 #[cfg(unix)]
@@ -267,6 +269,25 @@ impl Client {
             self.manual_login.clone().ok_or("No saved credential in this session")
         }
     }
+    #[cfg(all(unix,not(target_os="android")))]
+    fn authenticated_portable_current(&self)->Result<Value,&'static str>{
+        let record=self.portable_current()?;
+        let host=record["host"].as_str().ok_or("Missing authenticated mailbox")?;
+        let user=record["user"].as_str().ok_or("Missing authenticated mailbox")?;
+        if self.online.as_ref().and_then(Account::uid_validity).is_none()||!self.cache.admits_provider_account(host,user){
+            return Err("Current authenticated mailbox unavailable");
+        }
+        Ok(record)
+    }
+    #[cfg(all(unix,not(target_os="android")))]
+    fn acknowledge_credential_origin(&mut self,snapshot:credential_portability::sync::Snapshot){
+        if let Ok(current)=self.portable_current(){
+            if let Some(original)=snapshot.accounts().into_iter().find(|row|
+                row["host"]==current["host"]&&row["user"]==current["user"]){
+                self.sync_origin=Some(original);
+            }
+        }
+    }
     #[cfg(target_os = "android")]
     fn credentials(&self) -> String {
         self.session
@@ -396,16 +417,29 @@ impl Client {
             let record=self.portable_current()?;
             let provider=centeral_desktop::DesktopCenteral::discover()?;
             let automatic = request["automatic"] == true;
-            if automatic && request["account"] != "" && request["account"] != provider.owner()["account"] {
-                return Err("MySync account changed. Review sync settings.");
+            if !provider.admitted_saved(&request) {
+                return Ok(json!({"syncReviewRequired":true,"syncBeforeEffect":true,"error":"Review the MySync account and local device."}));
             }
-            match provider.update_credentials(record.clone(), automatic, self.sync_origin.as_ref()) {
-                Err(credential_portability::sync::CONFLICT) if automatic =>
-                    return Ok(json!({"syncChanged":true,"account":provider.owner()["account"]})),
-                other => other?,
+            if request["pendingUncertain"]==true{
+                match provider.reconcile_credential_receipt(){
+                    Ok(Some(snapshot))=>{self.acknowledge_credential_origin(snapshot);return Ok(json!({"syncReconciled":true,"account":provider.owner()["account"],"local":provider.owner()["local"]}));},
+                    Ok(None)=>return Ok(json!({"syncUncertain":true,"error":"The original MySync operation has no exact receipt."})),
+                    Err(error)=>return Ok(json!({"syncUncertain":true,"error":error})),
+                }
+            }
+            match provider.update_credentials(record.clone(),automatic,self.sync_origin.as_ref()){
+                Ok(None)=>(),
+                Ok(Some(snapshot))=>{self.acknowledge_credential_origin(snapshot);return Ok(json!({"syncReconciled":true,"account":provider.owner()["account"],"local":provider.owner()["local"]}));},
+                Err(credential_portability::sync::CONFLICT) if automatic=>
+                    return Ok(json!({"syncChanged":true,"account":provider.owner()["account"],"local":provider.owner()["local"]})),
+                Err(error) if centeral_desktop::DesktopCenteral::uncertain(error)=>
+                    return Ok(json!({"syncUncertain":true,"error":error})),
+                Err(error) if centeral_desktop::DesktopCenteral::owner_changed(error)=>
+                    return Ok(json!({"syncReviewRequired":true,"error":error})),
+                Err(error)=>return Err(error),
             }
             self.sync_origin = Some(record);
-            return Ok(json!({"synced":true,"account":provider.owner()["account"]}));
+            return Ok(json!({"synced":true,"account":provider.owner()["account"],"local":provider.owner()["local"]}));
         }
         if matches!(request["action"].as_str(), Some("credential-file-decrypt" | "credential-file-import")) {
             use base64::Engine;
@@ -422,14 +456,35 @@ impl Client {
         // Credential imports use a fresh endpoint and never replace an enrollment receipt.
         #[cfg(all(unix,not(target_os="android")))]
         match request["action"].as_str(){
-            Some("centeral-settings") => return centeral_desktop::DesktopCenteral::discover()?.sync_preferences(&request),
+            Some("centeral-settings") => {
+                let provider=centeral_desktop::DesktopCenteral::discover()?;
+                if !provider.admitted_saved(&request) || request["pendingUncertain"]==true {
+                    return Err("Review the MySync owner and pending operation first.");
+                }
+                return provider.sync_preferences(&request);
+            }
             Some("centeral-credential-import")=>{
                 let provider=centeral_desktop::DesktopCenteral::discover()?;
-                if request["automatic"] == true && request["account"] != "" && request["account"] != provider.owner()["account"] {
-                    return Err("MySync account changed. Review sync settings.");
+                if !provider.admitted_saved(&request) {
+                    return Ok(json!({"syncReviewRequired":true,"error":"Review the MySync account and local device."}));
                 }
-                let accounts=provider.credential_snapshot()?.0.accounts();
-                return Ok(json!({"accounts":accounts,"account":provider.owner()["account"]}));
+                if request["pendingUncertain"]==true {
+                    match provider.reconcile_credential_receipt(){
+                        Ok(Some(snapshot))=>{self.acknowledge_credential_origin(snapshot);return Ok(json!({"syncReconciled":true,"account":provider.owner()["account"],"local":provider.owner()["local"]}));},
+                        Ok(None)=>return Ok(json!({"syncUncertain":true,"error":"The original MySync operation has no exact receipt."})),
+                        Err(error)=>return Ok(json!({"syncUncertain":true,"error":error})),
+                    }
+                }
+                let accounts=match provider.import_credentials_snapshot(){
+                    Ok((snapshot,false))=>snapshot.accounts(),
+                    Ok((snapshot,true))=>{self.acknowledge_credential_origin(snapshot);return Ok(json!({"syncReconciled":true,"account":provider.owner()["account"],"local":provider.owner()["local"]}));},
+                    Err(error) if centeral_desktop::DesktopCenteral::uncertain(error)=>
+                        return Ok(json!({"syncUncertain":true,"error":error})),
+                    Err(error) if centeral_desktop::DesktopCenteral::owner_changed(error)=>
+                        return Ok(json!({"syncReviewRequired":true,"error":error})),
+                    Err(error)=>return Err(error),
+                };
+                return Ok(json!({"accounts":accounts,"account":provider.owner()["account"],"local":provider.owner()["local"]}));
             }
             Some("centeral-discover")=>{
                 self.centeral=None;
@@ -437,6 +492,22 @@ impl Client {
                 let owner=centeral.owner();
                 self.centeral=Some(centeral);
                 return Ok(json!({"centeralOwner":owner}));
+            }
+            Some("centeral-bind-owner")=>{
+                let current=self.authenticated_portable_current().ok();
+                let centeral=self.centeral.as_ref().ok_or("Review the MySync connection first.")?;
+                let mut result=centeral.confirm_review(&request)?;
+                if let Some(record)=current{
+                    match centeral.seed_reviewed_credentials(record.clone()){
+                        Ok(true)=>{result["initialSeed"]=json!(true);self.sync_origin=Some(record);}
+                        Ok(false)=>(),
+                        Err(error) if centeral_desktop::DesktopCenteral::uncertain(error)=>{
+                            result["syncUncertain"]=json!(true);result["error"]=json!(error);
+                        }
+                        Err(error)=>{result["seedError"]=json!(error);}
+                    }
+                }else{centeral.discard_reviewed_seed();}
+                return Ok(result);
             }
             Some("centeral-devices")=>{
                 return self.centeral.as_ref().ok_or("Review the MySync connection first.")?.own_devices(&request);
@@ -763,3 +834,6 @@ impl Client {
         Ok(view)
     }
 }
+
+#[cfg(all(test,unix,not(target_os="android")))]
+mod mysync_direct_provider_fixture;

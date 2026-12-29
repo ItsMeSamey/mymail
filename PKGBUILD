@@ -1,19 +1,36 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=41
+pkgrel=42
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'
 arch=(x86_64)
 url=https://github.com/ItsMeSamey/mymail
 license=(MIT Apache-2.0)
-depends=(qt6-base qt6-svg libglvnd libgcc libstdc++ glibc hicolor-icon-theme)
+depends=(qt6-base qt6-svg libglvnd libgcc libstdc++ glibc hicolor-icon-theme
+         libmysync 'mysync-client-abi=1' 'libmysync.so=1-64'
+         'mysync-client-mail-owned=1' 'mysync-ore1-mail-owned=1')
 makedepends=(cargo cmake)
 options=(!debug !lto !strip)
 
 build() {
   cmake -S "$startdir/qt" -B "$srcdir/gui" -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
   cmake --build "$srcdir/gui"
+}
+
+check() {
+  local elf="$srcdir/gui/bin/mymail"
+  local gui="$srcdir/gui/lib/mymail/libmymail-gui.so"
+  readelf -dW "$elf" | grep -F 'Shared library: [libmysync.so.1]' || return 1
+  nm -D --undefined-only "$elf" | grep -E 'mysync_v1_mail_seed_credentials(@|$)' || return 1
+  readelf -dW "$gui" | grep -F 'Library soname: [libmymail-gui.so]' || return 1
+  nm -D --defined-only "$gui" | grep -E ' T mymail_gui_main$' || return 1
+  local sections
+  sections=$(readelf -SW "$gui") || return 1
+  if grep -Eq '[[:space:]]\.(symtab|debug_[^[:space:]]*|zdebug_[^[:space:]]*)[[:space:]]' <<< "$sections"; then
+    printf '%s\n' 'MyMail release GUI library contains non-runtime symbols or debug sections' >&2
+    return 1
+  fi
 }
 
 package() {
