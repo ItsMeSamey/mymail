@@ -48,6 +48,11 @@ struct Mailbox {
     fail: bool,
     // For UID 89, overstate RFC822.SIZE and return this byte at the EOF probe.
     eof_byte: Option<u8>,
+    // Count actual commands, not backfill UI requests. A server without
+    // MODSEQ still requires historical flag/deletion reconciliation.
+    selections: usize,
+    envelope_fetches: usize,
+    seen_uid: Option<u32>,
 }
 
 struct Script {
@@ -95,13 +100,15 @@ impl Write for Script {
             } else {
                 original(uid_for(1)).len()
             };
-            let advertised = |uid| if uid == 89 && mailbox.eof_byte.is_some() { exchange_original().len() + 60_000 } else { size };
+            let eof_injected = mailbox.eof_byte.is_some();
+            let advertised = |uid| if uid == 89 && eof_injected { exchange_original().len() + 60_000 } else { size };
             let response = match cmd.split_whitespace().next().unwrap() {
                 "LOGIN" => "",
                 "CAPABILITY" => "* CAPABILITY IMAP4rev1\r\n",
                 "LIST" if self.trash.is_some() => "* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Trash\r\n",
                 "LIST" => "* LIST () \"/\" INBOX\r\n",
                 "SELECT" => {
+                    mailbox.selections += 1;
                     write!(
                         self.replies,
                         "* {total} EXISTS\r\n* OK [UIDVALIDITY {}] epoch\r\n",
@@ -112,6 +119,7 @@ impl Write for Script {
                 }
                 "STATUS" => "* STATUS INBOX (MESSAGES 2 UNSEEN 2)\r\n",
                 "FETCH" => {
+                    mailbox.envelope_fetches += 1;
                     assert!(cmd.contains("RFC822.SIZE"));
                     let range = cmd.split_whitespace().nth(1).unwrap();
                     let (lo, hi) = range.split_once(':').unwrap_or((range, range));
@@ -121,9 +129,10 @@ impl Write for Script {
                         let envelope = if uid == 89 && mailbox.eof_byte.is_some() {
                             r#" ENVELOPE (NIL NIL NIL NIL NIL NIL NIL NIL NIL "<ex1@example.org>")"#
                         } else { "" };
+                        let flags = if mailbox.seen_uid == Some(uid) { r"\Seen" } else { "" };
                         write!(
                             self.replies,
-                            "* {seq} FETCH (UID {uid} FLAGS () RFC822.SIZE {size}{envelope})\r\n"
+                            "* {seq} FETCH (UID {uid} FLAGS ({flags}) RFC822.SIZE {size}{envelope})\r\n"
                         )
                         .unwrap();
                     }
@@ -239,6 +248,9 @@ fn fixture(total: u32, user: &str) -> (Account, Arc<Mutex<Mailbox>>, Downloads) 
         epoch: 42,
         fail: false,
         eof_byte: None,
+        selections: 0,
+        envelope_fetches: 0,
+        seen_uid: None,
     }));
     let stream = Script {
         mailbox: mailbox.clone(),
@@ -369,6 +381,56 @@ fn overstated_size_requires_matching_eof_and_repairs_truncated_offline_original(
     assert!(opened["body"].as_str().unwrap().contains("Message 89"));
     let handle = opened["original"]["id"].as_i64().unwrap();
     assert_eq!(offline.attachment_bytes(handle, original.len()).unwrap(), original.as_bytes());
+}
+
+#[test]
+fn completed_history_without_modseq_still_reconciles_all_page_envelopes() {
+    let (_cleanup, _, mut client, mailbox, downloads) = connect(101);
+    let step = |page: u32| json!({"action":"backfill","page":page});
+    for page in 1..=3 {
+        let reply = client.dispatch(step(page)).unwrap();
+        assert_eq!(reply["next"], json!((page < 3).then_some(page + 1)));
+    }
+    let body_fetches = downloads.lock().unwrap().len();
+    assert_eq!(body_fetches, 3);
+    {
+        let mut server = mailbox.lock().unwrap();
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    for page in 1..=3 {
+        let reply = client.dispatch(step(page)).unwrap();
+        assert_eq!(reply["next"], json!((page < 3).then_some(page + 1)));
+    }
+    let server = mailbox.lock().unwrap();
+    assert_eq!((server.selections, server.envelope_fetches), (3, 3));
+    assert_eq!(downloads.lock().unwrap().len(), body_fetches);
+}
+
+#[test]
+fn unchanged_uidvalidity_and_count_do_not_hide_old_page_flag_changes() {
+    let (_cleanup, _, mut client, mailbox, downloads) = connect(101);
+    let step = |page: u32| json!({"action":"backfill","page":page});
+    for page in 1..=3 { client.dispatch(step(page)).unwrap(); }
+    let account = client.online.as_ref().unwrap();
+    let folder = &account.folders[account.folder].id;
+    let cache_path = page_file(client.cache.dir.as_ref().unwrap(), folder, 3);
+    assert_eq!(json_file(&cache_path).unwrap()["rows"][0]["key"], "imap:42:10001");
+    assert_eq!(json_file(&cache_path).unwrap()["rows"][0]["read"], false);
+    let body_fetches = downloads.lock().unwrap().len();
+    {
+        let mut server = mailbox.lock().unwrap();
+        // Only an old message flag changes. UIDVALIDITY, EXISTS and all
+        // message bytes remain unchanged; no server MODSEQ is available.
+        server.seen_uid = Some(10001);
+        server.selections = 0;
+        server.envelope_fetches = 0;
+    }
+    assert_eq!(client.dispatch(step(3)).unwrap()["next"], Value::Null);
+    assert_eq!(json_file(&cache_path).unwrap()["rows"][0]["read"], true);
+    let server = mailbox.lock().unwrap();
+    assert_eq!((server.selections, server.envelope_fetches), (1, 1));
+    assert_eq!(downloads.lock().unwrap().len(), body_fetches);
 }
 
 #[test]
