@@ -216,13 +216,18 @@ pub(crate) fn route(
                 .collect::<Result<Vec<_>,_>>()?;
             let raw_keys=raw_keys.iter().map(String::as_str).collect::<Vec<_>>();
             let operation = request["path"].as_str().ok_or("Missing action")?;
-            account.batch(
-                &raw_keys,
-                operation,
-                request["changes"]["destination"]
-                    .as_u64()
-                    .and_then(|n| usize::try_from(n).ok()),
-            )?;
+            let target = request["changes"]["destination"].as_u64().and_then(|n| usize::try_from(n).ok());
+            account.batch(&raw_keys, operation, target)?;
+            if account.uid_validity().is_some() {
+                let destination = match operation {
+                    "trash" => account.trash(),
+                    "copy" | "move" => target,
+                    _ => None,
+                };
+                if let Some(folder) = destination {
+                    cache.transferred_to(&account.folders[folder].id);
+                }
+            }
             if operation == "copy" {
                 status = if keys.len() == 1 { "Message copied" } else { "Messages copied" };
             }

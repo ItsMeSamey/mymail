@@ -16,6 +16,17 @@ static bool waitReady(MessageReader &reader) {
 int main(int argc, char **argv) {
     qputenv("QT_QPA_PLATFORM", "offscreen");
     QApplication app(argc, argv);
+    {
+        MessageReader interactive;
+        interactive.backgroundRendering = true;
+        interactive.display({{"rich","<p>Obsolete</p>"}});
+        interactive.display({{"body","Latest"}});
+        if (interactive.printReady() || !waitReady(interactive) ||
+            interactive.toPlainText() != "Latest") return 30;
+        interactive.display({{"rich","<p>Also obsolete</p>"}});
+        interactive.display({});
+        if (!interactive.document()->isEmpty()) return 31;
+    }
     MessageReader reader;
     reader.resize(500,320);
     int readinessUpdates=0;

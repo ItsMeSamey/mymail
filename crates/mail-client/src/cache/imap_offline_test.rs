@@ -46,6 +46,7 @@ struct Mailbox {
 
 struct Script {
     mailbox: Arc<Mutex<Mailbox>>,
+    trash: Option<bool>,
     replies: VecDeque<u8>,
     pending: Vec<u8>,
     downloads: Arc<Mutex<Vec<Vec<u32>>>>,
@@ -64,13 +65,18 @@ impl Write for Script {
             let line = String::from_utf8(self.pending.drain(..=end).collect()).unwrap();
             let (tag, cmd) = line.trim_end().split_once(' ').unwrap();
             let cmd = cmd.to_ascii_uppercase();
-            let mailbox = self.mailbox.lock().unwrap();
-            let total = mailbox.total;
+            let mut mailbox = self.mailbox.lock().unwrap();
+            if cmd.starts_with("SELECT ") && self.trash.is_some() {
+                self.trash = Some(cmd.contains("TRASH"));
+            }
+            let total = if self.trash == Some(true) { 8 - mailbox.total } else { mailbox.total };
             if total == 0 {
                 return Err(io::ErrorKind::ConnectionReset.into());
             }
             let uid_for = |seq: u32| {
-                if total == 2 {
+                if self.trash == Some(true) {
+                    18000 + seq
+                } else if total == 2 {
                     [17, 89][seq as usize - 1]
                 } else if total == 50 {
                     20000 + seq
@@ -78,7 +84,7 @@ impl Write for Script {
                     10000 + seq
                 }
             };
-            let size = if total == 1 {
+            let size = if total == 1 && self.trash.is_none() {
                 OVERSIZE
             } else {
                 original(uid_for(1)).len()
@@ -86,12 +92,13 @@ impl Write for Script {
             let response = match cmd.split_whitespace().next().unwrap() {
                 "LOGIN" => "",
                 "CAPABILITY" => "* CAPABILITY IMAP4rev1\r\n",
+                "LIST" if self.trash.is_some() => "* LIST () \"/\" INBOX\r\n* LIST (\\Trash) \"/\" Trash\r\n",
                 "LIST" => "* LIST () \"/\" INBOX\r\n",
                 "SELECT" => {
                     write!(
                         self.replies,
                         "* {total} EXISTS\r\n* OK [UIDVALIDITY {}] epoch\r\n",
-                        mailbox.epoch
+                        if self.trash == Some(true) { 77 } else { mailbox.epoch }
                     )
                     .unwrap();
                     ""
@@ -111,7 +118,13 @@ impl Write for Script {
                     }
                     ""
                 }
-                "UID" if total == 1 => {
+                "UID" if cmd.starts_with("UID MOVE ") => {
+                    assert_eq!(self.trash, Some(false));
+                    assert_eq!(cmd.replace('"', ""), "UID MOVE 10007 TRASH");
+                    mailbox.total -= 1;
+                    "* 7 EXPUNGE\r\n"
+                }
+                "UID" if total == 1 && self.trash.is_none() => {
                     assert!(cmd.starts_with("UID FETCH 10001 "));
                     let range = cmd
                         .split_once("BODY.PEEK[]<")
@@ -208,6 +221,7 @@ fn fixture(total: u32, user: &str) -> (Account, Arc<Mutex<Mailbox>>, Downloads) 
     }));
     let stream = Script {
         mailbox: mailbox.clone(),
+        trash: (user == "transfer").then_some(false),
         replies: VecDeque::from(b"* OK IMAP ready\r\n".to_vec()),
         pending: Vec::new(),
         downloads: downloads.clone(),
@@ -319,6 +333,10 @@ fn history_restarts_offline_past_24_pages_without_changing_the_reader() {
     }
     assert_eq!(page["older"], false);
     assert_eq!(page["rows"][0]["read"], false);
+    // A staged desktop action rebinds its source after the user navigates away.
+    let mut source = init.clone();
+    source["changes"] = json!({"folderKey":page["folders"][0]["key"],"number":25});
+    assert_eq!(offline.dispatch(source).unwrap()["rows"], page["rows"]);
     let oldest = offline
         .dispatch(json!({"action":"read","folder":0,"key":"imap:42:10001"}))
         .unwrap();
@@ -525,4 +543,49 @@ fn oversized_original_is_published_only_after_exact_ranges_and_opens_as_text() {
     assert!(opened["original"].is_null());
     assert_eq!(opened["files"], json!([]));
     assert_eq!(opened["reply"], false);
+}
+
+#[test]
+#[cfg(not(target_os = "android"))]
+fn desktop_move_reloads_cached_trash_and_removes_only_the_selected_uid() {
+    let root = std::env::temp_dir().join(format!("bettermail-imap-transfer-{}", std::process::id()));
+    fs::create_dir(&root).unwrap();
+    let _cleanup = Cleanup(root.clone());
+    let owner = json!({"host":"imap.invalid","user":"transfer"});
+    let cache = || json!({"action":"cache","path":root.join("cache"),
+        "dataAnchor":root,"dataPath":root.join("data"),"id":owner,"changes":{"inbox":true}});
+    let merged = |folder: &str| json!({"action":"unified","path":root.join("cache"),
+        "id":[owner],"unifiedFolder":folder});
+    let mut client = Client::default();
+    client.desktop_request(cache()).unwrap();
+    let (account, mailbox, _) = fixture(7, "transfer");
+    let trash = account.trash().unwrap();
+    client.online = Some(account);
+    client.desktop_request(json!({"action":"warm"})).unwrap();
+    client.desktop_request(json!({"action":"folder","id":trash})).unwrap();
+    let before = client.desktop_request(merged("trash")).unwrap();
+    assert_eq!(before["accountCounts"][0]["cached"], true);
+    assert_eq!(before["rows"][0]["key"], "imap:77:18001");
+    let inbox = client.desktop_request(cache()).unwrap();
+    assert_eq!(inbox["liveConnection"], true);
+    let response = client.desktop_request(json!({"action":"resume","liveConnection":true,
+        "changes":{"action":"batch","path":"trash","id":["imap:42:10007"],"folder":inbox["folder"]}})).unwrap();
+    assert_eq!(response["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(mailbox.lock().unwrap().total, 6);
+    let mut offline = Client::default();
+    let source = offline.dispatch(merged("inbox")).unwrap();
+    assert_eq!(source["rows"].as_array().unwrap().len(), 6);
+    assert_eq!(source["rows"][0]["key"], "imap:42:10006");
+    let pending = offline.dispatch(merged("trash")).unwrap();
+    assert_eq!(pending["rows"], before["rows"]);
+    assert_eq!(pending["accountCounts"][0]["cached"], true);
+    assert_eq!(pending["accountCounts"][0]["refreshRequired"], true);
+    client.desktop_request(cache()).unwrap();
+    client.desktop_request(json!({"action":"resume","liveConnection":true,
+        "changes":{"action":"folder","id":trash}})).unwrap();
+    let updated = offline.dispatch(merged("trash")).unwrap();
+    assert_eq!(updated["accountCounts"][0]["cached"], true);
+    assert_eq!(updated["accountCounts"][0]["refreshRequired"], false);
+    assert_eq!(updated["rows"][0]["key"], "imap:77:18002");
+    assert_eq!(updated["rows"].as_array().unwrap().len(), 2);
 }

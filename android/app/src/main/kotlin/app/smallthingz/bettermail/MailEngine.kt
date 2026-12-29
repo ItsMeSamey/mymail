@@ -255,7 +255,8 @@ internal class MailModel @JvmOverloads constructor(
     private var backgroundPage: JSONObject? = null
     private var preview: CachedMailNavigation? = null
     private var loadingPreview: Job? = null
-    private var passiveWorkerBusy = false
+    private var passiveOperations = 0
+    private val passiveWorkerBusy get() = passiveOperations > 0
     private val navigationPending get() = passiveWorkerBusy || mailBusy() || transfers.isNotEmpty() || preview != null || loadingPreview != null
     private val visibleAccount get() = if (preview == null) active else
         preview?.owner?.let { UnifiedMailboxRoute.currentRecord(records, it) }
@@ -311,6 +312,7 @@ internal class MailModel @JvmOverloads constructor(
                     target.open(directory, ids, true) { cachePage(it) }
                 } ?: return@launch
                 if (epoch != routeEpoch || alreadyReading && !reading || draft != null ||
+                    target.key != null && (-1 to target.key) in hiddenFor(result) ||
                     owner != null && UnifiedMailboxRoute.currentRecord(records, owner) == null ||
                     owner == null && records !== snapshot) return@launch
                 deferredNavigation.take()
@@ -383,6 +385,9 @@ internal class MailModel @JvmOverloads constructor(
         val removes get() = action == "move" || action == "trash"
     }
     private val transfers = ArrayDeque<Transfer>()
+    // A cached preview may have been read before the worker committed a move.
+    // Keep confirmed removals masked until the preview is rebound to a fresh page.
+    private val previewRemovals = mutableListOf<Transfer>()
     private var runningTransfer: Transfer? = null
     val hidden = MutableStateFlow(emptySet<Pair<Int,String>>())
 
@@ -394,9 +399,10 @@ internal class MailModel @JvmOverloads constructor(
     private fun folderKey(view: JSONObject) = view.optJSONArray("folders")
         ?.optJSONObject(view.optInt("folder",-1))?.optString("key")
 
-    private fun refreshHidden() {
-        val view = page.value
-        hidden.value = transfers.filter { it.removes }.flatMap { t ->
+    private fun refreshHidden() { hidden.value = hiddenFor(page.value) }
+
+    fun hiddenFor(view: JSONObject): Set<Pair<Int, String>> =
+        (transfers + previewRemovals).filter { it.removes }.flatMap { t ->
             if (view.optBoolean("unified")) {
                 val source = UnifiedMailboxRoute.source(view,t.account)
                 if (source == null || source.folderKey != t.folder ||
@@ -405,11 +411,14 @@ internal class MailModel @JvmOverloads constructor(
             } else if (folderKey(view) != t.folder || owner(view.optJSONObject("draftOwner")) != t.account) emptyList()
             else t.keys.map { -1 to it }
         }.toSet()
-    }
 
     fun transfer(view: JSONObject, rows: List<JSONObject>, action: String, destinations: Map<Int, String>?): (() -> Unit)? {
-        if (view !== page.value || rows.isEmpty()) return null
+        val readerBatch = reading && fromUnified && view === readerOrigin && action == "trash"
+        if (view !== page.value && !readerBatch || rows.isEmpty()) return null
+        if (rows.any { view.optJSONArray("rows")?.optJSONObject(it.optInt("id", -1)) !== it }) return null
         val unified = view.optBoolean("unified")
+        val sourcePreview = if (readerBatch || unified && operationKind.value == OperationKind.NAVIGATION)
+            CachedMailNavigation(null, UnifiedFolders.current(view)) else preview
         val groups = rows.groupBy { it.optInt("accountIndex", -1) }
         if (!unified && groups.keys != setOf(-1)) return null
         if (action == "copy" || action == "move") {
@@ -426,11 +435,11 @@ internal class MailModel @JvmOverloads constructor(
             val keys = route?.rows?.mapTo(hashSetOf()) { it.key }
                 ?: selected.mapTo(hashSetOf()) { it.opt("key") as? String ?: return null }
             if (keys.size != selected.size || unified && UnifiedMailboxRoute.currentRecord(records, account) == null ||
-                transfers.any { it.removes && it.account == account && it.folder == folder && it.keys.any(keys::contains) }) return null
+                (transfers + previewRemovals).any { it.removes && it.account == account && it.folder == folder && it.keys.any(keys::contains) }) return null
             val destination = destinations?.get(index)
             if (destination != null && (destination == folder ||
                     uniqueIndex(source.optJSONArray("folders")) { it.opt("key") == destination } == null)) return null
-            Transfer(account, unified, folder, keys, action, destination, preview)
+            Transfer(account, unified, folder, keys, action, destination, sourcePreview)
         }
         transfers.addAll(items)
         if (!items.first().removes) {
@@ -438,6 +447,8 @@ internal class MailModel @JvmOverloads constructor(
             drainNavigation()
             return {}
         }
+        // An older read may still be returning while this row is removed.
+        if (!reading && operationKind.value == OperationKind.NAVIGATION) ++readerEpoch
         reading = false
         refreshHidden()
         val timer = viewModelScope.launch {
@@ -517,8 +528,66 @@ internal class MailModel @JvmOverloads constructor(
             error(if (!MailEngine.available) "Mail engine unavailable" else "Message, account or folder changed. Refresh the mailbox.")
         }
         preview?.let { return attachPreview(it, foreground = true) }
-        val next = deferredNavigation.take() ?: return
-        if (!next.execute()) error("${next.label} not opened: mailbox or settings changed. Try again.")
+        val next = deferredNavigation.take()
+        if (next != null && !next.execute()) error("${next.label} not opened: mailbox or settings changed. Try again.")
+        resumeMailbox()
+    }
+
+    val navigationWaiting get() = deferredNavigation.hasPending || loadingPreview != null
+    private var requestedRefresh: MailNavigationScope? = null
+    fun requestRefresh() {
+        if (reading || route.isNotEmpty() || draft != null || searching) return
+        requestedRefresh = scope(page.value)
+        resumeMailbox()
+    }
+
+    // Only the Rust mailto parser supplies editable fields. Keep pending links
+    // in the retained model, never in the saved state or on disk.
+    private val links = ArrayDeque<String>()
+    private val parseLink: (String) -> JSONObject = { link ->
+        check(MailEngine.available)
+        JSONObject(MailEngine.request(JSONObject().put("action", "mailto").put("path", link).toString()))
+    }
+    private var prefill: JSONObject? = null
+    val readyLink = MutableStateFlow<JSONObject?>(null)
+
+    fun enqueueMailto(link: String) {
+        if (links.lastOrNull() != link) links.addLast(link)
+        resumeMailbox()
+    }
+
+    fun takeMailto(expected: JSONObject): JSONObject? {
+        if (readyLink.value !== expected || prefill !== expected) return null
+        readyLink.value = null
+        if (navigationPending || deferredNavigation.hasPending || route.isNotEmpty() || draft != null) return null
+        prefill = null
+        return expected
+    }
+
+    fun resumeMailbox() {
+        if (navigationPending || deferredNavigation.hasPending || route.isNotEmpty() || draft != null ||
+            polling || oauthLease != null) return
+        prefill?.let { readyLink.value = it; return }
+        if (links.isNotEmpty()) {
+            val link = links.removeFirst()
+            beginOperation(OperationKind.NAVIGATION)
+            viewModelScope.launch {
+                try {
+                    val result = withContext(MailEngine.worker) { parseLink(link) }
+                    prefill = result.optJSONObject("editor")
+                    if (prefill == null) error(result.label("error").ifBlank { "Invalid mailto link." })
+                } catch (cancelled: CancellationException) { throw cancelled }
+                catch (_: Exception) { error("Could not open mailto link.") }
+                finally { finishOperation(drain = viewModelScope.coroutineContext[Job]?.isActive == true) }
+            }
+            return
+        }
+        val refresh = requestedRefresh ?: return
+        requestedRefresh = null
+        val current = scope(page.value)
+        if (reading || searching || !refresh.sameFolder(current) ||
+            !current.unified && !refresh.samePage(current)) return
+        if (current.unified) showUnified(true) else send("refresh")
     }
     private val preferenceLock = kotlinx.coroutines.sync.Mutex()
     suspend fun synchronizePreferences(): Boolean {
@@ -584,6 +653,7 @@ internal class MailModel @JvmOverloads constructor(
         if (operationKind.value == OperationKind.REFRESH)
             owner(active)?.let { refreshSchedule.checked(it, android.os.SystemClock.elapsedRealtime()) }
         runningTransfer?.let { transfers.remove(it); runningTransfer = null }
+        if (preview == null && loadingPreview == null) previewRemovals.clear()
         refreshHidden()
         mutationBusy.value = false
         operationKind.value = OperationKind.IDLE
@@ -836,24 +906,25 @@ internal class MailModel @JvmOverloads constructor(
     private var fromUnified = false
     private var readerOrigin: JSONObject? = null
 
-    fun stepUnified(key: String, visible: List<JSONObject>, delta: Int): Boolean {
-        if (!fromUnified) return false
-        val origin = readerOrigin ?: return true
-        val currentOwner = UnifiedMailboxRoute.owner(page.value.optJSONObject("draftOwner"),canonical=true)
-        val currentFolder = UnifiedMailboxRoute.folderKey(page.value)
-        if (currentOwner == null || currentFolder == null ||
-            UnifiedMailboxRoute.owner(visibleAccount) != currentOwner ||
-            UnifiedMailboxRoute.currentRecord(records,currentOwner) == null) return true
-        val index = visible.indices.singleOrNull { i ->
-            val ref = UnifiedMailboxRoute.row(origin,visible[i])
-            ref != null && ref.key == key && ref.owner == currentOwner && ref.folderKey == currentFolder
-        }
-        if (index != null) visible.getOrNull(index + delta)?.let {
-            val ref = UnifiedMailboxRoute.row(origin,it)
-            if (ref != null && UnifiedMailboxRoute.currentRecord(records,ref.owner) != null)
-                send("read",ref.rowId,origin=origin)
-        }
-        return true
+    fun listPage(): JSONObject = if (reading && fromUnified) readerOrigin ?: page.value else page.value
+
+    /** Locate the reader in the displayed order, including Unified rows with equal UIDs. */
+    fun readerRow(visible: List<JSONObject>): JSONObject? {
+        val view = page.value
+        val current = view.optJSONArray("rows")?.optJSONObject(view.optInt("selected", -1)) ?: return null
+        if (!reading || !fromUnified) return current.takeIf { visible.contains(it) }
+        val origin = readerOrigin ?: return null
+        val account = UnifiedMailboxRoute.owner(view.optJSONObject("draftOwner")) ?: return null
+        val source = UnifiedMailboxRoute.source(origin, account) ?: return null
+        if (source.folderKey != UnifiedMailboxRoute.folderKey(view) ||
+            UnifiedMailboxRoute.currentRecord(records, account) == null) return null
+        return visible.singleOrNull { it.optInt("accountIndex", -1) == source.index &&
+            it.opt("key") == current.opt("key") && it.optInt("folder", -1) == source.value.optInt("folder", -1) }
+    }
+
+    fun openRow(view: JSONObject, row: JSONObject) {
+        if (view !== listPage() || view.optJSONArray("rows")?.optJSONObject(row.optInt("id", -1)) !== row) return
+        send("read", row.getInt("id"), origin = view.takeIf { it !== page.value })
     }
 
     private suspend fun merged(folder: String): JSONObject {
@@ -882,7 +953,6 @@ internal class MailModel @JvmOverloads constructor(
         drainNavigation()
     }
 
-    fun syncUnified() = showUnified(true)
     fun returnToUnified(): Boolean {
         if (!fromUnified) return false
         openUnified(UnifiedFolders.current(readerOrigin))
@@ -1014,6 +1084,7 @@ internal class MailModel @JvmOverloads constructor(
         if (started) return
         started = true
         if (!MailEngine.available) return error("Mail engine unavailable. Install the build for this device.")
+        if (link != null) links.addLast(link)
         viewModelScope.launch {
             beginOperation(OperationKind.NAVIGATION)
             var ready = -1
@@ -1056,10 +1127,7 @@ internal class MailModel @JvmOverloads constructor(
             } catch (cancelled: kotlinx.coroutines.CancellationException) { throw cancelled }
             catch (_: Exception) { error("Could not initialize mail storage") }
             finally { finishOperation(drain = false) }
-            if (prepared) when {
-                link != null -> send("mailto", path = link)
-                ready >= 0 && displayed != accounts.value && canRestoreInbox() -> unified()
-            }
+            if (prepared && link == null && ready >= 0 && displayed != accounts.value && canRestoreInbox()) unified()
             drainNavigation()
             if (retryCredentialSync) scheduleCredentialSyncRetry()
         }
@@ -1222,7 +1290,11 @@ internal class MailModel @JvmOverloads constructor(
                     } else uniqueIndex(next.optJSONArray("rows")) { candidate ->
                         candidate.has("key") && !candidate.isNull("key") && candidate.optString("key") == key
                     }
-                    if (!expected.sameFolder(scope(next)) || index == null) false
+                    if (unifiedRow != null && reading && fromUnified && readerOrigin === current &&
+                        routeEpoch == expected.routeEpoch && UnifiedMailboxRoute.currentRecord(records, unifiedRow.owner) != null) {
+                        send("read", unifiedRow.rowId, origin = current)
+                        true
+                    } else if (!expected.sameFolder(scope(next)) || index == null) false
                     else { send("read", index); true }
                 }
             }
@@ -1283,7 +1355,12 @@ internal class MailModel @JvmOverloads constructor(
     }
 
     fun send(action: String, id: Any? = null, path: String? = null, changes: JSONObject? = null, origin: JSONObject? = null) {
-        if (action == "refresh" && navigationPending) return
+        if (action == "refresh" && navigationPending) return requestRefresh()
+        if (action == "read" || action == "star" || action == "seen") {
+            val view = origin ?: page.value
+            val row = view.optJSONArray("rows")?.optJSONObject(id as? Int ?: -1) ?: return
+            if ((row.optInt("accountIndex", -1) to row.optString("key")) in hiddenFor(view)) return
+        }
         if (navigationPending && path == null && changes == null && (action == "cache" || action == "read")) {
             val view = origin ?: page.value
             val target = if (action == "read") CachedMailNavigation.reader(view, id as? Int ?: -1)
@@ -1299,12 +1376,18 @@ internal class MailModel @JvmOverloads constructor(
             drainNavigation()
             return
         }
-        if (!MailEngine.available) return error("Mail engine unavailable")
         if (navigationPending && action in listOf("folder", "older", "newer")) {
-            queueNavigation(action, id, path, changes)
+            if (!queueNavigation(action, id, path, changes)) return conflict()
+            if (action == "folder") {
+                val view = page.value
+                val account = owner(view.optJSONObject("draftOwner"))
+                val key = view.optJSONArray("folders")?.optJSONObject(id as? Int ?: -1)?.opt("key") as? String
+                if (account != null && !key.isNullOrEmpty()) openPreview(CachedMailNavigation(account, key))
+            }
             drainNavigation()
             return
         }
+        if (!MailEngine.available) return error("Mail engine unavailable")
         if (mailBusy() || (preview != null || loadingPreview != null) && action != "batch") {
             if (queueRefreshMutation(action, id, path, changes)) return
             if (action == "star" || action == "seen") {
@@ -1454,6 +1537,12 @@ internal class MailModel @JvmOverloads constructor(
                         if (local.label("error") == "Not cached. Refresh to reconnect.") resume(request,routeLease) else local
                     }
                     else -> call(request,routeLease=routeLease,requireLease=routeLease!=null)
+                }
+                runningTransfer?.takeIf { it.removes && (preview != null || loadingPreview != null) }?.let { transfer ->
+                    if (reply.optBoolean("live") && !reply.optBoolean("stale") && !reply.has("error") &&
+                        owner(reply.optJSONObject("draftOwner")) == transfer.account && folderKey(reply) == transfer.folder &&
+                        reply.optJSONArray("rows")?.objects()?.none { it.optString("key") in transfer.keys } == true)
+                        previewRemovals.add(transfer)
                 }
                 if (routed && (action != "read" || !reply.has("rows"))) {
                     active = null
@@ -1683,16 +1772,20 @@ internal class MailModel @JvmOverloads constructor(
         }
     }
 
-    private fun finishRead(routeLease:AtomicReference<NativeMailboxEpoch.Lease?>? = null) = viewModelScope.launch(MailEngine.worker) {
-        if (routeLease != null && !MailEngine.mailboxEpoch.owns(routeLease.get())) return@launch
-        if (!MailEngine.finishRead()) error("Could not mark message as read")
+    private fun finishRead(routeLease: AtomicReference<NativeMailboxEpoch.Lease?>? = null) = viewModelScope.launch {
+        passiveOperation {
+            withContext(MailEngine.worker) {
+                if (routeLease != null && !MailEngine.mailboxEpoch.owns(routeLease.get())) return@withContext
+                if (!MailEngine.finishRead()) error("Could not mark message as read")
+            }
+        }
     }
 
     // Paint disk hits first. Revalidate the original key on the server only for unread mail.
     private fun syncRead(snapshot: JSONObject, request: JSONObject, unifiedRoute: UnifiedMailboxRoute.Captured? = null,
                          routeLease:AtomicReference<NativeMailboxEpoch.Lease?>? = null) = viewModelScope.launch {
         delay(350)
-        if (page.value !== snapshot || mailBusy() || preview != null || loadingPreview != null) return@launch
+        if (!reading || page.value !== snapshot || mailBusy() || preview != null || loadingPreview != null) return@launch
         val admittedRequest = if (unifiedRoute != null) {
             val remapped = UnifiedMailboxRoute.remap(unifiedRoute,snapshot)
             val selected = snapshot.optJSONArray("rows")?.optJSONObject(snapshot.optInt("selected",-1))
@@ -1747,12 +1840,15 @@ internal class MailModel @JvmOverloads constructor(
         catch (_: Exception) { error("Could not save sign-in") }
     }
 
-    private suspend fun passiveCall(request: JSONObject): JSONObject {
-        check(!passiveWorkerBusy)
-        passiveWorkerBusy = true
-        try { return call(request, adopt = false) }
+    private suspend fun passiveCall(request: JSONObject) = passiveOperation { call(request, adopt = false) }
+
+    // Register before dispatch so a tap can use the cache while the server
+    // acknowledges a read, even when the foreground progress bar is idle.
+    private suspend fun <T> passiveOperation(work: suspend () -> T): T {
+        ++passiveOperations
+        try { return work() }
         finally {
-            passiveWorkerBusy = false
+            --passiveOperations
             drainNavigation()
         }
     }

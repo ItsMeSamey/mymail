@@ -2,6 +2,7 @@
 #include <QtWidgets>
 #include <algorithm>
 #include <optional>
+#include <functional>
 
 namespace MailSelection {
 constexpr int StableKeyRole = Qt::UserRole + 5;
@@ -11,11 +12,21 @@ using Rows = QList<QJsonObject>;
 // before mouse-up must not turn a selection gesture into an open request.
 class MessageList final : public QListWidget {
     bool selecting = false;
+    QTimer preview;
+    QPersistentModelIndex target;
     static bool modifiesSelection(Qt::KeyboardModifiers mods) {
         return mods.testFlag(Qt::ControlModifier) || mods.testFlag(Qt::ShiftModifier);
     }
 protected:
+    QItemSelectionModel::SelectionFlags selectionCommand(const QModelIndex &index, const QEvent *event = nullptr) const override {
+        return selecting ? QListWidget::selectionCommand(index, event) : QItemSelectionModel::NoUpdate;
+    }
+    void hideEvent(QHideEvent *event) override {
+        cancelPreview();
+        QListWidget::hideEvent(event);
+    }
     void mousePressEvent(QMouseEvent *event) override {
+        cancelPreview();
         selecting = modifiesSelection(event->modifiers());
         QListWidget::mousePressEvent(event);
     }
@@ -29,6 +40,14 @@ protected:
         QListWidget::mouseDoubleClickEvent(event);
     }
     void keyPressEvent(QKeyEvent *event) override {
+        const bool plain = event->modifiers() == Qt::NoModifier;
+        if (plain && event->key() == Qt::Key_Space) {
+            if (!event->isAutoRepeat() && currentItem() && !currentItem()->isHidden() && onToggleCheck)
+                onToggleCheck(currentItem());
+            event->accept();
+            return;
+        }
+        cancelPreview();
         if (checking && event->key() == Qt::Key_Escape) {
             clearSelection();
             event->accept();
@@ -38,23 +57,42 @@ protected:
         selecting = selecting || modifiesSelection(event->modifiers());
         QListWidget::keyPressEvent(event);
         selecting = prior;
+        if (plain) switch (event->key()) {
+        case Qt::Key_Up: case Qt::Key_Down: case Qt::Key_Home: case Qt::Key_End:
+        case Qt::Key_PageUp: case Qt::Key_PageDown:
+            schedulePreview();
+        }
     }
 public:
-    using QListWidget::QListWidget;
+    explicit MessageList(QWidget *parent = nullptr) : QListWidget(parent) {
+        preview.setSingleShot(true);
+        connect(&preview, &QTimer::timeout, this, [this] {
+            if (target.isValid() && target == currentIndex() && !isRowHidden(target.row()) && onPreview)
+                onPreview(currentItem());
+        });
+    }
+    std::function<void(QListWidgetItem *)> onPreview, onToggleCheck;
+    bool previewPending() const { return preview.isActive() && target.isValid() && target == currentIndex(); }
+    void cancelPreview() { preview.stop(); }
+    void schedulePreview() {
+        target = currentIndex();
+        preview.start(100);
+    }
     bool checking = false;
     bool selectionGesture() const { return selecting; }
 };
 
-// Visible selected rows only. Never trust a retained index after a model
+// Never trust a retained index after a model
 // replacement: each item must still identify the exact current stable key.
-inline Rows rows(const QListWidget &list, const QJsonObject &page) {
+inline Rows validatedRows(const QListWidget &list, const QJsonObject &page, const QList<QListWidgetItem *> &items) {
     const auto source = page.value("rows").toArray();
     Rows result;
     QSet<QString> admitted;
-    for (const auto *item : list.selectedItems()) {
-        if (item->isHidden()) continue;
-        const auto i = item->data(Qt::UserRole).toLongLong();
-        if (i < 0 || i >= source.size()) return {};
+    for (const auto *item : items) {
+        if (!item || item->listWidget() != &list || item->isHidden()) continue;
+        bool valid;
+        const auto i = item->data(Qt::UserRole).toLongLong(&valid);
+        if (!valid || i < 0 || i >= source.size()) return {};
         const auto row = source.at(i).toObject();
         const auto key = row.value("key").toString();
         if (key.isEmpty() || row.value("id").toInteger(-1) != i ||
@@ -66,6 +104,15 @@ inline Rows rows(const QListWidget &list, const QJsonObject &page) {
         return a.value("id").toInteger() < b.value("id").toInteger();
     });
     return result;
+}
+
+inline Rows rowForItem(const QListWidget &list, const QJsonObject &page, QListWidgetItem *item) {
+    return validatedRows(list, page, {item});
+}
+
+inline Rows rows(const QListWidget &list, const QJsonObject &page) {
+    if (list.selectionModel()->hasSelection()) return validatedRows(list, page, list.selectedItems());
+    return rowForItem(list, page, list.currentItem());
 }
 
 inline QJsonArray keys(const Rows &rows) {

@@ -65,7 +65,7 @@ internal class CachedMailNavigation(
         }
         val id = JSONObject().put("host", owner.first).put("user", owner.second)
         val snapshot = call(JSONObject().put("action", "cache").put("path", directory).put("id", id)
-            .put("dataAnchor", directory).put("dataPath", directory).put("changes", JSONObject().put("folderKey", route?.source?.folderKey)))
+            .put("dataAnchor", directory).put("dataPath", directory).put("changes", JSONObject().put("folderKey", folder)))
         if (!matches(snapshot) || route != null && read && UnifiedMailboxRoute.remap(route, snapshot) == null) return null
         if (!read || key == null) return snapshot
         val index = position(snapshot, key) ?: return null

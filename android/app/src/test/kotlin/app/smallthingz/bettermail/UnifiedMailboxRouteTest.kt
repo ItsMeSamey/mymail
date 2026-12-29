@@ -96,6 +96,10 @@ class UnifiedMailboxRouteTest {
         val view = unifiedFolder("archive")
         val sources = view.getJSONArray("accountCounts")
         assertTrue(UnifiedFolders.missing(view).isEmpty())
+        sources.getJSONObject(1).put("refreshRequired", true)
+        assertEquals(setOf(a), UnifiedFolders.missing(view))
+        assertNotNull(UnifiedMailboxRoute.row(view, 0))
+        sources.getJSONObject(1).remove("refreshRequired")
         sources.getJSONObject(1).put("cached", false)
         assertEquals(setOf(a), UnifiedFolders.missing(view))
         assertNull(UnifiedMailboxRoute.row(view, 0))
@@ -337,8 +341,13 @@ class UnifiedMailboxRouteTest {
             }
             MailModel::class.java.getDeclaredField("records").apply { isAccessible = true }
                 .set(model, listOf(record(a), record(b)))
-            model.busy.value = true
             model.page.value = cache(a)
+            // An unowned lease exercises the real finalization queue without
+            // ever allowing the synthetic worker to invoke native mail.
+            val lease = java.util.concurrent.atomic.AtomicReference<NativeMailboxEpoch.Lease?>()
+            MailModel::class.java.getDeclaredMethod("finishRead", lease.javaClass)
+                .apply { isAccessible = true }.invoke(model, lease)
+            assertFalse(model.busy.value)
             fun awaitPage(predicate: (JSONObject) -> Boolean) {
                 val deadline = System.nanoTime() + 2_000_000_000
                 while (!predicate(model.page.value) && System.nanoTime() < deadline) {
@@ -351,6 +360,8 @@ class UnifiedMailboxRouteTest {
             model.signIn(1)
             awaitPage { UnifiedMailboxRoute.snapshotOwner(it) == b }
             assertEquals(b.first, model.activeHost)
+            assertFalse(model.busy.value)
+            model.busy.value = true
             model.send("read", 1)
             awaitPage { it.optString("body") == "Local body" }
             assertTrue(model.reading)
@@ -374,6 +385,46 @@ class UnifiedMailboxRouteTest {
             assertTrue(model.hidden.value.isEmpty())
             assertTrue(model.events.tryReceive().isFailure)
         } finally { gate.countDown() }
+    }
+
+    @Test fun refreshDuringWorkCoalescesAndDoesNotCrossFolderBoundaries() {
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication())
+        fun finish() = model.javaClass.getDeclaredMethod("finishOperation", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(model, true)
+        assertFalse(MailEngine.available)
+        model.page.value = cache(a).put("number", 1)
+        model.busy.value = true
+        repeat(5) { model.requestRefresh() }
+        assertTrue(model.events.tryReceive().isFailure)
+        model.page.value = cache(a).put("number", 1)
+        finish()
+        // Each actual dispatch in this isolated app reports one missing library.
+        assertEquals("Mail engine unavailable", model.events.tryReceive().getOrNull()?.optString("error"))
+        assertTrue(model.events.tryReceive().isFailure)
+        model.busy.value = true
+        model.requestRefresh()
+        model.page.value = cache(a, 0).put("number", 1)
+        finish()
+        assertTrue(model.events.tryReceive().isFailure)
+    }
+
+    @Test fun cachedAccountNavigationRequestsExactProviderFolderDuringSync() {
+        val model = MailModel(org.robolectric.RuntimeEnvironment.getApplication()) { request ->
+            check(request.getJSONObject("changes").getString("folderKey") == "Archive")
+            cache(a, 0)
+        }
+        MailModel::class.java.getDeclaredField("records").apply { isAccessible = true }.set(model, listOf(record(a)))
+        model.page.value = cache(a)
+        model.busy.value = true
+        model.send("folder", 0)
+        val deadline = System.nanoTime() + 2_000_000_000
+        while (model.page.value.optInt("folder") != 0 && System.nanoTime() < deadline) {
+            org.robolectric.Shadows.shadowOf(android.os.Looper.getMainLooper()).idle()
+            Thread.sleep(5)
+        }
+        assertEquals("Archive", UnifiedMailboxRoute.folderKey(model.page.value))
+        assertTrue(model.busy.value)
+        assertFalse(model.reading)
     }
 
     @Test fun cachedReaderRefusesWrongOwnerOrWrongSelectedMessage() = runBlocking {

@@ -285,6 +285,10 @@ fn cache_root(request: &Value) -> Result<PathBuf, &'static str> {
     Ok(path.join("bettermail-v1"))
 }
 
+fn pending_transfer(dir: &Path, folder: &str) -> PathBuf {
+    dir.join(format!("pending-{}", key(folder)))
+}
+
 fn folder_state(dir: &Path, folder: &str) -> PathBuf {
     dir.join(format!("s{}", key(folder)))
 }
@@ -541,11 +545,10 @@ impl Cache {
         };
         if let Some(id) = id {
             self.bind(id);
-            let inbox = request["changes"]["inbox"] == true;
             if let Some(page) = self
                 .dir
                 .as_ref()
-                .and_then(|dir| snapshot(dir, &self.id, inbox, request["changes"]["folderKey"].as_str()))
+                .and_then(|dir| snapshot(dir, &self.id, &request["changes"]))
             {
                 self.page = Some(page.clone());
                 return Ok(page);
@@ -711,6 +714,14 @@ impl Cache {
         Ok(Some(deferred > 0))
     }
 
+    // IMAP assigns new destination UIDs. Keep the existing offline list
+    // readable but request a fresh first page when that folder is opened.
+    pub fn transferred_to(&self, folder: &str) {
+        if let Some(dir) = &self.dir {
+            let _ = write(&pending_transfer(dir, folder), b"1");
+        }
+    }
+
     pub fn save(&self, account: &mut Account, view: &Value, action: &str) -> io::Result<()> {
         let disk_only = account.disk_only.take();
         if !account.selection_valid() || (account.history_changed && action != "backfill") { return Ok(()); }
@@ -763,6 +774,9 @@ impl Cache {
                 if let Some(old) = previous { retire_originals(dir, &self.id, account, &old); }
             }
             if changed { write(&state, &revision)?; }
+            if account.page == 1 && !matches!(action, "warm" | "read" | "seen" | "star" | "batch") {
+                let _ = fs::remove_file(pending_transfer(dir, &folder.id));
+            }
             if action == "backfill" { return Ok(()); }
             if !matches_snapshot(&current, &bytes) { write(&current, &bytes)?; }
         } else {

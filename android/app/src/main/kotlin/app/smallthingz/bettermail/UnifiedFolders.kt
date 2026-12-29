@@ -53,7 +53,7 @@ internal object UnifiedFolders {
         return buildSet {
             for (i in 0 until sources.length()) {
                 val source = sources.optJSONObject(i) ?: continue
-                if (source.opt("cached") != false) continue
+                if (source.opt("cached") != false && source.opt("refreshRequired") != true) continue
                 // A known account without this folder must not fall back to Inbox.
                 if (source.optJSONArray("folders") != null && source.isNull("folder")) continue
                 UnifiedMailboxRoute.owner(source.optJSONObject("owner"), canonical = true)?.let(::add)

@@ -144,17 +144,18 @@ void driveWindow() {
         if (phase == -2) {
             if (nav->count() != 2 || !list->isVisible() || list->count() != 1 ||
                 !QFile::exists(signalPath("discovering"))) return;
-            auto first = window->findChild<QTextBrowser *>("firstMessage");
-            if (!first || !first->isVisible() || first->toPlainText() != body(0)) return;
-            if (!list->selectedItems().isEmpty() || window->findChild<QStatusBar *>()) return QCoreApplication::exit(28);
-            qInfo("PASS cached first preview without selection or status bar");
+            for (auto reader : window->findChild<QWidget *>("readerPane")->findChildren<QTextBrowser *>())
+                if (reader->isVisible() || !reader->toPlainText().isEmpty()) return QCoreApplication::exit(28);
+            if (!list->selectedItems().isEmpty() || window->findChild<QStatusBar *>() ||
+                window->findChild<QWidget *>("readerHeader")->isVisible()) return QCoreApplication::exit(28);
+            qInfo("PASS empty reader without selection or status bar");
             if (list->testAttribute(Qt::WA_TransparentForMouseEvents)) return QCoreApplication::exit(15);
             ++phase;
-            list->setCurrentRow(0);
+            list->setCurrentRow(0, QItemSelectionModel::NoUpdate);
             return list->itemActivated(list->currentItem());
         }
         if (phase == -1) {
-            if (!visibleBody(0) || window->findChild<QTextBrowser *>("firstMessage")->isVisible()) return;
+            if (!visibleBody(0) || !window->findChild<QWidget *>("readerHeader")->isVisible()) return;
             qInfo("PASS cached read while roster is pending");
             ++phase;
             QFile(signalPath("previewed")).open(QIODevice::WriteOnly);
@@ -196,14 +197,25 @@ void driveWindow() {
             if (!QFile::exists(signalPath("refreshing"))) return;
             nav->setCurrentIndex(3);
             nav->activated(nav->currentIndex());
-            if (list->item(0)->isHidden() || !list->item(1)->isHidden()) return QCoreApplication::exit(17);
+            phase = 101;
+            return;
+        }
+        if (phase == 101) {
+            auto direct = window->findChild<QListWidget *>("accountRows");
+            if (!direct->isVisible() || direct->count() != 2) return;
+            if (!direct->item(1)->text().contains("Subject 2")) return QCoreApplication::exit(17);
             nav->setCurrentIndex(0);
             nav->activated(nav->currentIndex());
+            phase = 102;
+            return;
+        }
+        if (phase == 102) {
+            if (!list->isVisible() || list->count() != 3) return;
             for (int i : {0, 2}) {
-                list->setCurrentRow(i);
+                list->setCurrentRow(i, QItemSelectionModel::NoUpdate);
                 list->itemActivated(list->currentItem());
             }
-            ++phase;
+            phase = 7;
             return;
         }
         if (phase == 7) {
@@ -244,7 +256,7 @@ void driveWindow() {
                 if (rows->currentRow() != open || !normal->isVisible()) return;
                 original.clear();
                 for (auto reader : pane->findChildren<QTextBrowser *>())
-                    if (reader->isVisible() && reader->objectName() != "firstMessage" &&
+                    if (reader->isVisible() &&
                         reader->toPlainText() == body(1)) original = reader;
                 if (!original) return;
                 highlighted = rows->item(open)->isSelected();
@@ -295,6 +307,7 @@ void driveWindow() {
             if (nav->currentIndex() != 2) return QCoreApplication::exit(13);
             auto accountRows = window->findChild<QListWidget *>("accountRows");
             if (!accountRows || !accountRows->isVisible()) return QCoreApplication::exit(26);
+            if (accountRows->count() != 2) return;
             avatar(accountRows, 0);
             avatar(accountRows, 1);
             if (accountRows->selectedItems().size() != 2) return QCoreApplication::exit(27);
@@ -303,12 +316,12 @@ void driveWindow() {
             if (!accountRows->selectedItems().isEmpty()) return QCoreApplication::exit(28);
             qInfo("PASS account avatar select and clear");
             phase = 19;
-            accountRows->setCurrentRow(1);
+            accountRows->setCurrentRow(1, QItemSelectionModel::NoUpdate);
             return accountRows->itemActivated(accountRows->currentItem());
         }
         auto rail = window->findChild<QListView *>("folderRail");
         if (phase == 4) {
-            if (!list->isVisible() || nav->currentIndex() != 0) return;
+            if (!list->isVisible() || list->count() != 3 || nav->currentIndex() != 0) return;
             auto toggle = window->findChild<QToolButton *>("toggleSidebar");
             if (!rail || !toggle || !rail->isVisible() || rail->model()->rowCount() != 2 ||
                 !window->findChild<QWidget *>("readerPane")->isVisible()) return QCoreApplication::exit(20);
@@ -338,13 +351,13 @@ void driveWindow() {
             return rail->activated(rail->model()->index(1,0));
         }
         if (phase == 11) {
-            if (rail->currentIndex().row() != 1 || !list->item(0)->text().contains("Sent message")) return;
+            if (rail->currentIndex().row() != 1 || list->count() != 3 || !list->item(0)->text().contains("Sent message")) return;
             qInfo("PASS unified Sent");
             ++phase;
             return rail->activated(rail->model()->index(0,0));
         }
         if (phase == 12 || phase == 13) {
-            if (rail->currentIndex().row() != 0) return;
+            if (rail->currentIndex().row() != 0 || list->count() != 3 || !list->item(1)->text().contains("Subject 0")) return;
             avatar(list, phase - 11);
             ++phase;
             return;
@@ -391,7 +404,7 @@ void driveWindow() {
                 QFile::remove(signalPath("reading"));
                 QFile(signalPath("holdRead")).open(QIODevice::WriteOnly);
                 ++phase;
-                rows->setCurrentRow(1);
+                rows->setCurrentRow(1, QItemSelectionModel::NoUpdate);
                 rows->itemActivated(rows->currentItem());
                 if (!nav->isEnabled() || !rail->isEnabled()) return QCoreApplication::exit(41);
                 return;
@@ -420,7 +433,7 @@ void driveWindow() {
             }
             if (!ready()) return;
             if (rail->currentIndex().row() != (unified ? 0 : 1) ||
-                !window->findChild<QWidget *>("firstMessage")->isVisible() ||
+                window->findChild<QWidget *>("readerHeader")->isVisible() ||
                 (!unified && (!rows->count() || !rows->item(0)->text().contains("Direct sent"))))
                 return QCoreApplication::exit(45);
             qInfo() << "PASS navigation during blocked read and stale reply rejection" << rows->objectName();

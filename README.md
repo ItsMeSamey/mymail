@@ -15,7 +15,7 @@ Android settings include theme, display, swipe actions, connections and individu
 
 Initialize the pinned dependencies with `git submodule update --init --recursive`. Access to the Kotlin UI repository is required for Android.
 
-For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets and Print Support. Linux also requires Qt SVG (`qt6-svg` on Arch).
+For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets, Network and Print Support. Linux also requires Qt SVG (`qt6-svg` on Arch).
 
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
@@ -77,7 +77,9 @@ Android follows the system theme. Both clients default to two lines per message.
 
 BetterMail opens Unified Inbox with the first cached inbox page from each signed-in account. Use the folder list for a combined view of Sent, Drafts, Archive and other folders. Each account contributes at most one folder for each standard role, with server-declared roles taking precedence. Other folders match by exact provider key. Hide folders in the account settings to exclude them from navigation and the merged view. Inbox always stays visible.
 
-On wide desktops, the reader previews the first visible message from cache without marking it read. Click a message to open it. Click avatars to select messages, then right-click for actions or use the selection toolbar. Changes across accounts run separately and stop if a provider fails. Earlier changes remain in effect. **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
+On desktop, opening BetterMail again activates the existing window. The reader starts empty. Click a row or use the arrow keys to open a message. Press **Space** or click an avatar to check a message. Moving the cursor leaves checked messages in place. **Delete** moves the checked messages to Trash, or the current message if none are checked. Use **Undo** to cancel a pending move. Each account handles its own changes.
+
+Right-click a message for more actions. **Ctrl+K** searches the current page. Compose uses the first account in Unified Inbox. Select a specific mailbox first to use that address.
 
 Set the foreground refresh interval per account or choose manual refresh. Centeral syncs theme, sender names, line count, text size, per-account folder visibility and refresh intervals in separate account-only settings keys. Android clients also sync swipe actions and page order. Local profile customizations stay on the device. The client merges folder visibility changes against the last synced set and retains unrelated changes. Centeral resolves simultaneous writes to the same key. **Backup** offers JSON and encrypted files. **Restore** detects the format.
 
@@ -94,6 +96,14 @@ Old databases stay on disk. This version does not import mail caches, settings o
 ## Verification
 
 Run `cargo test --locked --workspace` for unit tests, local SMTP submission and a synthetic Maildir session through the desktop bridge. No live mailbox is required.
+
+For desktop interaction and launch tests, install Qt Test and run
+
+```sh
+cmake -S qt -B build/qt -DBUILD_TESTING=ON
+cmake --build build/qt
+ctest --test-dir build/qt --output-on-failure
+```
 
 ```sh
 BETTERMAIL_BENCH=1 cargo test --locked --release -p mail-client --test maildir -- --nocapture

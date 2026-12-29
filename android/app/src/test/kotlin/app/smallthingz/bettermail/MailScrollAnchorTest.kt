@@ -2,7 +2,10 @@ package app.smallthingz.bettermail
 
 import android.animation.ValueAnimator
 import android.os.Looper
+import android.content.Intent
+import android.net.Uri
 import android.view.View
+import android.view.KeyEvent
 import android.view.ViewGroup
 import android.widget.ListView
 import androidx.lifecycle.ViewModelProvider
@@ -66,6 +69,196 @@ class MailScrollAnchorTest {
         assertEquals("same",current.getString("key")); assertEquals("stable original account",1,current.getInt("accountIndex"))
         assertEquals(2,list.firstVisiblePosition);assertEquals(before,list.getChildAt(0).top)
     }
+    @Test fun mailtoWaitsForExistingEditorSettingsAndWorkerWithoutResubmitting() = mounted(focused = true) { owner ->
+        val model = owner.model
+        val parsed = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val parser: (String) -> JSONObject = { link ->
+            parsed.add(link)
+            JSONObject().put("editor", JSONObject().put("subject", "Incoming").put("to", "a+b@fixture.invalid"))
+        }
+        ReflectionHelpers.setField(model, "parseLink", parser)
+        val deliver = MainActivity::class.java.getDeclaredMethod("onNewIntent", Intent::class.java).apply { isAccessible = true }
+        val link = "mailto:a+b@fixture.invalid?subject=Incoming"
+        fun receive(action: String, uri: String, flags: Int = 0) {
+            deliver.invoke(owner, Intent(action, Uri.parse(uri)).setFlags(flags))
+        }
+        val old = JSONObject().put("subject", "Keep this")
+        owner.editor = Composer(owner, old)
+        receive(Intent.ACTION_MAIN, link)
+        receive(Intent.ACTION_VIEW, "https://fixture.invalid")
+        receive(Intent.ACTION_VIEW, "mailto://fixture.invalid")
+        receive(Intent.ACTION_SENDTO, link, Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)
+        receive(Intent.ACTION_SENDTO, link)
+        layout(owner)
+        assertSame(old, model.draft)
+        assertTrue(parsed.isEmpty())
+        model.busy.value = true
+        owner.editor!!.close()
+        owner.settings()
+        model.javaClass.getDeclaredMethod("finishOperation", Boolean::class.javaPrimitiveType)
+            .apply { isAccessible = true }.invoke(model, true)
+        layout(owner)
+        assertEquals("settings", model.route)
+        assertTrue(parsed.isEmpty())
+        owner.mailbox()
+        val deadline = System.nanoTime() + 2_000_000_000
+        while (owner.editor == null && System.nanoTime() < deadline) { Thread.sleep(5); settle() }
+        assertEquals(listOf(link), parsed)
+        assertEquals("Incoming", model.draft?.optString("subject"))
+        assertEquals("a+b@fixture.invalid", model.draft?.optString("to"))
+        assertNull(model.readyLink.value)
+        owner.editor!!.close()
+        layout(owner)
+        assertNull(owner.editor)
+        assertEquals(1, parsed.size)
+    }
+
+    @Test fun rapidArrowsAdvanceWhileFirstReadIsBlocked() = mounted(focused = true) { owner ->
+        val keys = listOf("first", "second", "third", "fourth")
+        fun page() = page("one", "INBOX", keys).put("cached", true).put("live", false)
+        val model = owner.model
+        val held = java.util.concurrent.CountDownLatch(1)
+        val started = java.util.concurrent.CountDownLatch(1)
+        val cache: (JSONObject) -> JSONObject = { request ->
+            if (request.getString("action") == "read") {
+                started.countDown()
+                held.await(3, java.util.concurrent.TimeUnit.SECONDS)
+                page().put("selected", request.getInt("id")).put("body", request.getString("key"))
+            } else page()
+        }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(page().getJSONObject("draftOwner")))
+        model.busy.value = true
+        model.page.value = page()
+        layout(owner)
+        fun down() {
+            assertTrue(owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, KeyEvent.KEYCODE_DPAD_DOWN)))
+            owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, KeyEvent.KEYCODE_DPAD_DOWN))
+        }
+        try {
+            down()
+            settle()
+            assertTrue(started.await(1, java.util.concurrent.TimeUnit.SECONDS))
+            repeat(3) { down() }
+            // Refresh replaces every row before the next animation frame.
+            refresh(owner, model.page.value, page())
+            settle()
+            assertFalse(model.reading)
+        } finally { held.countDown() }
+        val deadline = System.nanoTime() + 2_000_000_000
+        while (!model.reading && System.nanoTime() < deadline) { Thread.sleep(5); settle() }
+        assertEquals("fourth", model.page.value.optString("body"))
+        assertEquals(3, model.page.value.optInt("selected"))
+    }
+
+    @Test fun keyboardAndTouchKeepChecksIndependentOfReadsAndHideTrashWhileRefreshing() = mounted(focused = true) { owner ->
+        val keys = listOf("first", "second", "third")
+        fun mailbox() = page("one", "INBOX", keys).put("trash", true).put("cached", true).put("live", false)
+        val model = owner.model
+        val cache: (JSONObject) -> JSONObject = { request ->
+            when (request.getString("action")) {
+                "cache" -> mailbox()
+                "read" -> mailbox().put("selected", request.getInt("id")).put("body", "Header\n\n${request.getString("key")}")
+                else -> error("Unexpected request")
+            }
+        }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, listOf(mailbox().getJSONObject("draftOwner")))
+        model.busy.value = true
+        model.operationKind.value = MailModel.OperationKind.REFRESH
+        model.page.value = mailbox()
+        layout(owner)
+        val list = mailList(owner)
+        fun checks(): Set<Int> = ReflectionHelpers.getField(list.adapter, "selection")
+        fun key(code: Int) {
+            assertTrue(owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, code)))
+            owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, code))
+            layout(owner)
+        }
+        fun awaitRead(expected: String) {
+            val deadline = System.nanoTime() + 2_000_000_000
+            while ((!model.reading || model.page.value.optString("body").substringAfter("\n\n") != expected) && System.nanoTime() < deadline) {
+                Thread.sleep(5)
+                settle()
+            }
+            layout(owner)
+            assertTrue(model.reading)
+            assertEquals(expected, model.page.value.getString("body").substringAfter("\n\n"))
+            assertTrue(model.busy.value)
+        }
+        assertFalse(model.reading)
+        assertTrue(checks().isEmpty())
+        assertTrue(list.getChildAt(0).performLongClick())
+        layout(owner)
+        assertTrue(list.getChildAt(1).performClick())
+        awaitRead("second")
+        assertEquals(setOf(0), checks())
+        key(KeyEvent.KEYCODE_DPAD_DOWN)
+        awaitRead("third")
+        assertEquals(setOf(0), checks())
+        key(KeyEvent.KEYCODE_SPACE)
+        assertEquals(setOf(0, 2), checks())
+        key(KeyEvent.KEYCODE_DPAD_UP)
+        awaitRead("second")
+        key(KeyEvent.KEYCODE_FORWARD_DEL)
+        assertFalse(model.reading)
+        assertEquals(setOf(-1 to "first", -1 to "third"), model.hidden.value)
+        assertTrue(checks().isEmpty())
+        assertEquals(1, mailList(owner).count)
+        assertEquals("second", firstKey(list))
+        model.send("read", 0)
+        settle()
+        assertFalse(model.reading)
+        assertTrue(list.getChildAt(0).performClick())
+        awaitRead("second")
+        assertEquals(1, list.count)
+    }
+
+    @Test fun unifiedArrowKeysAndDeleteRespectOwnersWithMatchingUids() = mounted(focused = true) { owner ->
+        val users = listOf("one", "two")
+        val model = owner.model
+        fun mailbox() = unified(users, listOf("same" to 0, "same" to 1))
+        var source = ""
+        val cache: (JSONObject) -> JSONObject = { request ->
+            when (request.getString("action")) {
+                "cache", "read" -> {
+                    request.optJSONObject("id")?.let { source = it.getString("user") }
+                    page(source, "INBOX", listOf("same")).put("cached", true).put("live", false)
+                        .put("trash", true).apply {
+                            if (request.getString("action") == "read") put("selected", 0).put("body", "Header\n\n$source")
+                        }
+                }
+                "unified" -> mailbox()
+                else -> error("Unexpected request")
+            }
+        }
+        ReflectionHelpers.setField(model, "cachePage", cache)
+        model.javaClass.getDeclaredMethod("update", List::class.java).apply { isAccessible = true }
+            .invoke(model, mailbox().getJSONArray("accountCounts").objects().map { it.getJSONObject("owner") })
+        model.busy.value = true
+        model.page.value = mailbox()
+        layout(owner)
+        fun press(key: Int, ready: () -> Boolean) {
+            assertTrue(owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, key)))
+            owner.dispatchKeyEvent(KeyEvent(KeyEvent.ACTION_UP, key))
+            val deadline = System.nanoTime() + 2_000_000_000
+            while (!ready() && System.nanoTime() < deadline) { Thread.sleep(5); settle() }
+            layout(owner)
+            assertTrue(ready())
+        }
+        press(KeyEvent.KEYCODE_DPAD_DOWN) { model.reading && model.activeUser == "one" }
+        press(KeyEvent.KEYCODE_SPACE) { model.reading }
+        press(KeyEvent.KEYCODE_DPAD_DOWN) { model.reading && model.activeUser == "two" }
+        assertEquals("Header\n\ntwo", model.page.value.getString("body"))
+        press(KeyEvent.KEYCODE_FORWARD_DEL) { !model.reading && model.page.value.optBoolean("unified") }
+        val list = mailList(owner)
+        assertEquals(setOf(0 to "same"), model.hidden.value)
+        assertEquals(1, list.count)
+        assertEquals(1, (list.adapter.getItem(0) as JSONObject).getInt("accountIndex"))
+    }
+
     @Test fun accountFolderChecklistKeepsInboxVisible() = mounted(focused = true) { owner ->
         val mailbox = page("one", "INBOX", listOf("message"))
         mailbox.getJSONArray("folders").put(JSONObject().put("id", 1).put("key", "Work/A").put("name", "A"))

@@ -88,7 +88,9 @@ fn page_at(dir: &Path, id: &Value, mut latest: Value, index: usize, number: u32)
     Some(latest)
 }
 
-pub(super) fn snapshot(dir: &Path, id: &Value, inbox: bool, exact: Option<&str>) -> Option<Value> {
+pub(super) fn snapshot(dir: &Path, id: &Value, source: &Value) -> Option<Value> {
+    let inbox = source["inbox"] == true;
+    let exact = source["folderKey"].as_str();
     let latest = metadata(dir, id)?;
     let (index, number) = if inbox || exact.is_some() {
         let index = latest["folders"]
@@ -98,7 +100,8 @@ pub(super) fn snapshot(dir: &Path, id: &Value, inbox: bool, exact: Option<&str>)
                 Some(key) => f["key"] == key,
                 None => f["unifiedFolder"] == "inbox",
             })?;
-        (index, 1)
+        let number = u32::try_from(source["number"].as_u64().unwrap_or(1)).ok()?.max(1);
+        (index, number)
     } else if latest.get("revision").is_some() {
         (
             latest["folder"].as_u64()? as usize,
@@ -151,7 +154,10 @@ pub fn unified(request: &Value) -> Result<Value, &'static str> {
         let mut entry = json!({"index":index,"owner":{"host":id[0],"user":id[1]},"counts":latest["accountCounts"],
             "folders":latest["folders"],"folder":source_index});
         let page = source_index.and_then(|i| page_at(&directory, &id, latest, i, 1));
+        let current = source_index.and_then(|i| entry["folders"][i]["key"].as_str())
+            .is_some_and(|key| !pending_transfer(&directory, key).exists());
         entry["cached"] = json!(page.is_some());
+        entry["refreshRequired"] = json!(page.is_some() && !current);
         account_counts.push(entry);
         let Some(mut page) = page else {
             continue;
