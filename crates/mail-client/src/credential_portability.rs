@@ -15,6 +15,24 @@ fn field(value: &Value, name: &str) -> Result<(), &'static str> {
     Ok(())
 }
 
+// Keep the exact existing wire identity/revision keys. The collision check
+// must match the actual native cache/login identity, not a new provider
+// normalization or a conversion of legacy stored credential fields.
+type CredentialOwner = (String, String);
+fn raw_owner(value: &Value) -> Result<CredentialOwner, &'static str> {
+    field(value, "host")?;
+    field(value, "user")?;
+    Ok((value["host"].as_str().ok_or("Invalid credential owner")?.into(),
+        value["user"].as_str().ok_or("Invalid credential owner")?.into()))
+}
+fn native_owner(value: &Value) -> Result<CredentialOwner, &'static str> {
+    let (h,u) = raw_owner(value)?;
+    let owner = crate::cache::identity(&h,&u);
+    let h = owner[0].as_str().filter(|v| !v.is_empty()).ok_or("Invalid credential owner")?;
+    let u = owner[1].as_str().filter(|v| !v.is_empty()).ok_or("Invalid credential owner")?;
+    Ok((h.into(),u.into()))
+}
+
 /// Preserve the original provider registration and any account-specific fields.
 /// Consumers decide whether a provider will accept an imported credential.
 pub(crate) fn export(accounts: &[Value]) -> Result<Vec<u8>, &'static str> {
@@ -23,7 +41,7 @@ pub(crate) fn export(accounts: &[Value]) -> Result<Vec<u8>, &'static str> {
     for account in accounts {
         field(account, "host")?;
         field(account, "user")?;
-        if account.get("pending").is_some() || !seen.insert((account["host"].as_str(), account["user"].as_str())) {
+        if account.get("pending").is_some() || !seen.insert(native_owner(account)?) {
             return Err("Invalid or duplicate credential record");
         }
         if account.get("refresh").is_some() {
@@ -125,7 +143,9 @@ pub(crate) mod sync {
     impl Snapshot {
         pub fn read(files: &[Vec<u8>]) -> Result<Self, &'static str> {
             let mut rows = Vec::new();
+            let mut original_owners = std::collections::HashMap::new();
             for file in files {
+                let mut document_owners = std::collections::HashSet::new();
                 let incoming = import(file)?;
                 let doc: Value = serde_json::from_slice(file).map_err(|_| BAD)?;
                 let removed = doc.get("removed").map(|value| value.as_array().ok_or(BAD)).transpose()?
@@ -133,6 +153,16 @@ pub(crate) mod sync {
                 for row in incoming.into_iter().chain(removed) {
                     field(&row, "host")?;
                     field(&row, "user")?;
+                    let wire = raw_owner(&row)?;
+                    let native = native_owner(&row)?;
+                    // Same exact legacy raw key may recur across independent
+                    // writers; no duplicate inside a single document, and
+                    // no differently spelled raw key for the same native
+                    // owner (including an older/removed revision).
+                    if !document_owners.insert(native.clone()) { return Err(BAD); }
+                    if let Some(original) = original_owners.get(&native) {
+                        if original != &wire { return Err("Ambiguous credential owner"); }
+                    } else { original_owners.insert(native,wire); }
                     let rev = revision(&row)?;
                     if row.get("password").is_none() && row.get("refresh").is_none() && rev == 0 { return Err(BAD); }
                     match rows.iter_mut().find(|other| same(other, &row)) {
@@ -152,7 +182,23 @@ pub(crate) mod sync {
             }).collect()
         }
 
+        fn check_alias(&self, row: &Value) -> Result<(), &'static str> {
+            let native = native_owner(row)?;
+            for old in &self.rows {
+                if native_owner(old)? == native && !same(old,row) {
+                    return Err("Ambiguous credential owner");
+                }
+            }
+            Ok(())
+        }
+
         pub fn check_origin(&self, row: &Value, origin: Option<&Value>) -> Result<(), &'static str> {
+            self.check_alias(row)?;
+            if let Some(original) = origin {
+                if native_owner(original)? == native_owner(row)? && !same(original,row) {
+                    return Err("Ambiguous original credential owner");
+                }
+            }
             if self.rows.is_empty() { return Err("No Centeral vault yet. Sync explicitly first."); }
             if let Some(old) = self.rows.iter().find(|r| same(r, row)) {
                 let mut current = old.clone();
@@ -166,6 +212,7 @@ pub(crate) mod sync {
         }
 
         pub fn update(mut self, mut row: Value) -> Result<Option<Vec<u8>>, &'static str> {
+            self.check_alias(&row)?;
             row.as_object_mut().ok_or(BAD)?.remove(REV);
             let mut rev = 0;
             if let Some(old) = self.rows.iter().find(|r| same(r, &row)) {
@@ -215,6 +262,57 @@ mod tests {
         assert!(merged.check_origin(&row("b","desktop"), None).is_err());
         assert!(merged.check_origin(&row("a","old"), Some(&row("a","old"))).is_err());
         assert_eq!(merged.accounts(), vec![row("a","phone")]);
+    }
+
+    // Synthetic raw credential identities only. Keep legacy wire spelling;
+    // native owner aliases must never become distinct durable credentials.
+    fn collision_row(host: &str, user: &str, body: &str, rev: i64) -> Value {
+        let mut row = json!({"host":host,"user":user,"password":body});
+        if rev > 0 { row["_bmRevision"] = json!(rev); }
+        row
+    }
+    fn collision_doc(accounts: Vec<Value>, removed: Vec<Value>) -> Vec<u8> {
+        serde_json::to_vec(&json!({"format":"bettermail-credentials","version":1,
+            "accounts":accounts,"removed":removed})).unwrap()
+    }
+
+    #[test]
+    fn native_alias_portability_rejects_duplicate_and_preserves_unique_raw_wire() {
+        let a = collision_row("mail.invalid","alice","fixture-a",0);
+        let b = collision_row(" MAIL.INVALID "," alice ","fixture-b",0);
+        assert!(export(&[a.clone(), a.clone()]).is_err());
+        assert!(export(&[a.clone(), b.clone()]).is_err());
+        assert!(import(&collision_doc(vec![a,b.clone()],vec![])).is_err());
+        assert_eq!(import(&export(&[b.clone()]).unwrap()).unwrap(), vec![b]);
+        // Rust uses ASCII lower only, not Unicode casefold, and White_Space,
+        // not a zero width separator.
+        assert!(export(&[collision_row("İ.invalid","alice","fixture",0),
+            collision_row("i.invalid","alice","fixture",0)]).is_ok());
+        assert!(export(&[collision_row("mail.invalid","alice","fixture",0),
+            collision_row("\u{200b}mail.invalid","alice","fixture",0)]).is_ok());
+    }
+
+    #[cfg(all(unix, not(target_os = "android")))]
+    #[test]
+    fn native_alias_writers_tombstones_and_local_update_refused() {
+        use sync::Snapshot;
+        let a = collision_row("mail.invalid","alice","fixture-a",1);
+        let b = collision_row("\u{2003}MAIL.INVALID\u{202f}","\u{a0}alice\u{3000}","fixture-b",7);
+        let fa=collision_doc(vec![a.clone()],vec![]);
+        let fb=collision_doc(vec![b.clone()],vec![]);
+        let tomb=collision_doc(vec![],vec![json!({"host":"MAIL.INVALID","user":"alice","_bmRevision":9})]);
+        assert!(Snapshot::read(&[fa.clone(),fb.clone()]).is_err());
+        assert!(Snapshot::read(&[fb,fa.clone()]).is_err());
+        assert!(Snapshot::read(&[fa.clone(),tomb.clone()]).is_err());
+        assert!(Snapshot::read(&[tomb,fa.clone()]).is_err());
+        let same_doc=collision_doc(vec![a.clone()],vec![json!({"host":"mail.invalid","user":"alice","_bmRevision":2})]);
+        assert!(Snapshot::read(&[same_doc]).is_err());
+        let snap=Snapshot::read(&[fa.clone()]).unwrap();
+        assert!(snap.check_origin(&b,None).is_err());
+        assert!(snap.update(b).is_err());
+        let raw=collision_row(" MAIL.INVALID "," alice ","fixture",0);
+        let raw_snapshot=Snapshot::read(&[collision_doc(vec![raw.clone()],vec![])]).unwrap();
+        assert_eq!(raw_snapshot.accounts(),vec![raw]);
     }
 
     #[test]
