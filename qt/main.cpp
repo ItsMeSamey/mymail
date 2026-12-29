@@ -14,6 +14,7 @@
 #include "details.hpp"
 #include "settings.hpp"
 #include "preference_sync.hpp"
+#include "core_process.hpp"
 #include <smallthingz/bettermail/desktop_layout.hpp>
 #include <smallthingz/bettermail/reader.hpp>
 #include <QSaveFile>
@@ -22,7 +23,11 @@
 #include <QStandardPaths>
 #include <limits>
 
+#ifdef BETTERMAIL_FIXTURE_CORE
 int main(int argc, char **argv) {
+#else
+extern "C" Q_DECL_EXPORT int mymail_gui_main(int argc, char **argv) {
+#endif
     struct MailApp : QApplication {
         using QApplication::QApplication;
         std::function<bool()> deferQuit;
@@ -777,6 +782,7 @@ int main(int argc, char **argv) {
         filter->selectAll();
     });
     QProcess core;
+    QString coreProtocolFailure;
     QJsonObject state;
     QJsonArray inboxAccounts;
     settings->onAvatarChanged = [&](const QByteArray &id) {
@@ -809,7 +815,9 @@ int main(int argc, char **argv) {
         accountNav->setCurrentIndex(current);
         accountNav->show();
     };
-    PreferenceSync preferenceSync(*settings, inboxAccounts, syncSettings);
+    PreferenceSync preferenceSync(*settings, inboxAccounts, syncSettings, [&](QString error) {
+        notify(QObject::tr("Sync mail preferences: %1").arg(error));
+    });
     bool plainMode = false;
     quint64 mailboxEpoch = 0; // Account/folder replacement may return an identical-looking page.
     std::optional<MailSelection::RefreshReadReceipt> refreshRead;
@@ -883,12 +891,19 @@ int main(int argc, char **argv) {
             job->write(QJsonDocument(request).toJson(QJsonDocument::Compact) + '\n');
             job->closeWriteChannel();
         });
-        auto finish = [&, job, enabled] {
+        auto finish = [&, job, enabled](QString failure) {
             job->deleteLater();
             if (job != imageJob) return;
             imageJob = nullptr;
             if (plainMode) return;
-            const auto result = QJsonDocument::fromJson(job->readAllStandardOutput()).object();
+            const auto result = failure.isEmpty()
+                ? MailCoreProcess::decode(job->readAllStandardOutput(), failure) : QJsonObject{};
+            if (failure.isEmpty()) failure = result.value("error").toString();
+            if (!failure.isEmpty()) {
+                images->setVisible(true);
+                if (enabled) notify(QObject::tr("Load images: %1").arg(failure), 5000);
+                return;
+            }
             const auto html = result.value("html").toString();
             const bool limited = result.value("limited").toBool();
             const bool missing = result.value("missing").toBool() || (html.isEmpty() && !limited);
@@ -907,11 +922,13 @@ int main(int argc, char **argv) {
             if (html.count("data:image/") > state.value("rich").toString().count("data:image/"))
                 reader->showImages(html);
         };
-        QObject::connect(job, &QProcess::finished, job, finish);
-        QObject::connect(job, &QProcess::errorOccurred, job, [finish](QProcess::ProcessError error) {
-            if (error == QProcess::FailedToStart) finish();
+        QObject::connect(job, &QProcess::finished, job, [job, finish](int code, QProcess::ExitStatus status) {
+            finish(MailCoreProcess::exitFailure(*job, code, status));
         });
-        job->start(core.program());
+        QObject::connect(job, &QProcess::errorOccurred, job, [job, finish](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) finish(job->errorString());
+        });
+        MailCoreProcess::start(*job);
     };
     QObject::connect(images, &QAction::triggered, [&] { loadImages(true); });
     QString operation;
@@ -2411,19 +2428,31 @@ int main(int argc, char **argv) {
         }
         pending(inFlight);
         auto job = pageJob = new QProcess(&window);
-        QObject::connect(job, &QProcess::finished, job, [&, job, owner] {
+        auto finishPage = [&, job, owner](QString failure) {
             job->deleteLater();
             if (pageJob != job) return;
             pageJob = nullptr;
-            auto result = QJsonDocument::fromJson(job->readAllStandardOutput()).object();
+            auto result = failure.isEmpty()
+                ? MailCoreProcess::decode(job->readAllStandardOutput(), failure) : QJsonObject{};
+            if (failure.isEmpty()) failure = result.value("error").toString();
+            if (!failure.isEmpty()) {
+                notify(QObject::tr("Open cached folder: %1").arg(failure), 5000);
+                return;
+            }
             if (!matchesNavigation(result)) {
-                notify(QObject::tr("Folder unavailable in the local cache."), 3000);
+                notify(QObject::tr("Cached reply does not match the selected folder."), 3000);
                 return;
             }
             if (!owner.isEmpty()) result["draftOwner"] = owner;
             receive(result);
+        };
+        QObject::connect(job, &QProcess::finished, job, [job, finishPage](int code, QProcess::ExitStatus status) {
+            finishPage(MailCoreProcess::exitFailure(*job, code, status));
         });
-        job->start(core.program());
+        QObject::connect(job, &QProcess::errorOccurred, job, [job, finishPage](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) finishPage(job->errorString());
+        });
+        MailCoreProcess::start(*job);
         job->write(QJsonDocument(local).toJson(QJsonDocument::Compact) + '\n');
         job->closeWriteChannel();
     };
@@ -2476,11 +2505,15 @@ int main(int argc, char **argv) {
             job->closeWriteChannel();
             // The foreground read can still fetch a missing body.
         });
-        QObject::connect(job, &QProcess::finished, job, [&, job] {
+        auto retirePreview = [&, job] {
             if (previewJob == job) previewJob = nullptr;
             job->deleteLater();
+        };
+        QObject::connect(job, &QProcess::finished, job, retirePreview);
+        QObject::connect(job, &QProcess::errorOccurred, job, [retirePreview](QProcess::ProcessError error) {
+            if (error == QProcess::FailedToStart) retirePreview();
         });
-        job->start(core.program());
+        MailCoreProcess::start(*job);
         write({{"action","cache"}, {"id",owner}, {"path",mailCache}, {"changes",source}});
     };
     auto navigateAccount = [&](int row) {
@@ -2831,7 +2864,13 @@ int main(int argc, char **argv) {
             const bool local = !snapshot.isEmpty();
             QScopedValueRollback<bool> presenting(showingSnapshot, local);
             auto result = local ? std::exchange(snapshot, QJsonObject{})
-                                : QJsonDocument::fromJson(core.readLine()).object();
+                                : MailCoreProcess::decode(core.readLine(), coreProtocolFailure);
+            if (!local && !coreProtocolFailure.isEmpty()) {
+                // A malformed FIFO reply destroys request ownership. Never
+                // consume the next reply as if it confirmed this operation.
+                core.kill();
+                return;
+            }
             // Passive draft acknowledgements never consume a foreground reply.
             if (result.value("draftSynced").isBool()) {
                 if (!busy && result.value("draftOwner").isObject() && result.value("draftOwner") == state.value("draftOwner")) {
@@ -4047,12 +4086,20 @@ int main(int argc, char **argv) {
         }
         notify(message);
     };
-    QObject::connect(&core, &QProcess::errorOccurred, [&](QProcess::ProcessError) {
-        if (core.error() == QProcess::FailedToStart)
-            stopped(QObject::tr("Mailbox service unavailable"));
+    QObject::connect(&core, &QProcess::errorOccurred, [&](QProcess::ProcessError error) {
+        if (error == QProcess::FailedToStart) {
+            stopped(QObject::tr("Start mailbox worker: %1").arg(core.errorString()));
+        } else if (error == QProcess::ReadError || error == QProcess::WriteError) {
+            if (coreProtocolFailure.isEmpty())
+                coreProtocolFailure = QObject::tr("Mailbox worker pipe: %1").arg(core.errorString());
+            core.kill();
+        }
     });
-    QObject::connect(&core, &QProcess::finished, [&] {
-        stopped(QObject::tr("Mailbox service stopped"));
+    QObject::connect(&core, &QProcess::finished, [&](int code, QProcess::ExitStatus status) {
+        auto failure = std::exchange(coreProtocolFailure, QString{});
+        if (failure.isEmpty()) failure = MailCoreProcess::exitFailure(core, code, status);
+        if (failure.isEmpty()) failure = QObject::tr("Mailbox worker closed its command stream");
+        stopped(operation.isEmpty() ? failure : QObject::tr("%1: %2").arg(operation, failure));
         if (!lastRestart.isValid() || lastRestart.elapsed() > 30000) {
             lastRestart.start();
             QTimer::singleShot(1000, &window, [&] {
@@ -4061,6 +4108,7 @@ int main(int argc, char **argv) {
         }
     });
     QObject::connect(&core, &QProcess::started, [&] {
+        coreProtocolFailure.clear();
         warmPreview.start();
         draftStorage.newCore(QStandardPaths::writableLocation(QStandardPaths::AppDataLocation),
                              QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation),
@@ -4074,12 +4122,8 @@ int main(int argc, char **argv) {
         send("cache", launch.isEmpty() ? QJsonValue(QJsonValue::Null) : QJsonValue(false), path);
     });
     pending(true);
-    QString program = app.applicationDirPath() + "/bettermail-core";
-#ifdef Q_OS_WIN
-    program += ".exe";
-#endif
     if (unifiedMode) pages->setCurrentWidget(split);
-    core.start(program);
+    MailCoreProcess::start(core);
     adjust();
     window.show();
     auto widthConnection = QObject::connect(window.windowHandle(), &QWindow::widthChanged, adjust);

@@ -272,7 +272,7 @@ Q_COREAPP_STARTUP_FUNCTION(drive)
 }
 
 int main(int argc, char **argv) {
-    if (argc==1) return service();
+    if (argc==2 && QByteArray(argv[1])=="--core") return service();
     if (argc!=2 || QByteArray(argv[1])!="--smoke") return 1;
     QTemporaryDir home;
     if (!home.isValid()) return 1;

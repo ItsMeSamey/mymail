@@ -1,6 +1,6 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=39
+pkgrel=40
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'
@@ -17,11 +17,9 @@ build() {
 }
 
 package() {
-  # Both the normal CMake build and a verified --repackage stage use
-  # these exact release outputs. Keep the sibling core executable and
-  # desktop resource paths stable; do not strip already accepted ELFs.
-  install -Dm755 "$srcdir/gui/mymail" "$pkgdir/usr/bin/mymail"
-  install -Dm755 "$srcdir/gui/cargo/release/bettermail-core" "$pkgdir/usr/bin/bettermail-core"
+  # One executable. The genuine GUI library is loaded only on a GUI launch.
+  install -Dm755 "$srcdir/gui/bin/mymail" "$pkgdir/usr/bin/mymail"
+  install -Dm644 "$srcdir/gui/lib/mymail/libmymail-gui.so" "$pkgdir/usr/lib/mymail/libmymail-gui.so"
   install -Dm644 "$startdir/qt/smallthingz.bettermail.desktop" "$pkgdir/usr/share/applications/smallthingz.bettermail.desktop"
   install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"
   install -Dm644 "$startdir/LICENSE" "$pkgdir/usr/share/licenses/$pkgname/LICENSE"

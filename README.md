@@ -4,7 +4,7 @@ A mail client for Android and desktop. Both interfaces use the same Rust client 
 
 - `android/kotlin-ui/applications/email/client/` owns the Android screens, dialogs, menus and resources. Gradle includes this Kotlin UI source set only in MyMail.
 - `android/app/` contains JNI integration, account storage, MCP services and packaging.
-- `qt/` contains the Qt 6 Widgets interface. It runs the bundled `bettermail-core` over standard input and output.
+- `qt/` contains the Qt 6 Widgets interface. It runs isolated workers from the same `mymail --core` executable over standard input and output. Only a GUI launch loads the Qt presentation library.
 - `crates/` contains the Rust workspace members. Pimalaya io-email handles IMAP and Maildir, MailCraft parses MIME and HTML, and lettre builds and sends messages. Both readers display the same restricted document. Scripts and sender styles are excluded. Select **Load images** to allow HTTPS image downloads for the open message. Senders can detect those downloads. The reader reuses cached images on subsequent opens.
 
 Open **Message details** from the sender or recipient line. Use **Copy to** to keep the original in its folder, **Move to** to refile it, or **Save as .eml** to export the original message. On desktop, **Ctrl+S** exports and **Ctrl+Shift+M** moves the message.
@@ -22,7 +22,7 @@ For desktop, install Rust, CMake 3.21+, a C++17 compiler and Qt 6.3+ Widgets, Ne
 ```sh
 cmake -S qt -B build/qt -DCMAKE_BUILD_TYPE=Release
 cmake --build build/qt
-build/qt/mymail
+build/qt/bin/mymail
 ```
 
 For Android, use JDK 21, Android SDK 37, NDK r29 and cargo-ndk. Set ANDROID_HOME and ANDROID_NDK_HOME to the respective installations.
