@@ -50,7 +50,7 @@ internal object McpTools {
             accounts.forEach { call.requireResource(it.id) }
             result(value)
         })
-        add(McpTool.action("settings.get", "Read BetterMail's display preferences (not account credentials).",
+        add(McpTool.action("settings.get", "Read MyMail's display preferences (not account credentials).",
             VERSION, McpInputs.none()) { call, _ ->
             val accounts = granted(context, call)
             check(accounts.isNotEmpty())

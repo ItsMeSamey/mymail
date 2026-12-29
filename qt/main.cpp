@@ -34,7 +34,9 @@ int main(int argc, char **argv) {
             return QApplication::event(event);
         }
     } app(argc, argv);
+    // Qt derives existing cache, draft and settings paths from this internal name.
     app.setApplicationName("BetterMail");
+    app.setApplicationDisplayName("MyMail");
     app.setDesktopFileName("smallthingz.bettermail");
     SingleInstance instance;
     if (auto exitCode = instance.start(app.arguments().value(1))) return *exitCode;
@@ -47,7 +49,7 @@ int main(int argc, char **argv) {
             else QMainWindow::closeEvent(event);
         }
     } window;
-    window.setWindowTitle("BetterMail");
+    window.setWindowTitle(app.applicationDisplayName());
     // Keep dark controls, text fields and their parents on opaque surfaces,
     // including desktop themes that supply light textures for individual roles.
     auto surfaces = [&window](QPalette palette) {
@@ -339,7 +341,7 @@ int main(int argc, char **argv) {
     start->addStretch();
     auto logo = new smallthingz::bettermail::MailLogo;
     start->addWidget(logo, 0, Qt::AlignHCenter);
-    auto title = new QLabel(app.applicationName());
+    auto title = new QLabel(app.applicationDisplayName());
     auto font = window.font();
     font.setWeight(QFont::DemiBold);
     font.setPixelSize(window.fontMetrics().height() * 2);
@@ -734,7 +736,7 @@ int main(int argc, char **argv) {
     noticeTime.setSingleShot(true);
     auto clearNotice = [&] {
         noticeTime.stop();
-        window.setWindowTitle("BetterMail");
+        window.setWindowTitle(app.applicationDisplayName());
         filter->setPlaceholderText(QObject::tr("Search this page"));
         filter->setToolTip(QObject::tr("Search this page (Ctrl+K)"));
     };
@@ -747,7 +749,7 @@ int main(int argc, char **argv) {
         if (filter->isVisible() && filter->text().isEmpty() && !filter->hasFocus()) {
             filter->setPlaceholderText(text.simplified());
             filter->setToolTip(Qt::convertFromPlainText(text));
-        } else window.setWindowTitle(text.simplified() + " | BetterMail");
+        } else window.setWindowTitle(text.simplified() + " | " + app.applicationDisplayName());
         noticeTime.start(duration);
     };
     auto escape = new QShortcut(QKeySequence(Qt::Key_Escape), readerPane);
@@ -1004,7 +1006,7 @@ int main(int argc, char **argv) {
         searchSlot->setVisible(!undoSlot->isVisible());
         loginShortcut->setEnabled(!cancelLogin->isHidden() && pages->currentWidget() != settings);
         if (!cancelLogin->isHidden() && pages->currentWidget() != welcome)
-            window.setWindowTitle(QObject::tr("Continue in your browser (Esc to cancel) | BetterMail"));
+            window.setWindowTitle(QObject::tr("Continue in your browser (Esc to cancel) | %1").arg(app.applicationDisplayName()));
     };
     auto accountSource = [&] {
         const auto folder = state.value("folders").toArray().at(state.value("folder").toInt(-1)).toObject();
@@ -2201,7 +2203,7 @@ int main(int argc, char **argv) {
         if (editor.isVisible()) return focusEditor();
         if (busy || core.state() != QProcess::Running) return;
         const auto path = QFileDialog::getOpenFileName(&window, QObject::tr("Restore backup"), {},
-            QObject::tr("BetterMail backups (*.json *.bmcr);;All files (*)"));
+            QObject::tr("MyMail backups (*.json *.bmcr);;All files (*)"));
         if (path.isEmpty()) return;
         QFile file(path);
         constexpr int limit = 256 * 1024, overhead = 49;
@@ -2227,7 +2229,7 @@ int main(int argc, char **argv) {
     auto exportCredentialFile = [&](bool encrypted) {
         if (busy || core.state() != QProcess::Running || state.value("owner").toArray().at(0).toString() == "maildir") return;
         const auto path = QFileDialog::getSaveFileName(&window, QObject::tr("Export credentials"),
-            encrypted ? QStringLiteral("bettermail-credentials.bmcr") : QStringLiteral("bettermail-credentials.json"));
+            encrypted ? QStringLiteral("mymail-credentials.bmcr") : QStringLiteral("mymail-credentials.json"));
         if (path.isEmpty()) return;
         QJsonObject request{{"action", "credential-file-export"}};
         if (encrypted) {
@@ -2996,8 +2998,8 @@ int main(int argc, char **argv) {
                     continue;
                 }
                 notify(result.value("synced").toBool() ?
-                    QObject::tr("Credentials synced with Centeral") :
-                    result.value("error").toString(QObject::tr("Centeral sync failed")), 5000);
+                    QObject::tr("Credentials synced with MySync") :
+                    result.value("error").toString(QObject::tr("MySync failed to sync")), 5000);
                 continue;
             }
             const auto credential = result.take("credential").toObject();

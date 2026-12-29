@@ -1,4 +1,4 @@
-//! Small independent Centeral desktop IPC client for Linux/Unix.
+//! Small independent MySync desktop IPC client for Linux/Unix.
 //! Uses documented 4-byte framing and current-user local endpoint only.
 //! Never follows replacement endpoints or emits endpoint capability in replies.
 mod preferences;
@@ -13,10 +13,10 @@ const MAX_ENDPOINT:usize=4096;
 const MAX_RESPONSE:usize=256*1024;
 const TIMEOUT:Duration=Duration::from_secs(3);
 static NEXT_GENERATION:AtomicU64=AtomicU64::new(1);
-const BAD:&str="Centeral returned an invalid connection receipt";
-const UNAVAILABLE:&str="Centeral is unavailable";
-const CHANGED:&str="Centeral account or provider changed. Review the connection again.";
-const DENIED:&str="Centeral did not authorize this operation";
+const BAD:&str="MySync returned an invalid connection receipt";
+const UNAVAILABLE:&str="MySync is unavailable";
+const CHANGED:&str="MySync account or provider changed. Review the connection again.";
+const DENIED:&str="MySync did not authorize this operation";
 
 fn account(value:&str)->bool{
     value.len()==64 && value.bytes().all(|b|b.is_ascii_digit()||(b'a'..=b'f').contains(&b))
@@ -212,6 +212,7 @@ pub(crate) struct DesktopCenteral{endpoint:Endpoint,owner:ProviderOwner}
 impl DesktopCenteral{
     fn register_credentials(&self)->Result<(),&'static str>{
         if identity(&self.endpoint.request(ReadOperation::Identity)?)?!=self.owner.account_public_key{return Err(CHANGED);}
+        // MySync includes the original display name in its registration check.
         data(&self.endpoint.request_json(json!({"operation":"register_app",
             "display_name":"BetterMail","protocols":["bettermail.sync.v1","bettermail.auth.v1"]}))?,"app")?;
         data(&self.endpoint.request_json(json!({"operation":"register_resource",
@@ -270,7 +271,7 @@ impl DesktopCenteral{
         let lock=OpenOptions::new().write(true).create(true).truncate(false).mode(0o600)
             .custom_flags(libc::O_NOFOLLOW|libc::O_NONBLOCK).open(lock_path).map_err(|_|UNAVAILABLE)?;
         if unsafe{libc::flock(lock.as_raw_fd(),libc::LOCK_EX|libc::LOCK_NB)}!=0 {
-            return Err("Another BetterMail window is syncing. Retry sync.");
+            return Err("Another MyMail window is syncing. Retry sync.");
         }
         let (snapshot,key)=self.credential_snapshot()?;
         if automatic { snapshot.check_origin(&record,origin)?; }

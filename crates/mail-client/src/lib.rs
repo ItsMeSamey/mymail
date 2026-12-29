@@ -391,7 +391,7 @@ impl Client {
             let provider=centeral_desktop::DesktopCenteral::discover()?;
             let automatic = request["automatic"] == true;
             if automatic && request["account"] != "" && request["account"] != provider.owner()["account"] {
-                return Err("Centeral account changed. Review sync settings.");
+                return Err("MySync account changed. Review sync settings.");
             }
             match provider.update_credentials(record.clone(), automatic, self.sync_origin.as_ref()) {
                 Err(credential_portability::sync::CONFLICT) if automatic =>
@@ -420,7 +420,7 @@ impl Client {
             Some("centeral-credential-import")=>{
                 let provider=centeral_desktop::DesktopCenteral::discover()?;
                 if request["automatic"] == true && request["account"] != "" && request["account"] != provider.owner()["account"] {
-                    return Err("Centeral account changed. Review sync settings.");
+                    return Err("MySync account changed. Review sync settings.");
                 }
                 let accounts=provider.credential_snapshot()?.0.accounts();
                 return Ok(json!({"accounts":accounts,"account":provider.owner()["account"]}));
@@ -433,10 +433,10 @@ impl Client {
                 return Ok(json!({"centeralOwner":owner}));
             }
             Some("centeral-devices")=>{
-                return self.centeral.as_ref().ok_or("Review the Centeral connection first.")?.own_devices(&request);
+                return self.centeral.as_ref().ok_or("Review the MySync connection first.")?.own_devices(&request);
             }
             Some("centeral-own-session")=>{
-                return self.centeral.as_ref().ok_or("Review the Centeral connection first.")?.own_session(&request);
+                return self.centeral.as_ref().ok_or("Review the MySync connection first.")?.own_session(&request);
             }
             Some("centeral-disconnect")=>{
                 self.centeral=None;

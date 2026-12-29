@@ -150,7 +150,7 @@ internal class MailModel @JvmOverloads constructor(
         vault.save(items, settings)
         if (settings != null && settings.pending.isNotEmpty()) {
             runCatching { syncOnWorker(settings, items, publish = true, register = prior == null) }
-                .onFailure { android.util.Log.w("BetterMail", "Centeral credential sync pending") }
+                .onFailure { android.util.Log.w("MyMail", "MySync credential sync pending") }
         }
     }
 
@@ -226,7 +226,7 @@ internal class MailModel @JvmOverloads constructor(
                 if (failure == null) return@launch
                 recordCredentialSyncFailure(failure)
                 val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
-                android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
+                android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
                 pauseMillis = if (pauseMillis == 0L) 1_000L else (pauseMillis * 2).coerceAtMost(60_000L)
             }
         }
@@ -1273,7 +1273,7 @@ internal class MailModel @JvmOverloads constructor(
                     retryCredentialSync = true
                     recordCredentialSyncFailure(failure)
                     val kind = (failure as? CenteralFailure)?.kind?.name ?: "Unknown"
-                    android.util.Log.w("BetterMail", "Centeral credential sync pending: $kind")
+                    android.util.Log.w("MyMail", "MySync credential sync pending: $kind")
                     null
                 } ?: local
                 val hint = getApplication<Application>().noBackupFilesDir.resolve("pending-microsoft")
@@ -1953,13 +1953,13 @@ internal class MailModel @JvmOverloads constructor(
                             if (viewModelScope.coroutineContext[Job]?.isActive == true) {
                                 page.value = JSONObject()
                                 reading = false
-                                error("Sign-in cleanup failed. Reopen BetterMail before trying again.")
+                                error("Sign-in cleanup failed. Reopen MyMail before trying again.")
                             }
                         }
                     }
                 }
                 if (!safeToDrain) deferredNavigation.take()?.let {
-                    error("${it.label} not opened: sign-in cleanup failed. Reopen BetterMail.")
+                    error("${it.label} not opened: sign-in cleanup failed. Reopen MyMail.")
                 }
                 if (action == "batch" && !batchLiveReply && !refreshMutations.isEmpty) {
                     refreshMutations.clear()

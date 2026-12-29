@@ -1,7 +1,7 @@
 [Desktop Entry]
 Type=Application
-Name=BetterMail
-Exec=BetterMail %u
+Name=MyMail
+Exec=mymail %u
 MimeType=x-scheme-handler/mailto;
 Icon=smallthingz.bettermail
 Terminal=false
@@ -10,5 +10,5 @@ Actions=Compose;
 
 [Desktop Action Compose]
 Name=New Message
-Exec=BetterMail --compose
+Exec=mymail --compose
 Icon=mail-message-new

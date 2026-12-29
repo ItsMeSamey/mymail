@@ -34,7 +34,7 @@ fn refusal(code: &str) -> &'static str {
     match code {
         "access_denied" | "denied" => "Sign-in cancelled or access denied",
         "consent_required" | "admin_consent_required" => {
-            "Your organization must approve BetterMail access"
+            "Your organization must approve MyMail access"
         }
         "invalid_scope" => "The provider rejected the requested mail permissions",
         "invalid_client" | "unauthorized_client" => "The provider rejected this app registration",
@@ -342,7 +342,7 @@ impl Pending {
             .then(|| callback(req.url(), self.state.secret()))
             .flatten();
         let message = if result.is_some() {
-            "Return to BetterMail."
+            "Return to MyMail."
         } else {
             "Invalid sign-in callback."
         };

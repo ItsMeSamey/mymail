@@ -95,7 +95,7 @@ class OAuthForegroundService : Service() {
                 PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT)
             val notification = Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_lock)
-                .setContentTitle("BetterMail sign-in")
+                .setContentTitle("MyMail sign-in")
                 .setContentText("Waiting for secure sign-in to finish")
                 .setContentIntent(resume).setOngoing(true).setOnlyAlertOnce(true).build()
             // The system requires a started FGS to promote promptly, even if

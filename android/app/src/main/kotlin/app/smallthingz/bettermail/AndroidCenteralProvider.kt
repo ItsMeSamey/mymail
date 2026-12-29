@@ -63,6 +63,7 @@ internal class AndroidCenteralProvider(
     }
 
     fun registerCredentials(owner: CenteralOwner) {
+        // MySync includes the original display name in its registration check.
         command(owner,JSONObject().put("operation","register_app").put("display_name","BetterMail")
             .put("protocols",JSONArray().put("bettermail.sync.v1").put("bettermail.auth.v1")),"app")
         command(owner,JSONObject().put("operation","register_resource")

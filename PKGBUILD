@@ -1,11 +1,11 @@
 pkgname=smallthingz.bettermail
 pkgver=0.1.0
-pkgrel=38
+pkgrel=39
 conflicts=(itsmesamey.mymail)
 replaces=(itsmesamey.mymail)
 pkgdesc='Qt mail client with a shared Rust engine'
 arch=(x86_64)
-url=https://github.com/SmallThingz/bettermail
+url=https://github.com/ItsMeSamey/mymail
 license=(Apache-2.0)
 depends=(qt6-base qt6-svg libglvnd libgcc libstdc++ glibc hicolor-icon-theme)
 makedepends=(cargo cmake)
@@ -20,7 +20,7 @@ package() {
   # Both the normal CMake build and a verified --repackage stage use
   # these exact release outputs. Keep the sibling core executable and
   # desktop resource paths stable; do not strip already accepted ELFs.
-  install -Dm755 "$srcdir/gui/BetterMail" "$pkgdir/usr/bin/BetterMail"
+  install -Dm755 "$srcdir/gui/mymail" "$pkgdir/usr/bin/mymail"
   install -Dm755 "$srcdir/gui/cargo/release/bettermail-core" "$pkgdir/usr/bin/bettermail-core"
   install -Dm644 "$startdir/qt/smallthingz.bettermail.desktop" "$pkgdir/usr/share/applications/smallthingz.bettermail.desktop"
   install -Dm644 "$startdir/qt/desktop-launcher.svg" "$pkgdir/usr/share/icons/hicolor/scalable/apps/smallthingz.bettermail.svg"

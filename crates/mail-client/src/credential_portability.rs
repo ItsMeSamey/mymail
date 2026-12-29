@@ -123,7 +123,7 @@ pub(crate) mod sync {
     pub const DESKTOP: &str = "vault-desktop-v1";
     pub const DEVICE_PREFIX: &str = "vault-device-v2:";
     const REV: &str = "_bmRevision";
-    const BAD: &str = "Invalid Centeral credential snapshot";
+    const BAD: &str = "Invalid MySync credential snapshot";
 
     fn revision(row: &Value) -> Result<i64, &'static str> {
         match row.get(REV) {
@@ -136,7 +136,7 @@ pub(crate) mod sync {
         a["host"] == b["host"] && a["user"] == b["user"]
     }
 
-    pub const CONFLICT: &str = "Centeral has a newer account change.";
+    pub const CONFLICT: &str = "MySync has a newer account change.";
 
     pub struct Snapshot {
         rows: Vec<Value>,
@@ -201,7 +201,7 @@ pub(crate) mod sync {
                     return Err("Ambiguous original credential owner");
                 }
             }
-            if self.rows.is_empty() { return Err("Centeral has not received an account yet."); }
+            if self.rows.is_empty() { return Err("MySync has not received an account yet."); }
             if let Some(old) = self.rows.iter().find(|r| same(r, row)) {
                 let mut current = old.clone();
                 current.as_object_mut().ok_or(BAD)?.remove(REV);

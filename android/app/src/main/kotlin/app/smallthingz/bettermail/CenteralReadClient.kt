@@ -3,11 +3,11 @@ package app.smallthingz.bettermail
 /** Read-only narrow Centeral alpha boundary. No network, Android, JSON, or
  * credential data in this pure policy; the actual transport is injected. */
 internal enum class CenteralFailureKind(val explanation:String){
-    Permission("Centeral access is not granted."),
-    Unavailable("Centeral is unavailable."),
-    OwnerChanged("Centeral account or provider changed. Review the connection again."),
-    InvalidResponse("Centeral could not verify the device connection."),
-    Rejected("Centeral rejected this operation.")
+    Permission("MySync access is not granted."),
+    Unavailable("MySync is unavailable."),
+    OwnerChanged("MySync account or provider changed. Review the connection again."),
+    InvalidResponse("MySync could not verify the device connection."),
+    Rejected("MySync rejected this operation.")
 }
 
 internal class CenteralFailure(val kind:CenteralFailureKind):IllegalStateException(kind.explanation)
