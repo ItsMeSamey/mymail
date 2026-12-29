@@ -63,7 +63,8 @@ fn open_flag_refile_and_reopen() {
         .unwrap();
     }
 
-    let mut core = Command::new(env!("CARGO_BIN_EXE_bettermail-core"))
+    let mut core = Command::new(env!("CARGO_BIN_EXE_mymail"))
+        .arg("--core")
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .spawn()

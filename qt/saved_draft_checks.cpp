@@ -270,7 +270,7 @@ Q_COREAPP_STARTUP_FUNCTION(driveWindow)
 }
 
 int main(int argc, char **argv) {
-    if (argc == 1) return fixture();
+    if (argc == 2 && QByteArray(argv[1]) == "--core") return fixture();
     if (argc != 2 || QByteArray(argv[1]) != "--smoke") return 1;
     QTemporaryDir home;
     if (!home.isValid()) return 1;

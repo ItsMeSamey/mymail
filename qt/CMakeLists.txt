@@ -11,27 +11,37 @@ if(NOT EXISTS "${shared_mail_ui}/CMakeLists.txt" OR
    NOT EXISTS "${shared_mail_ui}/include/smallthingz/bettermail/reader.hpp")
     message(FATAL_ERROR "Initialize the pinned shared UI submodule, including MyMail's native reader, before building")
 endif()
+set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 add_subdirectory("${shared_mail_ui}" "${CMAKE_CURRENT_BINARY_DIR}/shared-mail-ui" EXCLUDE_FROM_ALL)
-qt_add_executable(mymail WIN32 main.cpp)
-target_include_directories(mymail PRIVATE "${shared_ui}/qt/include")
+# The Rust executable remains headless. Only a GUI launch loads this
+# actual presentation library at its fixed bin/../lib/mymail location.
+qt_add_library(mymail_gui SHARED main.cpp)
+target_include_directories(mymail_gui PRIVATE "${shared_ui}/qt/include")
 set(launcher "${CMAKE_CURRENT_SOURCE_DIR}/desktop-launcher.svg")
 set_source_files_properties("${launcher}" PROPERTIES QT_RESOURCE_ALIAS launcher.svg)
-qt_add_resources(mymail launcher PREFIX / FILES "${launcher}")
-target_link_libraries(mymail PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport SmallThingz::BetterMailDesktop)
-target_compile_features(mymail PRIVATE cxx_std_17)
-set(core "${CMAKE_CURRENT_BINARY_DIR}/cargo/release/bettermail-core${CMAKE_EXECUTABLE_SUFFIX}")
+qt_add_resources(mymail_gui launcher PREFIX / FILES "${launcher}")
+target_link_libraries(mymail_gui PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport SmallThingz::BetterMailDesktop)
+target_compile_features(mymail_gui PRIVATE cxx_std_17)
+set_target_properties(mymail_gui PROPERTIES OUTPUT_NAME "mymail-gui"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/mymail/$<0:>"
+    RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/lib/mymail/$<0:>")
+if(WIN32)
+    set_target_properties(mymail_gui PROPERTIES PREFIX "")
+endif()
+set(core "${CMAKE_CURRENT_BINARY_DIR}/cargo/release/mymail${CMAKE_EXECUTABLE_SUFFIX}")
+set(mail_executable "${CMAKE_CURRENT_BINARY_DIR}/bin/mymail${CMAKE_EXECUTABLE_SUFFIX}")
 add_custom_target(mail_core ALL
-    COMMAND "${CARGO}" build --locked --release --bin bettermail-core
+    COMMAND "${CARGO}" build --locked --release --bin mymail
             --target-dir "${CMAKE_CURRENT_BINARY_DIR}/cargo"
     WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}/../crates/mail-client"
     BYPRODUCTS "${core}"
     VERBATIM)
-add_dependencies(mymail mail_core)
-add_custom_target(stage_core ALL
-    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${core}" "$<TARGET_FILE_DIR:mymail>"
-    DEPENDS mymail mail_core VERBATIM)
-install(TARGETS mymail RUNTIME DESTINATION bin)
-install(PROGRAMS "${core}" DESTINATION bin)
+add_custom_target(mymail ALL
+    COMMAND "${CMAKE_COMMAND}" -E make_directory "${CMAKE_CURRENT_BINARY_DIR}/bin"
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different "${core}" "${mail_executable}"
+    DEPENDS mail_core mymail_gui VERBATIM)
+install(PROGRAMS "${mail_executable}" DESTINATION bin)
+install(TARGETS mymail_gui LIBRARY DESTINATION lib/mymail RUNTIME DESTINATION lib/mymail)
 if(UNIX AND NOT APPLE)
     install(FILES smallthingz.bettermail.desktop DESTINATION share/applications)
     install(FILES "${launcher}" DESTINATION share/icons/hicolor/scalable/apps RENAME smallthingz.bettermail.svg)
@@ -43,14 +53,18 @@ if(BUILD_TESTING)
     add_executable(single_instance_checks single_instance_checks.cpp)
     target_link_libraries(single_instance_checks PRIVATE Qt6::Network)
     add_test(NAME single_instance_forwarding COMMAND single_instance_checks)
+    add_executable(core_process_checks core_process_checks.cpp)
+    target_link_libraries(core_process_checks PRIVATE Qt6::Core)
+    add_dependencies(core_process_checks mymail)
+    add_test(NAME mailbox_core_self_exec COMMAND core_process_checks "${mail_executable}")
+    set_tests_properties(mailbox_core_self_exec PROPERTIES TIMEOUT 20)
 
     # Each window test launches itself as the service. Never stage it beside mymail.
     foreach(test IN ITEMS interaction_checks delete_checks archive_checks add_account_checks launch_checks unified_smoke saved_draft_checks)
         add_executable(${test} ${test}.cpp)
         target_include_directories(${test} PRIVATE "${shared_ui}/qt/include")
         target_link_libraries(${test} PRIVATE Qt6::Widgets Qt6::Network Qt6::PrintSupport SmallThingz::BetterMailDesktop)
-        set_target_properties(${test} PROPERTIES OUTPUT_NAME bettermail-core
-            RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/${test}-test")
+        target_compile_definitions(${test} PRIVATE BETTERMAIL_FIXTURE_CORE)
     endforeach()
     target_link_libraries(interaction_checks PRIVATE Qt6::Test)
     target_link_libraries(launch_checks PRIVATE Qt6::Test)

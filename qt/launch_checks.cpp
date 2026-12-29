@@ -143,7 +143,7 @@ int main(int argc, char **argv) {
         return runMailbox(1,argv);
     }
     if (!qEnvironmentVariableIsSet("BM_LAUNCH_FIXTURE")) return 1;
-    if (argc == 1) return fixture();
+    if (argc == 2 && QByteArray(argv[1]) == "--core") return fixture();
     if (QByteArray(argv[1]) != "--secondary") return 1;
     // Remove only the test mode argument. All instances use the real entry point.
     for (int i = 1; i < argc; ++i) argv[i] = argv[i+1];

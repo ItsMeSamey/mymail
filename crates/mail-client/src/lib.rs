@@ -16,6 +16,8 @@ mod engine;
 mod images;
 mod mailto;
 mod provider_identity;
+#[cfg(not(target_os = "android"))]
+pub mod stdio_bridge;
 use engine::{live, oauth, submission};
 use mail_backend::pimalaya::live::Account;
 use serde_json::{json, Value};
@@ -329,7 +331,11 @@ impl Client {
 
     // Called on the same worker after handing the document to the UI.
     pub fn finish_read(&mut self) -> bool {
-        self.online.as_mut().is_none_or(|a| a.finish_read().is_ok())
+        self.finish_read_result().is_ok()
+    }
+
+    fn finish_read_result(&mut self) -> Result<(), &'static str> {
+        self.online.as_mut().map_or(Ok(()), |a| a.finish_read())
     }
 
     pub fn request(&mut self, input: &str) -> String {

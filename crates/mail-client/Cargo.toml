@@ -4,10 +4,10 @@ version = "0.1.0"
 edition = "2021"
 license = "Apache-2.0"
 publish = false
-default-run = "bettermail-core"
+default-run = "mymail"
 
 [[bin]]
-name = "bettermail-core"
+name = "mymail"
 path = "src/main.rs"
 
 [dependencies]

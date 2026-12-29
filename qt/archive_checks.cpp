@@ -236,7 +236,7 @@ Q_COREAPP_STARTUP_FUNCTION(driveWindow)
 }
 
 int main(int argc, char **argv) {
-    if (argc == 1) return fixture();
+    if (argc == 2 && QByteArray(argv[1]) == "--core") return fixture();
     QTemporaryDir home;
     if (!home.isValid()) return 1;
     for (auto key : {"HOME","XDG_DATA_HOME","XDG_CONFIG_HOME","XDG_CACHE_HOME","XDG_RUNTIME_DIR"})

@@ -462,7 +462,7 @@ Q_COREAPP_STARTUP_FUNCTION(driveWindow)
 }
 
 int main(int argc, char **argv) {
-    if (argc == 1) return fixture();
+    if (argc == 2 && QByteArray(argv[1]) == "--core") return fixture();
     const QJsonObject inbox{{"inbox",true}}, exact{{"folderKey","INBOX"}};
     const QString key = "imap:11:7";
     MailChanges::Change staged{owner(1), inbox, {key}, "trash", {}, 1, 0, false};
